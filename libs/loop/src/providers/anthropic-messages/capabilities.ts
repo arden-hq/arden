@@ -4,7 +4,8 @@ import { ProviderError } from "../kit/index.js"
 export const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01"
 export const ADVANCED_TOOL_USE_BETA = "advanced-tool-use-2025-11-20"
 
-const CLAUDE_VERSION_RE = /claude-(?:([a-z]+)-)?(\d+)(?:[.-](\d{1,2}))?(?:-([a-z]+))?(?:[.@-]|$)/iu
+const CLAUDE_VERSION_RE =
+  /claude-(?:([a-z]+)-)?(\d+)(?:[.-](\d{1,2}))?(?:-([a-z]+))?(?:[.@[/:-]|$)/iu
 
 interface ClaudeVersion {
   readonly major: number
@@ -32,7 +33,7 @@ export const supportsThinkingBlockBinding = (model: string): boolean => {
 export const supportsToolReference = (model: string): boolean => {
   if (/haiku/iu.test(model)) return false
   const version = claudeVersion(model)
-  if (version === undefined) return true
+  if (version === undefined) return false
   return version.major >= 4
 }
 
@@ -62,9 +63,10 @@ export const isUnsupportedToolReferenceError = (error: unknown): boolean =>
 
 export const withBetaHeaders = (
   headers: Readonly<Record<string, string>>,
-  betas: ReadonlyArray<string>
+  options: { readonly add: ReadonlyArray<string>; readonly remove?: ReadonlyArray<string> }
 ): Readonly<Record<string, string>> => {
-  if (betas.length === 0) return headers
+  const removed = new Set(options.remove ?? [])
+  if (options.add.length === 0 && removed.size === 0) return headers
   const existingKey = Object.keys(headers).find((key) => key.toLowerCase() === "anthropic-beta")
   const existing =
     existingKey === undefined
@@ -73,7 +75,22 @@ export const withBetaHeaders = (
           .split(",")
           .map((entry) => entry.trim())
           .filter((entry) => entry.length > 0)
-  const merged = [...new Set([...existing, ...betas])]
-  if (existingKey !== undefined && merged.length === existing.length) return headers
+  const kept = existing.filter((entry) => !removed.has(entry))
+  const merged = [...new Set([...kept, ...options.add])]
+  if (existingKey === undefined && merged.length === 0) return headers
+  if (existingKey !== undefined && merged.length === 0) {
+    const next: Record<string, string> = {}
+    for (const [key, value] of Object.entries(headers)) {
+      if (key !== existingKey) next[key] = value
+    }
+    return next
+  }
+  if (
+    existingKey !== undefined &&
+    merged.length === existing.length &&
+    merged.every((entry, index) => entry === existing[index])
+  ) {
+    return headers
+  }
   return { ...headers, [existingKey ?? "anthropic-beta"]: merged.join(",") }
 }

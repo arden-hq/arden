@@ -155,6 +155,8 @@ interface PayloadContext {
 const DEFAULT_BASE_URL = "https://api.anthropic.com/v1"
 const DEFAULT_ANTHROPIC_VERSION = "2023-06-01"
 const DEFAULT_MAX_TOKENS = 16_384
+const MAX_REMEMBERED_SIGNATURES = 2_048
+const MAX_RECOVERY_ATTEMPTS = 4
 const EPHEMERAL: CacheControl = { type: "ephemeral" }
 const IMAGE_OMITTED = "(image omitted: this model does not take image input)"
 
@@ -219,6 +221,13 @@ interface RequestProfile {
   readonly toolLoading: "deferred" | "inline"
   readonly blockBinding: boolean
   readonly stripThinking: boolean
+  readonly rejectedSignatures?: ReadonlySet<string>
+}
+
+interface ProviderMemory {
+  readonly rejectedToolRef: Set<string>
+  readonly rejectedBlockBinding: Set<string>
+  readonly rejectedSignatures: Set<string>
 }
 
 const DEFAULT_PROFILE: RequestProfile = {
@@ -226,6 +235,50 @@ const DEFAULT_PROFILE: RequestProfile = {
   blockBinding: true,
   stripThinking: false
 }
+
+const fnv1a = (text: string): string => {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(16)
+}
+
+const bindingScopeKey = (input: {
+  readonly model: string
+  readonly systemText: string
+  readonly tools: ReadonlyArray<AnthropicTool>
+}): string => {
+  const nonDeferred = input.tools
+    .filter((tool) => tool.defer_loading !== true)
+    .map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      input_schema: tool.input_schema
+    }))
+  return `${input.model}\0${fnv1a(input.systemText)}\0${fnv1a(JSON.stringify(nonDeferred))}`
+}
+
+const rememberSignature = (signatures: Set<string>, key: string): void => {
+  if (signatures.has(key)) return
+  if (signatures.size >= MAX_REMEMBERED_SIGNATURES) {
+    const oldest = signatures.values().next().value
+    if (oldest !== undefined) signatures.delete(oldest)
+  }
+  signatures.add(key)
+}
+
+const replayedThinkingSignatures = (
+  messages: ReadonlyArray<AnthropicMessage>
+): ReadonlyArray<string> =>
+  messages.flatMap((message) =>
+    message.content.flatMap((block): ReadonlyArray<string> => {
+      if (block.type === "thinking") return [block.signature]
+      if (block.type === "redacted_thinking") return [block.data]
+      return []
+    })
+  )
 
 const hasThinkingBlocks = (messages: ReadonlyArray<AnthropicMessage>): boolean =>
   messages.some((message) =>
@@ -235,12 +288,25 @@ const hasThinkingBlocks = (messages: ReadonlyArray<AnthropicMessage>): boolean =
 const usesBlockBinding = (payload: AnthropicMessagesPayload): boolean =>
   isRecord(payload.thinking) && payload.thinking.block_binding !== undefined
 
-const inActiveToolLoop = (messages: ReadonlyArray<AnthropicMessage>): boolean => {
+const hasLeadingThinking = (message: AnthropicMessage): boolean => {
+  const first = message.content[0]
+  return first !== undefined && (first.type === "thinking" || first.type === "redacted_thinking")
+}
+
+const activeToolLoopMissingThinking = (messages: ReadonlyArray<AnthropicMessage>): boolean => {
+  let sawToolResult = false
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const message = messages[i]
     if (message === undefined) continue
-    if (message.role === ROLE.assistant) return true
-    if (!message.content.some((block) => block.type === "tool_result")) return false
+    if (message.role === ROLE.user) {
+      if (message.content.some((block) => block.type === "tool_result")) {
+        sawToolResult = true
+        continue
+      }
+      return false
+    }
+    if (!sawToolResult) return false
+    if (!hasLeadingThinking(message)) return true
   }
   return false
 }
@@ -259,6 +325,7 @@ const preloadedToolNames = (
     for (const name of message.loaded_tools ?? []) {
       if (activeLoaded.has(name) && !core.has(name)) preloaded.add(name)
     }
+    for (const name of message.removed_tools ?? []) preloaded.delete(name)
   }
   return preloaded
 }
@@ -293,9 +360,24 @@ const requestBetas = (
   ...(usesBlockBinding(payload) ? [THINKING_BINDING_BETA] : [])
 ]
 
+const removedBetas = (profile: RequestProfile): ReadonlyArray<string> => [
+  ...(profile.toolLoading === "inline" ? [ADVANCED_TOOL_USE_BETA] : []),
+  ...(!profile.blockBinding ? [THINKING_BINDING_BETA] : [])
+]
+
+const sentBetas = (headers: Readonly<Record<string, string>>): ReadonlyArray<string> => {
+  const key = Object.keys(headers).find((entry) => entry.toLowerCase() === "anthropic-beta")
+  if (key === undefined) return []
+  return (headers[key] ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+}
+
 const replayThinkingBlocks = (
   message: AssistantMessage,
-  route: MessageRoute
+  route: MessageRoute,
+  options: { readonly scopeKey: string; readonly rejectedSignatures?: ReadonlySet<string> }
 ): ReadonlyArray<AnthropicContentBlock> => {
   if (message.origin === undefined || !sameRoute(message.origin, route)) return []
   const state = message.provider_state?.[API]
@@ -309,6 +391,8 @@ const replayThinkingBlocks = (
       typeof entry.signature === "string" &&
       entry.signature.length > 0
     ) {
+      if (options.rejectedSignatures?.has(`${options.scopeKey}\0${entry.signature}`) === true)
+        return []
       return [{ type: "thinking", thinking: entry.thinking, signature: entry.signature }]
     }
     if (
@@ -316,6 +400,7 @@ const replayThinkingBlocks = (
       typeof entry.data === "string" &&
       entry.data.length > 0
     ) {
+      if (options.rejectedSignatures?.has(`${options.scopeKey}\0${entry.data}`) === true) return []
       return [{ type: "redacted_thinking", data: entry.data }]
     }
     return []
@@ -326,9 +411,14 @@ const assistantMessage = (
   message: AssistantMessage,
   route: MessageRoute,
   label: string,
-  options: { readonly stripThinking?: boolean } = {}
+  options: {
+    readonly stripThinking?: boolean
+    readonly scopeKey: string
+    readonly rejectedSignatures?: ReadonlySet<string>
+  }
 ): AnthropicMessage | undefined => {
-  const thinking = options.stripThinking === true ? [] : replayThinkingBlocks(message, route)
+  const thinking =
+    options.stripThinking === true ? [] : replayThinkingBlocks(message, route, options)
   const text = textContent(message, label)
   const written = new Map<string, AnthropicContentBlock>([
     ...searchesOf(message).map((call): [string, AnthropicContentBlock] => [
@@ -486,6 +576,8 @@ const buildPayload = (
     .filter((text) => text.length > 0)
     .join("\n\n")
 
+  const scopeKey = bindingScopeKey({ model: request.model, systemText, tools })
+
   const route: MessageRoute = {
     provider: context.providerId,
     api: API,
@@ -556,7 +648,11 @@ const buildPayload = (
         }
         case ROLE.assistant: {
           const item = assistantMessage(message, route, label, {
-            stripThinking: profile.stripThinking
+            stripThinking: profile.stripThinking,
+            scopeKey,
+            ...(profile.rejectedSignatures === undefined
+              ? {}
+              : { rejectedSignatures: profile.rejectedSignatures })
           })
           if (item === undefined) return []
           return [
@@ -607,25 +703,41 @@ const buildPayload = (
     idx === ordered.length - 1 ? { ...msg, content: markCacheBlock(msg.content) } : msg
   )
   const maxTokens = request.maxOutputTokens ?? context.defaultMaxTokens
-  const reasoning =
-    profile.stripThinking && inActiveToolLoop(ordered)
-      ? {}
-      : reasoningConfig({
-          effort: request.reasoningEffort,
-          mode: context.thinkingMode,
-          maxTokens,
-          forcedTool: request.toolChoice === ToolChoice.REQUIRED
-        })
-  const thinking =
-    reasoning.thinking !== undefined &&
-    reasoning.thinking.type === "adaptive" &&
-    profile.blockBinding &&
-    supportsThinkingBlockBinding(request.model)
-      ? {
+  const omitThinking = activeToolLoopMissingThinking(ordered)
+  const forcedTool = request.toolChoice === ToolChoice.REQUIRED
+  const reasoning = omitThinking
+    ? {}
+    : reasoningConfig({
+        effort: request.reasoningEffort,
+        mode: context.thinkingMode,
+        maxTokens,
+        forcedTool
+      })
+  const allowBlockBinding = profile.blockBinding && supportsThinkingBlockBinding(request.model)
+  const defaultAdaptiveBinding =
+    !omitThinking &&
+    !forcedTool &&
+    request.reasoningEffort === undefined &&
+    context.thinkingMode === ANTHROPIC_THINKING_MODE.adaptive &&
+    allowBlockBinding
+  const thinking = (() => {
+    if (reasoning.thinking !== undefined) {
+      if (reasoning.thinking.type === "adaptive" && allowBlockBinding) {
+        return {
           ...reasoning.thinking,
           block_binding: { prefix_mismatch_behavior: "drop_block" }
         }
-      : reasoning.thinking
+      }
+      return reasoning.thinking
+    }
+    if (defaultAdaptiveBinding) {
+      return {
+        type: "adaptive",
+        block_binding: { prefix_mismatch_behavior: "drop_block" }
+      }
+    }
+    return undefined
+  })()
   const outputConfig: Record<string, unknown> = {
     ...(reasoning.effort === undefined ? {} : { effort: reasoning.effort }),
     ...(request.responseFormat === undefined
@@ -677,7 +789,13 @@ const nextRecovery = (input: {
   readonly profile: RequestProfile
   readonly payload: AnthropicMessagesPayload
   readonly betas: ReadonlyArray<string>
-}): { readonly profile: RequestProfile; readonly reason: string } | undefined => {
+}):
+  | {
+      readonly profile: RequestProfile
+      readonly reason: string
+      readonly remember: "toolRef" | "blockBinding" | "signatures"
+    }
+  | undefined => {
   if (
     input.profile.toolLoading === "deferred" &&
     input.betas.includes(ADVANCED_TOOL_USE_BETA) &&
@@ -685,17 +803,19 @@ const nextRecovery = (input: {
   ) {
     return {
       profile: { ...input.profile, toolLoading: "inline" },
-      reason: "unsupported tool reference"
+      reason: "unsupported tool reference",
+      remember: "toolRef"
     }
   }
   if (
     input.profile.blockBinding &&
-    usesBlockBinding(input.payload) &&
+    (usesBlockBinding(input.payload) || input.betas.includes(THINKING_BINDING_BETA)) &&
     isUnsupportedBlockBindingError(input.error)
   ) {
     return {
       profile: { ...input.profile, blockBinding: false },
-      reason: "unsupported thinking block binding"
+      reason: "unsupported thinking block binding",
+      remember: "blockBinding"
     }
   }
   if (
@@ -705,7 +825,8 @@ const nextRecovery = (input: {
   ) {
     return {
       profile: { ...input.profile, stripThinking: true },
-      reason: "invalid thinking signature"
+      reason: "invalid thinking signature",
+      remember: "signatures"
     }
   }
   return undefined
@@ -714,20 +835,26 @@ const nextRecovery = (input: {
 const streamWithRecovery = async function* (input: {
   readonly request: ModelProviderRequest
   readonly context: PayloadContext
+  readonly initialProfile: RequestProfile
   readonly initialPayload: AnthropicMessagesPayload
   readonly baseHeaders: Readonly<Record<string, string>>
+  readonly memory: ProviderMemory
   readonly open: (
     payload: AnthropicMessagesPayload,
     headers: Readonly<Record<string, string>>
   ) => AsyncGenerator<ModelStreamItem>
 }): AsyncGenerator<ModelStreamItem> {
   let emitted = false
-  let profile: RequestProfile = DEFAULT_PROFILE
+  let recoveryAttempt = 0
+  let profile = input.initialProfile
   let payload = input.initialPayload
   while (true) {
-    const betas = requestBetas(input.request, payload, profile)
+    const headers = withBetaHeaders(input.baseHeaders, {
+      add: requestBetas(input.request, payload, profile),
+      remove: removedBetas(profile)
+    })
+    const betas = sentBetas(headers)
     try {
-      const headers = withBetaHeaders(input.baseHeaders, betas)
       for await (const item of input.open(payload, headers)) {
         if (item._tag !== MODEL_STREAM_ITEM_TAG.providerStreamRetry) emitted = true
         yield item
@@ -737,11 +864,25 @@ const streamWithRecovery = async function* (input: {
       if (emitted || input.request.signal?.aborted === true) throw error
       const recovery = nextRecovery({ error, profile, payload, betas })
       if (recovery === undefined) throw error
+      if (recovery.remember === "toolRef") input.memory.rejectedToolRef.add(input.request.model)
+      if (recovery.remember === "blockBinding")
+        input.memory.rejectedBlockBinding.add(input.request.model)
+      if (recovery.remember === "signatures") {
+        const scopeKey = bindingScopeKey({
+          model: payload.model,
+          systemText: payload.system?.[0]?.text ?? "",
+          tools: payload.tools ?? []
+        })
+        for (const signature of replayedThinkingSignatures(payload.messages)) {
+          rememberSignature(input.memory.rejectedSignatures, `${scopeKey}\0${signature}`)
+        }
+      }
       profile = recovery.profile
+      recoveryAttempt += 1
       yield {
-        _tag: "ProviderStreamRetry",
-        attempt: 1,
-        maxAttempts: 2,
+        _tag: MODEL_STREAM_ITEM_TAG.providerStreamRetry,
+        attempt: recoveryAttempt,
+        maxAttempts: MAX_RECOVERY_ATTEMPTS,
         delayMs: 0,
         reason: recovery.reason
       }
@@ -809,16 +950,29 @@ export const makeAnthropicMessagesProvider = (
     "anthropic-version": options.anthropicVersion ?? DEFAULT_ANTHROPIC_VERSION,
     ...options.headers
   }
+  const memory: ProviderMemory = {
+    rejectedToolRef: new Set(),
+    rejectedBlockBinding: new Set(),
+    rejectedSignatures: new Set()
+  }
   return Object.freeze({
     protocolVersion: MODEL_PROVIDER_PROTOCOL,
     capabilities: options.capabilities ?? capabilitiesFor,
     stream: (request: ModelProviderRequest) => {
-      const initialPayload = makePayload(request, context)
+      const initialProfile: RequestProfile = {
+        toolLoading: memory.rejectedToolRef.has(request.model) ? "inline" : "deferred",
+        blockBinding: !memory.rejectedBlockBinding.has(request.model),
+        stripThinking: false,
+        rejectedSignatures: memory.rejectedSignatures
+      }
+      const initialPayload = makePayload(request, context, initialProfile)
       return streamWithRecovery({
         request,
         context,
+        initialProfile,
         initialPayload,
         baseHeaders,
+        memory,
         open: (payload, headers) =>
           streamSse({
             url,

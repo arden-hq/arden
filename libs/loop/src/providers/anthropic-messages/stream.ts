@@ -167,18 +167,7 @@ export const makeAnthropicStreamMapper = (options: {
     readonly search: boolean
   }> = []
   const thinkingBlocks: Array<JsonObject> = []
-  const seenDrops = new Set<string>()
-
-  const reportThinkingDrops = (raw: unknown): void => {
-    if (options.onThinkingDropped === undefined) return
-    const fresh = thinkingDropsOf(raw).filter((drop) => {
-      const key = `${drop.path}\0${drop.reason}`
-      if (seenDrops.has(key)) return false
-      seenDrops.add(key)
-      return true
-    })
-    if (fresh.length > 0) options.onThinkingDropped(fresh)
-  }
+  let latestInputTransformations: unknown
 
   const see = (part: ReadablePartType | number): void => {
     if (!parts.includes(part)) parts.push(part)
@@ -205,6 +194,10 @@ export const makeAnthropicStreamMapper = (options: {
       throw new SemanticResponseError(
         `${options.label} model called ${kept[0].name} although the request allowed no tool call`
       )
+    }
+    if (options.onThinkingDropped !== undefined) {
+      const drops = thinkingDropsOf(latestInputTransformations)
+      if (drops.length > 0) options.onThinkingDropped(drops)
     }
     const runtime = kept.filter((c) => !c.search)
     const toolCalls: ToolCall[] = runtime.map((c) => ({
@@ -287,7 +280,9 @@ export const makeAnthropicStreamMapper = (options: {
         const msg = isRecord(payload.message) ? payload.message : undefined
         if (typeof msg?.model === "string" && msg.model.length > 0) answeredBy = msg.model
         readUsage(msg?.usage)
-        reportThinkingDrops(msg?.input_transformations)
+        if (msg !== undefined && "input_transformations" in msg) {
+          latestInputTransformations = msg.input_transformations
+        }
         return []
       }
       if (eventType === "content_block_start") {
@@ -412,7 +407,9 @@ export const makeAnthropicStreamMapper = (options: {
         const delta = isRecord(payload.delta) ? payload.delta : undefined
         if (typeof delta?.stop_reason === "string") stopReason = delta.stop_reason
         readUsage(payload.usage)
-        reportThinkingDrops(payload.input_transformations)
+        if ("input_transformations" in payload) {
+          latestInputTransformations = payload.input_transformations
+        }
         return []
       }
       if (eventType === "message_stop") return finalize()

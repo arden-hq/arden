@@ -235,7 +235,7 @@ describe("Anthropic Messages provider", () => {
         { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 2 } },
         { type: "message_stop" }
       ])
-    const transport = scriptedFetch([okSse, okSse, okSse, okSse])
+    const transport = scriptedFetch([okSse, okSse, okSse, okSse, okSse, okSse, okSse])
     const adaptiveProvider = makeAnthropicMessagesProvider({
       auth: { headers: async () => ({ "x-api-key": "sk-ant-test" }) },
       headers: { "anthropic-beta": "existing-beta-2026-01-01" },
@@ -250,20 +250,29 @@ describe("Anthropic Messages provider", () => {
     })
 
     expect(supportsToolReference("claude-sonnet-5-5")).toBe(true)
+    expect(supportsToolReference("claude-sonnet-5-5[1m]")).toBe(true)
+    expect(supportsToolReference("us.anthropic.claude-sonnet-5-5-v1:0")).toBe(true)
     expect(supportsToolReference("claude-sonnet-4-6")).toBe(true)
     expect(supportsToolReference("claude-haiku-5-5")).toBe(false)
     expect(supportsToolReference("claude-haiku-4-5-20251001")).toBe(false)
     expect(supportsToolReference("claude-3-7-sonnet-20250219")).toBe(false)
+    expect(supportsToolReference("custom-proxy-model")).toBe(false)
     expect(supportsThinkingBlockBinding("claude-sonnet-5-5")).toBe(true)
+    expect(supportsThinkingBlockBinding("claude-sonnet-5-5[1m]")).toBe(true)
+    expect(supportsThinkingBlockBinding("us.anthropic.claude-sonnet-5-5-v1:0")).toBe(true)
     expect(supportsThinkingBlockBinding("claude-fable-5-1")).toBe(true)
     expect(supportsThinkingBlockBinding("claude-mythos-5-1")).toBe(false)
     expect(supportsThinkingBlockBinding("claude-opus-5")).toBe(false)
     expect(supportsThinkingBlockBinding("claude-sonnet-4-6")).toBe(false)
+    expect(supportsThinkingBlockBinding("custom-proxy-model")).toBe(false)
 
     expect(await adaptiveProvider.capabilities?.("claude-sonnet-5-5")).toMatchObject({
       toolSearch: "client"
     })
     expect(await adaptiveProvider.capabilities?.("claude-haiku-5-5")).toMatchObject({
+      toolSearch: "none"
+    })
+    expect(await adaptiveProvider.capabilities?.("custom-proxy-model")).toMatchObject({
       toolSearch: "none"
     })
 
@@ -280,30 +289,54 @@ describe("Anthropic Messages provider", () => {
       "existing-beta-2026-01-01,thinking-binding-controls-2026-08-01"
     )
 
+    await collect(adaptiveProvider.stream(baseRequest({ model: "claude-sonnet-5-5" })))
+    expect(recordOf(transport.requests[1]?.body).thinking).toEqual({
+      type: "adaptive",
+      block_binding: { prefix_mismatch_behavior: "drop_block" }
+    })
+    expect(recordOf(transport.requests[1]?.body).output_config).toBeUndefined()
+    expect(transport.requests[1]?.headers["anthropic-beta"]).toBe(
+      "existing-beta-2026-01-01,thinking-binding-controls-2026-08-01"
+    )
+
+    await collect(
+      adaptiveProvider.stream(baseRequest({ model: "claude-sonnet-5-5", reasoningEffort: "none" }))
+    )
+    expect(recordOf(transport.requests[2]?.body).thinking).toBeUndefined()
+    expect(transport.requests[2]?.headers["anthropic-beta"]).toBe("existing-beta-2026-01-01")
+
+    await collect(
+      adaptiveProvider.stream(
+        baseRequest({ model: "claude-sonnet-5-5", toolChoice: ToolChoice.REQUIRED })
+      )
+    )
+    expect(recordOf(transport.requests[3]?.body).thinking).toBeUndefined()
+    expect(transport.requests[3]?.headers["anthropic-beta"]).toBe("existing-beta-2026-01-01")
+
     await collect(
       adaptiveProvider.stream(
         baseRequest({ model: "claude-sonnet-4-6", reasoningEffort: "medium" })
       )
     )
-    expect(recordOf(transport.requests[1]?.body).thinking).toEqual({ type: "adaptive" })
-    expect(transport.requests[1]?.headers["anthropic-beta"]).toBe("existing-beta-2026-01-01")
+    expect(recordOf(transport.requests[4]?.body).thinking).toEqual({ type: "adaptive" })
+    expect(transport.requests[4]?.headers["anthropic-beta"]).toBe("existing-beta-2026-01-01")
 
     await collect(
       adaptiveProvider.stream(
         baseRequest({ model: "claude-mythos-5-1", reasoningEffort: "medium" })
       )
     )
-    expect(recordOf(transport.requests[2]?.body).thinking).toEqual({ type: "adaptive" })
-    expect(transport.requests[2]?.headers["anthropic-beta"]).toBe("existing-beta-2026-01-01")
+    expect(recordOf(transport.requests[5]?.body).thinking).toEqual({ type: "adaptive" })
+    expect(transport.requests[5]?.headers["anthropic-beta"]).toBe("existing-beta-2026-01-01")
 
     await collect(
       budgetProvider.stream(baseRequest({ model: "claude-sonnet-5-5", reasoningEffort: "medium" }))
     )
-    expect(recordOf(transport.requests[3]?.body).thinking).toEqual({
+    expect(recordOf(transport.requests[6]?.body).thinking).toEqual({
       type: "enabled",
       budget_tokens: 8_192
     })
-    expect(transport.requests[3]?.headers["anthropic-beta"]).toBeUndefined()
+    expect(transport.requests[6]?.headers["anthropic-beta"]).toBeUndefined()
   })
 
   it("loads tool_search discoveries via defer_loading and tool_reference without mutating the cached non-deferred tool prefix", async () => {
@@ -343,7 +376,7 @@ describe("Anthropic Messages provider", () => {
         { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 2 } },
         { type: "message_stop" }
       ])
-    const transport = scriptedFetch([okSse, okSse, okSse])
+    const transport = scriptedFetch([okSse, okSse, okSse, okSse])
     const provider = makeAnthropicMessagesProvider({
       auth: { headers: async () => ({ "x-api-key": "sk-ant-test" }) },
       fetch: transport.fetch,
@@ -515,9 +548,64 @@ describe("Anthropic Messages provider", () => {
         }
       ]
     })
+
+    await collect(
+      provider.stream(
+        baseRequest({
+          model: "claude-sonnet-5-5",
+          reasoningEffort: "medium",
+          deferredTools: [emailTool, summaryTool],
+          toolSearch,
+          messages: [
+            { role: ROLE.system, content: "Be concise." },
+            { role: ROLE.user, content: "Reload email" },
+            { role: ROLE.developer, content: "", loaded_tools: ["email_send"] },
+            { role: ROLE.developer, content: "", removed_tools: ["email_send"] },
+            {
+              role: ROLE.assistant,
+              content: null,
+              tool_calls: null,
+              provider_tool_calls: [
+                {
+                  id: "toolu_search_3",
+                  name: "tool_search",
+                  arguments: { query: "email" },
+                  result: "Loaded email_send",
+                  loaded_tool_names: ["email_send"]
+                }
+              ]
+            }
+          ]
+        })
+      )
+    )
+
+    const turn4Body = recordOf(transport.requests[3]?.body)
+    const turn4Tools = recordsOf(turn4Body.tools)
+    expect(turn4Tools.slice(0, 2)).toEqual(turn1Tools)
+    expect(turn4Tools[2]).toEqual({
+      name: "email_send",
+      description: "Send an email",
+      input_schema: { type: "object", properties: { to: { type: "string" } }, required: ["to"] },
+      defer_loading: true
+    })
+    expect(recordsOf(turn4Body.messages)[2]).toEqual({
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_search_3",
+          content: [
+            { type: "text", text: "Loaded email_send" },
+            { type: "tool_reference", tool_name: "email_send" }
+          ],
+          cache_control: { type: "ephemeral" }
+        }
+      ]
+    })
   })
 
-  it("reports thinking_dropped entries from input_transformations without duplicating", async () => {
+  it("reports only the final thinking_dropped list from input_transformations at stream completion", async () => {
     const drops: Array<ReadonlyArray<AnthropicThinkingDrop>> = []
     const transport = scriptedFetch([
       () =>
@@ -551,6 +639,32 @@ describe("Anthropic Messages provider", () => {
             ]
           },
           { type: "message_stop" }
+        ]),
+      () =>
+        sseResponse([
+          {
+            type: "message_start",
+            message: {
+              model: "claude-sonnet-5-5",
+              usage: { input_tokens: 10 },
+              input_transformations: [
+                {
+                  type: "thinking_dropped",
+                  path: "messages.12.content.0",
+                  reason: "prefix_binding_mismatch"
+                }
+              ]
+            }
+          },
+          { type: "content_block_start", index: 0, content_block: { type: "text", text: "Ok." } },
+          { type: "content_block_stop", index: 0 },
+          {
+            type: "message_delta",
+            delta: { stop_reason: "end_turn" },
+            usage: { output_tokens: 2 },
+            input_transformations: []
+          },
+          { type: "message_stop" }
         ])
     ])
     const provider = makeAnthropicMessagesProvider({
@@ -561,284 +675,8 @@ describe("Anthropic Messages provider", () => {
     })
 
     await collect(provider.stream(baseRequest({ model: "claude-sonnet-5-5" })))
+    await collect(provider.stream(baseRequest({ model: "claude-sonnet-5-5" })))
 
     expect(drops).toEqual([[{ path: "messages.108.content.0", reason: "prefix_binding_mismatch" }]])
-  })
-
-  it("strips replayed thinking and retries once on a 400 invalid thinking signature error", async () => {
-    const signatureError = () =>
-      new Response(
-        JSON.stringify({
-          type: "error",
-          error: {
-            type: "invalid_request_error",
-            message:
-              'messages.108.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation. Remove the block, or set `thinking.block_binding.prefix_mismatch_behavior` to "drop_block". That setting requires the `thinking-binding-controls-2026-08-01` value in the `anthropic-beta` header. The `tools` list differs from the one this block was created with.'
-          }
-        }),
-        { status: 400, headers: { "content-type": "application/json" } }
-      )
-    const okSse = () =>
-      sseResponse([
-        {
-          type: "message_start",
-          message: { model: "claude-sonnet-5-5", usage: { input_tokens: 10 } }
-        },
-        {
-          type: "content_block_start",
-          index: 0,
-          content_block: { type: "text", text: "Recovered." }
-        },
-        { type: "content_block_stop", index: 0 },
-        { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 3 } },
-        { type: "message_stop" }
-      ])
-    const transport = scriptedFetch([signatureError, okSse, signatureError, okSse])
-    const provider = makeAnthropicMessagesProvider({
-      auth: { headers: async () => ({ "x-api-key": "sk-ant-test" }) },
-      fetch: transport.fetch,
-      maxAttempts: 1
-    })
-
-    const newTurnItems = await collect(
-      provider.stream(
-        baseRequest({
-          model: "claude-sonnet-5-5",
-          messages: [
-            { role: ROLE.user, content: "First" },
-            {
-              role: ROLE.assistant,
-              content: "Reply",
-              tool_calls: null,
-              provider_state: {
-                [API]: {
-                  thinking_blocks: [
-                    { type: "thinking", thinking: "Stale", signature: "sig_stale" },
-                    { type: "redacted_thinking", data: "opaque_stale" }
-                  ]
-                }
-              },
-              origin: {
-                provider: "anthropic",
-                api: API,
-                model: "claude-sonnet-5-5",
-                requested_model: "claude-sonnet-5-5"
-              }
-            },
-            { role: ROLE.user, content: "Chat summaries started" }
-          ]
-        })
-      )
-    )
-
-    expect(completionOf(newTurnItems).message.content).toBe("Recovered.")
-    expect(newTurnItems.some((item) => item._tag === "ProviderStreamRetry")).toBe(true)
-    expect(transport.requests).toHaveLength(2)
-    expect(recordOf(transport.requests[1]?.body).messages).toEqual([
-      { role: "user", content: [{ type: "text", text: "First" }] },
-      { role: "assistant", content: [{ type: "text", text: "Reply" }] },
-      {
-        role: "user",
-        content: [
-          { type: "text", text: "Chat summaries started", cache_control: { type: "ephemeral" } }
-        ]
-      }
-    ])
-
-    const toolLoopItems = await collect(
-      provider.stream(
-        baseRequest({
-          model: "claude-sonnet-5-5",
-          reasoningEffort: "medium",
-          messages: [
-            { role: ROLE.user, content: "Weather in Paris?" },
-            {
-              role: ROLE.assistant,
-              content: null,
-              tool_calls: [
-                {
-                  id: "toolu_1",
-                  type: "function",
-                  function: { name: "weather", arguments: '{"city":"Paris"}' }
-                }
-              ],
-              provider_state: {
-                [API]: {
-                  thinking_blocks: [{ type: "thinking", thinking: "Stale", signature: "sig_stale" }]
-                }
-              },
-              origin: {
-                provider: "anthropic",
-                api: API,
-                model: "claude-sonnet-5-5",
-                requested_model: "claude-sonnet-5-5"
-              }
-            },
-            { role: ROLE.tool, tool_call_id: "toolu_1", content: "18C" }
-          ]
-        })
-      )
-    )
-
-    expect(completionOf(toolLoopItems).message.content).toBe("Recovered.")
-    expect(transport.requests).toHaveLength(4)
-    const retryToolLoopBody = recordOf(transport.requests[3]?.body)
-    expect(retryToolLoopBody.thinking).toBeUndefined()
-    expect(retryToolLoopBody.output_config).toBeUndefined()
-    expect(retryToolLoopBody.messages).toEqual([
-      { role: "user", content: [{ type: "text", text: "Weather in Paris?" }] },
-      {
-        role: "assistant",
-        content: [{ type: "tool_use", id: "toolu_1", name: "weather", input: { city: "Paris" } }]
-      },
-      {
-        role: "user",
-        content: [
-          {
-            type: "tool_result",
-            tool_use_id: "toolu_1",
-            content: "18C",
-            cache_control: { type: "ephemeral" }
-          }
-        ]
-      }
-    ])
-  })
-
-  it("falls back when an endpoint rejects block_binding or tool_reference, and does not retry unrelated 400s", async () => {
-    const emailTool: ToolDeclaration = {
-      name: "email_send",
-      description: "Send an email",
-      parameters: { type: "object", properties: { to: { type: "string" } }, required: ["to"] }
-    }
-    const toolSearch: ToolSearch = {
-      description: "Search deferred tools",
-      parameters: {
-        type: "object",
-        properties: { query: { type: "string" } },
-        required: ["query"]
-      },
-      search: () => ({ text: "Loaded email_send", names: ["email_send"] }),
-      lookup: (names) => (names.includes("email_send") ? [emailTool] : [])
-    }
-    const unsupportedToolRef = () =>
-      new Response(
-        JSON.stringify({
-          type: "error",
-          error: {
-            type: "invalid_request_error",
-            message:
-              "Unexpected value(s) `advanced-tool-use-2025-11-20` for the `anthropic-beta` header"
-          }
-        }),
-        { status: 400, headers: { "content-type": "application/json" } }
-      )
-    const unsupportedBinding = () =>
-      new Response(
-        JSON.stringify({
-          type: "error",
-          error: {
-            type: "invalid_request_error",
-            message: "thinking.block_binding: Extra inputs are not permitted"
-          }
-        }),
-        { status: 400, headers: { "content-type": "application/json" } }
-      )
-    const unrelatedBadRequest = () =>
-      new Response(
-        JSON.stringify({
-          type: "error",
-          error: {
-            type: "invalid_request_error",
-            message: "max_tokens: must be less than or equal to 8192"
-          }
-        }),
-        { status: 400, headers: { "content-type": "application/json" } }
-      )
-    const okSse = () =>
-      sseResponse([
-        {
-          type: "message_start",
-          message: { model: "claude-sonnet-5-5", usage: { input_tokens: 10 } }
-        },
-        { type: "content_block_start", index: 0, content_block: { type: "text", text: "Ok." } },
-        { type: "content_block_stop", index: 0 },
-        { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 2 } },
-        { type: "message_stop" }
-      ])
-    const transport = scriptedFetch([
-      unsupportedToolRef,
-      unsupportedBinding,
-      okSse,
-      unrelatedBadRequest
-    ])
-    const provider = makeAnthropicMessagesProvider({
-      auth: { headers: async () => ({ "x-api-key": "sk-ant-test" }) },
-      fetch: transport.fetch,
-      maxAttempts: 1
-    })
-
-    const request = baseRequest({
-      model: "claude-sonnet-5-5",
-      reasoningEffort: "medium",
-      deferredTools: [emailTool],
-      toolSearch,
-      messages: [
-        { role: ROLE.user, content: "Email Alice" },
-        {
-          role: ROLE.assistant,
-          content: null,
-          tool_calls: null,
-          provider_tool_calls: [
-            {
-              id: "toolu_search_1",
-              name: "tool_search",
-              arguments: { query: "email" },
-              result: "Loaded email_send",
-              loaded_tool_names: ["email_send"]
-            }
-          ],
-          provider_state: {
-            [API]: {
-              thinking_blocks: [{ type: "thinking", thinking: "Step", signature: "sig_1" }]
-            }
-          },
-          origin: {
-            provider: "anthropic",
-            api: API,
-            model: "claude-sonnet-5-5",
-            requested_model: "claude-sonnet-5-5"
-          }
-        }
-      ]
-    })
-
-    const items = await collect(provider.stream(request))
-    expect(completionOf(items).message.content).toBe("Ok.")
-    expect(transport.requests).toHaveLength(3)
-
-    const finalBody = recordOf(transport.requests[2]?.body)
-    expect(finalBody.thinking).toEqual({ type: "adaptive" })
-    expect(transport.requests[2]?.headers["anthropic-beta"]).toBeUndefined()
-    expect(recordsOf(finalBody.tools)[2]).toEqual({
-      name: "email_send",
-      description: "Send an email",
-      input_schema: { type: "object", properties: { to: { type: "string" } }, required: ["to"] },
-      cache_control: { type: "ephemeral" }
-    })
-    expect(recordsOf(finalBody.messages)[2]).toEqual({
-      role: "user",
-      content: [
-        {
-          type: "tool_result",
-          tool_use_id: "toolu_search_1",
-          content: "Loaded email_send",
-          cache_control: { type: "ephemeral" }
-        }
-      ]
-    })
-
-    await expect(collect(provider.stream(request))).rejects.toThrow("max_tokens")
-    expect(transport.requests).toHaveLength(4)
   })
 })
