@@ -113,6 +113,7 @@ interface PayloadContext {
 
 const DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 const IMAGE_OMITTED = "(image omitted: this model does not take image input)"
+const SKIP_THOUGHT_SIGNATURE_VALIDATOR = "skip_thought_signature_validator"
 
 const THINKING_BUDGETS: Readonly<Record<string, number>> = {
   minimal: 512,
@@ -125,7 +126,8 @@ const THINKING_LEVELS: Readonly<Record<string, string>> = {
   minimal: "MINIMAL",
   low: "LOW",
   medium: "MEDIUM",
-  high: "HIGH"
+  high: "HIGH",
+  xhigh: "XHIGH"
 }
 
 const textContent = (message: ChatMessage, label: string): string => {
@@ -217,7 +219,8 @@ const assistantItem = (
           id: call.id,
           name: call.name,
           args: isRecord(call.arguments) ? call.arguments : {}
-        }
+        },
+        thoughtSignature: SKIP_THOUGHT_SIGNATURE_VALIDATOR
       }
     ]),
     ...runtimeCalls.map((call): [string, GeminiPart] => [
@@ -227,7 +230,8 @@ const assistantItem = (
           id: call.id,
           name: call.function.name,
           args: parseToolArgs(call.function.arguments)
-        }
+        },
+        thoughtSignature: SKIP_THOUGHT_SIGNATURE_VALIDATOR
       }
     ])
   ])
@@ -270,7 +274,9 @@ const thinkingConfigOf = (
   mode: GeminiThinkingMode
 ): JsonObject | undefined => {
   if (effort === undefined || mode === GEMINI_THINKING_MODE.none) return undefined
-  if (effort === "none") return { thinkingBudget: 0 }
+  if (effort === "none") {
+    return mode === GEMINI_THINKING_MODE.budget ? { thinkingBudget: 0 } : undefined
+  }
   if (mode === GEMINI_THINKING_MODE.level) {
     const level = THINKING_LEVELS[effort]
     return level === undefined ? undefined : { includeThoughts: true, thinkingLevel: level }
@@ -577,7 +583,7 @@ export const makeGoogleGeminiProvider = (
       : STRUCTURED_OUTPUT_SUPPORT.none,
     asyncTools: "message",
     steering: "boundary",
-    toolSearch: "client",
+    toolSearch: "none",
     ...(imageInput ? { imageInput: { limits: undefined } } : {})
   })
   const fetch = options.fetch ?? globalThis.fetch

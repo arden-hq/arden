@@ -21,6 +21,7 @@ import {
 } from "../src/providers/chat-completions/provider.js"
 import { statusFailureCode as anthropicStatusCode } from "../src/providers/anthropic-messages/provider.js"
 import { statusFailureCode as geminiStatusCode } from "../src/providers/google-gemini/provider.js"
+import { statusFailureCode as interactionsStatusCode } from "../src/providers/google-interactions/provider.js"
 import { statusFailureCode as responsesStatusCode } from "../src/providers/openai-responses/provider.js"
 
 const REJECTIONS: ReadonlyArray<
@@ -183,6 +184,7 @@ describe("rejection classification", () => {
     expect(on(chatCompletionsStatusCode)).toEqual(expected)
     expect(on(anthropicStatusCode)).toEqual(expected)
     expect(on(geminiStatusCode)).toEqual(expected)
+    expect(on(interactionsStatusCode)).toEqual(expected)
     expect(on((status, body) => responsesStatusCode(status, body ?? null))).toEqual(expected)
   })
 

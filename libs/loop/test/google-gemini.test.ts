@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import type { ModelProviderRequest } from "../src/contracts/index.js"
 import { ToolChoice } from "../src/contracts/index.js"
 import { API, makeGoogleGeminiProvider } from "../src/providers/google-gemini/provider.js"
-import { collect, completionOf, recordOf, scriptedFetch, sseResponse } from "./kit.js"
+import { collect, completionOf, recordOf, recordsOf, scriptedFetch, sseResponse } from "./kit.js"
 
 const baseRequest = (overrides: Partial<ModelProviderRequest> = {}): ModelProviderRequest => ({
   messages: [
@@ -140,6 +140,85 @@ describe("Google Gemini provider", () => {
           }
         }
       ]
+    })
+  })
+
+  it("reports toolSearch none, skips thinkingBudget 0 in level mode, and adds skip_thought_signature_validator on cross-route tool calls", async () => {
+    const okSse = () =>
+      sseResponse([
+        {
+          modelVersion: "gemini-3.1-pro-preview",
+          candidates: [
+            { content: { role: "model", parts: [{ text: "18C." }] }, finishReason: "STOP" }
+          ],
+          usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 3 }
+        }
+      ])
+    const transport = scriptedFetch([okSse, okSse])
+    const provider = makeGoogleGeminiProvider({
+      auth: { headers: async () => ({ "x-goog-api-key": "AIza-test" }) },
+      thinkingMode: "level",
+      fetch: transport.fetch,
+      maxAttempts: 1
+    })
+
+    expect(await provider.capabilities?.("gemini-3.1-pro-preview")).toMatchObject({
+      toolSearch: "none"
+    })
+
+    await collect(
+      provider.stream(
+        baseRequest({
+          model: "gemini-3.1-pro-preview",
+          reasoningEffort: "none",
+          messages: [
+            { role: ROLE.user, content: "Weather in Paris?" },
+            {
+              role: ROLE.assistant,
+              content: null,
+              tool_calls: [
+                {
+                  id: "call_ext_1",
+                  type: "function",
+                  function: { name: "weather", arguments: '{"city":"Paris"}' }
+                }
+              ],
+              origin: {
+                provider: "openai",
+                api: "openai-responses",
+                model: "gpt-5.4",
+                requested_model: "gpt-5.4"
+              }
+            },
+            { role: ROLE.tool, tool_call_id: "call_ext_1", content: "18C" }
+          ]
+        })
+      )
+    )
+
+    const firstBody = recordOf(transport.requests[0]?.body)
+    expect(firstBody.generationConfig).toBeUndefined()
+    const firstContents = recordsOf(firstBody.contents)
+    expect(firstContents[1]).toEqual({
+      role: "model",
+      parts: [
+        {
+          functionCall: { id: "call_ext_1", name: "weather", args: { city: "Paris" } },
+          thoughtSignature: "skip_thought_signature_validator"
+        }
+      ]
+    })
+
+    await collect(
+      provider.stream(
+        baseRequest({
+          model: "gemini-4-hydrogen",
+          reasoningEffort: "xhigh"
+        })
+      )
+    )
+    expect(recordOf(transport.requests[1]?.body).generationConfig).toEqual({
+      thinkingConfig: { includeThoughts: true, thinkingLevel: "XHIGH" }
     })
   })
 })

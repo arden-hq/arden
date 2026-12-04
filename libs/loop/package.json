@@ -31,6 +31,11 @@
       "types": "./dist/providers/google-gemini/provider.d.ts",
       "import": "./dist/providers/google-gemini/provider.js"
     },
+    "./providers/google-interactions": {
+      "arden-source": "./src/providers/google-interactions/provider.ts",
+      "types": "./dist/providers/google-interactions/provider.d.ts",
+      "import": "./dist/providers/google-interactions/provider.js"
+    },
     "./provider-kit": {
       "arden-source": "./src/providers/kit/index.ts",
       "types": "./dist/providers/kit/index.d.ts",

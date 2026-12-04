@@ -1,0 +1,666 @@
+import { isRecord } from "@arden-hq/std/json"
+import { parseJsonText } from "@arden-hq/std/json-text"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import {
+  CONTENT_BLOCK_TYPE,
+  MODEL_PROVIDER_PROTOCOL,
+  STRUCTURED_OUTPUT_SUPPORT,
+  ToolChoice,
+  type AssistantMessage,
+  type ChatMessage,
+  type JsonObject,
+  type ModelCapabilities,
+  type ModelProvider,
+  type ModelProviderRequest,
+  type ProviderToolCall,
+  type ToolDeclaration
+} from "../../contracts/index.js"
+import { isToolCallPart, loadedToolNames } from "../../contracts/helpers.js"
+import { PROVIDER_ERROR_CODE, type ProviderErrorCode } from "../../errors.js"
+import {
+  checkTransportOptions,
+  contextBlockText,
+  DEFAULT_MAX_ATTEMPTS,
+  isImageMediaType,
+  isToolSearchCall,
+  MISSING_TOOL_OUTPUT,
+  orderToolHistory,
+  projectToolHistory,
+  ProviderError,
+  rendersAsText,
+  sameRoute,
+  streamSse,
+  TOOL_SEARCH_TOOL_NAME,
+  type MessageRoute,
+  type ProviderAuth,
+  type ToolHistoryBatch,
+  type ToolHistoryWire
+} from "../kit/index.js"
+import {
+  bareModelId,
+  interactionsCapabilities,
+  normalizeThinkingLevel,
+  SKIP_THOUGHT_SIGNATURE_VALIDATOR,
+  statusFailureCode
+} from "./capabilities.js"
+import { API, makeGoogleInteractionsStreamMapper } from "./stream.js"
+
+export {
+  interactionsCapabilities,
+  normalizeThinkingLevel,
+  SKIP_THOUGHT_SIGNATURE_VALIDATOR,
+  statusFailureCode,
+  usesInteractionsApi,
+  type GeminiInteractionsCapabilities,
+  type GeminiThinkingLevel
+} from "./capabilities.js"
+export { API, errorFrameFailure } from "./stream.js"
+export type { ProviderAuth, ProviderAuthHeadersOptions } from "../kit/index.js"
+
+export class GoogleInteractionsProviderError extends ProviderError {
+  override readonly name = "GoogleInteractionsProviderError"
+  constructor(message: string, code: ProviderErrorCode = "provider_error") {
+    super(message, { code, retryable: false })
+  }
+}
+
+type InteractionContentPart =
+  | { readonly type: "text"; readonly text: string }
+  | { readonly type: "image"; readonly data: string; readonly mime_type: string }
+
+interface InteractionFunctionDeclaration {
+  readonly type: "function"
+  readonly name: string
+  readonly description: string
+  readonly parameters: Readonly<Record<string, unknown>>
+}
+
+type InteractionTool =
+  | InteractionFunctionDeclaration
+  | {
+      readonly type: "tool_search"
+      readonly execution: "client"
+      readonly name: string
+      readonly description: string
+      readonly parameters: Readonly<Record<string, unknown>>
+    }
+
+type InteractionFunctionResultPart =
+  | { readonly type: "text"; readonly text: string }
+  | InteractionFunctionDeclaration
+
+type InteractionStep =
+  | { readonly type: "user_input"; readonly content: ReadonlyArray<InteractionContentPart> }
+  | { readonly type: "system_input"; readonly content: ReadonlyArray<InteractionContentPart> }
+  | { readonly type: "model_output"; readonly content: ReadonlyArray<InteractionContentPart> }
+  | { readonly type: "thought"; readonly signature: string }
+  | {
+      readonly type: "function_call"
+      readonly id: string
+      readonly name: string
+      readonly arguments: Readonly<Record<string, unknown>>
+      readonly signature?: string
+    }
+  | {
+      readonly type: "function_result"
+      readonly call_id: string
+      readonly name: string
+      readonly result: ReadonlyArray<InteractionFunctionResultPart>
+    }
+  | JsonObject
+
+interface OrderedItem {
+  readonly steps: ReadonlyArray<InteractionStep>
+  readonly callIds: ReadonlyArray<string>
+  readonly answerId: string | undefined
+}
+
+export interface GoogleInteractionsPayload {
+  readonly [key: string]: unknown
+  readonly model: string
+  readonly store: false
+  readonly stream: true
+  readonly system_instruction?: string
+  readonly input: ReadonlyArray<InteractionStep>
+  readonly tools?: ReadonlyArray<InteractionTool>
+  readonly response_mime_type?: "application/json"
+  readonly response_format?: Readonly<Record<string, unknown>>
+  readonly generation_config?: Readonly<Record<string, unknown>>
+}
+
+interface PayloadContext {
+  readonly providerId: string
+  readonly label: string
+  readonly structuredOutput: boolean
+  readonly imageInput: boolean
+}
+
+const DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+const IMAGE_OMITTED = "(image omitted: this model does not take image input)"
+
+const textContent = (message: ChatMessage, label: string): string => {
+  if (typeof message.content === "string") return message.content
+  if (message.content === null || message.content === undefined) return ""
+  throw new GoogleInteractionsProviderError(
+    `${label} supports text-only ${message.role} message content`
+  )
+}
+
+const parseToolArgs = (raw: string): Readonly<Record<string, unknown>> => {
+  if (raw.trim().length === 0) return {}
+  try {
+    const parsed: unknown = parseJsonText(raw)
+    return isRecord(parsed) ? parsed : { value: parsed }
+  } catch {
+    return {}
+  }
+}
+
+const userParts = (
+  content: string | null | undefined | ReadonlyArray<unknown>,
+  imageInput: boolean,
+  label: string
+): ReadonlyArray<InteractionContentPart> => {
+  if (typeof content === "string")
+    return content.length === 0 ? [] : [{ type: "text", text: content }]
+  if (content === null || content === undefined) return []
+  return content.flatMap((block): ReadonlyArray<InteractionContentPart> => {
+    if (isRecord(block) && block.type === CONTENT_BLOCK_TYPE.text && typeof block.text === "string")
+      return block.text.length === 0 ? [] : [{ type: "text", text: block.text }]
+    const context = contextBlockText(block)
+    if (context !== undefined) return [{ type: "text", text: context }]
+    if (isRecord(block) && block.type === CONTENT_BLOCK_TYPE.image) {
+      if (!imageInput) return [{ type: "text", text: IMAGE_OMITTED }]
+      if (
+        isImageMediaType(block.media_type) &&
+        typeof block.data === "string" &&
+        block.data.length > 0
+      ) {
+        return [{ type: "image", data: block.data, mime_type: block.media_type }]
+      }
+    }
+    throw new GoogleInteractionsProviderError(`${label} received unsupported user content`)
+  })
+}
+
+const searchesOf = (message: AssistantMessage): ReadonlyArray<ProviderToolCall> =>
+  (message.provider_tool_calls ?? []).filter(isToolSearchCall)
+
+const preloadedToolNames = (
+  messages: ReadonlyArray<ChatMessage>,
+  activeLoaded: ReadonlySet<string>,
+  core: ReadonlySet<string>
+): ReadonlySet<string> => {
+  const preloaded = new Set<string>()
+  for (const message of messages) {
+    if (message.role !== ROLE.developer) continue
+    for (const name of message.loaded_tools ?? []) {
+      if (activeLoaded.has(name) && !core.has(name)) preloaded.add(name)
+    }
+    for (const name of message.removed_tools ?? []) preloaded.delete(name)
+  }
+  return preloaded
+}
+
+const toFunctionDeclaration = (
+  tool: ToolDeclaration,
+  fail: (message: string) => Error
+): InteractionFunctionDeclaration => {
+  if (tool.hosted === true) throw fail(`has no hosted tool ${tool.name}`)
+  return {
+    type: "function",
+    name: tool.name,
+    description: tool.description,
+    parameters: tool.parameters
+  }
+}
+
+const isJsonObject = (value: unknown): value is JsonObject => isRecord(value)
+
+const replaySteps = (
+  message: AssistantMessage,
+  route: MessageRoute
+): ReadonlyArray<JsonObject> | undefined => {
+  if (message.origin === undefined || !sameRoute(message.origin, route)) return undefined
+  const state = message.provider_state?.[API]
+  const raw = isRecord(state) ? state.steps : undefined
+  if (!Array.isArray(raw) || raw.length === 0) return undefined
+  const valid = raw.filter(isJsonObject)
+  return valid.length > 0 ? valid : undefined
+}
+
+const assistantItem = (
+  message: AssistantMessage,
+  route: MessageRoute,
+  label: string,
+  callNames: Map<string, string>
+): OrderedItem | undefined => {
+  const searches = searchesOf(message)
+  const runtimeCalls = message.tool_calls ?? []
+  for (const call of searches) callNames.set(call.id, call.name)
+  for (const call of runtimeCalls) callNames.set(call.id, call.function.name)
+  const callIds = [...searches.map((c) => c.id), ...runtimeCalls.map((c) => c.id)]
+
+  const replayed = replaySteps(message, route)
+  if (replayed !== undefined) {
+    return {
+      steps: replayed,
+      callIds,
+      answerId: undefined
+    }
+  }
+
+  const text = textContent(message, label)
+  const written = new Map<string, InteractionStep>([
+    ...searches.map((call): [string, InteractionStep] => [
+      call.id,
+      {
+        type: "function_call",
+        id: call.id,
+        name: call.name,
+        arguments: isRecord(call.arguments) ? call.arguments : {},
+        signature: SKIP_THOUGHT_SIGNATURE_VALIDATOR
+      }
+    ]),
+    ...runtimeCalls.map((call): [string, InteractionStep] => [
+      call.id,
+      {
+        type: "function_call",
+        id: call.id,
+        name: call.function.name,
+        arguments: parseToolArgs(call.function.arguments),
+        signature: SKIP_THOUGHT_SIGNATURE_VALIDATOR
+      }
+    ])
+  ])
+  const ordered = (message.output_parts ?? [])
+    .filter(isToolCallPart)
+    .map((part) => part.tool_call_id)
+  const callSteps = [
+    ...new Set([...ordered.filter((id) => written.has(id)), ...written.keys()])
+  ].flatMap((id) => {
+    const step = written.get(id)
+    return step === undefined ? [] : [step]
+  })
+  const steps: InteractionStep[] = [
+    ...(text.length === 0
+      ? []
+      : [{ type: "model_output" as const, content: [{ type: "text" as const, text }] }]),
+    ...callSteps
+  ]
+  if (steps.length === 0) return undefined
+  return { steps, callIds, answerId: undefined }
+}
+
+const searchResultParts = (input: {
+  readonly call: ProviderToolCall
+  readonly inlineTools: ReadonlyMap<string, InteractionFunctionDeclaration>
+}): ReadonlyArray<InteractionFunctionResultPart> => {
+  const declarations = [...new Set(input.call.loaded_tool_names ?? [])].flatMap(
+    (name): ReadonlyArray<InteractionFunctionDeclaration> => {
+      const found = input.inlineTools.get(name)
+      return found === undefined ? [] : [found]
+    }
+  )
+  const text = input.call.result
+  if (declarations.length === 0) {
+    return [
+      { type: "text", text: text === undefined || text.length === 0 ? MISSING_TOOL_OUTPUT : text }
+    ]
+  }
+  return [
+    ...(text === undefined || text.length === 0 ? [] : [{ type: "text" as const, text }]),
+    ...declarations
+  ]
+}
+
+const buildPayload = (
+  request: ModelProviderRequest,
+  context: PayloadContext
+): GoogleInteractionsPayload => {
+  const { label } = context
+  const fail = (message: string) => new GoogleInteractionsProviderError(`${label} ${message}`)
+  if (request.model.trim().length === 0) throw fail("needs a model ID")
+  if (request.responseFormat !== undefined && !context.structuredOutput)
+    throw fail("route does not constrain output to a JSON schema")
+
+  const caps = interactionsCapabilities(request.model)
+  const search = request.toolSearch
+  const tools: InteractionTool[] = []
+  const inlineSearchTools = new Map<string, InteractionFunctionDeclaration>()
+
+  if (search === undefined) {
+    for (const tool of request.tools) tools.push(toFunctionDeclaration(tool, fail))
+  } else {
+    const core = new Set(request.tools.map((tool) => tool.name))
+    const activeLoaded = loadedToolNames(request.messages)
+    for (const tool of request.tools) tools.push(toFunctionDeclaration(tool, fail))
+    if (caps.supportsToolSearch) {
+      const preloaded = preloadedToolNames(request.messages, activeLoaded, core)
+      tools.push({
+        type: "tool_search",
+        execution: "client",
+        name: TOOL_SEARCH_TOOL_NAME,
+        description: search.description,
+        parameters: search.parameters
+      })
+      for (const tool of search.lookup([...preloaded])) {
+        tools.push(toFunctionDeclaration(tool, fail))
+      }
+      const inlineNames = [...activeLoaded].filter(
+        (name) => !core.has(name) && !preloaded.has(name)
+      )
+      for (const tool of search.lookup(inlineNames)) {
+        inlineSearchTools.set(tool.name, toFunctionDeclaration(tool, fail))
+      }
+    } else {
+      tools.push({
+        type: "function",
+        name: TOOL_SEARCH_TOOL_NAME,
+        description: search.description,
+        parameters: search.parameters
+      })
+      const loaded = [...activeLoaded].filter((name) => !core.has(name))
+      for (const tool of search.lookup(loaded)) {
+        tools.push(toFunctionDeclaration(tool, fail))
+      }
+    }
+  }
+
+  const names = tools.map((tool) => tool.name)
+  const repeated = names.find((name, index) => names.indexOf(name) !== index)
+  if (repeated !== undefined) throw fail(`declares the tool ${repeated} twice`)
+  if (request.toolChoice === ToolChoice.REQUIRED && tools.length === 0)
+    throw fail("needs at least one function tool for a required tool choice")
+
+  const projected = projectToolHistory({ messages: request.messages, nativeAsync: false })
+  const leading = projected.findIndex((message) => message.role !== ROLE.system)
+  const systemText = (leading < 0 ? projected : projected.slice(0, leading))
+    .map((message) => textContent(message, label))
+    .filter((text) => text.length > 0)
+    .join("\n\n")
+
+  const route: MessageRoute = {
+    provider: context.providerId,
+    api: API,
+    requested_model: request.model
+  }
+  const callNames = new Map<string, string>()
+  const instructionStepType = caps.supportsSystemInput ? "system_input" : "user_input"
+
+  const batches = (leading < 0 ? [] : projected.slice(leading)).flatMap(
+    (message): ReadonlyArray<ToolHistoryBatch<OrderedItem>> => {
+      switch (message.role) {
+        case ROLE.system:
+        case ROLE.developer: {
+          const text = textContent(message, label)
+          return text.length === 0
+            ? []
+            : [
+                {
+                  items: [
+                    {
+                      steps: [{ type: instructionStepType, content: [{ type: "text", text }] }],
+                      callIds: [],
+                      answerId: undefined
+                    }
+                  ],
+                  deferWhileCallsPending: true
+                }
+              ]
+        }
+        case ROLE.interaction: {
+          const content = rendersAsText(message)
+            ? [{ type: "text" as const, text: request.renderInteraction(message, "text") }]
+            : userParts(message.content, context.imageInput, label)
+          return content.length === 0
+            ? []
+            : [
+                {
+                  items: [
+                    {
+                      steps: [{ type: "user_input", content }],
+                      callIds: [],
+                      answerId: undefined
+                    }
+                  ],
+                  deferWhileCallsPending: !rendersAsText(message)
+                }
+              ]
+        }
+        case ROLE.user: {
+          const content = userParts(message.content, context.imageInput, label)
+          return content.length === 0
+            ? []
+            : [
+                {
+                  items: [
+                    {
+                      steps: [{ type: "user_input", content }],
+                      callIds: [],
+                      answerId: undefined
+                    }
+                  ],
+                  deferWhileCallsPending: true
+                }
+              ]
+        }
+        case ROLE.tool: {
+          const name = callNames.get(message.tool_call_id) ?? "tool"
+          return [
+            {
+              items: [
+                {
+                  steps: [
+                    {
+                      type: "function_result",
+                      call_id: message.tool_call_id,
+                      name,
+                      result: [{ type: "text", text: textContent(message, label) }]
+                    }
+                  ],
+                  callIds: [],
+                  answerId: message.tool_call_id
+                }
+              ],
+              deferWhileCallsPending: false
+            }
+          ]
+        }
+        case ROLE.handoff: {
+          const text = textContent(message, label)
+          return text.length === 0
+            ? []
+            : [
+                {
+                  items: [
+                    {
+                      steps: [{ type: "model_output", content: [{ type: "text", text }] }],
+                      callIds: [],
+                      answerId: undefined
+                    }
+                  ],
+                  deferWhileCallsPending: false
+                }
+              ]
+        }
+        case ROLE.assistant: {
+          const item = assistantItem(message, route, label, callNames)
+          if (item === undefined) return []
+          return [
+            {
+              items: [
+                item,
+                ...searchesOf(message).map((call): OrderedItem => ({
+                  steps: [
+                    {
+                      type: "function_result",
+                      call_id: call.id,
+                      name: call.name,
+                      result: searchResultParts({ call, inlineTools: inlineSearchTools })
+                    }
+                  ],
+                  callIds: [],
+                  answerId: call.id
+                }))
+              ],
+              deferWhileCallsPending: false
+            }
+          ]
+        }
+      }
+    }
+  )
+
+  const wire: ToolHistoryWire<OrderedItem> = {
+    name: "tool history",
+    calls: (item) => item.callIds.map((id) => ({ id, async: false })),
+    answers: (item) => (item.answerId === undefined ? undefined : { id: item.answerId }),
+    missingOutput: (callId) => ({
+      steps: [
+        {
+          type: "function_result",
+          call_id: callId,
+          name: callNames.get(callId) ?? "tool",
+          result: [{ type: "text", text: MISSING_TOOL_OUTPUT }]
+        }
+      ],
+      callIds: [],
+      answerId: callId
+    }),
+    fail: (message) => new GoogleInteractionsProviderError(`${label}: ${message}`)
+  }
+
+  const input = orderToolHistory(batches, wire).flatMap((item) => item.steps)
+  if (input.length === 0) throw fail("needs at least one non-system input message")
+
+  const thinkingLevel = normalizeThinkingLevel(request.model, request.reasoningEffort)
+  const toolChoice = (() => {
+    if (tools.length === 0) return undefined
+    if (request.toolChoice === ToolChoice.REQUIRED) return "any" as const
+    if (request.toolChoice === ToolChoice.NONE) return "none" as const
+    return undefined
+  })()
+  const generationConfig: Record<string, unknown> = {
+    ...(request.maxOutputTokens === undefined
+      ? {}
+      : { max_output_tokens: request.maxOutputTokens }),
+    ...(thinkingLevel === undefined
+      ? {}
+      : { thinking_level: thinkingLevel, thinking_summaries: "auto" }),
+    ...(toolChoice === undefined ? {} : { tool_choice: toolChoice })
+  }
+
+  return {
+    model: bareModelId(request.model),
+    store: false,
+    stream: true,
+    ...(systemText.length === 0 ? {} : { system_instruction: systemText }),
+    input,
+    ...(tools.length === 0 ? {} : { tools }),
+    ...(request.responseFormat === undefined
+      ? {}
+      : {
+          response_mime_type: "application/json",
+          response_format: request.responseFormat.schema
+        }),
+    ...(Object.keys(generationConfig).length === 0 ? {} : { generation_config: generationConfig })
+  }
+}
+
+export const makePayload = (
+  request: ModelProviderRequest,
+  context: PayloadContext
+): GoogleInteractionsPayload => {
+  try {
+    return buildPayload(request, context)
+  } catch (error) {
+    if (
+      error instanceof GoogleInteractionsProviderError &&
+      error.code === PROVIDER_ERROR_CODE.providerError
+    ) {
+      throw new GoogleInteractionsProviderError(error.message, PROVIDER_ERROR_CODE.requestInvalid)
+    }
+    throw error
+  }
+}
+
+export interface GoogleInteractionsProviderOptions {
+  readonly providerId?: string
+  readonly baseUrl?: string
+  readonly auth?: ProviderAuth
+  readonly fetch?: typeof globalThis.fetch
+  readonly idleTimeoutMs?: number
+  readonly maxAttempts?: number
+  readonly headers?: Readonly<Record<string, string>>
+  readonly structuredOutput?: boolean
+  readonly imageInput?: boolean
+  readonly generateId?: () => string
+  readonly capabilities?: ModelProvider["capabilities"]
+}
+
+export const makeGoogleInteractionsProvider = (
+  options: GoogleInteractionsProviderOptions = {}
+): ModelProvider => {
+  const providerId = options.providerId ?? "gemini"
+  if (providerId.trim().length === 0)
+    throw new GoogleInteractionsProviderError("A Google Interactions provider needs a provider id")
+  checkTransportOptions({
+    label: providerId,
+    idleTimeoutMs: options.idleTimeoutMs,
+    maxAttempts: options.maxAttempts,
+    errorClass: GoogleInteractionsProviderError
+  })
+  const baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/u, "")
+  const url = `${baseUrl}/interactions`
+  const structuredOutput = options.structuredOutput ?? true
+  const imageInput = options.imageInput ?? true
+  const context: PayloadContext = Object.freeze({
+    providerId,
+    label: providerId,
+    structuredOutput,
+    imageInput
+  })
+  const capabilitiesFor = (model: string): ModelCapabilities =>
+    Object.freeze({
+      hostedTools: Object.freeze([]),
+      structuredOutput: structuredOutput
+        ? STRUCTURED_OUTPUT_SUPPORT.native
+        : STRUCTURED_OUTPUT_SUPPORT.none,
+      asyncTools: "message",
+      steering: "boundary",
+      toolSearch: interactionsCapabilities(model).supportsToolSearch ? "client" : "none",
+      ...(imageInput ? { imageInput: { limits: undefined } } : {})
+    })
+  const fetch = options.fetch ?? globalThis.fetch
+  const generateId = options.generateId ?? (() => `call_${globalThis.crypto.randomUUID()}`)
+  return Object.freeze({
+    protocolVersion: MODEL_PROVIDER_PROTOCOL,
+    capabilities: options.capabilities ?? capabilitiesFor,
+    stream: (request: ModelProviderRequest) => {
+      const payload = makePayload(request, context)
+      return streamSse({
+        url,
+        body: payload,
+        fetch,
+        auth: options.auth,
+        headers: options.headers ?? {},
+        idleTimeoutMs: options.idleTimeoutMs ?? 120_000,
+        maxAttempts: options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
+        signal: request.signal,
+        label: providerId,
+        errorClass: GoogleInteractionsProviderError,
+        classifyStatus: statusFailureCode,
+        mapper: () =>
+          makeGoogleInteractionsStreamMapper({
+            requestedModel: request.model,
+            providerId,
+            label: providerId,
+            generateId,
+            toolSearch: request.toolSearch,
+            callsAllowed: request.toolChoice !== ToolChoice.NONE
+          })
+      })
+    }
+  })
+}
