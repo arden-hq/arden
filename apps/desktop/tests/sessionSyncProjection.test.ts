@@ -351,6 +351,82 @@ test("snapshot install preserves compacting state until cleared by progress", as
   }
 });
 
+test("reopening a retained chat installs live rows without entry motion and skips the live-marker reinstall", async () => {
+  GlobalRegistrator.register({ url: "http://localhost" });
+  const saved = getState();
+  const sessionId = "retained-reopen";
+  const events = [
+    framed(runStarted(sessionId, "run-r", "turn-r"), { sessionId, sequence: 1 }),
+    framed(
+      { type: "TEXT_MESSAGE_START", message_id: DRAFT_ID, record: { kind: "unowned" } },
+      { sessionId, sequence: 2 }
+    ),
+    framed(
+      { type: "TEXT_MESSAGE_CONTENT", message_id: DRAFT_ID, delta: "Live answer" },
+      { sessionId, sequence: 3 }
+    )
+  ];
+  const document = {
+    content: events.reduce(
+      applyOrThrow,
+      createSessionDocument({ history: idleHistory({ sessionId }), activeEvents: [] }).content
+    ),
+    run: { kind: "running" as const, runId: "run-r", turnId: "turn-r" }
+  };
+  const retained = selectSessionDocument(document).items;
+  expect(retained.some((row) => !row.suppressEntryMotion)).toBe(true);
+  const reduce = createSessionSyncReducer<SessionDocumentContent, FramedChatProjectionEvent>({
+    applyEvent: applySessionDocumentEvent
+  });
+  const opened = reduce(
+    createSessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>({ sessionId }),
+    { type: "observer_acquired", sessionId, initialMode: "cold" }
+  ).state;
+  const snapshot = { sequence: 3, document };
+  const catchingUp = reduce(opened, {
+    type: "snapshot_received",
+    sessionId,
+    generation: opened.generation,
+    snapshot
+  }).state;
+  const live = reduce(catchingUp, {
+    type: "live_received",
+    sessionId,
+    generation: opened.generation,
+    caughtUpThrough: 3
+  }).state;
+  try {
+    getState().setCurrentSession(sessionId);
+    materializeSessionSyncTransition({
+      sessionId,
+      generation: opened.generation,
+      frame: { type: "snapshot", snapshot },
+      previous: opened,
+      current: catchingUp
+    });
+    const installed = getState().order.flatMap((id) => {
+      const row = getState().messages.get(id);
+      return row === undefined ? [] : [row];
+    });
+    expect(installed.map((row) => row.id)).toEqual(retained.map((row) => row.id));
+    expect(installed.every((row) => row.suppressEntryMotion)).toBe(true);
+
+    getState().setHistory([]);
+    materializeSessionSyncTransition({
+      sessionId,
+      generation: opened.generation,
+      frame: { type: "live", caughtUpThrough: 3 },
+      previous: catchingUp,
+      current: live
+    });
+    expect(live.phase).toBe("live");
+    expect(getState().order).toEqual([]);
+  } finally {
+    setState(saved);
+    await GlobalRegistrator.unregister();
+  }
+});
+
 test("interleaved parallel tool args and text deltas coalesce in O(1) entries past 1,024 deltas", () => {
   const sessionId = "interleaved-deltas";
   const toolOne = "tc1";

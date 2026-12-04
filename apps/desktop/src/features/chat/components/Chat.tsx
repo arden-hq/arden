@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, use, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { createStore, type StoreApi } from "zustand";
 import { navigateToAutomations, navigateToSession, navigateToSpace } from "@/actions/navigation";
 import { continueRunInChat } from "@/actions/sessions";
 import { usePreview } from "@/components/domain/preview/usePreview";
@@ -20,6 +21,7 @@ import { BrowserPagesControl } from "@/features/chat/browser/BrowserPagesControl
 import { ApprovalBanner } from "@/features/chat/components/ApprovalBanner";
 import { ChatFindBar } from "@/features/chat/components/ChatFindBar";
 import { ChatLoadErrors, ChatQuestions } from "@/features/chat/components/ChatQuestions";
+import { ChatWork, type ChatWorkState } from "@/features/chat/components/chatQuestionHooks";
 import { Composer } from "@/features/chat/components/Composer";
 import { CHAT_BOTTOM_READER } from "@/components/ui/chatBottomReader";
 import { Messages } from "@/features/chat/components/Messages";
@@ -269,6 +271,20 @@ function RunCopyBar({ sessionId }: { sessionId: string }) {
   );
 }
 
+function ChatWorkRelay({ target }: { readonly target: StoreApi<ChatWorkState | null> }) {
+  const source = use(ChatWork);
+  useAfterLayout(() => {
+    if (source === null) return;
+    target.setState(source.getState(), true);
+    const unsubscribe = source.subscribe((work) => target.setState(work, true));
+    return () => {
+      unsubscribe();
+      target.setState(null, true);
+    };
+  }, [source, target]);
+  return null;
+}
+
 export function Chat({
   headerTitle,
   hostStatus
@@ -292,6 +308,7 @@ export function Chat({
   useChatTriage();
 
   const bottomStackRef = useRef<HTMLDivElement>(null);
+  const [work] = useState(() => createStore<ChatWorkState | null>(() => null));
   useAfterLayout(() => {
     const el = bottomStackRef.current;
     if (!el) return;
@@ -310,7 +327,7 @@ export function Chat({
       clearChatBottom(host);
       host.style.removeProperty("--chat-stage-h");
     };
-  }, [sessionId]);
+  }, []);
 
   const bottomStack = (
     <div
@@ -325,10 +342,10 @@ export function Chat({
       <WorkflowReconcilers />
       <ConnectionBanner />
       {sessionId && runCopy ? (
-        <>
+        <Fragment key={sessionId}>
           <ApprovalBanner />
           <RunCopyBar sessionId={sessionId} />
-        </>
+        </Fragment>
       ) : (
         <Composer />
       )}
@@ -358,14 +375,12 @@ export function Chat({
               {sessionId ? (
                 <ChatQuestions key={sessionId} sessionId={sessionId}>
                   <Messages />
-                  {bottomStack}
+                  <ChatWorkRelay target={work} />
                 </ChatQuestions>
               ) : (
-                <>
-                  <Messages key="none" />
-                  {bottomStack}
-                </>
+                <Messages key="none" />
               )}
+              <ChatWork value={work}>{bottomStack}</ChatWork>
             </div>
           </div>
         </div>

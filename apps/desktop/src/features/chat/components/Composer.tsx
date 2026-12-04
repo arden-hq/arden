@@ -58,19 +58,26 @@ import {
 import { useMounted } from "@/lib/react/useMounted";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useComposerPicker } from "@/features/chat/hooks/useComposerPicker";
-import { useComposerSend } from "@/features/chat/hooks/useComposerSend";
+import { useComposerSend, type Delivery } from "@/features/chat/hooks/useComposerSend";
+import { useAfterFrames } from "@/lib/react/useFrames";
 import { handleComposerKey } from "@/features/chat/lib/composerKeys";
 import { ComposerBanners } from "@/features/chat/components/ComposerBanners";
 import { answerInComposer } from "@/stores/questions";
 
 export function Composer(): React.JSX.Element {
   const sessionId = useStore((state) => state.currentSessionId);
-  return <SessionComposer key={sessionId ?? "new-chat"} sessionId={sessionId} />;
+  return <SessionComposer sessionId={sessionId} />;
 }
 
 function SessionComposer({ sessionId }: { sessionId: string | null }) {
   const mounted = useMounted();
   const { draft, typeDraft, writeDraft: setDraft, flushDraft } = useComposerDraft(sessionId);
+  const sessionChanged = useDepsChanged([sessionId]);
+  const [settledSessionId, setSettledSessionId] = useState(sessionId);
+  const switching = settledSessionId !== sessionId;
+  useAfterFrames(() => setSettledSessionId(sessionId), switching ? 2 : null, {
+    restartOn: [sessionId]
+  });
   const running = useStore((s) => s.running);
   const connected = useStore((s) => s.connected);
   const editingId = useStore((s) => s.editingId);
@@ -103,6 +110,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [caret, setCaret] = useState(0);
+  if (sessionChanged) setCaret(draft.length);
   const picker = useComposerPicker({
     draft,
     caret,
@@ -124,10 +132,22 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
     mounted,
     inputRef
   });
+  const [statusSessionId, setStatusSessionId] = useState(sessionId);
+  const statusHere = statusSessionId === sessionId;
+  const submitHere = (delivery?: Delivery) => {
+    setStatusSessionId(sessionId);
+    submit(delivery);
+  };
+  const attachHere = (source: Parameters<typeof attachFiles>[0]) => {
+    setStatusSessionId(sessionId);
+    return attachFiles(source);
+  };
+  const pendingHere = statusHere ? attachmentPendingCount : 0;
+  const errorHere = statusHere ? attachmentError : null;
   const hasDraft = draft.trim().length > 0;
   const hasAttachments = pendingImages.length > 0 || pendingFiles.length > 0;
   const hasContent = hasDraft || hasAttachments;
-  const disabled = outage || !connected || !hasContent || attachmentPendingCount > 0;
+  const disabled = outage || !connected || !hasContent || pendingHere > 0;
   const runningContentAction: ComposerAction = replyTo === null ? "queue" : "steer";
   const runningAction: ComposerAction = hasContent ? runningContentAction : "stop";
   const localCommand = !editingId && !queueEdit && !hasAttachments && parseBuiltinCommand(draft);
@@ -136,9 +156,11 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
 
   const [working, setWorking] = useState(false);
   const runningChanged = useDepsChanged([running]);
-  if (runningChanged) setWorking(false);
+  if (runningChanged || sessionChanged) setWorking(false);
   const showWorking = running && working;
-  useTimeout(() => setWorking(true), running ? 350 : null);
+  useTimeout(() => setWorking(true), running ? 350 : null, { restartOn: [sessionId] });
+
+  useAfterLayout(() => () => dictation.cancel(), [sessionId, dictation.cancel]);
 
   useAfterLayout(() => {
     const el = inputRef.current;
@@ -157,6 +179,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
   });
 
   const [dragOver, setDragOver] = useState(false);
+  if (sessionChanged && dragOver) setDragOver(false);
 
   function cancelEdit() {
     setEditingId(null);
@@ -200,16 +223,18 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
       queueFull={queueFull}
       working={showWorking}
       onStop={() => void stopRun()}
-      onSteer={() => submit("steer")}
+      onSteer={() => submitHere("steer")}
       dictation={canDictate ? <ComposerDictation dictation={dictation} /> : undefined}
     />
   );
 
   return (
     <ComposerStack>
-      <QueueCard onEdit={editQueuedMessage} />
+      <QueueCard key={sessionId ?? "new-chat"} onEdit={editQueuedMessage} />
       <ComposerWrap>
-        {sessionId !== null && <QuestionDock sessionId={sessionId} composer={formRef} />}
+        {sessionId !== null && (
+          <QuestionDock key={sessionId} sessionId={sessionId} composer={formRef} />
+        )}
         {pickerOpen && query !== null && (
           <CommandPicker
             referenceTargets={picker.referenceTargets}
@@ -225,7 +250,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
           ref={formRef}
           onSubmit={(e) => {
             e.preventDefault();
-            submit();
+            submitHere();
           }}
           onDragOver={(e) => {
             if (
@@ -262,7 +287,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
               setCaret(caretOffset(el));
               return;
             }
-            void attachFiles(Array.from(e.dataTransfer.files));
+            void attachHere(Array.from(e.dataTransfer.files));
           }}
           onPointerDown={(e) => {
             const target = e.target as HTMLElement;
@@ -288,7 +313,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
           data-thinking-state={showWorking ? "waiting" : "idle"}
         >
           <ComposerLayout role="full">
-            <HeightGlide snap={false} pin="end">
+            <HeightGlide snap={switching} pin="end">
               <ComposerPrelude>
                 <ComposerBanners
                   sessionId={sessionId}
@@ -308,10 +333,10 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                       : null
                   }
                   status={
-                    attachmentPendingCount > 0 || attachmentError || answer.error
+                    pendingHere > 0 || errorHere || answer.error
                       ? {
-                          alert: Boolean(attachmentError || answer.error),
-                          text: attachmentError ?? answer.error ?? "Attaching files…"
+                          alert: Boolean(errorHere || answer.error),
+                          text: errorHere ?? answer.error ?? "Attaching files…"
                         }
                       : null
                   }
@@ -324,11 +349,11 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
               multiple
               className="hidden"
               onChange={(event) => {
-                void attachFiles(event.target.files);
+                void attachHere(event.target.files);
                 event.target.value = "";
               }}
             />
-            <HeightGlide snap={false} pin="start" motion="fast">
+            <HeightGlide snap={switching} pin="start" motion="fast">
               <div ref={bodyRef} className="board-composer__body">
                 <ComposerInputRow>
                   <RichTextField
@@ -419,11 +444,11 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                         running,
                         inputRef,
                         editQueuedMessage,
-                        submit
+                        submit: submitHere
                       })
                     }
                     onPaste={(e) =>
-                      pasteIntoComposer(e, selectPendingFiles(useStore.getState()), attachFiles)
+                      pasteIntoComposer(e, selectPendingFiles(useStore.getState()), attachHere)
                     }
                     className="board-composer__input board-composer__editor min-w-0 flex-1 p-0 text-ink"
                   />

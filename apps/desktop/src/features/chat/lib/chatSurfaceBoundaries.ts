@@ -16,8 +16,34 @@ const OBSERVED_ATTRIBUTES = [
   "data-group-continues"
 ];
 
+interface BoundaryPlan {
+  readonly surfaces: readonly HTMLElement[];
+  readonly start: ReadonlySet<HTMLElement>;
+  readonly end: ReadonlySet<HTMLElement>;
+  readonly boundaries: ReadonlyMap<HTMLElement, "stack" | "block">;
+  readonly marked: readonly HTMLElement[];
+}
+
+const dirtyRoots = new Set<HTMLElement>();
+let projectionQueued = false;
+
+function scheduleProjection(root: HTMLElement): void {
+  dirtyRoots.add(root);
+  if (projectionQueued) return;
+  projectionQueued = true;
+  queueMicrotask(flushProjections);
+}
+
+function flushProjections(): void {
+  projectionQueued = false;
+  const roots = [...dirtyRoots].filter((root) => root.isConnected);
+  dirtyRoots.clear();
+  const plans = roots.map(planChatSurfaceBoundaries);
+  for (const plan of plans) applyChatSurfaceBoundaries(plan);
+}
+
 export function observeChatSurfaceBoundaries(root: HTMLElement): () => void {
-  const project = () => projectChatSurfaceBoundaries(root);
+  const project = () => scheduleProjection(root);
   const mutations = new MutationObserver(project);
   mutations.observe(root, {
     childList: true,
@@ -31,10 +57,11 @@ export function observeChatSurfaceBoundaries(root: HTMLElement): () => void {
   return () => {
     mutations.disconnect();
     size.disconnect();
+    dirtyRoots.delete(root);
   };
 }
 
-function projectChatSurfaceBoundaries(root: HTMLElement): void {
+function planChatSurfaceBoundaries(root: HTMLElement): BoundaryPlan {
   const allSurfaces = [...root.querySelectorAll<HTMLElement>(ROLES)];
   const surfaces = allSurfaces.filter(
     (surface) => surface.offsetParent !== null && getComputedStyle(surface).visibility !== "hidden"
@@ -67,11 +94,27 @@ function projectChatSurfaceBoundaries(root: HTMLElement): void {
       start.add(below);
     }
   }
-  for (const surface of allSurfaces) {
+  return {
+    surfaces: allSurfaces,
+    start,
+    end,
+    boundaries,
+    marked: [...root.querySelectorAll<HTMLElement>("[data-chat-boundary]")]
+  };
+}
+
+function applyChatSurfaceBoundaries({
+  surfaces,
+  start,
+  end,
+  boundaries,
+  marked
+}: BoundaryPlan): void {
+  for (const surface of surfaces) {
     setAttribute(surface, "data-chat-join-start", start.has(surface) ? "" : null);
     setAttribute(surface, "data-chat-join-end", end.has(surface) ? "" : null);
   }
-  for (const target of root.querySelectorAll<HTMLElement>("[data-chat-boundary]")) {
+  for (const target of marked) {
     if (!boundaries.has(target)) target.removeAttribute("data-chat-boundary");
   }
   for (const [target, value] of boundaries) setAttribute(target, "data-chat-boundary", value);

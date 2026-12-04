@@ -10,6 +10,7 @@ import { useAfterFrames } from "@/lib/react/useFrames";
 
 const PACE_FLOOR_CHARS_PER_FRAME = 24;
 const PACE_CATCH_UP_SHARE = 1 / 4;
+const noopSubscribe = (): (() => void) => () => {};
 
 function paceStep(backlog: number): number {
   if (backlog <= 0) return 0;
@@ -21,7 +22,10 @@ function paceStep(backlog: number): number {
 
 function usePacedText(content: string, active: boolean): string {
   const reduced = useReducedMotionConfig() ?? false;
-  const presented = useSyncExternalStore(subscribeWindowPresentation, isWindowPresented);
+  const presented = useSyncExternalStore(
+    active ? subscribeWindowPresentation : noopSubscribe,
+    isWindowPresented
+  );
   const pacing = active && !reduced && presented;
   const [shown, setShown] = useState(content);
   const caught = !pacing || !content.startsWith(shown);
@@ -53,6 +57,8 @@ export const AssistantProse = memo(function AssistantProse({
   readonly streaming: boolean;
   readonly beingFixed: boolean;
 }) {
+  const [wasStreaming, setWasStreaming] = useState(streaming);
+  if (streaming && !wasStreaming) setWasStreaming(true);
   const paced = usePacedText(content, streaming);
   const parts = useMemo(() => splitVisualizationProse(paced), [paced]);
   const settled = streaming ? undefined : content;
@@ -72,7 +78,7 @@ export const AssistantProse = memo(function AssistantProse({
                   key={`markdown:${index}`}
                   content={part.content}
                   streaming={streaming && index === parts.length - 1}
-                  live
+                  live={wasStreaming}
                   externalLinkFavicons
                   column
                   className="board-assistant__prose break-words"

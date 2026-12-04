@@ -317,10 +317,18 @@ export function useChatWindow({
 
   const firstIndex = snapshot.items[0]?.index;
 
+  const mountedRef = useRef(true);
   const [port] = useState<ScrollWindowPort>(() => {
     const redrawRange = (instance: Virtualizer<HTMLElement, Element>, sync: boolean) => {
       instance.setOptions({ ...instance.options, rangeExtractor: (range) => extractRange(range) });
       syncSnapshot(instance, sync);
+    };
+    let edgesQueued = false;
+    const commitEdges = () => {
+      edgesQueued = false;
+      if (!mountedRef.current) return;
+      const next = edgesRef.current;
+      setEdges((current) => (current === next ? current : next));
     };
     return {
       reveal: (key) => {
@@ -386,15 +394,22 @@ export function useChatWindow({
         }
         if (nextEdges !== edgesRef.current) {
           edgesRef.current = nextEdges;
-          flushSync(() => setEdges(nextEdges));
+          if (!edgesQueued) {
+            edgesQueued = true;
+            queueMicrotask(commitEdges);
+          }
         }
       }
     };
   });
 
   useAfterLayout(() => {
+    mountedRef.current = true;
     engine.bindWindow(port);
-    return () => engine.bindWindow(undefined);
+    return () => {
+      mountedRef.current = false;
+      engine.bindWindow(undefined);
+    };
   }, [engine, port]);
 
   useAfterLayout(() => {

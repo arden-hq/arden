@@ -58,6 +58,67 @@ type SessionListActions = Pick<
   | "removePendingSteer"
 >;
 
+export function reduceCurrentSession(
+  state: State,
+  currentSessionId: string | null,
+  options: { readonly transcript: "clear" | "keep" } = { transcript: "clear" }
+): Partial<State> {
+  const recordedSpaceKey = selectSessionSpaceKey(state, currentSessionId);
+  const sessionSpaceKey =
+    recordedSpaceKey === undefined ? state.spaces.openSpaceKey : recordedSpaceKey;
+  const spaces =
+    state.spaces.openSpaceKey === sessionSpaceKey
+      ? state.spaces
+      : reduceOpenSpace(state.spaces, sessionSpaceKey);
+  if (state.currentSessionId === currentSessionId) {
+    const patch: Partial<State> = {};
+    if (state.pendingSessionId !== null) patch.pendingSessionId = null;
+    if (spaces !== state.spaces) patch.spaces = spaces;
+    if (currentSessionId && state.pendingNewChatSpaceId !== null)
+      patch.pendingNewChatSpaceId = null;
+    return patch;
+  }
+  const view = blankSessionView();
+  const scoped = pickSessionScoped(view);
+  const sessionView = reduceSessionSelected(state.sessionView, currentSessionId);
+  if (options.transcript === "keep") {
+    const { messages: _messages, order: _order, ...restScoped } = scoped;
+    return {
+      spaces,
+      sessionView,
+      currentSessionId: sessionView.currentSessionId,
+      pendingSessionId: null,
+      pendingNewChatSpaceId: currentSessionId ? null : state.pendingNewChatSpaceId,
+      ...restScoped,
+      sourceFocus: null,
+      turnWork: new Map(),
+      turnWorkRequests: new Map(),
+      turnUi: new Map(),
+      activeActivityId: null,
+      inputTakenRunId: null,
+      runStatusLine: null
+    };
+  }
+  const pendingMessages = pendingSteerMessages(state.pendingSteers, currentSessionId);
+  const overlaid = overlayPendingSteers(view.messages, view.order, pendingMessages);
+  return {
+    spaces,
+    sessionView,
+    currentSessionId: sessionView.currentSessionId,
+    pendingSessionId: null,
+    pendingNewChatSpaceId: currentSessionId ? null : state.pendingNewChatSpaceId,
+    ...scoped,
+    sourceFocus: null,
+    ...commitRebuilt(state, overlaid.messages, overlaid.order),
+    turnWork: new Map(),
+    turnWorkRequests: new Map(),
+    turnUi: new Map(),
+    activeActivityId: null,
+    inputTakenRunId: null,
+    runStatusLine: null
+  };
+}
+
 export function createSessionListActions(set: StoreSet): SessionListActions {
   return {
     setSessions: (sessions) =>
@@ -99,43 +160,7 @@ export function createSessionListActions(set: StoreSet): SessionListActions {
       }),
     syncActiveRuns: (runs) => set((state) => reduceRunStatus(state, { activeRuns: runs })),
     setCurrentSession: (currentSessionId) => {
-      set((state) => {
-        const recordedSpaceKey = selectSessionSpaceKey(state, currentSessionId);
-        const sessionSpaceKey =
-          recordedSpaceKey === undefined ? state.spaces.openSpaceKey : recordedSpaceKey;
-        const spaces =
-          state.spaces.openSpaceKey === sessionSpaceKey
-            ? state.spaces
-            : reduceOpenSpace(state.spaces, sessionSpaceKey);
-        if (state.currentSessionId === currentSessionId) {
-          const patch: Partial<State> = {};
-          if (state.pendingSessionId !== null) patch.pendingSessionId = null;
-          if (spaces !== state.spaces) patch.spaces = spaces;
-          if (currentSessionId && state.pendingNewChatSpaceId !== null)
-            patch.pendingNewChatSpaceId = null;
-          return patch;
-        }
-        const view = blankSessionView();
-        const pendingMessages = pendingSteerMessages(state.pendingSteers, currentSessionId);
-        const overlaid = overlayPendingSteers(view.messages, view.order, pendingMessages);
-        const sessionView = reduceSessionSelected(state.sessionView, currentSessionId);
-        return {
-          spaces,
-          sessionView,
-          currentSessionId: sessionView.currentSessionId,
-          pendingSessionId: null,
-          pendingNewChatSpaceId: currentSessionId ? null : state.pendingNewChatSpaceId,
-          ...pickSessionScoped(view),
-          sourceFocus: null,
-          ...commitRebuilt(state, overlaid.messages, overlaid.order),
-          turnWork: new Map(),
-          turnWorkRequests: new Map(),
-          turnUi: new Map(),
-          activeActivityId: null,
-          inputTakenRunId: null,
-          runStatusLine: null
-        };
-      });
+      set((state) => reduceCurrentSession(state, currentSessionId));
     },
     beginNewChatDraft: (pendingNewChatSpaceId) =>
       set((state) => ({

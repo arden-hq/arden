@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import { PendingLayout } from "@/components/ui/PendingLayout";
 import { lazyComponent } from "@/lib/react/lazyComponent";
 import { AnswerBlockPending } from "./answerParts";
 
@@ -17,13 +16,9 @@ export function LazyAnswerBlock({
   return (
     <Suspense
       fallback={
-        closed ? (
-          <PendingLayout />
-        ) : (
-          <div className="au-host au-block">
-            <AnswerBlockPending />
-          </div>
-        )
+        <div className="au-host au-block">
+          <AnswerBlockPending />
+        </div>
       }
     >
       <AnswerBlock body={body} closed={closed} />

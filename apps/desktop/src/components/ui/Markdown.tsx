@@ -1,3 +1,5 @@
+import clsx from "clsx";
+import { stripCitationMarkers } from "@arden-hq/protocol/chat";
 import { PendingLayout } from "@/components/ui/PendingLayout";
 import { lazyComponent } from "@/lib/react/lazyComponent";
 import { Suspense, type AnchorHTMLAttributes, type ComponentProps } from "react";
@@ -19,9 +21,25 @@ const LazyProseLink = lazyComponent(() => markdownReady.then((module) => module.
 export function Markdown(props: ComponentProps<Renderer["Markdown"]>): React.JSX.Element {
   if (renderer !== null) return <renderer.Markdown {...props} />;
   return (
-    <Suspense fallback={<PendingLayout />}>
+    <Suspense fallback={<PlainMarkdown content={props.content} className={props.className} />}>
       <LazyMarkdown {...props} />
     </Suspense>
+  );
+}
+
+function PlainMarkdown({
+  content,
+  className
+}: {
+  readonly content: string;
+  readonly className: string | undefined;
+}): React.JSX.Element {
+  const text = stripCitationMarkers(content);
+  if (text.trim() === "") return <PendingLayout />;
+  return (
+    <div className={clsx("md typeset typeset-notes", className)}>
+      <div className="whitespace-pre-wrap break-words">{text}</div>
+    </div>
   );
 }
 

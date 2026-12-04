@@ -26,12 +26,10 @@
   from {
     opacity: 0;
     transform: translateY(var(--motion-distance-content-swap));
-    filter: blur(var(--motion-blur-content-swap));
   }
   to {
     opacity: 1;
     transform: translateY(0);
-    filter: blur(0);
   }
 }
 
@@ -412,12 +410,10 @@
 @keyframes liveRowIn {
   from {
     opacity: 0;
-    filter: blur(var(--motion-blur-drift));
     translate: 0 var(--motion-distance-drift);
   }
   to {
     opacity: 1;
-    filter: blur(0);
     translate: 0 0;
   }
 }

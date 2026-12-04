@@ -122,7 +122,9 @@ export const StreamingMarkdown = memo(function StreamingMarkdown({
     [components, remarkPlugins, rehypePlugins]
   );
   const split = useMemo(() => createStreamingSplitter(processor), [processor]);
-  const blocks = split(source, healTail);
+  const [settledAtMount] = useState(!healTail);
+  const blocks =
+    settledAtMount && !healTail ? settledBlocks(processor, source) : split(source, healTail);
   return blocks.map((block, index) => (
     <FenceTail
       key={index}
@@ -140,6 +142,36 @@ export const StreamingMarkdown = memo(function StreamingMarkdown({
     </FenceTail>
   ));
 });
+
+const SETTLED_SPLITS_KEPT = 256;
+const settledSplits = new WeakMap<MarkdownProcessor, Map<string, readonly StreamingBlock[]>>();
+
+function settledBlocks(processor: MarkdownProcessor, source: string): readonly StreamingBlock[] {
+  const held = settledSplits.get(processor) ?? new Map<string, readonly StreamingBlock[]>();
+  settledSplits.set(processor, held);
+  const cached = held.get(source);
+  if (cached !== undefined) {
+    held.delete(source);
+    held.set(source, cached);
+    return cached;
+  }
+  const blocks = createStreamingSplitter(processor)(source, false);
+  const reusable = blocks.every(
+    (block) => block.syntax === undefined || block.cacheKey === block.content
+  );
+  if (!reusable) return blocks;
+  const kept = blocks.map((block) =>
+    block.cacheKey === undefined
+      ? { content: block.content }
+      : { content: block.content, cacheKey: block.cacheKey }
+  );
+  held.set(source, kept);
+  for (const oldest of held.keys()) {
+    if (held.size <= SETTLED_SPLITS_KEPT) break;
+    held.delete(oldest);
+  }
+  return kept;
+}
 
 function findHealFrom(node: Parameters<typeof visit>[0], contentEnd: number): number | undefined {
   let healFrom: number | undefined;

@@ -24,7 +24,10 @@ import {
 } from "@arden-hq/protocol/sessions";
 import type { SessionListItem } from "@/api/types";
 import { getState, setState } from "@/stores";
+import { reduceCurrentSession } from "@/stores/session-list-actions";
 import { selectSettledSession } from "@/stores/session-sets";
+import { selectSessionSpaceKey } from "@/stores/session-space";
+import { reduceOpenSpace } from "@/stores/spaces-domain";
 import { fetchQueuedMessages } from "@/actions/queue";
 import { loadAnswerBlockStates } from "@/stores/answerBlockState";
 import { fetchSessionTodo } from "@/actions/todos";
@@ -33,7 +36,10 @@ import { refreshOpenSpaceDetail } from "@/actions/spaces/records";
 import { downloadSessionExport } from "@/lib/dom/sessionExport";
 import { askForText } from "@/lib/desktop/ask";
 import { acquireSessionSync, waitForAuthoritativeSessionSync } from "@/session-sync/client";
-import { materializeSessionSyncState } from "@/session-sync/materializer";
+import {
+  hasRetainedSessionSyncState,
+  materializeSessionSyncState
+} from "@/session-sync/materializer";
 import { beginChatOpen, failChatOpen, markChatOpen } from "@/lib/dom/chatOpenPerformance";
 import {
   holdSessionRow,
@@ -53,22 +59,27 @@ export async function switchSession(
   historyOptions: LoadHistoryOptions = {}
 ): Promise<void> {
   const intent = beginNavigation();
-  await holdSessionRow(sessionId);
-  if (intent.aborted) return;
+  if (selectSessionSpaceKey(getState(), sessionId) === undefined) {
+    await holdSessionRow(sessionId);
+    if (intent.aborted) return;
+  }
   const s = getState();
   const switched = s.currentSessionId !== sessionId;
-  const navigationId = switched
-    ? beginChatOpen({ sessionId, warm: false, signal: intent })
-    : undefined;
   const lease = acquireSessionSync({ sessionId });
-  if (switched) setState({ pendingSessionId: sessionId });
-  setState({ workspace: null });
+  const initialSnapshot = lease.sync.getSnapshot();
+  const retained = hasRetainedSessionSyncState(initialSnapshot);
+  const navigationId = switched
+    ? beginChatOpen({ sessionId, warm: retained, signal: intent })
+    : undefined;
   viewState().closePalette();
-  s.setAgentChatPeek(null);
-  s.setWorkPeek(null);
   if (switched) closeReplies();
-  s.setCurrentSession(sessionId);
-  materializeSessionSyncState(lease.sync.getSnapshot());
+  setState((state) => ({
+    ...reduceCurrentSession(state, sessionId, { transcript: retained ? "keep" : "clear" }),
+    workspace: null,
+    agentChatPeek: null,
+    workPeek: null
+  }));
+  materializeSessionSyncState(initialSnapshot);
   const focus = historyOptions.focusMessageId
     ? focusMessageInChat(sessionId, historyOptions.focusMessageId, { phase: "loading" })
     : undefined;
@@ -129,14 +140,20 @@ export async function loadHistoryAround(
 
 export function goToNewSessionHome(spaceId: string | null = null): void {
   beginNavigation();
-  setState({ newChatOpen: false, workspace: null });
-  const s = getState();
   viewState().closePalette();
   closeReplies();
-  s.setCurrentSession(null);
   holdSessionLease(null);
-  s.beginNewChatDraft(spaceId);
-  s.openSpace(null);
+  setState((state) => {
+    const selected = reduceCurrentSession(state, null);
+    return {
+      ...selected,
+      newChatOpen: false,
+      workspace: null,
+      pendingNewChatSpaceId: spaceId,
+      pendingNewChatDraftId: state.pendingNewChatDraftId + 1,
+      spaces: reduceOpenSpace(selected.spaces ?? state.spaces, null)
+    };
+  });
 }
 
 export async function provisionSession(

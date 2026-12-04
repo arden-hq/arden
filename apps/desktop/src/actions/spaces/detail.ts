@@ -1,7 +1,5 @@
 import { spaceIdOf } from "@arden-hq/protocol/sessions";
 import { SPACE_CONVERSATION, type UpdateSpaceInput } from "@arden-hq/protocol/spaces";
-import { framesPassed } from "@/lib/dom/schedule";
-import { sleep } from "@arden-hq/std/sleep";
 import { beginNavigation } from "@/lib/navigation/navigationIntent";
 import { navigationYields, type NavigationMode } from "@/actions/navigationMode";
 import {
@@ -72,45 +70,50 @@ export async function openSpace(
   };
   if (navigationYields(intent, mode)) return "yielded";
   if (!getState().spaces.detailByKey[key]) {
-    getState().openSpace(key);
     const listed = getState().sessions.find(
       (row) => spaceIdOf(row.space) === key && isSpaceConversation(row)
     );
     if (listed) {
       void fetchSpaceDetail(key);
       await switchSession(listed.session_id);
+      if (
+        getState().currentSessionId === listed.session_id &&
+        getState().spaces.openSpaceKey !== key
+      )
+        getState().openSpace(key);
       return "opened";
     }
+    getState().openSpace(key);
     if (!(await fetchSpaceDetail(key))) {
       if (!intent.aborted) getState().openSpace(previousSpace);
       throw new Error("Could not load that Space");
     }
     if (navigationYields(intent, mode)) return yielded();
   }
-  if (previousSpace !== key) {
-    getState().openSpace(key);
-    await framesPassed(1);
-    await sleep(0);
-    if (navigationYields(intent, mode)) return yielded();
-  }
   const detail = getState().spaces.detailByKey[key];
   if (detail === undefined) throw new Error("Could not load that Space");
+  const openedConversationId = conversationSessionIdOf(detail);
   let conversationId: string;
-  try {
-    conversationId = await spaceConversationId(detail);
-  } catch (error) {
+  if (openedConversationId !== null) {
+    conversationId = openedConversationId;
+  } else {
+    if (previousSpace !== key) getState().openSpace(key);
+    try {
+      conversationId = await spaceConversationId(detail);
+    } catch (error) {
+      if (navigationYields(intent, mode)) return yielded();
+      getState().openSpace(previousSpace);
+      showToast({
+        id: `space-open-fail:${key}`,
+        title: `Couldn’t open ${detail.title}`,
+        status: "failed",
+        detail: reportActionFailure("open Space", error, { context: { spaceKey: key } }),
+        target: { kind: "destination", destination: { kind: "space", space_id: key } }
+      });
+      return "failed";
+    }
     if (navigationYields(intent, mode)) return yielded();
-    getState().openSpace(previousSpace);
-    showToast({
-      id: `space-open-fail:${key}`,
-      title: `Couldn’t open ${detail.title}`,
-      status: "failed",
-      detail: reportActionFailure("open Space", error, { context: { spaceKey: key } }),
-      target: { kind: "destination", destination: { kind: "space", space_id: key } }
-    });
-    return "failed";
   }
-  if (navigationYields(intent, mode)) return yielded();
   await switchSession(conversationId);
   if (getState().currentSessionId === conversationId && getState().spaces.openSpaceKey !== key)
     getState().openSpace(key);

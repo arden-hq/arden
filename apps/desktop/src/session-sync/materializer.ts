@@ -32,6 +32,7 @@ import { invalidateRunProgress } from "@/stores/run-progress";
 import { asksFromRuntime, runtimeView, sessionStateFromSnapshot } from "@/stores/runtime-snapshot";
 import { reduceSessionRenamed } from "@/stores/session-rows";
 import { reduceHistoryLoadFailed } from "@/stores/session-view";
+import type { UiMessage } from "@/stores/message-types";
 
 export type RendererSyncState = SessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>;
 type RendererSyncTransition = SessionSyncRuntimeTransition<
@@ -113,7 +114,7 @@ function observeAcceptedRun(state: RendererSyncState): void {
   });
 }
 
-function installSelectedSession(state: RendererSyncState): void {
+function installSelectedSession(state: RendererSyncState, opening: boolean): void {
   dropStreamedDeltas();
   if (state.projection.kind !== "authoritative") return;
   const document = state.projection.document;
@@ -126,7 +127,7 @@ function installSelectedSession(state: RendererSyncState): void {
     const activeTurnId = selection.run.kind === "running" ? selection.run.turnId : null;
     const { history, live, compacting, semanticEvents, sessionUpdated } = document.content;
     const store = getState();
-    store.setHistory([...selection.items], history.page);
+    store.setHistory(opening ? settledItems(selection.items) : [...selection.items], history.page);
     if (activeRunId !== null && activeTurnId !== null)
       store.trimLiveWork(activeTurnId, LIVE_WORK_TAIL_ITEMS);
     const view = runtimeView(activeRunId, history.runtime);
@@ -172,6 +173,12 @@ function installSelectedSession(state: RendererSyncState): void {
       durationMs: performance.now() - startedMs
     });
   }
+}
+
+function settledItems(items: readonly UiMessage[]): UiMessage[] {
+  return items.map((item) =>
+    item.suppressEntryMotion ? item : { ...item, suppressEntryMotion: true }
+  );
 }
 
 function applyLiveEvent(event: FramedChatProjectionEvent, state: RendererSyncState): void {
@@ -258,7 +265,10 @@ class SessionSyncMaterializer {
     if (t.frame.type === "live") {
       if (t.current.phase !== "live" || t.current.projection.kind !== "authoritative") return;
       setState((state) => reduceStreamLive(state));
-      if (t.previous.phase === "catching_up" || !this.#matches(t.current, true))
+      if (
+        !this.#matches(t.current, true) ||
+        (t.previous.phase === "catching_up" && !this.#matches(t.previous))
+      )
         this.#install(t.current);
       else this.#cursor = this.#cursorOf(t.current);
       return;
@@ -297,7 +307,12 @@ class SessionSyncMaterializer {
   reconcile(state: RendererSyncState | undefined): void {
     if (!state || getState().currentSessionId !== state.sessionId) return;
     if (state.phase === "failed") return failSession(state);
-    if ((state.phase === "catching_up" || state.phase === "live") && !this.#matches(state))
+    if (
+      (state.phase === "catching_up" ||
+        state.phase === "live" ||
+        (state.phase === "resuming" && state.mode === "incremental")) &&
+      !this.#matches(state)
+    )
       this.#install(state);
   }
 
@@ -306,7 +321,11 @@ class SessionSyncMaterializer {
   }
   #install(state: RendererSyncState): void {
     if (state.projection.kind === "authoritative") {
-      installSelectedSession(state);
+      installSelectedSession(
+        state,
+        this.#cursor?.sessionId !== state.sessionId ||
+          this.#cursor.visit !== getState().sessionView.historyVisit
+      );
       this.#cursor = this.#cursorOf(state);
     }
   }
@@ -330,6 +349,12 @@ const materializer = moduleState(
   () => new SessionSyncMaterializer(),
   (held) => held.reset()
 );
+export const hasRetainedSessionSyncState = (state: RendererSyncState | undefined): boolean =>
+  state !== undefined &&
+  state.projection.kind === "authoritative" &&
+  (state.phase === "catching_up" ||
+    state.phase === "live" ||
+    (state.phase === "resuming" && state.mode === "incremental"));
 export const materializeSessionSyncTransition = (transition: RendererSyncTransition): void =>
   materializer().transition(transition);
 export const materializeSessionSyncState = (state: RendererSyncState | undefined): void =>

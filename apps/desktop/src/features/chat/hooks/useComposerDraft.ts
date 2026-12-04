@@ -25,8 +25,9 @@ export function useComposerDraft(sessionId: string | null): ComposerDraftText {
   const stored = useStore((state) => selectDraftAt(state, key));
   const patchComposerDraft = useStore((state) => state.patchComposerDraft);
   const [draft, setDraft] = useState(stored);
+  const keyChanged = useDepsChanged([key]);
   const storedChanged = useDepsChanged([stored]);
-  if (storedChanged && stored !== draft) setDraft(stored);
+  if ((keyChanged || storedChanged) && stored !== draft) setDraft(stored);
   const pending = useRef<PendingWrite | null>(null);
 
   const cancelPending = useCallback(() => {
@@ -73,5 +74,5 @@ export function useComposerDraft(sessionId: string | null): ComposerDraftText {
 
   useAfterLayout(() => commitPending, [commitPending]);
 
-  return { draft, typeDraft, writeDraft, flushDraft: commitPending };
+  return { draft: keyChanged ? stored : draft, typeDraft, writeDraft, flushDraft: commitPending };
 }

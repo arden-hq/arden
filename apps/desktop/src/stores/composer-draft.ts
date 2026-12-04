@@ -3,6 +3,7 @@ import type { ChatReplyContext } from "@arden-hq/protocol/chat";
 import { isRecord } from "@arden-hq/std/json";
 import type { StoreApi } from "zustand";
 import { readStored, removeStored, writeStored } from "@/lib/data/storage";
+import { after, type Cancel } from "@/lib/dom/schedule";
 import type { Actions, State } from "@/stores/types";
 import type { UiMessageImage } from "@/stores/message-types";
 
@@ -124,6 +125,7 @@ const STORAGE_KEY = "arden.desktop.composerDrafts.v1";
 
 const DRAFT_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 const DRAFTS_KEPT = 100;
+const PERSIST_DELAY_MS = 350;
 
 function retained(
   drafts: ReadonlyArray<readonly [string, ComposerDraft]>,
@@ -160,6 +162,38 @@ function persistComposerDrafts(composers: State["composers"]): boolean {
   const save = (drafts: Record<string, ComposerDraft>) =>
     Object.keys(drafts).length === 0 ? removeStored(STORAGE_KEY) : writeStored(STORAGE_KEY, drafts);
   return save(storedDrafts(composers, "kept")) || save(storedDrafts(composers, "dropped"));
+}
+
+function createDraftPersistence(): {
+  readonly soon: (composers: State["composers"]) => void;
+  readonly now: (composers: State["composers"]) => void;
+} {
+  let queued: State["composers"] | undefined;
+  let timer: Cancel | undefined;
+  const flush = () => {
+    timer?.();
+    timer = undefined;
+    const composers = queued;
+    queued = undefined;
+    if (composers !== undefined) persistComposerDrafts(composers);
+  };
+  if (typeof window !== "undefined" && typeof document !== "undefined") {
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", flush);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flush();
+    });
+  }
+  return {
+    soon: (composers) => {
+      queued = composers;
+      timer ??= after(PERSIST_DELAY_MS, flush);
+    },
+    now: (composers) => {
+      queued = composers;
+      flush();
+    }
+  };
 }
 
 export function loadComposerDrafts(): Map<string, ComposerDraft> {
@@ -271,6 +305,7 @@ export function createComposerDraftActions(
   set: StoreApi<State & Actions>["setState"]
 ): ComposerDraftActions {
   const pending = new Map<string, symbol>();
+  const persist = createDraftPersistence();
   const write = (
     keyOf: (state: State) => string,
     patch: (draft: ComposerDraft) => Partial<ComposerDraft>,
@@ -281,7 +316,8 @@ export function createComposerDraftActions(
       const next = reduceComposerDraft(state.composers, key, patch(draftAt(state.composers, key)));
       if (claim === undefined) pending.delete(key);
       else pending.set(key, claim);
-      persistComposerDrafts(next.composers);
+      if (claim === undefined && next.composers.has(key)) persist.soon(next.composers);
+      else persist.now(next.composers);
       return next;
     });
   const patchStage = (patch: (draft: ComposerDraft) => Partial<ComposerDraft>) =>
