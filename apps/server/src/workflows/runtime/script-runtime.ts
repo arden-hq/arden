@@ -10,6 +10,7 @@ import { workflowNodeIdentity } from "../identity.js"
 import {
   CODE_MODE_RUNTIME_NAME,
   executeCodeMode,
+  prepareQuickJsAsyncBody,
   readableRuntimeError,
   type CodeModeOutcome
 } from "./code-mode-runtime.js"
@@ -54,7 +55,6 @@ import {
   type ScriptProgressAgent
 } from "./script-outcome.js"
 import type { ScriptScratchBridge } from "./session-scratch.js"
-import { stripScriptTypeScript } from "./ts-strip.js"
 
 const DEFAULT_MAX_AGENTS = 100
 const MAX_TOOL_CALLS = 1_000
@@ -191,13 +191,13 @@ const failureMessage = (
 }
 
 export const executeScript = async (options: ScriptOptions): Promise<ScriptOutcome> => {
-  const stripped = stripScriptTypeScript(options.code)
-  if (!stripped.ok) {
+  const prepared = await prepareQuickJsAsyncBody(options.code)
+  if (!prepared.ok) {
     return {
       status: SCRIPT_OUTCOME_STATUS.failed,
       error: {
         code: "coordinator_failed",
-        message: stripped.message,
+        message: prepared.message,
         retryable: false
       },
       calls: [],
@@ -206,6 +206,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       agents: []
     }
   }
+  const scratchRun = options.scratch?.beginRun()
   const maxAgents = options.maxAgents ?? DEFAULT_MAX_AGENTS
   const maxToolCalls = options.maxToolCalls ?? MAX_TOOL_CALLS
   const argsJson = JSON.stringify(options.args)
@@ -703,7 +704,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
   }
 
   const runScratchOp = (request: Readonly<Record<string, Schema.Json>>): Promise<Schema.Json> => {
-    if (options.scratch === undefined) {
+    if (scratchRun === undefined) {
       return Promise.resolve({
         kind: "script_scratch_result",
         status: "failed",
@@ -724,7 +725,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         return Promise.resolve({
           kind: "script_scratch_result",
           status: "succeeded",
-          value: options.scratch.get(key)
+          value: scratchRun.get(key)
         })
       }
       if (op === "put") {
@@ -739,7 +740,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         return Promise.resolve({
           kind: "script_scratch_result",
           status: "succeeded",
-          value: options.scratch.put(key, request["value"] ?? null)
+          value: scratchRun.put(key, request["value"] ?? null)
         })
       }
       if (op === "delete") {
@@ -754,7 +755,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         return Promise.resolve({
           kind: "script_scratch_result",
           status: "succeeded",
-          value: options.scratch.delete(key)
+          value: scratchRun.delete(key)
         })
       }
       if (op === "list") {
@@ -762,7 +763,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         return Promise.resolve({
           kind: "script_scratch_result",
           status: "succeeded",
-          value: [...options.scratch.list(prefix)]
+          value: [...scratchRun.list(prefix)]
         })
       }
       return Promise.resolve({
@@ -779,7 +780,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     }
   }
 
-  const harness = buildScript(stripped.code, maxAgents, argsJson)
+  const harness = buildScript(prepared.code, maxAgents, argsJson)
   const outcome = await executeCodeMode({
     harness,
     nowMs: options.startedAtMs ?? currentMillis(),
@@ -891,6 +892,24 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
           code: "internal",
           message: errorMessage(cause, "Could not commit script state"),
           retryable: true
+        },
+        calls: toolCalls,
+        logs,
+        phases: [...progressPhases],
+        agents
+      }
+    }
+  }
+  if (scratchRun !== undefined) {
+    try {
+      scratchRun.commit()
+    } catch (cause: unknown) {
+      return {
+        status: SCRIPT_OUTCOME_STATUS.failed,
+        error: {
+          code: "internal",
+          message: errorMessage(cause, "Could not commit session scratch"),
+          retryable: false
         },
         calls: toolCalls,
         logs,

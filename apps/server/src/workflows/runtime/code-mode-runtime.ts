@@ -262,12 +262,51 @@ const GUEST_BOOTSTRAP = `
   globalThis.URLSearchParams = URLSearchParams;
   globalThis.console = undefined;
   const NativeDate = globalThis.Date;
+  const nativeProto = NativeDate.prototype;
+  const utcDateSlice = (date) => {
+    const text = nativeProto.toUTCString.call(date);
+    return text === "Invalid Date" ? text : text.slice(0, 16);
+  };
+  const utcTimeSlice = (date) => {
+    const text = nativeProto.toUTCString.call(date);
+    return text === "Invalid Date" ? text : text.slice(17);
+  };
+  Object.defineProperties(nativeProto, {
+    getTimezoneOffset: { value: () => 0, writable: true, configurable: true },
+    getFullYear: { value: nativeProto.getUTCFullYear, writable: true, configurable: true },
+    getMonth: { value: nativeProto.getUTCMonth, writable: true, configurable: true },
+    getDate: { value: nativeProto.getUTCDate, writable: true, configurable: true },
+    getDay: { value: nativeProto.getUTCDay, writable: true, configurable: true },
+    getHours: { value: nativeProto.getUTCHours, writable: true, configurable: true },
+    getMinutes: { value: nativeProto.getUTCMinutes, writable: true, configurable: true },
+    getSeconds: { value: nativeProto.getUTCSeconds, writable: true, configurable: true },
+    getMilliseconds: { value: nativeProto.getUTCMilliseconds, writable: true, configurable: true },
+    setFullYear: { value: nativeProto.setUTCFullYear, writable: true, configurable: true },
+    setMonth: { value: nativeProto.setUTCMonth, writable: true, configurable: true },
+    setDate: { value: nativeProto.setUTCDate, writable: true, configurable: true },
+    setHours: { value: nativeProto.setUTCHours, writable: true, configurable: true },
+    setMinutes: { value: nativeProto.setUTCMinutes, writable: true, configurable: true },
+    setSeconds: { value: nativeProto.setUTCSeconds, writable: true, configurable: true },
+    setMilliseconds: { value: nativeProto.setUTCMilliseconds, writable: true, configurable: true },
+    toString: { value: nativeProto.toUTCString, writable: true, configurable: true },
+    toDateString: { value: function () { return utcDateSlice(this); }, writable: true, configurable: true },
+    toTimeString: { value: function () { return utcTimeSlice(this); }, writable: true, configurable: true },
+    toLocaleString: { value: nativeProto.toUTCString, writable: true, configurable: true },
+    toLocaleDateString: { value: function () { return utcDateSlice(this); }, writable: true, configurable: true },
+    toLocaleTimeString: { value: function () { return utcTimeSlice(this); }, writable: true, configurable: true }
+  });
   function DeterministicDate(...dateArgs) {
-    if (!new.target) return new NativeDate(nowMs).toString();
-    return Reflect.construct(NativeDate, dateArgs.length === 0 ? [nowMs] : dateArgs, new.target);
+    if (!new.target) return new NativeDate(nowMs).toUTCString();
+    const resolved =
+      dateArgs.length === 0
+        ? [nowMs]
+        : dateArgs.length === 1
+          ? [dateArgs[0]]
+          : [NativeDate.UTC(...dateArgs)];
+    return Reflect.construct(NativeDate, resolved, new.target);
   }
-  DeterministicDate.prototype = NativeDate.prototype;
-  Object.defineProperty(NativeDate.prototype, "constructor", {
+  DeterministicDate.prototype = nativeProto;
+  Object.defineProperty(nativeProto, "constructor", {
     value: DeterministicDate,
     writable: true,
     configurable: true
@@ -282,9 +321,7 @@ const GUEST_BOOTSTRAP = `
 })()
 `
 
-export async function validateQuickJsAsyncBody(code: string): Promise<string | undefined> {
-  const stripped = stripScriptTypeScript(code)
-  if (!stripped.ok) return stripped.message
+async function parseQuickJsAsyncBody(code: string): Promise<string | undefined> {
   const quickJs = await getQuickJS()
   const runtime = quickJs.newRuntime()
   const context = runtime.newContext()
@@ -302,7 +339,7 @@ export async function validateQuickJsAsyncBody(code: string): Promise<string | u
     })
     const checkSource = `(() => {
       const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-      new AsyncFunction(${JSON.stringify('"use strict";\n')} + ${JSON.stringify(stripped.code)});
+      new AsyncFunction(${JSON.stringify('"use strict";\n')} + ${JSON.stringify(code)});
     })()`
     const evaluated = context.evalCode(checkSource, "validate.js")
     if (evaluated.error !== undefined) {
@@ -317,6 +354,25 @@ export async function validateQuickJsAsyncBody(code: string): Promise<string | u
     context.dispose()
     runtime.dispose()
   }
+}
+
+export async function prepareQuickJsAsyncBody(
+  code: string
+): Promise<
+  { readonly ok: true; readonly code: string } | { readonly ok: false; readonly message: string }
+> {
+  const jsError = await parseQuickJsAsyncBody(code)
+  if (jsError === undefined) return { ok: true, code }
+  const stripped = stripScriptTypeScript(code)
+  if (!stripped.ok) return { ok: false, message: stripped.message }
+  const strippedError = await parseQuickJsAsyncBody(stripped.code)
+  if (strippedError !== undefined) return { ok: false, message: strippedError }
+  return { ok: true, code: stripped.code }
+}
+
+export async function validateQuickJsAsyncBody(code: string): Promise<string | undefined> {
+  const prepared = await prepareQuickJsAsyncBody(code)
+  return prepared.ok ? undefined : prepared.message
 }
 
 export async function executeCodeMode(options: CodeModeOptions): Promise<CodeModeOutcome> {
@@ -351,9 +407,9 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
 
   let strippedCode: string | undefined
   if (options.code !== undefined) {
-    const stripped = stripScriptTypeScript(options.code)
-    if (!stripped.ok) return failed(stripped.message, "runtime")
-    strippedCode = stripped.code
+    const prepared = await prepareQuickJsAsyncBody(options.code)
+    if (!prepared.ok) return failed(prepared.message, "runtime")
+    strippedCode = prepared.code
   }
 
   const quickJs = await getQuickJS()

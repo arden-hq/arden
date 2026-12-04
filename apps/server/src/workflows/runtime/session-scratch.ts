@@ -15,11 +15,20 @@ export interface SessionScratchStoreOptions {
   readonly maxSessionBytes?: number
 }
 
+interface ScriptScratchRun {
+  readonly get: (key: string) => Schema.Json
+  readonly put: (key: string, value: Schema.Json) => boolean
+  readonly delete: (key: string) => boolean
+  readonly list: (prefix?: string) => ReadonlyArray<string>
+  readonly commit: () => void
+}
+
 export interface ScriptScratchBridge {
   readonly get: (key: string) => Schema.Json
   readonly put: (key: string, value: Schema.Json) => boolean
   readonly delete: (key: string) => boolean
   readonly list: (prefix?: string) => ReadonlyArray<string>
+  readonly beginRun: () => ScriptScratchRun
 }
 
 export interface SessionScratchStore {
@@ -35,6 +44,8 @@ interface SessionBucket {
   readonly entries: Map<string, ScratchEntry>
   totalBytes: number
 }
+
+type StagedOp = { readonly kind: "put"; readonly entry: ScratchEntry } | { readonly kind: "delete" }
 
 const decodeJson = Schema.decodeUnknownSync(Schema.Json)
 
@@ -86,6 +97,27 @@ export const createSessionScratchStore = ({
     }
   }
 
+  const putIntoBucket = (bucket: SessionBucket, key: string, entry: ScratchEntry): void => {
+    const existing = bucket.entries.get(key)
+    if (existing === undefined && bucket.entries.size >= maxKeysPerSession) {
+      throw new Error(`session scratch allows at most ${maxKeysPerSession} keys`)
+    }
+    const nextTotalBytes = bucket.totalBytes - (existing?.bytes ?? 0) + entry.bytes
+    if (nextTotalBytes > maxSessionBytes) {
+      throw new Error(`session scratch exceeds ${maxSessionBytes} bytes`)
+    }
+    bucket.entries.set(key, entry)
+    bucket.totalBytes = nextTotalBytes
+  }
+
+  const deleteFromBucket = (bucket: SessionBucket, key: string): boolean => {
+    const existing = bucket.entries.get(key)
+    if (existing === undefined) return false
+    bucket.entries.delete(key)
+    bucket.totalBytes -= existing.bytes
+    return true
+  }
+
   return {
     forSession: (sessionId) => ({
       get: (key) => {
@@ -98,44 +130,84 @@ export const createSessionScratchStore = ({
       put: (key, value) => {
         assertValidKey(key)
         const entry = serializeValue(key, value)
-        const existingBucket = touchBucket(sessionId)
-        const existingEntry = existingBucket?.entries.get(key)
-        const currentKeys = existingBucket?.entries.size ?? 0
-        if (existingEntry === undefined && currentKeys >= maxKeysPerSession) {
-          throw new Error(`session scratch allows at most ${maxKeysPerSession} keys`)
-        }
-        const currentBytes = existingBucket?.totalBytes ?? 0
-        const nextTotalBytes = currentBytes - (existingEntry?.bytes ?? 0) + entry.bytes
-        if (nextTotalBytes > maxSessionBytes) {
-          throw new Error(`session scratch exceeds ${maxSessionBytes} bytes`)
-        }
-        let bucket = existingBucket
+        let bucket = touchBucket(sessionId)
         if (bucket === undefined) {
+          const probe: SessionBucket = { entries: new Map(), totalBytes: 0 }
+          putIntoBucket(probe, key, entry)
           evictOldestIfFull()
-          bucket = { entries: new Map(), totalBytes: 0 }
-          sessions.set(sessionId, bucket)
+          sessions.set(sessionId, probe)
+          return true
         }
-        bucket.entries.set(key, entry)
-        bucket.totalBytes = nextTotalBytes
+        putIntoBucket(bucket, key, entry)
         return true
       },
       delete: (key) => {
         assertValidKey(key)
         const bucket = touchBucket(sessionId)
         if (bucket === undefined) return false
-        const existing = bucket.entries.get(key)
-        if (existing === undefined) return false
-        bucket.entries.delete(key)
-        bucket.totalBytes -= existing.bytes
+        const removed = deleteFromBucket(bucket, key)
         if (bucket.entries.size === 0) {
           sessions.delete(sessionId)
         }
-        return true
+        return removed
       },
       list: (prefix = "") => {
         const bucket = touchBucket(sessionId)
         if (bucket === undefined) return []
         return [...bucket.entries.keys()].filter((k) => k.startsWith(prefix)).sort()
+      },
+      beginRun: () => {
+        const source = touchBucket(sessionId)
+        const staged: SessionBucket = {
+          entries: new Map(source?.entries ?? []),
+          totalBytes: source?.totalBytes ?? 0
+        }
+        const ops = new Map<string, StagedOp>()
+        let committed = false
+        return {
+          get: (key) => {
+            assertValidKey(key)
+            const entry = staged.entries.get(key)
+            if (entry === undefined) return null
+            return decodeJson(parseJsonText(entry.json))
+          },
+          put: (key, value) => {
+            assertValidKey(key)
+            const entry = serializeValue(key, value)
+            putIntoBucket(staged, key, entry)
+            ops.set(key, { kind: "put", entry })
+            return true
+          },
+          delete: (key) => {
+            assertValidKey(key)
+            const removed = deleteFromBucket(staged, key)
+            ops.set(key, { kind: "delete" })
+            return removed
+          },
+          list: (prefix = "") =>
+            [...staged.entries.keys()].filter((k) => k.startsWith(prefix)).sort(),
+          commit: () => {
+            if (committed || ops.size === 0) return
+            committed = true
+            const current = touchBucket(sessionId)
+            const target: SessionBucket = {
+              entries: new Map(current?.entries ?? []),
+              totalBytes: current?.totalBytes ?? 0
+            }
+            for (const [key, op] of ops.entries()) {
+              if (op.kind === "delete") deleteFromBucket(target, key)
+              else putIntoBucket(target, key, op.entry)
+            }
+            if (target.entries.size === 0) {
+              sessions.delete(sessionId)
+              return
+            }
+            if (current === undefined) {
+              evictOldestIfFull()
+            }
+            sessions.set(sessionId, target)
+          }
+        }
       }
     })
   }

@@ -22,10 +22,7 @@ import {
   type ScriptProgress
 } from "../workflows/runtime/script-outcome.js"
 import { executeScript } from "../workflows/runtime/script-runtime.js"
-import {
-  createSessionScratchStore,
-  type SessionScratchStore
-} from "../workflows/runtime/session-scratch.js"
+import { type SessionScratchStore } from "../workflows/runtime/session-scratch.js"
 import {
   allowedToolFilter,
   createRunStateLedger,
@@ -304,6 +301,7 @@ export const executeCodeMode = async (
           ctx.signal
         ).catch(() => undefined)
   const startedAtMs = journalDefinition?.startedAtMs ?? currentMillis()
+  const scratchStore = services.scratch
   const rawOutcome = executeScript({
     code: codeToRun,
     args: input.args ?? {},
@@ -321,8 +319,8 @@ export const executeCodeMode = async (
     describe: ctx.run.codeMode.describe,
     ...(ctx.run.codeMode.search === undefined ? {} : { search: ctx.run.codeMode.search }),
     ...(ctx.run.codeMode.list === undefined ? {} : { list: ctx.run.codeMode.list }),
-    ...(loadedTopScript === undefined && services.scratch !== undefined
-      ? { scratch: services.scratch.forSession(ctx.run.sessionId) }
+    ...(loadedTopScript === undefined && scratchStore !== undefined
+      ? { scratch: scratchStore.forSession(ctx.run.sessionId) }
       : {}),
     concurrencyGroup: ctx.run.codeMode.concurrencyGroup,
     tool: makeToolCaller(topAllowedTools, topOwnerLabel),
@@ -430,13 +428,14 @@ export const executeCodeMode = async (
 }
 
 export const codeModeTools = Effect.gen(function* () {
+  const runner = yield* ScriptRunner
   const services: CodeModeServices = {
     store: yield* ScriptStore,
-    runner: yield* ScriptRunner,
+    runner,
     sessions: yield* SessionQueries,
     savedScripts: yield* SavedScriptStore,
     journal: yield* ScriptJournal,
-    scratch: createSessionScratchStore()
+    ...(runner.scratch === undefined ? {} : { scratch: runner.scratch })
   }
   return [
     defineServerTool({
@@ -446,13 +445,13 @@ export const codeModeTools = Effect.gen(function* () {
       description: [
         "Run deterministic JavaScript or TypeScript that composes tools, saved scripts, durable state, and agents. Pass either inline `code` or a saved `script` slug (like 'job-radar' or 'job-radar@v2'). TypeScript type annotations are stripped automatically while preserving line numbers. Use a script for three or more calls with logic between them, a fan-out over many items, stateful recurring collection/dedup, or cutting large output down to what matters. For one call whose output you need as is, call the tool directly.",
         "Call tools with `await tools.call(name, args)` or shorthand `await tools.<name>(args)` (for example `await tools.wiki_read_page({ ... })`), which resolve to `{ content, preview, data }`. Use the bare tool name, never a prefix like functions. or space. Discover in-scope tools directly inside scripts with `await tools.search(query, limit?)`, `await tools.list(group?)`, and `await tools.describe(name)` (or `describe(name)`), without loading them via tool_search first. content is text for the model and may carry line numbers or footers; never JSON.parse it. data is the structured result; for a text or JSON body, data.text is the raw body (web_fetch, file_read, wiki_read_page, browser_snapshot) and data.json is the parsed value when it is JSON; browser_act's data.page is the page after the action, with its snapshot_ref; session_read gives data.messages.",
-        "Inline scripts share an ephemeral per-session KV `scratch` store across turns in the same chat (`await scratch.get(key)`, `await scratch.put(key, value)`, `await scratch.delete(key)`, `await scratch.list(prefix?)`). Saved scripts have a built-in durable KV `state` handle (`await state.get(key)`, `await state.put(key, value)`, `await state.delete(key)`, `await state.list(prefix?)`, `await state.entries(prefix?)`) committed atomically only when the script succeeds. Both inline and saved scripts can compose saved scripts as sub-scripts with `await scripts.run('slug' or 'slug@vN', args)`, with automatic cycle/depth guards, isolated child state, and permission intersection.",
+        "Inline scripts share an ephemeral per-session KV `scratch` store across turns in the same chat (`await scratch.get(key)`, `await scratch.put(key, value)`, `await scratch.delete(key)`, `await scratch.list(prefix?)`) committed atomically only when the script succeeds. Saved scripts have a built-in durable KV `state` handle (`await state.get(key)`, `await state.put(key, value)`, `await state.delete(key)`, `await state.list(prefix?)`, `await state.entries(prefix?)`) committed atomically only when the script succeeds. Both inline and saved scripts can compose saved scripts as sub-scripts with `await scripts.run('slug' or 'slug@vN', args)`, with automatic cycle/depth guards, isolated child state, and permission intersection.",
         "Not callable from a script: tools that start agents (agent_message, spawn_agent; use agent() instead) and tools that end the turn. Every call passes the normal approval gate. A call awaiting approval suspends the script; after the decision, it resumes with completed calls reused from their durable results. Keep writes few and deliberate; hand repetitive or bulk changes to an agent.",
         "agent(prompt, { mode, model, reasoning_effort, label, key, phase, schema }) starts a child agent. Its mode is research (the default, read-only), code (edits and runs commands inside one Local folder, no network) or work (other actions with your own permissions, such as commands that need the network); name code or work only when a child must change something. Give repeated or mutating calls a stable key. Omit model for the Background model, or name an exact ID from model_catalog; reasoning_effort requires model.",
         "parallel(thunks) and pipeline(items, ...stages) return input-ordered { status, value | error } outcomes; a pipeline stage receives (value, index, originalItem). Pass an object instead of an array to name the branches: parallel({ Anthropic: () => agent(...), Meta: () => agent(...) }) returns an object under the same keys, each outcome carrying its name, and the user sees those names on the result. Name each branch by what it covers, in a few words.",
         "Call phase(title) before each step of a multi-step script; the title is what the user sees while it runs. log(message) and console.log/info/warn/error/debug add lines to its record.",
         "A script runs in this turn. At its first agent() call, or after 10 seconds of work, it moves to the background: this call returns at once, the script keeps running, and its result arrives here automatically. Do not poll or wait for it.",
-        "Globals: tools, describe, agent, parallel, pipeline, phase, log, console, Date (deterministic, fixed to script start time), args, budget, scratch (in inline scripts), state (in saved scripts), scripts, URL, URLSearchParams, plus standard JavaScript (JSON, Math, Map, Set, RegExp, Promise). No timers, Math.random, fetch, network, filesystem, process, or modules. Return only the compact JSON result needed for the next step."
+        "Globals: tools, describe, agent, parallel, pipeline, phase, log, console, Date (deterministic UTC, fixed to script start time), args, budget, scratch (in inline scripts), state (in saved scripts), scripts, URL, URLSearchParams, plus standard JavaScript (JSON, Math, Map, Set, RegExp, Promise). No timers, Math.random, fetch, network, filesystem, process, or modules. Return only the compact JSON result needed for the next step."
       ].join(" "),
       parameters: Schema.toStandardSchemaV1(ParametersSchema),
       metadata: readToolMeta({

@@ -1,3 +1,4 @@
+import { PauseRequested } from "@arden-hq/loop"
 import { expect, it } from "vitest"
 
 import { Effect, type Schema } from "effect"
@@ -442,4 +443,125 @@ it("persists inline session scratch across turns, isolates sessions, enforces bo
   expect(sB.get("b1")).toBeNull()
   expect(sA.get("k1")).toBe("1234567890")
   expect(sC.get("c1")).toBe(1)
+})
+
+it("stages scratch writes atomically across approval pauses and failed runs", async () => {
+  const scratchStore = createSessionScratchStore()
+  const sessionScratch = scratchStore.forSession("session-pause")
+  const seen: Array<{ readonly toolCallId: string; readonly count: unknown }> = []
+  let shouldPause = true
+  const code = [
+    'const count = ((await scratch.get("count")) ?? 0) + 1;',
+    'await scratch.put("count", count);',
+    'return await tools.call("test_tool", { count });'
+  ].join("\n")
+
+  await expect(
+    executeScript({
+      code,
+      args: {},
+      parentToolCallId: "call-pause-scratch",
+      signal: signal(),
+      executionProfileHash: "profile",
+      scratch: sessionScratch,
+      agent: async () => null,
+      tool: async (request) => {
+        seen.push({ toolCallId: request.toolCallId, count: request.args["count"] })
+        if (shouldPause) {
+          shouldPause = false
+          throw new PauseRequested("approval")
+        }
+        return { ok: true, count: request.args["count"] ?? null }
+      }
+    })
+  ).rejects.toBeInstanceOf(PauseRequested)
+
+  expect(sessionScratch.get("count")).toBeNull()
+
+  const resumed = await executeScript({
+    code,
+    args: {},
+    parentToolCallId: "call-pause-scratch",
+    signal: signal(),
+    executionProfileHash: "profile",
+    scratch: sessionScratch,
+    agent: async () => null,
+    tool: async (request) => {
+      seen.push({ toolCallId: request.toolCallId, count: request.args["count"] })
+      return { ok: true, count: request.args["count"] ?? null }
+    }
+  })
+
+  expect(resumed.status).toBe("completed")
+  expect(seen).toHaveLength(2)
+  expect(seen[0]).toEqual(seen[1])
+  expect(seen[0]?.count).toBe(1)
+  expect(sessionScratch.get("count")).toBe(1)
+
+  const failedRun = await executeScript({
+    code: 'await scratch.put("count", 99); throw new Error("boom");',
+    args: {},
+    parentToolCallId: "call-fail-scratch",
+    signal: signal(),
+    executionProfileHash: "profile",
+    scratch: sessionScratch,
+    agent: async () => null,
+    tool: async () => null
+  })
+  expect(failedRun.status).toBe("failed")
+  expect(sessionScratch.get("count")).toBe(1)
+})
+
+it("preserves valid JavaScript without TypeScript stripping and pins Date calendar methods to UTC", async () => {
+  const jsComparison = "const a = 1, b = 2, c = 0;\nreturn a < b > (c);"
+  expect(await validateQuickJsAsyncBody(jsComparison)).toBeUndefined()
+  const jsResult = await executeScript({
+    code: jsComparison,
+    args: {},
+    parentToolCallId: "call-valid-js",
+    signal: signal(),
+    executionProfileHash: "profile",
+    agent: async () => null,
+    tool: async () => null
+  })
+  expect(jsResult.status).toBe("completed")
+  if (jsResult.status === "completed") {
+    expect(jsResult.value).toBe(true)
+  }
+
+  const boundaryMs = Date.UTC(2026, 5, 1, 0, 30, 0)
+  const utcResult = await executeScript({
+    code: `
+      const now = new Date();
+      const constructed = new Date(2026, 0, 1, 0, 0, 0);
+      return {
+        offset: now.getTimezoneOffset(),
+        date: now.getDate(),
+        hours: now.getHours(),
+        constructedIso: constructed.toISOString(),
+        asString: now.toString(),
+        asUtc: now.toUTCString(),
+        calledDirectly: Date()
+      };
+    `,
+    args: {},
+    parentToolCallId: "call-utc-date",
+    signal: signal(),
+    startedAtMs: boundaryMs,
+    executionProfileHash: "profile",
+    agent: async () => null,
+    tool: async () => null
+  })
+  expect(utcResult.status).toBe("completed")
+  if (utcResult.status === "completed") {
+    expect(utcResult.value).toEqual({
+      offset: 0,
+      date: 1,
+      hours: 0,
+      constructedIso: "2026-01-01T00:00:00.000Z",
+      asString: "Mon, 01 Jun 2026 00:30:00 GMT",
+      asUtc: "Mon, 01 Jun 2026 00:30:00 GMT",
+      calledDirectly: "Mon, 01 Jun 2026 00:30:00 GMT"
+    })
+  }
 })

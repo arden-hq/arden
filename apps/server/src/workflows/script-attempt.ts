@@ -36,6 +36,7 @@ import {
 } from "./runtime/contract.js"
 import { AGENT_REUSE, NESTED_RETRY } from "../persistence/sqlite/script-store.js"
 import { executeScript, type ScriptOptions } from "./runtime/script-runtime.js"
+import type { SessionScratchStore } from "./runtime/session-scratch.js"
 import {
   SCRIPT_OUTCOME_STATUS,
   type ScriptOutcome,
@@ -78,6 +79,8 @@ export interface ScriptAttemptOptions {
   readonly journal: ScriptJournal["Service"]
   readonly savedScripts?: SavedScriptStore["Service"] | undefined
   readonly savedScriptRef?: string | undefined
+  readonly sessionId?: string | undefined
+  readonly scratch?: SessionScratchStore | undefined
   readonly spaceScope?: { readonly spaceId: string | null } | undefined
   readonly signal: AbortSignal
   readonly adopted: AdoptedScript | undefined
@@ -408,6 +411,11 @@ export const executeScriptAttempt = async (
         concurrencyGroup: options.host.concurrencyGroup,
         ...(loadedSaved !== undefined && stateLedger !== undefined
           ? { state: stateLedger.bridgeFor(loadedSaved.slug) }
+          : {}),
+        ...(loadedSaved === undefined &&
+        options.scratch !== undefined &&
+        options.sessionId !== undefined
+          ? { scratch: options.scratch.forSession(options.sessionId) }
           : {}),
         ...(savedStore === undefined || stateLedger === undefined
           ? {}

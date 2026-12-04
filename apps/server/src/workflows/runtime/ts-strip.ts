@@ -1,5 +1,5 @@
 import { errorMessage } from "@arden-hq/std/errors"
-import { stripTypeScriptTypes } from "node:module"
+import nodeModule from "node:module"
 
 export type StripScriptTypeScriptResult =
   | { readonly ok: true; readonly code: string }
@@ -12,7 +12,19 @@ interface BunTranspilerInstance {
 const WRAP_PREFIX = "async function __arden_ts__() {\n"
 const WRAP_SUFFIX = "\n}"
 
-const isRuntimeFunction = (value: unknown): boolean => typeof value === "function"
+const getNodeStripper = ():
+  | ((code: string, options: { readonly mode: "strip" }) => string)
+  | undefined => {
+  const candidate: unknown = Reflect.get(nodeModule, "stripTypeScriptTypes")
+  if (typeof candidate !== "function") return undefined
+  return (code, options) => {
+    const output: unknown = Reflect.apply(candidate, nodeModule, [code, options])
+    if (typeof output !== "string") {
+      throw new Error("node:module.stripTypeScriptTypes did not return a string")
+    }
+    return output
+  }
+}
 
 const formatStripError = (cause: unknown): string => {
   const message = errorMessage(cause, "Invalid TypeScript syntax")
@@ -41,9 +53,10 @@ const getBunTranspiler = (): BunTranspilerInstance | undefined => {
 
 export const stripScriptTypeScript = (code: string): StripScriptTypeScriptResult => {
   const wrapped = `${WRAP_PREFIX}${code}${WRAP_SUFFIX}`
-  if (isRuntimeFunction(stripTypeScriptTypes)) {
+  const nodeStrip = getNodeStripper()
+  if (nodeStrip !== undefined) {
     try {
-      const stripped = stripTypeScriptTypes(wrapped, { mode: "strip" })
+      const stripped = nodeStrip(wrapped, { mode: "strip" })
       if (!stripped.startsWith(WRAP_PREFIX) || !stripped.endsWith(WRAP_SUFFIX)) {
         return { ok: false, message: "SyntaxError: Invalid script body" }
       }

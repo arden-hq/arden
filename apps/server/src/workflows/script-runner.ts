@@ -31,6 +31,7 @@ import {
   type ScriptOutcome,
   type ScriptProgress
 } from "./runtime/script-outcome.js"
+import { createSessionScratchStore, type SessionScratchStore } from "./runtime/session-scratch.js"
 import { executeScriptAttempt, type AdoptedScript } from "./script-attempt.js"
 
 const MAX_AUTO_RETRIES = 3
@@ -158,6 +159,7 @@ interface LiveScript {
 
 interface ScriptRunnerShape {
   readonly owns: (ref: string) => boolean
+  readonly scratch?: SessionScratchStore
   readonly start: (input: {
     readonly record: ScriptRecord
     readonly binding: ScriptBinding
@@ -203,6 +205,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
   const sessions = Option.getOrUndefined(yield* Effect.serviceOption(SessionQueries))
   const fibers = yield* FiberSet.make<void, never>()
   const live = new Map<string, LiveScript>()
+  const sessionScratch = createSessionScratchStore()
 
   const origin = (record: ScriptRecord) => ({
     originRunId: record.originRunId,
@@ -352,6 +355,8 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
       journal,
       savedScripts,
       savedScriptRef: record.savedScriptRef,
+      sessionId: record.originSessionId,
+      scratch: sessionScratch,
       spaceScope: { spaceId: header?.spaceId ?? null },
       signal,
       adopted,
@@ -474,7 +479,15 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
     }
   )
 
-  return { start, resume, retry, cancel, cancelFenced, owns: (ref) => live.has(ref) }
+  return {
+    start,
+    resume,
+    retry,
+    cancel,
+    cancelFenced,
+    owns: (ref) => live.has(ref),
+    scratch: sessionScratch
+  }
 })
 
 export class ScriptRunner extends Context.Service<ScriptRunner, ScriptRunnerShape>()(
