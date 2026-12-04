@@ -31,6 +31,7 @@ const snapshot: TaskWorkerSnapshot = {
   comments: [],
   history: [],
   saved: [{ ref: "report-md~k3x9ab", name: "report.md", createdAt: "2026-11-28T09:00:00.000Z" }],
+  sources: [],
   stalledRuns: 0,
   openQuestion: undefined,
   contract: {

@@ -33,7 +33,12 @@ export const SPACE_INSTRUCTIONS_INPUT = {
   cleared: "cleared",
   written: "written"
 } as const
-export const SPACE_CHANGE = { name: "name", instructions: "instructions", mark: "mark" } as const
+export const SPACE_CHANGE = {
+  name: "name",
+  instructions: "instructions",
+  mark: "mark",
+  inference: "inference"
+} as const
 export const SPACE_EXPECTED = { latest: "latest", at: "at" } as const
 export const SPACE_UNSEEN = { caught_up: "caught_up", unseen: "unseen" } as const
 export const LAST_LINE = { none: "none", line: "line" } as const
@@ -136,7 +141,11 @@ const SpaceChangeSchema = Schema.Union([
     kind: Schema.Literal(SPACE_CHANGE.instructions),
     instructions: SpaceInstructionsInputSchema.pipe(Schema.toTaggedUnion("kind"))
   }),
-  Schema.Struct({ kind: Schema.Literal(SPACE_CHANGE.mark), mark: SpaceMarkSchema })
+  Schema.Struct({ kind: Schema.Literal(SPACE_CHANGE.mark), mark: SpaceMarkSchema }),
+  Schema.Struct({
+    kind: Schema.Literal(SPACE_CHANGE.inference),
+    inference: TaskInferencePolicySchema
+  })
 ]).pipe(Schema.toTaggedUnion("kind"))
 
 export const UpdateSpaceInputSchema = Schema.Struct({

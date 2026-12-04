@@ -16,6 +16,7 @@ import {
   SPACE_KIND,
   type SpaceChange,
   type SpaceKind,
+  type TaskInferencePolicy,
   type UpdateSpaceInput
 } from "@arden-hq/protocol/spaces"
 
@@ -86,6 +87,7 @@ interface SpaceEdit {
   readonly instructions: string | null
   readonly instructions_source: SpaceInstructionsSource | null
   readonly mark: StoredMarkLook | null
+  readonly inference: TaskInferencePolicy
 }
 
 const applySpaceChanges = (current: SpaceRecord, changes: ReadonlyArray<SpaceChange>): SpaceEdit =>
@@ -98,13 +100,16 @@ const applySpaceChanges = (current: SpaceRecord, changes: ReadonlyArray<SpaceCha
           return { ...edit, ...instructionsColumns(change.instructions) }
         case SPACE_CHANGE.mark:
           return { ...edit, mark: storedMark(change.mark) }
+        case SPACE_CHANGE.inference:
+          return { ...edit, inference: change.inference }
       }
     },
     {
       name: current.name,
       instructions: current.instructions,
       instructions_source: current.instructions_source,
-      mark: current.mark
+      mark: current.mark,
+      inference: current.inference
     }
   )
 
@@ -322,11 +327,14 @@ export const makeSpaceStore = ({
                 validSpaceId
               )
             }
+            const instructionsChanged = edit.instructions !== current.instructions
             const updated = yield* sql<SpaceRow>`
               UPDATE spaces
               SET name = ${edit.name}, name_key = ${nameKey},
                   instructions = ${edit.instructions}, instructions_source = ${edit.instructions_source},
                   mark = ${edit.mark === null ? null : JSON.stringify(edit.mark)},
+                  inference_policy = ${JSON.stringify(edit.inference)},
+                  policy_generation = policy_generation + ${instructionsChanged ? 1 : 0},
                   updated_at = ${updatedAt}
               WHERE space_id = ${validSpaceId} AND archived_at IS NULL
               RETURNING ${cols}`
@@ -362,7 +370,8 @@ export const makeSpaceStore = ({
           Effect.gen(function* () {
             const updated = yield* sql<SpaceRow>`
               UPDATE spaces
-              SET instructions = ${valid}, instructions_source = 'generated', updated_at = ${now}
+              SET instructions = ${valid}, instructions_source = 'generated',
+                  policy_generation = policy_generation + 1, updated_at = ${now}
               WHERE space_id = ${validSpaceId} AND archived_at IS NULL
                 AND (instructions_source IS NULL OR instructions_source = 'generated')
                 AND instructions IS NOT ${valid}

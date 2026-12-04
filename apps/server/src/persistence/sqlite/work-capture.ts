@@ -238,8 +238,7 @@ export const makeWorkCaptureSql = ({
       if (row === undefined) return yield* workError("storage", "Could not create Space task")
 
       yield* sources.add({ itemId: row.item_id, sources: taskSources, now })
-      if (row.runs_in === SPACE_TASK_RUNS_IN.chat || row.token_budget !== null)
-        yield* ensureTaskBudget(sql, row.item_id, row.token_budget)
+      yield* ensureTaskBudget(sql, row.item_id, row.token_budget)
       yield* taskEvent(row.space_id, row.item_id, "created", row.text, now, causedBy)
       yield* spaceJobs.queueTaskWake(row.item_id, now, taskWaker(causedBy))
 

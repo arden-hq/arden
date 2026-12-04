@@ -257,6 +257,7 @@ const makeBrowserAskSecretTool = (
       "Ask the user for a password for the site open in a browser tab, on a secure card, when a sign-in form needs one. Never ask for a password in the chat. The user types it into the card; Arden saves it for that one site and you get only its name. If it is already saved, it returns at once; set replace to ask again. In Never ask or read-only runs it does not ask and says so. Then fill the password field with browser_act action fill and secret set to the name.",
     parameters: Schema.toStandardSchemaV1(AskSecretParametersSchema),
     metadata: browserReadMeta({
+      action: "execute",
       display: [{ fact: "card", value: "site_secret" }],
       display_name: "Sign-in secret",
       approval_preview: "Ask for a password for this site.",
@@ -376,6 +377,7 @@ export const vaultTools = Effect.gen(function* () {
         )
       }),
       metadata: readToolMeta({
+        action: "execute",
         display: [{ fact: "card", value: "vault_key_use" }],
         display_name: "Use a key",
         approval_preview: "Use a saved key in this run's commands.",
@@ -436,6 +438,7 @@ export const vaultTools = Effect.gen(function* () {
         "Ask the user to add an API key that is not in the Vault yet, on a secure card in the chat where they paste it. Never ask for a key, password or token in the chat, and never ask the user to paste one into a message or a file. Check vault_list first; ask only for a key that is missing, with the service's API addresses and a reason in plain words. The addresses are a suggestion: the user sees them on the card and keeps, changes or removes them, and only what they keep is saved. Once the user saves it, this run may use it at once, as vault_use_key describes. In a run no one is watching it does not ask.",
       parameters: Schema.toStandardSchemaV1(AskKeyParametersSchema),
       metadata: readToolMeta({
+        action: "execute",
         display: [{ fact: "card", value: "vault_key_ask" }],
         display_name: "Ask for a key",
         approval_preview: "Ask the user to add a key.",

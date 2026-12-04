@@ -455,6 +455,7 @@ export const codeModeTools = Effect.gen(function* () {
       ].join(" "),
       parameters: Schema.toStandardSchemaV1(ParametersSchema),
       metadata: readToolMeta({
+        action: "execute",
         display: [{ fact: "row", value: "code" }],
         detached: true,
         code_mode: false,

@@ -139,7 +139,7 @@ const resolveWorkTarget = async (
   if (verdict.kind !== VERDICT.allow) {
     const root = rootOf(run.authority.actor)
     let what =
-      "A job (an Automation, a Space's Task or review, and their agents) changes only Work owned by its own Space; it may start a Task on another Space"
+      "A job (a system Automation, a Space's Task, and their agents) changes only Work owned by its own Space and cannot start a Task"
     if (root === ACTOR.unrecorded)
       what = "This run's authority was not recorded, so it cannot change Work"
     else if (root === ACTOR.person)

@@ -13,6 +13,24 @@ interface TaskWorkerAttachment {
   readonly createdAt: string
 }
 
+export type TaskWorkerSource =
+  | {
+      readonly kind: "connection_item"
+      readonly available: true
+      readonly itemRef: string
+      readonly source: string
+      readonly title: string
+      readonly sender: string | undefined
+      readonly receivedAt: string
+      readonly snippet: string
+      readonly url: string | undefined
+    }
+  | {
+      readonly kind: "connection_item"
+      readonly available: false
+      readonly itemRef: string
+    }
+
 interface TaskWorkerSpace {
   readonly spaceId: string
   readonly spaceRef: string
@@ -45,6 +63,7 @@ export interface TaskWorkerSnapshot {
   readonly comments: ReadonlyArray<TaskWorkerComment>
   readonly history: ReadonlyArray<{ readonly at: string; readonly summary: string }>
   readonly saved: ReadonlyArray<TaskWorkerAttachment>
+  readonly sources: ReadonlyArray<TaskWorkerSource>
   readonly stalledRuns: number
   readonly openQuestion: { readonly prompt: string; readonly askedAt: string } | undefined
   readonly contract: TaskContract

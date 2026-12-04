@@ -359,6 +359,7 @@ export const browserTaskTools = Effect.gen(function* () {
         "Hand a bounded goal on one browser tab to a fast worker model: fill a form, go through a list, page through results. It runs the steps itself (each call passes the same approval gate and is recorded) and returns done, blocked or decide with a short report, and the page as it is now with a Snapshot ref for your next browser_act. Use it for three or more steps toward one goal; give every value it must type in values (it types nothing else). Do a single step, or one that needs judgment at every move, yourself. Matching saved browser procedures run first. Each step keeps its normal approval and recovery path.",
       parameters: Schema.toStandardSchemaV1(ParametersSchema),
       metadata: browserReadMeta({
+        action: "execute",
         code_mode: false,
         display_name: "Browser task",
         approval_preview: "Let a fast model do these steps in the browser.",

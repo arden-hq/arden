@@ -859,6 +859,7 @@ export const browserProcedureTools = Effect.gen(function* () {
         })
       }),
       metadata: readToolMeta({
+        action: "execute",
         display_name: "Run saved browser steps",
         kind: "browser",
         source: "_browser",

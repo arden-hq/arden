@@ -94,8 +94,23 @@ export const requireInChatHome = Effect.fn("InChatTask.requireHome")(
 
 export const ensureTaskBudget = Effect.fn("InChatTask.ensureBudget")(
   function* (sql: SqlClient.SqlClient, itemId: string, tokenLimit: number | null) {
-    yield* sql`INSERT INTO execution_budgets (budget_id, task_item_id, token_limit)
-      VALUES (${`task:${itemId}`}, ${itemId}, ${tokenLimit})
+    yield* sql`INSERT INTO execution_budgets (budget_id, task_item_id, token_limit, tokens_used)
+      VALUES (
+        ${`task:${itemId}`},
+        ${itemId},
+        ${tokenLimit},
+        COALESCE((
+          SELECT SUM(prior.tokens_used)
+          FROM (
+            SELECT DISTINCT budget.budget_id, budget.tokens_used
+            FROM chat_runs AS run
+            JOIN execution_budgets AS budget
+              ON budget.budget_id = json_extract(run.metadata_json, '$.run_policy.budget_id')
+            WHERE json_extract(run.metadata_json, '$.run_context.task.item_id') = ${itemId}
+              AND budget.task_item_id IS NULL
+          ) AS prior
+        ), 0)
+      )
       ON CONFLICT (task_item_id) WHERE task_item_id IS NOT NULL
         DO UPDATE SET token_limit = excluded.token_limit`
   },

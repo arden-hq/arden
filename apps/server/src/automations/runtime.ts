@@ -372,10 +372,7 @@ export class AutomationRuntime extends Context.Service<
         const decision = quotaDecision({
           reading,
           limits: quotaLimits(limits),
-          quotaClass:
-            job.payload.purpose === JOB_PURPOSE.taskExecution
-              ? QUOTA_CLASS.interactive
-              : QUOTA_CLASS.background,
+          quotaClass: QUOTA_CLASS.background,
           itemLimitPercent: automationLimitPercent(limits, job.payload.automationId),
           now: yield* Clock.currentTimeMillis
         })

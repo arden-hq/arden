@@ -1,9 +1,16 @@
 import type { SqlClient } from "effect/unstable/sql"
+import { SIGNAL_SOURCE } from "@arden-hq/protocol/signals"
 import { DateTime, Effect } from "effect"
 
 import type { SessionLifecycleEvents } from "../sessions/events.js"
 import { SpaceId, taskJobId } from "../space-job-id.js"
-import { TASK_SPEAKS_IN, type TaskWorkerSnapshot } from "../automations/job-prompt.js"
+import {
+  TASK_SPEAKS_IN,
+  type TaskWorkerSnapshot,
+  type TaskWorkerSource
+} from "../automations/job-prompt.js"
+import { connectionItemRef } from "../connections/item-ref.js"
+import { githubItemUrl } from "../connections/item-url.js"
 import { activeRunStatusList, terminalRunStatusList } from "./status-sets.js"
 import { countsAsRun } from "./automation-rows.js"
 import {
@@ -191,6 +198,44 @@ export const readTaskWorkerContext = Effect.fn("SpaceJobSql.taskWorkerContext")(
     readonly created_at: string
   }>`SELECT attachment_id, name, created_at FROM space_task_attachments
     WHERE item_id = ${itemId} ORDER BY attachment_id DESC LIMIT 10`
+  const sourceRows = yield* sql<{
+    readonly connection_item_id: string
+    readonly source: string | null
+    readonly thread_key: string | null
+    readonly title: string | null
+    readonly sender: string | null
+    readonly received_at: string | null
+    readonly snippet: string | null
+  }>`SELECT json_extract(src.source, '$.item_id') AS connection_item_id,
+      ci.source, ci.thread_key, ci.title, ci.sender, ci.received_at, ci.snippet
+    FROM space_task_sources AS src
+    LEFT JOIN connection_items AS ci
+      ON ci.item_id = json_extract(src.source, '$.item_id')
+    WHERE src.item_id = ${itemId}
+      AND json_extract(src.source, '$.kind') = 'connection_item'
+    ORDER BY src.created_at, src.source_key LIMIT 10`
+  const sources: ReadonlyArray<TaskWorkerSource> = sourceRows.map((row) =>
+    row.source !== null && row.title !== null && row.received_at !== null
+      ? {
+          kind: "connection_item",
+          available: true,
+          itemRef: connectionItemRef(row.title, row.connection_item_id),
+          source: row.source,
+          title: row.title,
+          sender: row.sender ?? undefined,
+          receivedAt: row.received_at,
+          snippet: row.snippet ?? "",
+          url:
+            row.source === SIGNAL_SOURCE.github && row.thread_key !== null
+              ? githubItemUrl(row.thread_key)
+              : undefined
+        }
+      : {
+          kind: "connection_item",
+          available: false,
+          itemRef: connectionItemRef("item", row.connection_item_id)
+        }
+  )
   const [question] = yield* sql<{ readonly prompt: string | null; readonly created_at: string }>`
     SELECT json_extract(question.content, '$.prompt') AS prompt, question.created_at
     FROM run_questions AS question
@@ -238,6 +283,7 @@ export const readTaskWorkerContext = Effect.fn("SpaceJobSql.taskWorkerContext")(
       name: f.name,
       createdAt: f.created_at
     })),
+    sources,
     stalledRuns: stalls?.stalls ?? 0,
     openQuestion:
       question?.prompt == null

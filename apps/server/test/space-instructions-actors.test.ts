@@ -387,6 +387,7 @@ it("space-jobs prompts do not duplicate Space instructions", () => {
     comments: [],
     history: [],
     saved: [],
+    sources: [],
     stalledRuns: 0,
     openQuestion: undefined,
     contract: { lines: [], met: [] }
