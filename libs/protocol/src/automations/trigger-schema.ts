@@ -196,10 +196,14 @@ export const EventLeadMinutesSchema = NonNegativeIntSchema.check(
   Schema.isLessThanOrEqualTo(MAX_EVENT_LEAD_MINUTES)
 )
 
-const EventLeadSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(TRIGGER_STATE.default) }),
-  Schema.Struct({ kind: Schema.Literal(TRIGGER_STATE.minutes), minutes: EventLeadMinutesSchema })
-])
+const eventLeadSchema = <M extends Schema.Codec<number>>(minutes: M) =>
+  Schema.Union([
+    Schema.Struct({ kind: Schema.Literal(TRIGGER_STATE.default) }),
+    Schema.Struct({ kind: Schema.Literal(TRIGGER_STATE.minutes), minutes })
+  ])
+
+const EventLeadSchema = eventLeadSchema(NonNegativeIntSchema)
+const EventLeadInputSchema = eventLeadSchema(EventLeadMinutesSchema)
 
 const RunOnlyIfSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(TRIGGER_STATE.any_event) }),
@@ -306,22 +310,28 @@ const extraTriggers = <
   ])
 }
 
-const specEvent = (condition: Schema.Codec<AutomationCondition>) => ({
+const specEvent = <Lead extends Schema.Top>(
+  condition: Schema.Codec<AutomationCondition>,
+  lead: Lead
+) => ({
   filters: { run_only_if: RunOnlyIfSchema, condition: oldConditionSchema(condition) },
-  lead: EventLeadSchema,
+  lead,
   app: McpEventSelectorSchema
 })
 
 export const AutomationTriggerSchema = extraTriggers(
   { id: TriggerIdSchema },
-  specEvent(AutomationConditionSchema)
+  specEvent(AutomationConditionSchema, EventLeadSchema)
 )
 
-export const AutomationTriggerSpecSchema = extraTriggers({}, specEvent(AutomationConditionSchema))
+export const AutomationTriggerSpecSchema = extraTriggers(
+  {},
+  specEvent(AutomationConditionSchema, EventLeadSchema)
+)
 
 export const AutomationTriggerSpecInputSchema = strictTriggers(
   {},
-  specEvent(AutomationConditionInputSchema)
+  specEvent(AutomationConditionInputSchema, EventLeadInputSchema)
 )
 
 const AutomationTriggerEditInputSchema = strictTriggers(
@@ -331,7 +341,7 @@ const AutomationTriggerEditInputSchema = strictTriggers(
       run_only_if: Schema.Union([RunOnlyIfSchema, KeptSchema]),
       condition: Schema.Union([oldConditionSchema(AutomationConditionInputSchema), KeptSchema])
     },
-    lead: Schema.Union([EventLeadSchema, KeptSchema]),
+    lead: Schema.Union([EventLeadInputSchema, KeptSchema]),
     app: McpEventChoiceSchema
   }
 )

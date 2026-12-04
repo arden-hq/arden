@@ -157,12 +157,13 @@ export const handlerItemText = <K extends HandlerItemKind>(
 
 export interface SystemHandlerToolServices {
   readonly spaces: Pick<SpaceStore["Service"], "getByRef" | "list">
+  readonly batchItems: ReadonlyArray<{ readonly itemId: string; readonly ref: string }>
 }
 
 export interface SystemAutomationHandler<Id extends SystemHandlerId = SystemHandlerId> {
   readonly spec: SystemAutomationSpec & { readonly handler: Id }
   readonly item?: Id extends HandlerItemOwnerId ? HandlerItemText : never
-  readonly tools?: (base: Toolset, services?: SystemHandlerToolServices) => Toolset
+  readonly tools?: (base: Toolset, services: SystemHandlerToolServices) => Toolset
   readonly extraCapabilities?: ReadonlyArray<RunCapability>
   readonly run: (services: SystemHandlerServices) => AutomationRunner
 }
@@ -579,20 +580,12 @@ export const withScreenedEvents = (
   screened: {
     readonly triggerContext: string
     readonly itemIds: ReadonlyArray<string>
-    readonly passedKeys: ReadonlyArray<string>
     readonly rules: ReadonlyArray<string>
   }
 ): ClaimedAutomationJobLease => {
-  const passed = new Set(screened.passedKeys)
-  const keptPrefilter = job.payload.prefilter?.events.filter((event) => passed.has(event.key)) ?? []
-  const [first, ...rest] = keptPrefilter
-  const prefilter =
-    first !== undefined && [first, ...rest].some((event) => event.sentences !== null)
-      ? { events: [first, ...rest] as const }
-      : null
   const payload = {
     ...job.payload,
-    prefilter,
+    prefilter: null,
     prompt: { ...job.payload.prompt, triggerContext: screened.triggerContext }
   }
   return {
@@ -638,7 +631,13 @@ export const triggerFeedRecord = (
           : null
     })
   ) {
-    return { ...base, kind: TRIGGER_FEED_KIND.activity, sessionId: event.session.session_id }
+    const lastActivity = Date.parse(event.session.last_activity)
+    return {
+      ...base,
+      atMs: Number.isFinite(lastActivity) ? lastActivity : delivery.createdAtMs,
+      kind: TRIGGER_FEED_KIND.activity,
+      sessionId: event.session.session_id
+    }
   }
   return { ...base, kind: TRIGGER_FEED_KIND.other, sessionId: null }
 }

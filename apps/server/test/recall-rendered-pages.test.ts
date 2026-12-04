@@ -42,7 +42,6 @@ it("recall fits its room in bytes, cuts a long page, and records each block's by
     recall: recallCandidates({
       pages,
       query: "garden seeds kitchen plan",
-      today: "2026-11-14",
       sent: new Map()
     }),
     lastChanged: new Map()
@@ -74,7 +73,6 @@ it("recall stays within its room when an earlier block is short and a later page
     recall: recallCandidates({
       pages,
       query: "garden seeds ordered kitchen",
-      today: "2026-11-14",
       sent: new Map()
     }),
     lastChanged: new Map()
@@ -99,7 +97,6 @@ it("recall of a page the run holds in part offers only the text past what it hol
       recall: recallCandidates({
         pages: [space],
         query,
-        today: "2026-11-14",
         sent: new Map([[space.page.pageId, held]])
       }),
       lastChanged: new Map()
@@ -163,7 +160,8 @@ it("recall displays producer and source provenance headers for daily, sources, a
         },
         sources: ["gmail:apollo-1"],
         producerAutomationId: DAILY_SUMMARY_AUTOMATION_ID,
-        runId: "run-daily-1"
+        runId: "run-daily-1",
+        expectedVersion: undefined
       })
     )
     await Effect.runPromise(
@@ -202,7 +200,8 @@ it("recall displays producer and source provenance headers for daily, sources, a
         },
         sources: ["https://github.com/org/apollo/issues/7"],
         producerAutomationId: "auto-briefs",
-        runId: "run-brief-1"
+        runId: "run-brief-1",
+        expectedVersion: undefined
       })
     )
 

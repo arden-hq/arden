@@ -1,4 +1,5 @@
 import {
+  AutomationTriggerSchema,
   AutomationTriggerSpecInputSchema,
   MAX_EVENT_LEAD_MINUTES,
   type EventAutomationTrigger
@@ -14,11 +15,13 @@ import {
 import { GoogleConnections } from "../src/google/service.js"
 import { AutomationCatalog } from "../src/persistence/automations/catalog.js"
 import { renderEvent } from "../src/persistence/automations/event-text.js"
+import { AutomationId } from "../src/persistence/automations/model.js"
+import { AutomationQueue } from "../src/persistence/automations/queue.js"
 import { AutomationTriggers } from "../src/persistence/automations/triggers.js"
 import { threadTaken } from "../src/persistence/sqlite/permissions.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { ToolEventTriggerSchema } from "../src/tools/automation-tool-schema.js"
-import { newAutomation } from "./fixtures/automation-input.js"
+import { changes, newAutomation } from "./fixtures/automation-input.js"
 import { claimAll } from "./fixtures/job-runs.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 
@@ -30,11 +33,18 @@ const account: GoogleAccount = {
 
 const makeGoogleLayer = (items: ReadonlyArray<unknown>) =>
   Layer.succeed(GoogleConnections, {
-    list: () => Effect.succeed({ accounts: [account] }),
+    cancelOAuth: () => Effect.die("unused"),
+    prepareClientReplacement: () => Effect.die("unused"),
+    configureClient: () => Effect.die("unused"),
+    list: () => Effect.succeed({ oauthConfigured: true, pendingOAuth: [], accounts: [account] }),
+    accounts: () => [account],
+    startOAuth: () => Effect.die("unused"),
+    startGrantOAuth: () => Effect.die("unused"),
+    disconnect: () => Effect.die("unused"),
+    accessToken: () => Effect.die("unused"),
+    verify: () => Effect.die("unused"),
     request: () => Effect.succeed({ account, value: { items } }),
-    oauthStart: () => Effect.die("unused"),
-    oauthCallback: () => Effect.die("unused"),
-    disconnect: () => Effect.die("unused")
+    close: () => Promise.resolve()
   } satisfies GoogleConnections["Service"])
 
 const approachingTrigger = (
@@ -347,6 +357,128 @@ describe("calendar event_approaching triggers and schemas", () => {
             : ""
         expect(text).toContain("Still Upcoming")
         expect(text).not.toContain("Already Started")
+      })
+    )
+  })
+
+  it("keeps legacy persisted lead_minutes > 10080 decodable and repairable while clamping reads and capping new inputs", async () => {
+    const legacyStored = { id: "t1", ...approachingTrigger({ kind: "minutes", minutes: 14_400 }) }
+    expect(Schema.decodeUnknownSync(AutomationTriggerSchema)(legacyStored)).toEqual(legacyStored)
+    await withTempDatabase(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const catalog = yield* AutomationCatalog
+        const auto = yield* catalog.create(
+          newAutomation({
+            name: "Legacy calendar prep",
+            prompt: "Prep early",
+            history: "fresh",
+            triggers: [approachingTrigger({ kind: "minutes", minutes: 60 })],
+            idempotency_key: crypto.randomUUID()
+          }),
+          "owner"
+        )
+        yield* sql`UPDATE scheduled_tasks
+          SET triggers = json_set(triggers, '$[0].lead.minutes', 14400)
+          WHERE task_id = ${auto.task_id}`
+        const autoId = AutomationId.make(auto.task_id)
+        const loaded = yield* catalog.get(autoId)
+        expect(loaded?.triggers).toMatchObject([
+          { event_type: "event_approaching", lead: { kind: "minutes", minutes: 14_400 } }
+        ])
+        const renamed = yield* catalog.update(
+          autoId,
+          changes({ kind: "name", name: "Renamed legacy prep" }),
+          "owner"
+        )
+        expect(renamed?.name).toBe("Renamed legacy prep")
+        const [trigger] = loaded?.triggers ?? []
+        if (trigger === undefined || trigger.type !== "event")
+          return yield* Effect.die("expected event trigger")
+        const accepts = calendarEventProducer.accepts
+        expect(
+          accepts?.(trigger, {
+            eventType: "event_approaching",
+            eventKey: "k1",
+            producedBy: null,
+            chainDepth: 0,
+            context: { event: { minutes_until: MAX_EVENT_LEAD_MINUTES } }
+          })
+        ).toBe(true)
+        expect(
+          accepts?.(trigger, {
+            eventType: "event_approaching",
+            eventKey: "k2",
+            producedBy: null,
+            chainDepth: 0,
+            context: { event: { minutes_until: MAX_EVENT_LEAD_MINUTES + 1 } }
+          })
+        ).toBe(false)
+      })
+    )
+  })
+
+  it("settles deferred and coalesced event_approaching occurrences as no_change once their start time expires", async () => {
+    await withTempDatabase(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const catalog = yield* AutomationCatalog
+        const queue = yield* AutomationQueue
+        const triggers = yield* AutomationTriggers
+        const auto = yield* catalog.create(
+          newAutomation({
+            name: "Deferred meeting prep",
+            prompt: "Prep",
+            history: "fresh",
+            triggers: [approachingTrigger({ kind: "minutes", minutes: 60 })],
+            idempotency_key: crypto.randomUUID()
+          }),
+          "owner"
+        )
+        const startAt = "2026-11-20T10:00:00.000Z"
+        const beforeStart = Date.parse("2026-11-20T09:50:00.000Z")
+        const afterStart = Date.parse("2026-11-20T10:05:00.000Z")
+        yield* triggers.dispatchEvent({
+          eventType: "event_approaching",
+          eventKey: "acct-1:deferred-ev",
+          producedBy: null,
+          chainDepth: 0,
+          context: {
+            event: {
+              event_id: "deferred-ev",
+              account: "me@example.com",
+              summary: "Deferred Standup",
+              start: startAt,
+              minutes_until: 10
+            }
+          }
+        })
+        const [lease] = yield* claimAll("first-claim", beforeStart)
+        if (lease === undefined) return yield* Effect.die("expected initial lease")
+        yield* Effect.promise(async () =>
+          Promise.resolve(
+            queue.jobs.complete({
+              ...lease,
+              completedAt: beforeStart + 1_000,
+              result: {
+                status: "deferred",
+                cause: "session_busy",
+                reason: "Chat busy",
+                retryAt: beforeStart + 10_000,
+                sessionId: lease.payload.sessionId
+              }
+            })
+          )
+        )
+        const reclaimedAfterStart = yield* claimAll("after-start", afterStart)
+        expect(reclaimedAfterStart).toEqual([])
+        expect(
+          yield* sql`SELECT id FROM automation_event_queue WHERE task_id = ${auto.task_id}`
+        ).toEqual([])
+        expect(
+          yield* sql<{ readonly outcome: string | null; readonly chat_run_id: string | null }>`
+            SELECT outcome, chat_run_id FROM automation_runs WHERE task_id = ${auto.task_id}`
+        ).toEqual([{ outcome: "no_change", chat_run_id: null }])
       })
     )
   })

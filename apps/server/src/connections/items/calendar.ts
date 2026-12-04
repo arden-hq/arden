@@ -152,6 +152,7 @@ const calendarItem = (
   if (fields === undefined) return undefined
   const changedFields =
     change === "changed" && known !== undefined ? changedEventFields(known, fields) : []
+  if (change === "changed" && known !== undefined && changedFields.length === 0) return undefined
   const revision = event.updated ?? event.status ?? change
   const whatChanged = changedFields.length === 0 ? "" : ` (${changedFields.join(", ")})`
   const when = fields.start === undefined ? "" : `, starts ${fields.start}`

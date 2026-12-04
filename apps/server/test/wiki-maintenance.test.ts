@@ -70,7 +70,8 @@ it("Wiki Maintenance skips automation report collections such as daily/ and sour
         },
         sources: ["gmail:invoice-1"],
         producerAutomationId: DAILY_SUMMARY_AUTOMATION_ID,
-        runId: "run-daily-1"
+        runId: "run-daily-1",
+        expectedVersion: undefined
       })
     )
     await Effect.runPromise(
@@ -97,7 +98,8 @@ it("Wiki Maintenance skips automation report collections such as daily/ and sour
         },
         sources: ["https://github.com/org/repo/pull/42"],
         producerAutomationId: "auto-briefs",
-        runId: "run-brief-1"
+        runId: "run-brief-1",
+        expectedVersion: undefined
       })
     )
 
@@ -145,7 +147,8 @@ it("Wiki Maintenance reviews knowledge edits in a mixed range while omitting aut
         },
         sources: ["gmail:phish-1"],
         producerAutomationId: DAILY_SUMMARY_AUTOMATION_ID,
-        runId: "run-daily-2"
+        runId: "run-daily-2",
+        expectedVersion: undefined
       })
     )
     await save({

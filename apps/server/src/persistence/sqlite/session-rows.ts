@@ -325,12 +325,15 @@ export const makeSessionReadState = ({
     const marked = yield* writer
       .transact(
         Effect.gen(function* () {
-          const rows = yield* sql<{ readonly session_id: string }>`
+          const [row] = yield* sql<{ readonly has_unread: number }>`
+            SELECT has_unread FROM sessions
+            WHERE session_id = ${sessionId} AND archived_at IS NULL`
+          if (row === undefined) return false
+          yield* sql`
             UPDATE sessions SET has_unread = 0, last_accessed_at = ${accessedAt}
-            WHERE session_id = ${sessionId} AND archived_at IS NULL
-            RETURNING session_id`
-          if (rows.length === 0) return false
-          yield* sessionEvents.appendInTransaction("session_activity", sessionId)
+            WHERE session_id = ${sessionId} AND archived_at IS NULL`
+          if (row.has_unread !== 0)
+            yield* sessionEvents.appendInTransaction("session_activity", sessionId)
           return true
         })
       )

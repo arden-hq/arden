@@ -17,6 +17,7 @@ import {
 } from "../posts/model.js"
 import { PostStore, PostStoreError, type PostInput, type PostedMessage } from "../posts/store.js"
 import { SessionStoreError } from "../sessions/store.js"
+import { WorkStoreError } from "../work/store.js"
 import type { StoredMessageEnvelope } from "../transcript/model.js"
 import type { PersistenceDeps } from "./deps.js"
 import { appendMessagesInTransaction } from "./chat-transcript.js"
@@ -195,7 +196,11 @@ export const makePostStore = ({
     return yield* writer
       .transact(
         Effect.gen(function* () {
-          const found = yield* existing(deliveryId)
+          const found =
+            (yield* existing(deliveryId)) ??
+            (input.toolCallId === undefined
+              ? undefined
+              : yield* existing(postDeliveryId(input.attemptId)))
           if (found !== undefined) return found
           if (
             !(yield* jobMayPublish(sql, {
@@ -321,19 +326,19 @@ export const makePostStore = ({
     const row = (yield* sql<DeliveryRow>`
       SELECT payload FROM automation_deliveries
       WHERE delivery_id = ${deliveryId} AND status = 'pending'`)[0]
-    if (row === undefined) return { delivered: false } as const
+    if (row === undefined) return false
     const now = iso(yield* Clock.currentTimeMillis)
     const decoded = decodePayload(row.payload)
     if (Option.isNone(decoded)) {
       yield* withdraw(deliveryId, "undecodable", now)
-      return { delivered: false } as const
+      return false
     }
     const payload = decoded.value
     const [automation] = yield* sql<{ readonly enabled: number }>`
       SELECT enabled FROM scheduled_tasks WHERE task_id = ${payload.automationId}`
     if (automation === undefined || automation.enabled !== 1) {
       yield* withdraw(deliveryId, "automation_paused", now)
-      return { delivered: false } as const
+      return false
     }
     const chat = (yield* sql<{
       readonly archived_at: string | null
@@ -344,13 +349,13 @@ export const makePostStore = ({
       FROM sessions AS chat WHERE chat.session_id = ${payload.sessionId}`)[0]
     if (chat === undefined) {
       yield* withdraw(deliveryId, "destination_deleted", now)
-      return { delivered: false } as const
+      return false
     }
     if (chat.archived_at !== null) {
       yield* withdraw(deliveryId, "destination_archived", now)
-      return { delivered: false } as const
+      return false
     }
-    if (chat.busy === 1) return { delivered: false } as const
+    if (chat.busy === 1) return false
     const threads = yield* threadsOf(payload.itemIds)
     const parent = yield* parentOf(threads, payload)
     const quote =
@@ -396,28 +401,30 @@ export const makePostStore = ({
       text: payload.text,
       occurredAt: now
     })
-    return { delivered: true, payload, spaceId: chat.space_id } as const
+    if (chat.space_id !== null && payload.task !== undefined) {
+      yield* sql.withTransaction(createTask(payload, chat.space_id)).pipe(
+        Effect.catchIf(
+          (error): error is WorkStoreError =>
+            error instanceof WorkStoreError &&
+            (error.reason === STORE_REASON.invalid || error.reason === STORE_REASON.conflict),
+          (cause) =>
+            Effect.logWarning("Could not create Task from delivered post", {
+              deliveryId,
+              spaceId: chat.space_id,
+              cause
+            })
+        )
+      )
+    }
+    return true
   })
 
   const deliver = Effect.fn("PostStore.deliver")(function* (delivery: {
     readonly deliveryId: string
   }) {
-    const outcome = yield* writer
+    return yield* writer
       .transact(deliverInTransaction(delivery.deliveryId))
       .pipe(Effect.mapError(storage("Could not deliver the post")))
-    if (!outcome.delivered) return false
-    if (outcome.spaceId !== null && outcome.payload.task !== undefined) {
-      yield* writer.transact(createTask(outcome.payload, outcome.spaceId)).pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("Could not create Task from delivered post", {
-            deliveryId: delivery.deliveryId,
-            spaceId: outcome.spaceId,
-            cause
-          })
-        )
-      )
-    }
-    return true
   })
 
   const defer = Effect.fn("PostStore.defer")(function* (

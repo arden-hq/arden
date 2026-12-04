@@ -397,3 +397,87 @@ it("a Task created from a connection_item surfaces its title, source, sender, an
     })
   )
 })
+
+it("pre-upgrade single-post delivery ID is reused when a reclaimed occurrence supplies toolCallId", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { sql, spaces, post, drain } = yield* setup
+      const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+      const legacy = yield* post(1, { spaceId: taxes.space_id, text: "Pre-upgrade post." })
+      expect(yield* drain).toBe(1)
+      const reclaimed = yield* post(1, {
+        spaceId: taxes.space_id,
+        text: "Pre-upgrade post.",
+        toolCallId: "call-0"
+      })
+      expect(reclaimed).toEqual(legacy)
+      expect(yield* drain).toBe(0)
+      expect(yield* sql`SELECT delivery_id FROM automation_deliveries`).toEqual([
+        { delivery_id: postDeliveryId(1) }
+      ])
+    })
+  )
+})
+
+it("rolls back post delivery atomically on Task storage error and retries cleanly once cleared", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { sql, spaces, post, drain, posts, message } = yield* setup
+      const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+      const posted = yield* post(1, {
+        spaceId: taxes.space_id,
+        text: "Bank form needed.",
+        task: { title: "Send bank form", brief: "Fill and return the bank form." }
+      })
+      yield* sql.unsafe(`CREATE TRIGGER fail_task_insert BEFORE INSERT ON space_tasks
+        BEGIN SELECT RAISE(ABORT, 'simulated task storage failure'); END`)
+      const failed = yield* posts
+        .deliver({ deliveryId: postDeliveryId(1), attempt: 0 })
+        .pipe(Effect.flip)
+      expect(failed).toMatchObject({ reason: "storage" })
+      expect(yield* message(posted.sessionId, posted.messageId)).toBeUndefined()
+      expect(
+        yield* sql<{ readonly status: string }>`
+          SELECT status FROM automation_deliveries WHERE delivery_id = ${postDeliveryId(1)}`
+      ).toEqual([{ status: "pending" }])
+      expect(yield* sql`SELECT item_id FROM space_tasks`).toEqual([])
+
+      yield* sql.unsafe("DROP TRIGGER fail_task_insert")
+      expect(yield* drain).toBe(1)
+      expect(yield* message(posted.sessionId, posted.messageId)).toMatchObject({
+        content: "Bank form needed."
+      })
+      expect(
+        yield* sql<{ readonly text: string }>`
+          SELECT text FROM space_tasks WHERE space_id = ${taxes.space_id}`
+      ).toEqual([{ text: "Send bank form" }])
+    })
+  )
+})
+
+it("still delivers the post when a stored task draft fails validation instead of head-of-line blocking", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { sql, spaces, post, drain, message } = yield* setup
+      const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+      const posted = yield* post(1, {
+        spaceId: taxes.space_id,
+        text: "Corrupt draft test.",
+        task: { title: "Valid title", brief: "Valid brief." }
+      })
+      const invalidItemIds = JSON.stringify(["x".repeat(4097)])
+      yield* sql`UPDATE automation_deliveries
+        SET payload = json_set(payload, '$.itemIds', json(${invalidItemIds}))
+        WHERE delivery_id = ${postDeliveryId(1)}`
+      expect(yield* drain).toBe(1)
+      expect(yield* message(posted.sessionId, posted.messageId)).toMatchObject({
+        content: "Corrupt draft test."
+      })
+      expect(
+        yield* sql<{ readonly status: string }>`
+          SELECT status FROM automation_deliveries WHERE delivery_id = ${postDeliveryId(1)}`
+      ).toEqual([{ status: "delivered" }])
+      expect(yield* sql`SELECT item_id FROM space_tasks`).toEqual([])
+    })
+  )
+})

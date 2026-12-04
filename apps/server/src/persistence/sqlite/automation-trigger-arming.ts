@@ -118,6 +118,25 @@ export const armChatQuiet = Effect.fn("SqliteAutomationStore.armChatQuiet")(func
     `
     return
   }
+  const dueAt = input.atMs + QUIET_AFTER_MS
+  const [existing] = yield* sql<{
+    readonly next_attempt_at: string | null
+    readonly snapshot_key: string | null
+  }>`
+    SELECT next_attempt_at,
+      json_extract(context, '$.trigger_context_snapshot.event_key') AS snapshot_key
+    FROM automation_event_queue
+    WHERE task_id = ${input.automationId} AND source = 'event' AND event_key = ${pendingKey}
+      AND ${freshRow(sql)}
+    ORDER BY id LIMIT 1`
+  if (
+    existing !== undefined &&
+    existing.snapshot_key === event.eventKey &&
+    existing.next_attempt_at !== null &&
+    Date.parse(existing.next_attempt_at) >= dueAt
+  ) {
+    return
+  }
   const snapshot = {
     queued_at: iso(input.nowMs),
     event_type: event.eventType,
@@ -131,7 +150,7 @@ export const armChatQuiet = Effect.fn("SqliteAutomationStore.armChatQuiet")(func
     source: "event",
     key: pendingKey,
     once: `${pendingKey}:${event.eventKey}`,
-    dueAt: input.atMs + QUIET_AFTER_MS,
+    dueAt,
     pending: "replace",
     context: {
       scheduled_for: null,

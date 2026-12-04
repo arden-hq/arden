@@ -1,7 +1,13 @@
 import type { SqlClient } from "effect/unstable/sql"
 import { Clock, Effect, Schema } from "effect"
 import { readHeadSequence } from "@arden-hq/journal/effect"
-import { type EventAutomationTrigger, TRIGGER_TYPE } from "@arden-hq/protocol/automations"
+import {
+  AUTOMATION_EVENT_TYPE,
+  AUTOMATION_OCCURRENCE,
+  type AutomationTriggerContext,
+  type EventAutomationTrigger,
+  TRIGGER_TYPE
+} from "@arden-hq/protocol/automations"
 import { machineTimeZone, parseCalendarDay } from "@arden-hq/std/time"
 import { nextWallDay, wallInstant } from "../../google/zoned-time.js"
 
@@ -38,12 +44,17 @@ import {
 } from "./automation-trigger-arming.js"
 import { pendingDecisionCards } from "./run-question-read.js"
 import { runColumns, runDestinationSessionId } from "./run-context.js"
+import type { BatchedEvent, EventBatch } from "../automations/event-batch.js"
+import { batchedEventOf } from "../automations/event-cause.js"
+import { readFlag, readText } from "../automations/event-context.js"
 import {
   automationStorage,
   type AutomationStoreDeps,
+  eventBatchOf,
   listensFor,
   listensForEvents,
   preserveAutomationError,
+  type QueueContext,
   queuedEventType
 } from "./automation-rows.js"
 import {
@@ -154,6 +165,89 @@ const isApproachingEventStale = (
   }
   const startMs = Date.parse(start)
   return Number.isFinite(startMs) && startMs < nowMs
+}
+
+const isBatchedEventStale = (event: BatchedEvent, nowMs: number, timeZone: string): boolean => {
+  if (event.event_type !== AUTOMATION_EVENT_TYPE.event_approaching) return false
+  const start = readText(event.context, "event.start")
+  return (
+    start !== undefined &&
+    isApproachingEventStale(start, readFlag(event.context, "event.all_day"), nowMs, timeZone)
+  )
+}
+
+export type PrunedApproachingContext =
+  | { readonly kind: "unchanged"; readonly context: QueueContext }
+  | { readonly kind: "pruned"; readonly context: QueueContext }
+  | { readonly kind: "empty" }
+
+const snapshotCauses = (
+  snapshot: AutomationTriggerContext | undefined
+): ReadonlyArray<Exclude<AutomationTriggerContext, { readonly source: "coalesced" }>> => {
+  if (snapshot === undefined) return []
+  return snapshot.source === AUTOMATION_OCCURRENCE.coalesced ? snapshot.causes : [snapshot]
+}
+
+const rebuildSnapshot = (
+  snapshot: AutomationTriggerContext | undefined,
+  keptCauses: ReadonlyArray<Exclude<AutomationTriggerContext, { readonly source: "coalesced" }>>
+): AutomationTriggerContext | undefined => {
+  const [firstCause, ...moreCauses] = keptCauses
+  if (firstCause === undefined) return undefined
+  if (moreCauses.length === 0) return firstCause
+  return {
+    source: "coalesced",
+    queued_at:
+      snapshot?.source === AUTOMATION_OCCURRENCE.coalesced
+        ? snapshot.queued_at
+        : firstCause.queued_at,
+    causes: [firstCause, ...moreCauses]
+  }
+}
+
+export const pruneStaleApproachingContext = (
+  context: QueueContext,
+  nowMs: number,
+  timeZone: string
+): PrunedApproachingContext => {
+  const batch = eventBatchOf(context)
+  if (batch === undefined) return { kind: "unchanged", context }
+  const keptEvents = batch.events.filter((event) => !isBatchedEventStale(event, nowMs, timeZone))
+  const keptOverflow = batch.overflow.filter(
+    (event) => !isBatchedEventStale(event, nowMs, timeZone)
+  )
+  if (keptEvents.length === batch.events.length && keptOverflow.length === batch.overflow.length)
+    return { kind: "unchanged", context }
+  const snapshot = context.trigger_context_snapshot
+  const keptCauses = snapshotCauses(snapshot).filter(
+    (cause) =>
+      cause.source !== AUTOMATION_OCCURRENCE.event ||
+      !isBatchedEventStale(batchedEventOf(cause), nowMs, timeZone)
+  )
+  const nextSnapshot = rebuildSnapshot(snapshot, keptCauses)
+  const [head, ...tail] = keptEvents
+  const [overflowHead, ...overflowTail] = keptOverflow
+  let nextBatch: EventBatch | undefined
+  if (head !== undefined) {
+    nextBatch = { ...batch, events: [head, ...tail], overflow: keptOverflow }
+  } else if (overflowHead !== undefined) {
+    nextBatch = { ...batch, events: [overflowHead, ...overflowTail], overflow: [] }
+  }
+  if (nextBatch === undefined && nextSnapshot === undefined) return { kind: "empty" }
+  const {
+    event_batch: _oldBatch,
+    trigger_context_snapshot: _oldSnapshot,
+    trigger_context: _oldText,
+    ...rest
+  } = context
+  return {
+    kind: "pruned",
+    context: {
+      ...rest,
+      ...(nextBatch === undefined ? {} : { event_batch: nextBatch }),
+      ...(nextSnapshot === undefined ? {} : { trigger_context_snapshot: nextSnapshot })
+    }
+  }
 }
 
 export const dropStaleApproachingEvents = Effect.fnUntraced(function* (

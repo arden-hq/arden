@@ -9,9 +9,9 @@ import { ConversationArtifacts } from "../src/artifacts/conversation.js"
 import { ManagedOutputs } from "../src/artifacts/managed-output/managed-output.js"
 import { BrowserProcedures } from "../src/browser/procedures/service.js"
 import { BrowserClient } from "../src/browser/service.js"
+import { DATA_LOCATION } from "../src/config/service.js"
 import { VaultKeys } from "../src/credentials/vault-keys.js"
 import { decide, VERDICT } from "../src/execution/decide.js"
-import { defaultImpact } from "../src/execution/impact.js"
 import {
   QUOTA_CLASS,
   QUOTA_DECISION,
@@ -19,16 +19,17 @@ import {
   quotaLimits
 } from "../src/models/plan-limits.js"
 import { StructuredCompletion } from "../src/models/structured-completion.js"
-import { BrowserProcedureStore } from "../src/persistence/browser-procedures/store.js"
 import { connectionItemRef } from "../src/persistence/connections/item-ref.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
+import { readExecutionBudget } from "../src/persistence/sqlite/execution-budgets.js"
+import { recordModelRunUsage } from "../src/persistence/sqlite/run-authority.js"
 import { runPolicyRevoked } from "../src/persistence/sqlite/run-policy.js"
 import { runQuotaClass } from "../src/persistence/sqlite/settings-document.js"
 import { readTaskWorkerContext } from "../src/persistence/sqlite/space-jobs.js"
 import { BUDGET_SPENT } from "../src/persistence/sqlite/task-next-move.js"
 import { WorkStore } from "../src/persistence/work/store.js"
-import { DataRoot } from "../src/runtime/data-root.js"
+import { dataRootLayer } from "../src/runtime/data-root.js"
 import { renderSpaceJobPrompt } from "../src/prompts/space-jobs.js"
 import { browserProcedureTools, browserTools } from "../src/tools/browser.js"
 import { browserTaskTools } from "../src/tools/browser-task.js"
@@ -41,7 +42,7 @@ import { scopedToolNames } from "../src/tools/tool-scopes.js"
 import { vaultTools } from "../src/tools/vault.js"
 import { webFetchTools } from "../src/tools/web-fetch.js"
 import { ScriptRunner } from "../src/workflows/script-runner.js"
-import { call, live, person, tool } from "./authority-decide-kit.js"
+import { call, live, person } from "./authority-decide-kit.js"
 import { startChat, startJob } from "./fixtures/job-runs.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 import { partialService, runAuthority, serverRunContext } from "./kit.js"
@@ -50,10 +51,7 @@ import { claim, makeTask } from "./work-fixtures.js"
 const AT = "2026-11-15T12:00:00.000Z"
 
 const stubToolServices = Layer.mergeAll(
-  Layer.succeed(
-    DataRoot,
-    partialService<DataRoot["Service"]>("DataRoot", { dataDir: "/tmp/arden-test" })
-  ),
+  dataRootLayer({ kind: DATA_LOCATION.disk, databasePath: "/tmp/arden-test/arden.db" }),
   Layer.succeed(
     ConversationArtifacts,
     partialService<ConversationArtifacts["Service"]>("ConversationArtifacts", {})
@@ -66,14 +64,20 @@ const stubToolServices = Layer.mergeAll(
     partialService<BrowserProcedures["Service"]>("BrowserProcedures", {})
   ),
   Layer.succeed(
-    BrowserProcedureStore,
-    partialService<BrowserProcedureStore["Service"]>("BrowserProcedureStore", {})
-  ),
-  Layer.succeed(
     StructuredCompletion,
     partialService<StructuredCompletion["Service"]>("StructuredCompletion", {})
   ),
-  Layer.succeed(ScriptRunner, partialService<ScriptRunner["Service"]>("ScriptRunner", {}))
+  Layer.succeed(
+    ScriptRunner,
+    ScriptRunner.of({
+      owns: () => false,
+      start: () => Effect.die("unused"),
+      resume: () => Effect.die("unused"),
+      retry: () => Effect.die("unused"),
+      cancel: () => Effect.die("unused"),
+      cancelFenced: () => Effect.die("unused")
+    })
+  )
 )
 
 describe("read_only scope classification", () => {
@@ -129,24 +133,11 @@ describe("read_only scope classification", () => {
       const match = tools.find((entry) => entry.definition.name === name)
       expect(match).toBeDefined()
       if (match === undefined) continue
-      const facts = {
-        ...tool(name, { action: match.meta.action }),
-        changes_state: match.meta.changes_state,
-        default_approval: match.meta.default_approval
-      }
       for (const mode of ["ask", "safe", "allow"] as const) {
-        const decision = decide(
-          person,
-          live({ mode }),
-          call(facts, { impact: defaultImpact(facts) })
-        )
+        const decision = decide(person, live({ mode }), call(match))
         expect(decision.kind, `${name} in ${mode} mode must not nag`).toBe(VERDICT.allow)
       }
-      const roDecision = decide(
-        person,
-        live({ mode: "read_only" }),
-        call(facts, { impact: defaultImpact(facts) })
-      )
+      const roDecision = decide(person, live({ mode: "read_only" }), call(match))
       expect(roDecision.kind, `${name} in read_only mode must be denied`).toBe(VERDICT.deny)
     }
   })
@@ -325,10 +316,111 @@ describe("unattended Task quota and retroactive token budgets", () => {
     expect(result.legacyUpdated.blocked).toBe(true)
     expect(result.legacyUpdated.waiting_on).toBe("you")
   })
+
+  it("atomically re-binds active legacy Task runs to the shared budget so ongoing spend is never undercounted or double-counted", async () => {
+    const result = await withTempDatabase(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const work = yield* WorkStore
+        yield* makeTask
+        yield* sql`INSERT INTO space_tasks (
+            item_id, task_ref, space_id, home_session_id, stable_key, text, body, status, owner,
+            runs_in, token_budget, blocked, waiting_on, created_at, updated_at, created_by, seq,
+            block_count, capture
+          ) VALUES (
+            'work:space-1:legacy-running', 'legacy-running~abcdef', 'space-1', NULL, 'legacy-running',
+            'Legacy running task', NULL, 'open', 'worker', 'background', NULL, 0, NULL, ${AT}, ${AT},
+            'user', 3, 0, '{"basis":"explicit","reason":"legacy"}'
+          )`
+        yield* sql`INSERT INTO execution_budgets (budget_id, tokens_used)
+          VALUES ('legacy-active-budget', 0)`
+        yield* sql`INSERT INTO sessions (session_id, public_ref, started_at, last_activity, session_type)
+          VALUES ('legacy-active-sess', 'chat~legacy-active', ${AT}, ${AT}, 'chat')`
+        yield* sql`INSERT INTO chat_runs (run_id, session_id, status, started_at, updated_at, metadata_json, assistant_message_id)
+          VALUES (
+            'legacy-active-run',
+            'legacy-active-sess',
+            'running',
+            ${AT},
+            ${AT},
+            json_object(
+              'run_context', json_object('task', json_object('item_id', 'work:space-1:legacy-running', 'generation', 0)),
+              'run_policy', json_object('budget_id', 'legacy-active-budget')
+            ),
+            'legacy-active-asst'
+          )`
+        yield* recordModelRunUsage(sql, {
+          runId: "legacy-active-run",
+          sampleId: "sample-1",
+          usage: { prompt: 30, completion: 20, total: 50, cache_read: 0, cache_write: 0 }
+        })
+        const updated = yield* work.update(
+          { kind: "item", itemId: "work:space-1:legacy-running" },
+          AT,
+          { token_budget: 100 }
+        )
+        const [budgetAfterAttach] = yield* sql<{
+          readonly budget_id: string
+          readonly token_limit: number | null
+          readonly tokens_used: number
+        }>`SELECT budget_id, token_limit, tokens_used FROM execution_budgets
+          WHERE task_item_id = 'work:space-1:legacy-running'`
+
+        yield* recordModelRunUsage(sql, {
+          runId: "legacy-active-run",
+          sampleId: "sample-2",
+          usage: { prompt: 45, completion: 30, total: 75, cache_read: 0, cache_write: 0 }
+        })
+        const [budgetAfterMoreSpend] = yield* sql<{
+          readonly token_limit: number | null
+          readonly tokens_used: number
+        }>`SELECT token_limit, tokens_used FROM execution_budgets WHERE task_item_id = 'work:space-1:legacy-running'`
+        const budgetCheck = yield* readExecutionBudget(sql, "legacy-active-run").pipe(Effect.flip)
+        yield* work.stopSpent({ runId: "legacy-active-run" })
+        const [stoppedTask] = yield* sql<{
+          readonly blocked: number
+          readonly waiting_on: string | null
+          readonly updated_at: string
+        }>`SELECT blocked, waiting_on, updated_at FROM space_tasks WHERE item_id = 'work:space-1:legacy-running'`
+        if (stoppedTask === undefined) throw new Error("Expected stopped legacy Task")
+
+        const raised = yield* work.update(
+          { kind: "item", itemId: "work:space-1:legacy-running" },
+          stoppedTask.updated_at,
+          { token_budget: 200 }
+        )
+        const [budgetAfterRaise] = yield* sql<{
+          readonly token_limit: number | null
+          readonly tokens_used: number
+        }>`SELECT token_limit, tokens_used FROM execution_budgets WHERE task_item_id = 'work:space-1:legacy-running'`
+
+        return {
+          blockedOnAttach: updated.blocked,
+          budgetAfterAttach,
+          budgetAfterMoreSpend,
+          budgetCheckMessage: budgetCheck.message,
+          stoppedTask: { blocked: stoppedTask.blocked, waiting_on: stoppedTask.waiting_on },
+          raisedBlocked: raised.blocked,
+          budgetAfterRaise
+        }
+      })
+    )
+    expect(result.blockedOnAttach).toBe(false)
+    expect(result.budgetAfterAttach).toEqual({
+      budget_id: "legacy-active-budget",
+      token_limit: 100,
+      tokens_used: 50
+    })
+    expect(result.budgetAfterMoreSpend).toEqual({ token_limit: 100, tokens_used: 125 })
+    expect(result.budgetCheckMessage).toContain("spent")
+    expect(result.stoppedTask).toEqual({ blocked: 1, waiting_on: "you" })
+    expect(result.raisedBlocked).toBe(false)
+    expect(result.budgetAfterRaise).toEqual({ token_limit: 200, tokens_used: 125 })
+  })
 })
 
-describe("Space inference_policy edits and instructions policy_generation revocation", () => {
-  it("allows editing inference_policy and bumps policy_generation on instructions changes", async () => {
+describe("Space inference_policy edits and instructions policy_generation stability", () => {
+  it("allows editing inference_policy, keeps running Tasks alive on instructions edits, and avoids rewriting unchanged inference_policy JSON", async () => {
     const result = await withTempDatabase(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient
@@ -359,12 +451,16 @@ describe("Space inference_policy edits and instructions policy_generation revoca
         if (reenabled === null) throw new Error("Space missing after reenable")
         const genAfterEnable = yield* readGen()
 
+        const formattedPolicy = '{ "enabled": true }'
+        yield* sql`UPDATE spaces SET inference_policy = ${formattedPolicy} WHERE space_id = ${created.space_id}`
         const renamed = yield* spaces.update(created.space_id, {
           expected: { kind: SPACE_EXPECTED.at, updated_at: reenabled.updated_at },
           changes: [{ kind: SPACE_CHANGE.name, name: "Operations" }]
         })
         if (renamed === null) throw new Error("Space missing after rename")
         const genAfterRename = yield* readGen()
+        const [storedPolicyAfterRename] = yield* sql<{ readonly inference_policy: string }>`
+          SELECT inference_policy FROM spaces WHERE space_id = ${created.space_id}`
 
         const chat = yield* sessions.create({ name: "Worker", spaceId: created.space_id })
         const metadata = JSON.stringify({
@@ -405,10 +501,15 @@ describe("Space inference_policy edits and instructions policy_generation revoca
         if (manual === null) throw new Error("Space missing after manual instructions")
         const genAfterManual = yield* readGen()
 
+        const [revokedAfterManual] = yield* sql<{ readonly revoked: number }>`
+          SELECT ${runPolicyRevoked(sql, sql`${metadata}`, sql`${chat.sessionId}`, true)} AS revoked`
+
         return {
           createdInference: created.inference,
           disabledInference: disabled.inference,
           reenabledInference: reenabled.inference,
+          storedPolicyAfterRename: storedPolicyAfterRename?.inference_policy,
+          formattedPolicy,
           gen0,
           genAfterDisable,
           genAfterEnable,
@@ -416,21 +517,24 @@ describe("Space inference_policy edits and instructions policy_generation revoca
           genAfterGenerated,
           genAfterManual,
           revokedBefore: revokedBefore?.revoked,
-          revokedAfterGenerated: revokedAfterGenerated?.revoked
+          revokedAfterGenerated: revokedAfterGenerated?.revoked,
+          revokedAfterManual: revokedAfterManual?.revoked
         }
       })
     )
     expect(result.createdInference).toEqual({ enabled: true })
     expect(result.disabledInference).toEqual({ enabled: false })
     expect(result.reenabledInference).toEqual({ enabled: true })
+    expect(result.storedPolicyAfterRename).toBe(result.formattedPolicy)
     expect(result.gen0).toBe(0)
     expect(result.genAfterDisable).toBe(1)
     expect(result.genAfterEnable).toBe(1)
     expect(result.genAfterRename).toBe(1)
     expect(result.revokedBefore).toBe(0)
-    expect(result.genAfterGenerated).toBe(2)
-    expect(result.revokedAfterGenerated).toBe(1)
-    expect(result.genAfterManual).toBe(3)
+    expect(result.genAfterGenerated).toBe(1)
+    expect(result.revokedAfterGenerated).toBe(0)
+    expect(result.genAfterManual).toBe(1)
+    expect(result.revokedAfterManual).toBe(0)
   })
 })
 

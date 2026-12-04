@@ -327,14 +327,16 @@ export const makeSpaceStore = ({
                 validSpaceId
               )
             }
-            const instructionsChanged = edit.instructions !== current.instructions
+            const inferencePolicy =
+              edit.inference.enabled === current.inference.enabled
+                ? row.inference_policy
+                : JSON.stringify(edit.inference)
             const updated = yield* sql<SpaceRow>`
               UPDATE spaces
               SET name = ${edit.name}, name_key = ${nameKey},
                   instructions = ${edit.instructions}, instructions_source = ${edit.instructions_source},
                   mark = ${edit.mark === null ? null : JSON.stringify(edit.mark)},
-                  inference_policy = ${JSON.stringify(edit.inference)},
-                  policy_generation = policy_generation + ${instructionsChanged ? 1 : 0},
+                  inference_policy = ${inferencePolicy},
                   updated_at = ${updatedAt}
               WHERE space_id = ${validSpaceId} AND archived_at IS NULL
               RETURNING ${cols}`
@@ -370,8 +372,7 @@ export const makeSpaceStore = ({
           Effect.gen(function* () {
             const updated = yield* sql<SpaceRow>`
               UPDATE spaces
-              SET instructions = ${valid}, instructions_source = 'generated',
-                  policy_generation = policy_generation + 1, updated_at = ${now}
+              SET instructions = ${valid}, instructions_source = 'generated', updated_at = ${now}
               WHERE space_id = ${validSpaceId} AND archived_at IS NULL
                 AND (instructions_source IS NULL OR instructions_source = 'generated')
                 AND instructions IS NOT ${valid}

@@ -1,13 +1,19 @@
+import { SERVER_EVENT_TYPE } from "@arden-hq/protocol"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { Effect } from "effect"
+import { Effect, Stream } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { describe, expect, it } from "vitest"
+import { triggerFeedRecord } from "../src/automations/runner.js"
 import { AutomationCatalog } from "../src/persistence/automations/catalog.js"
 import { AutomationQueue } from "../src/persistence/automations/queue.js"
 import { AutomationTriggers, TRIGGER_FEED_KIND } from "../src/persistence/automations/triggers.js"
+import { LIFECYCLE_DELIVERY, SessionLifecycleEvents } from "../src/persistence/sessions/events.js"
+import { SessionReadState } from "../src/persistence/sessions/read-state.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { appendMessagesInTransaction } from "../src/persistence/sqlite/chat-transcript.js"
+import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
+import { makeUnitOfWork, UnitOfWork } from "../src/persistence/unit-of-work.js"
 import { iso } from "../src/runtime/clock.js"
 import { eventTrigger, newAutomation, sentenceTrigger } from "./fixtures/automation-input.js"
 import { claimAll } from "./fixtures/job-runs.js"
@@ -64,7 +70,8 @@ describe("chat.quiet debounce and multi-trigger arming", () => {
           sequence: nextSeq(),
           atMs: t0,
           kind: TRIGGER_FEED_KIND.inputCommitted,
-          sessionId: chat.sessionId
+          sessionId: chat.sessionId,
+          journal: undefined
         })
         const firstDue = yield* sql<{ readonly next_attempt_at: string | null }>`
           SELECT next_attempt_at FROM automation_event_queue
@@ -76,7 +83,8 @@ describe("chat.quiet debounce and multi-trigger arming", () => {
           sequence: nextSeq(),
           atMs: t4,
           kind: TRIGGER_FEED_KIND.activity,
-          sessionId: chat.sessionId
+          sessionId: chat.sessionId,
+          journal: undefined
         })
         const secondDue = yield* sql<{ readonly next_attempt_at: string | null }>`
           SELECT next_attempt_at FROM automation_event_queue
@@ -88,7 +96,8 @@ describe("chat.quiet debounce and multi-trigger arming", () => {
           sequence: nextSeq(),
           atMs: t8,
           kind: TRIGGER_FEED_KIND.activity,
-          sessionId: chat.sessionId
+          sessionId: chat.sessionId,
+          journal: undefined
         })
         const thirdDue = yield* sql<{ readonly next_attempt_at: string | null }>`
           SELECT next_attempt_at FROM automation_event_queue
@@ -121,7 +130,8 @@ describe("chat.quiet debounce and multi-trigger arming", () => {
           sequence: nextSeq(),
           atMs: t8 + 12 * 60_000,
           kind: TRIGGER_FEED_KIND.activity,
-          sessionId: chat.sessionId
+          sessionId: chat.sessionId,
+          journal: undefined
         })
         expect(
           yield* sql`SELECT id FROM automation_event_queue WHERE task_id = ${auto.task_id}`
@@ -148,7 +158,8 @@ describe("chat.quiet debounce and multi-trigger arming", () => {
           sequence: nextSeq(),
           atMs: t25,
           kind: TRIGGER_FEED_KIND.inputCommitted,
-          sessionId: chat.sessionId
+          sessionId: chat.sessionId,
+          journal: undefined
         })
         expect(
           yield* sql<{ readonly next_attempt_at: string | null }>`
@@ -237,7 +248,8 @@ describe("chat.quiet debounce and multi-trigger arming", () => {
           sequence: cursor.head + 1,
           atMs: t0,
           kind: TRIGGER_FEED_KIND.inputCommitted,
-          sessionId: travelChat.sessionId
+          sessionId: travelChat.sessionId,
+          journal: undefined
         })
 
         const queuedTravel = yield* sql<{ readonly run_only_if: string | null }>`
@@ -256,6 +268,110 @@ describe("chat.quiet debounce and multi-trigger arming", () => {
           { run_only_if: JSON.stringify(["Action item mentioned.", "Deadline mentioned."]) }
         ])
       })
+    )
+  })
+
+  it("marking a chat read leaves chat.quiet dueAt unchanged while real run activity extends it", async () => {
+    await withTempDatabase(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const catalog = yield* AutomationCatalog
+        const triggers = yield* AutomationTriggers
+        const sessions = yield* SessionStore
+        const readState = yield* SessionReadState
+        const sessionEvents = yield* SessionLifecycleEvents
+
+        const auto = yield* catalog.create(
+          newAutomation({
+            name: "Quiet isolation watcher",
+            prompt: "Reflect on the quiet chat",
+            history: "fresh",
+            triggers: [eventTrigger("chat.quiet")],
+            idempotency_key: crypto.randomUUID()
+          }),
+          "owner"
+        )
+        const chat = yield* sessions.create({ name: "Read isolation chat" })
+        const t0 = Date.parse("2026-11-20T12:00:00.000Z")
+        const t6 = t0 + 6 * 60_000
+        yield* appendMessagesInTransaction(
+          sql,
+          chat.sessionId,
+          [
+            {
+              message_id: "rm1",
+              client_id: "rc1",
+              role: ROLE.user,
+              content: "Checking read isolation.",
+              created_at: iso(t0)
+            }
+          ],
+          iso(t0),
+          "start",
+          "rm1"
+        )
+        yield* sql`UPDATE sessions SET last_activity = ${iso(t0)}, has_unread = 1
+          WHERE session_id = ${chat.sessionId}`
+
+        const cursor = yield* triggers.triggerCursor()
+        let lastApplied = cursor.head
+
+        const appendSessionActivity = Effect.gen(function* () {
+          const notifications: Array<Effect.Effect<void>> = []
+          const unit = makeUnitOfWork((notify) =>
+            Effect.sync(() => {
+              notifications.push(notify)
+            })
+          )
+          yield* sessionEvents
+            .appendInTransaction("session_activity", chat.sessionId)
+            .pipe(Effect.provideService(UnitOfWork, unit))
+          yield* Effect.forEach(notifications, (notify) => notify, { discard: true })
+        })
+
+        const drainFeed = Effect.gen(function* () {
+          let sessionActivities = 0
+          while (true) {
+            const { head } = yield* triggers.triggerCursor()
+            const count = head - lastApplied
+            if (count <= 0) return sessionActivities
+            const entries = yield* Effect.scoped(
+              Effect.gen(function* () {
+                const opened = yield* sessionEvents.open(lastApplied)
+                return yield* opened.stream.pipe(Stream.take(count), Stream.runCollect)
+              })
+            )
+            for (const delivery of entries) {
+              if (delivery.kind !== LIFECYCLE_DELIVERY.record) continue
+              if (delivery.event.type === SERVER_EVENT_TYPE.sessionActivity) sessionActivities += 1
+              yield* triggers.applyTriggerFeedRecord(triggerFeedRecord(delivery))
+              lastApplied = Math.max(lastApplied, delivery.sequence)
+            }
+          }
+        })
+
+        yield* appendSessionActivity
+        expect(yield* drainFeed).toBe(1)
+
+        const dueRow = () =>
+          sql<{ readonly next_attempt_at: string | null }>`
+            SELECT next_attempt_at FROM automation_event_queue
+            WHERE task_id = ${auto.task_id} AND source = 'event'`
+        expect(yield* dueRow()).toEqual([{ next_attempt_at: iso(t0 + TEN_MINUTES_MS) }])
+
+        yield* readState.mark(chat.sessionId)
+        expect(yield* drainFeed).toBe(1)
+        expect(yield* dueRow()).toEqual([{ next_attempt_at: iso(t0 + TEN_MINUTES_MS) }])
+
+        yield* readState.mark(chat.sessionId)
+        expect(yield* drainFeed).toBe(0)
+        expect(yield* dueRow()).toEqual([{ next_attempt_at: iso(t0 + TEN_MINUTES_MS) }])
+
+        yield* sql`UPDATE sessions SET last_activity = ${iso(t6)} WHERE session_id = ${chat.sessionId}`
+        yield* appendSessionActivity
+        expect(yield* drainFeed).toBe(1)
+        expect(yield* dueRow()).toEqual([{ next_attempt_at: iso(t6 + TEN_MINUTES_MS) }])
+      }).pipe(Effect.provide(PersistenceWriteQueue.layer))
     )
   })
 })

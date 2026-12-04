@@ -34,6 +34,7 @@ import { chatOutputOptions } from "../../models/structured-output.js"
 import { AnswerBlockStore } from "../../persistence/answer-blocks/store.js"
 import { AutomationCatalog } from "../../persistence/automations/catalog.js"
 import { RUN_EVENTS_SOURCE } from "../../persistence/automations/event-batch.js"
+import { batchedEventItemRef } from "../../persistence/automations/event-describe.js"
 import { eventTextTools } from "../../persistence/automations/event-text.js"
 import type { AutomationId } from "../../persistence/automations/model.js"
 import { AutomationQueue } from "../../persistence/automations/queue.js"
@@ -259,11 +260,19 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
                 return onlyTools(scoped, ASIDE_TOOLS)
               if (origin.source === SESSION_ORIGIN_SOURCE.scheduledTask && origin.fork)
                 return scoped
-              return (
-                systemHandlerForAutomation(run.automationId)?.tools?.(scoped, {
-                  spaces: services.spaces
-                }) ?? scoped
-              )
+              const handlerTools = systemHandlerForAutomation(run.automationId)?.tools
+              if (handlerTools === undefined) return scoped
+              const carried = yield* automationQueue
+                .runEvents({ sessionId: run.sessionId, chatRunId: run.runId })
+                .pipe(Effect.orElseSucceed(() => undefined))
+              const batchItems =
+                carried?.run === RUN_EVENTS_SOURCE.thisRun
+                  ? carried.events.flatMap((event) => {
+                      const ref = batchedEventItemRef(event)
+                      return ref === undefined ? [] : [{ itemId: event.event_key, ref }]
+                    })
+                  : []
+              return handlerTools(scoped, { spaces: services.spaces, batchItems })
             })
           ),
         preloadTools: ({ sessionId, runId, automationId }) =>

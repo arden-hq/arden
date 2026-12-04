@@ -584,10 +584,19 @@ describe("saved Code Mode scripts", () => {
         nestedCall: (req) => Effect.succeed({ kind: "run", toolCallId: req.toolCallId }),
         retryVerdict: () => Effect.succeed({ kind: "allow" }),
         awaitingDecision: () => Effect.succeed(false),
-        activeChildRuns: () => Effect.succeed([])
+        activeChildRuns: () => Effect.succeed([]),
+        agents: () => Effect.succeed([]),
+        executions: () => Effect.succeed([])
       })
       const host = {
-        executionProfile: { hash: "profile-1", model: "test" },
+        executionProfile: {
+          hash: "profile-1",
+          modes: {
+            work: { changesState: true },
+            code: { changesState: true },
+            research: { changesState: false }
+          }
+        },
         tool: () => Promise.resolve({ ok: true }),
         agent: () => Promise.resolve({}),
         changesState: () => false,

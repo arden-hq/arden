@@ -4,6 +4,7 @@ import {
   type TaskWorkerSource
 } from "../persistence/automations/job-prompt.js"
 import { STUCK_AFTER_WAKES } from "../persistence/automations/retry-ladders.js"
+import { signalSourceLabel } from "@arden-hq/protocol/signals"
 import {
   WORK_COMMENT_BODY_MAX_CHARS,
   WORK_TASK_BODY_MAX_CHARS
@@ -28,17 +29,11 @@ const jsonLine = (value: string | undefined, limit: number): string =>
 const appLink = (label: string, target: string): string =>
   `[${line(label).replace(/[\\[\]]/g, "\\$&")}](${target})`
 
-const SOURCE_LABELS: Readonly<Record<string, string>> = {
-  gmail: "Email",
-  github: "GitHub notification",
-  calendar: "Calendar change"
-}
-
 const renderSourceLine = (source: TaskWorkerSource): string => {
   if (!source.available) {
     return `- Outside item ${source.itemRef} (stored preview expired; inspect with connection_item_read(item=${JSON.stringify(source.itemRef)}) or recheck the external source)`
   }
-  const label = SOURCE_LABELS[source.source] ?? source.source
+  const label = signalSourceLabel(source.source)
   const from =
     source.sender === undefined ? "" : ` from ${jsonLine(source.sender, STATE_FIELD_LIMIT)}`
   const url = source.url === undefined ? "" : `; link ${source.url}`

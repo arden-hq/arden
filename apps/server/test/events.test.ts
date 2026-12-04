@@ -135,7 +135,11 @@ it("an Events run reads with the read-only scope and adds only post_message", as
   const added = await (eventsHandler.tools ?? ((base) => base))(
     createToolset([], {
       toJsonSchema: (schema: Schema.Constraint) => Schema.toJsonSchemaDocument(schema).schema
-    })(undefined)
+    })(undefined),
+    {
+      spaces: { getByRef: () => Effect.succeed(null), list: () => Effect.succeed([]) },
+      batchItems: []
+    }
   ).entries()
   expect(added.map((entry) => entry.meta.name)).toEqual(["post_message"])
   await withTempDatabase(

@@ -196,10 +196,10 @@ export const textOptions = (
   return { now, afterCooldown: (cooldownMinutes ?? 0) > 0 && !manual }
 }
 
-export const eventRulesOf = (context: QueueContext): ReadonlyArray<string> => {
-  const fromBatch = eventBatchOf(context)?.events.flatMap((event) => event.run_only_if ?? []) ?? []
-  return [...new Set([...fromBatch, ...(context.screened_rules ?? [])])]
-}
+export const eventRulesOf = (context: QueueContext): ReadonlyArray<string> =>
+  context.screened_rules ?? [
+    ...new Set(eventBatchOf(context)?.events.flatMap((event) => event.run_only_if ?? []) ?? [])
+  ]
 
 export const jobPrefilter = (
   context: QueueContext,

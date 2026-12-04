@@ -37,7 +37,7 @@ interface FakeCall {
   readonly tool: string
   readonly args: object
   readonly content: string
-  readonly isError?: boolean
+  readonly isError?: boolean | undefined
 }
 
 interface FakeEnding {
@@ -87,8 +87,13 @@ const fakeModel = (calls: ReadonlyArray<FakeCall>, ending: FakeEnding = {}) =>
           ]
         })
         runs.push(runId)
-        return { runId, sessionId: input.sessionId, status: "running" as const }
-      }).pipe(Effect.orDie)
+        return {
+          runId,
+          sessionId: input.sessionId,
+          clientId: input.clientId,
+          status: "running" as const
+        }
+      }).pipe(Effect.provideService(ChatWriteStore, chat), Effect.orDie)
     const awaitRun: AwaitAutomationRun = () =>
       Effect.succeed({
         status: "completed",
@@ -102,17 +107,22 @@ const fakeModel = (calls: ReadonlyArray<FakeCall>, ending: FakeEnding = {}) =>
     return { chat: { startAutomation }, awaitRun, runs, prompts }
   })
 
-const makeEventsTools = (services?: SystemHandlerToolServices) =>
+const defaultToolServices: SystemHandlerToolServices = {
+  spaces: { getByRef: () => Effect.succeed(null), list: () => Effect.succeed([]) },
+  batchItems: []
+}
+
+const makeEventsTools = (services: Partial<SystemHandlerToolServices> = {}) =>
   (eventsHandler.tools ?? ((base) => base))(
     createToolset([], {
       toJsonSchema: (schema: Schema.Constraint) => Schema.toJsonSchemaDocument(schema).schema
     })(undefined),
-    services
+    { ...defaultToolServices, ...services }
   )
 
 const eventsTools = makeEventsTools()
 
-const posting = (input: PostMessageInput, services?: SystemHandlerToolServices) =>
+const posting = (input: PostMessageInput, services?: Partial<SystemHandlerToolServices>) =>
   Effect.promise(async () => {
     const tools = services === undefined ? eventsTools : makeEventsTools(services)
     const result = await tools.execute({
@@ -212,7 +222,7 @@ it.each([
           const { sql, spaces, arrive, runEvents, drain, postedIn } = yield* setup
           const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
           const lease = yield* arrive("mail-1")
-          const call = yield* posting({ space_ref: taxes.space_ref, text, task })
+          const call = yield* posting({ space_ref: taxes.space_ref, text, task }, { spaces })
           const { result } = yield* runEvents(lease, [call])
           expect(result).toMatchObject({ status: "ended", outcome: "finished" })
           if (alreadyDelivered) yield* drain
@@ -343,7 +353,10 @@ it("a post with a task starts it in the post's Space, under the message; a secon
       const task = { title: "Send the form", brief: "Fill in the bank form and send it." }
       const lease = yield* arrive("mail-1")
       const first = yield* runEvents(lease, [
-        yield* posting({ space_ref: home.space_ref, text: "The bank needs a form.", task })
+        yield* posting(
+          { space_ref: home.space_ref, text: "The bank needs a form.", task },
+          { spaces }
+        )
       ])
       yield* settle(lease, first.result)
       yield* drain
@@ -501,7 +514,7 @@ it("a job with no item to check ends without starting a run", async () => {
       const lease = yield* arrive("mail-1")
       const empty = {
         ...lease,
-        payload: { ...lease.payload, handler: "events" as const, itemIds: [] }
+        payload: { ...lease.payload, handler: "events" as const, itemIds: [], rules: [] }
       }
       const { result, runs } = yield* runEvents(empty, [])
       expect(result).toMatchObject({
@@ -620,12 +633,7 @@ it("withScreenedEvents filters prefilter rules to kept events and reclaimed runs
         })
         if (outcome.kind !== "run") return yield* Effect.die("the batch was skipped")
         const screened = withScreenedEvents(lease, outcome)
-        expect(screened.payload.prefilter?.events.map((entry) => entry.key)).toEqual([
-          "email.received:mail-keep"
-        ])
-        expect(
-          screened.payload.prefilter?.events.flatMap((entry) => entry.sentences ?? [])
-        ).toEqual([emailRule])
+        expect(screened.payload.prefilter).toBeNull()
         expect(screened.payload.handler === "events" ? screened.payload.rules : []).toEqual([
           emailRule
         ])
@@ -670,39 +678,47 @@ it("post_message rejects unknown and archived space_ref with a retryable error",
       const gone = yield* spaces.create({ name: "Archived", instructions: { kind: "unwritten" } })
       yield* spaces.archive(gone.space_id)
       const tools = makeEventsTools({ spaces })
-      const unknownResult = yield* Effect.tryPromise({
-        try: () =>
+      const unknownResult = yield* Effect.promise(() =>
+        Promise.resolve(
           tools.execute({
             name: "post_message",
             args: { space_ref: "no-such-space", text: "Hello." },
             toolCallId: "bad-1"
-          }),
-        catch: (cause) => cause
-      }).pipe(Effect.flip)
+          })
+        ).then(
+          () => undefined,
+          (cause: unknown) => cause
+        )
+      )
       expect(unknownResult).toBeInstanceOf(ToolExecutionError)
       if (unknownResult instanceof ToolExecutionError) {
         expect(unknownResult.retryable).toBe(true)
         expect(unknownResult.message).toContain(taxes.space_ref)
       }
-      const archivedResult = yield* Effect.tryPromise({
-        try: () =>
+      const archivedResult = yield* Effect.promise(() =>
+        Promise.resolve(
           tools.execute({
             name: "post_message",
             args: { space_ref: gone.space_ref, text: "Hello." },
             toolCallId: "bad-2"
-          }),
-        catch: (cause) => cause
-      }).pipe(Effect.flip)
+          })
+        ).then(
+          () => undefined,
+          (cause: unknown) => cause
+        )
+      )
       expect(archivedResult).toBeInstanceOf(ToolExecutionError)
       if (archivedResult instanceof ToolExecutionError) {
         expect(archivedResult.retryable).toBe(true)
       }
       const okResult = yield* Effect.promise(() =>
-        tools.execute({
-          name: "post_message",
-          args: { space_ref: taxes.space_ref, text: "Taxes update." },
-          toolCallId: "ok-1"
-        })
+        Promise.resolve(
+          tools.execute({
+            name: "post_message",
+            args: { space_ref: taxes.space_ref, text: "Taxes update." },
+            toolCallId: "ok-1"
+          })
+        )
       )
       expect(okResult.is_error).toBe(false)
       expect(JSON.parse(okResult.content)).toMatchObject({
@@ -721,23 +737,29 @@ it("Events delivers multiple post_message calls in one batched run with scoped t
       const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
       const travel = yield* spaces.create({ name: "Travel", instructions: { kind: "unwritten" } })
       const lease = yield* arrive("mail-tax", "mail-trip")
+      const taxRef = connectionItemRef("Mail mail-tax", "mail-tax")
+      const tripRef = connectionItemRef("Mail mail-trip", "mail-trip")
+      const batchItems = [
+        { itemId: "mail-tax", ref: taxRef },
+        { itemId: "mail-trip", ref: tripRef }
+      ]
       const taxCall = yield* posting(
         {
           space_ref: taxes.space_ref,
           text: "Tax filing due Friday.",
-          item_refs: [connectionItemRef("Mail mail-tax", "mail-tax")],
+          item_refs: [taxRef],
           task: { title: "File taxes", brief: "Prepare tax return." }
         },
-        { spaces }
+        { spaces, batchItems }
       )
       const tripCall = yield* posting(
         {
           space_ref: travel.space_ref,
           text: "Flight gate changed.",
-          item_refs: [connectionItemRef("Mail mail-trip", "mail-trip")],
+          item_refs: [tripRef],
           task: { title: "Check flight", brief: "Confirm new boarding gate." }
         },
-        { spaces }
+        { spaces, batchItems }
       )
       const { result } = yield* runEvents(lease, [taxCall, tripCall])
       expect(result).toMatchObject({
@@ -823,6 +845,79 @@ it("a completed done Task no longer blocks a follow-up Task on the same thread",
         { text: "Send form A", status: "done" },
         { text: "Send form B", status: "open" }
       ])
+    })
+  )
+})
+
+it("post_message rejects unknown or empty item_refs with a retryable error listing valid batch refs", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { spaces } = yield* setup
+      const validRef = connectionItemRef("Mail mail-1", "mail-1")
+      const tools = makeEventsTools({
+        spaces,
+        batchItems: [{ itemId: "mail-1", ref: validRef }]
+      })
+      const unknown = yield* Effect.promise(() =>
+        Promise.resolve(
+          tools.execute({
+            name: "post_message",
+            args: { text: "Hello.", item_refs: ["fake-item~0123456789"] },
+            toolCallId: "bad-ref"
+          })
+        ).then(
+          () => undefined,
+          (cause: unknown) => cause
+        )
+      )
+      expect(unknown).toBeInstanceOf(ToolExecutionError)
+      if (unknown instanceof ToolExecutionError) {
+        expect(unknown.retryable).toBe(true)
+        expect(unknown.message).toContain(validRef)
+      }
+      const empty = yield* Effect.promise(() =>
+        Promise.resolve(
+          tools.execute({
+            name: "post_message",
+            args: { text: "Hello.", item_refs: [] },
+            toolCallId: "empty-ref"
+          })
+        ).then(
+          () => undefined,
+          (cause: unknown) => cause
+        )
+      )
+      expect(empty).toBeInstanceOf(ToolExecutionError)
+      if (empty instanceof ToolExecutionError) {
+        expect(empty.retryable).toBe(true)
+        expect(empty.message).toContain(validRef)
+      }
+    })
+  )
+})
+
+it("multi-post fails instead of posting with empty provenance when item_refs is omitted", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { sql, spaces, arrive, runEvents } = yield* setup
+      const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+      const travel = yield* spaces.create({ name: "Travel", instructions: { kind: "unwritten" } })
+      const lease = yield* arrive("mail-tax", "mail-trip")
+      const firstCall = yield* posting(
+        { space_ref: taxes.space_ref, text: "Taxes update." },
+        { spaces }
+      )
+      const secondCall = yield* posting(
+        { space_ref: travel.space_ref, text: "Travel update." },
+        { spaces }
+      )
+      const { result } = yield* runEvents(lease, [firstCall, secondCall])
+      expect(result).toMatchObject({
+        status: "ended",
+        outcome: "failed"
+      })
+      expect(result.error).toContain("item_refs")
+      expect(yield* sql`SELECT delivery_id FROM automation_deliveries`).toEqual([])
     })
   )
 })

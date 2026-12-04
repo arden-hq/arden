@@ -15,13 +15,22 @@ export const createExecutionBudget = Effect.fn("ExecutionBudget.create")(functio
   return budgetId
 })
 
+const effectiveBudgetIdSql = (
+  sql: SqlClient.SqlClient,
+  metadata: Statement.Fragment
+): Statement.Fragment => sql`COALESCE(
+  (SELECT task_budget.budget_id FROM execution_budgets AS task_budget
+    WHERE task_budget.task_item_id = json_extract(${metadata}, '$.run_context.task.item_id')),
+  json_extract(${metadata}, '$.run_policy.budget_id')
+)`
+
 export const executionBudgetExpired = (
   sql: SqlClient.SqlClient,
   metadata: Statement.Fragment
 ): Statement.Statement<Row> => sql`(
   ${runCancellationRequested(sql, metadata)} OR NOT EXISTS (
   SELECT 1 FROM execution_budgets AS budget
-  WHERE budget.budget_id = json_extract(${metadata}, '$.run_policy.budget_id')
+  WHERE budget.budget_id = ${effectiveBudgetIdSql(sql, metadata)}
     AND (budget.token_limit IS NULL OR budget.tokens_used < budget.token_limit)
 ))`
 
@@ -30,7 +39,7 @@ export const executionBudgetMissing = (
   metadata: Statement.Fragment
 ): Statement.Statement<Row> => sql`NOT EXISTS (
   SELECT 1 FROM execution_budgets AS budget
-  WHERE budget.budget_id = json_extract(${metadata}, '$.run_policy.budget_id'))`
+  WHERE budget.budget_id = ${effectiveBudgetIdSql(sql, metadata)})`
 
 export const readBudgetRemaining = Effect.fn("ExecutionBudget.remaining")(function* (
   sql: SqlClient.SqlClient,
@@ -52,7 +61,7 @@ export const readExecutionBudget = Effect.fn("ExecutionBudget.read")(function* (
   runId: string
 ) {
   const rows = yield* sql<{ readonly budget_id: string | null; readonly stopped: number }>`
-    SELECT json_extract(metadata_json, '$.run_policy.budget_id') AS budget_id,
+    SELECT ${effectiveBudgetIdSql(sql, sql`metadata_json`)} AS budget_id,
       ${runCancellationRequested(sql, sql`metadata_json`)} AS stopped
     FROM chat_runs WHERE run_id = ${runId}`
   const row = rows[0]

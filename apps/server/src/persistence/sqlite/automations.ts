@@ -423,13 +423,11 @@ const makeEventScreens = (
                 fenced.queue.task_id
               )
             const passedSet = new Set(input.screen.passed)
-            const kept = batch.events.filter((event) => passedSet.has(eventKeyOf(event)))
-            const keptEvents = kept.length > 0 ? kept : batch.overflow
-            const rules = [...new Set(keptEvents.flatMap((event) => event.run_only_if ?? []))]
+            const ran = screenedBatch(batch, passedSet, eventKeyOf)
+            const rules = ran?.rules ?? []
             const [firstRule, ...moreRules] = rules
             const screenedRules =
               firstRule === undefined ? undefined : ([firstRule, ...moreRules] as const)
-            const ran = screenedBatch(batch, passedSet, eventKeyOf)
             const allSkipped = ran === undefined
             const byKey = new Map(batch.events.map((event) => [eventKeyOf(event), event]))
             for (const skipped of allSkipped ? later : input.screen.skipped) {
@@ -446,7 +444,7 @@ const makeEventScreens = (
             }
             const settled = batch.events.find((event) => eventKeyOf(event) === first.key)
             const screened =
-              ran ??
+              ran?.batch ??
               (settled === undefined
                 ? undefined
                 : ({
@@ -487,7 +485,6 @@ const makeEventScreens = (
                   kind: AUTOMATION_EVENT_SCREEN_KIND.run,
                   triggerContext,
                   itemIds: eventItemIds(screened),
-                  passedKeys: screened.events.map(eventKeyOf),
                   rules
                 } as const)
           })

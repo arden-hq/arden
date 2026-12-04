@@ -96,25 +96,44 @@ export const requireInChatHome = Effect.fn("InChatTask.requireHome")(
 
 export const ensureTaskBudget = Effect.fn("InChatTask.ensureBudget")(
   function* (sql: SqlClient.SqlClient, itemId: string, tokenLimit: number | null) {
-    yield* sql`INSERT INTO execution_budgets (budget_id, task_item_id, token_limit, tokens_used)
-      VALUES (
-        ${`task:${itemId}`},
-        ${itemId},
-        ${tokenLimit},
-        COALESCE((
-          SELECT SUM(prior.tokens_used)
-          FROM (
-            SELECT DISTINCT budget.budget_id, budget.tokens_used
-            FROM chat_runs AS run
-            JOIN execution_budgets AS budget
-              ON budget.budget_id = json_extract(run.metadata_json, '$.run_policy.budget_id')
-            WHERE json_extract(run.metadata_json, '$.run_context.task.item_id') = ${itemId}
-              AND budget.task_item_id IS NULL
-          ) AS prior
-        ), 0)
-      )
-      ON CONFLICT (task_item_id) WHERE task_item_id IS NOT NULL
-        DO UPDATE SET token_limit = excluded.token_limit`
+    const prior = yield* sql<{
+      readonly budget_id: string
+      readonly tokens_used: number
+      readonly active: number
+    }>`
+      SELECT budget.budget_id, budget.tokens_used,
+        MAX(CASE WHEN run.status IN ${activeRunStatusList} THEN 1 ELSE 0 END) AS active
+      FROM chat_runs AS run
+      JOIN execution_budgets AS budget
+        ON budget.budget_id = json_extract(run.metadata_json, '$.run_policy.budget_id')
+      WHERE json_extract(run.metadata_json, '$.run_context.task.item_id') = ${itemId}
+        AND budget.task_item_id IS NULL
+      GROUP BY budget.budget_id, budget.tokens_used`
+    const migratedTokens = prior.reduce((sum, row) => sum + row.tokens_used, 0)
+    const [existing] = yield* sql<{ readonly budget_id: string }>`
+      SELECT budget_id FROM execution_budgets WHERE task_item_id = ${itemId} LIMIT 1`
+    const activeBudgetId = prior.find((row) => row.active === 1)?.budget_id
+    let promotedId: string | undefined
+    if (existing !== undefined) {
+      yield* sql`UPDATE execution_budgets
+        SET token_limit = ${tokenLimit}, tokens_used = tokens_used + ${migratedTokens}
+        WHERE budget_id = ${existing.budget_id}`
+    } else if (activeBudgetId !== undefined) {
+      promotedId = activeBudgetId
+      yield* sql`UPDATE execution_budgets
+        SET task_item_id = ${itemId}, token_limit = ${tokenLimit}, tokens_used = ${migratedTokens}
+        WHERE budget_id = ${activeBudgetId}`
+    } else {
+      yield* sql`INSERT INTO execution_budgets (budget_id, task_item_id, token_limit, tokens_used)
+        VALUES (${`task:${itemId}`}, ${itemId}, ${tokenLimit}, ${migratedTokens})`
+    }
+    const zeroedIds = prior
+      .filter((row) => row.budget_id !== promotedId)
+      .map((row) => row.budget_id)
+    if (zeroedIds.length > 0) {
+      yield* sql`UPDATE execution_budgets SET tokens_used = 0
+        WHERE budget_id IN ${sql.in(zeroedIds)} AND task_item_id IS NULL`
+    }
   },
   Effect.mapError(workStorage("Could not keep the Task's budget"))
 )
@@ -126,8 +145,10 @@ export const liftsBudgetStop = (
 
 const spentScopeSql = (sql: SqlClient.SqlClient, scope: SpentScope) => {
   if ("runId" in scope)
-    return sql`budget.budget_id = (SELECT json_extract(run.metadata_json, '$.run_policy.budget_id')
-      FROM chat_runs AS run WHERE run.run_id = ${scope.runId})`
+    return sql`(budget.budget_id = (SELECT json_extract(run.metadata_json, '$.run_policy.budget_id')
+        FROM chat_runs AS run WHERE run.run_id = ${scope.runId})
+      OR item.item_id = (SELECT json_extract(run.metadata_json, '$.run_context.task.item_id')
+        FROM chat_runs AS run WHERE run.run_id = ${scope.runId}))`
   if ("sessionId" in scope)
     return sql`item.home_session_id = ${scope.sessionId} AND item.runs_in = 'chat'`
   return sql`item.item_id = ${scope.itemId}`

@@ -103,7 +103,14 @@ const StoredPostMessageResultSchema = Schema.Struct({
   ...PostMessageInputSchema.fields
 })
 
-const makePostMessageTool = (services?: SystemHandlerToolServices) =>
+const batchItemChoices = (
+  batchItems: ReadonlyArray<{ readonly itemId: string; readonly ref: string }>
+): string =>
+  batchItems.length === 0
+    ? "This run has no batch item refs."
+    : `Valid item_refs for this batch: ${batchItems.map((item) => item.ref).join(", ")}.`
+
+const makePostMessageTool = (services: SystemHandlerToolServices) =>
   createTool({
     name: POST_MESSAGE_TOOL,
     description:
@@ -122,7 +129,7 @@ const makePostMessageTool = (services?: SystemHandlerToolServices) =>
     },
     execute: async (input) => {
       let spaceId: string | undefined
-      if (input.space_ref !== undefined && services !== undefined) {
+      if (input.space_ref !== undefined) {
         const space = await Effect.runPromise(services.spaces.getByRef(input.space_ref))
         if (space === null) {
           const active = await Effect.runPromise(services.spaces.list())
@@ -135,6 +142,31 @@ const makePostMessageTool = (services?: SystemHandlerToolServices) =>
           )
         }
         spaceId = space.space_id
+      }
+      if (input.item_refs !== undefined) {
+        if (input.item_refs.length === 0)
+          throw new ToolExecutionError(
+            `item_refs cannot be empty. ${batchItemChoices(services.batchItems)}`,
+            {
+              preview: "Empty item_refs",
+              retryable: true
+            }
+          )
+        const knownTokens = new Set(
+          services.batchItems.map((item) => connectionItemToken(item.itemId))
+        )
+        const unknown = input.item_refs.filter((ref) => {
+          const token = connectionItemRefToken(ref)
+          return token === undefined || !knownTokens.has(token)
+        })
+        if (unknown.length > 0)
+          throw new ToolExecutionError(
+            `Unknown item_refs: ${unknown.map((ref) => JSON.stringify(ref)).join(", ")}. ${batchItemChoices(services.batchItems)}`,
+            {
+              preview: "Unknown item ref",
+              retryable: true
+            }
+          )
       }
       const text = linkBareArdenRefs(input.text, () => undefined)
       const textLeaked = findLeakedArdenIds(text)
@@ -190,7 +222,7 @@ const makePostMessageTool = (services?: SystemHandlerToolServices) =>
     }
   })
 
-const withPostMessageTool = (base: Toolset, services?: SystemHandlerToolServices): Toolset => {
+const withPostMessageTool = (base: Toolset, services: SystemHandlerToolServices): Toolset => {
   const bindPostToolset = createToolset([makePostMessageTool(services)], {
     toJsonSchema: (schema: Schema.Constraint): Record<string, unknown> =>
       Schema.toJsonSchemaDocument(schema).schema,
@@ -202,22 +234,40 @@ const withPostMessageTool = (base: Toolset, services?: SystemHandlerToolServices
   })
 }
 
+type PostItemResolution =
+  | { readonly ok: true; readonly itemIds: ReadonlyArray<string> }
+  | { readonly ok: false; readonly error: string }
+
 const resolvePostItemIds = (
   itemRefs: ReadonlyArray<string> | undefined,
   batchItemIds: ReadonlyArray<string>,
   postCount: number
-): ReadonlyArray<string> => {
-  if (itemRefs !== undefined && itemRefs.length > 0) {
+): PostItemResolution => {
+  if (itemRefs !== undefined) {
+    if (itemRefs.length === 0)
+      return { ok: false, error: "post_message received an empty item_refs list" }
     const byToken = new Map(batchItemIds.map((id) => [connectionItemToken(id), id]))
     const matched = new Set<string>()
+    const unknown: Array<string> = []
     for (const ref of itemRefs) {
       const token = connectionItemRefToken(ref)
       const itemId = token === undefined ? undefined : byToken.get(token)
-      if (itemId !== undefined) matched.add(itemId)
+      if (itemId === undefined) unknown.push(ref)
+      else matched.add(itemId)
     }
-    return [...matched]
+    if (unknown.length > 0)
+      return {
+        ok: false,
+        error: `post_message referenced unknown item_refs: ${unknown.join(", ")}`
+      }
+    return { ok: true, itemIds: [...matched] }
   }
-  return postCount === 1 ? batchItemIds : []
+  if (postCount > 1)
+    return {
+      ok: false,
+      error: "Multiple post_message calls in one run must each include item_refs from the batch"
+    }
+  return { ok: true, itemIds: batchItemIds }
 }
 
 export const makeEventsRunner = (services: {
@@ -231,14 +281,7 @@ export const makeEventsRunner = (services: {
     if (itemIds.length === 0) return jobResult.withoutRun("no_input", "Nothing arrived to check")
     const sessionId =
       job.payload.chatRun?.sessionId ?? (yield* services.queue.prepareRunSession(job))
-    const rules =
-      job.payload.handler === SYSTEM_HANDLER.events && job.payload.rules !== undefined
-        ? job.payload.rules
-        : [
-            ...new Set(
-              job.payload.prefilter?.events.flatMap((event) => event.sentences ?? []) ?? []
-            )
-          ]
+    const rules = job.payload.handler === SYSTEM_HANDLER.events ? job.payload.rules : []
     const observed = yield* runByRule(services, job, {
       sessionId,
       prompt:
@@ -269,7 +312,17 @@ export const makeEventsRunner = (services: {
         entry.content
       ).pipe(Effect.map((post) => ({ toolCallId: entry.toolCallId, post })))
     )
-    for (const { toolCallId, post } of decoded) {
+    const attributed: Array<{
+      readonly toolCallId: string
+      readonly post: (typeof StoredPostMessageResultSchema)["Type"]
+      readonly itemIds: ReadonlyArray<string>
+    }> = []
+    for (const entry of decoded) {
+      const resolved = resolvePostItemIds(entry.post.item_refs, itemIds, decoded.length)
+      if (!resolved.ok) return jobResult.failed(resolved.error, observed.result, run)
+      attributed.push({ ...entry, itemIds: resolved.itemIds })
+    }
+    for (const { toolCallId, post, itemIds: postItemIds } of attributed) {
       yield* services.posts.post({
         automationId: job.payload.automationId,
         attemptId: job.payload.automationRunId,
@@ -280,7 +333,7 @@ export const makeEventsRunner = (services: {
         spaceRef: post.space_ref,
         text: post.text,
         task: post.task,
-        itemIds: resolvePostItemIds(post.item_refs, itemIds, decoded.length)
+        itemIds: postItemIds
       })
     }
     return jobResult.completed("finished", decoded.map(({ post }) => post.text).join("\n\n"), run)

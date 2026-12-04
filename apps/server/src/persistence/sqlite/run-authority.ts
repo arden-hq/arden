@@ -341,7 +341,13 @@ const account = Effect.fn("RunUsage.account")(function* (sql: SqlClient.SqlClien
     SET metadata_json = json_set(metadata_json, '$.accounted_usage', json(${JSON.stringify(current)}))
     WHERE run_id = ${runId}`
   yield* sql`UPDATE execution_budgets SET tokens_used = tokens_used + ${current.total - previous.total}
-    WHERE budget_id = (SELECT json_extract(metadata_json, '$.run_policy.budget_id') FROM chat_runs WHERE run_id = ${runId})`
+    WHERE budget_id = COALESCE(
+      (SELECT budget.budget_id FROM chat_runs AS run
+        JOIN execution_budgets AS budget
+          ON budget.task_item_id = json_extract(run.metadata_json, '$.run_context.task.item_id')
+        WHERE run.run_id = ${runId}),
+      (SELECT json_extract(metadata_json, '$.run_policy.budget_id') FROM chat_runs WHERE run_id = ${runId})
+    )`
 })
 
 export const recordModelRunUsage = Effect.fn("RunUsage.recordResponse")(function* (

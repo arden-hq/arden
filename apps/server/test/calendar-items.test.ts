@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest"
 
 import { connectionItemEvent } from "../src/automations/producers/connection-item.js"
 import { fetchCalendar } from "../src/connections/items/calendar.js"
+import { connectionItemRef } from "../src/persistence/connections/item-ref.js"
 import { ConnectionItemStore } from "../src/persistence/connections/store.js"
 import { renderEvent } from "../src/persistence/automations/event-text.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
@@ -41,19 +42,36 @@ describe("calendar changes as items", () => {
     expect(JSON.parse(first.cursor).sync_token).toBe("token-2")
   })
 
-  it("stores one item per change, and the item publishes calendar.changed", async () => {
+  it("stores one item per change, suppresses empty diffs, and publishes calendar.changed", async () => {
     const cursor = (await fetch([moved], undefined)).cursor
-    const { items } = await fetch([moved], cursor)
+    expect((await fetch([moved], cursor)).items).toEqual([])
+    const updatedMoved = {
+      ...moved,
+      location: "Room B",
+      updated: "2026-01-06T00:00:00Z"
+    }
+    const { items } = await fetch([updatedMoved], cursor)
     expect(items).toHaveLength(1)
     expect(items[0]).toMatchObject({
       source: "calendar",
       account: "acct-1",
-      externalId: "event-1:2026-01-05T00:00:00Z",
+      externalId: "event-1:2026-01-06T00:00:00Z",
       threadKey: "event-1",
       title: "Planning",
       sender: "lead@example.com",
-      detail: { change: "changed", event_id: "event-1", start: "2999-01-02T10:00:00Z" }
+      detail: {
+        change: "changed",
+        event_id: "event-1",
+        start: "2999-01-02T10:00:00Z",
+        changed_fields: ["location"]
+      }
     })
+    const cancelled = await fetch(
+      [{ id: "event-1", status: "cancelled", updated: "2026-01-07T00:00:00Z" }],
+      cursor
+    )
+    expect(cancelled.items).toHaveLength(1)
+    expect(cancelled.items[0]?.detail).toMatchObject({ change: "cancelled", event_id: "event-1" })
     const events = items.map((item) =>
       connectionItemEvent({
         itemId: "item_1",
@@ -181,5 +199,8 @@ describe("calendar changes as items", () => {
     expect(rendered).toContain("Calendar link: https://calendar.google.com/event?eid=fast")
     expect(rendered).toContain("Description: Review architecture doc")
     expect(rendered).toContain("Architecture Doc (https://docs.google.com/document/d/123)")
+    expect(rendered).toContain(
+      `connection_item_read(item=${JSON.stringify(connectionItemRef("Design Sync", "item-fast-2"))})`
+    )
   })
 })

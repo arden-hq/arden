@@ -116,6 +116,21 @@ const CAPTURE_WAYS: Readonly<Record<string, string>> = {
   phone: "The user sent a capture from iPhone"
 }
 
+export const batchedEventItemRef = (event: BatchedEvent): string | undefined => {
+  if (event.event_type === E.email_received || event.event_type === E.github_received) {
+    const item = readText(event.context, "item.item_id")
+    return item === undefined
+      ? undefined
+      : connectionItemRef(readText(event.context, "item.title") ?? "", item)
+  }
+  if (event.event_type === E.calendar_changed) {
+    return event.event_key === ""
+      ? undefined
+      : connectionItemRef(readText(event.context, "event.summary") ?? "", event.event_key)
+  }
+  return undefined
+}
+
 export const describe = (event: BatchedEvent): EventLines => {
   const queuedAt = Date.parse(event.queued_at)
   const ctx = event.context
@@ -227,6 +242,9 @@ export const describe = (event: BatchedEvent): EventLines => {
             )
           ]
       }
+      const itemRef = changed ? batchedEventItemRef(event) : undefined
+      const itemFollowUps =
+        itemRef === undefined ? [] : [call("connection_item_read", `item=${jsonText(itemRef)}`)]
       const end = text("event.end")
       let extra: ReadonlyArray<string> = [
         ...(readFlag(ctx, "event.all_day") ? ["An all-day event"] : []),
@@ -248,7 +266,7 @@ export const describe = (event: BatchedEvent): EventLines => {
         {
           at: dateOr(atRaw, queuedAt),
           excerpt: calExcerpt(event, title, extra),
-          followUps,
+          followUps: [...followUps, ...itemFollowUps],
           note: cancelled
             ? "It was cancelled, so no tool opens it now; its time slot shows what is there instead."
             : undefined
@@ -268,7 +286,7 @@ export const describe = (event: BatchedEvent): EventLines => {
       )
     case E.email_received:
     case E.github_received: {
-      const item = text("item.item_id")
+      const itemRef = batchedEventItemRef(event)
       const email = event.event_type === E.email_received
       return make(
         email ? "An email arrived" : "A GitHub notification arrived",
@@ -285,14 +303,7 @@ export const describe = (event: BatchedEvent): EventLines => {
             ...list(text("item.snippet"))
           ],
           followUps:
-            item === undefined
-              ? []
-              : [
-                  call(
-                    "connection_item_read",
-                    `item=${jsonText(connectionItemRef(text("item.title") ?? "", item))}`
-                  )
-                ]
+            itemRef === undefined ? [] : [call("connection_item_read", `item=${jsonText(itemRef)}`)]
         }
       )
     }

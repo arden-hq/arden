@@ -1,5 +1,5 @@
 import { createToolset } from "@arden-hq/loop"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 
 import { eventsHandler } from "../src/automations/handlers/system-handlers.js"
@@ -94,7 +94,11 @@ describe("rawIdInputPaths", () => {
     const toolset = (eventsHandler.tools ?? ((base) => base))(
       createToolset([], {
         toJsonSchema: (schema: Schema.Constraint) => Schema.toJsonSchemaDocument(schema).schema
-      })(undefined)
+      })(undefined),
+      {
+        spaces: { getByRef: () => Effect.succeed(null), list: () => Effect.succeed([]) },
+        batchItems: []
+      }
     )
     const entries = await toolset.entries()
     expect(entries.map((entry) => entry.meta.name)).toContain("post_message")
