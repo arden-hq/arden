@@ -5,6 +5,7 @@ import type { MarkCues, MarkFrame, MarkWorkerRequest } from "./causticFrames";
 import { lensTerms, MEDIUM_SLOT, type LensTerms } from "./spaceLook";
 import { colourPair, keySeed, spaceHue, STOPPED_GREY, type Rgb } from "./spacePalette";
 import { approach, approachRgb, blend, flowSpeed, LENS_KEYS, sheenSweep } from "./causticMotion";
+import { lightTrack, paintLight, watchLightRoom, type LightTrack } from "./causticLight";
 import { reduceMotion, subscribeReduceMotion } from "@/lib/motion/reduceMotion";
 import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
 import { rootThemeIsDark } from "@/lib/theme/rootTheme";
@@ -90,6 +91,7 @@ const VSYNC_SLACK_MS = 8;
 
 export interface MarkEntry {
   readonly canvas: HTMLCanvasElement;
+  readonly light: HTMLElement | null;
   readonly key: string;
   state: SpaceMarkState;
   look: SpaceMarkLook;
@@ -101,7 +103,6 @@ const MARK_SURFACE = { page: "page", inverse: "inverse" } as const;
 
 interface Appearance {
   readonly still: boolean;
-  readonly dark: boolean;
   readonly density: number;
 }
 
@@ -109,6 +110,7 @@ interface Live {
   readonly id: number;
   visible: boolean;
   painted: boolean;
+  dark: boolean;
   width: number;
   readonly weights: number[];
   time: number;
@@ -119,6 +121,8 @@ interface Live {
   steady: boolean;
   tint: Rgb | undefined;
   ink: Rgb | undefined;
+  glass: Rgb | undefined;
+  light: LightTrack | undefined;
   lens: LensTerms;
   drawn: string;
 }
@@ -137,6 +141,13 @@ function isMarkPainted(canvas: HTMLCanvasElement, scrimOpen: boolean): boolean {
   if (!canvas.checkVisibility({ visibilityProperty: true })) return false;
   if (!scrimOpen) return true;
   return canvas.closest(MODAL_LAYER_OPEN) !== null;
+}
+
+function isMarkDark(canvas: HTMLCanvasElement, fallbackDark: boolean): boolean {
+  const theme = canvas.closest<HTMLElement>("[data-theme]")?.dataset["theme"];
+  if (theme === "dark") return true;
+  if (theme === "light") return false;
+  return fallbackDark;
 }
 
 function hasPaintedEntry(): boolean {
@@ -171,9 +182,11 @@ function observersOf(): Observers {
   });
   const refreshVisibility = () => {
     const scrimOpen = isScrimOpen();
+    const fallbackDark = rootThemeIsDark();
     let anyPainted = false;
     for (const [entry, live] of entries) {
       live.painted = isMarkPainted(entry.canvas, scrimOpen);
+      live.dark = isMarkDark(entry.canvas, fallbackDark);
       if (live.painted) anyPainted = true;
     }
     if (anyPainted) start();
@@ -248,6 +261,7 @@ export function registerMark(entry: MarkEntry): () => void {
     id,
     visible: false,
     painted: isMarkPainted(entry.canvas, isScrimOpen()),
+    dark: isMarkDark(entry.canvas, rootThemeIsDark()),
     width: 0,
     weights,
     time,
@@ -258,15 +272,19 @@ export function registerMark(entry: MarkEntry): () => void {
     steady: false,
     tint: undefined,
     ink: undefined,
+    glass: undefined,
+    light: entry.light ? lightTrack() : undefined,
     lens: lensOf(entry.look),
     drawn: ""
   });
   const { onScreen, sized } = observersOf();
   onScreen.observe(entry.canvas);
   sized.observe(entry.canvas);
+  const unwatchRoom = entry.light ? watchLightRoom(entry.light) : undefined;
   firstFrames.push(entry);
   if (firstFrames.length === 1) queueMicrotask(drawFirstFrames);
   return () => {
+    unwatchRoom?.();
     onScreen.unobserve(entry.canvas);
     sized.unobserve(entry.canvas);
     entries.delete(entry);
@@ -318,7 +336,6 @@ function drawFirstFrames(): void {
 function currentAppearance(): Appearance {
   return {
     still: reduceMotion(),
-    dark: rootThemeIsDark(),
     density: Math.min(2, devicePixelRatio || 1)
   };
 }
@@ -413,10 +430,10 @@ function draw(
   entry: MarkEntry,
   live: Live,
   elapsed: number,
-  { still, dark: pageDark, density }: Appearance,
+  { still, density }: Appearance,
   first: boolean
 ): MarkFrame | undefined {
-  const dark = pageDark !== (entry.surface === MARK_SURFACE.inverse);
+  const dark = live.dark !== (entry.surface === MARK_SURFACE.inverse);
   if (live.width < 2 || !entry.canvas.isConnected) return undefined;
   const slot = SLOT[entry.state];
   const dt = elapsed;
@@ -432,10 +449,12 @@ function draw(
   const shiver = state === SPACE_MARK_STATE.failed ? bump(beatAt, BEAT_SHIVER_S) : 0;
   const pass = state === SPACE_MARK_STATE.finished ? bump(beatAt, BEAT_SHEEN_S) : 0;
   const grey = 0.85 * ws + BLOCKED_GREY * wb + 0.35 * shiver;
-  const tint = dark ? blend(own.dark, STOPPED_GREY.dark, grey) : ([1, 1, 1] as const);
+  const glass = blend(own.dark, STOPPED_GREY.dark, grey);
+  const tint = dark ? glass : ([1, 1, 1] as const);
   const ink = dark ? ([0, 0, 0] as const) : blend(own.light, STOPPED_GREY.light, grey);
   live.tint = approachRgb(live.tint, tint, ease);
   live.ink = approachRgb(live.ink, ink, ease);
+  live.glass = approachRgb(live.glass, glass, ease);
   const target = lensOf(look);
   const lensEase = still ? 1 : 1 - Math.exp(-dt * LENS_EASE_RATE);
   live.lens = {
@@ -449,6 +468,7 @@ function draw(
     live.weights.every((value, index) => value === (index === slot ? 1 : 0)) &&
     live.tint === tint &&
     live.ink === ink &&
+    live.glass === glass &&
     LENS_KEYS.every((name) => live.lens[name] === target[name]);
   const settled = (still || live.held || restsAt(state, live.since)) && landed;
   const unchanged = settled && live.resting && live.drawn === signature;
@@ -499,7 +519,7 @@ function draw(
     ],
     turn: [-wa * (1.2 + 0.15 * nudge) + wl * 0.7, 0.25 * wl + 0.12 * wa]
   };
-  return {
+  const frame: MarkFrame = {
     id: live.id,
     px,
     width: live.width,
@@ -519,6 +539,15 @@ function draw(
     medium: MEDIUM_SLOT[look.medium],
     first
   };
+  if (entry.light && live.light)
+    paintLight(entry.light, live.light, {
+      frame,
+      dt,
+      still,
+      glass: live.glass,
+      weights: { rest: wi, working: ww, asking: wa, quiet: ws + wb, beat: pass, falter: shiver }
+    });
+  return frame;
 }
 
 if (import.meta.hot) {

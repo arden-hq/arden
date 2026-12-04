@@ -10,6 +10,37 @@
   pointer-events: none;
 }
 
+/* The light the orb casts on the matte sheet it sits on. causticLight.ts paints the falloff
+   from the orb's live frame; this rule only places it and keeps it off the sheet's clip edges:
+   each side fades from the orb's rim to zero at the measured edge, the way light dies on a
+   sheet that curves away, so no overflow box ever cuts it with a hard line. */
+.space-mark__light {
+  --space-light-rim: calc(var(--space-mark-size) / 2);
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(var(--space-mark-size) * 8);
+  height: calc(var(--space-mark-size) * 8);
+  translate: -50% -50%;
+  pointer-events: none;
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent calc(50% - var(--space-light-room-left, 50%)),
+      black calc(50% - var(--space-light-rim)),
+      black calc(50% + var(--space-light-rim)),
+      transparent calc(50% + var(--space-light-room-right, 50%))
+    ),
+    linear-gradient(
+      to bottom,
+      transparent calc(50% - var(--space-light-room-top, 50%)),
+      black calc(50% - var(--space-light-rim)),
+      black calc(50% + var(--space-light-rim)),
+      transparent calc(50% + var(--space-light-room-bottom, 50%))
+    );
+  mask-composite: intersect;
+}
+
 .space-name {
   position: relative;
   display: inline-flex;

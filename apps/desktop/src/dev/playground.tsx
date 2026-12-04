@@ -18,11 +18,13 @@ import { loadPrefs } from "@/stores/prefs";
 import { MATERIALS_SCENE } from "./playground/materialsScene";
 import { ONBOARDING_SCENE } from "./playground/onboardingScene";
 import type { PlaygroundFrame, PlaygroundScene } from "./playground/scenes";
+import { SPACE_PANEL_SCENE } from "./playground/spacePanelScene";
 import { TASKS_SCENE } from "./playground/tasksScene";
 
 installBoardMotion(loadPrefs().reduceMotion);
 
 const SCENES: readonly [PlaygroundScene, ...PlaygroundScene[]] = [
+  SPACE_PANEL_SCENE,
   ONBOARDING_SCENE,
   TASKS_SCENE,
   MATERIALS_SCENE

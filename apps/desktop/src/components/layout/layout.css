@@ -150,7 +150,6 @@
 }
 .line[data-end-over] > .line__main {
   grid-area: 1 / 1 / 2 / -1;
-  padding-inline-end: var(--line-over-main-pad, 0px);
 }
 .line[data-end-over] > .line__end {
   grid-area: 1 / 2;
@@ -217,9 +216,6 @@
   ) {
   padding-inline: var(--card-row-inset);
 }
-.content-line > * + .layout-links {
-  margin-block-start: var(--space-2);
-}
 
 @property --hang-start {
   syntax: "<length>";
@@ -255,7 +251,7 @@
   --column-room: var(--card-inset);
   padding-inline: var(--surface-inset);
 }
-@scope (.content-line) to (
+@scope (.content-line:not([data-line])) to (
   .layout-card,
   .arden-callout,
   .line,
@@ -266,50 +262,8 @@
   .arden-pill-tabs
 ) {
   :where(
-    :not(:scope):has(
-      :is(
-        .layout-card,
-        .arden-callout,
-        .line,
-        .list-row,
-        .list-row-line,
-        [data-line],
-        [data-hangs],
-        .arden-pill-tabs
-      )
-    )
-  ) {
-    --hang-start: var(--card-inset);
-    --hang-end: var(--card-inset);
-  }
-}
-:where(.content-line:not([data-line])) > * {
-  min-width: 0;
-  margin-inline: calc(var(--card-inset) - var(--hang-start))
-    calc(var(--card-inset) - var(--hang-end));
-}
-@scope (.content-line) to (
-  .layout-card *,
-  .arden-callout *,
-  .line *,
-  .list-row *,
-  .list-row-line *,
-  [data-line] *,
-  [data-hangs] *,
-  .arden-pill-tabs *
-) {
-  :where(
-      :not(
-        :scope,
-        .layout-card,
-        .arden-callout,
-        .line,
-        .list-row,
-        .list-row-line,
-        [data-line],
-        [data-hangs],
-        .arden-pill-tabs
-      ):has(
+    :scope
+      :has(
         :is(
           .layout-card,
           .arden-callout,
@@ -321,6 +275,49 @@
           .arden-pill-tabs
         )
       )
+  ) {
+    --hang-start: var(--card-inset);
+    --hang-end: var(--card-inset);
+  }
+}
+:where(.content-line:not([data-line])) > * {
+  min-width: 0;
+  margin-inline: calc(var(--card-inset) - var(--hang-start))
+    calc(var(--card-inset) - var(--hang-end));
+}
+@scope (.content-line:not([data-line])) to (
+  .layout-card *,
+  .arden-callout *,
+  .line *,
+  .list-row *,
+  .list-row-line *,
+  [data-line] *,
+  [data-hangs] *,
+  .arden-pill-tabs *
+) {
+  :where(
+      :scope
+        :not(
+          .layout-card,
+          .arden-callout,
+          .line,
+          .list-row,
+          .list-row-line,
+          [data-line],
+          [data-hangs],
+          .arden-pill-tabs
+        ):has(
+          :is(
+            .layout-card,
+            .arden-callout,
+            .line,
+            .list-row,
+            .list-row-line,
+            [data-line],
+            [data-hangs],
+            .arden-pill-tabs
+          )
+        )
     )
     > * {
     min-width: 0;
@@ -407,7 +404,7 @@
 }
 @scope ([data-column]:not(.md)) to (.md, .layout-card, .arden-callout, [data-line], [data-hangs]) {
   :where(
-    :not(:scope, [data-column]):has(:is(.layout-card, .arden-callout, [data-line], [data-hangs]))
+    :scope :not([data-column]):has(:is(.layout-card, .arden-callout, [data-line], [data-hangs]))
   ) {
     --hang-start: var(--column-room, 0px);
     --hang-end: var(--column-room, 0px);
@@ -488,11 +485,6 @@
     > :last-child:is(button)
 ) {
   margin-inline-end: max(0px, calc(var(--line-room, 0px) - var(--hang-end) * var(--hang-ink)));
-}
-
-:where([data-hangs]) {
-  --hang-start: var(--hang, 0px);
-  --hang-end: var(--hang, 0px);
 }
 
 .toolbar[data-align="text"] {

@@ -81,7 +81,7 @@ function SpaceTasksPill({ spaceKey }: { spaceKey: string }) {
       lead={<StatusMark kind="dot" tone={tone} />}
       onClick={() => {
         if (sole) openTaskPeek(sole.item_id, sole);
-        else openSpacePanel(spaceKey, "tasks");
+        else openSpacePanel(spaceKey);
       }}
     >
       <TriggerText swapKey={label}>{label}</TriggerText>

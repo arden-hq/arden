@@ -7,20 +7,14 @@ import {
   type AutomationTriggerSpec
 } from "@arden-hq/protocol/automations";
 import { useState, type JSX } from "react";
+import { AUTOMATION_EVENT_ICONS } from "@/components/domain/automationTriggerIcon";
 import { ScheduleEditor } from "@/components/domain/ScheduleEditor";
 import {
-  Bot,
-  Brain,
   Calendar,
-  CalendarDays,
   CheckList,
-  GitPullRequest,
   Hash,
-  HelpCircle,
   Hourglass,
-  Image,
   Mail,
-  MessageCircle,
   Plus,
   Settings,
   TimeSchedule,
@@ -54,22 +48,6 @@ const NEW_TIME_TRIGGER: AutomationTriggerSpec = {
   schedule: { kind: TRIGGER_STATE.daily, at: "09:00", days: "daily" }
 };
 
-const EVENT_ICONS: Record<AutomationEventType, ArdenIcon> = {
-  event_approaching: Calendar,
-  event_ended: CalendarDays,
-  "calendar.changed": CalendarDays,
-  "wiki.changed": Brain,
-  "chat.quiet": MessageCircle,
-  "email.received": Mail,
-  "github.received": GitPullRequest,
-  "task.changed": CheckList,
-  "automation.run_ended": Bot,
-  "automation.system_run_ended": Settings,
-  "capture.arrived": Image,
-  "ask.waiting": HelpCircle,
-  "mcp.event": Zap
-};
-
 const GROUP_ICONS: Record<string, ArdenIcon> = {
   calendar: Calendar,
   inbox: Mail,
@@ -80,7 +58,7 @@ const kindIcon = (row: Schedule): ArdenIcon => {
   if (row.kind === "at" || row.kind === "every") return TimeSchedule;
   if (row.kind === "idle") return Hourglass;
   if (row.kind === "count") return Hash;
-  return EVENT_ICONS[row.event];
+  return AUTOMATION_EVENT_ICONS[row.event];
 };
 
 const kindLabel = (row: Schedule): string => {
@@ -130,7 +108,7 @@ export function AutomationTriggerRows({
 
   const eventItem = (eventType: AutomationEventType): MenuAction => ({
     id: eventType,
-    icon: EVENT_ICONS[eventType],
+    icon: AUTOMATION_EVENT_ICONS[eventType],
     label: AUTOMATION_EVENTS[eventType].label,
     tag: eventTypes.includes(eventType) ? "Added" : undefined,
     run: () =>
@@ -185,7 +163,7 @@ export function AutomationTriggerRows({
       const names = choices.map((c) => c.event.name);
       return {
         id: `app:${server}`,
-        icon: EVENT_ICONS["mcp.event"],
+        icon: AUTOMATION_EVENT_ICONS["mcp.event"],
         label: server,
         tag: String(choices.length),
         children: choices.map((choice) => {
@@ -195,7 +173,7 @@ export function AutomationTriggerRows({
           else if (choice.needsArguments) tag = "Set up in chat";
           return {
             id,
-            icon: EVENT_ICONS["mcp.event"],
+            icon: AUTOMATION_EVENT_ICONS["mcp.event"],
             label: appEventLabel(choice.event.name, names),
             tag,
             disabled: choice.needsArguments,

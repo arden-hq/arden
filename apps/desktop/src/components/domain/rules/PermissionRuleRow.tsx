@@ -76,7 +76,7 @@ export function PermissionRuleRow({
   onSaved
 }: {
   rule: PermissionRuleItem;
-  onSaved?: (rules: PermissionRuleItem[]) => void;
+  onSaved?: ((rules: PermissionRuleItem[]) => void) | undefined;
   state: string | undefined;
   busy: boolean;
   chassis: RuleRowChassis;
@@ -112,15 +112,17 @@ export function PermissionRuleRow({
           state === undefined ? undefined : (
             <span className="text-muted type-meta whitespace-nowrap">{state}</span>
           ),
-        onContextMenu: (event) => {
-          event.preventDefault();
-          setMenu({
-            x: event.clientX,
-            y: event.clientY,
-            trigger: event.currentTarget,
-            source: "pointer"
-          });
-        },
+        onContextMenu: busy
+          ? undefined
+          : (event) => {
+              event.preventDefault();
+              setMenu({
+                x: event.clientX,
+                y: event.clientY,
+                trigger: event.currentTarget,
+                source: "pointer"
+              });
+            },
         end:
           trigger === "value"
             ? {

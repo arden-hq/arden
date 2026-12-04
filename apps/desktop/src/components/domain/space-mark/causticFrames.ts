@@ -1,6 +1,9 @@
 import type { LensTerms } from "./spaceLook";
 import type { Rgb } from "./spacePalette";
 
+export const MARK_BLEED = 1.4;
+export const MARK_LENS_REACH = (0.62 * MARK_BLEED) / 1.1;
+
 export interface MarkCues {
   readonly gain: number;
   readonly fringe: number;

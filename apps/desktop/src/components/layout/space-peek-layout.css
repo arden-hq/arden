@@ -1,0 +1,19 @@
+.space-editorial-rows {
+  --row-ink: var(--ink);
+  --row-font-size: var(--text-body);
+  --list-row-height: var(--control-size-lg);
+  --list-row-pad-block: var(--space-1);
+}
+
+.space-editorial-open {
+  --hang-start: var(--card-inset);
+  --hang-end: var(--card-inset);
+  --row-ink: var(--ink);
+  --row-font-size: var(--text-body);
+  --list-row-height: var(--control-size-lg);
+  --list-row-pad-block: var(--space-1);
+  --row-inset: 0px;
+  --row-edge: 0px;
+  --row-hang-edge: 0px;
+  --row-content-inset: var(--card-inset);
+}

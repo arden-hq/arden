@@ -22,23 +22,27 @@ export function SpaceMark({
   state,
   size,
   look,
-  contrast = false
+  contrast = false,
+  light = false
 }: {
   readonly spaceKey: string;
   readonly state: SpaceMarkState;
   readonly size: number;
   readonly look?: SpaceMarkLook | undefined;
   readonly contrast?: boolean;
+  readonly light?: boolean;
 }): React.JSX.Element {
   const saved = useSpaceLook(spaceKey);
   const shown = look ?? saved;
   const canvas = useRef<HTMLCanvasElement>(null);
+  const cast = useRef<HTMLSpanElement>(null);
   const entry = useRef<MarkEntry | null>(null);
   useSubscription(() => {
     const element = canvas.current;
     if (!element) return undefined;
     const made: MarkEntry = {
       canvas: element,
+      light: cast.current,
       key: spaceKey,
       state: "idle",
       look: DEFAULT_LOOK,
@@ -47,20 +51,20 @@ export function SpaceMark({
     };
     entry.current = made;
     return registerMark(made);
-  }, [spaceKey, contrast]);
+  }, [spaceKey, contrast, light]);
   useMirror(
     state,
     (next) => {
       if (entry.current) setMarkState(entry.current, next);
     },
-    { restartOn: [spaceKey] }
+    { restartOn: [spaceKey, contrast, light] }
   );
   useMirror(
     shown,
     (next) => {
       if (entry.current) setMarkLook(entry.current, next);
     },
-    { restartOn: [spaceKey] }
+    { restartOn: [spaceKey, contrast, light] }
   );
   return (
     <span
@@ -70,6 +74,7 @@ export function SpaceMark({
       data-state={state}
       style={withCssVars({ "--space-mark-size": `${size}px` })}
     >
+      {light && <span ref={cast} className="space-mark__light" />}
       <canvas ref={canvas} className="space-mark__pool" data-overhang="bleed" />
     </span>
   );

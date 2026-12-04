@@ -315,7 +315,7 @@ function TaskPeekContent({
 
   const openSpaceHome = () => {
     if (item.space.kind === TASK_SPACE.space) {
-      openSpacePanel(item.space.space_id, "tasks");
+      openSpacePanel(item.space.space_id);
       return;
     }
     void navigateToTaskHome(item)

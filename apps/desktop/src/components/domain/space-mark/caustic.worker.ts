@@ -2,7 +2,11 @@ import { after } from "@/lib/dom/schedule";
 import { CAUSTIC_FRAGMENT } from "./causticShader";
 import type { MarkFrame, MarkWorkerRequest } from "./causticFrames";
 import { findFrame, frameKey, keepFrame, loadFrames } from "./causticCache";
-import { MARK_WORKER_REQUEST_KIND } from "@/components/domain/space-mark/causticFrames";
+import {
+  MARK_BLEED,
+  MARK_LENS_REACH,
+  MARK_WORKER_REQUEST_KIND
+} from "@/components/domain/space-mark/causticFrames";
 
 interface Gl {
   readonly gl: WebGLRenderingContext;
@@ -151,8 +155,8 @@ async function drawBatch(frames: readonly MarkFrame[]): Promise<void> {
     g.uniform1f(u.u_phase, phase);
     g.uniform1f(u.u_ss, density >= 2 ? 1 : 2);
     g.uniform1f(u.u_theme, dark ? 0 : 1);
-    g.uniform1f(u.u_px, width / 1.4);
-    g.uniform1f(u.uK, (0.62 * 1.4) / 1.1);
+    g.uniform1f(u.u_px, width / MARK_BLEED);
+    g.uniform1f(u.uK, MARK_LENS_REACH);
     g.uniform1f(u.uGain, cues.gain);
     g.uniform1f(u.uFringe, cues.fringe);
     const top = Math.max(tint[0], tint[1], tint[2]);

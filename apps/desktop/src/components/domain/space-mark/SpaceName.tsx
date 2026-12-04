@@ -7,12 +7,16 @@ import { useSpaceMarkState } from "./spaceStates";
 
 export function SpaceStateMark({
   spaceKey,
-  size = ICON.SM
+  size = ICON.SM,
+  light = false
 }: {
   readonly spaceKey: string;
   readonly size?: number | undefined;
+  readonly light?: boolean | undefined;
 }): React.JSX.Element {
-  return <SpaceMark spaceKey={spaceKey} state={useSpaceMarkState(spaceKey)} size={size} />;
+  return (
+    <SpaceMark spaceKey={spaceKey} state={useSpaceMarkState(spaceKey)} size={size} light={light} />
+  );
 }
 
 export function SpaceName({
