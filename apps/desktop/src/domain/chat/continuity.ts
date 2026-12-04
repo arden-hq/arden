@@ -1,107 +1,16 @@
-import type { CommunicationEnvelope } from "@arden-hq/protocol/chat";
 import {
-  FOCUS_CHOICE_OFFER,
   QUESTION_PART,
-  QUESTION_RESOLUTION,
-  RUN_QUESTION_ANSWER as RUN_QUESTION_ANSWER_KIND,
   RUN_QUESTION_CONTINUATION as RUN_QUESTION_CONTINUATION_KIND,
   settledQuestionDrawn,
   type RunQuestion
 } from "@arden-hq/protocol/runs";
-import type {
-  FocusChoice,
-  ResolveFocusChoiceInput
-} from "@arden-hq/protocol/sessions/focus-choices";
 import {
   SEEN_ACKNOWLEDGEMENT,
   type RenderedContinuityRecord,
   type SpaceContinuityStateResponse
 } from "@arden-hq/protocol/spaces/continuity";
-import { canonicalJson } from "@arden-hq/std/json";
 import { formatClock, formatDayClock } from "@arden-hq/std/time";
 import type { DrawnPlace, DrawnQuestion } from "@/lib/navigation/chatLanding";
-
-type FocusOutcomeForNews = Pick<
-  RunQuestion,
-  | "question_id"
-  | "run_id"
-  | "turn_id"
-  | "session_id"
-  | "destination_session_id"
-  | "context"
-  | "content"
-  | "status"
-  | "focus_choice"
-  // oxlint-disable-next-line arden/source-contracts -- a field of the question that shares a tool's name, not a tool check
-  | "permission_offer"
-> & {
-  readonly contract_proposal: RunQuestion["contract_proposal"];
-} & Partial<{
-    readonly resolution: Pick<
-      Extract<RunQuestion["resolution"], { readonly kind: "resolved" }>,
-      "kind" | "client_id" | "answer"
-    >;
-    readonly continuation: Extract<RunQuestion["continuation"], { kind: "withdrawn" }>;
-  }>;
-
-function focusOutcomeForNews(question: RunQuestion): FocusOutcomeForNews {
-  return {
-    question_id: question.question_id,
-    run_id: question.run_id,
-    turn_id: question.turn_id,
-    session_id: question.session_id,
-    destination_session_id: question.destination_session_id,
-    context: question.context,
-    content: question.content,
-    status: question.status,
-    focus_choice: question.focus_choice,
-    permission_offer: question.permission_offer,
-    contract_proposal: question.contract_proposal,
-    ...(question.resolution.kind === QUESTION_RESOLUTION.unresolved
-      ? {}
-      : {
-          resolution: {
-            kind: question.resolution.kind,
-            client_id: question.resolution.client_id,
-            answer: question.resolution.answer
-          }
-        }),
-    ...(question.continuation.kind === RUN_QUESTION_CONTINUATION_KIND.withdrawn
-      ? { continuation: question.continuation }
-      : {})
-  };
-}
-
-export function expectedFocusOutcome({
-  question,
-  choice,
-  decision,
-  clientId
-}: {
-  readonly question: RunQuestion;
-  readonly choice: FocusChoice;
-  readonly decision: ResolveFocusChoiceInput["decision"];
-  readonly clientId: string;
-}): string {
-  return canonicalJson(
-    {
-      ...focusOutcomeForNews(question),
-      status: "resolved",
-      focus_choice: {
-        kind: QUESTION_PART.present,
-        space_id: choice.space_id,
-        revision: choice.revision + 1,
-        status: FOCUS_CHOICE_OFFER.settled
-      },
-      resolution: {
-        kind: QUESTION_RESOLUTION.resolved,
-        client_id: clientId,
-        answer: { kind: RUN_QUESTION_ANSWER_KIND.choice, choice_id: decision }
-      }
-    } satisfies FocusOutcomeForNews,
-    { lenient: true }
-  );
-}
 
 export const recordKey = (record: RenderedContinuityRecord): string =>
   record.kind === "arrival"
@@ -137,20 +46,23 @@ const EMPTY_STATE: SpaceContinuityStateResponse = {
 export function continuityLane(
   order: readonly string[],
   turnIds: readonly (string | undefined | null)[],
-  envelopes: readonly (CommunicationEnvelope | undefined)[],
   state: SpaceContinuityStateResponse | null,
-  drawn: readonly DrawnQuestion[] = [],
-  ownFocusOutcomes: ReadonlyMap<string, string> = new Map()
+  drawn: readonly DrawnQuestion[] = []
 ): {
   readonly rows: readonly LaneRecord[];
   readonly unseen: readonly LaneRecord[];
   readonly news: readonly LaneRecord[];
 } {
-  const [rows, unseen] = [[] as LaneRecord[], [] as LaneRecord[]];
+  const rows: LaneRecord[] = [];
+  const unseen: LaneRecord[] = [];
+  const news: LaneRecord[] = [];
   const seenState = state ?? EMPTY_STATE;
-  const push = (row: LaneRecord, isNew: boolean) => {
+  const push = (row: LaneRecord, isUnseen: boolean, isNews: boolean) => {
     rows.push(row);
-    if (state !== null && isNew) unseen.push(row);
+    if (state !== null && isUnseen) {
+      unseen.push(row);
+      if (isNews) news.push(row);
+    }
   };
   const questionRow = ({ question, place, record }: RecordedDrawnQuestion): LaneRecord => ({
     place,
@@ -161,20 +73,22 @@ export function continuityLane(
   const unseenQ = (q: RunQuestion) =>
     q.continuity.kind === QUESTION_PART.present &&
     q.continuity.revision > seenState.seen.seen_through.question_changes_through;
+  const newsQ = (q: RunQuestion) =>
+    q.continuation.kind === RUN_QUESTION_CONTINUATION_KIND.withdrawn;
 
   const records = drawn.flatMap((item): RecordedDrawnQuestion[] => {
     if (!settledQuestionDrawn(item.question)) return [];
     const record = questionRecord(item.question);
     return record === null ? [] : [{ ...item, record }];
   });
-  for (const item of records)
-    if (item.place.kind === "head") push(questionRow(item), unseenQ(item.question));
+  for (const item of records) {
+    if (item.place.kind === "head")
+      push(questionRow(item), unseenQ(item.question), newsQ(item.question));
+  }
 
-  const [byTurn, byRequest, after] = [
-    new Map<string, number>(),
-    new Map<string, number>(),
-    new Map<number, RecordedDrawnQuestion[]>()
-  ];
+  const byTurn = new Map<string, number>();
+  const byRequest = new Map<string, number>();
+  const after = new Map<number, RecordedDrawnQuestion[]>();
   order.forEach((id, index) => {
     const turnId = turnIds[index];
     if (turnId === null) return;
@@ -188,45 +102,12 @@ export function continuityLane(
       (item.viaRequest ? byRequest.get(item.place.turnKey) : undefined);
     if (at !== undefined) after.set(at, [...(after.get(at) ?? []), item]);
   }
-  order.forEach((id, index) => {
-    const envelope = envelopes[index];
-    if (envelope !== undefined) {
-      const record: RenderedContinuityRecord = {
-        kind: "arrival",
-        arrival_id: envelope.arrival.arrival_id
-      };
-      push(
-        {
-          place: { kind: "segment", turnKey: turnIds[index] ?? id },
-          messageId: id,
-          key: recordKey(record),
-          record
-        },
-        envelope.arrival.source_sequence > seenState.seen.seen_through.arrivals_through
-      );
-    }
-    for (const item of after.get(index) ?? []) push(questionRow(item), unseenQ(item.question));
+  order.forEach((_id, index) => {
+    for (const item of after.get(index) ?? [])
+      push(questionRow(item), unseenQ(item.question), newsQ(item.question));
   });
 
-  const ownQuestions = new Set(
-    records.flatMap(({ question }) => {
-      const expected =
-        question.resolution.kind === QUESTION_RESOLUTION.unresolved
-          ? undefined
-          : ownFocusOutcomes.get(question.resolution.client_id);
-      return expected !== undefined &&
-        canonicalJson(focusOutcomeForNews(question), { lenient: true }) === expected
-        ? [question.question_id]
-        : [];
-    })
-  );
-  return {
-    rows,
-    unseen,
-    news: unseen.filter(
-      (row) => row.record.kind !== "question" || !ownQuestions.has(row.record.question_id)
-    )
-  };
+  return { rows, unseen, news };
 }
 
 export const laneIdentity = (row: LaneRecord): string =>
@@ -236,6 +117,7 @@ export type Landing =
   | { readonly kind: "row"; readonly index: number }
   | { readonly kind: "mounted" }
   | { readonly kind: "none" };
+
 export function landingSegment(
   place: LanePlace,
   segmentIndexByTurn: ReadonlyMap<string, number>,
@@ -258,11 +140,12 @@ export function seenPrefix(
     )
     .sort((a, b) => a.record.revision - b.record.revision);
   const prefix: LaneRecord[] = [];
-  for (const lane of [communications, questions]) {
-    for (const row of lane) {
-      if (!seen.has(row.key)) break;
-      prefix.push(row);
-    }
+  for (const row of communications) {
+    if (!seen.has(row.key)) break;
+    prefix.push(row);
+  }
+  for (const row of questions) {
+    if (seen.has(row.key)) prefix.push(row);
   }
   return prefix;
 }

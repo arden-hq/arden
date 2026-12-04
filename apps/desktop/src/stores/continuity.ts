@@ -41,8 +41,7 @@ export function useSpaceContinuity(spaceId: string | null): SpaceContinuityEntry
         if (spaceId === null) throw new Error("Missing spaceId");
         return readContinuity(spaceId, signal);
       },
-      enabled: spaceId !== null,
-      staleTime: Infinity
+      enabled: spaceId !== null
     },
     queryClient
   );

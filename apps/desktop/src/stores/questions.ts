@@ -15,16 +15,7 @@ import {
 } from "@arden-hq/protocol/runs";
 import { fetchQuestions } from "@/api/questions";
 import { waitForServiceReady, serviceNotReady } from "@/lib/desktop/serviceLifecycle";
-import { expectedFocusOutcome } from "@/domain/chat/continuity";
-import type {
-  FocusChoice,
-  ResolveFocusChoiceInput
-} from "@arden-hq/protocol/sessions/focus-choices";
-import { readStored, writeStored } from "@/lib/data/storage";
-import { isRecord } from "@arden-hq/std/json";
 import { RUN_QUESTION_STATUS } from "@arden-hq/protocol/runs";
-
-const OWN_FOCUS_OUTCOMES_KEY = "arden.desktop.ownFocusOutcomes.v1";
 
 interface QuestionScope {
   readonly ids: readonly string[];
@@ -38,7 +29,6 @@ export interface ComposerAnswer {
   readonly picked: ReadonlySet<string>;
 }
 interface QuestionsState {
-  readonly ownFocusOutcomes: ReadonlyMap<string, string>;
   readonly records: ReadonlyMap<string, RunQuestion>;
   readonly busy: ReadonlySet<string>;
   readonly drafts: ReadonlyMap<string, string>;
@@ -46,7 +36,6 @@ interface QuestionsState {
   readonly answering: ComposerAnswer | null;
 }
 export const useQuestionStore = create<QuestionsState>(() => ({
-  ownFocusOutcomes: loadOwnFocusOutcomes(),
   records: new Map(),
   busy: new Set(),
   drafts: new Map(),
@@ -101,37 +90,6 @@ export function publishExact(question: RunQuestion): void {
       });
     }
     return scopes === null ? {} : { scopes };
-  });
-}
-
-function loadOwnFocusOutcomes(): ReadonlyMap<string, string> {
-  return (
-    readStored(OWN_FOCUS_OUTCOMES_KEY, (value) => {
-      if (!isRecord(value)) return undefined;
-      const outcomes = new Map<string, string>();
-      for (const [clientId, outcome] of Object.entries(value)) {
-        if (typeof outcome !== "string") return undefined;
-        outcomes.set(clientId, outcome);
-      }
-      return outcomes;
-    }) ?? new Map()
-  );
-}
-
-export function rememberOwnFocusChoice(input: {
-  readonly question: RunQuestion;
-  readonly choice: FocusChoice;
-  readonly decision: ResolveFocusChoiceInput["decision"];
-  readonly clientId: string;
-}): void {
-  useQuestionStore.setState((state) => {
-    if (state.ownFocusOutcomes.has(input.clientId)) return state;
-    const ownFocusOutcomes = new Map(state.ownFocusOutcomes).set(
-      input.clientId,
-      expectedFocusOutcome(input)
-    );
-    writeStored(OWN_FOCUS_OUTCOMES_KEY, Object.fromEntries(ownFocusOutcomes));
-    return { ownFocusOutcomes };
   });
 }
 

@@ -43,7 +43,6 @@ export interface TranscriptDisplayMeta {
   askOnly: boolean;
   hasAutomationPrompt: boolean;
   hasSenderRow: boolean;
-  continuityEnvelope: Extract<UiMessage, { role: typeof UI_ROLE.user }>["communication"];
   questionAnswerId: string | null;
   agentTerminalCount: number;
 }
@@ -158,8 +157,6 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
     askOnly,
     hasAutomationPrompt: message.role === UI_ROLE.automation && message.content.trim().length > 0,
     hasSenderRow: hasSender,
-    continuityEnvelope:
-      message.role === UI_ROLE.user && !correspondence ? message.communication : null,
     questionAnswerId: message.role === UI_ROLE.user ? steeredAnswerId(message) : null,
     agentTerminalCount:
       items?.filter(

@@ -114,7 +114,12 @@ export function ChatQuestions({
   const proposalsMutable = proposalEntry !== null && proposalEntry.phase !== LOAD_PHASE.error;
   const continuity = useSpaceContinuity(spaceScope);
   const [visitMark, setVisitMark] = useState<number | undefined>(undefined);
-  if (visitMark === undefined && continuity?.value)
+  if (
+    visitMark === undefined &&
+    continuity !== null &&
+    continuity.phase !== LOAD_PHASE.loading &&
+    continuity.value !== null
+  )
     setVisitMark(continuity.value.seen.seen_through.question_changes_through);
   const settledSeenThrough = spaceScope === null ? undefined : (visitMark ?? null);
   const [heldApart, setHeldApart] = useState<ReadonlySet<string>>(NO_HELD);

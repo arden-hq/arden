@@ -12,7 +12,7 @@ import {
   refreshSpaceContinuity,
   useSpaceContinuity
 } from "@/stores/continuity";
-import { useQuestionScopeRecords, useQuestionStore } from "@/stores/questions";
+import { useQuestionScopeRecords } from "@/stores/questions";
 import type { SpaceContinuityStateResponse } from "@arden-hq/protocol/spaces/continuity";
 import {
   continuityLane,
@@ -28,13 +28,18 @@ import { useTranscriptTurnPlacement } from "@/features/chat/hooks/useTranscriptT
 import { useHeldApart, useSettledSeenThrough } from "@/features/chat/components/chatQuestionHooks";
 import { mutationTouches } from "@/lib/dom/mutationTouches";
 import { useEventListener } from "@/lib/react/useEventListener";
-import { useElementBinding, useMutationObserver } from "@/lib/react/observeLayout";
+import {
+  useElementBinding,
+  useMutationObserver,
+  useResizeObserver
+} from "@/lib/react/observeLayout";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 const NONE: readonly LaneRecord[] = [];
 const NO_DRAWN: readonly never[] = [];
 const ACKNOWLEDGE_DWELL_MS = 1_000;
+const MIN_FLUSH_DWELL_MS = 250;
 const ACKNOWLEDGE_RETRIES = 3;
 
 export interface MarkerHost {
@@ -78,7 +83,6 @@ export function useContinuityLane(sessionId: string | null): ContinuityLane {
       seenOpen
     });
   }, [sessionId, questions, loaded, turns, settledSeenThrough, seenOpen]);
-  const ownFocusOutcomes = useQuestionStore((state) => state.ownFocusOutcomes);
   const lane = useMemo(
     () =>
       continuityLane(
@@ -87,12 +91,10 @@ export function useContinuityLane(sessionId: string | null): ContinuityLane {
           const row = display.get(id);
           return row === undefined ? null : (row.turnId ?? undefined);
         }),
-        order.map((id) => display.get(id)?.continuityEnvelope ?? undefined),
         state,
-        drawn,
-        ownFocusOutcomes
+        drawn
       ),
-    [order, display, state, drawn, ownFocusOutcomes]
+    [order, display, state, drawn]
   );
   const rowSignature = useMemo(() => lane.rows.map((row) => row.key).join("\n"), [lane]);
   const firstSignature = useRef<string | null>(null);
@@ -108,11 +110,13 @@ export function useContinuityLane(sessionId: string | null): ContinuityLane {
     }
   }, [spaceId, rowSignature, state]);
 
+  const ready = spaceId === null || (entry !== null && entry.phase !== LOAD_PHASE.loading);
+  const tail = order.at(-1) ?? null;
   const [held, setHeld] = useState<VisitPin>(() => freshPin(sessionId));
-  const pin = advancePin(held, sessionId, lane, state);
+  const pin = advancePin(held, sessionId, lane, ready ? state : null, tail);
   if (pin !== held) setHeld(pin);
   return {
-    ready: spaceId === null || (entry !== null && entry.phase !== LOAD_PHASE.loading),
+    ready,
     newLineBefore: pin.before,
     newLineLabel: pin.label,
     unseen: lane.unseen.length === 0 ? NONE : lane.unseen,
@@ -126,6 +130,7 @@ interface VisitPin {
   readonly place: LanePlace | null;
   readonly before: NewLineAnchor | null;
   readonly label: string;
+  readonly settledTail: string | null | undefined;
 }
 
 const freshPin = (sessionId: string | null): VisitPin => ({
@@ -133,16 +138,30 @@ const freshPin = (sessionId: string | null): VisitPin => ({
   identity: null,
   place: null,
   before: null,
-  label: ""
+  label: "",
+  settledTail: undefined
 });
 
 function advancePin(
   pin: VisitPin,
   sessionId: string | null,
-  lane: { readonly rows: readonly LaneRecord[]; readonly news: readonly LaneRecord[] },
-  state: SpaceContinuityStateResponse | null
+  lane: {
+    readonly rows: readonly LaneRecord[];
+    readonly unseen: readonly LaneRecord[];
+    readonly news: readonly LaneRecord[];
+  },
+  state: SpaceContinuityStateResponse | null,
+  tail: string | null
 ): VisitPin {
   let next = pin.sessionId === sessionId ? pin : freshPin(sessionId);
+  if (next.identity !== null) {
+    if (lane.unseen.length === 0) {
+      if (next.settledTail === undefined) next = { ...next, settledTail: tail };
+      else if (next.settledTail !== tail) next = freshPin(sessionId);
+    } else if (next.settledTail !== undefined) {
+      next = { ...next, settledTail: undefined };
+    }
+  }
   if (next.identity !== null && next.place !== null) {
     const before = boundaryRow(next.identity, next.place, lane.rows);
     const place = isHost(before) ? next.place : before.place;
@@ -155,7 +174,8 @@ function advancePin(
       identity: laneIdentity(first),
       place: first.place,
       before: first,
-      label: newLineLabel(state)
+      label: newLineLabel(state),
+      settledTail: undefined
     };
   }
   return next;
@@ -193,14 +213,19 @@ export function useAcknowledgeContinuity(
       const spaceId = lane.spaceId;
       if (!root || spaceId === null) return;
       const unseen = lane.unseen;
+      const minFlushMs = Math.min(MIN_FLUSH_DWELL_MS, dwellMs);
       let timer: Cancel | undefined;
       let alive = true;
       let armedFor: string | null = null;
+      let armedAt = 0;
+      let armedPrefix: readonly LaneRecord[] = NONE;
       let retries = 0;
       const clear = () => {
         timer?.();
         timer = undefined;
         armedFor = null;
+        armedAt = 0;
+        armedPrefix = NONE;
         retries = 0;
       };
       const currentPrefix = (): readonly LaneRecord[] =>
@@ -249,6 +274,8 @@ export function useAcknowledgeContinuity(
         if (signature === armedFor) return;
         clear();
         armedFor = signature;
+        armedAt = Date.now();
+        armedPrefix = prefix;
         timer = after(dwellMs, settle);
       };
       const frame = oncePerFrame(measure);
@@ -257,6 +284,17 @@ export function useAcknowledgeContinuity(
       const onScroll = () => scheduled.current?.();
       root.addEventListener("scroll", onScroll, { passive: true });
       return () => {
+        if (
+          timer !== undefined &&
+          armedFor !== null &&
+          armedPrefix.length > 0 &&
+          Date.now() - armedAt >= minFlushMs
+        ) {
+          void acknowledgeContinuity(
+            spaceId,
+            armedPrefix.map((row) => row.record)
+          );
+        }
         root.removeEventListener("scroll", onScroll);
         alive = false;
         scheduled.current = undefined;
@@ -269,12 +307,27 @@ export function useAcknowledgeContinuity(
   );
   useEventListener(window, "resize", schedule, { enabled: watching });
   useEventListener(document, "visibilitychange", schedule, { enabled: watching });
+  useResizeObserver(
+    () => [scrollRef.current, scrollRef.current?.firstElementChild],
+    schedule,
+    watchDeps,
+    { enabled: watching }
+  );
   useMutationObserver(
     scrollRef,
     (records) => {
-      if (mutationTouches(records, "[data-continuity-record]")) schedule();
+      if (
+        records.some((record) => record.type === "attributes") ||
+        mutationTouches(records, "[data-continuity-record]")
+      )
+        schedule();
     },
-    { childList: true, subtree: true },
+    {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-continuity-record"]
+    },
     watchDeps,
     { enabled: watching }
   );

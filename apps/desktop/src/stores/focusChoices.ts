@@ -18,7 +18,7 @@ import {
   type RemoteDecisions
 } from "@/lib/data/queryClient";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
-import { refreshQuestions, rememberOwnFocusChoice, useQuestionStore } from "@/stores/questions";
+import { refreshQuestions, useQuestionStore } from "@/stores/questions";
 
 export type FocusDecision = ResolveFocusChoiceInput["decision"];
 
@@ -114,7 +114,6 @@ export function settleFocusChoice(
   decision: FocusDecision
 ): Promise<ResolveFocusChoiceResponse | null> {
   return focusDecisions.run(question.question_id, decision, async (clientId) => {
-    rememberOwnFocusChoice({ question, choice, decision, clientId });
     try {
       const receipt = await resolveFocusChoice(choice.space_id, question.question_id, {
         expected_revision: choice.revision,
