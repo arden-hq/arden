@@ -14,7 +14,9 @@ import type { ModelProvider, ModelProviderRequest } from "../src/contracts/index
 import type { ProviderErrorCode } from "../src/errors.js"
 import { ProviderError } from "../src/providers/kit/index.js"
 import { makeChatCompletionsProvider } from "../src/providers/chat-completions/provider.js"
+import { makeGoogleInteractionsProvider } from "../src/providers/google-interactions/provider.js"
 import { makeOpenAiResponsesProvider } from "../src/providers/openai-responses/provider.js"
+import { collect, completionOf, sseResponse } from "./kit.js"
 import {
   errorFrameFailure,
   statusFailureCode as chatCompletionsStatusCode
@@ -364,5 +366,130 @@ describe("a connection that fails", () => {
       for (const secret of ["sig=zz9", "user:pw", "pw@", "sk-hidden"])
         expect(message).not.toContain(secret)
     }
+  })
+
+  it("aborts and retries when response headers hang past idleTimeoutMs on both SSE and OpenAI wires", async () => {
+    let sseAttempts = 0
+    let sseFirstAborted = false
+    const sseProvider = makeGoogleInteractionsProvider({
+      providerId: "gemini",
+      idleTimeoutMs: 40,
+      maxAttempts: 2,
+      fetch: (_input, init) => {
+        sseAttempts += 1
+        if (sseAttempts === 1) {
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              "abort",
+              () => {
+                sseFirstAborted = true
+                reject(new DOMException("Aborted", "AbortError"))
+              },
+              { once: true }
+            )
+          })
+        }
+        return Promise.resolve(
+          sseResponse([
+            {
+              event_type: "step.start",
+              index: 0,
+              step: { type: "model_output", content: [{ type: "text", text: "Recovered." }] }
+            },
+            { event_type: "step.stop", index: 0 },
+            {
+              event_type: "interaction.completed",
+              interaction: { status: "completed", model: "gemini-4-neon" }
+            }
+          ])
+        )
+      }
+    })
+    const sseItems = await collect(sseProvider.stream({ ...request, model: "gemini-4-neon" }))
+    expect(sseAttempts).toBe(2)
+    expect(sseFirstAborted).toBe(true)
+    expect(sseItems[0]).toEqual({
+      _tag: "ProviderStreamRetry",
+      attempt: 1,
+      maxAttempts: 2,
+      delayMs: expect.any(Number),
+      reason: "gemini response stream timed out waiting for a response"
+    })
+    expect(completionOf(sseItems).message.content).toBe("Recovered.")
+
+    let chatAttempts = 0
+    let chatFirstAborted = false
+    const chatProvider = makeChatCompletionsProvider({
+      providerId: "llama.cpp",
+      baseUrl: "http://127.0.0.1:8080/v1",
+      idleTimeoutMs: 40,
+      maxAttempts: 2,
+      fetch: (_input, init) => {
+        chatAttempts += 1
+        if (chatAttempts === 1) {
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              "abort",
+              () => {
+                chatFirstAborted = true
+                reject(new DOMException("Aborted", "AbortError"))
+              },
+              { once: true }
+            )
+          })
+        }
+        return Promise.resolve(
+          sseResponse([
+            {
+              id: "c1",
+              object: "chat.completion.chunk",
+              model: "m",
+              choices: [{ index: 0, delta: { content: "Recovered." }, finish_reason: "stop" }]
+            }
+          ])
+        )
+      }
+    })
+    const chatItems = await collect(chatProvider.stream(request))
+    expect(chatAttempts).toBe(2)
+    expect(chatFirstAborted).toBe(true)
+    expect(chatItems[0]).toEqual({
+      _tag: "ProviderStreamRetry",
+      attempt: 1,
+      maxAttempts: 2,
+      delayMs: expect.any(Number),
+      reason: "llama.cpp response stream timed out waiting for a response"
+    })
+    expect(completionOf(chatItems).message.content).toBe("Recovered.")
+  })
+
+  it("stops immediately without retrying when user cancels while waiting for response headers", async () => {
+    let attempts = 0
+    let aborted = false
+    const controller = new AbortController()
+    const provider = makeGoogleInteractionsProvider({
+      providerId: "gemini",
+      idleTimeoutMs: 5_000,
+      maxAttempts: 3,
+      fetch: (_input, init) => {
+        attempts += 1
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => {
+              aborted = true
+              reject(new DOMException("Aborted", "AbortError"))
+            },
+            { once: true }
+          )
+          queueMicrotask(() => controller.abort())
+        })
+      }
+    })
+    await expect(
+      collect(provider.stream({ ...request, model: "gemini-4-neon", signal: controller.signal }))
+    ).rejects.toMatchObject({ name: "AbortError" })
+    expect(attempts).toBe(1)
+    expect(aborted).toBe(true)
   })
 })

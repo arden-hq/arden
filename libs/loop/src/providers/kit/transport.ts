@@ -390,6 +390,56 @@ const apiErrorDetail = (error: APIError): string | undefined => {
   return error.message.startsWith(prefix) ? error.message.slice(prefix.length) : error.message
 }
 
+const openStream = async <Chunk>(
+  open: OpenAiStreamRequest<Chunk>["open"],
+  options: {
+    readonly headers: Readonly<Record<string, string>>
+    readonly attempt: AbortController
+    readonly idleTimeoutMs: number
+    readonly streamName: string
+    readonly signal?: AbortSignal
+  }
+): Promise<AsyncIterable<Chunk>> => {
+  let timedOut = false
+  let cancelTimer = () => {}
+  const pending = new Promise<AsyncIterable<Chunk>>((resolve, reject) => {
+    const timer = after(options.idleTimeoutMs, () => {
+      timedOut = true
+      options.attempt.abort()
+      reject(new RetryableProviderError(`${options.streamName} timed out waiting for a response`))
+    })
+    cancelTimer = timer.cancel
+    Promise.resolve()
+      .then(() => open({ headers: options.headers, signal: options.attempt.signal }))
+      .then(
+        (stream) => {
+          timer.cancel()
+          resolve(stream)
+        },
+        (cause: unknown) => {
+          timer.cancel()
+          if (options.signal?.aborted) {
+            reject(abortReason(options.signal))
+            return
+          }
+          if (timedOut) {
+            reject(
+              new RetryableProviderError(`${options.streamName} timed out waiting for a response`)
+            )
+            return
+          }
+          reject(cause)
+        }
+      )
+  })
+  pending.catch(() => undefined)
+  try {
+    return await raceAbort(pending, options.signal)
+  } finally {
+    cancelTimer()
+  }
+}
+
 const readNextChunk = async <Chunk>(
   iterator: AsyncIterator<Chunk>,
   options: {
@@ -399,10 +449,12 @@ const readNextChunk = async <Chunk>(
     readonly signal?: AbortSignal
   }
 ): Promise<IteratorResult<Chunk>> => {
+  let cancelTimer = () => {}
   const next = new Promise<IteratorResult<Chunk>>((resolve, reject) => {
     const timer = after(options.idleTimeoutMs, () =>
       reject(new RetryableProviderError(`${options.streamName} became idle`))
     )
+    cancelTimer = timer.cancel
     iterator.next().then(
       (result) => {
         timer.cancel()
@@ -431,7 +483,11 @@ const readNextChunk = async <Chunk>(
     )
   })
   next.catch(() => undefined)
-  return raceAbort(next, options.signal)
+  try {
+    return await raceAbort(next, options.signal)
+  } finally {
+    cancelTimer()
+  }
 }
 
 const normalizeStreamFailure = <Chunk>(
@@ -489,14 +545,21 @@ export const streamOpenAi = async function* <Chunk>(
     }
     request.signal?.addEventListener("abort", propagateAbort, { once: true })
     const mapper = request.mapper()
+    const streamName = `${request.label} response stream`
     let iterator: AsyncIterator<Chunk> | undefined
     try {
-      const stream = await request.open({ headers, signal: attempt.signal })
+      const stream = await openStream(request.open, {
+        headers,
+        attempt,
+        idleTimeoutMs: request.idleTimeoutMs,
+        streamName,
+        ...(request.signal === undefined ? {} : { signal: request.signal })
+      })
       iterator = stream[Symbol.asyncIterator]()
       while (true) {
         const next = await readNextChunk(iterator, {
           idleTimeoutMs: request.idleTimeoutMs,
-          streamName: `${request.label} response stream`,
+          streamName,
           label: request.label,
           ...(request.signal === undefined ? {} : { signal: request.signal })
         })

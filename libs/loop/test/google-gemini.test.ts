@@ -85,7 +85,7 @@ describe("Google Gemini provider", () => {
     expect(transport.requests[0]?.headers["x-goog-api-key"]).toBe("AIza-test")
     expect(first.finish_reason).toBe("tool_calls")
     expect(first.usage).toEqual({
-      prompt_tokens: 120,
+      prompt_tokens: 80,
       completion_tokens: 40,
       cache_read_tokens: 40,
       cache_write_tokens: 0,

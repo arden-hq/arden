@@ -210,7 +210,7 @@ describe("Google Interactions provider", () => {
     expect(first.finish_reason).toBe("tool_calls")
     expect(first.message.reasoning_content).toBe("Checking Paris.")
     expect(first.usage).toEqual({
-      prompt_tokens: 6106,
+      prompt_tokens: 2070,
       completion_tokens: 54,
       cache_read_tokens: 4036,
       cache_write_tokens: 0,

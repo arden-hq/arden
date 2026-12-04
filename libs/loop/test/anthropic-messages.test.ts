@@ -125,7 +125,7 @@ describe("Anthropic Messages provider", () => {
     expect(transport.requests[0]?.headers["anthropic-version"]).toBe("2023-06-01")
     expect(first.finish_reason).toBe("tool_calls")
     expect(first.usage).toEqual({
-      prompt_tokens: 650,
+      prompt_tokens: 100,
       completion_tokens: 42,
       cache_read_tokens: 500,
       cache_write_tokens: 50,

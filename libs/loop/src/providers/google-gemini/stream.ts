@@ -169,7 +169,7 @@ export const makeGeminiStreamMapper = (options: {
     const finalReason =
       reason === FinishReason.STOP && toolCalls.length > 0 ? FinishReason.TOOL_CALLS : reason
     const usage: Usage = {
-      prompt_tokens: promptTokens,
+      prompt_tokens: Math.max(0, promptTokens - cachedTokens),
       completion_tokens: candidateTokens + thoughtTokens,
       cache_read_tokens: cachedTokens,
       cache_write_tokens: 0,

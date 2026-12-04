@@ -225,7 +225,7 @@ export const makeAnthropicStreamMapper = (options: {
     else if (reason === FinishReason.TOOL_CALLS && toolCalls.length === 0)
       finalReason = FinishReason.STOP
     const usage: Usage = {
-      prompt_tokens: inputTokens + cacheReadTokens + cacheWriteTokens,
+      prompt_tokens: inputTokens,
       completion_tokens: outputTokens,
       cache_read_tokens: cacheReadTokens,
       cache_write_tokens: cacheWriteTokens,

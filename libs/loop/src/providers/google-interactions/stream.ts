@@ -259,7 +259,7 @@ export const makeGoogleInteractionsStreamMapper = (options: {
     else if (reason === FinishReason.TOOL_CALLS && toolCalls.length === 0)
       finalReason = FinishReason.STOP
     const usage: Usage = {
-      prompt_tokens: inputTokens,
+      prompt_tokens: Math.max(0, inputTokens - cachedTokens),
       completion_tokens: outputTokens + thoughtTokens,
       cache_read_tokens: cachedTokens,
       cache_write_tokens: 0,
