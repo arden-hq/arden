@@ -47,8 +47,6 @@ export function useAppServices(hash: string): { readonly retryLiveUpdates: () =>
   useTaskResultToasts();
   useNativeNotifications();
   useUpdateNotices();
-  useDockMenu();
-  useGoMenu();
 
   const quickCaptureShortcut = useStore((s) => s.prefs.quickCaptureShortcut);
   useMirror(quickCaptureShortcut, (shortcut) => void quickCaptureBridge().setShortcut(shortcut));
@@ -61,4 +59,10 @@ export function useAppServices(hash: string): { readonly retryLiveUpdates: () =>
   const automaticUpdates = useStore((s) => s.prefs.automaticUpdates);
   useMirror(automaticUpdates, (automatic) => void updateBridge()?.setAutomatic(automatic));
   return { retryLiveUpdates };
+}
+
+export function AppMenus(): null {
+  useDockMenu();
+  useGoMenu();
+  return null;
 }

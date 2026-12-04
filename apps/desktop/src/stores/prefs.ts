@@ -1,5 +1,6 @@
 import { isApprovalMode, type ApprovalMode } from "@arden-hq/protocol/permissions";
-import { isStoredAbsent, readStored, writeStored } from "@/lib/data/storage";
+import { decodeJsonText } from "@/lib/data/jsonText";
+import { isStoredAbsent, readStored, readStoredText, writeStoredText } from "@/lib/data/storage";
 import {
   isCornerProfile,
   isReadingTextSize,
@@ -228,9 +229,28 @@ export function isValidPrefValue(key: keyof Prefs, value: unknown): boolean {
   return true;
 }
 
+let storedLegacy: { readonly text: string; readonly mode: ApprovalMode | undefined } | undefined;
+
+function parsedJson(text: string): unknown {
+  try {
+    return decodeJsonText(text);
+  } catch {
+    return undefined;
+  }
+}
+
+function legacyModeOf(text: string | undefined): ApprovalMode | undefined {
+  if (text === undefined) return undefined;
+  if (storedLegacy?.text === text) return storedLegacy.mode;
+  const stored = parsedJson(text);
+  const mode =
+    isRecord(stored) && isApprovalMode(stored.approvalMode) ? stored.approvalMode : undefined;
+  storedLegacy = { text, mode };
+  return mode;
+}
+
 export function legacyApprovalMode(): ApprovalMode | undefined {
-  const stored = readStored(PREFS_KEY, (value) => value);
-  return isRecord(stored) && isApprovalMode(stored.approvalMode) ? stored.approvalMode : undefined;
+  return legacyModeOf(readStoredText(PREFS_KEY));
 }
 
 export function loadPrefs(): Prefs {
@@ -244,11 +264,13 @@ function storedPrefs(prefs: Prefs): object {
 }
 
 export function persistPrefs(prefs: Prefs, { handedOver = false } = {}): void {
-  const legacy = handedOver ? undefined : legacyApprovalMode();
+  const text = readStoredText(PREFS_KEY);
+  const legacy = handedOver ? undefined : legacyModeOf(text);
   const next =
     legacy === undefined ? storedPrefs(prefs) : { ...storedPrefs(prefs), approvalMode: legacy };
-  const stored = readStored(PREFS_KEY, (value) => value);
-  if (JSON.stringify(stored) !== JSON.stringify(next)) writeStored(PREFS_KEY, next);
+  const nextText = JSON.stringify(next);
+  if (nextText === text || !writeStoredText(PREFS_KEY, nextText)) return;
+  storedLegacy = { text: nextText, mode: legacy };
 }
 
 export function subscribePrefsPersistence<T extends { readonly prefs: Prefs }>(

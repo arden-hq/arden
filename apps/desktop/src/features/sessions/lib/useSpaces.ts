@@ -1,7 +1,7 @@
 import { SPACE_ASK, spaceState, isSystemRun } from "@arden-hq/protocol/views";
 import { activeRunId, runIsActive, SESSION_RUN, spaceIdOf } from "@arden-hq/protocol/sessions";
 import { after, type Cancel } from "@/lib/dom/schedule";
-import { useMemo, useRef, useState } from "react";
+import { createContext, useContext, useMemo, useRef, useState } from "react";
 import { useMirror } from "@/lib/react/useMirror";
 import type { SpaceSummary } from "@/api/spaces";
 import type { SessionListItem } from "@/api/types";
@@ -80,6 +80,14 @@ function beatOf(row: SessionListItem | undefined): RunEndBeat | undefined {
     case "cancelled":
       return "none";
   }
+}
+
+export const SpaceItems = createContext<readonly SpaceItem[] | undefined>(undefined);
+
+export function useSpaceItems(): readonly SpaceItem[] {
+  const items = useContext(SpaceItems);
+  if (items === undefined) throw new Error("useSpaceItems must be used under SpaceItems");
+  return items;
 }
 
 export function useSpaces(): readonly SpaceItem[] {

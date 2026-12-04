@@ -5,7 +5,8 @@ import "@/app/serverEffects";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { ShellOverlays } from "@/app/overlays";
 import { NativePreview } from "@/app/shell/NativePreview";
-import { isTraceDemoHash, useAppServices, useHash } from "@/app/shell/useAppServices";
+import { AppMenus, isTraceDemoHash, useAppServices, useHash } from "@/app/shell/useAppServices";
+import { BrowserScopeSync } from "@/app/shell/useBrowserShell";
 import { useNativePreview } from "@/app/shell/useNativePreview";
 import { useShellState } from "@/app/shell/useShellState";
 import { useWindowChrome } from "@/app/shell/useWindowChrome";
@@ -29,6 +30,8 @@ export function App(): React.JSX.Element {
   return (
     <QueryClientProvider client={queryClient}>
       <MotionPolicy>
+        <AppMenus />
+        <BrowserScopeSync />
         <AppScreens />
       </MotionPolicy>
     </QueryClientProvider>
@@ -78,7 +81,7 @@ function AppScreens() {
         retryLiveUpdates={retryLiveUpdates}
         syncSessionId={isTraceDemoHash(hash) ? null : shell.route.sessionId}
       />
-      <ShellOverlays shell={shell} native={native} />
+      <ShellOverlays ownsRail={shell.ownsRail} native={native} />
     </SpaceStatesProvider>
   );
 }

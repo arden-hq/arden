@@ -24,6 +24,7 @@ import { clearFindRanges, collectFindRanges, paintFindRanges } from "@/lib/dom/f
 import { afterFrames } from "@/lib/dom/schedule";
 import { splitFrontmatter, type Frontmatter } from "@/lib/markdown/frontmatter";
 import { WikiLinkContext, type WikiLinkHandlers } from "@/lib/markdown/wikilink";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
 import { useOnMount } from "@/lib/react/useOnMount";
@@ -240,9 +241,9 @@ export function MemoryEditor({
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
   };
+  useAfterLayout(autosize, [body]);
 
   useFocusWhen(true, () => {
-    autosize();
     sourceRef.current?.focus();
     sourceRef.current?.setSelectionRange(0, 0);
   });
@@ -286,7 +287,6 @@ export function MemoryEditor({
           describedBy={hintId}
           onChange={(event) => {
             onChange(frontmatter + event.currentTarget.value);
-            autosize();
           }}
         />
         {error && (

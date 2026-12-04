@@ -36,12 +36,11 @@ import {
 } from "@/lib/browser/addressFocus";
 import { shownAddress, siteHost } from "@/lib/browser/siteHost";
 import { ICON } from "@/lib/theme/icons";
-import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { useRunEngaged } from "@/hooks/useRunEngagement";
 import { useStore } from "@/stores";
 import { SitePermissionPrompt } from "./SitePermissionPrompt";
 import { BrowserTabMark, BrowserTabMenu, HostLabel } from "@/components/domain/BrowserTabMenu";
-import { tabStatus } from "@/domain/browser/openPages";
+import { type BrowserTabStatus, tabStatus } from "@/domain/browser/openPages";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useAfterLayout, useMutationObserver, useResizeObserver } from "@/lib/react/observeLayout";
 import { useOnMount } from "@/lib/react/useOnMount";
@@ -88,24 +87,11 @@ export function BrowserPane({
   const paneRef = useRef<HTMLElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const locationRef = useRef<HTMLDivElement>(null);
-  const addressRef = useRef<HTMLInputElement>(null);
   const tabsButtonRef = useRef<HTMLButtonElement>(null);
-  const [address, setAddress] = useState(shownAddress(tab?.url ?? ""));
-  const [editing, setEditing] = useState(false);
-  const pendingFocus = usePendingAddressFocus();
   const [proceduresOpen, setProceduresOpen] = useState(false);
   const [tabsOpen, setTabsOpen] = useState(false);
   const [tabMenu, setTabMenu] = useState<(ContextMenuPosition & { tabRef: string }) | null>(null);
   const [actionsMenu, setActionsMenu] = useState<MenuAt | null>(null);
-
-  const tabIdChanged = useDepsChanged([tab?.tab_ref]);
-  const urlChanged = useDepsChanged([tab?.url]);
-  if (tabIdChanged) {
-    setAddress(shownAddress(tab?.url ?? ""));
-    setEditing(false);
-  } else if (urlChanged && !editing) {
-    setAddress(shownAddress(tab?.url ?? ""));
-  }
 
   const engagedTabs = useRunEngaged("browser");
   const running = useStore((s) => s.running);
@@ -164,45 +150,8 @@ export function BrowserPane({
   });
   useOnMount(() => () => publishViewportRect("pane", null));
 
-  const wantsAddressFocus = !hidden && pendingFocus !== undefined && pendingFocus === tab?.tab_ref;
-  if (wantsAddressFocus && !editing) setEditing(true);
-
-  useFocusWhen(
-    !hidden && (editing || wantsAddressFocus),
-    () => {
-      const input = addressRef.current;
-      if (!input) return;
-      if (wantsAddressFocus) clearAddressFocus();
-      input.focus();
-      input.select();
-    },
-    { restartOn: [editing, pendingFocus, tab?.tab_ref] }
-  );
-
-  useEventListener(
-    addressRef,
-    "keydown",
-    (event) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      setAddress(shownAddress(tab?.url ?? ""));
-      setEditing(false);
-    },
-    { enabled: !hidden && (editing || isBlankUrl(tab?.url ?? "")) }
-  );
-
-  const navigate = (event: FormEvent) => {
-    event.preventDefault();
-    const target = addressTarget(address);
-    setEditing(false);
-    if (!tab || target === undefined) return;
-    void browserBridge().navigate(tab.tab_ref, target);
-  };
-
   if (!tab || !status) return null;
 
-  const blank = isBlankUrl(tab.url);
-  const showInput = editing || blank;
   const hostLabel = siteHost(tab.url) || tab.title || "Search or enter URL";
   const showResume = tab.ownership === "user" && tab.agent_activity_sequence > 0;
   const otherWorking = state.tabs.some(
@@ -300,57 +249,15 @@ export function BrowserPane({
           </div>
 
           <div ref={locationRef} className="browser-pane__location" data-reveal-scope="">
-            {showInput ? (
-              <form className="browser-pane__address" onSubmit={navigate}>
-                <input
-                  ref={addressRef}
-                  aria-label="Browser address"
-                  inputMode="url"
-                  placeholder="Search or enter URL"
-                  value={address}
-                  onChange={(event) => setAddress(event.target.value)}
-                  onBlur={() => setEditing(false)}
-                  spellCheck={false}
-                />
-              </form>
-            ) : (
-              <div
-                className="browser-pane__host-row"
-                data-loading={tab.loading ? "true" : undefined}
-              >
-                <Button
-                  variant="bare"
-                  className="browser-pane__host"
-                  aria-label={tab.title || hostLabel}
-                  onClick={() => {
-                    setAddress(shownAddress(tab.url));
-                    setEditing(true);
-                  }}
-                >
-                  <BrowserTabMark tab={tab} engaged={engaged} />
-                  <HostLabel
-                    host={hostLabel}
-                    muted={status.kind === "sleeping"}
-                    working={status.kind === "working"}
-                  />
-                </Button>
-                <Button
-                  iconOnly
-                  size="2xs"
-                  iconTone="faint"
-                  data-reveal={tab.loading ? undefined : true}
-                  title={tab.loading ? "Stop" : "Reload"}
-                  tooltipDisabled
-                  onClick={reloadOrStop}
-                >
-                  {tab.loading ? (
-                    <X aria-hidden size={ICON.XS} />
-                  ) : (
-                    <RefreshCw aria-hidden size={ICON.XS} />
-                  )}
-                </Button>
-              </div>
-            )}
+            <BrowserAddress
+              key={tab.tab_ref}
+              tab={tab}
+              status={status}
+              engaged={engaged}
+              hidden={hidden}
+              hostLabel={hostLabel}
+              onReloadOrStop={reloadOrStop}
+            />
             <SitePermissionPrompt tab={tab} anchor={locationRef} hidden={hidden} />
           </div>
 
@@ -480,7 +387,7 @@ export function BrowserPane({
                 className="browser-pane__still"
                 src={still}
                 alt=""
-                decoding="sync"
+                decoding="async"
                 draggable={false}
               />
             )}
@@ -508,6 +415,136 @@ export function BrowserPane({
       </aside>
       {!expanded && <RightPanelResizeHandle />}
     </>
+  );
+}
+
+type AddressDraft = { kind: "idle"; url: string; text: string } | { kind: "editing"; text: string };
+
+function draftText(draft: AddressDraft, url: string): string {
+  if (draft.kind === "editing" || draft.url === url) return draft.text;
+  return shownAddress(url);
+}
+
+function BrowserAddress({
+  tab,
+  status,
+  engaged,
+  hidden,
+  hostLabel,
+  onReloadOrStop
+}: {
+  tab: BrowserTab;
+  status: BrowserTabStatus;
+  engaged: boolean;
+  hidden: boolean;
+  hostLabel: string;
+  onReloadOrStop: () => void;
+}): React.JSX.Element {
+  const addressRef = useRef<HTMLInputElement>(null);
+  const { url } = tab;
+  const [draft, setDraft] = useState<AddressDraft>(() => ({
+    kind: "idle",
+    url,
+    text: shownAddress(url)
+  }));
+  const pendingFocus = usePendingAddressFocus();
+  const wantsAddressFocus = !hidden && pendingFocus !== undefined && pendingFocus === tab.tab_ref;
+  const editing = draft.kind === "editing" || wantsAddressFocus;
+  const address = draftText(draft, url);
+  const blank = isBlankUrl(url);
+
+  const stopEditing = () =>
+    setDraft((previous) =>
+      previous.kind === "idle" ? previous : { kind: "idle", url, text: previous.text }
+    );
+
+  useFocusWhen(
+    !hidden && editing,
+    () => {
+      const input = addressRef.current;
+      if (!input) return;
+      if (wantsAddressFocus) {
+        clearAddressFocus();
+        setDraft((previous) =>
+          previous.kind === "editing"
+            ? previous
+            : { kind: "editing", text: draftText(previous, url) }
+        );
+      }
+      input.focus();
+      input.select();
+    },
+    { restartOn: [editing, pendingFocus] }
+  );
+
+  useEventListener(
+    addressRef,
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setDraft({ kind: "idle", url, text: shownAddress(url) });
+    },
+    { enabled: !hidden && (editing || blank) }
+  );
+
+  const navigate = (event: FormEvent) => {
+    event.preventDefault();
+    const target = addressTarget(address);
+    stopEditing();
+    if (target === undefined) return;
+    void browserBridge().navigate(tab.tab_ref, target);
+  };
+
+  if (editing || blank) {
+    return (
+      <form className="browser-pane__address" onSubmit={navigate}>
+        <input
+          ref={addressRef}
+          aria-label="Browser address"
+          inputMode="url"
+          placeholder="Search or enter URL"
+          value={address}
+          onChange={(event) => {
+            const text = event.target.value;
+            setDraft((previous) =>
+              previous.kind === "editing" ? { kind: "editing", text } : { kind: "idle", url, text }
+            );
+          }}
+          onBlur={stopEditing}
+          spellCheck={false}
+        />
+      </form>
+    );
+  }
+
+  return (
+    <div className="browser-pane__host-row" data-loading={tab.loading ? "true" : undefined}>
+      <Button
+        variant="bare"
+        className="browser-pane__host"
+        aria-label={tab.title || hostLabel}
+        onClick={() => setDraft({ kind: "editing", text: shownAddress(url) })}
+      >
+        <BrowserTabMark tab={tab} engaged={engaged} />
+        <HostLabel
+          host={hostLabel}
+          muted={status.kind === "sleeping"}
+          working={status.kind === "working"}
+        />
+      </Button>
+      <Button
+        iconOnly
+        size="2xs"
+        iconTone="faint"
+        data-reveal={tab.loading ? undefined : true}
+        title={tab.loading ? "Stop" : "Reload"}
+        tooltipDisabled
+        onClick={onReloadOrStop}
+      >
+        {tab.loading ? <X aria-hidden size={ICON.XS} /> : <RefreshCw aria-hidden size={ICON.XS} />}
+      </Button>
+    </div>
   );
 }
 

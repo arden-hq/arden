@@ -34,6 +34,7 @@ const HOVER_OPEN_MS = 120;
 const HOVER_CLOSE_MS = 220;
 
 let dismissedEpisode: string | null = null;
+const NO_SESSIONS: readonly never[] = [];
 
 export type BrowserPreviewPosition = PreviewPosition;
 
@@ -71,8 +72,9 @@ export function BrowserBackgroundPreview({
   onOpen: (tabRef: string) => void;
 }): React.JSX.Element | null {
   const reducedMotion = useReducedMotionConfig();
-  const sessions = useStore((state) => state.sessions);
-  const agents = useStore((state) => state.backgroundAgents.rows);
+  const sessionTabs = tabs.some((page) => page.session_ref !== null);
+  const sessions = useStore((state) => (sessionTabs ? state.sessions : NO_SESSIONS));
+  const agents = useStore((state) => (sessionTabs ? state.backgroundAgents.rows : undefined));
   const running = useStore((state) => state.running);
   const currentRunId = useStore((state) => state.currentRunId);
   const engagedTabs = useRunEngaged("browser");
@@ -80,7 +82,7 @@ export function BrowserBackgroundPreview({
   const agentSessionIds = useMemo(
     () =>
       new Set(
-        Object.values(agents).flatMap((agent) =>
+        Object.values(agents ?? {}).flatMap((agent) =>
           agent.childSessionId ? [agent.childSessionId] : []
         )
       ),

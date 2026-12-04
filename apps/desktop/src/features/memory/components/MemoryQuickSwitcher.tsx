@@ -90,23 +90,50 @@ export function MemoryQuickSwitcher({
 
   return (
     <Palette open={open} onClose={onClose} label="Quick switcher" kind="detailed">
-      <PaletteList
-        label="Jump to note"
-        placeholder="Jump to note…"
+      <SwitcherList
+        artifacts={artifacts}
+        recentPaths={recentPaths}
         query={query}
         onQueryChange={setQuery}
         inputRef={inputRef}
-        listId="memory-quick-switcher-listbox"
-        items={rankSwitcherMatches(artifacts, query, recentPaths)}
-        itemKey={(artifact) => artifact.path}
-        row={(artifact) => ({
-          lead: <FileText size={ICON.SM} />,
-          label: displayTitle(artifact),
-          detail: artifact.path.split("/").slice(0, -1).join(" › ")
-        })}
-        onOpen={(artifact) => onSelect(artifact.path)}
-        empty={<EmptyLine centered>Nothing matches.</EmptyLine>}
+        onSelect={onSelect}
       />
     </Palette>
+  );
+}
+
+function SwitcherList({
+  artifacts,
+  recentPaths,
+  query,
+  onQueryChange,
+  inputRef,
+  onSelect
+}: {
+  artifacts: MemoryArtifactSummary[];
+  recentPaths: string[];
+  query: string;
+  onQueryChange: (query: string) => void;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  onSelect: (path: string) => void;
+}): React.JSX.Element {
+  return (
+    <PaletteList
+      label="Jump to note"
+      placeholder="Jump to note…"
+      query={query}
+      onQueryChange={onQueryChange}
+      inputRef={inputRef}
+      listId="memory-quick-switcher-listbox"
+      items={rankSwitcherMatches(artifacts, query, recentPaths)}
+      itemKey={(artifact) => artifact.path}
+      row={(artifact) => ({
+        lead: <FileText size={ICON.SM} />,
+        label: displayTitle(artifact),
+        detail: artifact.path.split("/").slice(0, -1).join(" › ")
+      })}
+      onOpen={(artifact) => onSelect(artifact.path)}
+      empty={<EmptyLine centered>Nothing matches.</EmptyLine>}
+    />
   );
 }

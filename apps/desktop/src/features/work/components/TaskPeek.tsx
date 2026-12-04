@@ -238,7 +238,7 @@ function TaskPeekContent({
   onRetry: () => void;
 }) {
   const mutable = truth.mutable;
-  const sessions = useStore((state) => state.sessions);
+  const sourceName = useStore((state) => taskSourceName(item, state.sessions));
   const {
     questions,
     phase: questionPhase,
@@ -266,7 +266,6 @@ function TaskPeekContent({
   const bodyRef = useRef<HTMLDivElement>(null);
 
   const origin = item.sources.find((source) => source.kind === "chat");
-  const sourceName = taskSourceName(item, sessions);
   const run = page.runs.find((attempt) => attempt.item_id === item.item_id);
   const { state, asking } = taskEffectiveState({
     item,

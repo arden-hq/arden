@@ -38,7 +38,7 @@ import { viewState } from "@/stores/view";
 import { selectAtSpaceHome, selectSpaceWritable } from "@/stores/session-space";
 import { NewSpaceModal } from "@/features/sessions/components/NewSpaceModal";
 import { SpaceLookPicker } from "@/features/sessions/components/SpaceLookPicker";
-import { useSpaces, type SpaceItem } from "@/features/sessions/lib/useSpaces";
+import { useSpaceItems, type SpaceItem } from "@/features/sessions/lib/useSpaces";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { railDot, type RailStatus } from "@/components/workspace/RailDot";
 import { RailRow } from "@/components/workspace/RailRow";
@@ -47,10 +47,7 @@ import { CORNER } from "@/components/layout/corners";
 import { SPACE_MARK_STATE } from "@/components/domain/space-mark/causticRenderer";
 
 export function SpacesPlace(): React.JSX.Element {
-  const settledSessionId = useStore((s) => s.currentSessionId);
-  const pendingSessionId = useStore((s) => s.pendingSessionId);
-  const sessions = useStore((s) => s.sessions);
-  const spaces = useSpaces();
+  const spaces = useSpaceItems();
   const [newSpaceOpen, setNewSpaceOpen] = useState(false);
   const [spaceMenu, setSpaceMenu] = useState<
     (ContextMenuPosition & { readonly space: SpaceSummary }) | null
@@ -65,6 +62,11 @@ export function SpacesPlace(): React.JSX.Element {
   const menuWritable = useStore(
     (s) => spaceMenu === null || selectSpaceWritable(s, spaceMenu.space.key)
   );
+  const menuAtSpaceHome = useStore(
+    (s) =>
+      spaceMenu !== null &&
+      selectAtSpaceHome(s, spaceMenu.space.key, conversationSessionIdOf(menuDetail))
+  );
   const spaceMenuList = useMemo(() => {
     if (!spaceMenu) return [];
     const listed =
@@ -76,15 +78,11 @@ export function SpacesPlace(): React.JSX.Element {
         reach: "aimed",
         mutable: menuWritable,
         panels: ["mark"],
-        atSpaceHome: selectAtSpaceHome(
-          { sessions, currentSessionId: settledSessionId, pendingSessionId },
-          space.key,
-          conversationSessionIdOf(menuDetail)
-        )
+        atSpaceHome: menuAtSpaceHome
       },
       () => setLookPicker({ space: spaceMenu.space, anchor: spaceMenu.trigger })
     );
-  }, [spaceMenu, spaces, menuDetail, menuWritable, pendingSessionId, sessions, settledSessionId]);
+  }, [spaceMenu, spaces, menuWritable, menuAtSpaceHome]);
 
   const sensors = useReorderSensors();
   const pinned = useMemo(() => spaces.filter((space) => space.space.pinned), [spaces]);
@@ -162,7 +160,7 @@ export function SpacesPlace(): React.JSX.Element {
             onDragCancel: ({ active }) => `${titleOf(active.id)} put back.`
           }
         }}
-        measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
+        measuring={{ droppable: { strategy: MeasuringStrategy.WhileDragging } }}
         onDragStart={({ active }) =>
           setDragged(spaces.find((space) => space.space.key === active.id) ?? null)
         }

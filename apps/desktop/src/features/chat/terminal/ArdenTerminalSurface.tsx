@@ -37,11 +37,13 @@ export function ArdenTerminalSurface({
   const host = useRef<HTMLDivElement>(null);
   const fitting = useRef<FitAddon | undefined>(undefined);
   const instance = useRef<Terminal | undefined>(undefined);
+  const visibility = useRef<((shown: boolean) => void) | undefined>(undefined);
   const cursor = useRef(0);
   const { error, fail: setError } = useMutationState();
   const running = terminal.state === "running";
   const typing = running && !working && terminal.tty;
   const { id } = terminal;
+  const stdin = useLatest(typing);
   const onKeys = useLatest((data: string) => {
     if (!typing) return;
     recordTerminalInput(sessionId, terminal, data);
@@ -57,41 +59,56 @@ export function ArdenTerminalSurface({
   useSubscription(() => {
     const element = host.current;
     if (!element) return;
-    const term = new Terminal({
-      fontFamily: getComputedStyle(element).getPropertyValue("--mono").trim() || "monospace",
-      fontSize: 13,
-      lineHeight: 1.25,
-      cursorBlink: false,
-      convertEol: true,
-      scrollback: 10_000,
-      allowProposedApi: false
-    });
-    instance.current = term;
-    const fit = new FitAddon();
-    term.loadAddon(fit);
-    term.open(element);
-    const theme = followTerminalTheme({
-      element,
-      apply: (theme) => {
-        term.options.theme = theme;
-      }
-    });
-    fitting.current = fit;
-    const input = term.onData((data) => onKeys.current(data));
-    term.attachCustomKeyEventHandler((event) => {
-      if ((event.ctrlKey || event.metaKey) && event.code === "Backquote") return false;
-      if (event.metaKey && (event.key === "c" || event.key === "v")) return false;
-      return true;
-    });
+    let dispose: (() => void) | undefined;
+    const ensureTerminal = () => {
+      if (dispose) return;
+      const term = new Terminal({
+        fontFamily: getComputedStyle(element).getPropertyValue("--mono").trim() || "monospace",
+        fontSize: 13,
+        lineHeight: 1.25,
+        cursorBlink: false,
+        convertEol: true,
+        scrollback: 10_000,
+        disableStdin: !stdin.current,
+        allowProposedApi: false
+      });
+      instance.current = term;
+      const fit = new FitAddon();
+      term.loadAddon(fit);
+      term.open(element);
+      const theme = followTerminalTheme({
+        element,
+        apply: (theme) => {
+          term.options.theme = theme;
+        }
+      });
+      fitting.current = fit;
+      const input = term.onData((data) => onKeys.current(data));
+      term.attachCustomKeyEventHandler((event) => {
+        if ((event.ctrlKey || event.metaKey) && event.code === "Backquote") return false;
+        if (event.metaKey && (event.key === "c" || event.key === "v")) return false;
+        return true;
+      });
+      dispose = () => {
+        input.dispose();
+        theme.dispose();
+        fitting.current = undefined;
+        term.dispose();
+        instance.current = undefined;
+      };
+    };
+    visibility.current = (shown) => {
+      if (!shown) return;
+      ensureTerminal();
+      if (element.clientWidth && element.clientHeight) fitting.current?.fit();
+    };
     cursor.current = 0;
     return () => {
-      input.dispose();
-      theme.dispose();
-      fitting.current = undefined;
-      term.dispose();
-      instance.current = undefined;
+      visibility.current = undefined;
+      dispose?.();
     };
   }, [sessionId, id]);
+  useMirror(active, (shown) => visibility.current?.(shown), { restartOn: [sessionId, id] });
   useResizeObserver(host, () => {
     const element = host.current;
     if (element?.clientWidth && element.clientHeight) fitting.current?.fit();

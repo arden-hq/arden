@@ -214,6 +214,8 @@ export function NotebookRail({
   });
 
   const notebookGroups = useMemo(() => buildNotebookGroups(allNotes), [allNotes]);
+  const orderedPages = useMemo(() => orderPagesByDir(tree), [tree]);
+  const pagesOf = (dir: WorkspaceDir) => orderedPages.get(dir) ?? filesOrder(dir.files);
 
   const pageRow = (artifact: MemoryArtifactSummary, depth: number, overview = false) => (
     <RailTreeRow
@@ -231,7 +233,7 @@ export function NotebookRail({
   const renderFolder = (dir: WorkspaceDir, depth: number): ReactNode => {
     const open = openFolders.has(dir.path);
     const readme = dir.files.find((a) => isReadme(a.path));
-    const pages = filesOrder(dir.files);
+    const pages = pagesOf(dir);
     const capped = pages.length > FOLDER_PAGE_CAP + 1 && !shownWhole.has(dir.path);
     return (
       <div key={dir.path} className="memory-folder" data-memory-directory={dir.path}>
@@ -244,21 +246,27 @@ export function NotebookRail({
         >
           {folderLabel(dir.name, spaceTitles)}
         </RailTreeRow>
-        <Collapse open={open} mode="height">
-          <RailTreeChildren depth={depth}>
-            {readme && pageRow(readme, depth + 1, true)}
-            {dir.dirs.map((child) => renderFolder(child, depth + 1))}
-            {(capped ? pages.slice(0, FOLDER_PAGE_CAP) : pages).map((a) => pageRow(a, depth + 1))}
-            {capped && (
-              <RailTreeRow
-                kind="more"
-                depth={depth + 1}
-                onClick={() => setShownWhole((cur) => new Set([...cur, dir.path]))}
-              >
-                {pages.length - FOLDER_PAGE_CAP} more pages
-              </RailTreeRow>
+        <Collapse open={open} mode="height" lazy>
+          <FolderBody
+            render={() => (
+              <RailTreeChildren depth={depth}>
+                {readme && pageRow(readme, depth + 1, true)}
+                {dir.dirs.map((child) => renderFolder(child, depth + 1))}
+                {(capped ? pages.slice(0, FOLDER_PAGE_CAP) : pages).map((a) =>
+                  pageRow(a, depth + 1)
+                )}
+                {capped && (
+                  <RailTreeRow
+                    kind="more"
+                    depth={depth + 1}
+                    onClick={() => setShownWhole((cur) => new Set([...cur, dir.path]))}
+                  >
+                    {pages.length - FOLDER_PAGE_CAP} more pages
+                  </RailTreeRow>
+                )}
+              </RailTreeChildren>
             )}
-          </RailTreeChildren>
+          />
         </Collapse>
       </div>
     );
@@ -326,7 +334,7 @@ export function NotebookRail({
       );
     }
     if (mode === "files") {
-      const rootPages = filesOrder(tree.files);
+      const rootPages = pagesOf(tree);
       const kept = rootPages
         .filter((a) => keptWikiPageRank(a.path) >= 0)
         .sort((a, b) => keptWikiPageRank(a.path) - keptWikiPageRank(b.path));
@@ -353,14 +361,14 @@ export function NotebookRail({
                 }}
               >
                 <RailNotes>
-                  {group.notes.map(({ artifact, date }) => (
+                  {group.notes.map(({ artifact, date, preview }) => (
                     <RailNoteRow
                       key={artifact.path}
                       {...pageProps(artifact)}
                       tooltip={displayTitle(artifact)}
                       label={withoutTitleDate(displayTitle(artifact))}
                       date={date}
-                      preview={summaryLine(artifact)}
+                      preview={preview}
                     />
                   ))}
                 </RailNotes>
@@ -464,6 +472,20 @@ export function NotebookRail({
   );
 }
 
+function FolderBody({ render }: { render: () => ReactNode }): ReactNode {
+  return render();
+}
+
+function orderPagesByDir(tree: WorkspaceDir): Map<WorkspaceDir, MemoryArtifactSummary[]> {
+  const ordered = new Map<WorkspaceDir, MemoryArtifactSummary[]>();
+  const visit = (dir: WorkspaceDir) => {
+    ordered.set(dir, filesOrder(dir.files));
+    for (const child of dir.dirs) visit(child);
+  };
+  visit(tree);
+  return ordered;
+}
+
 function buildNotebookGroups(allNotes: ReadonlyArray<MemoryArtifactSummary>) {
   const now = new Date();
   const sorted = [...allNotes].sort(
@@ -471,12 +493,14 @@ function buildNotebookGroups(allNotes: ReadonlyArray<MemoryArtifactSummary>) {
       (b.updatedAt ?? b.createdAt ?? "").localeCompare(a.updatedAt ?? a.createdAt ?? "") ||
       displayTitle(a).localeCompare(displayTitle(b))
   );
-  const groups: { label: string; notes: { artifact: MemoryArtifactSummary; date: string }[] }[] =
-    [];
+  const groups: {
+    label: string;
+    notes: { artifact: MemoryArtifactSummary; date: string; preview: string }[];
+  }[] = [];
   for (const artifact of sorted) {
     const at = artifact.updatedAt ?? artifact.createdAt;
     const label = noteDateGroup(at, now);
-    const note = { artifact, date: noteCardDate(at, now) };
+    const note = { artifact, date: noteCardDate(at, now), preview: summaryLine(artifact) };
     const open = groups.at(-1);
     if (open?.label === label) open.notes.push(note);
     else groups.push({ label, notes: [note] });

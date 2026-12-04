@@ -58,6 +58,7 @@ import { rowMenuTriggers, useRowMenu } from "@/components/ui/rowMenu";
 import { StatusMark } from "@/components/ui/StatusMark";
 import { createTabs } from "@/components/ui/Tabs";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
+import { useRetainedPeek } from "@/components/workspace/useRetainedPeek";
 import { railDot } from "@/components/workspace/RailDot";
 import { outcomeLabel } from "@/domain/automation/automationOutcome";
 import { chatName, spaceListedChats } from "@/domain/chat/sessionPresentation";
@@ -110,8 +111,7 @@ const useSpaceRules = (spaceKey: string) =>
 export function SpacePanelHost(): React.JSX.Element | null {
   const spaceKey = useSpacePanelStore((state) => state.spaceKey);
   const placeMoved = useSpacePanelPlaceMoved(spaceKey !== null);
-  const [shownKey, setShownKey] = useState(spaceKey);
-  if (spaceKey !== null && spaceKey !== shownKey) setShownKey(spaceKey);
+  const { shown: shownKey, onExited } = useRetainedPeek(spaceKey);
   useMirror(placeMoved, (stale) => {
     if (stale) closeSpacePanel();
   });
@@ -130,6 +130,7 @@ export function SpacePanelHost(): React.JSX.Element | null {
       name={name ?? "Space"}
       open={spaceKey !== null && !placeMoved}
       onClose={closeSpacePanel}
+      onExited={onExited}
     />
   );
 }
@@ -138,12 +139,14 @@ function SpacePeek({
   spaceKey,
   name,
   open,
-  onClose
+  onClose,
+  onExited
 }: {
   spaceKey: string;
   name: string;
   open: boolean;
   onClose: () => void;
+  onExited: () => void;
 }) {
   useSessionPageOnOpen(`space:${spaceKey}`, open);
   const detail = useStore((s) => s.spaces.detailByKey[spaceKey]);
@@ -188,6 +191,7 @@ function SpacePeek({
     <PeekSurface
       open={open}
       onClose={onClose}
+      onExited={onExited}
       focusOnOpen
       ariaLabel={`${detail?.title ?? name} Space`}
       className="space-peek work-ticket absolute"
@@ -653,6 +657,12 @@ function SpaceChatItem({
 
 type SpaceTaskRun = SpaceWorkPage["runs"][number];
 
+function runsByItem(runs: readonly SpaceTaskRun[]): ReadonlyMap<string, SpaceTaskRun> {
+  const byItem = new Map<string, SpaceTaskRun>();
+  for (const run of runs) if (!byItem.has(run.item_id)) byItem.set(run.item_id, run);
+  return byItem;
+}
+
 function spaceTaskHandlers(item: SpaceTask, onClose: () => void): TaskMenuHandlers {
   return {
     change: (patch) =>
@@ -726,7 +736,7 @@ function SpaceTaskListRows({
 }: {
   readonly label: string;
   readonly items: readonly SpaceTask[];
-  readonly runs: readonly SpaceTaskRun[];
+  readonly runs: ReadonlyMap<string, SpaceTaskRun>;
   readonly mutable: boolean;
   readonly onClose: () => void;
 }) {
@@ -739,7 +749,7 @@ function SpaceTaskListRows({
           <li key={item.item_id}>
             <SpaceTaskRow
               item={item}
-              run={runs.find((candidate) => candidate.item_id === item.item_id)}
+              run={runs.get(item.item_id)}
               mutable={mutable}
               onClose={onClose}
               onOpen={() => {
@@ -764,7 +774,7 @@ function SpaceTasksList({
   onClose: () => void;
 }) {
   const { page } = useTaskPage({ spaceId: detail.key });
-  const runs = page?.runs ?? [];
+  const runs = useMemo(() => runsByItem(page?.runs ?? []), [page]);
   const { active, waiting, finished } = useMemo(() => {
     const items = (page?.items ?? detail.work.work_items).toSorted(byState);
     const activeItems: SpaceTask[] = [];

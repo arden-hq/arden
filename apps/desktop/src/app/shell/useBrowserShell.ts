@@ -1,9 +1,11 @@
 import { spaceIdOf } from "@arden-hq/protocol/sessions";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
+import { create } from "zustand";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { showNotice } from "@/lib/toast/toast";
 import { fetchBrowserScope } from "@/api/browser-scope";
 import type { BrowserScopeInput } from "@arden-hq/protocol/browser-scope";
+import { useRoute } from "@/app/useRoute";
 import { useBrowserState } from "@/hooks/useBrowserState";
 import { useTrackRunEngagement } from "@/hooks/useRunEngagement";
 import { browserBridge } from "@/lib/desktop/bridge";
@@ -12,13 +14,36 @@ import { useStore } from "@/stores";
 import { selectMainSpaceId } from "@/stores/session-space";
 
 export type UseBrowserShellResult = {
-  state: BrowserState;
   hidden: boolean;
   expanded: boolean;
   setExpanded: (expanded: boolean) => void;
   available: boolean;
   active: boolean;
 };
+
+const useReadyScope = create<{ readonly scope: string | undefined }>(() => ({
+  scope: undefined
+}));
+
+const markReady = (scope: string | undefined): void => useReadyScope.setState({ scope });
+
+function useBrowserScope(
+  workspace: ShellWorkspace,
+  spaceKey: string | null
+): {
+  readonly input: BrowserScopeInput | null;
+  readonly scope: string;
+  readonly connected: boolean;
+} {
+  const currentSessionId = useStore((s) => s.currentSessionId);
+  const fallbackSpaceId = useStore((s) => s.pendingNewChatSpaceId ?? selectMainSpaceId(s));
+  const connected = useStore((s) => s.connected);
+  const input = useMemo(
+    () => browserScopeInput(currentSessionId, workspace, spaceKey, fallbackSpaceId),
+    [currentSessionId, workspace, spaceKey, fallbackSpaceId]
+  );
+  return { input, scope: JSON.stringify([input, connected]), connected };
+}
 
 export function useBrowserShell({
   workspace,
@@ -29,9 +54,29 @@ export function useBrowserShell({
   readonly spaceKey: string | null;
   readonly settingsOpen: boolean;
 }): UseBrowserShellResult {
+  const { scope, connected } = useBrowserScope(workspace, spaceKey);
+  const ready = useReadyScope((s) => s.scope === scope);
+  const hasTabs = useBrowserState((state) => state.available && state.tabs.length > 0);
+  const hidden = useStore((s) => s.browserPaneHidden);
+  const expanded = useStore((s) => s.browserPaneExpanded);
+  const setExpanded = useStore((s) => s.setBrowserPaneExpanded);
+
+  const chatSurfaceActive = workspace === "chat" || workspace === "space";
+  const available =
+    connected && ready && (chatSurfaceActive || workspace === "home") && !settingsOpen && hasTabs;
+  return {
+    hidden,
+    expanded,
+    setExpanded,
+    available,
+    active: available && !hidden
+  };
+}
+
+export function BrowserScopeSync(): null {
+  const route = useRoute();
+  const { input, scope, connected } = useBrowserScope(route.workspace, route.spaceKey);
   const currentSessionId = useStore((s) => s.currentSessionId);
-  const fallbackSpaceId = useStore((s) => s.pendingNewChatSpaceId ?? selectMainSpaceId(s));
-  const connected = useStore((s) => s.connected);
   const sessions = useStore((s) => s.sessions);
   const backgroundAgents = useStore((s) => s.backgroundAgents.rows);
   const membership = useMemo(
@@ -46,55 +91,41 @@ export function useBrowserShell({
       ]),
     [sessions, backgroundAgents]
   );
-  const state = useBrowserState();
+  const tabs = useBrowserState((state) => state.tabs);
+  const activeSessionRef = useBrowserState((state) => state.active_session_ref);
   const browserMarks = useMemo(
     () =>
       new Map(
-        state.tabs
+        tabs
           .filter((tab) => tab.ownership === "agent" && tab.agent_activity_sequence > 0)
           .map((tab) => [tab.tab_ref, tab.agent_activity_sequence])
       ),
-    [state.tabs]
+    [tabs]
   );
   const activeBrowserTabs = useMemo(
     () =>
-      state.tabs
-        .filter((tab) => tab.ownership === "agent" && tab.agent_active)
-        .map((tab) => tab.tab_ref),
-    [state.tabs]
+      tabs.filter((tab) => tab.ownership === "agent" && tab.agent_active).map((tab) => tab.tab_ref),
+    [tabs]
   );
   useTrackRunEngagement("browser", {
-    sessionId: state.active_session_ref,
+    sessionId: activeSessionRef,
     marks: browserMarks,
     active: activeBrowserTabs,
     newSessionIsUse: false
   });
-  const hidden = useStore((s) => s.browserPaneHidden);
-  const expanded = useStore((s) => s.browserPaneExpanded);
-  const setExpanded = useStore((s) => s.setBrowserPaneExpanded);
 
-  const input = useMemo(
-    () => browserScopeInput(currentSessionId, workspace, spaceKey, fallbackSpaceId),
-    [currentSessionId, workspace, spaceKey, fallbackSpaceId]
-  );
-  const scopeKey = JSON.stringify(input);
-  const [scope, setScope] = useState({ key: scopeKey, connected, generation: 0 });
-  if (scope.key !== scopeKey || scope.connected !== connected) {
-    setScope({ key: scopeKey, connected, generation: scope.generation + 1 });
-  }
-  const requestedScope = useRef<number | undefined>(undefined);
-  const [readyScope, setReadyScope] = useState<number>();
-
+  const requestedScope = useRef<string | undefined>(undefined);
   useAsyncWork(
     (signal) => {
       const browser = browserBridge();
       const scoped = connected ? input : null;
       const refresh = async (): Promise<void> => {
         if (signal.aborted) return;
-        const reset = !connected || requestedScope.current !== scope.generation;
+        const reset = !connected || requestedScope.current !== scope;
         try {
           if (reset) {
-            requestedScope.current = scope.generation;
+            requestedScope.current = scope;
+            markReady(undefined);
             await browser.setContext(null);
           }
           if (scoped === null) return;
@@ -102,10 +133,10 @@ export function useBrowserShell({
           const snapshot = await fetchBrowserScope(scoped, signal);
           if (signal.aborted) return;
           await browser.setContext({ sessionId: currentSessionId, snapshot });
-          if (!signal.aborted) setReadyScope(scope.generation);
+          if (!signal.aborted) markReady(scope);
         } catch {
           if (!signal.aborted) {
-            setReadyScope(undefined);
+            markReady(undefined);
             await browser.setContext(null);
             if (signal.aborted) return;
             showNotice({
@@ -122,25 +153,9 @@ export function useBrowserShell({
       };
       return refresh();
     },
-    [currentSessionId, input, scope.generation, membership, connected]
+    [currentSessionId, input, scope, membership, connected]
   );
-
-  const chatSurfaceActive = workspace === "chat" || workspace === "space";
-  const available =
-    connected &&
-    readyScope === scope.generation &&
-    (chatSurfaceActive || workspace === "home") &&
-    !settingsOpen &&
-    state.available &&
-    state.tabs.length > 0;
-  return {
-    state,
-    hidden,
-    expanded,
-    setExpanded,
-    available,
-    active: available && !hidden
-  };
+  return null;
 }
 
 export function browserScopeInput(

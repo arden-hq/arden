@@ -173,6 +173,15 @@ function selectionKey(section: SectionId, id: string): string {
   return `${section}:${id}`;
 }
 
+const filterScope = (f: ArchiveFilterState) =>
+  `${f.kind}|${f.onlyEmpty}|${f.onlyOld}|${f.spaceId}|${f.sort}`;
+
+const pickedIds = (
+  entries: ReadonlyArray<{ readonly id: string }>,
+  section: SectionId,
+  selected: ReadonlySet<string>
+) => entries.filter((e) => selected.has(selectionKey(section, e.id))).map((e) => e.id);
+
 export function ArchiveTab(): React.JSX.Element {
   const connected = useStore((s) => s.connected);
   const openPanel = useStore((s) => s.openPanel);
@@ -207,13 +216,19 @@ export function ArchiveTab(): React.JSX.Element {
     readonly section: SectionId;
     readonly id: string;
   } | null>(null);
-  const selectionScopeKey = `${query.trim()}|${filter.kind}|${filter.onlyEmpty}|${filter.onlyOld}|${filter.spaceId}|${filter.sort}`;
-  const [trackedScopeKey, setTrackedScopeKey] = useState(selectionScopeKey);
-  if (trackedScopeKey !== selectionScopeKey) {
-    setTrackedScopeKey(selectionScopeKey);
+  const resetSelectionScope = () => {
     if (selected.size > 0) setSelected(new Set());
     if (lastSelected !== null) setLastSelected(null);
-  }
+  };
+  const changeQuery = (next: string) => {
+    if (next.trim() !== query.trim()) resetSelectionScope();
+    setQuery(next);
+  };
+  const changeFilter = (change: (cur: ArchiveFilterState) => ArchiveFilterState) => {
+    const next = change(filter);
+    if (filterScope(next) !== filterScope(filter)) resetSelectionScope();
+    setFilter(next);
+  };
   const [cleanupMenuOpen, setCleanupMenuOpen] = useState(false);
   const [pendingCleanup, setPendingCleanup] = useState<ArchiveCleanupPreset | null>(null);
   const cleanupAnchor = useRef<HTMLSpanElement>(null);
@@ -326,15 +341,9 @@ export function ArchiveTab(): React.JSX.Element {
     ...visibleSpaces.map((e) => selectionKey("spaces", e.id)),
     ...visibleMemory.map((e) => selectionKey("memory", e.id))
   ];
-  const pickedChatIds = visibleChats
-    .filter((e) => selected.has(selectionKey("chats", e.id)))
-    .map((e) => e.id);
-  const pickedSpaceIds = visibleSpaces
-    .filter((e) => selected.has(selectionKey("spaces", e.id)))
-    .map((e) => e.id);
-  const pickedMemoryIds = visibleMemory
-    .filter((e) => selected.has(selectionKey("memory", e.id)))
-    .map((e) => e.id);
+  const pickedChatIds = pickedIds(visibleChats, "chats", selected);
+  const pickedSpaceIds = pickedIds(visibleSpaces, "spaces", selected);
+  const pickedMemoryIds = pickedIds(visibleMemory, "memory", selected);
   const pickedTotal = pickedChatIds.length + pickedSpaceIds.length + pickedMemoryIds.length;
   const deletablePickedTotal = pickedChatIds.length + pickedSpaceIds.length;
 
@@ -593,7 +602,7 @@ export function ArchiveTab(): React.JSX.Element {
         <Toolbar label="Find archived items">
           <SearchInput
             value={query}
-            onChange={setQuery}
+            onChange={changeQuery}
             placeholder="Search titles, messages, Spaces, and Memory"
             trailing={countTrailing}
             fill
@@ -608,7 +617,7 @@ export function ArchiveTab(): React.JSX.Element {
             value={filter.kind}
             options={KIND_OPTIONS}
             onChange={(kind) =>
-              setFilter((cur) => ({
+              changeFilter((cur) => ({
                 ...cur,
                 kind,
                 sort:
@@ -626,14 +635,14 @@ export function ArchiveTab(): React.JSX.Element {
                 <Chip
                   size="sm"
                   active={filter.onlyEmpty}
-                  onClick={() => setFilter((cur) => ({ ...cur, onlyEmpty: !cur.onlyEmpty }))}
+                  onClick={() => changeFilter((cur) => ({ ...cur, onlyEmpty: !cur.onlyEmpty }))}
                 >
                   {emptyChatIds.length > 0 ? `Empty (${emptyChatIds.length})` : "Empty"}
                 </Chip>
                 <Chip
                   size="sm"
                   active={filter.onlyOld}
-                  onClick={() => setFilter((cur) => ({ ...cur, onlyOld: !cur.onlyOld }))}
+                  onClick={() => changeFilter((cur) => ({ ...cur, onlyOld: !cur.onlyOld }))}
                 >
                   30d+
                 </Chip>
@@ -644,7 +653,7 @@ export function ArchiveTab(): React.JSX.Element {
                     appearance="sentence-word"
                     value={filter.spaceId}
                     options={spaceFilterOptions}
-                    onChange={(spaceId) => setFilter((cur) => ({ ...cur, spaceId }))}
+                    onChange={(spaceId) => changeFilter((cur) => ({ ...cur, spaceId }))}
                   />
                 )}
               </>
@@ -655,7 +664,7 @@ export function ArchiveTab(): React.JSX.Element {
               appearance="sentence-word"
               value={filter.sort}
               options={showChats ? SORT_OPTIONS_WITH_MESSAGES : SORT_OPTIONS_BASIC}
-              onChange={(sort) => setFilter((cur) => ({ ...cur, sort }))}
+              onChange={(sort) => changeFilter((cur) => ({ ...cur, sort }))}
             />
           </div>
         </Toolbar>
@@ -742,8 +751,8 @@ export function ArchiveTab(): React.JSX.Element {
                 size="sm"
                 variant="secondary"
                 onClick={() => {
-                  setQuery("");
-                  setFilter(INITIAL_ARCHIVE_FILTER);
+                  changeQuery("");
+                  changeFilter(() => INITIAL_ARCHIVE_FILTER);
                 }}
               >
                 Reset filters

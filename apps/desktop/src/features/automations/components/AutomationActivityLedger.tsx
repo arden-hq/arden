@@ -185,6 +185,7 @@ function SkipFold({
       meta={<MetaText>Not a match</MetaText>}
       end={{ kind: "chevron", node: <ChevronDown size={ICON.XS} aria-hidden /> }}
       open={open}
+      lazy
       panel={children}
     />
   );

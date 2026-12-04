@@ -25,7 +25,6 @@ export type UseShellStateResult = {
     toggle: () => void;
   };
   browser: {
-    state: BrowserState;
     hidden: boolean;
     expanded: boolean;
     setExpanded: (expanded: boolean) => void;

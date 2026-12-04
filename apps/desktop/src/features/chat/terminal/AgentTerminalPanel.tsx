@@ -44,65 +44,93 @@ export function AgentTerminalPanel({
             aria-label="Command history"
           >
             <div ref={attachContent} className="chat-agent-terminal__entries">
-              {entries.map((entry) => {
-                const lines = entry.output?.replace(/\n$/, "").split("\n") ?? [];
-                const folded = lines.length > FOLDED_LINES && !expanded.has(entry.key);
-                const meta = entryMeta(entry);
-                return (
-                  <section
-                    data-reveal-scope
-                    key={entry.key}
-                    data-scroll-key={entry.key}
-                    aria-label="Command"
-                    data-status={entry.status}
-                  >
-                    <div className="chat-agent-terminal__prompt">
-                      {entry.cwd && (
-                        <span className="chat-agent-terminal__cwd" title={entry.cwd}>
-                          {fileName(entry.cwd)}
-                        </span>
-                      )}
-                      <span className="chat-agent-terminal__source">
-                        {entry.command ??
-                          (entry.status === AGENT_TERMINAL_STATUS.running
-                            ? "Receiving command…"
-                            : "Command unavailable.")}
-                      </span>
-                      <Stack row nowrap push>
-                        <span className="chat-agent-terminal__meta" data-tone={meta.tone}>
-                          <span className="chat-agent-terminal__actions" data-reveal>
-                            <CopyLink
-                              text={[entry.command, entry.output].filter(Boolean).join("\n\n")}
-                            />
-                          </span>
-                          {meta.text}
-                        </span>
-                      </Stack>
-                    </div>
-                    {lines.length > 0 && (
-                      <pre className="chat-agent-terminal__output" data-folded={folded}>
-                        {lines.join("\n")}
-                      </pre>
-                    )}
-                    {lines.length > FOLDED_LINES && (
-                      <Button
-                        variant="bare"
-                        className="chat-agent-terminal__more"
-                        aria-expanded={!folded}
-                        onClick={() => toggle(entry.key)}
-                      >
-                        {folded ? `Show ${lines.length - FOLDED_LINES} more lines` : "Show less"}
-                      </Button>
-                    )}
-                  </section>
-                );
-              })}
+              {entries.map((entry) => (
+                <AgentTerminalEntryView
+                  key={entry.key}
+                  entry={entry}
+                  expanded={expanded.has(entry.key)}
+                  onToggle={toggle}
+                />
+              ))}
             </div>
           </EdgeScroll>
         </>
       )}
     </TabPanel>
   );
+}
+
+function AgentTerminalEntryView({
+  entry,
+  expanded,
+  onToggle
+}: {
+  entry: AgentTerminalEntry;
+  expanded: boolean;
+  onToggle: (key: string) => void;
+}): React.JSX.Element {
+  const output = foldOutput(entry.output);
+  const folded = output !== undefined && output.count > FOLDED_LINES && !expanded;
+  const meta = entryMeta(entry);
+  return (
+    <section
+      data-reveal-scope
+      data-scroll-key={entry.key}
+      aria-label="Command"
+      data-status={entry.status}
+    >
+      <div className="chat-agent-terminal__prompt">
+        {entry.cwd && (
+          <span className="chat-agent-terminal__cwd" title={entry.cwd}>
+            {fileName(entry.cwd)}
+          </span>
+        )}
+        <span className="chat-agent-terminal__source">
+          {entry.command ??
+            (entry.status === AGENT_TERMINAL_STATUS.running
+              ? "Receiving command…"
+              : "Command unavailable.")}
+        </span>
+        <Stack row nowrap push>
+          <span className="chat-agent-terminal__meta" data-tone={meta.tone}>
+            <span className="chat-agent-terminal__actions" data-reveal>
+              <CopyLink text={[entry.command, entry.output].filter(Boolean).join("\n\n")} />
+            </span>
+            {meta.text}
+          </span>
+        </Stack>
+      </div>
+      {output && (
+        <pre className="chat-agent-terminal__output" data-folded={folded}>
+          {folded ? output.head : output.text}
+        </pre>
+      )}
+      {output && output.count > FOLDED_LINES && (
+        <Button
+          variant="bare"
+          className="chat-agent-terminal__more"
+          aria-expanded={!folded}
+          onClick={() => onToggle(entry.key)}
+        >
+          {folded ? `Show ${output.count - FOLDED_LINES} more lines` : "Show less"}
+        </Button>
+      )}
+    </section>
+  );
+}
+
+function foldOutput(
+  raw: string | undefined
+): { text: string; head: string; count: number } | undefined {
+  if (raw === undefined) return undefined;
+  const text = raw.endsWith("\n") ? raw.slice(0, -1) : raw;
+  let count = 1;
+  let head = text;
+  for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) {
+    if (count === FOLDED_LINES) head = text.slice(0, at);
+    count += 1;
+  }
+  return { text, head, count };
 }
 
 function entryMeta(entry: AgentTerminalEntry): { text: string; tone: "quiet" | "failed" | "live" } {

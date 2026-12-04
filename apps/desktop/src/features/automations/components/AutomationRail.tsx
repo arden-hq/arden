@@ -302,7 +302,13 @@ export function AutomationRail({
   const [contextMenu, setContextMenu] = useState<
     (ContextMenuPosition & { automation: Automation }) | null
   >(null);
-  const sessions = useStore((s) => s.sessions);
+  const menuAutomationId = contextMenu?.automation.task_id ?? null;
+  const channelSessionId = useStore((s) =>
+    menuAutomationId === null
+      ? null
+      : (s.sessions.find((session) => originAutomationId(session) === menuAutomationId)
+          ?.session_id ?? null)
+  );
   const [orderCache] = useState(() => new Map<string, string[]>());
   const groups = useMemo(() => (automations ? groupAutomations(automations) : null), [automations]);
   const listStatus = automationsRemote.useStatus();
@@ -325,8 +331,7 @@ export function AutomationRail({
         const running = runningSince(automation) !== null;
         return automationMenuEntries({
           automation,
-          channelSessionId:
-            sessions.find((s) => originAutomationId(s) === automation.task_id)?.session_id ?? null,
+          channelSessionId,
           mutable: true,
           stoppable:
             running && waitingOn(automation) === null && automationChatId(automation) !== null,

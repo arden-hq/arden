@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { warmMarks, type SpaceMarkState } from "@/components/domain/space-mark/causticRenderer";
 import { SpaceLooks, SpaceStates } from "@/components/domain/space-mark/spaceStates";
 import { sameLook, spaceLooksOf } from "@/components/domain/space-mark/spaceLook";
-import { useSpaces } from "@/features/sessions";
+import { SpaceItems, useSpaces } from "@/features/sessions";
 import { useOnMount } from "@/lib/react/useOnMount";
 
 export function SpaceStatesProvider({
@@ -21,9 +21,11 @@ export function SpaceStatesProvider({
     sameLook
   );
   return (
-    <SpaceStates value={states}>
-      <SpaceLooks value={looks}>{children}</SpaceLooks>
-    </SpaceStates>
+    <SpaceItems value={spaces}>
+      <SpaceStates value={states}>
+        <SpaceLooks value={looks}>{children}</SpaceLooks>
+      </SpaceStates>
+    </SpaceItems>
   );
 }
 

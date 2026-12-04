@@ -15,15 +15,33 @@ export function SpaceDetail({
   readonly space: SpaceItem;
 }): React.JSX.Element | null {
   const working = state === SPACE_MARK_STATE.working || state === SPACE_MARK_STATE.blocked;
-  const text = useWorkingStripText({ sessionId: workingSessionId, runId: workingRunId });
-  const { readout } = useSessionLiveStatus({
-    sessionId: workingSessionId,
-    runId: workingRunId,
-    observeProgress: false
-  });
   const unseenLine = space.unseen.kind === SPACE_UNSEEN.unseen ? space.unseen.line : null;
   const lastLine = space.last_line.kind === LAST_LINE.line ? space.last_line.text : null;
-  const label = working ? (text ?? readout.text) : (ask ?? lastLine ?? unseenLine);
+  const label = ask ?? lastLine ?? unseenLine;
+  if (!working && !label) return null;
+  return (
+    <BlurSwap swapKey={working ? WORKING_SWAP_KEY : (label ?? "")} className="max-w-full">
+      {working ? (
+        <WorkingSpaceDetail sessionId={workingSessionId} runId={workingRunId} />
+      ) : (
+        <span className="truncate">{label}</span>
+      )}
+    </BlurSwap>
+  );
+}
+
+const WORKING_SWAP_KEY = "\u0000working";
+
+function WorkingSpaceDetail({
+  sessionId,
+  runId
+}: {
+  readonly sessionId: string | null;
+  readonly runId: string | null;
+}): React.JSX.Element | null {
+  const text = useWorkingStripText({ sessionId, runId });
+  const { readout } = useSessionLiveStatus({ sessionId, runId, observeProgress: false });
+  const label = text ?? readout.text;
   if (!label) return null;
   return (
     <BlurSwap swapKey={label} className="max-w-full">

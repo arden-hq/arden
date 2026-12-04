@@ -1,5 +1,5 @@
 import { SkipLink } from "@/components/ui/SkipLink";
-import { useRef, type ReactNode } from "react";
+import { useRef, type ComponentProps, type ReactNode } from "react";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { AnimatePresence } from "motion/react";
 import { openBrowserPage } from "@/actions/browserPane";
@@ -23,6 +23,7 @@ import { MainLanding, SpaceRoom } from "@/features/spaces";
 import { ServiceBanner, ServiceUpdating } from "@/features/service-status";
 import { BrowserProcedures } from "@/features/browser-procedures";
 import { SessionSyncMirror } from "@/hooks/useEvents";
+import { useBrowserState } from "@/hooks/useBrowserState";
 import { useOverlayFootprint } from "@/lib/dom/overlayFootprint";
 import { WORKSPACE_ROUTES } from "@/lib/navigation/workspaceRoutes";
 import type { Route } from "@/lib/shell/route";
@@ -124,9 +125,8 @@ export function WorkspaceShell({
         </main>
       </ErrorBoundary>
       {browser.available && (
-        <BrowserPane
+        <ShellBrowserPane
           renderProcedures={({ onClose }) => <BrowserProcedures onClose={onClose} />}
-          state={browser.state}
           expanded={browser.expanded}
           hidden={browser.hidden}
           sidebarHidden={sidebar.collapsed}
@@ -138,8 +138,7 @@ export function WorkspaceShell({
       )}
       <BrowserViewPlacer autoScale={browserAutoScale} />
       {browser.available && browser.hidden && !native.active && (
-        <BrowserBackgroundPreview
-          tabs={browser.state.tabs}
+        <ShellBrowserPreview
           position={browserPreviewPosition}
           onPositionChange={(position) => setPref("browserPreviewPosition", position)}
           onOpen={openBrowserPage}
@@ -147,4 +146,18 @@ export function WorkspaceShell({
       )}
     </>
   );
+}
+
+function ShellBrowserPane(
+  props: Omit<ComponentProps<typeof BrowserPane>, "state">
+): React.JSX.Element {
+  const state = useBrowserState();
+  return <BrowserPane {...props} state={state} />;
+}
+
+function ShellBrowserPreview(
+  props: Omit<ComponentProps<typeof BrowserBackgroundPreview>, "tabs">
+): React.JSX.Element {
+  const tabs = useBrowserState((state) => state.tabs);
+  return <BrowserBackgroundPreview {...props} tabs={tabs} />;
 }
