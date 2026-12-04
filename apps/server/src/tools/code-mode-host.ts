@@ -95,6 +95,8 @@ export const makeCodeModeHost = (options: {
   readonly tools: ReadonlyArray<ServerTool>
   readonly scope: ReadonlySet<string>
   readonly toolset: () => Toolset | undefined
+  readonly hydrateResult?: (result: ToolResult) => Promise<ToolResult>
+  readonly deniedTools?: () => Promise<ReadonlySet<string>>
   readonly validateCall?: (request: CodeModeCallRequest) => Promise<void>
   readonly browserObservations?: BrowserObservationRegistry
 }): CodeModeHost & {
@@ -105,9 +107,9 @@ export const makeCodeModeHost = (options: {
   const knownNames = new Set(tools.map((tool) => tool.definition.name))
   const refusalFor = (tool: ServerTool) =>
     refusalReason(tool, options.scope.has(tool.definition.name))
-  const callable = tools.filter(
-    (tool) => tool.meta.invocation_only !== true && refusalFor(tool) === undefined
-  )
+  const isDiscoverable = (tool: ServerTool): boolean =>
+    tool.meta.invocation_only !== true && refusalFor(tool) === undefined
+  const discoverable = tools.filter(isDiscoverable)
   const find = (requested: string): ServerTool | undefined => {
     const resolved = resolveToolName(requested, knownNames)
     return resolved === undefined
@@ -127,14 +129,11 @@ export const makeCodeModeHost = (options: {
       const tool = find(name)
       return tool !== undefined && refusalFor(tool) === undefined && tool.meta.changes_state
     },
-    describe: (name): ScriptToolDescription | undefined => {
+    describe: async (name): Promise<ScriptToolDescription | undefined> => {
       const tool = find(name)
-      if (
-        tool === undefined ||
-        tool.meta.invocation_only === true ||
-        refusalFor(tool) !== undefined
-      )
-        return undefined
+      if (tool === undefined || !isDiscoverable(tool)) return undefined
+      const denied = await options.deniedTools?.()
+      if (denied?.has(tool.definition.name)) return undefined
       const entry = tool.entry(toolParametersJsonSchema)
       return {
         name: tool.definition.name,
@@ -154,10 +153,15 @@ export const makeCodeModeHost = (options: {
       options.browserObservations?.nest(request.toolCallId, request.parent.toolCallId)
       const tool = find(request.name)
       if (tool === undefined) {
+        const denied = await options.deniedTools?.()
+        const available =
+          denied === undefined
+            ? discoverable
+            : discoverable.filter((candidate) => !denied.has(candidate.definition.name))
         throw toolRefusal(
           unknownToolMessage(
             request.name,
-            callable.map((candidate) => candidate.definition.name)
+            available.map((candidate) => candidate.definition.name)
           ),
           "Unknown tool"
         )
@@ -224,14 +228,24 @@ export const makeCodeModeHost = (options: {
                         fields: captured.fields,
                         previousRef
                       })
+                const scriptFieldKeys =
+                  captured.fields === undefined ? [] : Object.keys(captured.fields)
                 return {
                   ...settled,
                   ...(captured.fields === undefined
                     ? {}
                     : { data: { ...settled.data, ...captured.fields } }),
-                  ...(checkpoint === undefined
+                  ...(checkpoint === undefined && scriptFieldKeys.length === 0
                     ? {}
-                    : { host: { ...settled.host, browser_observation: checkpoint } })
+                    : {
+                        host: {
+                          ...settled.host,
+                          ...(checkpoint === undefined ? {} : { browser_observation: checkpoint }),
+                          ...(scriptFieldKeys.length === 0
+                            ? {}
+                            : { script_field_keys: scriptFieldKeys })
+                        }
+                      })
                 }
               })
               .catch((cause: unknown) => {
@@ -268,15 +282,18 @@ export const makeCodeModeHost = (options: {
       }
       if (captured.result === undefined && browserObservations !== undefined)
         restoreBrowserObservation(browserObservations, result)
-      const structured = captured.result ?? result
+      const hydrated =
+        captured.result === undefined && options.hydrateResult !== undefined
+          ? await options.hydrateResult(result)
+          : result
+      const fields = captured.result === undefined ? extractScriptFields(result) : captured.fields
+      const structured = captured.result ?? hydrated
       request.onResult?.(structured)
       return {
         content: structured.content,
-        preview: structured.preview,
+        preview: result.preview,
         data:
-          structured.data == null && captured.fields === undefined
-            ? null
-            : { ...structured.data, ...captured.fields }
+          structured.data == null && fields === undefined ? null : { ...structured.data, ...fields }
       }
     }
   }
@@ -287,6 +304,24 @@ const decodeTab = Schema.decodeUnknownOption(
 )
 const decodeSnapshot = Schema.decodeUnknownOption(Schema.Struct({ snapshot_ref: Schema.String }))
 const decodeCheckpoint = Schema.decodeUnknownOption(BrowserObservationCheckpointSchema)
+const decodeScriptFieldKeys = Schema.decodeUnknownOption(Schema.Array(Schema.String))
+
+const extractScriptFields = (result: ToolResult): ScriptFields | undefined => {
+  const keys = Option.getOrUndefined(decodeScriptFieldKeys(result.host?.["script_field_keys"]))
+  if (keys === undefined || keys.length === 0 || result.data == null) return undefined
+  const fields: Record<string, Schema.Json> = {}
+  let count = 0
+  for (const key of keys) {
+    if (Object.hasOwn(result.data, key)) {
+      const value = result.data[key]
+      if (value !== undefined) {
+        fields[key] = value
+        count += 1
+      }
+    }
+  }
+  return count === 0 ? undefined : fields
+}
 
 const checkpointBrowserObservation = (input: {
   readonly observations: BrowserObservationRegistry

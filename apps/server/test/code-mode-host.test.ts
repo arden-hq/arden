@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
 import { Schema } from "effect"
 import {
   PauseRequested,
@@ -5,17 +8,20 @@ import {
   createTool,
   createToolset,
   failedToolResult,
+  type JsonObject,
   type ToolCallRequest,
   type ToolResult,
   type Toolset
 } from "@arden-hq/loop"
 import { expect, it } from "vitest"
 
+import { makeManagedOutputWriter } from "../src/artifacts/managed-output/managed-output.js"
 import type { ChatRunnerToolRequest } from "../src/chat/runner-contract.js"
 import { TOOL_DISPLAY_TITLE } from "../src/execution/tool-call-presentation.js"
 import { localizeOutputs } from "../src/tools/registry.js"
 import { withMiddleware } from "../src/execution/toolset-middleware.js"
 import { makeCodeModeHost } from "../src/tools/code-mode-host.js"
+import { SCRIPT_RETURNS } from "../src/tools/code-mode-result.js"
 import { defineServerTool } from "../src/tools/define.js"
 import { claimObservedRevision } from "../src/tools/browser-support.js"
 import { makeBrowserObservationRegistry } from "../src/tools/run-context.js"
@@ -363,4 +369,332 @@ it("retains inference admission through a running script's later nested calls", 
   release.resolve()
   await expect(running).rejects.toMatchObject({ retryable: true })
   expect(executed).toEqual(["started"])
+})
+
+const REPLAY_CASES: ReadonlyArray<{
+  readonly label: string
+  readonly content: string
+  readonly preview: string
+  readonly data: JsonObject | null
+  readonly fields: Readonly<Record<string, Schema.Json>> | undefined
+  readonly expectSpilledData: boolean
+}> = [
+  {
+    label: "oversized plain-text content",
+    content: Array.from({ length: 1_200 }, (_, index) => `line-${index} ${"a".repeat(50)}`).join(
+      "\n"
+    ),
+    preview: "Long text output",
+    data: { count: 1_200 },
+    fields: undefined,
+    expectSpilledData: false
+  },
+  {
+    label: "oversized compact JSON content",
+    content: JSON.stringify({
+      rows: Array.from({ length: 350 }, (_, index) => ({
+        id: `row-${index}`,
+        payload: "j".repeat(160)
+      }))
+    }),
+    preview: "Long JSON output",
+    data: null,
+    fields: undefined,
+    expectSpilledData: false
+  },
+  {
+    label: "oversized structured data with scriptFields",
+    content: "Fetched 200 records.",
+    preview: "200 records",
+    data: {
+      summary: "ok",
+      items: Array.from({ length: 160 }, (_, index) => ({
+        id: index,
+        text: "d".repeat(140)
+      }))
+    },
+    fields: { text: "raw response body", summary: "overridden-by-script-fields" },
+    expectSpilledData: true
+  },
+  {
+    label: "both oversized content and oversized data with scriptFields",
+    content: JSON.stringify({
+      records: Array.from({ length: 340 }, (_, index) => ({
+        id: `rec-${index}`,
+        notes: "b".repeat(160)
+      }))
+    }),
+    preview: "Large combined output",
+    data: {
+      source: "combined",
+      entries: Array.from({ length: 180 }, (_, index) => ({
+        id: index,
+        blob: "z".repeat(140)
+      }))
+    },
+    fields: { text: "attached-body", json: { ok: true } },
+    expectSpilledData: true
+  }
+]
+
+it.each(REPLAY_CASES)(
+  "hydrates $label identically across live execution and replay",
+  async ({ content, preview, data, fields, expectSpilledData }) => {
+    const root = await mkdtemp(path.join(tmpdir(), "arden-code-mode-replay-"))
+    try {
+      const outputs = makeManagedOutputWriter(path.join(root, "managed-outputs"))
+      const sessionId = "replay-session"
+      const saved = new Map<string, ToolResult>()
+      const executed: string[] = []
+
+      const bind = () => {
+        const run = serverRunContext({
+          sessionId,
+          executeTool: async (request, operation) => {
+            const cached = saved.get(request.toolCallId)
+            if (cached !== undefined) return cached
+            const result = await operation()
+            const persisted = Schema.decodeUnknownSync(PersistedToolResultSchema)(result)
+            saved.set(request.toolCallId, JSON.parse(JSON.stringify(persisted)))
+            return result
+          }
+        })
+        const tool = defineServerTool({
+          name: "big_read",
+          description: "Read a large payload",
+          parameters: Schema.toStandardSchemaV1(Schema.Struct({})),
+          metadata: {
+            effect: "none",
+            code_mode: true,
+            display_name: "Big read",
+            kind: "tool",
+            action: "read",
+            source: "_test",
+            changes_state: false,
+            concurrency_group: null,
+            destructive: false
+          },
+          execute: async (_input, ctx) => {
+            executed.push(ctx.toolCallId)
+            if (fields !== undefined) host.scriptFields(ctx.toolCallId, () => fields)
+            return { result: content, preview, ...(data === null ? {} : { data }) }
+          }
+        })
+        let bound: Toolset | undefined
+        const host = makeCodeModeHost({
+          run,
+          tools: [tool],
+          scope: new Set(["big_read"]),
+          toolset: () => bound,
+          hydrateResult: (result) => outputs.hydrateToolResult({ sessionId, result })
+        })
+        bound = withMiddleware(createToolset([tool], { toJsonSchema: () => ({}) })(run), [
+          localizeOutputs({
+            sessionId,
+            outputs,
+            onResult: host.captureResult
+          })
+        ])
+        return host
+      }
+
+      const request = {
+        toolCallId: "script:code:big",
+        parent: { toolCallId: "script", nesting: { kind: NESTING.code } },
+        name: "big_read",
+        args: {},
+        signal: new AbortController().signal,
+        detached: false,
+        messages: []
+      }
+      const live = await bind().call(request)
+      const persisted = saved.get(request.toolCallId)
+      expect(persisted?.content).toContain("Reference: arden:managed-output/")
+      if (expectSpilledData) {
+        expect(persisted?.data).toMatchObject({ omitted_keys: expect.any(Array) })
+      }
+      const replayed = await bind().call(request)
+      const expectedData = data === null && fields === undefined ? null : { ...data, ...fields }
+      expect(live).toEqual({ content, preview, data: expectedData })
+      expect(replayed).toEqual(live)
+      expect(executed).toEqual(["script:code:big"])
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  }
+)
+
+it("keeps invocation_only tools hidden from describe and unknown-tool suggestions while allowing direct invocation", async () => {
+  const executed: string[] = []
+  const checkpoint = defineServerTool({
+    name: "internal_checkpoint",
+    description: "Internal checkpoint",
+    parameters: Schema.toStandardSchemaV1(Schema.Struct({})),
+    metadata: {
+      effect: "none",
+      code_mode: true,
+      internal_catalog: true,
+      invocation_only: true,
+      display_name: "Internal checkpoint",
+      kind: "tool",
+      action: "read",
+      source: "_test",
+      changes_state: false,
+      concurrency_group: null,
+      destructive: false
+    },
+    execute: async (_input, ctx) => {
+      executed.push(ctx.toolCallId)
+      return "checkpointed"
+    }
+  })
+  const visible = defineServerTool({
+    name: "public_lookup",
+    description: "Public lookup",
+    parameters: Schema.toStandardSchemaV1(Schema.Struct({ query: Schema.String })),
+    metadata: {
+      effect: "none",
+      code_mode: true,
+      display_name: "Public lookup",
+      kind: "tool",
+      action: "read",
+      source: "_test",
+      changes_state: false,
+      concurrency_group: null,
+      destructive: false
+    },
+    execute: async () => "ok"
+  })
+  const run = serverRunContext()
+  const toolset = createToolset([checkpoint, visible], { toJsonSchema: () => ({}) })(run)
+  const host = makeCodeModeHost({
+    run,
+    tools: [checkpoint, visible],
+    scope: new Set(["internal_checkpoint", "public_lookup"]),
+    toolset: () => toolset
+  })
+
+  expect(await host.describe("internal_checkpoint")).toBeUndefined()
+  expect(await host.describe("public_lookup")).toEqual({
+    name: "public_lookup",
+    description: "Public lookup",
+    input_schema: {
+      type: "object",
+      properties: { query: { type: "string" } },
+      required: ["query"],
+      additionalProperties: false
+    },
+    returns: SCRIPT_RETURNS,
+    changes_state: false
+  })
+
+  const unknownFailure = await host
+    .call({
+      toolCallId: "script:code:unknown",
+      parent: { toolCallId: "script", nesting: { kind: NESTING.code } },
+      name: "internal_check",
+      args: {},
+      signal: new AbortController().signal,
+      detached: false,
+      messages: []
+    })
+    .catch((cause: unknown) => cause)
+  expect(unknownFailure).toBeInstanceOf(ToolExecutionError)
+  if (!(unknownFailure instanceof ToolExecutionError))
+    throw new Error("expected ToolExecutionError")
+  expect(unknownFailure.message).not.toContain("internal_checkpoint")
+  expect(unknownFailure.message).toContain("public_lookup")
+
+  const invoked = await host.call({
+    toolCallId: "script:code:invoke",
+    parent: { toolCallId: "script", nesting: { kind: NESTING.code } },
+    name: "internal_checkpoint",
+    args: {},
+    signal: new AbortController().signal,
+    detached: false,
+    messages: []
+  })
+  expect(invoked).toEqual({ content: "checkpointed", preview: "checkpointed", data: null })
+  expect(executed).toEqual(["script:code:invoke"])
+})
+
+it("hides user never-denied tools from describe and unknown-tool suggestions live", async () => {
+  const allowed = defineServerTool({
+    name: "mail_read",
+    description: "Read mail",
+    parameters: Schema.toStandardSchemaV1(Schema.Struct({ id: Schema.String })),
+    metadata: {
+      effect: "none",
+      code_mode: true,
+      display_name: "Read mail",
+      kind: "tool",
+      action: "read",
+      source: "_test",
+      changes_state: false,
+      concurrency_group: null,
+      destructive: false
+    },
+    execute: async () => "mail"
+  })
+  const deniedTool = defineServerTool({
+    name: "mail_delete",
+    description: "Delete mail",
+    parameters: Schema.toStandardSchemaV1(Schema.Struct({})),
+    metadata: {
+      effect: "external",
+      code_mode: true,
+      display_name: "Delete mail",
+      kind: "tool",
+      action: "write",
+      source: "_test",
+      changes_state: true,
+      target: "reported",
+      concurrency_group: null,
+      destructive: true
+    },
+    execute: async () => "deleted"
+  })
+  const denied = new Set<string>(["mail_delete"])
+  const run = serverRunContext()
+  const toolset = createToolset([allowed, deniedTool], { toJsonSchema: () => ({}) })(run)
+  const host = makeCodeModeHost({
+    run,
+    tools: [allowed, deniedTool],
+    scope: new Set(["mail_read", "mail_delete"]),
+    toolset: () => toolset,
+    deniedTools: async () => new Set(denied)
+  })
+
+  expect(await host.describe("mail_delete")).toBeUndefined()
+  expect(await host.describe("mail_read")).toEqual({
+    name: "mail_read",
+    description: "Read mail",
+    input_schema: {
+      type: "object",
+      properties: { id: { type: "string" } },
+      required: ["id"],
+      additionalProperties: false
+    },
+    returns: SCRIPT_RETURNS,
+    changes_state: false
+  })
+
+  const unknownFailure = await host
+    .call({
+      toolCallId: "script:code:unknown-mail",
+      parent: { toolCallId: "script", nesting: { kind: NESTING.code } },
+      name: "mail_del",
+      args: {},
+      signal: new AbortController().signal,
+      detached: false,
+      messages: []
+    })
+    .catch((cause: unknown) => cause)
+  expect(unknownFailure).toBeInstanceOf(ToolExecutionError)
+  if (!(unknownFailure instanceof ToolExecutionError))
+    throw new Error("expected ToolExecutionError")
+  expect(unknownFailure.message).not.toContain("mail_delete")
+
+  denied.add("mail_read")
+  expect(await host.describe("mail_read")).toBeUndefined()
 })

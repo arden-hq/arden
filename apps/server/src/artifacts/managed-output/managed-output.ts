@@ -5,8 +5,9 @@ import {
   type ToolResult
 } from "@arden-hq/loop"
 import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
-import { Context, Effect, Layer, Predicate } from "effect"
+import { Context, Effect, Layer, Option, Predicate, Schema } from "effect"
 
+import { isJsonObject } from "../../persistence/json.js"
 import { ManagedOutputLifecycleStore } from "../../persistence/managed-output/lifecycle-store.js"
 
 import {
@@ -28,6 +29,42 @@ const LABEL_LIMIT = { maxBytes: 1_024, maxLines: 20 } as const
 const MAX_INLINE_DATA_BYTES = 16 * 1024
 const MAX_SOURCE_REFS = 64
 const MAX_SOURCE_REFS_BYTES = 1024 * 1024
+
+const SPILL_KIND = {
+  content: "content",
+  data: "data",
+  both: "both"
+} as const
+
+const CONTENT_ENCODING = {
+  raw: "raw",
+  compactJson: "compact_json",
+  prettyJson: "pretty_json"
+} as const
+
+const ContentEncodingSchema = Schema.Literals([
+  CONTENT_ENCODING.raw,
+  CONTENT_ENCODING.compactJson,
+  CONTENT_ENCODING.prettyJson
+])
+type ContentEncoding = (typeof ContentEncodingSchema)["Type"]
+
+const ManagedOutputSpillSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal(SPILL_KIND.content),
+    content_encoding: ContentEncodingSchema
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(SPILL_KIND.data)
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(SPILL_KIND.both),
+    content_encoding: ContentEncodingSchema
+  })
+])
+type ManagedOutputSpill = (typeof ManagedOutputSpillSchema)["Type"]
+
+const decodeManagedOutputSpill = Schema.decodeUnknownOption(ManagedOutputSpillSchema)
 
 type ManagedOutputSource = ManagedObjectSource
 export type ManagedOutputDescriptor = ManagedObjectDescriptor
@@ -65,6 +102,10 @@ export interface ManagedOutputWriter {
     readonly sessionId: string
     readonly result: ToolResult
     readonly source: ManagedOutputSource
+  }) => Promise<ToolResult>
+  readonly hydrateToolResult: (input: {
+    readonly sessionId: string
+    readonly result: ToolResult
   }) => Promise<ToolResult>
   readonly copyToSession: (input: {
     readonly descriptor: ManagedOutputDescriptor
@@ -170,6 +211,38 @@ const spilledData = (data: JsonObject, pinned: JsonObject): JsonObject => {
   return { ...kept, ...pinned, ...(omitted.length === 0 ? {} : { omitted_keys: omitted }) }
 }
 
+const contentEncoding = (content: string, parsedContent: unknown): ContentEncoding => {
+  if (parsedContent === undefined) return CONTENT_ENCODING.raw
+  return content === JSON.stringify(parsedContent)
+    ? CONTENT_ENCODING.compactJson
+    : CONTENT_ENCODING.prettyJson
+}
+
+const decodeSpilledContentText = (saved: string, encoding: ContentEncoding): string => {
+  switch (encoding) {
+    case CONTENT_ENCODING.raw:
+    case CONTENT_ENCODING.prettyJson:
+      return saved
+    case CONTENT_ENCODING.compactJson: {
+      const parsed = parseJsonTextOrUndefined(saved)
+      if (parsed === undefined) throw new Error("Managed-output content JSON is corrupt")
+      return JSON.stringify(parsed)
+    }
+  }
+}
+
+const decodeSpilledContentValue = (value: Schema.Json, encoding: ContentEncoding): string => {
+  switch (encoding) {
+    case CONTENT_ENCODING.raw:
+      if (typeof value !== "string") throw new Error("Managed-output content is not a string")
+      return value
+    case CONTENT_ENCODING.compactJson:
+      return JSON.stringify(value)
+    case CONTENT_ENCODING.prettyJson:
+      return JSON.stringify(value, null, 2)
+  }
+}
+
 type OutputLifecycle = Pick<
   ManagedOutputLifecycleStore["Service"],
   "withLiveSession" | "forgetOutput" | "completeGc"
@@ -238,16 +311,39 @@ export const makeManagedOutputWriter = (
     data: ToolResult["data"],
     oversizedContent: boolean,
     oversizedData: boolean
-  ): { readonly text: string; readonly format: "text" | "json" } => {
+  ): {
+    readonly text: string
+    readonly format: "text" | "json"
+    readonly meta: ManagedOutputSpill
+  } => {
     const parsedContent = parsedJsonContainer(content)
+    const encoding = contentEncoding(content, parsedContent)
+    if (oversizedData && oversizedContent) {
+      return {
+        text: JSON.stringify({ content: parsedContent ?? content, data }, null, 2),
+        format: "json",
+        meta: { kind: SPILL_KIND.both, content_encoding: encoding }
+      }
+    }
     if (oversizedData) {
-      const body = oversizedContent ? { content: parsedContent ?? content, data } : data
-      return { text: JSON.stringify(body, null, 2), format: "json" }
+      return {
+        text: JSON.stringify(data, null, 2),
+        format: "json",
+        meta: { kind: SPILL_KIND.data }
+      }
     }
     if (parsedContent !== undefined) {
-      return { text: JSON.stringify(parsedContent, null, 2), format: "json" }
+      return {
+        text: JSON.stringify(parsedContent, null, 2),
+        format: "json",
+        meta: { kind: SPILL_KIND.content, content_encoding: encoding }
+      }
     }
-    return { text: content, format: "text" }
+    return {
+      text: content,
+      format: "text",
+      meta: { kind: SPILL_KIND.content, content_encoding: CONTENT_ENCODING.raw }
+    }
   }
 
   const localizeToolResult: ManagedOutputWriter["localizeToolResult"] = async (input) => {
@@ -301,7 +397,48 @@ export const makeManagedOutputWriter = (
       host: {
         ...input.result.host,
         managed_output: compactDescriptor,
+        managed_output_spill: spill.meta,
         source_refs: [...hostRefs, managedRef]
+      }
+    }
+  }
+
+  const hydrateToolResult: ManagedOutputWriter["hydrateToolResult"] = async (input) => {
+    const descriptor = readManagedObjectDescriptor(input.result.host?.["managed_output"])
+    if (descriptor === undefined) return input.result
+    const spill = Option.getOrUndefined(
+      decodeManagedOutputSpill(input.result.host?.["managed_output_spill"])
+    )
+    if (spill === undefined) return input.result
+    const saved = await objects.read({ sessionId: input.sessionId, ref: descriptor.ref })
+    switch (spill.kind) {
+      case SPILL_KIND.content:
+        return {
+          ...input.result,
+          content: decodeSpilledContentText(saved, spill.content_encoding)
+        }
+      case SPILL_KIND.data: {
+        const parsed = parseJsonTextOrUndefined(saved)
+        if (!isJsonObject(parsed)) throw new Error("Managed-output data payload is corrupt")
+        const suffix = `\n\n${descriptorText(descriptor)}`
+        const content = input.result.content.endsWith(suffix)
+          ? input.result.content.slice(0, -suffix.length)
+          : input.result.content
+        return { ...input.result, content, data: parsed }
+      }
+      case SPILL_KIND.both: {
+        const parsed = parseJsonTextOrUndefined(saved)
+        if (!isJsonObject(parsed)) throw new Error("Managed-output combined payload is corrupt")
+        const rawContent = parsed["content"]
+        const rawData = parsed["data"]
+        if (rawContent === undefined || !isJsonObject(rawData)) {
+          throw new Error("Managed-output combined payload is corrupt")
+        }
+        return {
+          ...input.result,
+          content: decodeSpilledContentValue(rawContent, spill.content_encoding),
+          data: rawData
+        }
       }
     }
   }
@@ -316,6 +453,7 @@ export const makeManagedOutputWriter = (
     size: objects.size,
     localizeText,
     localizeToolResult,
+    hydrateToolResult,
     copyToSession
   }
 }

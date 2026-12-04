@@ -7,6 +7,7 @@ import {
   type Toolset
 } from "@arden-hq/loop"
 import {
+  PERMISSION_RULE_DECISION,
   PERMISSION_RULE_SUBJECT,
   SESSION_PERMISSION,
   type NewPermissionRule
@@ -23,7 +24,7 @@ import type { ServerToolRun } from "../chat/runner-contract.js"
 import { APPROVAL_SOURCE } from "../execution/approval-source.js"
 import { authorityScopes } from "../execution/authority.js"
 import { RUN_CAPABILITY, type ToolScopeKey } from "../execution/policy.js"
-import { readCommandViews, readJobShell } from "../execution/rules.js"
+import { readCommandViews, readJobShell, readRunRules } from "../execution/rules.js"
 import { TOOL_DISPLAY_TITLE } from "../execution/tool-call-presentation.js"
 import { withMiddleware, type ToolsetMiddleware } from "../execution/toolset-middleware.js"
 import { canonicalRulePath } from "../fs/protected-paths.js"
@@ -66,7 +67,7 @@ import { skillGuard } from "../skills/guard.js"
 import { WorkflowHost } from "../workflows/host.js"
 import type { ScriptHost } from "../workflows/runtime/contract.js"
 import { makeApprovalGate } from "./approval-gate.js"
-import { isHostedToolDenied, makeToolApprovalPolicy, reachOf } from "./approval-policy.js"
+import { isHostedToolDenied, makeToolApprovalPolicy, reachOf, toolRule } from "./approval-policy.js"
 import { approvalReviewAuthority } from "./approval-review-authority.js"
 import { makeApprovalReview } from "./approval-review.js"
 import { makeCodeModeHost } from "./code-mode-host.js"
@@ -461,6 +462,20 @@ export class ServerToolRegistry extends Context.Service<
           scope: scopeNames,
           toolset: () => bound,
           browserObservations: observed.browserObservations,
+          hydrateResult: (result) =>
+            outputs.hydrateToolResult({ sessionId: run.sessionId, result }),
+          deniedTools: async () => {
+            const runRules = await runEffect(readRunRules(rules, run.authority))
+            return new Set(
+              current
+                .filter(
+                  (tool) =>
+                    toolRule({ rules: runRules }, tool.definition) ===
+                    PERMISSION_RULE_DECISION.never
+                )
+                .map((tool) => tool.definition.name)
+            )
+          },
           validateCall: (request) =>
             validateProcedureCall(procedureStore, run.runId, request, observed.browserObservations)
         })
