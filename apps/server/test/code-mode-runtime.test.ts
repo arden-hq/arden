@@ -8,7 +8,6 @@ import type { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { executeCodeMode as executeCodeModeTool } from "../src/tools/code-mode.js"
 import type { ScriptRunner } from "../src/workflows/script-runner.js"
 import {
-  MAX_CONCURRENT_RUNTIMES,
   executeCodeMode,
   validateQuickJsAsyncBody
 } from "../src/workflows/runtime/code-mode-runtime.js"
@@ -493,8 +492,8 @@ it("isolates user code from globalThis.tools and internal host RPCs", async () =
   expect(outcome.status).toBe("completed")
   if (outcome.status !== "completed") return
   expect(outcome.value).toEqual({
-    hasGlobalTools: false,
-    globalToolsType: "undefined",
+    hasGlobalTools: true,
+    globalToolsType: "object",
     rpcType: "undefined",
     stateType: "undefined",
     directAgentError: "Unknown tool __script_agent",
@@ -502,6 +501,23 @@ it("isolates user code from globalThis.tools and internal host RPCs", async () =
   })
   expect(agentCalls).toEqual([])
   expect(toolCalls).toEqual(["__script_agent", "__script_tool"])
+})
+
+it("allows lexical shadowing of built-in script globals while blocking IIFE breakout", async () => {
+  const code = "const state = { n: 2 }; const args = 40; return state.n + args;"
+  expect(await validateQuickJsAsyncBody(code)).toBeUndefined()
+  const outcome = await executeScript({
+    code,
+    args: { ignored: true },
+    parentToolCallId: "call-shadow",
+    signal: signal(),
+    executionProfileHash: "profile",
+    agent: async () => null,
+    tool: async () => null
+  })
+  expect(outcome.status).toBe("completed")
+  if (outcome.status !== "completed") return
+  expect(outcome.value).toBe(42)
 })
 
 it("maps AsyncFunction stack frames accurately to (script line N) and omits lines for host tool failures", async () => {
@@ -843,43 +859,26 @@ it("aborts queued limitTools and inGroup waiters immediately on AbortSignal and 
   expect(writerStarted).toBe(1)
 })
 
-it("caps concurrent live QuickJS runtimes and aborts queued runtime waiters cleanly", async () => {
-  const releaseAll = Promise.withResolvers<void>()
-  let active = 0
-  const allEntered = Promise.withResolvers<void>()
-
-  const holders = Array.from({ length: MAX_CONCURRENT_RUNTIMES }, (_, idx) =>
+it("runs nested scripts and syntax validation concurrently without deadlocking when >16 runtimes are active", async () => {
+  const parents = Array.from({ length: 20 }, (_, idx) =>
     executeCodeMode({
-      code: `return await tools.call("hold", { idx: ${idx} });`,
+      code: `return await tools.call("spawn_child", { idx: ${idx} });`,
       signal: signal(),
       call: async () => {
-        active += 1
-        if (active === MAX_CONCURRENT_RUNTIMES) allEntered.resolve()
-        await releaseAll.promise
-        return idx
+        const child = await executeCodeMode({
+          code: `return ${idx} * 2;`,
+          signal: signal(),
+          call: async () => null
+        })
+        if (child.status !== "completed") throw new Error(child.error)
+        return child.value
       }
     })
   )
-
-  await allEntered.promise
-  const queuedController = new AbortController()
-  const queuedPromise = executeCodeMode({
-    code: `return "queued";`,
-    signal: queuedController.signal,
-    call: async () => null
-  })
-  const startAbort = performance.now()
-  queuedController.abort()
-  const queuedOutcome = await queuedPromise
-  expect(performance.now() - startAbort).toBeLessThan(300)
-  expect(queuedOutcome).toEqual({
-    status: "failed",
-    error: "Code Mode was cancelled",
-    reason: "cancelled",
-    calls: []
-  })
-
-  releaseAll.resolve()
-  const results = await Promise.all(holders)
-  expect(results.every((r) => r.status === "completed")).toBe(true)
+  const validation = validateQuickJsAsyncBody("return 1 + 1;")
+  const [results, syntaxErr] = await Promise.all([Promise.all(parents), validation])
+  expect(syntaxErr).toBeUndefined()
+  expect(results.map((r) => (r.status === "completed" ? r.value : r.error))).toEqual(
+    Array.from({ length: 20 }, (_, idx) => idx * 2)
+  )
 })

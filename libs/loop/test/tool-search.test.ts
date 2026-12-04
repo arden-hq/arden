@@ -373,4 +373,61 @@ describe("deferred catalog announcements and compaction", () => {
     ])
     expect(carried).toEqual(alreadyHasCatalog)
   })
+
+  it("detects deferred catalog additions and removals across separate runs from stored history", async () => {
+    const initialCatalog = deferredCatalogRecord([
+      { name: "mail_send", description: "Send mail", parameters: {}, group: "mail" }
+    ])
+    const captured: Array<ModelProviderRequest> = []
+    const provider: ModelProvider = {
+      protocolVersion: MODEL_PROVIDER_PROTOCOL,
+      capabilities: () => ({ toolSearch: "client" }),
+      stream: async function* (req) {
+        captured.push(req)
+        yield {
+          _tag: "Completed",
+          message: {
+            role: ROLE.assistant,
+            content: "Done.",
+            tool_calls: null,
+            reasoning_content: null
+          },
+          finish_reason: "stop",
+          usage: { prompt_tokens: 1, completion_tokens: 1 },
+          model: req.model
+        }
+      }
+    }
+    const agent = makeAgent(
+      { model: "test-model" },
+      {
+        provider,
+        toolset: {
+          entries: () => [
+            {
+              description: "Post to Slack",
+              parameters: { type: "object", properties: {} },
+              meta: { name: "slack_post", deferred: true, group: "slack" }
+            }
+          ],
+          loadedNames: () => new Set(),
+          load: () => {},
+          execute: () => ({ content: "ok", preview: "ok" })
+        }
+      }
+    )
+    await agent.run([
+      ...(initialCatalog === undefined ? [] : [initialCatalog]),
+      { role: ROLE.user, content: "Next turn after connector swap." }
+    ])
+    const changeMessages =
+      captured[0]?.messages.filter(
+        (m) =>
+          m.role === ROLE.developer &&
+          typeof m.content === "string" &&
+          m.content.includes("Now found by tool search: slack_post.") &&
+          m.content.includes("No longer available: mail_send.")
+      ) ?? []
+    expect(changeMessages).toHaveLength(1)
+  })
 })

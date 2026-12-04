@@ -321,6 +321,7 @@ export const applyToolCatalog = (
       meta: {
         ...entry.meta,
         deferred,
+        ...(tool?.meta.code_mode === false ? { direct_only: true } : {}),
         ...(group === undefined ? {} : { group }),
         ...(sources === undefined ? {} : { input_sources: sources })
       }

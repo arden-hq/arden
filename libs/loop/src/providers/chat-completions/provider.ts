@@ -22,6 +22,7 @@ import {
   checkTransportOptions,
   contextBlockText,
   DEFAULT_MAX_ATTEMPTS,
+  formatConversationDeclarations,
   isImageMediaType,
   isToolSearchCall,
   makeOpenAiClient,
@@ -275,6 +276,14 @@ const withCacheBreakpoints = (body: ChatCompletionsPayload): ChatCompletionsPayl
   return { ...body, messages, ...(tools === undefined ? {} : { tools }) }
 }
 
+const useConversationDiscovery = (
+  compat: ChatCompletionsCompat,
+  tools: ReadonlyArray<ToolDeclaration>
+): boolean =>
+  compat.toolDiscovery === TOOL_DISCOVERY_MODE.conversation &&
+  (compat.toolDiscoveryRunner === undefined ||
+    tools.some((tool) => tool.name === compat.toolDiscoveryRunner))
+
 const buildPayload = (
   request: ModelProviderRequest,
   context: PayloadContext
@@ -288,6 +297,7 @@ const buildPayload = (
   )
     throw fail("route does not constrain output to a JSON schema")
   const search = request.toolSearch
+  const conversationDiscovery = useConversationDiscovery(compat, request.tools)
   let declared: ReadonlyArray<ToolDeclaration> = request.tools
   if (search !== undefined) {
     const searchTool: ToolDeclaration = {
@@ -295,12 +305,14 @@ const buildPayload = (
       description: search.description,
       parameters: search.parameters
     }
-    if (compat.toolDiscovery === TOOL_DISCOVERY_MODE.conversation) {
-      declared = [...request.tools, searchTool]
+    const core = new Set(request.tools.map((tool) => tool.name))
+    const loaded = [...loadedToolNames(request.messages)].filter((name) => !core.has(name))
+    const loadedDeclarations = search.lookup(loaded)
+    if (conversationDiscovery) {
+      const directOnlyLoaded = loadedDeclarations.filter((tool) => tool.direct_only === true)
+      declared = [...request.tools, searchTool, ...directOnlyLoaded]
     } else {
-      const core = new Set(request.tools.map((tool) => tool.name))
-      const loaded = [...loadedToolNames(request.messages)].filter((name) => !core.has(name))
-      declared = [...request.tools, searchTool, ...search.lookup(loaded)]
+      declared = [...request.tools, searchTool, ...loadedDeclarations]
     }
   }
   const tools: WireTool[] = declared.map((tool) => {
@@ -332,7 +344,25 @@ const buildPayload = (
       switch (message.role) {
         case ROLE.system:
         case ROLE.developer: {
-          const content = textContent(message, label)
+          let content = textContent(message, label)
+          if (
+            conversationDiscovery &&
+            search !== undefined &&
+            message.role === ROLE.developer &&
+            message.loaded_tools !== undefined &&
+            message.loaded_tools.length > 0
+          ) {
+            const runnerLoaded = search
+              .lookup(message.loaded_tools)
+              .filter((tool) => tool.direct_only !== true)
+            if (runnerLoaded.length > 0) {
+              const declarations = formatConversationDeclarations(
+                runnerLoaded,
+                compat.toolDiscoveryRunner
+              )
+              content = content.length === 0 ? declarations : `${content}\n\n${declarations}`
+            }
+          }
           return content.length === 0
             ? []
             : [{ items: [{ role: compat.systemRole, content }], deferWhileCallsPending: true }]
@@ -384,14 +414,30 @@ const buildPayload = (
             {
               items: [
                 item,
-                ...searchesOf(message).map((call): WireMessage => ({
-                  role: ROLE.tool,
-                  tool_call_id: call.id,
-                  content:
+                ...searchesOf(message).map((call): WireMessage => {
+                  let content =
                     call.result === undefined || call.result.length === 0
                       ? MISSING_TOOL_OUTPUT
                       : call.result
-                }))
+                  if (
+                    conversationDiscovery &&
+                    search !== undefined &&
+                    call.loaded_tool_names !== undefined &&
+                    call.loaded_tool_names.length > 0 &&
+                    !content.includes("`")
+                  ) {
+                    const declarations = formatConversationDeclarations(
+                      search.lookup(call.loaded_tool_names),
+                      compat.toolDiscoveryRunner
+                    )
+                    if (declarations.length > 0) content = declarations
+                  }
+                  return {
+                    role: ROLE.tool,
+                    tool_call_id: call.id,
+                    content
+                  }
+                })
               ],
               deferWhileCallsPending: false
             }
@@ -557,6 +603,7 @@ export const makeChatCompletionsProvider = (
     protocolVersion: MODEL_PROVIDER_PROTOCOL,
     capabilities: options.capabilities ?? (() => capabilities),
     stream: (request: ModelProviderRequest) => {
+      const conversationDiscovery = useConversationDiscovery(compat, request.tools)
       const payload = makePayload(
         request,
         context
@@ -581,10 +628,12 @@ export const makeChatCompletionsProvider = (
             generateId,
             toolSearch: request.toolSearch,
             callsAllowed: request.toolChoice !== ToolChoice.NONE,
-            ...(compat.toolDiscovery === undefined ? {} : { toolDiscovery: compat.toolDiscovery }),
-            ...(compat.toolDiscoveryRunner === undefined
-              ? {}
-              : { toolDiscoveryRunner: compat.toolDiscoveryRunner })
+            toolDiscovery: conversationDiscovery
+              ? TOOL_DISCOVERY_MODE.conversation
+              : TOOL_DISCOVERY_MODE.mutateTools,
+            ...(conversationDiscovery && compat.toolDiscoveryRunner !== undefined
+              ? { toolDiscoveryRunner: compat.toolDiscoveryRunner }
+              : {})
           })
       })
     }

@@ -8,10 +8,11 @@ import { isJsonObject } from "../../persistence/json.js"
 import { makeAbortableSemaphore } from "./concurrency.js"
 
 const MEGABYTE = 1024 * 1024
-const MIN_MEMORY_LIMIT_BYTES = 64 * MEGABYTE
+const MIN_MEMORY_LIMIT_BYTES = 16 * MEGABYTE
+const SINGLE_RESULT_MEMORY_LIMIT_BYTES = 64 * MEGABYTE
 const MEMORY_LIMIT_BYTES = 256 * MEGABYTE
 const SHARED_HEAP_BUDGET_BYTES = 1024 * MEGABYTE
-const VALIDATION_MEMORY_LIMIT_BYTES = 32 * MEGABYTE
+const VALIDATION_MEMORY_LIMIT_BYTES = 8 * MEGABYTE
 const VALIDATION_TIMEOUT_MS = 2_000
 const STACK_LIMIT_BYTES = MEGABYTE
 const DRAIN_BUDGET_MS = 50
@@ -20,23 +21,6 @@ const DEFAULT_MAX_TOTAL_CPU_MS = 15_000
 const DEFAULT_MAX_CONTROL_CALLS = 10_000
 const CPU_LIMIT_MESSAGE = "Code Mode exceeded CPU limit (tight synchronous loop)"
 
-export const MAX_CONCURRENT_RUNTIMES = Math.floor(SHARED_HEAP_BUDGET_BYTES / MIN_MEMORY_LIMIT_BYTES)
-
-export const SCRIPT_BINDING_NAMES = [
-  "tools",
-  "describe",
-  "agent",
-  "parallel",
-  "pipeline",
-  "phase",
-  "log",
-  "args",
-  "budget",
-  "state",
-  "scripts"
-] as const
-
-const runtimeSlots = makeAbortableSemaphore(MAX_CONCURRENT_RUNTIMES)
 let liveRuntimes = 0
 
 export const CODE_MODE_RUNTIME_NAME = "Code Mode"
@@ -277,22 +261,8 @@ const GUEST_BOOTSTRAP = `
 })()
 `
 
-const VALIDATION_PARAMS = SCRIPT_BINDING_NAMES.map((name) => JSON.stringify(name)).join(", ")
-
 export async function validateQuickJsAsyncBody(code: string): Promise<string | undefined> {
   const quickJs = await getQuickJS()
-  const waitController = new AbortController()
-  const waitTimer = after(VALIDATION_TIMEOUT_MS, () => waitController.abort())
-  let releaseSlot: (() => void) | undefined
-  try {
-    releaseSlot = await runtimeSlots.acquire(waitController.signal)
-  } catch {
-    return "Code Mode runtime is busy; could not validate syntax in time"
-  } finally {
-    waitTimer.cancel()
-  }
-
-  liveRuntimes += 1
   const runtime = quickJs.newRuntime()
   const context = runtime.newContext()
   try {
@@ -309,7 +279,7 @@ export async function validateQuickJsAsyncBody(code: string): Promise<string | u
     })
     const checkSource = `(() => {
       const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-      new AsyncFunction(${VALIDATION_PARAMS}, ${JSON.stringify('"use strict";\n')} + ${JSON.stringify(code)});
+      new AsyncFunction(${JSON.stringify('"use strict";\n')} + ${JSON.stringify(code)});
     })()`
     const evaluated = context.evalCode(checkSource, "validate.js")
     if (evaluated.error !== undefined) {
@@ -323,8 +293,6 @@ export async function validateQuickJsAsyncBody(code: string): Promise<string | u
     runtime.removeInterruptHandler()
     context.dispose()
     runtime.dispose()
-    liveRuntimes -= 1
-    releaseSlot()
   }
 }
 
@@ -359,22 +327,6 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
     safeJson({ ok: false, error: { message } } satisfies HostEnvelope)
 
   const quickJs = await getQuickJS()
-  const slotController = new AbortController()
-  const slotTimer = after(Math.max(0, deadline - performance.now()), () => slotController.abort())
-  let releaseRuntimeSlot: (() => void) | undefined
-  try {
-    releaseRuntimeSlot = await runtimeSlots.acquire(
-      AbortSignal.any([options.signal, slotController.signal])
-    )
-  } catch {
-    const reason: CodeModeInterrupt = options.signal.aborted ? "aborted" : "timed_out"
-    return failed(
-      interruptedMessage(reason, "Code Mode failed", timeoutMs, undefined),
-      failureReason(reason)
-    )
-  } finally {
-    slotTimer.cancel()
-  }
 
   const internalHalt = new AbortController()
   const effectiveSignal = AbortSignal.any([options.signal, internalHalt.signal])
@@ -397,9 +349,9 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
   const encodeResult = (result: Schema.Json): string => {
     const json = safeJson({ ok: true, result } satisfies HostEnvelope)
     const jsonBytes = Buffer.byteLength(json, "utf8")
-    if (jsonBytes > MIN_MEMORY_LIMIT_BYTES) {
+    if (jsonBytes > SINGLE_RESULT_MEMORY_LIMIT_BYTES) {
       throw new Error(
-        `Result too large: a tool returned ${formatBytes(jsonBytes)}, more than the ${formatBytes(MIN_MEMORY_LIMIT_BYTES)} a script can hold. Ask for less data.`
+        `Result too large: a tool returned ${formatBytes(jsonBytes)}, more than the ${formatBytes(SINGLE_RESULT_MEMORY_LIMIT_BYTES)} a script can hold. Ask for less data.`
       )
     }
     totalOutputBytes += jsonBytes
@@ -724,7 +676,6 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
         runtime.dispose()
       } finally {
         liveRuntimes -= 1
-        releaseRuntimeSlot()
       }
     }
   }

@@ -216,7 +216,7 @@ export const makeToolSearch = (options: {
     catalogListing: listing,
     parameters: SEARCH_PARAMETERS,
     lookup,
-    search: ({ query, limit }) => {
+    search: ({ query, limit, includeLoaded }) => {
       const bounded = Math.min(Math.max(1, Math.trunc(limit ?? DEFAULT_LIMIT)), MAX_LIMIT)
       const trimmed = query.trim()
       if (trimmed.toLowerCase().startsWith("select:")) {
@@ -229,9 +229,10 @@ export const makeToolSearch = (options: {
               .filter(Boolean)
           )
         ]
-        const alreadyLoaded = requested.filter(
-          (name) => options.loaded.has(name) || options.visibleNames?.has(name) === true
-        )
+        const alreadyLoaded = requested.filter((name) => {
+          if (options.visibleNames?.has(name) === true) return true
+          return includeLoaded !== true && options.loaded.has(name)
+        })
         const alreadySet = new Set(alreadyLoaded)
         const matched = requested
           .filter((name) => byName.has(name) && !alreadySet.has(name))

@@ -281,6 +281,36 @@ const alreadyAvailableLine = (names: ReadonlyArray<string>, runner: string | und
     ? `Already available and callable directly: ${names.join(", ")}.`
     : `Already available and callable via ${runner}: ${names.join(", ")}.`
 
+export const formatConversationDeclarations = (
+  tools: ReadonlyArray<ToolDeclaration>,
+  runner: string | undefined
+): string => {
+  const directOnly = tools.filter((tool) => tool.direct_only === true)
+  const viaRunner = tools.filter((tool) => tool.direct_only !== true)
+  const sections: string[] = []
+  if (viaRunner.length > 0) {
+    const pronoun = viaRunner.length === 1 ? "it" : "them"
+    const callPhrase =
+      runner === undefined ? `call ${pronoun} directly now` : `call ${pronoun} via ${runner}`
+    sections.push(
+      [
+        `Loaded ${viaRunner.length === 1 ? "1 tool" : `${viaRunner.length} tools`}; ${callPhrase}:`,
+        ...viaRunner.map((tool) => formatToolSearchEntry(tool, "typescript"))
+      ].join("\n")
+    )
+  }
+  if (directOnly.length > 0) {
+    const pronoun = directOnly.length === 1 ? "it" : "them"
+    sections.push(
+      [
+        `Loaded ${directOnly.length === 1 ? "1 direct tool" : `${directOnly.length} direct tools`}; call ${pronoun} directly now:`,
+        ...directOnly.map((tool) => formatToolSearchEntry(tool, "summary"))
+      ].join("\n")
+    )
+  }
+  return sections.join("\n")
+}
+
 export const answerToolSearch = (
   id: string,
   raw: unknown,
@@ -305,12 +335,16 @@ export const answerToolSearch = (
     isRecord(decoded) && typeof decoded.limit === "number" && Number.isFinite(decoded.limit)
       ? decoded.limit
       : undefined
+  const format = options.format ?? "summary"
   const found =
     error !== undefined || search === undefined
       ? { tools: [], matched: [], alreadyLoaded: [] }
-      : search.search(limit === undefined ? { query } : { query, limit })
+      : search.search({
+          query,
+          ...(limit === undefined ? {} : { limit }),
+          ...(format === "typescript" ? { includeLoaded: true } : {})
+        })
   const { tools, alreadyLoaded } = found
-  const format = options.format ?? "summary"
   const rawRunner = options.runner?.trim()
   const runner = rawRunner !== undefined && rawRunner.length > 0 ? rawRunner : undefined
   let result = error
@@ -320,14 +354,17 @@ export const answerToolSearch = (
         "No tools matched. Search again with other capability keywords, a group name from the listing, or select:name for an exact tool."
     } else if (tools.length === 0) {
       result = alreadyAvailableLine(alreadyLoaded, runner)
+    } else if (format === "typescript") {
+      result = [
+        formatConversationDeclarations(tools, runner),
+        ...(alreadyLoaded.length === 0 ? [] : [alreadyAvailableLine(alreadyLoaded, runner)])
+      ].join("\n")
     } else {
       const pronoun = tools.length === 1 ? "it" : "them"
-      const callPhrase =
-        runner === undefined ? `call ${pronoun} directly now` : `call ${pronoun} via ${runner}`
       result = [
-        `Loaded ${tools.length === 1 ? "1 tool" : `${tools.length} tools`}; ${callPhrase}:`,
-        ...tools.map((tool) => formatToolSearchEntry(tool, format)),
-        ...(alreadyLoaded.length === 0 ? [] : [alreadyAvailableLine(alreadyLoaded, runner)])
+        `Loaded ${tools.length === 1 ? "1 tool" : `${tools.length} tools`}; call ${pronoun} directly now:`,
+        ...tools.map((tool) => formatToolSearchEntry(tool, "summary")),
+        ...(alreadyLoaded.length === 0 ? [] : [alreadyAvailableLine(alreadyLoaded, undefined)])
       ].join("\n")
     }
   }

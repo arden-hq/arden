@@ -6,6 +6,7 @@ import {
 import { ProviderError } from "@arden-hq/loop/provider-kit"
 import { makeChatCompletionsProvider } from "@arden-hq/loop/providers/chat-completions"
 import type { ModelDefinition } from "../../models/host.js"
+import { CODE_MODE_TOOL } from "../../persistence/tools/tool-roles.js"
 import type { ChatCompletionsServer, DiscoveredModel, DiscoveryInput } from "./discovery.js"
 
 const COMPACTION_SHARE = 0.8
@@ -92,7 +93,11 @@ export const chatCompletionsProvider = (input: {
         baseUrl: connection.baseUrl,
         fetch: connection.fetch,
         ...(connection.key === undefined ? {} : { auth: { headers: async () => headers } }),
-        compat: model.compat
+        compat: {
+          toolDiscovery: "conversation",
+          toolDiscoveryRunner: CODE_MODE_TOOL,
+          ...model.compat
+        }
       })
     ])
   )

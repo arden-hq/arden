@@ -8,7 +8,6 @@ import { scriptAgentKey } from "../../persistence/workflows/script-identity.js"
 import { workflowNodeIdentity } from "../identity.js"
 import {
   CODE_MODE_RUNTIME_NAME,
-  SCRIPT_BINDING_NAMES,
   executeCodeMode,
   readableRuntimeError,
   type CodeModeOutcome
@@ -180,8 +179,6 @@ const failureMessage = (
   const more = counts.size > shown.length ? `, and ${counts.size - shown.length} more` : ""
   return `${message}${where}. Already done before the failure and not undone: ${names}${more}.`
 }
-
-const USER_BINDING_PARAMS = SCRIPT_BINDING_NAMES.map((name) => JSON.stringify(name)).join(", ")
 
 const buildScript = (userCode: string, maxAgents: number, argsJson: string): string => `
     const __rpc = globalThis.tools.call;
@@ -373,9 +370,22 @@ const buildScript = (userCode: string, maxAgents: number, argsJson: string): str
         throw new Error("scripts.run returned an invalid host envelope");
       }
     });
+    Object.assign(globalThis, {
+      tools,
+      describe,
+      agent,
+      parallel,
+      pipeline,
+      phase,
+      log,
+      args,
+      budget,
+      state,
+      scripts
+    });
     try {
-      const __userFn = new __AsyncFunction(${USER_BINDING_PARAMS}, ${JSON.stringify('"use strict";\n')} + __userCode);
-      const __value = await __userFn(tools, describe, agent, parallel, pipeline, phase, log, args, budget, state, scripts);
+      const __userFn = new __AsyncFunction(${JSON.stringify('"use strict";\n')} + __userCode);
+      const __value = await __userFn();
       return { status: "${SCRIPT_ENVELOPE_STATUS.succeeded}", value: __value === undefined ? null : __value, logs: [], phases: __state.phases };
     } catch (error) {
       return {

@@ -434,6 +434,14 @@ const REPLAY_CASES: ReadonlyArray<{
     },
     fields: { text: "attached-body", json: { ok: true } },
     expectSpilledData: true
+  },
+  {
+    label: "oversized 4-space JSON with escaped slashes and >2^53 integer",
+    content: `{\n    "bigId": 9007199254740993,\n    "url": "https:\\/\\/example.com\\/a",\n    "pad": "${"q".repeat(55_000)}"\n}`,
+    preview: "Non-canonical JSON",
+    data: null,
+    fields: undefined,
+    expectSpilledData: false
   }
 ]
 

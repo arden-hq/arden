@@ -46,7 +46,9 @@ const COMPAT_FIELDS = {
   imageInput: Schema.Boolean,
   parallelToolCalls: Schema.Boolean,
   cacheControl: Schema.Literals(["anthropic", "none"] as const),
-  toolChoiceNone: Schema.Literals(["enforced", "unenforced"] as const)
+  toolChoiceNone: Schema.Literals(["enforced", "unenforced"] as const),
+  toolDiscovery: Schema.Literals(["mutate_tools", "conversation"] as const),
+  toolDiscoveryRunner: Text(128)
 } satisfies Record<keyof ChatCompletionsCompat, Schema.Top>
 
 const StoredCompatSchema = Schema.Struct({
@@ -58,7 +60,9 @@ const StoredCompatSchema = Schema.Struct({
   imageInput: Schema.optionalKey(COMPAT_FIELDS.imageInput),
   parallelToolCalls: Schema.optionalKey(COMPAT_FIELDS.parallelToolCalls),
   cacheControl: Schema.optionalKey(COMPAT_FIELDS.cacheControl),
-  toolChoiceNone: Schema.optionalKey(COMPAT_FIELDS.toolChoiceNone)
+  toolChoiceNone: Schema.optionalKey(COMPAT_FIELDS.toolChoiceNone),
+  toolDiscovery: Schema.optionalKey(COMPAT_FIELDS.toolDiscovery),
+  toolDiscoveryRunner: Schema.optionalKey(COMPAT_FIELDS.toolDiscoveryRunner)
 } satisfies Record<keyof ChatCompletionsCompat, Schema.Top>)
 
 const StoredChatModelSchema = Schema.Struct({

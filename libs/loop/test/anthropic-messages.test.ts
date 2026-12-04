@@ -488,10 +488,7 @@ describe("Anthropic Messages provider", () => {
         {
           type: "tool_result",
           tool_use_id: "toolu_search_1",
-          content: [
-            { type: "text", text: "Loaded email_send" },
-            { type: "tool_reference", tool_name: "email_send" }
-          ],
+          content: [{ type: "tool_reference", tool_name: "email_send" }],
           cache_control: { type: "ephemeral" }
         }
       ]
@@ -551,10 +548,7 @@ describe("Anthropic Messages provider", () => {
         {
           type: "tool_result",
           tool_use_id: "toolu_search_2",
-          content: [
-            { type: "text", text: "Loaded set_chat_summary, email_send" },
-            { type: "tool_reference", tool_name: "email_send" }
-          ],
+          content: [{ type: "tool_reference", tool_name: "email_send" }],
           cache_control: { type: "ephemeral" }
         }
       ]
@@ -600,10 +594,7 @@ describe("Anthropic Messages provider", () => {
         {
           type: "tool_result",
           tool_use_id: "toolu_search_3",
-          content: [
-            { type: "text", text: "Loaded email_send" },
-            { type: "tool_reference", tool_name: "email_send" }
-          ],
+          content: [{ type: "tool_reference", tool_name: "email_send" }],
           cache_control: { type: "ephemeral" }
         }
       ]

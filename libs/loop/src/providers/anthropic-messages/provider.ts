@@ -339,12 +339,7 @@ const searchResultContent = (
   ]
   if (refs.length === 0)
     return call.result === undefined || call.result.length === 0 ? MISSING_TOOL_OUTPUT : call.result
-  return [
-    ...(call.result === undefined || call.result.length === 0
-      ? []
-      : [{ type: "text" as const, text: call.result }]),
-    ...refs.map((tool_name) => ({ type: "tool_reference" as const, tool_name }))
-  ]
+  return refs.map((tool_name) => ({ type: "tool_reference" as const, tool_name }))
 }
 
 const requestBetas = (

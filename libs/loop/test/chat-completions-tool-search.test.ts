@@ -207,6 +207,11 @@ describe("Chat Completions client tool search", () => {
         required: ["to"]
       }
     }
+    const codeModeTool = {
+      name: "code_mode",
+      description: "Run JavaScript code.",
+      parameters: { type: "object", properties: { code: { type: "string" } } }
+    }
     const conversationSearch = makeToolSearch({
       catalog: [
         {
@@ -224,7 +229,7 @@ describe("Chat Completions client tool search", () => {
         }
       ],
       loaded: new Set(),
-      visibleNames: new Set([weather.name])
+      visibleNames: new Set([weather.name, codeModeTool.name])
     })
     const conversationSearchTool = {
       type: "function",
@@ -257,6 +262,7 @@ describe("Chat Completions client tool search", () => {
       await collect(
         cc.stream(
           searchRequest({
+            tools: [weather, codeModeTool],
             deferredTools: [shell, richMail],
             toolSearch: conversationSearch
           })
@@ -293,6 +299,7 @@ describe("Chat Completions client tool search", () => {
     await collect(
       cc.stream(
         searchRequest({
+          tools: [weather, codeModeTool],
           deferredTools: [shell, richMail],
           toolSearch: conversationSearch,
           messages: [
@@ -305,8 +312,136 @@ describe("Chat Completions client tool search", () => {
     )
 
     expect(transport.requests.map((sent) => recordOf(sent.body).tools)).toEqual([
-      [wire(weather), conversationSearchTool],
-      [wire(weather), conversationSearchTool]
+      [wire(weather), wire(codeModeTool), conversationSearchTool],
+      [wire(weather), wire(codeModeTool), conversationSearchTool]
+    ])
+    const turn2Messages = recordOf(transport.requests[1]?.body).messages as ReadonlyArray<{
+      role: string
+      content: string
+    }>
+    expect(
+      turn2Messages.some((m) =>
+        m.content.includes("`shell_run(args?: { command?: string }): Promise<unknown>`")
+      )
+    ).toBe(true)
+  })
+
+  it("declares direct_only deferred tools in body.tools in conversation mode and re-emits signatures on select", async () => {
+    const codeModeTool = {
+      name: "code_mode",
+      description: "Run JavaScript code.",
+      parameters: { type: "object", properties: { code: { type: "string" } } }
+    }
+    const directOnlyTool = {
+      name: "script_save",
+      description: "Save a reusable script.",
+      parameters: {
+        type: "object",
+        properties: { slug: { type: "string" } },
+        required: ["slug"]
+      },
+      direct_only: true
+    }
+    const search = makeToolSearch({
+      catalog: [
+        { declaration: shell, meta: { name: shell.name, deferred: true, group: "system" } },
+        {
+          declaration: directOnlyTool,
+          meta: { name: directOnlyTool.name, deferred: true, direct_only: true, group: "scripts" }
+        }
+      ],
+      loaded: new Set(["shell_run"]),
+      visibleNames: new Set([weather.name, codeModeTool.name])
+    })
+    const { provider: cc, transport } = provider(
+      [
+        () =>
+          sseResponse([
+            searchChunk("s_mix", '{"query":"select:shell_run,script_save"}'),
+            llamaChunk({}, "tool_calls"),
+            "[DONE]"
+          ]),
+        answered("Done.")
+      ],
+      { compat: { toolDiscovery: "conversation", toolDiscoveryRunner: "code_mode" } }
+    )
+
+    const turn1 = completionOf(
+      await collect(
+        cc.stream(
+          searchRequest({
+            tools: [weather, codeModeTool],
+            deferredTools: [shell, directOnlyTool],
+            toolSearch: search
+          })
+        )
+      )
+    )
+    expect(turn1.message.provider_tool_calls?.[0]?.result).toContain(
+      "`shell_run(args?: { command?: string }): Promise<unknown>`"
+    )
+    expect(turn1.message.provider_tool_calls?.[0]?.result).toContain("call it directly now")
+    expect(turn1.message.provider_tool_calls?.[0]?.result).toContain("- script_save:")
+
+    const stored: AssistantMessage = {
+      role: ROLE.assistant,
+      content: "",
+      provider_tool_calls: defined(turn1.message.provider_tool_calls ?? undefined, "search calls"),
+      output_parts: defined(turn1.message.output_parts ?? undefined, "output parts"),
+      origin: defined(turn1.message.origin, "origin")
+    }
+    await collect(
+      cc.stream(
+        searchRequest({
+          tools: [weather, codeModeTool],
+          deferredTools: [shell, directOnlyTool],
+          toolSearch: search,
+          messages: [{ role: ROLE.user, content: "Save script." }, stored]
+        })
+      )
+    )
+    const turn2ToolNames = (
+      recordOf(transport.requests[1]?.body).tools as ReadonlyArray<{ function: { name: string } }>
+    ).map((t) => t.function.name)
+    expect(turn2ToolNames).toEqual(["weather", "code_mode", "tool_search", "script_save"])
+  })
+
+  it("falls back to mutate_tools when toolDiscoveryRunner is absent from request.tools", async () => {
+    const { provider: cc, transport } = provider(
+      [
+        () =>
+          sseResponse([
+            searchChunk("s_fb", '{"query":"shell"}'),
+            llamaChunk({}, "tool_calls"),
+            "[DONE]"
+          ]),
+        answered("Done.")
+      ],
+      {
+        compat: {
+          toolDiscovery: "conversation",
+          toolDiscoveryRunner: "code_mode"
+        }
+      }
+    )
+
+    const turn1 = completionOf(await collect(cc.stream(searchRequest())))
+    expect(turn1.message.provider_tool_calls?.[0]?.result).toBe(SHELL_LOADED)
+
+    const stored: AssistantMessage = {
+      role: ROLE.assistant,
+      content: "",
+      provider_tool_calls: defined(turn1.message.provider_tool_calls ?? undefined, "search calls"),
+      output_parts: defined(turn1.message.output_parts ?? undefined, "output parts"),
+      origin: defined(turn1.message.origin, "origin")
+    }
+    await collect(
+      cc.stream(searchRequest({ messages: [{ role: ROLE.user, content: "List." }, stored] }))
+    )
+
+    expect(transport.requests.map((sent) => recordOf(sent.body).tools)).toEqual([
+      [wire(weather), searchTool],
+      [wire(weather), searchTool, wire(shell)]
     ])
   })
 })

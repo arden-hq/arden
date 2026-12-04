@@ -254,6 +254,7 @@ export const partitionToolEntries = (
       description: entry.description,
       parameters: entry.parameters,
       ...(entry.meta.hosted === true ? { hosted: true } : {}),
+      ...(entry.meta.direct_only === true ? { direct_only: true } : {}),
       ...(entry.meta.group === undefined ? {} : { group: entry.meta.group })
     }
     if (entry.meta.deferred === true) deferred.push(declaration)
@@ -268,7 +269,10 @@ const developerRecord = (
   kind: "tool-change" | "tool-load",
   content: string,
   tools?:
-    | { readonly removed_tools: ReadonlyArray<string> }
+    | {
+        readonly added_tools?: ReadonlyArray<string>
+        readonly removed_tools?: ReadonlyArray<string>
+      }
     | { readonly loaded_tools: ReadonlyArray<string> }
 ): DeveloperRecord => ({ message_id: messageId(kind), role: ROLE.developer, content, ...tools })
 
@@ -288,7 +292,10 @@ const toolsChangedRecord = (
       ...(added.length === 0 ? [] : [`Now found by tool search: ${added.join(", ")}.`]),
       ...(removed.length === 0 ? [] : [`No longer available: ${removed.join(", ")}.`])
     ].join(" "),
-    removed.length === 0 ? undefined : { removed_tools: removed }
+    {
+      ...(added.length === 0 ? {} : { added_tools: added }),
+      ...(removed.length === 0 ? {} : { removed_tools: removed })
+    }
   )
 }
 
@@ -311,6 +318,23 @@ const preloadRecord = (
 const hasDeferredCatalog = (messages: ReadonlyArray<ChatMessage>): boolean =>
   messages.some((message) => message.role === ROLE.developer && message.deferred_catalog === true)
 
+const announcedDeferredNames = (
+  messages: ReadonlyArray<ChatMessage>
+): ReadonlySet<string> | undefined => {
+  let announced: Set<string> | undefined
+  for (const message of messages) {
+    if (message.role !== ROLE.developer) continue
+    if (message.deferred_catalog === true) {
+      announced = new Set(message.deferred_catalog_names ?? [])
+      continue
+    }
+    if (announced === undefined) continue
+    for (const name of message.added_tools ?? []) announced.add(name)
+    for (const name of message.removed_tools ?? []) announced.delete(name)
+  }
+  return announced
+}
+
 export const deferredCatalogRecord = (
   deferred: ReadonlyArray<ToolDeclaration>
 ): DeveloperRecord | undefined =>
@@ -320,7 +344,8 @@ export const deferredCatalogRecord = (
         message_id: messageId("tool-catalog"),
         role: ROLE.developer,
         content: `Deferred tools by group (load with tool_search before calling):\n${formatDeferredCatalog(deferred)}`,
-        deferred_catalog: true
+        deferred_catalog: true,
+        deferred_catalog_names: deferred.map((tool) => tool.name).sort()
       }
 
 export const syncDeferredToolHistory = (input: {
@@ -330,7 +355,8 @@ export const syncDeferredToolHistory = (input: {
   readonly loaded: Set<string>
   readonly preloadTools: ReadonlyArray<string> | undefined
 }): ReadonlySet<string> => {
-  const changed = toolsChangedRecord(input.previousNames, input.activeDeferred)
+  const previous = input.previousNames ?? announcedDeferredNames(input.history.messages)
+  const changed = toolsChangedRecord(previous, input.activeDeferred)
   if (changed !== undefined) {
     input.history.append(changed)
     for (const name of changed.removed_tools ?? []) input.loaded.delete(name)
