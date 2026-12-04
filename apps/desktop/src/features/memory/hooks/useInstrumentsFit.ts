@@ -6,12 +6,16 @@ import { useLatest } from "@/lib/react/useLatest";
 
 export function useInstrumentsFit(
   layoutRef: RefObject<HTMLDivElement | null>,
-  tabCount: number
-): { collapsed: boolean; toggle: () => void } {
+  mounted: boolean
+): {
+  collapsed: boolean;
+  toggle: () => void;
+} {
   const [collapsed, setCollapsed] = useState(false);
   const collapsedRef = useLatest(collapsed);
   const collapsedByFit = useRef(false);
   const fitOverride = useRef(false);
+  const lastWidth = useRef<number | null>(null);
 
   const sync = () => {
     const root = layoutRef.current;
@@ -28,19 +32,23 @@ export function useInstrumentsFit(
         measureCssLength("--selection-track-gap", instruments) +
         measureCssLength("--selection-track-padding", instruments) * 2
     );
-    if (Number.isFinite(width))
-      root.style.setProperty("--memory-instrument-expanded-width", `${width}px`);
-
     const rootFontSize =
       Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     const rawRoom = getComputedStyle(root).getPropertyValue("--instrument-expanded-room").trim();
     const room = rawRoom.endsWith("rem")
       ? Number.parseFloat(rawRoom) * rootFontSize
       : Number.parseFloat(rawRoom);
+    const availableRoom =
+      instruments.getBoundingClientRect().right - tabStrip.getBoundingClientRect().left;
+
+    if (Number.isFinite(width) && lastWidth.current !== width) {
+      lastWidth.current = width;
+      root.style.setProperty("--memory-instrument-expanded-width", `${width}px`);
+    }
+
     if (!Number.isFinite(room)) return;
 
-    const shouldCollapse =
-      instruments.getBoundingClientRect().right - tabStrip.getBoundingClientRect().left < room;
+    const shouldCollapse = availableRoom < room;
     if (!shouldCollapse) fitOverride.current = false;
     if (shouldCollapse && !fitOverride.current && !collapsedRef.current) {
       collapsedByFit.current = true;
@@ -64,7 +72,7 @@ export function useInstrumentsFit(
         : [];
     },
     sync,
-    [collapsed, collapsedRef, layoutRef, tabCount],
+    [collapsedRef, layoutRef, mounted],
     { beforePaint: true, immediate: true }
   );
   useEventListener(window, "resize", sync, { beforePaint: true });

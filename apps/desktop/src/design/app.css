@@ -216,9 +216,13 @@ body.quick-capture-mode .window-drag-region {
   .skip-to-content,
   .arden-resize-handle,
   .find-bar,
-  .surface-popover
+  .surface-popover,
+  .mw-tab-strip,
+  .mw-instruments,
+  .browser-preview,
+  [data-no-drag]
 ),
-:is(.surface-head, header, .shell-nav)
+:is(.surface-head, header, .shell-nav, [data-no-drag-controls])
   :is(
     a,
     button,

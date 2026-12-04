@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { getPageHistory } from "@/api/memoryPageEdits";
-import { getPageLinks } from "@/api/memoryPageLinks";
+import { getPageLinks, type KnownLinkPage } from "@/api/memoryPageLinks";
 import type {
   MemoryArtifactDetail,
   PageEditHistory,
@@ -17,6 +17,23 @@ export type MemoryInspectorPane = "links" | "activity";
 
 const OPEN_KEY = "arden.desktop.memory.inspectorOpen";
 const PANE_KEY = "arden.desktop.memory.ctxPane";
+const LINKS_CACHE_CAP = 32;
+
+interface LinksCache {
+  readonly generation: string;
+  readonly entries: ReadonlyMap<string, PageLinks>;
+}
+
+function putCachedLinks(cache: LinksCache, generation: string, links: PageLinks): LinksCache {
+  const next = new Map(cache.generation === generation ? cache.entries : undefined);
+  next.delete(links.path);
+  next.set(links.path, links);
+  if (next.size > LINKS_CACHE_CAP) {
+    const oldest = next.keys().next().value;
+    if (oldest !== undefined) next.delete(oldest);
+  }
+  return { generation, entries: next };
+}
 
 interface Settled<T> {
   readonly request: string;
@@ -26,11 +43,15 @@ interface Settled<T> {
 
 export function useMemoryInspector({
   selectedPath,
+  selectedRevision,
+  artifacts,
   activeDetail,
   visibleDetail,
   contentRefreshKey
 }: {
   selectedPath: string | null;
+  selectedRevision: string | null;
+  artifacts: readonly KnownLinkPage[];
   activeDetail: MemoryArtifactDetail | null;
   visibleDetail: MemoryArtifactDetail | null;
   contentRefreshKey: number;
@@ -57,6 +78,10 @@ export function useMemoryInspector({
     return v === "links" || v === "activity" ? v : "links";
   });
   const [linksSettled, setLinksSettled] = useState<Settled<PageLinks> | null>(null);
+  const [linksCache, setLinksCache] = useState<LinksCache>(() => ({
+    generation: "",
+    entries: new Map()
+  }));
   const [historySettled, setHistorySettled] = useState<Settled<{
     readonly path: string;
     readonly history: PageEditHistory;
@@ -75,33 +100,64 @@ export function useMemoryInspector({
     historyReqId.current += 1;
   });
 
+  const currentDetail = visibleDetail ?? activeDetail;
   const shouldLoadLinks =
-    open || (activeDetail?.path === selectedPath && activeDetail.content.includes("[["));
-  const linksRequest = [selectedPath, shouldLoadLinks, contentRefreshKey, linksRefreshKey].join(
-    "\u0000"
-  );
-  const links = linksSettled?.request === linksRequest ? linksSettled : null;
+    open || (currentDetail?.path === selectedPath && currentDetail.content.includes("[["));
+  const artifactsFingerprint = artifacts
+    .map((page) => `${page.path}\u0001${page.revision ?? ""}`)
+    .join("\u0002");
+  const linksGeneration = `${contentRefreshKey}\u0000${linksRefreshKey}\u0000${artifactsFingerprint}`;
+  const cachedLinksEntry =
+    selectedPath !== null && linksCache.generation === linksGeneration
+      ? linksCache.entries.get(selectedPath)
+      : undefined;
+  const cachedLinks =
+    cachedLinksEntry !== undefined &&
+    selectedRevision !== null &&
+    cachedLinksEntry.revision === selectedRevision
+      ? cachedLinksEntry
+      : null;
+  const linksRequest = [
+    selectedPath,
+    shouldLoadLinks,
+    contentRefreshKey,
+    linksRefreshKey,
+    artifactsFingerprint
+  ].join("\u0000");
+  const settledLinks = linksSettled?.request === linksRequest ? linksSettled : null;
+  const links =
+    settledLinks ??
+    (cachedLinks !== null ? { request: linksRequest, value: cachedLinks, error: null } : null);
   const loadsHistory = Boolean(selectedPath) && open && pane === "activity";
   const historyRequest = [selectedPath, open, pane, contentRefreshKey].join("\u0000");
   const history = historySettled?.request === historyRequest ? historySettled : null;
-  const currentRequests = useLatest({ links: linksRequest, history: historyRequest });
+  const currentRequests = useLatest({
+    links: linksRequest,
+    history: historyRequest,
+    linksGeneration
+  });
+  const artifactsRef = useLatest(artifacts);
 
   useAsyncWork(
     (signal) => {
-      if (!selectedPath || !shouldLoadLinks) return;
+      if (!selectedPath || !shouldLoadLinks || cachedLinks !== null) return;
       const id = ++linksReqId.current;
-      return getPageLinks({ path: selectedPath, limit: 100, offset: 0 }, { signal }).then(
-        (value) =>
-          !signal.aborted &&
-          linksReqId.current === id &&
-          setLinksSettled({ request: linksRequest, value, error: null }),
+      return getPageLinks(
+        { path: selectedPath, limit: 100, offset: 0, knownPages: artifactsRef.current },
+        { signal }
+      ).then(
+        (value) => {
+          if (signal.aborted || linksReqId.current !== id) return;
+          setLinksSettled({ request: linksRequest, value, error: null });
+          setLinksCache((cur) => putCachedLinks(cur, linksGeneration, value));
+        },
         (reason: unknown) =>
           !signal.aborted &&
           linksReqId.current === id &&
           setLinksSettled({ request: linksRequest, value: null, error: userErrorText(reason) })
       );
     },
-    [linksRequest]
+    [artifactsRef, cachedLinks, linksGeneration, linksRequest, selectedPath, shouldLoadLinks]
   );
 
   useAsyncWork(
@@ -163,6 +219,7 @@ export function useMemoryInspector({
         error: null
       });
       setLinksSettled({ request: reqs.links, value: nextLinks, error: null });
+      setLinksCache((cur) => putCachedLinks(cur, reqs.linksGeneration, nextLinks));
     }
   };
 }

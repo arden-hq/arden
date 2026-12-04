@@ -28,6 +28,35 @@ import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useMounted } from "@/lib/react/useMounted";
 import { useOnMount } from "@/lib/react/useOnMount";
 
+const DETAIL_CACHE_CAP = 32;
+
+interface DetailCache {
+  readonly generation: number;
+  readonly entries: ReadonlyMap<string, MemoryArtifactDetail>;
+}
+
+function putCachedDetail(
+  cache: DetailCache,
+  generation: number,
+  detail: MemoryArtifactDetail
+): DetailCache {
+  const next = new Map(cache.generation === generation ? cache.entries : undefined);
+  next.delete(detail.path);
+  next.set(detail.path, detail);
+  if (next.size > DETAIL_CACHE_CAP) {
+    const oldest = next.keys().next().value;
+    if (oldest !== undefined) next.delete(oldest);
+  }
+  return { generation, entries: next };
+}
+
+function dropCachedDetail(cache: DetailCache, path: string): DetailCache {
+  if (!cache.entries.has(path)) return cache;
+  const next = new Map(cache.entries);
+  next.delete(path);
+  return { generation: cache.generation, entries: next };
+}
+
 interface SummariesBridge {
   setArtifacts: Dispatch<SetStateAction<MemoryArtifactSummary[]>>;
   load: (onAccepted?: () => void) => Promise<boolean>;
@@ -82,6 +111,10 @@ export function useMemoryDocument({
   clearRestoreError: () => void;
 } {
   const [contentLoading, setContentLoading] = useState(false);
+  const [detailCache, setDetailCache] = useState<DetailCache>(() => ({
+    generation: 0,
+    entries: new Map()
+  }));
   const { error: contentError, fail: setContentError } = useMutationState();
   const [contentNotice, setContentNotice] = useState<string | null>(null);
   const [contentRefreshKey, setContentRefreshKey] = useState(0);
@@ -106,6 +139,14 @@ export function useMemoryDocument({
 
   const selectedPath = selectedArtifact?.path;
   const selectedRevision = selectedArtifact?.revision;
+  const selectedPageId = selectedArtifact?.pageId ?? undefined;
+  const cachedEntry =
+    selectedPath !== undefined && detailCache.generation === contentRefreshKey
+      ? detailCache.entries.get(selectedPath)
+      : undefined;
+  const cachedDetail =
+    cachedEntry !== undefined && cachedEntry.revision === selectedRevision ? cachedEntry : null;
+
   useAsyncWork(
     (signal) => {
       if (selectedPath === undefined) {
@@ -113,19 +154,27 @@ export function useMemoryDocument({
         setContentLoading(false);
         return;
       }
+      if (cachedDetail !== null) {
+        setActiveDetail((cur) => (cur === cachedDetail ? cur : cachedDetail));
+        setContentLoading(false);
+        setContentError(null);
+        return;
+      }
       setActiveDetail((cur) => (cur?.path === selectedPath ? cur : null));
       setContentLoading(true);
       setContentError(null);
-      readMemoryArtifactDetail(selectedPath, { signal })
+      readMemoryArtifactDetail(selectedPath, { signal, pageId: selectedPageId })
         .then(({ artifact: detail }) => {
           if (signal.aborted || !mountedRef.current) return;
           setActiveDetail(detail);
+          setDetailCache((cur) => putCachedDetail(cur, contentRefreshKey, detail));
           if (detail.revision !== selectedRevision) updateRevision(detail.path, detail.revision);
         })
         .catch((reason: unknown) => {
           if (signal.aborted || !mountedRef.current) return;
           if (isMissingArtifactError(reason)) {
             setArtifacts((cur) => cur.filter((a) => a.path !== selectedPath));
+            setDetailCache((cur) => dropCachedDetail(cur, selectedPath));
             if (!mutationPendingRef.current) clearSelection(selectedPath);
             setActiveDetail(null);
             setContentNotice("That memory note changed or disappeared; refreshed the index.");
@@ -139,11 +188,13 @@ export function useMemoryDocument({
         });
     },
     [
+      cachedDetail,
       clearSelection,
       contentRefreshKey,
       load,
       mountedRef,
       mutationPendingRef,
+      selectedPageId,
       selectedPath,
       selectedRevision,
       setActiveDetail,
@@ -159,7 +210,7 @@ export function useMemoryDocument({
     activeDetail.path === selectedArtifact.path &&
     activeDetail.revision === selectedArtifact.revision
       ? activeDetail
-      : null;
+      : cachedDetail;
 
   const restore = async (inspector: {
     begin: () => void;
@@ -195,6 +246,10 @@ export function useMemoryDocument({
           const { content: _c, editableContent: _e, frontmatter: _f, ...summary } = artifact;
           setArtifacts((cur) => cur.map((a) => (a.path === artifact.path ? summary : a)));
           setActiveDetail(artifact);
+          setDetailCache({
+            generation: contentRefreshKey,
+            entries: new Map([[artifact.path, artifact]])
+          });
           setContentError(null);
           setContentNotice(notice);
           setDiffClosing(true);
@@ -228,6 +283,10 @@ export function useMemoryDocument({
           }
         } catch (reason: unknown) {
           if (gone()) return;
+          if (wikiRevisionConflict(reason)) {
+            setDetailCache((cur) => dropCachedDetail(cur, page.path));
+            setContentRefreshKey((k) => k + 1);
+          }
           restoreState.fail(restoreErrorText(reason));
         }
       })
@@ -243,6 +302,8 @@ export function useMemoryDocument({
         await archiveMemoryArtifact({ path: page.path, baseRevision: page.revision });
         clearDraft(page.path, page.revision);
         setTabs((cur) => cur.filter((p) => p !== page.path));
+        setDetailCache((cur) => dropCachedDetail(cur, page.path));
+        setContentRefreshKey((k) => k + 1);
         clearSelection(page.path);
         setActiveDetail((cur) => (cur?.path === page.path ? null : cur));
         setContentNotice(`Archived ${page.title}.`);

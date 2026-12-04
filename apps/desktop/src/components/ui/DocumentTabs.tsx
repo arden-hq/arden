@@ -151,6 +151,7 @@ export function DocumentTabs({
     <Button
       iconOnly
       size="2xs"
+      iconFootprint="inline"
       data-reveal={selected ? undefined : true}
       title={closeLabel}
       aria-label={closeLabel}
@@ -184,7 +185,7 @@ export function DocumentTabs({
             <Line
               key={tab.id}
               part="doc-tab"
-              skin="[--line-over-main-pad:var(--pill-tab-pad)] [--line-pad-start:var(--pill-tab-pad)] [--line-inset-end:var(--pill-tab-pad)] [--end-control:var(--control-size-2xs)] [--end-host-radius:var(--r-control)] [--line-end-min:calc((var(--control-size-sm)-var(--end-control))/2)] flex-none min-h-[var(--control-size-sm)] rounded-control text-muted type-body whitespace-nowrap transition-[color,background] duration-fast ease-out hover:text-ink data-[selected=true]:text-ink data-[selected=true]:bg-fill-selected data-[field=true]:w-[clamp(8rem,40cqi,22rem)] data-[field=true]:max-w-full data-[field=true]:focus-within:shadow-[var(--focus-ring-inset)] [&[data-closable=true]:not([data-selected=true]):is(:hover,:focus-within)_.arden-tab-content]:[mask-image:linear-gradient(to_right,black_calc(100%-(var(--line-pad-end)+var(--end-control)-var(--pill-tab-pad))-var(--space-3)),transparent_calc(100%-(var(--line-pad-end)+var(--end-control)-var(--pill-tab-pad))))]"
+              skin="[--line-gap:var(--space-1)] [--line-pad-start:var(--pill-tab-pad)] [--line-inset-end:var(--pill-tab-pad)] [--end-control:var(--control-lane-inline-width)] [--end-host-radius:var(--r-control)] [--line-end-min:calc((var(--control-size-sm)-var(--end-control))/2)] flex-none min-h-[var(--control-size-sm)] rounded-control text-muted type-body whitespace-nowrap transition-[color,background] duration-fast ease-out hover:text-ink data-[selected=true]:text-ink data-[selected=true]:bg-fill-selected data-[field=true]:w-[clamp(8rem,40cqi,22rem)] data-[field=true]:max-w-full data-[field=true]:focus-within:shadow-[var(--focus-ring-inset)]"
               data={{
                 "data-reveal-scope": "",
                 "data-selected": selected ? "true" : undefined,
@@ -200,7 +201,6 @@ export function DocumentTabs({
                   ? undefined
                   : {
                       kind: "icon",
-                      place: selected ? undefined : "over",
                       node: closeButton(tab, tab.closeLabel, selected)
                     }
               }

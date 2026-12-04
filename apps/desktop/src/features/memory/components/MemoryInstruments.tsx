@@ -139,20 +139,22 @@ export function MemoryInstruments({
             <SquarePen aria-hidden />
           </Button>
         </Tooltip>
-        {!editing && detail?.editable && detail.pageId && (
-          <Button
-            iconOnly
-            size="sm"
-            iconFootprint="padded"
-            title="Page actions"
-            aria-label="Page actions"
-            aria-haspopup="menu"
-            disabled={pageMutationPending || reviewPending}
-            onClick={(event) => openPageMenu({ ...menuUnder(event, "start"), page: detail })}
-          >
-            <MoreHorizontal size={ICON.MD} aria-hidden />
-          </Button>
-        )}
+        <Button
+          iconOnly
+          size="sm"
+          iconFootprint="padded"
+          title="Page actions"
+          aria-label="Page actions"
+          aria-haspopup="menu"
+          disabled={
+            editing || pageMutationPending || reviewPending || !detail?.editable || !detail.pageId
+          }
+          onClick={(event) => {
+            if (detail) openPageMenu({ ...menuUnder(event, "start"), page: detail });
+          }}
+        >
+          <MoreHorizontal size={ICON.MD} aria-hidden />
+        </Button>
       </div>
       <Button
         iconOnly

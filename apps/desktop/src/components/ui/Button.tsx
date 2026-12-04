@@ -69,7 +69,7 @@ const ICON_SIZE_CLASS: Record<ButtonSize, string> = {
 
 const ICON_FOOTPRINT_CLASS: Record<ButtonPropsIconFootprint, string> = {
   inline:
-    "[--icon-size:var(--control-lane-inline-glyph)] [--icon-button-size:var(--control-lane-inline-width)] w-[var(--control-lane-inline-width)] h-[var(--control-lane-inline-height)] rounded-tag",
+    "[--icon-size:var(--control-lane-inline-glyph)] [--icon-button-size:var(--control-lane-inline-width)] w-[var(--control-lane-inline-width)] h-[var(--control-lane-inline-height)] rounded-[var(--end-control-radius,var(--r-tag))]",
   row: "[--icon-size:var(--control-lane-row-glyph)] [--icon-button-size:var(--control-lane-row-width)] w-[var(--control-lane-row-width)] h-[var(--control-lane-row-height)] rounded-tag",
   padded:
     "[--icon-button-size:calc(var(--icon-size)+var(--button-pad-inline-sm)*2)] w-[calc(var(--icon-size)+var(--button-pad-inline-sm)*2)] h-[var(--control-size-sm)]"

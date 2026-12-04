@@ -5,11 +5,23 @@ import { loadPages, resolvePageOrThrow } from "@/api/memoryArtifacts";
 
 type MemoryLinkDirection = "outgoing" | "backlink";
 
+type LinkPageRef = {
+  readonly pageId: string;
+  readonly path: string;
+  readonly version: string;
+};
+
+export interface KnownLinkPage {
+  readonly pageId?: string | null | undefined;
+  readonly path: string;
+  readonly revision: string | null;
+}
+
 function mappedLink(
   link: WikiLink,
-  current: WikiPageSummary,
+  current: LinkPageRef,
   direction: MemoryLinkDirection,
-  pagesById: ReadonlyMap<string, WikiPageSummary>
+  pagesById: ReadonlyMap<string, LinkPageRef>
 ): MemoryLink {
   const source = direction === "outgoing" ? current : pagesById.get(link.sourcePageId);
   const resolved =
@@ -33,16 +45,53 @@ export interface PageLinksParams {
   path: string;
   limit?: number;
   offset?: number;
+  knownPages?: readonly KnownLinkPage[] | undefined;
 }
 
 export async function getPageLinks(
   params: PageLinksParams,
   options: { signal?: AbortSignal | undefined } = {}
 ): Promise<PageLinks> {
-  const pages = await loadPages(options.signal);
-  const current = resolvePageOrThrow(pages, params.path);
+  const knownCurrent = params.knownPages?.find(
+    (page): page is KnownLinkPage & { readonly pageId: string; readonly revision: string } =>
+      page.path === params.path && page.pageId != null && page.revision !== null
+  );
+  let current: LinkPageRef;
+  let pagesById: Map<string, LinkPageRef>;
+  const usedKnownPages = knownCurrent !== undefined && params.knownPages !== undefined;
+  if (usedKnownPages && params.knownPages !== undefined) {
+    current = {
+      pageId: knownCurrent.pageId,
+      path: knownCurrent.path,
+      version: knownCurrent.revision
+    };
+    pagesById = new Map();
+    for (const page of params.knownPages) {
+      if (page.pageId != null && page.revision !== null)
+        pagesById.set(page.pageId, {
+          pageId: page.pageId,
+          path: page.path,
+          version: page.revision
+        });
+    }
+  } else {
+    const pages: readonly WikiPageSummary[] = await loadPages(options.signal);
+    const resolved = resolvePageOrThrow(pages, params.path);
+    current = resolved;
+    pagesById = new Map(pages.map((page) => [page.pageId, page]));
+  }
   const report = await readWikiPageLinks(current.pageId, { signal: options.signal });
-  const pagesById = new Map(pages.map((page) => [page.pageId, page]));
+  if (usedKnownPages) {
+    const missingRef =
+      report.backlinks.some((link) => !pagesById.has(link.sourcePageId)) ||
+      report.outgoing.some(
+        (link) => link.status === WIKI_LINK_STATUS.resolved && !pagesById.has(link.targetPageId)
+      );
+    if (missingRef) {
+      const pages: readonly WikiPageSummary[] = await loadPages(options.signal);
+      pagesById = new Map(pages.map((page) => [page.pageId, page]));
+    }
+  }
   const limit = params.limit ?? 100;
   const offset = params.offset ?? 0;
   const outgoing = report.outgoing.map((link) => mappedLink(link, current, "outgoing", pagesById));

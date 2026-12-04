@@ -70,7 +70,7 @@ export function ArtifactMemoryView(): React.JSX.Element {
 
   const { collapsed: instrumentsCollapsed, toggle: toggleInstruments } = useInstrumentsFit(
     layoutRef,
-    tabs.length
+    !workspaceEmpty && tabs.length > 0
   );
 
   useAsyncWork(() => summaries.load(), [summaries.load]);
@@ -125,7 +125,7 @@ export function ArtifactMemoryView(): React.JSX.Element {
   });
 
   const edit = useMemoryEditing({
-    detail: activeDetail,
+    detail: doc.visibleDetail ?? activeDetail,
     visibleDetail: doc.visibleDetail,
     selectedPath,
     layoutRef,
@@ -137,6 +137,8 @@ export function ArtifactMemoryView(): React.JSX.Element {
 
   const inspector = useMemoryInspector({
     selectedPath,
+    selectedRevision: nav.selectedArtifact?.revision ?? null,
+    artifacts: summaries.artifacts,
     activeDetail,
     visibleDetail: doc.visibleDetail,
     contentRefreshKey: doc.contentRefreshKey

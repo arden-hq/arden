@@ -49,11 +49,14 @@
     --memory-instrument-expanded-width,
     var(--instrument-min-expanded-width)
   );
-  padding-top: var(--mw-head-height);
   transition:
     opacity var(--motion-base) var(--smooth-out),
     transform var(--motion-base) var(--smooth-out),
     filter var(--motion-base) var(--smooth-out);
+}
+
+.memory-surface [data-memory-zone="workspace"] > [data-notice-slot] {
+  margin-top: var(--mw-head-height);
 }
 
 .memory-surface .memory-ws.instruments-collapsed [data-memory-zone="workspace"] {
@@ -62,6 +65,7 @@
 
 .memory-surface .mw-tab-strip {
   --mw-tab-left: max(1.25rem, var(--stage-lead-clear, 0px));
+  --state-selected-bg: var(--state-selected-solid);
   position: absolute;
   top: var(--mw-chrome-top);
   left: var(--mw-tab-left);
@@ -142,9 +146,11 @@
 }
 
 .memory-surface .mw-instrument-count {
+  min-width: 2ch;
   color: var(--muted);
   font: var(--type-meta-strong);
   font-variant-numeric: tabular-nums;
+  text-align: left;
 }
 
 .memory-surface .mw-instrument-divider {
@@ -163,11 +169,13 @@
 }
 
 .memory-surface .mw-scroller {
+  --scroll-edge-start: calc(var(--mw-head-height) * 3);
   min-height: 0;
   flex: 1 1 0%;
   overflow: auto;
   overscroll-behavior: contain;
-  scroll-padding-block-start: var(--scroll-edge-start);
+  padding-top: var(--mw-head-height);
+  scroll-padding-block-start: calc(var(--scroll-edge-start) + var(--space-4));
   padding-inline: 1.75rem;
 }
 

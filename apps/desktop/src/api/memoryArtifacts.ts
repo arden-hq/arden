@@ -157,10 +157,10 @@ export async function listMemoryArtifactSummaries(
 
 export async function readMemoryArtifactDetail(
   path: string,
-  options: { signal?: AbortSignal | undefined } = {}
+  options: { signal?: AbortSignal | undefined; pageId?: string | undefined } = {}
 ): Promise<MemoryArtifactDetailResponse> {
-  const summary = await pageForPath(path, options.signal);
-  const page = await readWikiPage(summary.pageId, { signal: options.signal });
+  const pageId = options.pageId ?? (await pageForPath(path, options.signal)).pageId;
+  const page = await readWikiPage(pageId, { signal: options.signal });
   return artifactDetail(page);
 }
 
