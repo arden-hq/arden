@@ -8,6 +8,11 @@ import {
   makeGoogleGeminiProvider,
   type GeminiThinkingMode
 } from "@arden-hq/loop/providers/google-gemini"
+import {
+  interactionsCapabilities,
+  makeGoogleInteractionsProvider,
+  usesInteractionsApi
+} from "@arden-hq/loop/providers/google-interactions"
 import { ProviderError, unreachableMessage } from "@arden-hq/loop/provider-kit"
 import { parseJsonBody } from "@arden-hq/protocol/common"
 import { Option, Schema } from "effect"
@@ -53,7 +58,12 @@ const thinkingModeFor = (modelName: string, supportsThinking: boolean): GeminiTh
 }
 
 const effortsFor = (modelName: string, mode: GeminiThinkingMode): ReadonlyArray<string> => {
+  if (usesInteractionsApi(modelName)) return interactionsCapabilities(modelName).thinkingLevels
   if (mode === GEMINI_THINKING_MODE.none) return []
+  if (mode === GEMINI_THINKING_MODE.level) {
+    const levels = interactionsCapabilities(modelName).thinkingLevels
+    return levels.length > 0 ? levels : ["low", "medium", "high"]
+  }
   const canDisable = !modelName.includes("-pro")
   return canDisable ? ["none", "low", "medium", "high"] : ["low", "medium", "high"]
 }
@@ -186,15 +196,24 @@ export const geminiProvider = (input: {
   const providers = new Map(
     input.models.map((model) => [
       model.id,
-      makeGoogleGeminiProvider({
-        providerId: input.providerId,
-        baseUrl: input.baseUrl,
-        fetch: input.fetch,
-        auth,
-        thinkingMode: thinkingModeFor(model.id, model.reasoningEfforts.length > 0),
-        structuredOutput: true,
-        imageInput: true
-      })
+      usesInteractionsApi(model.id)
+        ? makeGoogleInteractionsProvider({
+            providerId: input.providerId,
+            baseUrl: input.baseUrl,
+            fetch: input.fetch,
+            auth,
+            structuredOutput: true,
+            imageInput: true
+          })
+        : makeGoogleGeminiProvider({
+            providerId: input.providerId,
+            baseUrl: input.baseUrl,
+            fetch: input.fetch,
+            auth,
+            thinkingMode: thinkingModeFor(model.id, model.reasoningEfforts.length > 0),
+            structuredOutput: true,
+            imageInput: true
+          })
     ])
   )
   const pick = (model: string): ModelProvider => {

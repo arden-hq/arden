@@ -7,7 +7,7 @@ import {
   OPENAI_API_BASE_URL
 } from "../src/providers/openai-api/route.js"
 import { ANTHROPIC_BASE_URL, anthropicProvider } from "../src/providers/anthropic/route.js"
-import { GEMINI_BASE_URL } from "../src/providers/gemini/route.js"
+import { GEMINI_BASE_URL, geminiProvider } from "../src/providers/gemini/route.js"
 import { parseSettings } from "../src/serve/settings.js"
 import { modelsFor } from "../src/serve/models.js"
 
@@ -260,14 +260,40 @@ describe("unified providers", () => {
               outputTokenLimit: 65_536,
               supportedGenerationMethods: ["generateContent"],
               thinking: true
+            },
+            {
+              name: "models/gemini-4-argon",
+              inputTokenLimit: 1_048_576,
+              outputTokenLimit: 32_768,
+              supportedGenerationMethods: ["generateContent"],
+              thinking: true
             }
           ]
         })
       }
-      if (url === `${GEMINI_BASE_URL}/models/gemini-4-neon:streamGenerateContent?alt=sse`) {
+      if (url === `${GEMINI_BASE_URL}/interactions`) {
         return sse([
           {
-            modelVersion: "gemini-4-neon",
+            event_type: "interaction.created",
+            interaction: { object: "interaction", model: "gemini-4-neon" }
+          },
+          { event_type: "step.start", index: 0, step: { type: "model_output" } },
+          { event_type: "step.delta", index: 0, delta: { type: "text", text: "OK" } },
+          { event_type: "step.stop", index: 0 },
+          {
+            event_type: "interaction.completed",
+            interaction: {
+              status: "completed",
+              model: "gemini-4-neon",
+              usage: { total_input_tokens: 4, total_output_tokens: 1, total_cached_tokens: 0 }
+            }
+          }
+        ])
+      }
+      if (url === `${GEMINI_BASE_URL}/models/gemini-2.5-pro:streamGenerateContent?alt=sse`) {
+        return sse([
+          {
+            modelVersion: "gemini-2.5-pro",
             candidates: [
               { content: { role: "model", parts: [{ text: "OK" }] }, finishReason: "STOP" }
             ],
@@ -290,9 +316,53 @@ describe("unified providers", () => {
     })
     expect(chat.result).toBe("works")
     if (chat.result === "works") {
-      expect(chat.models.map((m) => m.id)).toEqual(["gemini-4-neon", "gemini-2.5-pro"])
+      expect(chat.models.map((m) => m.id)).toEqual([
+        "gemini-4-argon",
+        "gemini-4-neon",
+        "gemini-2.5-pro"
+      ])
       expect(chat.models[0]?.window).toBe(1_048_576)
+      expect(chat.models[0]?.reasoningEfforts).toEqual(["low", "medium", "high"])
+      expect(chat.models[1]?.reasoningEfforts).toEqual(["low", "medium", "high", "xhigh"])
+      expect(chat.models[2]?.reasoningEfforts).toEqual(["low", "medium", "high"])
     }
+
+    const routed = geminiProvider({
+      baseUrl: GEMINI_BASE_URL,
+      key: "AIza-test",
+      fetch,
+      providerId: "gemini",
+      models: [
+        {
+          id: "gemini-4-neon",
+          contextLimit: 1_048_576,
+          outputCap: 65_536,
+          reasoningEfforts: ["low", "medium", "high", "xhigh"],
+          compat: { imageInput: true, structuredOutput: "json_schema" }
+        },
+        {
+          id: "gemini-2.5-pro",
+          contextLimit: 1_048_576,
+          outputCap: 65_536,
+          reasoningEfforts: ["low", "medium", "high"],
+          compat: { imageInput: true, structuredOutput: "json_schema" }
+        }
+      ]
+    })
+    expect(await routed.capabilities?.("gemini-4-neon")).toMatchObject({ toolSearch: "client" })
+    expect(await routed.capabilities?.("gemini-2.5-pro")).toMatchObject({ toolSearch: "none" })
+    const legacyChunks: Array<unknown> = []
+    for await (const item of await routed.stream({
+      model: "gemini-2.5-pro",
+      messages: [{ role: "user", content: "Hi" }],
+      renderInteraction: () => "",
+      tools: [],
+      deferredTools: [],
+      toolChoice: "auto"
+    })) {
+      legacyChunks.push(item)
+    }
+    expect(legacyChunks.length).toBeGreaterThan(0)
 
     const dims = await Effect.runPromise(
       checkGeminiEmbeddingEndpoint({
