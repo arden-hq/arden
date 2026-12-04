@@ -52,7 +52,7 @@ export const postDeliveryId = (attemptId: number, toolCallId?: string): string =
   sha256Hex(toolCallId === undefined ? `post:${attemptId}` : `post:${attemptId}:${toolCallId}`)
 
 const POST_ATTEMPTS = 10
-const DEFAULT_PREP_TASK_TOKEN_BUDGET = 120_000
+const DEFAULT_PREP_TASK_TOKEN_BUDGET = 750_000
 
 const postMessageId = (deliveryId: string): string => `post:${deliveryId}`
 

@@ -248,6 +248,7 @@ export const readTaskWorkerContext = Effect.fn("SpaceJobSql.taskWorkerContext")(
     ORDER BY question.created_at DESC LIMIT 1`
   return {
     itemId: task.item_id,
+    stableKey: task.stable_key,
     taskRef: task.task_ref,
     text: task.text,
     body: task.body ?? undefined,

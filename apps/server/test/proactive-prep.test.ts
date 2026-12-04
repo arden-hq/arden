@@ -282,7 +282,7 @@ describe("Space proactivity and prep-mode Tasks", () => {
         expect(prepPage.items).toHaveLength(1)
         const prepTask = prepPage.items[0]
         expect(prepTask?.work_mode).toBe(SPACE_TASK_WORK_MODE.prep)
-        expect(prepTask?.token_budget).toBe(120_000)
+        expect(prepTask?.token_budget).toBe(750_000)
 
         const prepOwner = yield* readWorkOwner(sql, taskJobId(prepTask?.item_id ?? ""))
         expect(prepOwner).toBeDefined()
@@ -479,7 +479,7 @@ describe("Events generalization for approaching calendar events", () => {
           {
             text: "Prep for Q4 Architecture Review",
             work_mode: SPACE_TASK_WORK_MODE.prep,
-            token_budget: 120_000
+            token_budget: 750_000
           }
         ])
       })

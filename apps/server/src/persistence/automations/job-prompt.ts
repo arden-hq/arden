@@ -47,6 +47,7 @@ export const SPACE_JOB_PROMPT = {
 
 export interface TaskWorkerSnapshot {
   readonly itemId: string
+  readonly stableKey: string
   readonly taskRef: string
   readonly text: string
   readonly body: string | undefined

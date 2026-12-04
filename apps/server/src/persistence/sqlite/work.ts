@@ -163,7 +163,10 @@ const makeWorkJobTarget = (sql: SqlClient.SqlClient): JobTarget => {
   ) {
     const origin = yield* jobOrigin(originAutomationId)
     if (origin.stableKey !== null && origin.stableKey !== key)
-      return yield* workError("invalid", "This job cannot mutate that Space task")
+      return yield* workError(
+        "invalid",
+        `This job can only mutate its own Space task (key "${origin.stableKey}"), not "${key}".`
+      )
     if (
       origin.spaceId !== undefined &&
       requestedSpaceId !== undefined &&
