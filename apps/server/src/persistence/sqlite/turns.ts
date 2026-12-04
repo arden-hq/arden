@@ -21,7 +21,7 @@ import {
 } from "../transcript/queries.js"
 import { userContent } from "../transcript/user-content.js"
 
-export const writtenByPersonSql = (sql: SqlClient.SqlClient, messageJson: Fragment): Fragment =>
+const writtenByPersonSql = (sql: SqlClient.SqlClient, messageJson: Fragment): Fragment =>
   sql`(json_extract(${messageJson}, '$.role') = ${ROLE.user}
     AND json_type(${messageJson}, '$.question_answer') IS NULL)`
 

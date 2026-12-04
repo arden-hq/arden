@@ -7,7 +7,6 @@ import { FOCUS_CHOICE_DECISION } from "@arden-hq/protocol/sessions/focus-choices
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { SAVED_BLOCK_STATE_KIND, savedBlockState } from "@arden-hq/answer-ui/state"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
-import { TASK_PROPOSAL_STATUS } from "@arden-hq/protocol/proposals"
 import {
   answerBlockBodies,
   ARRIVAL_EVENT,
@@ -28,11 +27,7 @@ import {
 } from "../answer-blocks/store.js"
 import { JOB_PURPOSE } from "../job-classification.js"
 import { RUN_END_APPROVAL_FEEDBACK } from "./tool-receipts.js"
-import {
-  answeredApprovalStatusList,
-  answeredProposalStatusList,
-  erroredRunStatusList
-} from "./status-sets.js"
+import { answeredApprovalStatusList, erroredRunStatusList } from "./status-sets.js"
 import { appendMessagesInTransaction } from "./chat-transcript.js"
 import { communicationToldSql, currentSessionTurnId, ownMessagePredicate } from "./turns.js"
 import { decodeJsonWith } from "./json.js"
@@ -369,29 +364,6 @@ const answers = Effect.fn("SqliteChatEvents.answers")(function* (ctx: EventQuery
   })
 })
 
-const proposals = Effect.fn("SqliteChatEvents.proposals")(function* (ctx: EventQueryCtx) {
-  const { sql, sessionId, since, spaceHome } = ctx
-  const rows = yield* sql<{
-    readonly proposal_id: string
-    readonly status: string
-    readonly text: string
-    readonly settled_at: string
-    readonly stable_key: string | null
-  }>`SELECT proposal.proposal_id, proposal.status, proposal.text, proposal.settled_at, task.stable_key
-    FROM task_proposals AS proposal
-    LEFT JOIN space_tasks AS task ON task.item_id = proposal.item_id
-    WHERE proposal.status IN ${answeredProposalStatusList} AND proposal.settled_at > ${since}
-      AND (proposal.source_session_id = ${sessionId} OR proposal.space_id = ${spaceHome})`
-  return rows.map((row): ChatEvent => ({
-    kind: "proposal",
-    key: `proposal:${row.proposal_id}`,
-    at: row.settled_at,
-    decision: row.status === TASK_PROPOSAL_STATUS.accepted ? "started" : "skipped",
-    text: row.text,
-    ref: row.stable_key === null ? undefined : `task:${row.stable_key}`
-  }))
-})
-
 const focusChoices = Effect.fn("SqliteChatEvents.focusChoices")(function* (ctx: EventQueryCtx) {
   const { sql, sessionId, since } = ctx
   const rows = yield* sql<{
@@ -693,15 +665,7 @@ export const findChatEvents = Effect.fn("SqliteChatEvents.find")(function* (
 
   const ctx: EventQueryCtx = { sql, sessionId, since, scope, spaceHome, inScope }
   const byKey = new Map<string, ChatEvent>()
-  for (const collector of [
-    arrivals,
-    waiting,
-    answers,
-    approvals,
-    proposals,
-    focusChoices,
-    failedTurns
-  ]) {
+  for (const collector of [arrivals, waiting, answers, approvals, focusChoices, failedTurns]) {
     for (const event of yield* collector(ctx)) {
       if (!byKey.has(event.key)) byKey.set(event.key, event)
     }

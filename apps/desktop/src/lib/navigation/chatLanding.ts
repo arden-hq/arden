@@ -5,7 +5,7 @@ import { useMirror } from "@/lib/react/useMirror";
 import { settledQuestionDrawn, type RunQuestion as Question } from "@arden-hq/protocol/runs";
 import type { WorkState } from "@/domain/work/workState";
 import { askedOrder, timerTook } from "@/domain/run/answeredStretches";
-import { turnAt, type TurnStart } from "@/domain/chat/proposalPlacement";
+import { turnAt, type TurnStart } from "@/domain/chat/turnPlacement";
 import type { ScrollEngine, ScrollInset } from "@/lib/dom/scrollEngineTypes";
 import { after, afterFrames } from "@/lib/dom/schedule";
 import { compareOptionalIndex } from "@/lib/compareOptionalIndex";

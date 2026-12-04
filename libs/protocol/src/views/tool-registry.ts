@@ -193,7 +193,6 @@ export const TOOL_META: Record<string, ToolMeta> = {
   task_follow: { verb: "Followed a Task here", icon: "list" },
   task_move_here: { verb: "Moved a Task here", icon: "list" },
   task_save_result: { verb: "Saved a Task report", icon: "list" },
-  task_propose: { verb: "Proposed a Task", icon: "list" },
   task_undo: { verb: "Undid a proposed Task", icon: "list" },
   space_task_create: { verb: "Created a Task", icon: "list" },
   space_task_update: { verb: "Updated a Task", icon: "list" },
@@ -202,7 +201,6 @@ export const TOOL_META: Record<string, ToolMeta> = {
   space_task_save_result: { verb: "Saved a Task report", icon: "list" },
   space_task_infer: { verb: "Proposed a Task", icon: "list" },
   space_task_undo: { verb: "Undid a proposed Task", icon: "list" },
-  space_inference_review: { verb: "Reviewed proposed work", icon: "list" },
 
   skill_list: { verb: "Listed skills", icon: "wrench" },
   skill_create: { verb: "Created a skill", icon: "wrench" },
@@ -309,7 +307,6 @@ export const TOOL_GROUP_WORDS: Record<string, ToolGroupWords> = {
   task_follow: { kind: "many", many: "Followed Tasks here" },
   task_move_here: { kind: "many", many: "Moved Tasks here" },
   task_save_result: { kind: "many", many: "Saved Task reports" },
-  task_propose: { kind: "many", many: "Proposed Tasks" },
   task_undo: { kind: "many", many: "Undid proposed Tasks" },
   space_task_create: { kind: "many", many: "Created Tasks" },
   space_task_update: { kind: "many", many: "Updated Tasks" },

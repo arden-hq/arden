@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { Automation } from "@arden-hq/protocol/automations";
-import type { TaskProposal } from "@arden-hq/protocol/proposals";
 import {
   RUN_QUESTION_STATUS,
   RUN_TASK_BINDING,
@@ -83,12 +82,6 @@ export type DockPage =
   | { readonly kind: "approval"; readonly key: string; readonly approval: ChatApproval }
   | { readonly kind: "task-connection"; readonly key: string; readonly approval: TaskRunApproval }
   | { readonly kind: "question"; readonly key: string; readonly item: DrawnQuestion }
-  | {
-      readonly kind: "offer";
-      readonly key: string;
-      readonly proposal: TaskProposal;
-      readonly state: "offered" | "starting";
-    }
   | { readonly kind: "replies"; readonly key: string; readonly messageId: string };
 
 export function useChatApprovals(): readonly ChatApproval[] {

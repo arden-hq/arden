@@ -81,7 +81,7 @@ const sourceRevision = (rev: string | null): SourceRevision =>
 const runRef = (id: string | null): RunRef =>
   tag(id, RUN_REF.none, RUN_REF.run, (run_id) => ({ run_id }))
 
-export const publicSource = (s: TaskSourceRecord): SpaceTaskSource => {
+const publicSource = (s: TaskSourceRecord): SpaceTaskSource => {
   switch (s.kind) {
     case SOURCE_KIND.chat:
       return {

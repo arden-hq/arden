@@ -4,7 +4,6 @@ import {
   PositiveIntSchema,
   withExtras
 } from "@arden-hq/protocol/effect/common"
-import { ChatActionRetirementSourceSchema } from "@arden-hq/protocol/effect/proposals"
 import {
   DueAtSchema,
   EvidenceSourceRefSchema,
@@ -254,11 +253,6 @@ export const WorkPageRecordSchema = withExtras({
   next_cursor: Null(S.String.check(S.isMinLength(1), S.isMaxLength(1_024)))
 })
 
-export const RetirementSourceRecordSchema = S.Union([
-  TaskSourceRecordSchema,
-  ChatActionRetirementSourceSchema
-])
-
 export type TaskSourceRecord = typeof TaskSourceRecordSchema.Type
 export type TaskRecord = typeof TaskRecordSchema.Type
 export type TaskAttachmentRecord = typeof TaskAttachmentRecordSchema.Type
@@ -271,4 +265,3 @@ export type WorkPageRecord = typeof WorkPageRecordSchema.Type
 export type StopTaskRecord = typeof StopTaskRecordSchema.Type
 export type TaskContractLineRecord = typeof TaskContractLineRecordSchema.Type
 export type TaskJobRecord = (typeof TaskStateRecordSchema.Type)["in_progress"][number]
-export type RetirementSourceRecord = typeof RetirementSourceRecordSchema.Type

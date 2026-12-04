@@ -11,7 +11,6 @@ import {
   FilePlus2,
   FileText,
   Mail,
-  Sparkles,
   type ArdenIcon
 } from "@/components/icons";
 import { Card, Section, SectionGroup } from "@/components/layout/Layout";
@@ -53,7 +52,6 @@ const CHANGE_ICONS: Readonly<Record<Exclude<ChangedDomain, "file">, ArdenIcon>> 
   email: Mail,
   calendar: CalendarDays,
   document: File01,
-  proposal: Sparkles,
   other: File01
 };
 

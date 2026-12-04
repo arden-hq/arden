@@ -8,7 +8,6 @@ import { makeJournalRuntime } from "@arden-hq/journal/effect"
 import { ChatEventStore } from "../events/store.js"
 import { SpaceStore } from "../spaces/store.js"
 import { WorkStore } from "../work/store.js"
-import { TaskProposalStore } from "../proposals/store.js"
 import { FocusChoiceStore } from "../focus-choices/store.js"
 import { CommunicationStore } from "../continuity/store.js"
 import { PostStore } from "../posts/store.js"
@@ -30,7 +29,6 @@ import { RunQueries } from "../runs/queries.js"
 import { makeChatEventStore } from "./events.js"
 import { makeSpaceStore } from "./spaces.js"
 import { makeWorkStore } from "./work.js"
-import { makeTaskProposalStore } from "./task-proposals.js"
 import { CapabilityOfferStore } from "../capability-offers/store.js"
 import { ConnectionItemStore } from "../connections/store.js"
 import { makeFocusChoiceStore } from "./focus-choices.js"
@@ -212,7 +210,6 @@ const persistencePorts = (built: BuiltStores) => {
     Context.make(SpaceStore, makeSpaceStore(deps)),
     Context.make(OwnerPresenceStore, makeOwnerPresenceStore(deps)),
     Context.make(WorkStore, makeWorkStore(deps)),
-    Context.make(TaskProposalStore, makeTaskProposalStore(deps)),
     Context.make(ConnectionItemStore, makeConnectionItemStore(deps)),
     Context.make(CapabilityOfferStore, makeCapabilityOfferStore(deps)),
     Context.make(FocusChoiceStore, makeFocusChoiceStore(deps)),

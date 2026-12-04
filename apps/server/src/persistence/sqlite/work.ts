@@ -68,7 +68,6 @@ import {
   verifyTaskCompletion
 } from "./work-page.js"
 import { makeWorkQuestionSql } from "./work-questions.js"
-import { readInferenceReview } from "./work-inference.js"
 import { readRecordedHistory } from "./recorded-history.js"
 import { countsAsRun, readWorkOwner } from "./automation-rows.js"
 import { spaceChoices } from "../spaces/store.js"
@@ -757,8 +756,6 @@ export const makeWorkStore = ({
     ...makeInChatTaskStore({ writer, sessionEvents }),
     stop,
     comment: comments.comment,
-    inferenceReview: (spaceId) =>
-      readInferenceReview({ sql: reader, consistent: writer.snapshot }, spaceId),
     updateFromJob: Effect.fn("SqliteWorkStore.updateFromJob")(function* (
       originAutomationId: string,
       key: string,

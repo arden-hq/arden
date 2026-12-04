@@ -485,15 +485,14 @@ describe("calendar event_approaching triggers and schemas", () => {
 })
 
 describe("threadTaken status semantics", () => {
-  it("blocks only for unfinished Tasks (open/deferred) and active/rejected proposals", async () => {
+  it("blocks only for unfinished Tasks (open/deferred)", async () => {
     await withTempDatabase(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient
         const spaces = yield* SpaceStore
         const space = yield* spaces.create({ name: "Ops", instructions: { kind: "unwritten" } })
         const at = "2026-11-20T00:00:00.000Z"
-        const check = (itemId: string) =>
-          threadTaken(sql, { itemIds: [itemId], exceptProposal: undefined })
+        const check = (itemId: string) => threadTaken(sql, [itemId])
         const seedThread = (itemId: string, threadKey: string) =>
           sql`INSERT INTO connection_item_threads (item_id, source, account, thread_key)
             VALUES (${itemId}, 'gmail', 'me@example.com', ${threadKey})`
@@ -511,33 +510,6 @@ describe("threadTaken status semantics", () => {
             VALUES (${taskId}, ${space.space_id}, ${taskId}, ${taskId}, ${`Task ${status}`}, ${status}, 'worker', ${at}, ${at})`
           yield* sql`INSERT INTO space_task_sources (item_id, source_key, source, created_at)
             VALUES (${taskId}, ${`connection_item:${itemId}`}, ${JSON.stringify({ kind: "connection_item", item_id: itemId, revision: itemId })}, ${at})`
-          expect(yield* check(itemId)).toBe(expected)
-        }
-
-        for (const [status, expected, settlementClientId, decision, settledAt, retirement] of [
-          ["held", true, null, null, null, null],
-          ["offered", true, null, null, null, null],
-          ["rejected", true, "reject-client", "reject", at, null],
-          ["accepted", false, "accept-client", "accept", at, null],
-          ["expired", false, null, null, at, null],
-          ["retired", false, null, null, at, '{"reason":"done"}']
-        ] as const) {
-          const itemId = `item-prop-${status}`
-          const propId = `prop-${status}`
-          yield* seedThread(itemId, `thread-prop-${status}`)
-          yield* sql`INSERT INTO task_proposals (
-              proposal_id, place, space_id, dedupe_key, stable_key, text, owner,
-              capture_json, sources_json, evidence_revision_key, candidate_hash,
-              seq, status, revision, settlement_client_id, settlement_decision,
-              settled_at, retirement_json, created_at, updated_at
-            ) VALUES (
-              ${propId}, 'space', ${space.space_id}, ${propId}, ${propId}, ${`Offer ${status}`}, 'worker',
-              '{"basis":"inferred","reason":"Test offer."}',
-              ${JSON.stringify([{ kind: "connection_item", item_id: itemId, revision: itemId }])},
-              ${propId}, ${propId},
-              1, ${status}, 1, ${settlementClientId}, ${decision},
-              ${settledAt}, ${retirement}, ${at}, ${at}
-            )`
           expect(yield* check(itemId)).toBe(expected)
         }
       })

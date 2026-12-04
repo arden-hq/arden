@@ -112,7 +112,6 @@ export function CardContent({
 }): ReactElement {
   const bodyClass = {
     ask: "ask-block__body [--hang-start:var(--space-2)] [--hang-end:var(--space-2)]",
-    proposal: "proposal-offer__body",
     approval: "approval-decision__details",
     security: "board-capability__body"
   }[kind];
@@ -121,7 +120,7 @@ export function CardContent({
       {said(children) && (
         <EdgeScroll
           className={`card-content__body ${bodyClass}`}
-          data-column={kind === "ask" || kind === "proposal" ? "" : undefined}
+          data-column={kind === "ask" ? "" : undefined}
           tabIndex={kind === "approval" ? 0 : undefined}
         >
           {children}
@@ -132,7 +131,7 @@ export function CardContent({
   );
 }
 
-type CardContentKind = "ask" | "proposal" | "approval" | "security";
+type CardContentKind = "ask" | "approval" | "security";
 
 export function CardActions({
   label,

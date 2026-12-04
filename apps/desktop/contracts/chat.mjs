@@ -128,7 +128,6 @@ export default [
   {
     files: [
       "src/features/chat/components/AnsweredFold.tsx",
-      "src/features/chat/components/ProposalFold.tsx",
       "src/features/chat/components/CapabilityCard.tsx"
     ],
     require: "JSXOpeningElement[name.name='SettledCardSection']",

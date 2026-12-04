@@ -9,7 +9,6 @@ import type {
   NavigationRequestedEvent,
   QuestionChangedEvent,
   RecordToldEvent,
-  TaskProposalChangedEvent,
   TaskVisibilityChangedEvent,
   WorkChangedEvent
 } from "@arden-hq/protocol"
@@ -22,7 +21,7 @@ export const SESSION_LIFECYCLE_STREAM_ID = "automation:events"
 
 export type SessionLifecycleEventType = "session_created" | "session_activity"
 type DurableAutomationEvent = AutomationProgressEvent | AutomationFinishedEvent | RecordToldEvent
-type TaskAuthorityChangedEvent = TaskProposalChangedEvent | FocusChoiceChangedEvent
+type TaskAuthorityChangedEvent = FocusChoiceChangedEvent
 type WorkLifecycleEvent = WorkChangedEvent | QuestionChangedEvent | TaskVisibilityChangedEvent
 export type LifecycleFeedEvent =
   | DurableAutomationEvent

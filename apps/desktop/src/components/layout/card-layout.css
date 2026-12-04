@@ -1,10 +1,5 @@
-.proposal-offer > [data-card-actions] {
-  padding-top: var(--space-2-5);
-}
-
 :is(
   .ask-block__layout,
-  .proposal-offer,
   .approval-card,
   .approval-frame,
   .site-secret-card,
@@ -18,7 +13,6 @@
 }
 :is(
     .ask-block__layout,
-    .proposal-offer,
     .approval-card,
     .approval-frame,
     .site-secret-card,
@@ -36,11 +30,7 @@
   --scroll-edge-start: var(--card-edge-start, var(--space-2));
   --scroll-edge-end: var(--card-edge-end, var(--space-2));
 }
-.proposal-offer {
-  --card-edge-start: var(--space-6);
-}
 .ask-block,
-.ask-dock__offer,
 .board-approval-stack,
 .board-approval-stack__lane,
 .board-approval-card {

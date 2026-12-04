@@ -225,7 +225,6 @@ const ownedBehaviors = [
       "entity_changed",
       "work_changed",
       "task_visibility_changed",
-      "task_proposal_changed",
       "session_updated",
       "automation_changed"
     ]),

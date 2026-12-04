@@ -91,12 +91,11 @@ export function SettledCardPart({
   kind,
   children
 }: {
-  kind: "task" | "question" | "answer" | "note" | "proposal-note";
+  kind: "task" | "question" | "answer" | "note";
   children: ReactNode;
 }): ReactElement {
   let pad = "pt-2 first:pt-0 [[data-settled-part=task]+&]:pt-1";
-  if (kind === "proposal-note") pad = "pt-1 first:pt-0";
-  else if (kind === "note") pad = "pt-1.5";
+  if (kind === "note") pad = "pt-1.5";
   else if (kind === "question")
     pad = "pt-2 first:pt-0 [[data-settled-part=task]+&]:pt-1 [[data-settled-part=note]+&]:pt-0";
   return (

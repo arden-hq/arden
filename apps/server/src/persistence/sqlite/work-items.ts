@@ -630,17 +630,6 @@ export const readTaskResults = Effect.fn("SqliteWorkStore.readTaskResults")(
   Effect.mapError(workStorage("Could not read Task results"))
 )
 
-export const assertCurrentTaskRevision = Effect.fn("WorkHistory.assertCurrentTaskRevision")(
-  function* (sql: SqlClient.SqlClient, itemId: string, revision: string | null) {
-    const rows = yield* sql`SELECT 1 FROM space_tasks AS task WHERE task.item_id = ${itemId}
-      AND task.item_id || ':' || COALESCE(
-        (SELECT MAX(version) FROM space_task_revisions WHERE item_id = task.item_id), 0
-      ) = ${revision}`
-    if (rows.length === 0)
-      return yield* workError("conflict", "Task evidence changed; read the Task again")
-  }
-)
-
 export interface WorkItemRow {
   readonly history_revision: string | null
   readonly item_id: string

@@ -9,7 +9,6 @@ import type { ChatGroupMark } from "@/domain/chat/chatGroups";
 import { sessionById } from "@/stores/session-sets";
 import { createStore } from "zustand";
 import type { RunQuestion as Question } from "@arden-hq/protocol/runs";
-import type { TaskProposal } from "@arden-hq/protocol/proposals";
 import { useQuestionScope } from "@/stores/questions";
 import { useHeldForOutage } from "@/lib/desktop/serviceScreen";
 import { AskBlock } from "@/components/domain/AskBlock";
@@ -32,14 +31,6 @@ import {
 } from "@/lib/navigation/chatLanding";
 import { useShallow } from "zustand/react/shallow";
 import { AnsweredFold, QuestionTimeline } from "./AnsweredFold";
-import { ProposalFold, type SettledProposalState } from "./ProposalFold";
-import { observeChatSurfaceBoundaries } from "@/features/chat/lib/chatSurfaceBoundaries";
-import { useProposalRows, useSpaceProposals, type ProposalRowState } from "@/stores/proposals";
-import {
-  placeProposals,
-  type PlacedProposals,
-  type ProposalPlace
-} from "@/domain/chat/proposalPlacement";
 import { useTranscriptTurnPlacement } from "@/features/chat/hooks/useTranscriptTurnPlacement";
 import { useSpaceContinuity } from "@/stores/continuity";
 import {
@@ -55,8 +46,6 @@ import { useMirror } from "@/lib/react/useMirror";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 const NO_DRAWN: readonly DrawnQuestion[] = [];
-const NO_PROPOSALS: readonly PlacedProposals[] = [];
-const NO_OFFERS: readonly TaskProposal[] = [];
 const NO_FAILURES: readonly ChatLoadFailure[] = [];
 const unnamed = (): undefined => undefined;
 
@@ -104,14 +93,6 @@ export function ChatQuestions({
   });
   const tasksHeld = useHeldForOutage({ failed: phase === LOAD_PHASE.error, retry });
   const { loaded, turns } = useTranscriptTurnPlacement();
-  const { entry: proposalEntry, initialRead: proposalsRead } = useSpaceProposals(spaceScope);
-  const proposals = useMemo(() => {
-    if (!proposalEntry) return NO_PROPOSALS;
-    const rows = proposalEntry.value;
-    if (rows.length === 0) return NO_PROPOSALS;
-    return placeProposals(rows, turns);
-  }, [proposalEntry, turns]);
-  const proposalsMutable = proposalEntry !== null && proposalEntry.phase !== LOAD_PHASE.error;
   const continuity = useSpaceContinuity(spaceScope);
   const [visitMark, setVisitMark] = useState<number | undefined>(undefined);
   if (
@@ -144,9 +125,9 @@ export function ChatQuestions({
   const mutable = phase === LOAD_PHASE.ready;
   const questionsReady = questionPhase !== LOAD_PHASE.error;
   const [questionsLoaded, setQuestionsLoaded] = useState(false);
-  if (!questionsLoaded && questionPhase === LOAD_PHASE.ready && questionsRead && proposalsRead)
+  if (!questionsLoaded && questionPhase === LOAD_PHASE.ready && questionsRead)
     setQuestionsLoaded(true);
-  const initialTimelineRead = questionsRead && proposalsRead;
+  const initialTimelineRead = questionsRead;
   const retries = useLatest({ questions: retryQuestions, tasks: retry });
   const retryQuestionsNow = useCallback(() => retries.current.questions(), [retries]);
   const retryTasksNow = useCallback(() => retries.current.tasks(), [retries]);
@@ -173,8 +154,6 @@ export function ChatQuestions({
       settledSeenThrough,
       heldApart,
       quiet,
-      proposals,
-      proposalsMutable,
       loadFailures
     }),
     [
@@ -190,8 +169,6 @@ export function ChatQuestions({
       settledSeenThrough,
       heldApart,
       quiet,
-      proposals,
-      proposalsMutable,
       loadFailures
     ]
   );
@@ -233,13 +210,10 @@ export function TurnQuestions({
     userId === null ? null : (state.messages.get(userId)?.turn?.endedAt ?? null)
   );
   return (
-    <>
-      <AskTimeline
-        asks={asks}
-        after={{ runId: null, turnId, at: null, until: endedAt, continues: false }}
-      />
-      <ChatProposals at={{ kind: "turn", turnKey: turnId }} />
-    </>
+    <AskTimeline
+      asks={asks}
+      after={{ runId: null, turnId, at: null, until: endedAt, continues: false }}
+    />
   );
 }
 
@@ -414,51 +388,4 @@ function foreignSourceName(state: State, question: Question): string {
     ) ??
     ""
   );
-}
-
-export function ChatProposals({ at }: { at: ProposalPlace }): React.JSX.Element | null {
-  const attach = useCallback((node: HTMLDivElement | null) => {
-    if (node === null || node.closest(".chat-row") !== null) return;
-    return observeChatSurfaceBoundaries(node);
-  }, []);
-  const key = at.kind === "head" ? "head" : `turn:${at.turnKey}`;
-  const group = useChatWork((work) => work?.proposals.find((entry) => entry.key === key));
-  const [seen, setSeen] = useState<ReadonlySet<string>>(NO_HELD);
-  const rows = useProposalRows(group?.proposals ?? NO_OFFERS);
-  const waiting = rows
-    .filter((row) => row.state === "offered" || row.state === "starting")
-    .map((row) => row.proposal.proposal_id);
-  if (waiting.some((id) => !seen.has(id))) setSeen(new Set([...seen, ...waiting]));
-  const settled = rows.flatMap(({ proposal, state }) => {
-    const handled = settledState(state);
-    return handled === undefined ? [] : [{ proposal, state: handled }];
-  });
-  if (settled.length === 0) return null;
-  return (
-    <div ref={attach} className="chat-proposals">
-      {settled.map(({ proposal, state }) => (
-        <ProposalFold
-          key={proposal.proposal_id}
-          proposal={proposal}
-          state={state}
-          fresh={seen.has(proposal.proposal_id)}
-        />
-      ))}
-    </div>
-  );
-}
-
-function settledState(state: ProposalRowState): SettledProposalState | undefined {
-  switch (state) {
-    case "offered":
-    case "starting":
-      return undefined;
-    case "started":
-    case "later":
-    case "skipping":
-    case "skipped":
-    case "expired":
-    case "retired":
-      return state;
-  }
 }

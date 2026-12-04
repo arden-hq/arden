@@ -562,7 +562,6 @@ export const makeSpaceStore = ({
               WHERE space_id = ${validSpaceId}`
             yield* sql`DELETE FROM permission_rules
               WHERE list_kind = 'space' AND space_id = ${validSpaceId}`
-            yield* sql`DELETE FROM task_proposals WHERE space_id = ${validSpaceId}`
             if (ownedJobIds.length > 0) {
               yield* sql`DELETE FROM scheduled_tasks WHERE task_id IN ${sql.in(ownedJobIds)}`
             }

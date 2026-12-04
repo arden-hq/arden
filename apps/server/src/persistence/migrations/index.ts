@@ -46,6 +46,7 @@ import { handoffRole } from "./0217_handoff_role.js"
 import { asideModelRole } from "./0218_aside_model_role.js"
 import { savedScripts } from "./0219_saved_scripts.js"
 import { runModelUsageServedStop } from "./0220_run_model_usage_served_stop.js"
+import { retireTaskProposals } from "./0221_retire_task_proposals.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -114,7 +115,8 @@ export const migrations: ReadonlyArray<Migration> = [
   handoffRole,
   asideModelRole,
   savedScripts,
-  runModelUsageServedStop
+  runModelUsageServedStop,
+  retireTaskProposals
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

@@ -32,7 +32,6 @@ import type { RunDelivery } from "../deliveries/model.js"
 import type { WorkerAttemptPage, WorkerAttemptPageOptions } from "@arden-hq/protocol/runs"
 import type { RunQuestionListOptions } from "@arden-hq/protocol/runs"
 import { Context, Effect, Schema } from "effect"
-import type { TaskInferenceReview } from "./inference.js"
 import type { TaskDirectionChanged } from "./task-direction.js"
 import type { AutomationId } from "../automations/model.js"
 import { namedPublicRef } from "../public-ref.js"
@@ -236,9 +235,6 @@ export class WorkStore extends Context.Service<
       scope: TaskScope,
       input: CreateTaskInput
     ) => Effect.Effect<TaskRecord, WorkStoreError>
-    readonly inferenceReview: (
-      spaceId: string
-    ) => Effect.Effect<TaskInferenceReview, WorkStoreError>
     readonly nextInChat: (
       scope: { readonly sessionId: string } | { readonly itemId: string }
     ) => Effect.Effect<InChatStep | undefined, WorkStoreError>

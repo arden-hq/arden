@@ -50,10 +50,9 @@ import { LiveTraceRow } from "@/features/chat/components/LiveTraceRow";
 import { DelegatedWorkRow } from "@/features/chat/components/DelegatedWorkRow";
 import { ICON } from "@/lib/theme/icons";
 import { useChatWindow } from "@/features/chat/hooks/useChatWindow";
-import type { ProposalPlace } from "@/domain/chat/proposalPlacement";
 import { useScrollEngine } from "@/hooks/useScrollEngine";
 import { selectChatEmpty } from "@/features/chat/lib/emptyChat";
-import { ChatHeadAsks, ChatLanding, ChatProposals } from "./ChatQuestions";
+import { ChatHeadAsks, ChatLanding } from "./ChatQuestions";
 import { useChatWork } from "@/features/chat/components/chatQuestionHooks";
 import { ContinuityMark } from "@/features/chat/lib/continuityMark";
 import { landingSegment, type Landing } from "@/domain/chat/continuity";
@@ -75,7 +74,6 @@ import { CHAT_ENTRY_PLACING } from "@/lib/dom/chatOpenPerformance";
 
 const NO_LANDING: Landing = { kind: "none" };
 const NO_IDS: readonly string[] = [];
-const PROPOSALS_HEAD: ProposalPlace = { kind: "head" };
 
 export function Messages(): React.JSX.Element {
   recordRender("Messages");
@@ -143,9 +141,7 @@ export function Messages(): React.JSX.Element {
     running,
     currentTurnId
   });
-  const blockLayout = useChatWork(
-    useShallow((work) => [work?.drawn, work?.proposals, work?.heldApart] as const)
-  );
+  const blockLayout = useChatWork(useShallow((work) => [work?.drawn, work?.heldApart] as const));
   const layoutContent = useMemo(
     () => ({ display: transcriptDisplay, blocks: blockLayout }),
     [transcriptDisplay, blockLayout]
@@ -420,7 +416,6 @@ export function Messages(): React.JSX.Element {
             {sessionReady && !historyPaging.hasMoreBefore && <ForkedFromRow />}
             {sessionReady && !historyPaging.hasMoreBefore && <ThreadFromRow />}
             {sessionReady && <ChatHeadAsks />}
-            {sessionReady && <ChatProposals at={PROPOSALS_HEAD} />}
             {sessionReady && host?.place.kind === "head" && (
               <NewLine label={continuity.newLineLabel} />
             )}

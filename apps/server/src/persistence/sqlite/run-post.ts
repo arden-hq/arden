@@ -306,7 +306,7 @@ export const makePostStore = ({
     const task = payload.task
     if (task === undefined) return
     if (!(yield* inferenceOn(spaceId))) return
-    if (yield* threadTaken(sql, { itemIds: payload.itemIds, exceptProposal: undefined })) return
+    if (yield* threadTaken(sql, payload.itemIds)) return
     const scope = { kind: "space", spaceId } as const
     const parts = postTaskParts(payload, task)
     yield* work.createInTransaction({

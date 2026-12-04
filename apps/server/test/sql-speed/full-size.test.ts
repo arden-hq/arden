@@ -33,7 +33,6 @@ const NO_REAL_ID: Readonly<Record<string, string>> = {
   "/skills/:name/content": "skills are files in the data folder, not rows",
   "/scripts/:workflowRef": "no code-mode script is seeded",
   "/browser-procedures/:id": "no learned browser procedure is seeded",
-  "/proposals/:proposalId/history": "no Task proposal is seeded",
   "/spaces/:spaceId/focus-choices/:questionId": "no focus question is seeded",
   "/spaces/work/attachments/:attachmentId": "no Task attachment is seeded",
   "/sessions/:sessionId/visualizations/:artifactRef": "visualizations are files, none is seeded",
@@ -162,13 +161,6 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
     "/spaces/by-ref/:spaceRef": [`/spaces/by-ref/${ids.spaceRef}`],
     "/spaces/:spaceId": [`/spaces/${ids.space}`],
     "/spaces/:spaceId/continuity/state": [`/spaces/${ids.space}/continuity/state`],
-    "/proposals/:proposalId/history": [
-      `/proposals/${MISSING}/history${q({ after_version: "0", through: "head", limit: "50" })}`
-    ],
-    "/proposals": [
-      `/proposals${q({ place: "space", space_id: ids.space })}`,
-      `/proposals${q({ place: "chat", session_id: ids.chat })}`
-    ],
     "/spaces/:spaceId/focus-choices/:questionId": [`/spaces/${ids.space}/focus-choices/${MISSING}`],
     "/sessions/:sessionId/answer-blocks": [`/sessions/${ids.chat}/answer-blocks`],
     "/spaces/work/by-ref/:taskRef": [`/spaces/work/by-ref/${ids.taskRef}`],

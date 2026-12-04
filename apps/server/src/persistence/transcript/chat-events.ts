@@ -57,11 +57,6 @@ export type ChatEvent =
       readonly prompt: string
       readonly answer: { readonly kind: "said"; readonly text: string } | { readonly kind: "hold" }
     })
-  | (RefBase & {
-      readonly kind: "proposal"
-      readonly decision: "started" | "skipped"
-      readonly text: string
-    })
   | (Base & {
       readonly kind: "focus"
       readonly decision:
@@ -150,8 +145,6 @@ const eventText = (e: ChatEvent): string => {
           return `You rejected · ${subj}${e.decision.reason === undefined ? "" : ` — reason: "${clip(e.decision.reason, 100)}"`}${sfx}`
       }
     }
-    case "proposal":
-      return `You ${e.decision} a suggested Task · "${clip(e.text, 60)}"${refSfx(e.ref)}`
     case "focus":
       return e.decision.kind === "here"
         ? "You kept this thread here, so it goes on in this chat now"

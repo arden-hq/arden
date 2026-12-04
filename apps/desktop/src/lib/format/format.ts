@@ -32,17 +32,6 @@ export function formatPastInWords(value: string): string {
   return `${spanWords(delta)} ago`;
 }
 
-export function formatTimeInWords(ms: number): string {
-  const d = new Date(ms);
-  const now = new Date();
-  const time = formatClock(d);
-  const sameDay =
-    d.getFullYear() === now.getFullYear() &&
-    d.getMonth() === now.getMonth() &&
-    d.getDate() === now.getDate();
-  return sameDay ? `at ${time}` : `on ${MESSAGE_MONTH.format(d)} ${d.getDate()} at ${time}`;
-}
-
 const MESSAGE_MONTH = new Intl.DateTimeFormat(undefined, { month: "short" });
 
 export function formatMessageTime(ms: number): string {

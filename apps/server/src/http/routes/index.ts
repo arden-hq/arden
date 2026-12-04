@@ -10,7 +10,7 @@ import { permissionRoutes } from "./permissions.js"
 import { runRoutes } from "./runs.js"
 import { sessionItemRoutes } from "./session-items.js"
 import { sessionRoutes } from "./sessions.js"
-import { focusChoiceRoutes, spaceRoutes, taskProposalRoutes } from "./spaces.js"
+import { focusChoiceRoutes, spaceRoutes } from "./spaces.js"
 import { storageRoutes } from "./storage.js"
 import { healthRoutes, systemRoutes } from "./system.js"
 import { wikiRoutes } from "./wiki.js"
@@ -23,7 +23,6 @@ const serviceRouteGroups = [
   sessionItemRoutes,
   spaceRoutes,
   focusChoiceRoutes,
-  taskProposalRoutes,
   automationRoutes,
   permissionRoutes,
   storageRoutes,
@@ -50,7 +49,6 @@ export const serviceRoutesLayer = Layer.mergeAll(
   sessionItemRoutes.layer,
   spaceRoutes.layer,
   focusChoiceRoutes.layer,
-  taskProposalRoutes.layer,
   automationRoutes.layer,
   permissionRoutes.layer,
   storageRoutes.layer,

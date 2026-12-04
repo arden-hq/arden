@@ -23,11 +23,6 @@ export interface RemoteEntry<V> {
   readonly error?: string;
 }
 
-export interface RemoteRead<V> {
-  readonly entry: RemoteEntry<V> | null;
-  readonly initialRead: boolean;
-}
-
 export function loadView({
   error,
   loading,

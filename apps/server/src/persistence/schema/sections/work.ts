@@ -1,5 +1,6 @@
 import type { OperationalSchemaSection } from "../section.js"
-import { SPACE_JOB_KEYS_TABLE, TASK_JOB_KEY_TRIGGER } from "../../migrations/0190_space_job_keys.js"
+import { TASK_JOB_KEY_TRIGGER } from "../../migrations/0190_space_job_keys.js"
+import { TASK_JOB_KEYS_TABLE } from "../../migrations/0221_retire_task_proposals.js"
 import { TASK_REF_COLUMN, TASK_REF_INDEX } from "../../migrations/0211_space_task_refs.js"
 import { TASK_REVOKE_ATTEMPTS_TRIGGER } from "../../migrations/0205_pending_approvals.js"
 import {
@@ -220,7 +221,7 @@ export const workSchemaSection = {
       WHERE status = 'open' AND owner = 'worker' AND next_attempt_at IS NULL`,
     TASK_REF_COLUMN,
     TASK_REF_INDEX,
-    SPACE_JOB_KEYS_TABLE,
+    TASK_JOB_KEYS_TABLE,
     TASK_JOB_KEY_TRIGGER,
     ...RUN_QUESTIONS_SIDE_INDEXES
   ]

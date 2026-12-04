@@ -1,4 +1,5 @@
 import type { OperationalSchemaSection } from "../section.js"
+import { AUTOMATION_CONFIG_REVISIONS_TRIGGERS } from "../../migrations/0221_retire_task_proposals.js"
 
 export const contextHistorySchemaSection = {
   name: "context.history",
@@ -115,16 +116,7 @@ export const contextHistorySchemaSection = {
       recorded_at TEXT NOT NULL,
       PRIMARY KEY (task_id, version)
     )`,
-    `CREATE TRIGGER automation_configuration_revisions_insert AFTER INSERT ON scheduled_tasks WHEN NEW.purpose = 'user_automation' AND NEW.builtin = 0
-      BEGIN
-        INSERT INTO automation_configuration_revisions (task_id, version, kind, state_json, recorded_at) SELECT NEW.task_id, COALESCE((SELECT MAX(version) FROM automation_configuration_revisions WHERE task_id = NEW.task_id), 0) + 1, 'created', json_object('name', NEW.name, 'description', NEW.description, 'description_source', NEW.description_source, 'enabled', NEW.enabled, 'auto_approve', NEW.auto_approve, 'tool_scope', NEW.tool_scope, 'purpose', NEW.purpose, 'owner_space_id', NEW.owner_space_id, 'owner_task_id', NEW.owner_task_id, 'instruction_revision_id', NEW.instruction_revision_id), strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE 1;
-      END`,
-    `CREATE TRIGGER automation_configuration_revisions_update BEFORE UPDATE OF name, description, description_source, enabled, auto_approve, tool_scope, purpose, owner_space_id, owner_task_id, instruction_revision_id ON scheduled_tasks
-      WHEN (NEW.purpose = 'user_automation' AND NEW.builtin = 0) AND json_object('name', OLD.name, 'description', OLD.description, 'description_source', OLD.description_source, 'enabled', OLD.enabled, 'auto_approve', OLD.auto_approve, 'tool_scope', OLD.tool_scope, 'purpose', OLD.purpose, 'owner_space_id', OLD.owner_space_id, 'owner_task_id', OLD.owner_task_id, 'instruction_revision_id', OLD.instruction_revision_id) IS NOT json_object('name', NEW.name, 'description', NEW.description, 'description_source', NEW.description_source, 'enabled', NEW.enabled, 'auto_approve', NEW.auto_approve, 'tool_scope', NEW.tool_scope, 'purpose', NEW.purpose, 'owner_space_id', NEW.owner_space_id, 'owner_task_id', NEW.owner_task_id, 'instruction_revision_id', NEW.instruction_revision_id)
-      BEGIN
-        INSERT INTO automation_configuration_revisions (task_id, version, kind, state_json, recorded_at) SELECT OLD.task_id, COALESCE((SELECT MAX(version) FROM automation_configuration_revisions WHERE task_id = OLD.task_id), 0) + 1, 'baseline', json_object('name', OLD.name, 'description', OLD.description, 'description_source', OLD.description_source, 'enabled', OLD.enabled, 'auto_approve', OLD.auto_approve, 'tool_scope', OLD.tool_scope, 'purpose', OLD.purpose, 'owner_space_id', OLD.owner_space_id, 'owner_task_id', OLD.owner_task_id, 'instruction_revision_id', OLD.instruction_revision_id), strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE NOT EXISTS (SELECT 1 FROM automation_configuration_revisions WHERE task_id = OLD.task_id);
-        INSERT INTO automation_configuration_revisions (task_id, version, kind, state_json, recorded_at) SELECT NEW.task_id, COALESCE((SELECT MAX(version) FROM automation_configuration_revisions WHERE task_id = NEW.task_id), 0) + 1, 'changed', json_object('name', NEW.name, 'description', NEW.description, 'description_source', NEW.description_source, 'enabled', NEW.enabled, 'auto_approve', NEW.auto_approve, 'tool_scope', NEW.tool_scope, 'purpose', NEW.purpose, 'owner_space_id', NEW.owner_space_id, 'owner_task_id', NEW.owner_task_id, 'instruction_revision_id', NEW.instruction_revision_id), strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE 1;
-      END`,
+    ...AUTOMATION_CONFIG_REVISIONS_TRIGGERS,
     `CREATE TRIGGER automation_configuration_revisions_immutable_update BEFORE UPDATE ON automation_configuration_revisions
       BEGIN SELECT RAISE(ABORT, 'Context history versions are immutable'); END`,
     `CREATE TABLE session_membership_changes (

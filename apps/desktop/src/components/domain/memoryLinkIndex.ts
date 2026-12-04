@@ -73,13 +73,3 @@ export function isMemoryPage(
 ): boolean {
   return pages !== undefined && resolveMemoryPath(pages, path) !== undefined;
 }
-
-export function memoryPageByRef(
-  pages: readonly MemoryPageIdentity[] | undefined,
-  pageRef: string
-): { readonly path: string; readonly name: string } | undefined {
-  const page = pages?.find((candidate) => candidate.pageId === pageRef);
-  if (page === undefined) return undefined;
-  const fileName = (page.path.split("/").at(-1) ?? page.path).replace(/\.md$/i, "");
-  return { path: page.path, name: page.title.trim() || fileName };
-}

@@ -19,7 +19,6 @@ import { mobileRoutes } from "@arden-hq/protocol/mobile"
 import { modelEndpointRoutes } from "@arden-hq/protocol/model-endpoints"
 import { modelRoutes } from "@arden-hq/protocol/models"
 import { permissionRoutes } from "@arden-hq/protocol/permissions"
-import { taskProposalRoutes } from "@arden-hq/protocol/proposals"
 import { relayRoutes } from "@arden-hq/protocol/relay"
 import { runRoutes } from "@arden-hq/protocol/runs"
 import { sessionRoutes } from "@arden-hq/protocol/sessions"
@@ -128,10 +127,6 @@ const tables: Readonly<Record<string, RouteTable>> = {
   spaceContinuityRoutes: table(spaceContinuityRoutes, {
     state: () => spaceContinuityRoutes.state(spaceId),
     acknowledge: () => spaceContinuityRoutes.acknowledge(spaceId)
-  }),
-  taskProposalRoutes: table(taskProposalRoutes, {
-    list: () => taskProposalRoutes.list({ place: "space", spaceId }),
-    resolve: () => taskProposalRoutes.resolve("proposal-1")
   }),
   workRoutes: table(workRoutes, {
     taskChat: () => workRoutes.taskChat(itemId),

@@ -1,13 +1,9 @@
-import { afterAll, beforeAll, expect, mock, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { act, createElement, Fragment } from "react";
-import { createRoot } from "react-dom/client";
+import { afterAll, expect, mock, test } from "bun:test";
 import type { SessionListItem } from "@arden-hq/protocol/sessions";
 import { getState, setState } from "@/stores";
 import { selectSessionSpaceKey } from "@/stores/session-space";
 
 const sessionsApi = { ...(await import("@/api/sessions")) };
-const proposalsApi = { ...(await import("@/api/taskProposals")) };
 const toastModule = { ...(await import("@/lib/toast/toast")) };
 const toasts: Array<{ readonly title: string; readonly detail?: string | undefined }> = [];
 const listed: Array<readonly SessionListItem[]> = [];
@@ -19,10 +15,6 @@ void mock.module("@/api/sessions", () => ({
     return { sessions: listed.shift() ?? [], next: { kind: "end" } };
   }
 }));
-void mock.module("@/api/taskProposals", () => ({
-  ...proposalsApi,
-  fetchTaskProposals: () => new Promise<never>(() => {})
-}));
 void mock.module("@/lib/toast/toast", () => ({
   ...toastModule,
   showToast: (toast: { readonly title: string; readonly detail?: string }) =>
@@ -31,20 +23,10 @@ void mock.module("@/lib/toast/toast", () => ({
 afterAll(() => {
   void mock.module("@/lib/toast/toast", () => toastModule);
   void mock.module("@/api/sessions", () => sessionsApi);
-  void mock.module("@/api/taskProposals", () => proposalsApi);
 });
 const { holdSessionRow, SessionUnavailableError } = await import("@/actions/session-roster");
 const { switchSession } = await import("@/actions/sessions");
 const { navigateToSession, openChatUnguarded } = await import("@/actions/navigation");
-const { useProposalRows, useSpaceProposals } = await import("@/stores/proposals");
-
-beforeAll(() => {
-  GlobalRegistrator.register({ url: "http://localhost" });
-  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
-});
-afterAll(async () => {
-  await GlobalRegistrator.unregister();
-});
 
 const row = (sessionId: string, spaceId: string): SessionListItem => ({
   session_id: sessionId,
@@ -134,29 +116,4 @@ test("only actions open a chat directly; UI goes through a navigation entry that
     if (/\bswitchSession\b/.test(await Bun.file(file).text())) offenders.push(file);
   }
   expect(offenders).toEqual([]);
-});
-
-test("a Space's proposal read starting during render writes no other component's state", async () => {
-  const errors: string[] = [];
-  const original = console.error;
-  console.error = (...args: unknown[]) => void errors.push(args.map(String).join(" "));
-  function Rows() {
-    useProposalRows([]);
-    return null;
-  }
-  function SpaceReader() {
-    useSpaceProposals("space-render");
-    return null;
-  }
-  const root = createRoot(document.createElement("div"));
-  try {
-    await act(async () => root.render(createElement(Rows)));
-    await act(async () =>
-      root.render(createElement(Fragment, null, createElement(Rows), createElement(SpaceReader)))
-    );
-    await act(async () => root.unmount());
-  } finally {
-    console.error = original;
-  }
-  expect(errors.filter((text) => text.includes("Cannot update a component"))).toEqual([]);
 });

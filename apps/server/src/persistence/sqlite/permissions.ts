@@ -3,7 +3,6 @@ import type { StandingRuleList } from "@arden-hq/protocol/chat"
 import { DateTime, Effect, Option, Schema } from "effect"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
 import { SIGNAL_SOURCE_IDS } from "@arden-hq/protocol/signals"
-import { SOURCE_KIND } from "@arden-hq/protocol/spaces/work"
 import { SqlClient, type Statement } from "effect/unstable/sql"
 import {
   type ApprovalMode,
@@ -17,7 +16,6 @@ import {
 } from "@arden-hq/protocol/permissions"
 import { type RuleSavedIn, RuleSavedInSchema } from "@arden-hq/protocol/effect/runs"
 
-import type { TaskSourceRecord } from "../work/task-record.js"
 import {
   APPROVAL_SOURCE,
   approvalSources,
@@ -83,9 +81,7 @@ import {
   wordsRuleText
 } from "../permissions/rules.js"
 import { connectionItemRefToken, connectionItemToken } from "../connections/item-ref.js"
-import { threadBlockingProposalStatusList } from "./status-sets.js"
 import { taskUnfinishedSql } from "./task-status-sql.js"
-import { workError } from "./work-records.js"
 
 const approvalPolicyStorage = (cause: unknown) =>
   cause instanceof ApprovalPolicyError
@@ -297,61 +293,18 @@ export const makeApprovalPolicyStore = ({
   })
 }
 
-export const assertItemEvidence = Effect.fn("Work.assertItemEvidence")(function* (
-  sql: SqlClient.SqlClient,
-  options: {
-    readonly proposalId: string | undefined
-    readonly sources: ReadonlyArray<TaskSourceRecord>
-  }
-) {
-  const items = options.sources.flatMap((s) => (s.kind === SOURCE_KIND.connection_item ? [s] : []))
-  if (items.length === 0) return
-  for (const source of items) {
-    if (source.revision !== source.item_id)
-      return yield* workError(
-        "invalid",
-        "Cite a connection item with revision equal to its item_id"
-      )
-    const stored = yield* sql`SELECT 1 FROM connection_items WHERE item_id = ${source.item_id}`
-    if (stored.length === 0)
-      return yield* workError("invalid", "That item is not stored, so it cannot be evidence")
-  }
-  if (
-    yield* threadTaken(sql, {
-      itemIds: items.map((s) => s.item_id),
-      exceptProposal: options.proposalId
-    })
-  )
-    return yield* workError(
-      "conflict",
-      "This thread is already a Task, an open offer, or an offer the person skipped; do not offer it again"
-    )
-})
-
 export const threadTaken = (
   sql: SqlClient.SqlClient,
-  options: { readonly itemIds: ReadonlyArray<string>; readonly exceptProposal: string | undefined }
+  itemIds: ReadonlyArray<string>
 ): Effect.Effect<boolean, SqlError, never> =>
   sql`WITH cited_threads AS (
       SELECT DISTINCT item.source, item.account, item.thread_key FROM connection_item_threads AS item
-      WHERE item.item_id IN (SELECT value FROM json_each(${JSON.stringify(options.itemIds)}))
+      WHERE item.item_id IN (SELECT value FROM json_each(${JSON.stringify(itemIds)}))
     ), thread_items AS (
       SELECT item.item_id FROM connection_item_threads AS item
       JOIN cited_threads AS thread ON thread.source = item.source
         AND thread.account = item.account AND thread.thread_key = item.thread_key
     )
-    SELECT 1 FROM task_proposals AS proposal
-    WHERE proposal.proposal_id != ${options.exceptProposal ?? ""}
-      AND proposal.status IN ${threadBlockingProposalStatusList}
-      AND proposal.settlement_client_id IS NOT 'item_move'
-      AND (EXISTS (SELECT 1 FROM json_each(proposal.sources_json) AS cited
-          WHERE json_extract(cited.value, '$.kind') = 'connection_item'
-            AND json_extract(cited.value, '$.item_id') IN (SELECT item_id FROM thread_items))
-        OR EXISTS (SELECT 1 FROM cited_threads AS thread
-          WHERE thread.source = json_extract(proposal.signal_json, '$.source')
-            AND thread.account = json_extract(proposal.signal_json, '$.account')
-            AND thread.thread_key = json_extract(proposal.signal_json, '$.thread_key')))
-    UNION ALL
     SELECT 1 FROM space_task_sources AS cited JOIN space_tasks AS task ON task.item_id = cited.item_id
     WHERE ${taskUnfinishedSql("task")}
       AND json_extract(cited.source, '$.kind') = 'connection_item'
@@ -500,29 +453,13 @@ export const makeConnectionItemStore = ({
       function* (since) {
         const counts = yield* reader<{ readonly source: string; readonly fetched: number }>`
           SELECT source, SUM(fetched_at >= ${since}) AS fetched FROM connection_items GROUP BY source`
-        const [offers] = yield* reader<{
-          readonly offered: number | null
-          readonly started: number | null
-          readonly skipped: number | null
-        }>`SELECT SUM(proposal.status = 'offered') AS offered,
-            SUM(proposal.status = 'accepted') AS started,
-            SUM(proposal.status = 'rejected' AND proposal.settlement_client_id IS NOT 'item_move') AS skipped
-          FROM task_proposals AS proposal
-          WHERE proposal.created_at >= ${since}
-            AND EXISTS (SELECT 1 FROM json_each(proposal.sources_json) AS cited
-              WHERE json_extract(cited.value, '$.kind') = 'connection_item')`
         const fetched = new Map(counts.map((r) => [r.source, r.fetched]))
         return {
           since,
           sources: [...new Set([...SIGNAL_SOURCE_IDS, ...fetched.keys()])].map((source) => ({
             source,
             fetched: fetched.get(source) ?? 0
-          })),
-          offers: {
-            offered: offers?.offered ?? 0,
-            started: offers?.started ?? 0,
-            skipped: offers?.skipped ?? 0
-          }
+          }))
         } satisfies ConnectionItemsReport
       },
       Effect.mapError(connFailure("report", "Could not count items"))

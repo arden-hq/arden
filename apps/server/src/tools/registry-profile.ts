@@ -28,7 +28,6 @@ import { memoryForgetTools, wikiReportTools, wikiTools } from "./wiki.js"
 import { workTools } from "./work.js"
 import { taskTools } from "./task-tools.js"
 import { taskContractTools } from "./task-contract-tools.js"
-import { taskInferenceTools } from "./task-inference.js"
 import { connectionItemTools } from "./connection-items.js"
 import { shellTools } from "./exec-command.js"
 import { fileTools } from "./files-write.js"
@@ -105,7 +104,6 @@ export const builtinTools = Effect.all([
   workTools,
   taskTools,
   taskContractTools,
-  taskInferenceTools,
   connectionItemTools,
   researchEvidenceTools,
   onboardingTools

@@ -383,7 +383,7 @@ export const sessionPresentations = Effect.fn("Sessions.presentation")(function*
   ids: ReadonlyArray<string>
 ) {
   if (ids.length === 0) return new Map<string, SessionPresentation>()
-  const ownerSpace = sql`COALESCE(task.owner_space_id, item.space_id, job_key.space_id)`
+  const ownerSpace = sql`COALESCE(task.owner_space_id, item.space_id)`
   const rows = yield* sql<PresentationRow>`
     SELECT conversation.space_id AS conversation_space_id, s.session_id, s.session_type, s.name,
       s.parent_session_id, s.parent_message_id, parent.name AS parent_name,

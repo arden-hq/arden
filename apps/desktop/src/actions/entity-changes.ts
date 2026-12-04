@@ -6,7 +6,6 @@ import { invalidateSessionCollectionsRefreshes, refreshSessions } from "@/action
 import { announcePermissionsChanged } from "@/api/permissions";
 import { coalesce } from "@/lib/data/coalesce";
 import { useStore } from "@/stores";
-import { resyncProposals } from "@/stores/proposals";
 import { sessionPages } from "@/stores/session-pages";
 import { resyncTaskScopes } from "@/stores/tasks";
 
@@ -34,8 +33,7 @@ const rereads: Record<EntityKind, (id: string | null) => void> = {
     coalesce("entity:spaces-overview", fetchSpacesOverview);
     coalesce("entity:inbox", fetchInbox);
     rereadOpenSpace(null);
-  },
-  proposal: () => coalesce("entity:proposals", resyncProposals)
+  }
 };
 
 export function applyEntityChanged(event: EntityChangedEvent): void {

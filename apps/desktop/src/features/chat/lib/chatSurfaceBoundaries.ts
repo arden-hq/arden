@@ -148,7 +148,7 @@ function boundaryTarget(
     parent = parent.parentElement
   ) {
     if (!parent.contains(below)) continue;
-    if (!parent.matches(".board-phase, .board-turn, .ask-timeline, .chat-proposals")) return null;
+    if (!parent.matches(".board-phase, .board-turn, .ask-timeline")) return null;
     const aboveChild = directChild(parent, above);
     const belowChild = directChild(parent, below);
     if (aboveChild === belowChild || aboveChild === null || belowChild === null) return null;

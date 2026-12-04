@@ -69,14 +69,14 @@
   min-height: 0;
   overflow-y: auto;
 }
-.ask-dock__page:has(.board-approval-stack, > .ask-block, .proposal-offer, > .layout-replies) {
+.ask-dock__page:has(.board-approval-stack, > .ask-block, > .layout-replies) {
   overflow-y: hidden;
 }
-.ask-dock__page > :is(.ask-block, .task-peek__approval, .ask-dock__offer, .layout-replies) {
+.ask-dock__page > :is(.ask-block, .task-peek__approval, .layout-replies) {
   padding: var(--space-3) var(--dock-page-inline, var(--space-4))
     var(--dock-page-block-end, var(--space-3-5));
 }
-.ask-dock__page > :is(.ask-block, .ask-dock__offer, .layout-replies) {
+.ask-dock__page > :is(.ask-block, .layout-replies) {
   --dock-page-inline: 0px;
 }
 .ask-dock__page > .layout-replies {

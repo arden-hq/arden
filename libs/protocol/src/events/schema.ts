@@ -124,8 +124,7 @@ const EntityKindSchema = Schema.Literals([
   "space",
   "automation",
   "permission",
-  "task",
-  "proposal"
+  "task"
 ] as const)
 
 export const EntityChangedEventSchema = event(SERVER_EVENT_TYPE.entityChanged, {
@@ -155,13 +154,6 @@ export const WorkChangedEventSchema = event(SERVER_EVENT_TYPE.workChanged, {
   space: TaskSpaceSchema,
   item_id: Schema.NonEmptyString,
   change: Schema.Literals(["comment", "status"] as const)
-})
-
-export const TaskProposalChangedEventSchema = event(SERVER_EVENT_TYPE.taskProposalChanged, {
-  space_id: Schema.NonEmptyString,
-  proposal_id: Schema.NonEmptyString,
-  revision: NonNegativeIntSchema,
-  status: Schema.Literals(["offered", "accepted", "rejected", "expired", "retired"] as const)
 })
 
 export const FocusChoiceChangedEventSchema = event(SERVER_EVENT_TYPE.focusChoiceChanged, {
@@ -213,7 +205,6 @@ const lifecycleFeedSchemas = [
   McpServerChangedEventSchema,
   EntityChangedEventSchema,
   WorkChangedEventSchema,
-  TaskProposalChangedEventSchema,
   FocusChoiceChangedEventSchema,
   TaskWorkChangedEventSchema,
   TaskVisibilityChangedEventSchema,
@@ -261,7 +252,6 @@ export type EntityChangedEvent = typeof EntityChangedEventSchema.Type
 export type QuestionChangedEvent = typeof QuestionChangedEventSchema.Type
 export type TaskVisibilityChangedEvent = typeof TaskVisibilityChangedEventSchema.Type
 export type WorkChangedEvent = typeof WorkChangedEventSchema.Type
-export type TaskProposalChangedEvent = typeof TaskProposalChangedEventSchema.Type
 export type FocusChoiceChangedEvent = typeof FocusChoiceChangedEventSchema.Type
 export type TaskWorkChangedEvent = typeof TaskWorkChangedEventSchema.Type
 export type AutomationEvent = typeof AutomationEventSchema.Type

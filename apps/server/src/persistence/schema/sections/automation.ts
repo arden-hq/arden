@@ -1,4 +1,11 @@
 import { WORKER_ATTEMPT_STATE_TRIGGER } from "../../migrations/0212_task_call_argument_refs.js"
+import {
+  AUTOMATION_RUNS_IMMUTABLE_TRIGGER,
+  AUTOMATION_RUNS_INDEXES,
+  AUTOMATION_RUNS_TABLE,
+  SCHEDULED_TASKS_INDEXES,
+  SCHEDULED_TASKS_TABLE
+} from "../../migrations/0221_retire_task_proposals.js"
 import type { OperationalSchemaSection } from "../section.js"
 
 export const automationSchemaSection = {
@@ -63,59 +70,8 @@ export const automationSchemaSection = {
     "automation_job_closes_run_au"
   ],
   statements: [
-    `CREATE TABLE scheduled_tasks (
-      task_id TEXT PRIMARY KEY,
-      automation_ref TEXT NOT NULL,
-      name TEXT NOT NULL DEFAULT '',
-      description TEXT,
-      description_source TEXT CHECK (description_source IN ('manual', 'generated') OR description_source IS NULL),
-      prompt TEXT NOT NULL,
-      model TEXT,
-      context_mode TEXT NOT NULL DEFAULT 'continue' CHECK(context_mode IN ('fresh', 'continue', 'fork')),
-      triggers TEXT NOT NULL,
-      enabled INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL,
-      last_run_at TEXT,
-      next_run_at TEXT,
-      last_result TEXT,
-      job_held_since TEXT,
-      auto_approve INTEGER NOT NULL DEFAULT 0,
-      handler TEXT,
-      builtin INTEGER NOT NULL DEFAULT 0,
-      cooldown_minutes INTEGER,
-      thread_id TEXT,
-      idempotency_key TEXT,
-      idempotency_scope TEXT,
-      tool_scope TEXT NOT NULL DEFAULT 'read_only'
-        CHECK(tool_scope IN ('read_only', 'reports', 'browser', 'all', 'space', 'memory_capture', 'chat_summary')),
-      triggers_source TEXT,
-      purpose TEXT NOT NULL DEFAULT 'user_automation' CHECK(purpose IN ('user_automation', 'space_review', 'task_execution', 'system')),
-      owner_space_id TEXT,
-      owner_task_id TEXT,
-      followup_generation INTEGER NOT NULL DEFAULT 0,
-      CHECK(purpose != 'user_automation' OR (thread_id IS NOT NULL AND context_mode IN ('fresh', 'continue'))),
-      CHECK (
-        (purpose = 'user_automation' AND owner_space_id IS NULL AND owner_task_id IS NULL) OR
-        (purpose = 'space_review' AND owner_space_id IS NOT NULL AND owner_task_id IS NULL) OR
-        (purpose = 'task_execution' AND owner_task_id IS NOT NULL) OR
-        (purpose = 'system' AND owner_space_id IS NULL AND owner_task_id IS NULL)
-      )
-    )`,
-    "CREATE INDEX idx_scheduled_tasks_next_run ON scheduled_tasks(next_run_at)",
-    "CREATE INDEX idx_scheduled_tasks_enabled ON scheduled_tasks(enabled)",
-    `CREATE INDEX idx_scheduled_tasks_idempotency
-      ON scheduled_tasks(idempotency_scope, idempotency_key)
-      WHERE idempotency_key IS NOT NULL`,
-    "CREATE UNIQUE INDEX idx_scheduled_tasks_automation_ref ON scheduled_tasks(automation_ref)",
-    "ALTER TABLE scheduled_tasks ADD COLUMN trigger_last_id INTEGER NOT NULL DEFAULT 0 CHECK(trigger_last_id >= 0)",
-    "ALTER TABLE scheduled_tasks ADD COLUMN prompt_author TEXT CHECK(prompt_author IN ('owner', 'agent'))",
-    "ALTER TABLE scheduled_tasks ADD COLUMN instruction_revision_id INTEGER",
-    "ALTER TABLE scheduled_tasks ADD COLUMN paused_at TEXT",
-    "ALTER TABLE scheduled_tasks ADD COLUMN failed_runs INTEGER NOT NULL DEFAULT 0",
-    "ALTER TABLE scheduled_tasks ADD COLUMN failed_item TEXT",
-    "ALTER TABLE scheduled_tasks ADD COLUMN failed_attempt INTEGER",
-    "ALTER TABLE scheduled_tasks ADD COLUMN auto_resume_at TEXT",
-    "ALTER TABLE scheduled_tasks ADD COLUMN auto_resumes INTEGER NOT NULL DEFAULT 0",
+    SCHEDULED_TASKS_TABLE,
+    ...SCHEDULED_TASKS_INDEXES,
     `CREATE TABLE automation_instruction_revisions (
       revision_id INTEGER PRIMARY KEY AUTOINCREMENT,
       task_id TEXT NOT NULL,
@@ -140,58 +96,9 @@ export const automationSchemaSection = {
       source_run_id TEXT NOT NULL,
       source_tool_call_id TEXT NOT NULL
     )`,
-    `CREATE TABLE automation_runs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      task_id TEXT,
-      automation_ref TEXT,
-      origin TEXT NOT NULL DEFAULT '{"kind":"unrecorded"}' CHECK(json_valid(origin)),
-      item_id TEXT,
-      task_generation INTEGER,
-      purpose TEXT CHECK(purpose IS NULL OR purpose IN ('user_automation', 'space_review', 'task_execution', 'system')),
-      handler TEXT,
-      context_mode TEXT NOT NULL DEFAULT 'continue' CHECK(context_mode IN ('fresh', 'continue', 'fork')),
-      trigger_json TEXT CHECK(trigger_json IS NULL OR json_valid(trigger_json)),
-      input_json TEXT CHECK(input_json IS NULL OR json_valid(input_json)),
-      claim_count INTEGER NOT NULL DEFAULT 0 CHECK(claim_count >= 0),
-      disposition TEXT CHECK(disposition IS NULL OR disposition IN ('completed', 'no_change', 'needs_you', 'skipped_no_input', 'superseded', 'failed')),
-      chat_run_id TEXT,
-      chat_session_id TEXT,
-      started_at TEXT NOT NULL,
-      ended_at TEXT,
-      status TEXT NOT NULL DEFAULT 'running'
-        CHECK(status IN ('running', 'completed', 'failed', 'cancelled', 'interrupted')),
-      result TEXT,
-      error TEXT, followup_json TEXT CHECK(followup_json IS NULL OR json_valid(followup_json)),
-      CHECK((item_id IS NULL AND task_generation IS NULL) OR
-        (item_id IS NOT NULL AND task_generation IS NOT NULL AND task_generation >= 0))
-    )`,
-    "ALTER TABLE automation_runs ADD COLUMN skip_json TEXT CHECK(skip_json IS NULL OR json_valid(skip_json))",
-    `ALTER TABLE automation_runs ADD COLUMN outcome TEXT CHECK(outcome IS NULL OR outcome IN (
-      'finished', 'no_change', 'needs_you', 'blocked', 'failed', 'interrupted', 'cancelled',
-      'superseded', 'skipped:prefilter', 'skipped:space_review_gate'))`,
-    "ALTER TABLE automation_runs ADD COLUMN instruction_revision_id INTEGER",
-    "CREATE INDEX idx_automation_runs_task ON automation_runs(task_id, started_at)",
-    `CREATE INDEX idx_automation_runs_status_task
-      ON automation_runs(status, task_id, started_at)`,
-    "CREATE INDEX idx_automation_runs_ref ON automation_runs(automation_ref, started_at)",
-    "CREATE INDEX idx_automation_runs_item ON automation_runs(item_id, id DESC)",
-    `CREATE INDEX idx_automation_runs_result ON automation_runs(item_id, ended_at DESC, id DESC)
-      WHERE ended_at IS NOT NULL AND length(trim(result)) > 0`,
-    "CREATE UNIQUE INDEX idx_automation_runs_chat_run ON automation_runs(chat_run_id) WHERE chat_run_id IS NOT NULL",
-    "CREATE INDEX idx_automation_runs_chat_session ON automation_runs(chat_session_id)",
-    `CREATE TRIGGER automation_runs_immutable_context
-      BEFORE UPDATE OF origin, item_id, task_generation, purpose, handler, context_mode,
-        trigger_json, input_json, instruction_revision_id ON automation_runs
-      WHEN NEW.origin IS NOT OLD.origin OR NEW.item_id IS NOT OLD.item_id
-        OR NEW.task_generation IS NOT OLD.task_generation
-        OR NEW.purpose IS NOT OLD.purpose OR NEW.handler IS NOT OLD.handler
-        OR NEW.context_mode IS NOT OLD.context_mode
-        OR NEW.trigger_json IS NOT OLD.trigger_json
-        OR NEW.instruction_revision_id IS NOT OLD.instruction_revision_id
-        OR (OLD.input_json IS NOT NULL AND NEW.input_json IS NOT OLD.input_json)
-      BEGIN
-        SELECT RAISE(ABORT, 'Run origin and Task binding are immutable');
-      END`,
+    AUTOMATION_RUNS_TABLE,
+    ...AUTOMATION_RUNS_INDEXES,
+    AUTOMATION_RUNS_IMMUTABLE_TRIGGER,
     `CREATE TRIGGER chat_runs_immutable_context
       BEFORE UPDATE OF metadata_json ON chat_runs
       WHEN (json_extract(OLD.metadata_json, '$.run_context') IS NOT NULL
@@ -286,7 +193,6 @@ export const automationSchemaSection = {
       stream_id TEXT PRIMARY KEY,
       after_sequence INTEGER NOT NULL
     )`,
-    "CREATE INDEX idx_automation_runs_task_ended ON automation_runs(task_id, ended_at DESC) WHERE ended_at IS NOT NULL",
     "CREATE INDEX idx_automation_deliveries_session ON automation_deliveries(json_extract(payload, '$.sessionId')) WHERE json_extract(payload, '$.sessionId') IS NOT NULL",
     `CREATE TABLE automation_delivery_runs (
       run_id TEXT NOT NULL CHECK(length(run_id) > 0),
@@ -310,18 +216,6 @@ export const automationSchemaSection = {
           SELECT member.value, new.delivery_id FROM json_each(new.payload, '$.runIds') AS member
           WHERE member.type = 'text' AND length(member.value) > 0;
       END`,
-    `CREATE INDEX idx_automation_runs_no_outcome ON automation_runs(id) WHERE outcome IS NULL`,
-    `CREATE INDEX idx_automation_runs_started ON automation_runs(started_at)`,
-    `CREATE INDEX idx_automation_runs_occurrence ON automation_runs(json_extract(origin, '$.occurrence_id')) WHERE task_id IS NOT NULL`,
-    "CREATE INDEX idx_automation_runs_task_latest ON automation_runs(task_id, id DESC)",
-    `CREATE INDEX idx_automation_runs_status_started
-      ON automation_runs(status, julianday(started_at))`,
-    `CREATE INDEX idx_automation_runs_counted_completed
-      ON automation_runs(task_id, julianday(started_at))
-      WHERE status = 'completed' AND (CASE WHEN outcome IS NULL
-        THEN skip_json IS NULL AND disposition IS NOT 'superseded'
-        ELSE outcome <> 'superseded' AND outcome NOT GLOB 'skipped:*' END)`,
-    `CREATE INDEX idx_automation_runs_task_day ON automation_runs(task_id, date(started_at))`,
     `CREATE TRIGGER automation_job_closes_run_ad
       AFTER DELETE ON automation_event_queue
       WHEN json_extract(OLD.context, '$.automation_run_id') IS NOT NULL

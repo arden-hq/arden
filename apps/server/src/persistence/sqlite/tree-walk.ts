@@ -1,5 +1,4 @@
 import type { SqlClient, Statement } from "effect/unstable/sql"
-import type { Row } from "effect/unstable/sql/SqlConnection"
 
 interface Walk<Sql = Statement.Fragment> {
   readonly name: string
@@ -24,11 +23,6 @@ export const runDescendants = (sql: SqlClient.SqlClient, walk: Walk): Statement.
 
 export const runAncestors = (sql: SqlClient.SqlClient, walk: Walk): Statement.Fragment =>
   cte(fragments(sql), walk, steps.runAncestors)
-
-export const delegatedLinkSql = (sql: SqlClient.SqlClient): Statement.Statement<Row> => sql`EXISTS (
-  SELECT 1 FROM chat_runs AS delegating_run
-  WHERE delegating_run.run_id = child.parent_run_id
-    AND delegating_run.session_id = child.parent_session_id)`
 
 interface Step {
   readonly id: "session_id" | "run_id"

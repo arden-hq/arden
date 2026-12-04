@@ -9,7 +9,6 @@ import {
   NavigationRequestedEventSchema,
   QuestionChangedEventSchema,
   RecordToldEventSchema,
-  TaskProposalChangedEventSchema,
   TaskVisibilityChangedEventSchema,
   TaskWorkChangedEventSchema,
   WorkChangedEventSchema
@@ -382,7 +381,6 @@ const feedEventSpecs: FeedEventSpecs = {
   automation_progress: spec(AutomationProgressEventSchema, "Automation event", true),
   automation_finished: spec(AutomationFinishedEventSchema, "Automation event"),
   record_told: spec(RecordToldEventSchema, "Automation event"),
-  task_proposal_changed: spec(TaskProposalChangedEventSchema, "Task authority event"),
   focus_choice_changed: spec(FocusChoiceChangedEventSchema, "Task authority event"),
   work_changed: spec(WorkChangedEventSchema, "Work event"),
   question_changed: spec(QuestionChangedEventSchema, "Work event"),
