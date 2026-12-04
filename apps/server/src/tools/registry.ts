@@ -66,7 +66,7 @@ import { skillGuard } from "../skills/guard.js"
 import { WorkflowHost } from "../workflows/host.js"
 import type { ScriptHost } from "../workflows/runtime/contract.js"
 import { makeApprovalGate } from "./approval-gate.js"
-import { makeToolApprovalPolicy, reachOf } from "./approval-policy.js"
+import { isHostedToolDenied, makeToolApprovalPolicy, reachOf } from "./approval-policy.js"
 import { approvalReviewAuthority } from "./approval-review-authority.js"
 import { makeApprovalReview } from "./approval-review.js"
 import { makeCodeModeHost } from "./code-mode-host.js"
@@ -546,8 +546,14 @@ export class ServerToolRegistry extends Context.Service<
           options.declareTree === true
             ? async () => {
                 const names = treeToolNames(current, scopes)
-                return current
-                  .filter((tool) => names.has(tool.definition.name))
+                const treeTools = current.filter((tool) => names.has(tool.definition.name))
+                const live = treeTools.some((tool) => tool.meta.hosted === true)
+                  ? await runEffect(
+                      approvalPolicy.live({ runId: run.runId, authority: run.authority })
+                    )
+                  : undefined
+                return treeTools
+                  .filter((tool) => live === undefined || !isHostedToolDenied(live, tool))
                   .map((tool) => tool.entry(toolParametersJsonSchema, TOOL_DISPLAY_TITLE))
               }
             : guarded.entries

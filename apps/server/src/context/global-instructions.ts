@@ -46,7 +46,19 @@ export const rulesMoveLayer = (file: string): Layer.Layer<never, never, Wiki> =>
 
 export type GlobalInstructionsLoad =
   | { readonly kind: "read"; readonly page: PageRecord }
-  | { readonly kind: "failed" }
+  | { readonly kind: "failed"; readonly error: unknown }
+
+export type GlobalInstructionSnapshot =
+  | {
+      readonly kind: "loaded"
+      readonly content: string
+      readonly sources: ReadonlyArray<LocalInstructionManifestEntry>
+    }
+  | {
+      readonly kind: "failed"
+      readonly error: unknown
+      readonly sources: ReadonlyArray<LocalInstructionManifestEntry>
+    }
 
 export const loadForRun = (wiki: Wiki["Service"]): Effect.Effect<GlobalInstructionsLoad> =>
   wiki.snapshot().pipe(
@@ -56,11 +68,7 @@ export const loadForRun = (wiki: Wiki["Service"]): Effect.Effect<GlobalInstructi
         ? Effect.fail("The rules file was not moved into Memory")
         : Effect.succeed({ kind: "read", page } as const)
     ),
-    Effect.catch((error) =>
-      Effect.as(Effect.logWarning("Running without the global instructions", { error }), {
-        kind: "failed"
-      } as const)
-    )
+    Effect.catch((error) => Effect.succeed({ kind: "failed", error } as const))
   )
 
 const rulesText = (load: GlobalInstructionsLoad): string | undefined => {
@@ -69,7 +77,7 @@ const rulesText = (load: GlobalInstructionsLoad): string | undefined => {
   return rules === "" ? undefined : rules
 }
 
-export const globalInstructionManifest = (
+const globalInstructionManifest = (
   file: string,
   load: GlobalInstructionsLoad
 ): ReadonlyArray<LocalInstructionManifestEntry> => {
@@ -89,19 +97,25 @@ export const globalInstructionManifest = (
   ]
 }
 
-export const renderGlobalInstructions = (
+export const globalInstructionSnapshot = (
   assistantName: string,
   file: string,
   load: GlobalInstructionsLoad
-): string | undefined => {
-  if (load.kind === "failed") return undefined
+): GlobalInstructionSnapshot => {
+  const sources = globalInstructionManifest(file, load)
+  if (load.kind === "failed") {
+    return { kind: "failed", error: load.error, sources }
+  }
   const rules = rulesText(load)
-  if (rules === undefined) return ""
-  return renderPromptSection(
-    "Global instructions",
-    [
-      PROMPTS.globalInstructions({ assistant_name: JSON.stringify(assistantName) }),
-      renderInstructionSource(file, "loaded", rules)
-    ].join("\n\n")
-  )
+  const content =
+    rules === undefined
+      ? ""
+      : renderPromptSection(
+          "Global instructions",
+          [
+            PROMPTS.globalInstructions({ assistant_name: JSON.stringify(assistantName) }),
+            renderInstructionSource(file, "loaded", rules)
+          ].join("\n\n")
+        )
+  return { kind: "loaded", content, sources }
 }

@@ -4,11 +4,7 @@ import { Effect } from "effect"
 import { join } from "node:path"
 
 import { systemHandlerForAutomation } from "../../automations/system.js"
-import {
-  globalInstructionManifest,
-  loadForRun,
-  renderGlobalInstructions
-} from "../../context/global-instructions.js"
+import { globalInstructionSnapshot, loadForRun } from "../../context/global-instructions.js"
 import { loadLocalInstructions } from "../../context/local-instructions.js"
 import {
   CONTEXT_COMPACTION_FAILURE,
@@ -209,9 +205,17 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
               concurrency: "unbounded"
             }).pipe(
               Effect.map(([settings, current]) =>
-                renderGlobalInstructions(settings.assistantName, rulesFile, current)
+                globalInstructionSnapshot(settings.assistantName, rulesFile, current)
               )
             )
+          ),
+        onGlobalInstructionsFailure: ({ sessionId, runId, error }) =>
+          Effect.runFork(
+            Effect.logWarning("Running without the global instructions", {
+              sessionId,
+              runId,
+              error
+            })
           ),
         ...(workFolder === undefined ? {} : { localInstructionDirectories: [workFolder] }),
         localInstructions: async ({ sessionId, runId, signal, target, targetKind }) => {
@@ -230,16 +234,7 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
               })
         },
         recordLocalInstructions: ({ runId, sources }) =>
-          runEffect(
-            loadForRun(services.wiki).pipe(
-              Effect.flatMap((load) =>
-                chat.recordLocalInstructions({
-                  runId,
-                  sources: [...globalInstructionManifest(rulesFile, load), ...sources]
-                })
-              )
-            )
-          ),
+          runEffect(chat.recordLocalInstructions({ runId, sources })),
         toolset: (run) =>
           runEffect(
             Effect.gen(function* () {

@@ -9,6 +9,7 @@ import type {
   ModelProviderRequest,
   Toolset
 } from "@arden-hq/loop"
+import type { GlobalInstructionSnapshot } from "../context/global-instructions.js"
 import type {
   LocalInstructionManifestEntry,
   LocalInstructionSnapshot
@@ -39,7 +40,7 @@ export type LocalInstructionLoader = (input: {
   readonly targetKind?: LocalTargetKind
 }) => PromiseLike<LocalInstructionSnapshot | undefined>
 
-export type LocalInstructionRecorder = (input: {
+type LocalInstructionRecorder = (input: {
   readonly runId: string
   readonly sources: ReadonlyArray<LocalInstructionManifestEntry>
 }) => PromiseLike<void>
@@ -92,7 +93,14 @@ export interface LoopChatRunnerOptions {
     "model" | "reasoningEffort" | "toolCallMiddlewares" | "mintMessageId"
   >
   readonly systemPrompt?: string | (() => string | PromiseLike<string>)
-  readonly globalInstructions?: () => string | undefined | PromiseLike<string | undefined>
+  readonly globalInstructions?: () =>
+    | GlobalInstructionSnapshot
+    | PromiseLike<GlobalInstructionSnapshot>
+  readonly onGlobalInstructionsFailure?: (input: {
+    readonly sessionId: string
+    readonly runId: string
+    readonly error: unknown
+  }) => void
   readonly localTime?: () => string
   readonly todoReminder?: (input: {
     readonly sessionId: string

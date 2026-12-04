@@ -1,3 +1,4 @@
+import { createToolset, ToolExecutionError } from "@arden-hq/loop"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -11,17 +12,42 @@ import { PermissionRules } from "../src/persistence/permissions/rules.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { ToolExecutionStore } from "../src/persistence/tools/store.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
-import { makeToolApprovalPolicy } from "../src/tools/approval-policy.js"
+import { makeApprovalGate } from "../src/tools/approval-gate.js"
+import {
+  isHostedToolDenied,
+  makeToolApprovalPolicy,
+  reachOf
+} from "../src/tools/approval-policy.js"
 import { RunQueries } from "../src/persistence/runs/queries.js"
 import { defineServerTool, type ServerTool } from "../src/tools/define.js"
+import { readToolMeta } from "../src/tools/tool-kit.js"
 import { scopedToolNames } from "../src/tools/tool-scopes.js"
 import { ToolHistoryQueries } from "../src/persistence/tools/history-queries.js"
-import { liveMode } from "./kit.js"
+import { liveMode, serverRunContext } from "./kit.js"
 import { sqlitePersistenceLayer, withTempDatabase } from "./fixtures/temp-database.js"
 import { decided, report } from "./approval-policy-kit.js"
 
 const capturedPolicy = Effect.fn("test.capturedPolicy")(function* (runId: string) {
   return (yield* (yield* RunQueries).get(runId))?.metadata["run_policy"]
+})
+
+const hostedWebSearch: ServerTool = defineServerTool({
+  name: "web_search",
+  description: "Search the web",
+  parameters: Schema.toStandardSchemaV1(Schema.Struct({})),
+  metadata: readToolMeta({
+    hosted: true,
+    display_name: "Web Search",
+    kind: "web",
+    approval_preview: "Search the public web.",
+    source: "_web",
+    concurrency_group: "web",
+    policy_scope: "external",
+    permissions: ["web"],
+    open_world: true,
+    idempotent: true
+  }),
+  execute: async () => ({ result: "hosted", preview: "hosted" })
 })
 
 const privateSpaceTool: ServerTool = defineServerTool({
@@ -121,21 +147,85 @@ it("a changed approval mode reaches the run and its agent without resolving pend
           decision: "never",
           source: { kind: "settings" }
         })
+        const hostedOff = yield* rules.save({
+          subject: { kind: "tool", tool: "web_search", server: null },
+          list: { kind: "global" },
+          decision: "never",
+          source: { kind: "settings" }
+        })
         expect(yield* decisions()).toBe("deny")
         const runAuthority = yield* (yield* RunQueries).authority(run.runId)
         if (runAuthority === undefined) return yield* Effect.die("missing run authority")
+        const toolsForTest = [hostedWebSearch, report, privateSpaceTool]
+        const scopes = scopedToolNames(toolsForTest)
+        const liveRead = yield* approval.live({ runId: run.runId, authority: runAuthority })
+        expect(isHostedToolDenied(liveRead, hostedWebSearch)).toBe(true)
+        expect(isHostedToolDenied(liveRead, report)).toBe(false)
         const declaredDecisions = yield* approval.decisions({
           runId: run.runId,
           authority: runAuthority,
-          tools: [report, privateSpaceTool],
-          scopeNames: scopedToolNames([report, privateSpaceTool])
+          tools: toolsForTest,
+          scopeNames: scopes
         })
         expect(declaredDecisions).toEqual({
+          web_search: "deny",
           wiki_publish_report: "approve",
           space_private_record: "deny"
         })
+        const toolset = createToolset(toolsForTest, {
+          toJsonSchema: () => ({ type: "object" }),
+          approvals: async (_run, names) =>
+            Effect.runPromise(
+              approval.decisions({
+                runId: run.runId,
+                authority: runAuthority,
+                tools: toolsForTest.filter((tool) => names.includes(tool.definition.name)),
+                scopeNames: scopes
+              })
+            ),
+          approvalGate: makeApprovalGate({
+            review: async () => ({ verdict: "ask", why: { kind: "judged", reason: "unused" } }),
+            policy: {
+              live: () =>
+                Effect.runPromise(approval.live({ runId: run.runId, authority: runAuthority })),
+              defer: async () => "deferred",
+              offer: async () => undefined,
+              refusals: async () => 0,
+              planned: async () => "ok",
+              reach: ({ name, live }) => {
+                const match = toolsForTest.find((tool) => tool.definition.name === name)
+                return match === undefined
+                  ? { available: false, unattended_scope: false }
+                  : reachOf({ authority: runAuthority, live, tool: match, scopeNames: scopes })
+              }
+            }
+          })
+        })(
+          serverRunContext({
+            runId: run.runId,
+            sessionId: session.sessionId,
+            authority: runAuthority
+          })
+        )
+        const declaredEntries = yield* Effect.promise(() => toolset.entries())
+        expect(declaredEntries.map((entry) => entry.meta.name)).toEqual(["wiki_publish_report"])
+        const runtimeFailure = yield* Effect.promise(() =>
+          toolset
+            .execute({ name: "wiki_publish_report", args: {}, toolCallId: "deny-call-1" })
+            .then(
+              () => undefined,
+              (cause: unknown) => cause
+            )
+        )
+        expect(runtimeFailure).toBeInstanceOf(ToolExecutionError)
+        expect(String(runtimeFailure)).toContain("the user turned this tool off")
         expect(yield* toolHistory.pendingApprovals(session.sessionId)).toHaveLength(1)
         yield* rules.change({ ruleId: off.id, decision: "remove", source: { kind: "settings" } })
+        yield* rules.change({
+          ruleId: hostedOff.id,
+          decision: "remove",
+          source: { kind: "settings" }
+        })
         expect(yield* toolHistory.pendingApprovals(session.sessionId)).toHaveLength(1)
         yield* policy.setSession({ sessionId: session.sessionId, mode: "ask" })
         expect(yield* decisions()).toBe("ask")

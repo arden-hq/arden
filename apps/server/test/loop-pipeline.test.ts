@@ -22,6 +22,8 @@ import {
 import { makeLoopChatRunner } from "../src/chat/loop-runner.js"
 import { LOOP_COMPACTION_RESULT } from "../src/chat/loop-runner-options.js"
 import type { ChatRunnerInput, ChatRunnerMessage } from "../src/chat/runner-contract.js"
+import type { GlobalInstructionSnapshot } from "../src/context/global-instructions.js"
+import type { LocalInstructionManifestEntry } from "../src/context/local-instructions.js"
 import { TIME_SINCE_LAST_MESSAGE_CONTEXT } from "../src/context/idle-gap.js"
 import { RUNTIME_SECTION, SECTION_LIFETIME } from "../src/context/runtime-update.js"
 import { TODO_REMINDER_SOURCE } from "../src/context/todo-reminder.js"
@@ -476,27 +478,54 @@ describe("2-phase loop pipeline", () => {
     expect(changes).toEqual([HISTORY_CHANGE_KIND.replace, HISTORY_CHANGE_KIND.append])
   })
 
-  it("pins the session system prompt until compaction changes the leading anchor and appends global instruction updates as developer messages", async () => {
+  it("updates system and global instructions consistently on assistant rename across turns and compaction", async () => {
     const requests: Array<ModelProviderRequest> = []
     const provider: ModelProvider = {
       protocolVersion: MODEL_PROVIDER_PROTOCOL,
       stream: (request) => {
         requests.push(request)
+        if (requests.length === 2) return [completedToolCall("call-rename-1", "lookup")]
         return [completedText(`Reply ${requests.length}.`)]
       }
     }
-    let promptCalls = 0
-    let promptVersion = "System v1"
-    let rulesText: string | undefined = "## Global instructions\n\nRule 1."
+    let assistantName = "Arden"
+    const globalSource = (digest: string): LocalInstructionManifestEntry => ({
+      root: "/wiki",
+      path: "/wiki/AGENTS.md",
+      scope: "/wiki",
+      status: "loaded",
+      digest
+    })
+    let compactCalls = 0
 
     const runner = makeLoopChatRunner({
       provider,
-      toolset: emptyToolset,
-      systemPrompt: () => {
-        promptCalls += 1
-        return promptVersion
-      },
-      globalInstructions: () => rulesText
+      toolset: lookupToolset,
+      systemPrompt: () => `Your name is "${assistantName}".`,
+      globalInstructions: () => ({
+        kind: "loaded",
+        content: `## Global instructions\n\nYour configured name is "${assistantName}".\n\nRule 1.`,
+        sources: [globalSource("v1")]
+      }),
+      compact: async () => {
+        compactCalls += 1
+        if (compactCalls === 3) {
+          assistantName = "Nova"
+          return {
+            kind: LOOP_COMPACTION_RESULT.replacement,
+            messages: [
+              {
+                role: ROLE.handoff,
+                message_id: "handoff-rename",
+                compaction: { kind: COMPACTION_KIND.sessionHandoff },
+                content: "Summary"
+              },
+              { role: ROLE.user, message_id: "u-post-compact", content: "Continue" }
+            ]
+          }
+        }
+        return { kind: LOOP_COMPACTION_RESULT.unchanged }
+      }
     })
 
     const turn1 = await runToResult(
@@ -507,14 +536,23 @@ describe("2-phase loop pipeline", () => {
         })
       )
     )
-    expect(promptCalls).toBe(1)
-    expect(requests[0]?.messages[0]).toEqual({ role: ROLE.system, content: "System v1" })
-    const turn1Dev = turn1.messages.filter((m) => m.role === ROLE.developer)
-    expect(turn1Dev).toHaveLength(1)
-    expect(turn1Dev[0]?.arden_context_source).toBe(DEVELOPER_CONTEXT_SOURCE.globalInstructions)
-    expect(String(turn1Dev[0]?.content)).toContain("Rule 1.")
+    expect(turn1.messages[0]).toEqual({
+      role: ROLE.system,
+      content: 'Your name is "Arden".'
+    })
+    expect(requests[0]?.messages).toContainEqual({
+      role: ROLE.system,
+      content: 'Your name is "Arden".'
+    })
+    const turn1Global = turn1.messages.filter(
+      (m) =>
+        m.role === ROLE.developer &&
+        m.arden_context_source === DEVELOPER_CONTEXT_SOURCE.globalInstructions
+    )
+    expect(turn1Global).toHaveLength(1)
+    expect(String(turn1Global[0]?.content)).toContain('"Arden"')
 
-    promptVersion = "System v2"
+    assistantName = "Atlas"
     const persistedTurn1 = turn1.messages.filter((m) => m.role !== ROLE.system)
     const turn2 = await runToResult(
       runner(
@@ -524,59 +562,164 @@ describe("2-phase loop pipeline", () => {
         })
       )
     )
-    expect(promptCalls).toBe(1)
-    expect(requests[1]?.messages[0]).toEqual({ role: ROLE.system, content: "System v1" })
-    expect(turn2.messages.filter((m) => m.role === ROLE.developer)).toHaveLength(1)
+    expect(requests[1]?.messages).toContainEqual({
+      role: ROLE.system,
+      content: 'Your name is "Atlas".'
+    })
+    expect(requests[1]?.messages).not.toContainEqual({
+      role: ROLE.system,
+      content: 'Your name is "Arden".'
+    })
+    const step1Global = (requests[1]?.messages ?? []).filter(
+      (m) =>
+        m.role === ROLE.developer &&
+        m.arden_context_source === DEVELOPER_CONTEXT_SOURCE.globalInstructions
+    )
+    expect(String(step1Global.at(-1)?.content)).toContain('"Atlas"')
 
-    rulesText = undefined
-    const persistedTurn2 = turn2.messages.filter((m) => m.role !== ROLE.system)
-    const turn3 = await runToResult(
+    expect(turn2.messages[0]).toEqual({
+      role: ROLE.system,
+      content: 'Your name is "Nova".'
+    })
+    expect(requests[2]?.messages).toContainEqual({
+      role: ROLE.system,
+      content: 'Your name is "Nova".'
+    })
+    expect(requests[2]?.messages).not.toContainEqual({
+      role: ROLE.system,
+      content: 'Your name is "Atlas".'
+    })
+    const postCompactGlobal = turn2.messages.filter(
+      (m) =>
+        m.role === ROLE.developer &&
+        m.arden_context_source === DEVELOPER_CONTEXT_SOURCE.globalInstructions
+    )
+    expect(postCompactGlobal).toHaveLength(1)
+    expect(String(postCompactGlobal[0]?.content)).toContain('"Nova"')
+  })
+
+  it("preserves last loaded global instructions on read failure after compaction, clears on empty, logs once, and records evidence on global revision changes", async () => {
+    const requests: Array<ModelProviderRequest> = []
+    const provider: ModelProvider = {
+      protocolVersion: MODEL_PROVIDER_PROTOCOL,
+      stream: (request) => {
+        requests.push(request)
+        if (requests.length <= 4) return [completedToolCall(`call-${requests.length}`, "lookup")]
+        return [completedText("Done.")]
+      }
+    }
+    const globalEntry = (
+      status: LocalInstructionManifestEntry["status"],
+      digest: string | null
+    ): LocalInstructionManifestEntry => ({
+      root: "/wiki",
+      path: "/wiki/AGENTS.md",
+      scope: "/wiki",
+      status,
+      digest
+    })
+    const snapshots: Array<GlobalInstructionSnapshot> = [
+      {
+        kind: "loaded",
+        content: "## Global instructions\n\nRule v1.",
+        sources: [globalEntry("loaded", "v1")]
+      },
+      { kind: "failed", error: "disk busy", sources: [globalEntry("unreadable", null)] },
+      { kind: "failed", error: "still busy", sources: [globalEntry("unreadable", null)] },
+      {
+        kind: "loaded",
+        content: "## Global instructions\n\nRule v2.",
+        sources: [globalEntry("loaded", "v2")]
+      },
+      { kind: "loaded", content: "", sources: [globalEntry("empty", null)] }
+    ]
+    let snapshotIndex = 0
+    const recorded: Array<ReadonlyArray<LocalInstructionManifestEntry>> = []
+    const failures: Array<unknown> = []
+    let compactCalls = 0
+
+    const runner = makeLoopChatRunner({
+      provider,
+      toolset: lookupToolset,
+      systemPrompt: "System prompt.",
+      globalInstructions: () =>
+        snapshots[snapshotIndex++] ?? {
+          kind: "loaded",
+          content: "",
+          sources: [globalEntry("empty", null)]
+        },
+      onGlobalInstructionsFailure: ({ error }) => {
+        failures.push(error)
+      },
+      localInstructions: async () => ({
+        root: "/workspace",
+        instructionRoot: "/workspace",
+        directory: "/workspace",
+        digest: "local-v1",
+        sources: [
+          {
+            path: "/workspace/AGENTS.md",
+            scope: "/workspace",
+            digest: "local-v1",
+            status: "loaded",
+            content: "Local rule."
+          }
+        ]
+      }),
+      recordLocalInstructions: ({ sources }) => {
+        recorded.push(sources)
+      },
+      compact: async () => {
+        compactCalls += 1
+        if (compactCalls === 2) {
+          return {
+            kind: LOOP_COMPACTION_RESULT.replacement,
+            messages: [
+              {
+                role: ROLE.handoff,
+                message_id: "handoff-fail",
+                compaction: { kind: COMPACTION_KIND.sessionHandoff },
+                content: "Compacted"
+              },
+              { role: ROLE.user, message_id: "u-after", content: "Continue" }
+            ]
+          }
+        }
+        return { kind: LOOP_COMPACTION_RESULT.unchanged }
+      }
+    })
+
+    const result = await runToResult(
       runner(
         makeRunnerInput({
-          messages: [...persistedTurn2, { role: ROLE.user, message_id: "u-3", content: "Third" }],
+          messages: [{ role: ROLE.user, message_id: "u-1", content: "Go" }],
           onCheckpoint: () => undefined
         })
       )
     )
-    expect(promptCalls).toBe(1)
-    expect(turn3.messages.filter((m) => m.role === ROLE.developer)).toHaveLength(1)
 
-    rulesText = "## Global instructions\n\nRule 2."
-    const persistedTurn3 = turn3.messages.filter((m) => m.role !== ROLE.system)
-    const turn4 = await runToResult(
-      runner(
-        makeRunnerInput({
-          messages: [...persistedTurn3, { role: ROLE.user, message_id: "u-4", content: "Fourth" }],
-          onCheckpoint: () => undefined
-        })
-      )
-    )
-    expect(promptCalls).toBe(1)
-    expect(requests[3]?.messages[0]).toEqual({ role: ROLE.system, content: "System v1" })
-    const turn4Dev = turn4.messages.filter((m) => m.role === ROLE.developer)
-    expect(turn4Dev).toHaveLength(2)
-    expect(String(turn4Dev[1]?.content)).toContain("Rule 2.")
+    expect(result.stop_reason).toBe(StopReason.END_TURN)
+    expect(requests).toHaveLength(5)
+    expect(failures).toEqual(["disk busy"])
 
-    const afterCompaction = await runToResult(
-      runner(
-        makeRunnerInput({
-          messages: [
-            {
-              role: ROLE.handoff,
-              message_id: "handoff-after-idle",
-              compaction: { kind: COMPACTION_KIND.sessionHandoff },
-              content: "Summary"
-            },
-            { role: ROLE.user, message_id: "u-5", content: "Fifth" }
-          ],
-          onCheckpoint: () => undefined
-        })
+    const globalAt = (step: number) =>
+      (requests[step]?.messages ?? []).filter(
+        (m) =>
+          m.role === ROLE.developer &&
+          m.arden_context_source === DEVELOPER_CONTEXT_SOURCE.globalInstructions
       )
-    )
-    expect(promptCalls).toBe(2)
-    expect(requests[4]?.messages[0]).toEqual({ role: ROLE.system, content: "System v2" })
-    const afterDev = afterCompaction.messages.filter((m) => m.role === ROLE.developer)
-    expect(afterDev).toHaveLength(1)
-    expect(String(afterDev[0]?.content)).toContain("Rule 2.")
+
+    expect(String(globalAt(1).at(-1)?.content)).toContain("Rule v1.")
+    expect(globalAt(2)).toHaveLength(1)
+    expect(String(globalAt(3).at(-1)?.content)).toContain("Rule v2.")
+    expect(String(globalAt(4).at(-1)?.content)).toContain("(none)")
+
+    expect(
+      recorded.map((batch) => batch.map((entry) => `${entry.path}:${entry.status}:${entry.digest}`))
+    ).toEqual([
+      ["/wiki/AGENTS.md:loaded:v1", "/workspace/AGENTS.md:loaded:local-v1"],
+      ["/wiki/AGENTS.md:loaded:v2", "/workspace/AGENTS.md:loaded:local-v1"],
+      ["/wiki/AGENTS.md:empty:null", "/workspace/AGENTS.md:loaded:local-v1"]
+    ])
   })
 })

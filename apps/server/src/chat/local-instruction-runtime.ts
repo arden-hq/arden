@@ -23,11 +23,7 @@ import {
 import { localTargetOf, type LocalTargetKind } from "../execution/local-target.js"
 import { ownerText } from "../persistence/transcript/owner-words.js"
 import { currentIso } from "../runtime/clock.js"
-import type {
-  LocalInstructionLoader,
-  LocalInstructionRecorder,
-  OrphanToolOutput
-} from "./loop-runner-options.js"
+import type { LocalInstructionLoader, OrphanToolOutput } from "./loop-runner-options.js"
 import type { ChatRunnerInput } from "./runner-contract.js"
 
 export const DEVELOPER_CONTEXT_SOURCE = {
@@ -44,6 +40,25 @@ const DEVELOPER_CONTEXT_LABEL: Readonly<Record<DeveloperContextSource, string>> 
   local_instructions: "local instructions",
   local_time: "local time",
   step_limit: "step limit"
+}
+
+const developerContextHeader = (source: DeveloperContextSource): string =>
+  `Current Arden ${DEVELOPER_CONTEXT_LABEL[source]}; this replaces earlier Arden ${DEVELOPER_CONTEXT_LABEL[source]} updates.`
+
+export const developerContextBody = (
+  messages: ReadonlyArray<ChatMessage>,
+  source: DeveloperContextSource
+): string | undefined => {
+  const previous = messages.reduce<ChatMessage | undefined>(
+    (last, message) =>
+      message.role === ROLE.developer && message.arden_context_source === source ? message : last,
+    undefined
+  )
+  if (typeof previous?.content !== "string") return undefined
+  const prefix = `${developerContextHeader(source)}\n\n`
+  if (!previous.content.startsWith(prefix)) return undefined
+  const body = previous.content.slice(prefix.length)
+  return body === "(none)" ? "" : body
 }
 
 export const developerContextUpdate = ({
@@ -67,9 +82,8 @@ export const developerContextUpdate = ({
   if (previous === undefined && content.trim().length === 0) {
     return { kind: CANONICAL_HISTORY_RESULT.unchanged }
   }
-  const label = DEVELOPER_CONTEXT_LABEL[source]
   const rendered = [
-    `Current Arden ${label}; this replaces earlier Arden ${label} updates.`,
+    developerContextHeader(source),
     content.trim().length === 0 ? "(none)" : content
   ].join("\n\n")
   if (
@@ -157,12 +171,12 @@ type LocalInstructionEvidence = {
 
 export const makeLocalInstructionRuntime = ({
   load,
-  record,
+  onSources,
   input,
   directories = []
 }: {
   readonly load: LocalInstructionLoader
-  readonly record: LocalInstructionRecorder | undefined
+  readonly onSources?: (sources: ReadonlyArray<LocalInstructionManifestEntry>) => void
   readonly input: Pick<ChatRunnerInput, "sessionId" | "runId" | "turnId" | "signal" | "messages">
   readonly directories?: ReadonlyArray<string>
 }): {
@@ -174,7 +188,6 @@ export const makeLocalInstructionRuntime = ({
 } => {
   const activeDirectories = new Set<string>(directories)
   let directoriesInitialized = false
-  let recordedManifest: string | undefined
   const sourceKey = (source: LocalInstructionManifestEntry): string =>
     JSON.stringify([source.root, source.path, source.scope, source.status, source.digest])
   const snapshotFor = (target?: string, targetKind?: LocalTargetKind) =>
@@ -242,25 +255,15 @@ export const makeLocalInstructionRuntime = ({
       snapshotFor(),
       ...[...activeDirectories].map((directory) => snapshotFor(directory))
     ])
-    if (record !== undefined) {
-      const sources = localInstructionManifest(
-        snapshots.filter((snapshot) => snapshot !== undefined)
-      )
-      const manifest = JSON.stringify(sources)
-      if (manifest !== recordedManifest) {
-        await record({ runId: input.runId, sources })
-        recordedManifest = manifest
-      }
-    }
+    const sources = localInstructionManifest(snapshots.filter((snapshot) => snapshot !== undefined))
+    onSources?.(sources)
     const sections = snapshots.flatMap((snapshot) => {
       const rendered = renderLocalInstructions(snapshot)
       if (snapshot === undefined || rendered === undefined) return []
       return [rendered]
     })
     const evidence = {
-      sources: localInstructionManifest(snapshots.filter((snapshot) => snapshot !== undefined)).map(
-        (source) => ({ ...source })
-      ),
+      sources: sources.map((source) => ({ ...source })),
       directories: [...activeDirectories]
     }
     return developerContextUpdate({
