@@ -50,15 +50,29 @@ export function useComposerSend({
   const appendDraftImages = useStore((s) => s.appendDraftImages);
   const appendDraftFiles = useStore((s) => s.appendDraftFiles);
   const clearPendingImages = useStore((s) => s.clearPendingImages);
-  const attachmentTasksRef = useRef(0);
-  const attachmentFailedRef = useRef(false);
-  const pendingSubmitRef = useRef<Delivery | null>(null);
-  const [attachmentPendingCount, setAttachmentPendingCount] = useState(0);
+  const tasksBySessionRef = useRef(new Map<string | null, { tasks: number; failed: boolean }>());
+  const pendingSubmitRef = useRef<{ sessionId: string | null; delivery: Delivery } | null>(null);
+  const [pendingBySession, setPendingBySession] = useState<ReadonlyMap<string | null, number>>(
+    () => new Map()
+  );
+  const attachmentPendingCount = pendingBySession.get(sessionId) ?? 0;
   const { error: attachmentError, fail: setAttachmentError } = useMutationState();
 
+  function setSessionPending(targetSessionId: string | null, count: number) {
+    setPendingBySession((prev) => {
+      const current = prev.get(targetSessionId) ?? 0;
+      if (current === count) return prev;
+      const next = new Map(prev);
+      if (count <= 0) next.delete(targetSessionId);
+      else next.set(targetSessionId, count);
+      return next;
+    });
+  }
+
   function submit(delivery: Delivery = "queue") {
-    if (attachmentTasksRef.current > 0) {
-      pendingSubmitRef.current = delivery;
+    const activeTasks = tasksBySessionRef.current.get(sessionId)?.tasks ?? 0;
+    if (activeTasks > 0) {
+      pendingSubmitRef.current = { sessionId, delivery };
       return;
     }
     flushDraft();
@@ -151,39 +165,50 @@ export function useComposerSend({
     const pasted = "text" in source ? source : undefined;
     const files = "text" in source ? [source] : Array.from(source);
     if (files.length === 0) return;
-    if (attachmentTasksRef.current === 0) {
-      attachmentFailedRef.current = false;
+    const originSessionId = sessionId;
+    const entry = tasksBySessionRef.current.get(originSessionId) ?? { tasks: 0, failed: false };
+    if (entry.tasks === 0) {
+      entry.failed = false;
       setAttachmentError(null);
     }
-    attachmentTasksRef.current += 1;
-    setAttachmentPendingCount(attachmentTasksRef.current);
+    entry.tasks += 1;
+    tasksBySessionRef.current.set(originSessionId, entry);
+    setSessionPending(originSessionId, entry.tasks);
     const apply = (read: Awaited<ReturnType<typeof readAttachments>>) => {
-      const key = composerDraftKey(sessionId);
+      const key = composerDraftKey(originSessionId);
       if (read.images.length > 0) appendDraftImages(key, read.images);
       if (read.files.length > 0) appendDraftFiles(key, read.files);
       if (read.failure !== undefined && pasted !== undefined) {
-        if (mounted.current) flushDraft();
+        if (mounted.current && useStore.getState().currentSessionId === originSessionId) {
+          flushDraft();
+        }
         const current = selectDraftAt(useStore.getState(), key);
         patchComposerDraft(key, { text: current ? `${current}\n\n${pasted.text}` : pasted.text });
       }
       if (!mounted.current) return;
       if (read.failure !== undefined) {
-        attachmentFailedRef.current = true;
-        pendingSubmitRef.current = null;
-        setAttachmentError(read.failure);
+        entry.failed = true;
+        if (pendingSubmitRef.current?.sessionId === originSessionId) {
+          pendingSubmitRef.current = null;
+        }
+        if (useStore.getState().currentSessionId === originSessionId) {
+          setAttachmentError(read.failure);
+        }
       }
     };
     const settle = () => {
-      attachmentTasksRef.current -= 1;
-      if (mounted.current) setAttachmentPendingCount(attachmentTasksRef.current);
-      if (mounted.current && attachmentTasksRef.current === 0 && !attachmentFailedRef.current) {
-        const pendingDelivery = pendingSubmitRef.current;
-        pendingSubmitRef.current = null;
-        if (pendingDelivery)
+      entry.tasks -= 1;
+      if (entry.tasks <= 0) tasksBySessionRef.current.delete(originSessionId);
+      if (mounted.current) setSessionPending(originSessionId, entry.tasks);
+      if (mounted.current && entry.tasks === 0 && !entry.failed) {
+        const pending = pendingSubmitRef.current;
+        if (pending && pending.sessionId === originSessionId) {
+          pendingSubmitRef.current = null;
           queueMicrotask(() => {
-            if (mounted.current && useStore.getState().currentSessionId === sessionId)
-              submit(pendingDelivery);
+            if (mounted.current && useStore.getState().currentSessionId === originSessionId)
+              submit(pending.delivery);
           });
+        }
       }
     };
     await attempt(() => readAttachments(files))

@@ -41,6 +41,14 @@ export function lastAssistantId(
   return null;
 }
 
+function matchRank(entry: CommandEntry, q: string): number {
+  const label = entry.label.trim().toLowerCase();
+  if (label === q) return 0;
+  if (label.startsWith(q)) return 1;
+  if (label.includes(q)) return 2;
+  return 3;
+}
+
 export function filterEntries(entries: CommandEntry[], query: string): CommandEntry[] {
   const q = query.trim().toLowerCase();
   const buckets = new Map<CommandEntry["section"], CommandEntry[]>();
@@ -61,20 +69,25 @@ export function filterEntries(entries: CommandEntry[], query: string): CommandEn
     return out;
   }
   const tokens = q.split(/\s+/);
+  const rankedBuckets = new Map<CommandEntry["section"], { entry: CommandEntry; rank: number }[]>();
   for (const entry of entries) {
-    const bucket = buckets.get(entry.section) ?? [];
-    if (bucket.length >= SEARCH_SECTION_LIMIT[entry.section]) continue;
     if (!tokens.every((token) => entry.search.includes(token))) continue;
-    bucket.push(entry);
-    buckets.set(entry.section, bucket);
+    const bucket = rankedBuckets.get(entry.section) ?? [];
+    bucket.push({ entry, rank: matchRank(entry, q) });
+    rankedBuckets.set(entry.section, bucket);
   }
   const out: CommandEntry[] = [];
   for (const section of SECTION_ORDER) {
-    const items = buckets.get(section);
+    const items = rankedBuckets.get(section);
     if (items === undefined) continue;
     const remaining = SEARCH_TOTAL_LIMIT - out.length;
     if (remaining <= 0) break;
-    out.push(...(items.length > remaining ? items.slice(0, remaining) : items));
+    items.sort((a, b) => a.rank - b.rank);
+    const take = Math.min(items.length, SEARCH_SECTION_LIMIT[section], remaining);
+    for (let i = 0; i < take; i += 1) {
+      const hit = items[i];
+      if (hit !== undefined) out.push(hit.entry);
+    }
   }
   return out;
 }

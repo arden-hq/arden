@@ -77,6 +77,7 @@ export function useEntries(): CommandEntry[] {
   const setPref = useStore((s) => s.setPref);
   const currentTheme = useStore((s) => s.prefs.theme);
   const running = useStore((s) => s.running);
+  const hasAssistantReply = useStore((s) => lastAssistantId(s.order, s.messages) !== null);
   const serverModels = serverModelsRemote.useValue();
   const serverConfig = serverConfigRemote.useValue();
   const chatPermission = useChatPermission(currentSessionId);
@@ -216,7 +217,7 @@ export function useEntries(): CommandEntry[] {
           search: "approval mode permission read only ask auto never ask this chat"
         });
       }
-      if (lastAssistantId(getState().order, getState().messages) !== null) {
+      if (hasAssistantReply) {
         entries.push({
           id: "suggested:branch-last",
           section: "suggested",
@@ -426,6 +427,7 @@ export function useEntries(): CommandEntry[] {
     setPref,
     currentTheme,
     running,
+    hasAssistantReply,
     serverModels,
     currentChatModel,
     approvalMode,

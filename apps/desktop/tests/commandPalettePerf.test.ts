@@ -60,6 +60,16 @@ test("filterEntries caps search matches per section and total while preserving r
   expect(sessionOnly.map((entry) => entry.id)).toEqual(
     Array.from({ length: 12 }, (_, i) => `sess:${i}`)
   );
+
+  const exactAfterPrefixes = filterEntries(
+    [
+      ...Array.from({ length: 15 }, (_, i) => makeEntry(`space:${i}`, "space", `Alpha ${i}`)),
+      makeEntry("space:exact", "space", "Alpha")
+    ],
+    "alpha"
+  );
+  expect(exactAfterPrefixes).toHaveLength(12);
+  expect(exactAfterPrefixes[0]?.id).toBe("space:exact");
 });
 
 test("ListRow lazy truncation tooltip and ModalScrim idle/blur behavior", () => {

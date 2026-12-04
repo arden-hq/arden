@@ -156,6 +156,7 @@ export function createScrollFadeRuntime({
     rows.observe(scroller, {
       childList: true,
       subtree: true,
+      characterData: Boolean(reach.x),
       attributes: true,
       attributeFilter: ["hidden"]
     });

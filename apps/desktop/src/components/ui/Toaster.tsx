@@ -23,7 +23,7 @@ function toastsRect(): OverlayRect | undefined {
 
 export function Toaster(): React.ReactPortal | null {
   const { toasts } = useSonner();
-  useOverlayFootprint(toastsRect, toasts.length > 0);
+  useOverlayFootprint(toastsRect, toasts.length > 0, toasts.length);
   if (typeof document === "undefined") return null;
   return createPortal(
     <SonnerToaster

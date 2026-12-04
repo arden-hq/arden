@@ -184,7 +184,8 @@ export function useOverlapsRect(rect: OverlayRect | null): boolean {
 
 export function useOverlayFootprint(
   source: RefObject<HTMLElement | null> | (() => OverlayRect | undefined),
-  active: boolean
+  active: boolean,
+  version?: unknown
 ): void {
   const latest = useRef(source);
   useLayoutEffect(() => {
@@ -212,6 +213,12 @@ export function useOverlayFootprint(
       syncObservers();
     };
   }, [active]);
+  useEffect(() => {
+    if (!active || version === undefined) return;
+    refreshAreas();
+    syncObservers();
+    kickSettleWindow();
+  }, [active, version]);
 }
 
 subscribeOverlays(() => {
