@@ -507,6 +507,8 @@ export class ServerToolRegistry extends Context.Service<
           tool: codeMode.call,
           changesState: codeMode.changesState,
           describe: codeMode.describe,
+          search: codeMode.search,
+          list: codeMode.list,
           concurrencyGroup: codeMode.concurrencyGroup
         }
         const runScopeKeys = [scope, ...(options.intersectScopes ?? [])]

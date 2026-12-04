@@ -43,7 +43,9 @@ export const SPACE_CHAT_PRELOAD: ChatPreload = {
   groups: []
 }
 
-const groupOf = (tool: ServerTool): string | undefined => {
+export const groupOf = (tool: ServerTool): string | undefined => {
+  const server = parseMcpSource(tool.meta.source)?.serverName
+  if (server !== undefined) return `mcp_${server.replace(/[^A-Za-z0-9_-]/g, "_")}`
   const discovery = discoveryOf(tool.definition)
   return discovery === undefined || discovery === ALWAYS_LOADED ? undefined : discovery.group
 }
@@ -199,6 +201,9 @@ const INPUT_SOURCES: Readonly<Record<string, ReadonlyArray<ToolInputSource>>> = 
   drive_create_sheet: googleAccountSources
 }
 
+export const inputSourcesOf = (name: string): ReadonlyArray<ToolInputSource> | undefined =>
+  INPUT_SOURCES[name]
+
 export const catalogNameProblems = (tools: ReadonlyArray<ServerTool>): ReadonlyArray<string> => {
   const params = new Map(
     tools.map((tool) => {
@@ -308,10 +313,7 @@ export const applyToolCatalog = (
     const name = entry.meta.name
     const tool = context.tools.get(name)
     const sources = INPUT_SOURCES[name]
-    const server = parseMcpSource(tool?.meta.source)?.serverName
-    let group: string | undefined
-    if (server !== undefined) group = `mcp_${server.replace(/[^A-Za-z0-9_-]/g, "_")}`
-    else if (tool !== undefined) group = groupOf(tool)
+    const group = tool === undefined ? undefined : groupOf(tool)
     const deferred =
       (tool === undefined || discoveryOf(tool.definition) !== ALWAYS_LOADED) &&
       entry.meta.hosted !== true &&

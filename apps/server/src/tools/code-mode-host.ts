@@ -2,8 +2,11 @@ import {
   PAUSE_REASON,
   PauseRequested,
   callEndsTurn,
+  renderToolSignature,
+  searchToolCatalog,
   splitToolArguments,
   type ToolCallRequest,
+  type ToolEntry,
   type ToolResult,
   type Toolset
 } from "@arden-hq/loop"
@@ -22,9 +25,17 @@ import {
   type NestedCallFacts,
   type ScriptFields
 } from "../workflows/runtime/contract.js"
-import { SCRIPT_RETURNS, type ScriptToolDescription } from "./code-mode-result.js"
-import type { ServerTool } from "./define.js"
+import {
+  SCRIPT_RETURNS,
+  outputShapeOf,
+  type ScriptToolDescription,
+  type ScriptToolGroupSummary,
+  type ScriptToolListEntry,
+  type ScriptToolSearchEntry
+} from "./code-mode-result.js"
+import { summaryOf, type ServerTool } from "./define.js"
 import type { BrowserObservationRegistry } from "./run-context.js"
+import { groupOf, inputSourcesOf } from "./tool-catalog.js"
 import { toolOutcomeError, toolRefusal } from "./tool-failure.js"
 import { toolParametersJsonSchema } from "./tool-json-schema.js"
 import { TOOL_SOURCE } from "./tool-scopes.js"
@@ -100,16 +111,35 @@ export const makeCodeModeHost = (options: {
   readonly validateCall?: (request: CodeModeCallRequest) => Promise<void>
   readonly browserObservations?: BrowserObservationRegistry
 }): CodeModeHost & {
+  readonly describe: (name: string) => Promise<ScriptToolDescription | undefined>
+  readonly search: (query: string, limit?: number) => Promise<ReadonlyArray<ScriptToolSearchEntry>>
+  readonly list: (
+    group?: string
+  ) => Promise<ReadonlyArray<ScriptToolGroupSummary | ScriptToolListEntry>>
   readonly captureResult: (request: ToolCallRequest, result: ToolResult) => void
 } => {
   const { run, tools } = options
   const pending = new Map<string, PendingCall>()
+  const entries = new Map<string, ToolEntry>()
   const knownNames = new Set(tools.map((tool) => tool.definition.name))
   const refusalFor = (tool: ServerTool) =>
     refusalReason(tool, options.scope.has(tool.definition.name))
   const isDiscoverable = (tool: ServerTool): boolean =>
     tool.meta.invocation_only !== true && refusalFor(tool) === undefined
   const discoverable = tools.filter(isDiscoverable)
+  const availableDiscoverable = async (): Promise<ReadonlyArray<ServerTool>> => {
+    const denied = await options.deniedTools?.()
+    return denied === undefined
+      ? discoverable
+      : discoverable.filter((candidate) => !denied.has(candidate.definition.name))
+  }
+  const entryFor = (tool: ServerTool): ToolEntry => {
+    const cached = entries.get(tool.definition.name)
+    if (cached !== undefined) return cached
+    const created = tool.entry(toolParametersJsonSchema)
+    entries.set(tool.definition.name, created)
+    return created
+  }
   const find = (requested: string): ServerTool | undefined => {
     const resolved = resolveToolName(requested, knownNames)
     return resolved === undefined
@@ -134,14 +164,112 @@ export const makeCodeModeHost = (options: {
       if (tool === undefined || !isDiscoverable(tool)) return undefined
       const denied = await options.deniedTools?.()
       if (denied?.has(tool.definition.name)) return undefined
-      const entry = tool.entry(toolParametersJsonSchema)
+      const entry = entryFor(tool)
+      const outputSchema = outputSchemaOf(tool)
+      const outputShape = outputShapeOf(tool.definition.name, outputSchema)
+      const sources = inputSourcesOf(tool.definition.name)
       return {
         name: tool.definition.name,
+        signature: renderToolSignature({
+          name: tool.definition.name,
+          parameters: entry.parameters,
+          ...(outputSchema === undefined ? {} : { outputSchema })
+        }),
         description: entry.description,
         input_schema: entry.parameters as Schema.Json,
+        ...(sources !== undefined && sources.length > 0
+          ? { input_sources: sources.map(({ input, tools: from }) => ({ input, tools: from })) }
+          : {}),
+        ...(outputShape === undefined ? {} : { output_shape: outputShape }),
         returns: SCRIPT_RETURNS,
         changes_state: tool.meta.changes_state
       }
+    },
+    search: async (query, limit): Promise<ReadonlyArray<ScriptToolSearchEntry>> => {
+      const available = await availableDiscoverable()
+      if (available.length === 0) return []
+      const records = new Map(
+        available.map((tool) => {
+          const entry = entryFor(tool)
+          const group = groupOf(tool)
+          return [
+            tool.definition.name,
+            {
+              tool,
+              entry,
+              group,
+              catalog: {
+                name: tool.definition.name,
+                description: entry.description,
+                parameters: entry.parameters,
+                ...(group === undefined ? {} : { group })
+              }
+            }
+          ] as const
+        })
+      )
+      const matched = searchToolCatalog(
+        [...records.values()].map((record) => record.catalog),
+        query,
+        limit
+      )
+      return matched.flatMap((name) => {
+        const record = records.get(name)
+        if (record === undefined) return []
+        const outputSchema = outputSchemaOf(record.tool)
+        const outputShape = outputShapeOf(name, outputSchema)
+        return [
+          {
+            name,
+            ...(record.group === undefined ? {} : { group: record.group }),
+            signature: renderToolSignature({
+              name,
+              parameters: record.entry.parameters,
+              ...(outputSchema === undefined ? {} : { outputSchema })
+            }),
+            summary: toolSummary(record.tool, record.entry.description),
+            changes_state: record.tool.meta.changes_state,
+            ...(outputShape === undefined ? {} : { output_shape: outputShape })
+          }
+        ]
+      })
+    },
+    list: async (group): Promise<ReadonlyArray<ScriptToolGroupSummary | ScriptToolListEntry>> => {
+      const available = await availableDiscoverable()
+      const requested = group?.trim().toLowerCase()
+      if (requested === undefined || requested === "") {
+        const grouped = new Map<string, string[]>()
+        for (const tool of available) {
+          const label = groupOf(tool) ?? "other"
+          const names = grouped.get(label) ?? []
+          names.push(tool.definition.name)
+          grouped.set(label, names)
+        }
+        return [...grouped.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([label, names]) => {
+            const sorted = [...names].sort((a, b) => a.localeCompare(b))
+            return { group: label, count: sorted.length, tools: sorted }
+          })
+      }
+      return available
+        .filter((tool) => (groupOf(tool) ?? "other").toLowerCase() === requested)
+        .sort((a, b) => a.definition.name.localeCompare(b.definition.name))
+        .map((tool) => {
+          const entry = entryFor(tool)
+          const outputSchema = outputSchemaOf(tool)
+          return {
+            name: tool.definition.name,
+            group: groupOf(tool) ?? "other",
+            signature: renderToolSignature({
+              name: tool.definition.name,
+              parameters: entry.parameters,
+              ...(outputSchema === undefined ? {} : { outputSchema })
+            }),
+            summary: toolSummary(tool, entry.description),
+            changes_state: tool.meta.changes_state
+          }
+        })
     },
     concurrencyGroup: (name) => {
       const tool = find(name)
@@ -153,11 +281,7 @@ export const makeCodeModeHost = (options: {
       options.browserObservations?.nest(request.toolCallId, request.parent.toolCallId)
       const tool = find(request.name)
       if (tool === undefined) {
-        const denied = await options.deniedTools?.()
-        const available =
-          denied === undefined
-            ? discoverable
-            : discoverable.filter((candidate) => !denied.has(candidate.definition.name))
+        const available = await availableDiscoverable()
         throw toolRefusal(
           unknownToolMessage(
             request.name,
@@ -297,6 +421,23 @@ export const makeCodeModeHost = (options: {
       }
     }
   }
+}
+
+const outputSchemaOf = (tool: ServerTool): unknown => {
+  if ("outputSchema" in tool.definition && tool.definition.outputSchema !== undefined) {
+    return tool.definition.outputSchema
+  }
+  if ("outputSchema" in tool.meta && tool.meta.outputSchema !== undefined) {
+    return tool.meta.outputSchema
+  }
+  return undefined
+}
+
+const toolSummary = (tool: ServerTool, description: string): string => {
+  const defined = summaryOf(tool.definition)?.trim()
+  if (defined !== undefined && defined.length > 0) return defined
+  const firstLine = description.split(/\r?\n/u).find((line) => line.trim().length > 0)
+  return (firstLine ?? description).trim()
 }
 
 const decodeTab = Schema.decodeUnknownOption(

@@ -1,5 +1,12 @@
 import type { ToolDeclaration, ToolMeta, ToolSearch } from "../contracts/index.js"
 
+export interface ToolSearchCatalogEntry {
+  readonly name: string
+  readonly description: string
+  readonly parameters: ToolDeclaration["parameters"]
+  readonly group?: string
+}
+
 interface ToolSearchDocument {
   readonly declaration: ToolDeclaration
   readonly meta: ToolMeta
@@ -8,6 +15,30 @@ interface ToolSearchDocument {
 const DEFAULT_LIMIT = 8
 const MAX_LIMIT = 20
 const STOP_WORDS = new Set(["a", "an", "and", "for", "of", "or", "the", "to", "tool", "tools"])
+
+const clampLimit = (limit: number | undefined): number =>
+  limit === undefined || Number.isNaN(limit)
+    ? DEFAULT_LIMIT
+    : Math.min(Math.max(1, Math.trunc(limit)), MAX_LIMIT)
+
+const parseSelectNames = (trimmed: string): ReadonlyArray<string> => [
+  ...new Set(
+    trimmed
+      .slice(7)
+      .split(",")
+      .map((n) => n.trim())
+      .filter(Boolean)
+  )
+]
+
+const toCatalogEntry = (doc: ToolSearchDocument): ToolSearchCatalogEntry => ({
+  name: doc.declaration.name,
+  description: doc.declaration.description,
+  parameters: doc.declaration.parameters,
+  ...(doc.meta.group === undefined && doc.declaration.group === undefined
+    ? {}
+    : { group: doc.meta.group ?? doc.declaration.group })
+})
 
 const STATIC_SEARCH_DESCRIPTION = [
   "Load deferred tools before you call them. Loaded tools stay available for the rest of this conversation.",
@@ -101,18 +132,18 @@ const schemaText = (schema: unknown): string => {
 const rankBm25 = (
   words: ReadonlyArray<string>,
   mandatory: ReadonlyArray<string>,
-  catalog: ReadonlyArray<ToolSearchDocument>
+  catalog: ReadonlyArray<ToolSearchCatalogEntry>
 ): ReadonlyArray<string> => {
   const docs = catalog.map((doc) => {
-    const named = tokenize(`${doc.declaration.name} ${doc.meta.group ?? ""}`)
+    const named = tokenize(`${doc.name} ${doc.group ?? ""}`)
     return {
-      name: doc.declaration.name,
+      name: doc.name,
       terms: [
         ...named,
         ...named,
         ...named,
-        ...tokenize(doc.declaration.description),
-        ...tokenize(schemaText(doc.declaration.parameters))
+        ...tokenize(doc.description),
+        ...tokenize(schemaText(doc.parameters))
       ]
     }
   })
@@ -148,7 +179,7 @@ const rankBm25 = (
 
 const rankTools = (
   query: string,
-  catalog: ReadonlyArray<ToolSearchDocument>
+  catalog: ReadonlyArray<ToolSearchCatalogEntry>
 ): ReadonlyArray<string> => {
   const trimmed = query.trim()
   const exact: string[] = []
@@ -161,14 +192,14 @@ const rankTools = (
       continue
     }
     const lower = word.toLowerCase()
-    const match = catalog.find((d) => d.declaration.name.toLowerCase() === lower)
+    const match = catalog.find((d) => d.name.toLowerCase() === lower)
     if (match !== undefined) {
-      exact.push(match.declaration.name)
+      exact.push(match.name)
       continue
     }
     const inGroup = catalog
-      .filter((d) => d.meta.group?.toLowerCase() === lower)
-      .map((d) => d.declaration.name)
+      .filter((d) => d.group?.toLowerCase() === lower)
+      .map((d) => d.name)
       .sort()
     if (inGroup.length > 0) group.push(...inGroup)
     else rest.push(word)
@@ -192,43 +223,56 @@ const rankTools = (
   ]
 }
 
+export const searchToolCatalog = (
+  catalog: ReadonlyArray<ToolSearchCatalogEntry>,
+  query: string,
+  limit?: number
+): ReadonlyArray<string> => {
+  const bounded = clampLimit(limit)
+  const trimmed = query.trim()
+  if (trimmed === "") return []
+  const names = new Set(catalog.map((entry) => entry.name))
+  if (trimmed.toLowerCase().startsWith("select:")) {
+    return parseSelectNames(trimmed)
+      .filter((name) => names.has(name))
+      .slice(0, bounded)
+  }
+  return [...new Set(rankTools(trimmed, catalog))]
+    .filter((name) => names.has(name))
+    .slice(0, bounded)
+}
+
 export const makeToolSearch = (options: {
   readonly catalog: ReadonlyArray<ToolSearchDocument>
   readonly loaded: ReadonlySet<string>
   readonly visibleNames?: ReadonlySet<string>
 }): ToolSearch => {
   const byName = new Map(options.catalog.map((d) => [d.declaration.name, d]))
+  const entries = options.catalog.map(toCatalogEntry)
   const lookup = (names: ReadonlyArray<string>): ReadonlyArray<ToolDeclaration> =>
     names.flatMap((name) => {
       const doc = byName.get(name)
       return doc === undefined ? [] : [withInputHints(doc)]
     })
-  const listing = formatDeferredCatalog(
-    options.catalog.map((doc) => ({
-      name: doc.declaration.name,
-      ...(doc.meta.group === undefined && doc.declaration.group === undefined
-        ? {}
-        : { group: doc.meta.group ?? doc.declaration.group })
-    }))
-  )
+  const companionsFor = (matched: ReadonlyArray<string>): ReadonlyArray<string> => [
+    ...new Set(
+      matched
+        .flatMap((name) => byName.get(name)?.meta.input_sources ?? [])
+        .flatMap((s) => s.tools)
+        .filter((name) => byName.has(name) && !matched.includes(name) && !options.loaded.has(name))
+    )
+  ]
+  const listing = formatDeferredCatalog(entries)
   return {
     description: STATIC_SEARCH_DESCRIPTION,
     catalogListing: listing,
     parameters: SEARCH_PARAMETERS,
     lookup,
     search: ({ query, limit, includeLoaded }) => {
-      const bounded = Math.min(Math.max(1, Math.trunc(limit ?? DEFAULT_LIMIT)), MAX_LIMIT)
       const trimmed = query.trim()
       if (trimmed.toLowerCase().startsWith("select:")) {
-        const requested = [
-          ...new Set(
-            trimmed
-              .slice(7)
-              .split(",")
-              .map((n) => n.trim())
-              .filter(Boolean)
-          )
-        ]
+        const bounded = clampLimit(limit)
+        const requested = parseSelectNames(trimmed)
         const alreadyLoaded = requested.filter((name) => {
           if (options.visibleNames?.has(name) === true) return true
           return includeLoaded !== true && options.loaded.has(name)
@@ -237,28 +281,16 @@ export const makeToolSearch = (options: {
         const matched = requested
           .filter((name) => byName.has(name) && !alreadySet.has(name))
           .slice(0, bounded)
-        const companions = matched
-          .flatMap((name) => byName.get(name)?.meta.input_sources ?? [])
-          .flatMap((s) => s.tools)
-          .filter(
-            (name) => byName.has(name) && !matched.includes(name) && !options.loaded.has(name)
-          )
         return {
           matched,
-          tools: lookup([...matched, ...new Set(companions)]),
+          tools: lookup([...matched, ...companionsFor(matched)]),
           alreadyLoaded
         }
       }
-      const matched = [...new Set(rankTools(trimmed, options.catalog))]
-        .filter((name) => byName.has(name))
-        .slice(0, bounded)
-      const companions = matched
-        .flatMap((name) => byName.get(name)?.meta.input_sources ?? [])
-        .flatMap((s) => s.tools)
-        .filter((name) => byName.has(name) && !matched.includes(name) && !options.loaded.has(name))
+      const matched = searchToolCatalog(entries, trimmed, limit)
       return {
         matched,
-        tools: lookup([...matched, ...new Set(companions)]),
+        tools: lookup([...matched, ...companionsFor(matched)]),
         alreadyLoaded: []
       }
     }

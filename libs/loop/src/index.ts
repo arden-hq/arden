@@ -44,6 +44,7 @@ export {
 } from "./tools/truncate.js"
 export type { TruncateToolResultOptions } from "./tools/truncate.js"
 export { splitToolArguments } from "./tools/dispatch.js"
+export { searchToolCatalog, type ToolSearchCatalogEntry } from "./tools/search.js"
 export {
   renderJsonSchemaToTs,
   renderToolSignature,
