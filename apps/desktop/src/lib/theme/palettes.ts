@@ -109,8 +109,8 @@ const TINT_RULES: Record<TintSurface, Record<Theme, TintRule>> = {
     dark: { lightness: 0.28, ground: TINT_GROUNDS.bubble.dark, deltaE: 6.5 }
   },
   edge: {
-    light: { lightness: 0.9, ground: TINT_GROUNDS.bubble.light, deltaE: 9 },
-    dark: { lightness: 0.32, ground: TINT_GROUNDS.bubble.dark, deltaE: 7.5 }
+    light: { lightness: 0.92, ground: TINT_GROUNDS.bubble.light, deltaE: 5.5 },
+    dark: { lightness: 0.3, ground: TINT_GROUNDS.bubble.dark, deltaE: 4.5 }
   },
   halo: {
     light: { lightness: 0.93, ground: TINT_GROUNDS.paper.light, deltaE: 9 },

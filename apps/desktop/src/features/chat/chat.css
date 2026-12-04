@@ -165,14 +165,10 @@
 }
 
 .board-message:is(:hover, :focus-within) .board-user__bubble {
-  box-shadow:
-    inset 0 0 0 1px color-mix(in oklab, var(--user-bubble-border), var(--accent) 4%),
-    inset 0 1px 0 var(--bubble-rim-top);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--user-bubble-border), var(--accent) 4%);
 }
 .board-message:is(:hover, :focus-within) .board-assistant__bubble {
-  box-shadow:
-    inset 0 0 0 1px color-mix(in oklab, var(--bubble-edge), var(--ink) 4%),
-    inset 0 1px 0 var(--bubble-rim-top);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--bubble-edge), var(--ink) 4%);
 }
 
 .board-message :is(.board-user__bubble, .board-assistant__bubble)::after {

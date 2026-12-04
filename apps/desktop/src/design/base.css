@@ -47,8 +47,7 @@
     oklch(0.952 0.0127 257.3 / 72%),
     oklch(0.28 0.022 256.8 / 72%)
   );
-  --shadow-aside-user-bubble:
-    inset 0 0 0 1px var(--user-bubble-border), inset 0 1px 0 var(--bubble-rim-top);
+  --shadow-aside-user-bubble: inset 0 0 0 1px var(--user-bubble-border);
   --aside-glass-rim:
     inset 0 1px 0 light-dark(#ffffff, rgb(255 255 255 / 16%)),
     inset 0 0 0 1px light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 9%));
@@ -126,13 +125,11 @@
   );
   --glass-blur: blur(12px);
   --bubble-fill: light-dark(#f4f4f6, #212125);
-  --bubble-edge: light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 7%));
-  --bubble-rim-top: light-dark(transparent, rgb(255 255 255 / 5%));
-  --shadow-bubble: inset 0 0 0 1px var(--bubble-edge), inset 0 1px 0 var(--bubble-rim-top);
+  --bubble-edge: light-dark(rgb(0 0 0 / 4.5%), rgb(255 255 255 / 3.5%));
+  --shadow-bubble: inset 0 0 0 1px var(--bubble-edge);
   --user-bubble-bg: light-dark(oklch(0.952 0.0127 257.3), oklch(0.28 0.022 256.8));
-  --user-bubble-border: light-dark(oklch(0.9 0.0196 257.3), oklch(0.32 0.0113 256.8));
-  --shadow-user-bubble:
-    inset 0 0 0 1px var(--user-bubble-border), inset 0 1px 0 var(--bubble-rim-top);
+  --user-bubble-border: light-dark(oklch(0.92 0.0107 257.3), oklch(0.3 0 0));
+  --shadow-user-bubble: inset 0 0 0 1px var(--user-bubble-border);
   --shadow-glass:
     inset 0 0 0 1px light-dark(rgb(255 255 255 / 60%), rgb(255 255 255 / 10%)),
     inset 0 1px 0 light-dark(rgb(255 255 255 / 100%), rgb(255 255 255 / 12%)),
