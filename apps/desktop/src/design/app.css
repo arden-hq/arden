@@ -93,7 +93,37 @@ select:focus-visible {
   box-shadow: var(--focus-ring);
 }
 
-* {
+[data-r],
+.list-row,
+.surface-popover,
+.surface-panel,
+.surface-peek,
+.surface-sheet,
+[data-plate],
+.board-shell-content,
+.board-user__bubble,
+.board-user__images,
+.board-assistant__bubble,
+.settled-card,
+.board-composer,
+.ask-dock__card,
+.aside-capsule,
+.aside-capsule__inset,
+.browser-pane,
+.quick-capture-card,
+.arden-tab-indicator,
+.arden-button,
+.arden-icon-button,
+.arden-field,
+.arden-field-shell,
+button,
+input,
+select,
+textarea,
+[role="button"],
+[role="dialog"],
+[role="tab"],
+[role="switch"] {
   -electron-corner-smoothing: system-ui;
 }
 

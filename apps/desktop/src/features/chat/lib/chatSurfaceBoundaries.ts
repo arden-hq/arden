@@ -9,6 +9,8 @@ const OBSERVED_ATTRIBUTES = [
   "style",
   "hidden",
   "data-chat-role",
+  "data-join-above",
+  "data-join-below",
   "data-group-turn",
   "data-group-run",
   "data-group-at",
@@ -93,6 +95,14 @@ function planChatSurfaceBoundaries(root: HTMLElement): BoundaryPlan {
       end.add(above);
       start.add(below);
     }
+  }
+  if (root.hasAttribute("data-join-above")) {
+    const first = surfaces.find((surface) => filledRole(surface.dataset.chatRole) !== null);
+    if (first !== undefined) start.add(first);
+  }
+  if (root.hasAttribute("data-join-below")) {
+    const last = surfaces.findLast((surface) => filledRole(surface.dataset.chatRole) !== null);
+    if (last !== undefined) end.add(last);
   }
   return {
     surfaces: allSurfaces,

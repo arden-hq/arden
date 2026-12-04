@@ -101,6 +101,30 @@ export function Messages(): React.JSX.Element {
     currentSessionId === null ||
     (historyLoadedFor === currentSessionId && (!canonicalHistoryRequired || syncFailed));
   const empty = useStore(selectChatEmpty);
+  const emptyRef = useRef<HTMLDivElement>(null);
+  useAfterLayout(() => {
+    if (!empty) return;
+    const marker = emptyRef.current;
+    const content = marker?.parentElement;
+    const stage = marker?.closest<HTMLElement>(".board-chat__stage");
+    if (!marker || !content || !stage) return;
+    const sync = () => {
+      if (hasPrecedingLaneContent(marker)) {
+        stage.removeAttribute("data-centered-empty");
+        return;
+      }
+      if (stage.getAttribute("data-centered-empty") !== "true") {
+        stage.setAttribute("data-centered-empty", "true");
+      }
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(content, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      stage.removeAttribute("data-centered-empty");
+    };
+  }, [empty]);
   const { engine, view, scrollRef, attachScroller } = useScrollEngine();
   useSwipeReply(scrollRef);
   const { attachContent } = engine;
@@ -449,7 +473,7 @@ export function Messages(): React.JSX.Element {
                 )}
               </div>
             )}
-            {empty && <div className="chat-empty" aria-hidden />}
+            {empty && <div ref={emptyRef} className="chat-empty" aria-hidden />}
           </ContinuityMark>
         </ActivityLane>
       </EdgeScroll>
@@ -491,4 +515,17 @@ export function Messages(): React.JSX.Element {
       </AnimatePresence>
     </div>
   );
+}
+
+function hasPrecedingLaneContent(marker: HTMLElement): boolean {
+  for (
+    let sibling = marker.previousElementSibling;
+    sibling !== null;
+    sibling = sibling.previousElementSibling
+  ) {
+    for (let node = sibling.firstChild; node !== null; node = node.nextSibling) {
+      if (node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.TEXT_NODE) return true;
+    }
+  }
+  return false;
 }

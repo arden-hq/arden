@@ -129,53 +129,6 @@
   --chat-join-end: var(--r-shell-join);
 }
 
-.chat-row[data-join-above]
-  :is([data-chat-role]):not(
-    :is(
-        [data-chat-role="user"],
-        [data-chat-role="agent"],
-        [data-chat-role="system"],
-        :has([data-chat-role])
-      )
-      ~ *
-  ):not(
-    .chat-row
-      :is(
-        [data-chat-role="user"],
-        [data-chat-role="agent"],
-        [data-chat-role="system"],
-        :has([data-chat-role])
-      )
-      ~ *
-      *
-  ) {
-  --chat-join-start: var(--r-shell-join);
-}
-.chat-row[data-join-below]
-  :is([data-chat-role]):not(
-    :has(
-      ~ [data-chat-role="user"],
-      ~ [data-chat-role="agent"],
-      ~ [data-chat-role="system"],
-      ~ * [data-chat-role="user"],
-      ~ * [data-chat-role="agent"],
-      ~ * [data-chat-role="system"]
-    )
-  ):not(
-    .chat-row
-      :has(
-        ~ [data-chat-role="user"],
-        ~ [data-chat-role="agent"],
-        ~ [data-chat-role="system"],
-        ~ * [data-chat-role="user"],
-        ~ * [data-chat-role="agent"],
-        ~ * [data-chat-role="system"]
-      )
-      *
-  ) {
-  --chat-join-end: var(--r-shell-join);
-}
-
 .board-user {
   inline-size: 100%;
   min-inline-size: 0;
@@ -429,10 +382,7 @@
   translate: 0 0;
   transition: translate var(--motion-sheet) var(--smooth-out);
 }
-.board-chat__stage[data-empty]:has(.chat-empty):not(
-    :has(.board-chat__lane > .activity-lane__content > :not(:empty) ~ .chat-empty)
-  )
-  .board-chat__bottom-stack {
+.board-chat__stage[data-empty][data-centered-empty="true"] .board-chat__bottom-stack {
   translate: 0
     calc(-1 * max(0px, 0.52 * var(--chat-stage-h, 0px) - 0.5 * var(--chat-bottom-h, 0px)));
   transition: none;
