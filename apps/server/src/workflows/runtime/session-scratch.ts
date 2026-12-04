@@ -1,11 +1,11 @@
 import { parseJsonText } from "@arden-hq/protocol/common"
 import { Schema } from "effect"
 
-export const SCRATCH_MAX_SESSIONS = 256
-export const SCRATCH_MAX_KEYS_PER_SESSION = 64
-export const SCRATCH_MAX_KEY_LENGTH = 256
-export const SCRATCH_MAX_VALUE_BYTES = 512 * 1024
-export const SCRATCH_MAX_SESSION_BYTES = 8 * 1024 * 1024
+const SCRATCH_MAX_SESSIONS = 256
+const SCRATCH_MAX_KEYS_PER_SESSION = 64
+const SCRATCH_MAX_KEY_LENGTH = 256
+const SCRATCH_MAX_VALUE_BYTES = 512 * 1024
+const SCRATCH_MAX_SESSION_BYTES = 8 * 1024 * 1024
 
 export interface SessionScratchStoreOptions {
   readonly maxSessions?: number

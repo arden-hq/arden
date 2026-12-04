@@ -66,7 +66,7 @@ export const outputShapeOf = (toolName: string, outputSchema?: unknown): string 
   return renderJsonSchemaToTs(outputSchema)
 }
 
-export type ScriptToolInputSource = {
+type ScriptToolInputSource = {
   readonly input: string
   readonly tools: ReadonlyArray<string>
 }

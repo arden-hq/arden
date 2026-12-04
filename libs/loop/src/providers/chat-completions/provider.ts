@@ -423,14 +423,15 @@ const buildPayload = (
                     conversationDiscovery &&
                     search !== undefined &&
                     call.loaded_tool_names !== undefined &&
-                    call.loaded_tool_names.length > 0 &&
-                    !content.includes("`")
+                    call.loaded_tool_names.length > 0
                   ) {
                     const declarations = formatConversationDeclarations(
                       search.lookup(call.loaded_tool_names),
                       compat.toolDiscoveryRunner
                     )
-                    if (declarations.length > 0) content = declarations
+                    if (declarations.length > 0 && !content.includes(declarations)) {
+                      content = declarations
+                    }
                   }
                   return {
                     role: ROLE.tool,
