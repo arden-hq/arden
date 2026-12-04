@@ -213,12 +213,36 @@ describe("Google Gemini provider", () => {
       provider.stream(
         baseRequest({
           model: "gemini-4-hydrogen",
-          reasoningEffort: "xhigh"
+          reasoningEffort: "xhigh",
+          messages: [
+            { role: ROLE.user, content: "Find tools" },
+            {
+              role: ROLE.assistant,
+              content: "Done.",
+              tool_calls: null,
+              provider_tool_calls: [
+                {
+                  id: "old_search",
+                  name: "tool_search",
+                  arguments: { query: "weather" },
+                  result: "Loaded weather",
+                  loaded_tool_names: ["weather"]
+                }
+              ]
+            },
+            { role: ROLE.user, content: "Next" }
+          ]
         })
       )
     )
-    expect(recordOf(transport.requests[1]?.body).generationConfig).toEqual({
+    const secondBody = recordOf(transport.requests[1]?.body)
+    expect(secondBody.generationConfig).toEqual({
       thinkingConfig: { includeThoughts: true, thinkingLevel: "XHIGH" }
     })
+    expect(recordsOf(secondBody.contents)).toEqual([
+      { role: "user", parts: [{ text: "Find tools" }] },
+      { role: "model", parts: [{ text: "Done." }] },
+      { role: "user", parts: [{ text: "Next" }] }
+    ])
   })
 })

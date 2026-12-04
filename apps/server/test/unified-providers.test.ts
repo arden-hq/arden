@@ -364,6 +364,47 @@ describe("unified providers", () => {
     }
     expect(legacyChunks.length).toBeGreaterThan(0)
 
+    const customUrls: Array<string> = []
+    const customRouted = geminiProvider({
+      baseUrl: "https://gemini-proxy.example/v1beta",
+      key: "AIza-test",
+      fetch: async (input) => {
+        customUrls.push(String(input))
+        return sse([
+          {
+            modelVersion: "gemini-4-neon",
+            candidates: [
+              { content: { role: "model", parts: [{ text: "OK" }] }, finishReason: "STOP" }
+            ],
+            usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 1 }
+          }
+        ])
+      },
+      providerId: "gemini-proxy",
+      models: [
+        {
+          id: "gemini-4-neon",
+          contextLimit: 1_048_576,
+          outputCap: 65_536,
+          reasoningEfforts: ["low", "medium", "high", "xhigh"],
+          compat: { imageInput: true, structuredOutput: "json_schema" }
+        }
+      ]
+    })
+    for await (const _item of await customRouted.stream({
+      model: "gemini-4-neon",
+      messages: [{ role: "user", content: "Hi" }],
+      renderInteraction: () => "",
+      tools: [],
+      deferredTools: [],
+      toolChoice: "auto"
+    })) {
+      void _item
+    }
+    expect(customUrls).toEqual([
+      "https://gemini-proxy.example/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse"
+    ])
+
     const dims = await Effect.runPromise(
       checkGeminiEmbeddingEndpoint({
         baseUrl: GEMINI_BASE_URL,

@@ -33,7 +33,7 @@ import {
   type OpenAiStreamMapper,
   type ProviderSseEvent
 } from "../kit/index.js"
-import { declaredInteractionCodes } from "./capabilities.js"
+import { GOOGLE_DECLARED_CODES } from "./capabilities.js"
 
 export const API = "google-interactions"
 
@@ -48,11 +48,16 @@ const isJsonValue = (value: unknown): value is JsonValue =>
   (Array.isArray(value) && value.every(isJsonValue)) ||
   (isRecord(value) && Object.values(value).every(isJsonValue))
 
-const sanitizeJsonObject = (value: Record<string, unknown>): JsonObject | undefined => {
+const sanitizeJsonRecord = (value: Record<string, unknown>): JsonObject => {
   const clean: Record<string, JsonValue> = {}
   for (const [key, entry] of Object.entries(value)) {
     if (isJsonValue(entry)) clean[key] = entry
   }
+  return clean
+}
+
+const sanitizeNonEmptyJsonObject = (value: Record<string, unknown>): JsonObject | undefined => {
+  const clean = sanitizeJsonRecord(value)
   return Object.keys(clean).length > 0 ? clean : undefined
 }
 
@@ -69,21 +74,33 @@ const parseJsonObject = (text: string): JsonObject => {
   if (text.trim().length === 0) return {}
   try {
     const parsed: unknown = parseJsonText(text)
-    if (isRecord(parsed)) {
-      const clean = sanitizeJsonObject(parsed)
-      if (clean !== undefined) return clean
-    }
+    if (isRecord(parsed)) return sanitizeJsonRecord(parsed)
     return isJsonValue(parsed) ? { value: parsed } : {}
   } catch {
     return {}
   }
 }
 
+const extractTextParts = (raw: unknown): string => {
+  if (typeof raw === "string") return raw
+  if (Array.isArray(raw)) {
+    return raw
+      .map((entry) => {
+        if (typeof entry === "string") return entry
+        if (isRecord(entry) && typeof entry.text === "string") return entry.text
+        return ""
+      })
+      .join("")
+  }
+  if (isRecord(raw) && typeof raw.text === "string") return raw.text
+  return ""
+}
+
 export const errorFrameFailure = (label: string, payload: unknown): ProviderError => {
   const err = isRecord(payload) && isRecord(payload.error) ? payload.error : {}
   const status = typeof err.code === "number" ? err.code : undefined
   const fields = rejectionFields(payload)
-  const rawCode = classifyRejection({ status, ...fields }, declaredInteractionCodes)
+  const rawCode = classifyRejection({ status, ...fields }, GOOGLE_DECLARED_CODES)
   const code: ProviderErrorCode =
     rawCode === PROVIDER_ERROR_CODE.providerError && fields.code === "invalid_request"
       ? PROVIDER_ERROR_CODE.requestInvalid
@@ -110,6 +127,8 @@ type ActiveStep =
       readonly id: string
       readonly name: string
       arguments: string
+      startedWithArgs: boolean
+      signature: string
       readonly search: boolean
     }
 
@@ -144,6 +163,22 @@ const hasReplayMetadata = (steps: ReadonlyArray<JsonObject>): boolean =>
       step.type === "thought" || (typeof step.signature === "string" && step.signature.length > 0)
   )
 
+const alignReplaySteps = (
+  steps: ReadonlyArray<JsonObject>,
+  calls: ReadonlyArray<{ readonly id: string }>,
+  keptIds: ReadonlySet<string>
+): ReadonlyArray<JsonObject> => {
+  let callIndex = 0
+  return steps.flatMap((step): ReadonlyArray<JsonObject> => {
+    if (step.type !== "function_call") return [step]
+    const tracked = calls[callIndex]
+    callIndex += 1
+    const alignedId = tracked?.id ?? (typeof step.id === "string" ? step.id : undefined)
+    if (alignedId === undefined || !keptIds.has(alignedId)) return []
+    return [alignedId === step.id ? step : { ...step, id: alignedId }]
+  })
+}
+
 export const makeGoogleInteractionsStreamMapper = (options: {
   readonly requestedModel: string
   readonly providerId: string
@@ -160,7 +195,7 @@ export const makeGoogleInteractionsStreamMapper = (options: {
   let cachedTokens = 0
   let outputTokens = 0
   let thoughtTokens = 0
-  let completed = false
+  let lastStartedIndex = -1
   const parts: Array<ReadablePartType | number> = []
   const activeSteps = new Map<number, ActiveStep>()
   const recordedSteps: Array<JsonObject> = []
@@ -187,7 +222,6 @@ export const makeGoogleInteractionsStreamMapper = (options: {
   }
 
   const finalize = (): ReadonlyArray<ModelStreamItem> => {
-    completed = true
     const reason = mapStatus(status, options.label)
     const kept = calls.flatMap((call) => {
       if (reason === FinishReason.LENGTH && !isCompleteJson(call.arguments)) return []
@@ -198,6 +232,7 @@ export const makeGoogleInteractionsStreamMapper = (options: {
         `${options.label} model called ${kept[0].name} although the request allowed no tool call`
       )
     }
+    const keptIds = new Set(kept.map((c) => c.id))
     const runtime = kept.filter((c) => !c.search)
     const toolCalls: ToolCall[] = runtime.map((c) => ({
       id: c.id,
@@ -230,8 +265,9 @@ export const makeGoogleInteractionsStreamMapper = (options: {
       cache_write_tokens: 0,
       cost: undefined
     }
-    const replaySteps =
+    const rawReplaySteps =
       completedSteps !== undefined && completedSteps.length > 0 ? completedSteps : recordedSteps
+    const replaySteps = alignReplaySteps(rawReplaySteps, calls, keptIds)
     const result: CompletionResponse = {
       _tag: "Completed",
       message: {
@@ -293,15 +329,28 @@ export const makeGoogleInteractionsStreamMapper = (options: {
       }
       if (eventType === "step.start") {
         const index = typeof payload.index === "number" ? payload.index : activeSteps.size
+        lastStartedIndex = index
         const step = isRecord(payload.step) ? payload.step : undefined
         const stepType = typeof step?.type === "string" ? step.type : ""
         if (stepType === "thought") {
           const signature = typeof step?.signature === "string" ? step.signature : ""
           activeSteps.set(index, { kind: "thought", signature })
+          const initialSummary = extractTextParts(step?.summary ?? step?.content)
+          if (initialSummary.length > 0) {
+            reasoning += initialSummary
+            see(ASSISTANT_OUTPUT_PART_TYPE.reasoning)
+            return [{ _tag: "ReasoningDelta", content: initialSummary }]
+          }
           return []
         }
         if (stepType === "model_output") {
-          activeSteps.set(index, { kind: "model_output", text: "" })
+          const initialText = extractTextParts(step?.content ?? step?.text)
+          activeSteps.set(index, { kind: "model_output", text: initialText })
+          if (initialText.length > 0) {
+            text += initialText
+            see(ASSISTANT_OUTPUT_PART_TYPE.text)
+            return [{ _tag: "TextDelta", content: initialText }]
+          }
           return []
         }
         if (stepType === "function_call") {
@@ -314,11 +363,17 @@ export const makeGoogleInteractionsStreamMapper = (options: {
             isRecord(step?.arguments) && Object.keys(step.arguments).length > 0
               ? JSON.stringify(step.arguments)
               : ""
+          const signature = typeof step?.signature === "string" ? step.signature : ""
           const slot = calls.length
           const search = options.toolSearch !== undefined && name === TOOL_SEARCH_TOOL_NAME
           const entry = { slot, id, name, arguments: initialArgs, search }
           calls.push(entry)
-          activeSteps.set(index, { kind: "function_call", ...entry })
+          activeSteps.set(index, {
+            kind: "function_call",
+            ...entry,
+            startedWithArgs: initialArgs.length > 0,
+            signature
+          })
           see(slot)
           if (search)
             return [{ _tag: "ProviderToolCall", call: pendingToolSearch(id, initialArgs) }]
@@ -336,7 +391,7 @@ export const makeGoogleInteractionsStreamMapper = (options: {
         return []
       }
       if (eventType === "step.delta") {
-        const index = typeof payload.index === "number" ? payload.index : -1
+        const index = typeof payload.index === "number" ? payload.index : lastStartedIndex
         const active = activeSteps.get(index)
         const delta = isRecord(payload.delta) ? payload.delta : undefined
         if (delta === undefined || active === undefined) return []
@@ -363,28 +418,40 @@ export const makeGoogleInteractionsStreamMapper = (options: {
           }
           return []
         }
-        if (
-          active.kind === "function_call" &&
-          (deltaType === "arguments_delta" || typeof delta.arguments === "string") &&
-          typeof delta.arguments === "string"
-        ) {
-          const entry = calls[active.slot]
-          if (entry !== undefined) entry.arguments += delta.arguments
-          active.arguments += delta.arguments
-          if (active.search) return []
-          return [
-            {
-              _tag: "ToolCallDelta",
-              index: active.slot,
-              arguments_delta: delta.arguments,
-              done: false
+        if (active.kind === "function_call") {
+          if (typeof delta.signature === "string" && delta.signature.length > 0) {
+            active.signature += delta.signature
+            return []
+          }
+          if (
+            (deltaType === "arguments_delta" || typeof delta.arguments === "string") &&
+            typeof delta.arguments === "string"
+          ) {
+            const entry = calls[active.slot]
+            if (active.startedWithArgs && delta.arguments.trimStart().startsWith("{")) {
+              active.startedWithArgs = false
+              if (entry !== undefined) entry.arguments = delta.arguments
+              active.arguments = delta.arguments
+              return []
             }
-          ]
+            active.startedWithArgs = false
+            if (entry !== undefined) entry.arguments += delta.arguments
+            active.arguments += delta.arguments
+            if (active.search) return []
+            return [
+              {
+                _tag: "ToolCallDelta",
+                index: active.slot,
+                arguments_delta: delta.arguments,
+                done: false
+              }
+            ]
+          }
         }
         return []
       }
       if (eventType === "step.stop") {
-        const index = typeof payload.index === "number" ? payload.index : -1
+        const index = typeof payload.index === "number" ? payload.index : lastStartedIndex
         const active = activeSteps.get(index)
         if (active === undefined) return []
         if (active.kind === "thought" && active.signature.length > 0) {
@@ -404,7 +471,8 @@ export const makeGoogleInteractionsStreamMapper = (options: {
             type: "function_call",
             id: active.id,
             name: active.name,
-            arguments: parseJsonObject(rawArgs)
+            arguments: parseJsonObject(rawArgs),
+            ...(active.signature.length === 0 ? {} : { signature: active.signature })
           })
         }
         return []
@@ -421,7 +489,7 @@ export const makeGoogleInteractionsStreamMapper = (options: {
         if (Array.isArray(interaction?.steps)) {
           const sanitized = interaction.steps.flatMap((entry): ReadonlyArray<JsonObject> => {
             if (!isRecord(entry)) return []
-            const clean = sanitizeJsonObject(entry)
+            const clean = sanitizeNonEmptyJsonObject(entry)
             return clean === undefined ? [] : [clean]
           })
           if (sanitized.length > 0) completedSteps = sanitized
@@ -430,6 +498,6 @@ export const makeGoogleInteractionsStreamMapper = (options: {
       }
       return []
     },
-    end: () => (completed ? [] : [])
+    end: () => []
   }
 }

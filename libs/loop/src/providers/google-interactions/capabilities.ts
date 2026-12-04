@@ -4,7 +4,6 @@ import { classifyRejection, httpRejection } from "../kit/index.js"
 export type GeminiThinkingLevel = "minimal" | "low" | "medium" | "high" | "xhigh"
 
 export interface GeminiInteractionsCapabilities {
-  readonly supportsInteractions: boolean
   readonly supportsToolSearch: boolean
   readonly supportsSystemInput: boolean
   readonly thinkingLevels: ReadonlyArray<GeminiThinkingLevel>
@@ -14,7 +13,6 @@ export const SKIP_THOUGHT_SIGNATURE_VALIDATOR = "skip_thought_signature_validato
 
 const GEMINI_VERSION_RE = /^gemini-(\d+)(?:\.(\d+))?(?:-|$)/iu
 const GEMINI_4_XHIGH_RE = /(?:^|-)hydrogen(?:$|-)|(?:^|-)neon(?:$|-)/iu
-const LITE_VARIANT_RE = /-lite(?:$|-)/iu
 const FLASH_VARIANT_RE = /-flash(?:$|-)/iu
 const PRO_VARIANT_RE = /-pro(?:$|-)/iu
 
@@ -48,7 +46,6 @@ export const interactionsCapabilities = (model: string): GeminiInteractionsCapab
   const version = geminiVersion(model)
   if (version === undefined || version.major < 3) {
     return {
-      supportsInteractions: false,
       supportsToolSearch: false,
       supportsSystemInput: false,
       thinkingLevels: []
@@ -57,17 +54,14 @@ export const interactionsCapabilities = (model: string): GeminiInteractionsCapab
   if (version.major >= 4) {
     const supportsXhigh = version.major > 4 || GEMINI_4_XHIGH_RE.test(version.bare)
     return {
-      supportsInteractions: true,
       supportsToolSearch: true,
       supportsSystemInput: true,
       thinkingLevels: supportsXhigh ? ["low", "medium", "high", "xhigh"] : ["low", "medium", "high"]
     }
   }
   if (version.minor >= 5) {
-    const isLite = LITE_VARIANT_RE.test(version.bare)
     return {
-      supportsInteractions: true,
-      supportsToolSearch: !(version.minor === 5 && isLite),
+      supportsToolSearch: version.minor >= 6,
       supportsSystemInput: false,
       thinkingLevels:
         version.minor <= 6 ? ["minimal", "low", "medium", "high"] : ["low", "medium", "high"]
@@ -75,14 +69,12 @@ export const interactionsCapabilities = (model: string): GeminiInteractionsCapab
   }
   if (version.minor === 0 && PRO_VARIANT_RE.test(version.bare)) {
     return {
-      supportsInteractions: true,
       supportsToolSearch: false,
       supportsSystemInput: false,
       thinkingLevels: ["low", "high"]
     }
   }
   return {
-    supportsInteractions: true,
     supportsToolSearch: false,
     supportsSystemInput: false,
     thinkingLevels: FLASH_VARIANT_RE.test(version.bare)
@@ -116,7 +108,7 @@ export const normalizeThinkingLevel = (
   return undefined
 }
 
-const DECLARED_CODES: Readonly<Record<string, ProviderErrorCode>> = {
+export const GOOGLE_DECLARED_CODES: Readonly<Record<string, ProviderErrorCode>> = {
   UNAUTHENTICATED: "provider_auth",
   PERMISSION_DENIED: "provider_auth",
   NOT_FOUND: "model_unavailable",
@@ -140,12 +132,10 @@ export const statusFailureCode = (
   detail: string | undefined
 ): ProviderErrorCode => {
   const rejection = httpRejection(status, detail)
-  const classified = classifyRejection(rejection, DECLARED_CODES)
+  const classified = classifyRejection(rejection, GOOGLE_DECLARED_CODES)
   if (classified !== PROVIDER_ERROR_CODE.providerError) return classified
   if (rejection.code === "invalid_request" && status === 400) {
     return PROVIDER_ERROR_CODE.requestInvalid
   }
   return classified
 }
-
-export const declaredInteractionCodes = DECLARED_CODES

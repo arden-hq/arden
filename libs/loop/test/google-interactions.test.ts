@@ -64,31 +64,31 @@ describe("Google Interactions provider", () => {
     expect(usesInteractionsApi("custom-model")).toBe(false)
 
     expect(interactionsCapabilities("gemini-4-hydrogen")).toEqual({
-      supportsInteractions: true,
       supportsToolSearch: true,
       supportsSystemInput: true,
       thinkingLevels: ["low", "medium", "high", "xhigh"]
     })
     expect(interactionsCapabilities("gemini-4-argon")).toEqual({
-      supportsInteractions: true,
       supportsToolSearch: true,
       supportsSystemInput: true,
       thinkingLevels: ["low", "medium", "high"]
     })
     expect(interactionsCapabilities("gemini-3.8-flash")).toEqual({
-      supportsInteractions: true,
       supportsToolSearch: true,
       supportsSystemInput: false,
       thinkingLevels: ["low", "medium", "high"]
     })
     expect(interactionsCapabilities("gemini-3.6-flash")).toEqual({
-      supportsInteractions: true,
       supportsToolSearch: true,
       supportsSystemInput: false,
       thinkingLevels: ["minimal", "low", "medium", "high"]
     })
+    expect(interactionsCapabilities("gemini-3.5-flash")).toEqual({
+      supportsToolSearch: false,
+      supportsSystemInput: false,
+      thinkingLevels: ["minimal", "low", "medium", "high"]
+    })
     expect(interactionsCapabilities("gemini-3.5-flash-lite")).toEqual({
-      supportsInteractions: true,
       supportsToolSearch: false,
       supportsSystemInput: false,
       thinkingLevels: ["minimal", "low", "medium", "high"]
@@ -438,13 +438,16 @@ describe("Google Interactions provider", () => {
     ])
     const turn3Input = recordsOf(turn3Body.input)
     expect(turn3Input[1]).toEqual({
-      type: "function_call",
-      id: "call_search_2",
-      name: "tool_search",
-      arguments: { query: "currency" },
+      type: "thought",
       signature: SKIP_THOUGHT_SIGNATURE_VALIDATOR
     })
     expect(turn3Input[2]).toEqual({
+      type: "function_call",
+      id: "call_search_2",
+      name: "tool_search",
+      arguments: { query: "currency" }
+    })
+    expect(turn3Input[3]).toEqual({
       type: "function_result",
       call_id: "call_search_2",
       name: "tool_search",
@@ -518,11 +521,15 @@ describe("Google Interactions provider", () => {
     )
 
     const g4Body = recordOf(transport.requests[0]?.body)
-    expect(g4Body.response_mime_type).toBe("application/json")
+    expect(g4Body.response_mime_type).toBeUndefined()
     expect(g4Body.response_format).toEqual({
-      type: "object",
-      properties: { city: { type: "string" } },
-      required: ["city"]
+      type: "text",
+      mime_type: "application/json",
+      schema: {
+        type: "object",
+        properties: { city: { type: "string" } },
+        required: ["city"]
+      }
     })
     expect(recordOf(g4Body.generation_config).tool_choice).toBe("none")
     expect(recordsOf(g4Body.input)).toEqual([
@@ -534,13 +541,13 @@ describe("Google Interactions provider", () => {
           { type: "image", data: "aGVsbG8=", mime_type: "image/png" }
         ]
       },
+      { type: "thought", signature: SKIP_THOUGHT_SIGNATURE_VALIDATOR },
       { type: "model_output", content: [{ type: "text", text: "Checking." }] },
       {
         type: "function_call",
         id: "call_other",
         name: "weather",
-        arguments: { city: "Paris" },
-        signature: SKIP_THOUGHT_SIGNATURE_VALIDATOR
+        arguments: { city: "Paris" }
       },
       {
         type: "function_result",
@@ -619,9 +626,265 @@ describe("Google Interactions provider", () => {
     )
     expect(truncated.finish_reason).toBe("length")
     expect(truncated.message.tool_calls).toBeNull()
+    expect(truncated.message.provider_state).toBeUndefined()
 
     await expect(collect(provider.stream(baseRequest({ model: "gemini-4-neon" })))).rejects.toThrow(
       "failed"
     )
+  })
+
+  it("preserves step.start text/summaries, zero-arg {}, call signatures, aligned IDs, and excludes truncated calls from replay", async () => {
+    const transport = scriptedFetch([
+      () =>
+        sseResponse([
+          {
+            event_type: "interaction.created",
+            interaction: { object: "interaction", model: "gemini-4-argon" }
+          },
+          {
+            event_type: "step.start",
+            index: 0,
+            step: { type: "thought", summary: [{ type: "text", text: "Start thought. " }] }
+          },
+          {
+            event_type: "step.delta",
+            index: 0,
+            delta: { type: "thought_summary", content: { type: "text", text: "More thought." } }
+          },
+          { event_type: "step.stop", index: 0 },
+          {
+            event_type: "step.start",
+            index: 1,
+            step: { type: "model_output", content: [{ type: "text", text: "Hello " }] }
+          },
+          { event_type: "step.delta", index: 1, delta: { type: "text", text: "world." } },
+          { event_type: "step.stop", index: 1 },
+          {
+            event_type: "step.start",
+            index: 2,
+            step: {
+              type: "function_call",
+              id: "call_zero",
+              name: "current_time",
+              arguments: {},
+              signature: "sig_fc_zero"
+            }
+          },
+          {
+            event_type: "step.delta",
+            index: 2,
+            delta: { type: "arguments_delta", arguments: "{}" }
+          },
+          { event_type: "step.stop", index: 2 },
+          {
+            event_type: "interaction.completed",
+            interaction: {
+              status: "requires_action",
+              model: "gemini-4-argon",
+              usage: { total_input_tokens: 15, total_output_tokens: 10, total_thought_tokens: 5 }
+            }
+          }
+        ]),
+      () =>
+        sseResponse([
+          {
+            event_type: "interaction.created",
+            interaction: { object: "interaction", model: "gemini-4-argon" }
+          },
+          {
+            event_type: "step.start",
+            index: 0,
+            step: { type: "thought", signature: "sig_trunc" }
+          },
+          { event_type: "step.stop", index: 0 },
+          {
+            event_type: "step.start",
+            index: 1,
+            step: { type: "function_call", name: "weather", arguments: { city: "Paris" } }
+          },
+          {
+            event_type: "step.delta",
+            index: 1,
+            delta: { type: "arguments_delta", arguments: '{"city":"Paris"}' }
+          },
+          { event_type: "step.stop", index: 1 },
+          {
+            event_type: "step.start",
+            index: 2,
+            step: { type: "function_call", id: "call_bad", name: "weather", arguments: {} }
+          },
+          {
+            event_type: "step.delta",
+            index: 2,
+            delta: { type: "arguments_delta", arguments: '{"city":"Lon' }
+          },
+          { event_type: "step.stop", index: 2 },
+          {
+            event_type: "interaction.completed",
+            interaction: {
+              status: "incomplete",
+              model: "gemini-4-argon",
+              usage: { total_input_tokens: 20, total_output_tokens: 10, total_thought_tokens: 5 },
+              steps: [
+                { type: "thought", signature: "sig_trunc" },
+                {
+                  type: "function_call",
+                  id: "google_srv_id",
+                  name: "weather",
+                  arguments: { city: "Paris" }
+                },
+                {
+                  type: "function_call",
+                  id: "call_bad",
+                  name: "weather",
+                  arguments: {}
+                }
+              ]
+            }
+          }
+        ]),
+      () => completedTextSse("gemini-4-argon", "Done.")
+    ])
+
+    let generated = 0
+    const provider = makeGoogleInteractionsProvider({
+      auth: { headers: async () => ({ "x-goog-api-key": "AIza-test" }) },
+      fetch: transport.fetch,
+      generateId: () => `gen_${(generated += 1)}`,
+      maxAttempts: 1
+    })
+
+    const first = completionOf(
+      await collect(provider.stream(baseRequest({ model: "gemini-4-argon" })))
+    )
+    expect(first.message.reasoning_content).toBe("Start thought. More thought.")
+    expect(first.message.content).toBe("Hello world.")
+    expect(first.message.provider_state).toEqual({
+      [API]: {
+        steps: [
+          { type: "model_output", content: [{ type: "text", text: "Hello world." }] },
+          {
+            type: "function_call",
+            id: "call_zero",
+            name: "current_time",
+            arguments: {},
+            signature: "sig_fc_zero"
+          }
+        ]
+      }
+    })
+
+    const second = completionOf(
+      await collect(provider.stream(baseRequest({ model: "gemini-4-argon" })))
+    )
+    expect(second.finish_reason).toBe("length")
+    expect(second.message.tool_calls).toEqual([
+      {
+        id: "gen_1",
+        type: "function",
+        function: { name: "weather", arguments: '{"city":"Paris"}' }
+      }
+    ])
+    expect(second.message.provider_state).toEqual({
+      [API]: {
+        steps: [
+          { type: "thought", signature: "sig_trunc" },
+          {
+            type: "function_call",
+            id: "gen_1",
+            name: "weather",
+            arguments: { city: "Paris" }
+          }
+        ]
+      }
+    })
+
+    await collect(
+      provider.stream(
+        baseRequest({
+          model: "gemini-4-argon",
+          messages: [
+            { role: ROLE.user, content: "Weather?" },
+            second.message,
+            { role: ROLE.tool, tool_call_id: "gen_1", content: "18C" }
+          ]
+        })
+      )
+    )
+    expect(recordsOf(recordOf(transport.requests[2]?.body).input)).toEqual([
+      { type: "user_input", content: [{ type: "text", text: "Weather?" }] },
+      { type: "thought", signature: "sig_trunc" },
+      { type: "function_call", id: "gen_1", name: "weather", arguments: { city: "Paris" } },
+      {
+        type: "function_result",
+        call_id: "gen_1",
+        name: "weather",
+        result: [{ type: "text", text: "18C" }]
+      }
+    ])
+  })
+
+  it("coalesces system_input only directly before a turn-leading user_input and falls back to user_input elsewhere", async () => {
+    const transport = scriptedFetch([() => completedTextSse("gemini-4-argon", "Ok.")])
+    const provider = makeGoogleInteractionsProvider({
+      auth: { headers: async () => ({ "x-goog-api-key": "AIza-test" }) },
+      fetch: transport.fetch,
+      maxAttempts: 1
+    })
+
+    await collect(
+      provider.stream(
+        baseRequest({
+          model: "gemini-4-argon",
+          messages: [
+            { role: ROLE.system, content: "Base." },
+            { role: ROLE.developer, content: "Rule A" },
+            { role: ROLE.developer, content: "Rule B" },
+            { role: ROLE.user, content: "First" },
+            { role: ROLE.developer, content: "Trailing runtime" },
+            { role: ROLE.assistant, content: "Reply", tool_calls: null },
+            { role: ROLE.developer, content: "Turn 2 rule" },
+            { role: ROLE.user, content: "Second" },
+            {
+              role: ROLE.assistant,
+              content: null,
+              tool_calls: [
+                {
+                  id: "call_1",
+                  type: "function",
+                  function: { name: "weather", arguments: '{"city":"Paris"}' }
+                }
+              ]
+            },
+            { role: ROLE.tool, tool_call_id: "call_1", content: "18C" },
+            { role: ROLE.developer, content: "Step warning" }
+          ]
+        })
+      )
+    )
+
+    expect(recordsOf(recordOf(transport.requests[0]?.body).input)).toEqual([
+      {
+        type: "system_input",
+        content: [
+          { type: "text", text: "Rule A" },
+          { type: "text", text: "Rule B" }
+        ]
+      },
+      { type: "user_input", content: [{ type: "text", text: "First" }] },
+      { type: "user_input", content: [{ type: "text", text: "Trailing runtime" }] },
+      { type: "model_output", content: [{ type: "text", text: "Reply" }] },
+      { type: "system_input", content: [{ type: "text", text: "Turn 2 rule" }] },
+      { type: "user_input", content: [{ type: "text", text: "Second" }] },
+      { type: "thought", signature: SKIP_THOUGHT_SIGNATURE_VALIDATOR },
+      { type: "function_call", id: "call_1", name: "weather", arguments: { city: "Paris" } },
+      {
+        type: "function_result",
+        call_id: "call_1",
+        name: "weather",
+        result: [{ type: "text", text: "18C" }]
+      },
+      { type: "user_input", content: [{ type: "text", text: "Step warning" }] }
+    ])
   })
 })

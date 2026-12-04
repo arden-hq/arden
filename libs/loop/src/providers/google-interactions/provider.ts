@@ -123,8 +123,11 @@ export interface GoogleInteractionsPayload {
   readonly system_instruction?: string
   readonly input: ReadonlyArray<InteractionStep>
   readonly tools?: ReadonlyArray<InteractionTool>
-  readonly response_mime_type?: "application/json"
-  readonly response_format?: Readonly<Record<string, unknown>>
+  readonly response_format?: {
+    readonly type: "text"
+    readonly mime_type: "application/json"
+    readonly schema: Readonly<Record<string, unknown>>
+  }
   readonly generation_config?: Readonly<Record<string, unknown>>
 }
 
@@ -258,8 +261,7 @@ const assistantItem = (
         type: "function_call",
         id: call.id,
         name: call.name,
-        arguments: isRecord(call.arguments) ? call.arguments : {},
-        signature: SKIP_THOUGHT_SIGNATURE_VALIDATOR
+        arguments: isRecord(call.arguments) ? call.arguments : {}
       }
     ]),
     ...runtimeCalls.map((call): [string, InteractionStep] => [
@@ -268,8 +270,7 @@ const assistantItem = (
         type: "function_call",
         id: call.id,
         name: call.function.name,
-        arguments: parseToolArgs(call.function.arguments),
-        signature: SKIP_THOUGHT_SIGNATURE_VALIDATOR
+        arguments: parseToolArgs(call.function.arguments)
       }
     ])
   ])
@@ -283,6 +284,9 @@ const assistantItem = (
     return step === undefined ? [] : [step]
   })
   const steps: InteractionStep[] = [
+    ...(callSteps.length === 0
+      ? []
+      : [{ type: "thought" as const, signature: SKIP_THOUGHT_SIGNATURE_VALIDATOR }]),
     ...(text.length === 0
       ? []
       : [{ type: "model_output" as const, content: [{ type: "text" as const, text }] }]),
@@ -312,6 +316,64 @@ const searchResultParts = (input: {
     ...(text === undefined || text.length === 0 ? [] : [{ type: "text" as const, text }]),
     ...declarations
   ]
+}
+
+const isModelStep = (step: InteractionStep): boolean =>
+  step.type === "model_output" || step.type === "thought" || step.type === "function_call"
+
+const normalizeSystemInputs = (
+  steps: ReadonlyArray<InteractionStep>,
+  supportsSystemInput: boolean
+): ReadonlyArray<InteractionStep> => {
+  const out: InteractionStep[] = []
+  let turnHasUserOrToolInput = false
+  let i = 0
+  while (i < steps.length) {
+    const step = steps[i]
+    if (step === undefined) {
+      i += 1
+      continue
+    }
+    if (isModelStep(step)) {
+      turnHasUserOrToolInput = false
+      out.push(step)
+      i += 1
+      continue
+    }
+    if (step.type === "function_result" || step.type === "user_input") {
+      turnHasUserOrToolInput = true
+      out.push(step)
+      i += 1
+      continue
+    }
+    if (step.type === "system_input" && Array.isArray(step.content)) {
+      const mergedContent: Array<InteractionContentPart> = [...step.content]
+      let j = i + 1
+      while (j < steps.length) {
+        const next = steps[j]
+        if (next === undefined || next.type !== "system_input" || !Array.isArray(next.content))
+          break
+        mergedContent.push(...next.content)
+        j += 1
+      }
+      const following = steps[j]
+      const validBoundary =
+        supportsSystemInput &&
+        !turnHasUserOrToolInput &&
+        following !== undefined &&
+        following.type === "user_input"
+      out.push({
+        type: validBoundary ? "system_input" : "user_input",
+        content: mergedContent
+      })
+      if (!validBoundary) turnHasUserOrToolInput = true
+      i = j
+      continue
+    }
+    out.push(step)
+    i += 1
+  }
+  return out
 }
 
 const buildPayload = (
@@ -386,7 +448,6 @@ const buildPayload = (
     requested_model: request.model
   }
   const callNames = new Map<string, string>()
-  const instructionStepType = caps.supportsSystemInput ? "system_input" : "user_input"
 
   const batches = (leading < 0 ? [] : projected.slice(leading)).flatMap(
     (message): ReadonlyArray<ToolHistoryBatch<OrderedItem>> => {
@@ -400,7 +461,7 @@ const buildPayload = (
                 {
                   items: [
                     {
-                      steps: [{ type: instructionStepType, content: [{ type: "text", text }] }],
+                      steps: [{ type: "system_input", content: [{ type: "text", text }] }],
                       callIds: [],
                       answerId: undefined
                     }
@@ -531,7 +592,10 @@ const buildPayload = (
     fail: (message) => new GoogleInteractionsProviderError(`${label}: ${message}`)
   }
 
-  const input = orderToolHistory(batches, wire).flatMap((item) => item.steps)
+  const input = normalizeSystemInputs(
+    orderToolHistory(batches, wire).flatMap((item) => item.steps),
+    caps.supportsSystemInput
+  )
   if (input.length === 0) throw fail("needs at least one non-system input message")
 
   const thinkingLevel = normalizeThinkingLevel(request.model, request.reasoningEffort)
@@ -561,8 +625,11 @@ const buildPayload = (
     ...(request.responseFormat === undefined
       ? {}
       : {
-          response_mime_type: "application/json",
-          response_format: request.responseFormat.schema
+          response_format: {
+            type: "text" as const,
+            mime_type: "application/json" as const,
+            schema: request.responseFormat.schema
+          }
         }),
     ...(Object.keys(generationConfig).length === 0 ? {} : { generation_config: generationConfig })
   }

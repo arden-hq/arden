@@ -176,6 +176,9 @@ export const discoverGemini = async (
   return out
 }
 
+const isOfficialGeminiBaseUrl = (baseUrl: string): boolean =>
+  baseUrl.replace(/\/+$/u, "") === GEMINI_BASE_URL
+
 export const geminiProvider = (input: {
   readonly baseUrl: string
   readonly key: string | undefined
@@ -193,10 +196,11 @@ export const geminiProvider = (input: {
       return { "x-goog-api-key": input.key }
     }
   }
+  const allowInteractions = isOfficialGeminiBaseUrl(input.baseUrl)
   const providers = new Map(
     input.models.map((model) => [
       model.id,
-      usesInteractionsApi(model.id)
+      allowInteractions && usesInteractionsApi(model.id)
         ? makeGoogleInteractionsProvider({
             providerId: input.providerId,
             baseUrl: input.baseUrl,

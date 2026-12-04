@@ -19,11 +19,10 @@ import {
   type Usage
 } from "../../contracts/index.js"
 import { toolCallPart } from "../../contracts/helpers.js"
-import { PROVIDER_ERROR_CODE, type ProviderErrorCode } from "../../errors.js"
+import { PROVIDER_ERROR_CODE } from "../../errors.js"
 import {
   answerToolSearch,
   classifyRejection,
-  httpRejection,
   MAX_STATUS_DETAIL_CHARS,
   pendingToolSearch,
   ProviderError,
@@ -34,34 +33,27 @@ import {
   type OpenAiStreamMapper,
   type ProviderSseEvent
 } from "../kit/index.js"
+import { GOOGLE_DECLARED_CODES, statusFailureCode } from "../google-interactions/capabilities.js"
 
 export const API = "google-gemini"
-
-const DECLARED_CODES: Readonly<Record<string, ProviderErrorCode>> = {
-  UNAUTHENTICATED: "provider_auth",
-  PERMISSION_DENIED: "provider_auth",
-  NOT_FOUND: "model_unavailable",
-  RESOURCE_EXHAUSTED: "rate_limited",
-  UNAVAILABLE: "provider_unavailable",
-  DEADLINE_EXCEEDED: "provider_unavailable",
-  INTERNAL: "provider_unavailable"
-}
-
-export const statusFailureCode = (status: number, detail: string | undefined): ProviderErrorCode =>
-  classifyRejection(httpRejection(status, detail), DECLARED_CODES)
+export { statusFailureCode }
 
 export const errorFrameFailure = (label: string, payload: unknown): ProviderError => {
   const err = isRecord(payload) && isRecord(payload.error) ? payload.error : {}
   const status = typeof err.code === "number" ? err.code : undefined
   const fields = rejectionFields(payload)
-  const code = classifyRejection({ status, ...fields }, DECLARED_CODES)
+  const rawCode = classifyRejection({ status, ...fields }, GOOGLE_DECLARED_CODES)
+  const code =
+    rawCode === PROVIDER_ERROR_CODE.providerError && fields.code === "invalid_request"
+      ? PROVIDER_ERROR_CODE.requestInvalid
+      : rawCode
   const named = fields.code ?? (status === undefined ? undefined : String(status))
   const head = named === undefined ? `${label} stream failed` : `${label} stream failed (${named})`
   const said = fields.message === undefined ? "" : clipLine(fields.message, MAX_STATUS_DETAIL_CHARS)
   const message = said.length === 0 ? head : `${head}: ${said}`
   const retryable =
     status === undefined
-      ? code === PROVIDER_ERROR_CODE.providerUnavailable
+      ? code === PROVIDER_ERROR_CODE.providerUnavailable || code === PROVIDER_ERROR_CODE.rateLimited
       : retryableStatus(status)
   return retryable
     ? new RetryableProviderError(message, code)

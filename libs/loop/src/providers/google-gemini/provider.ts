@@ -36,6 +36,7 @@ import {
   type ToolHistoryBatch,
   type ToolHistoryWire
 } from "../kit/index.js"
+import { SKIP_THOUGHT_SIGNATURE_VALIDATOR } from "../google-interactions/capabilities.js"
 import { API, makeGeminiStreamMapper, statusFailureCode } from "./stream.js"
 
 export { API, errorFrameFailure, statusFailureCode } from "./stream.js"
@@ -113,7 +114,6 @@ interface PayloadContext {
 
 const DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 const IMAGE_OMITTED = "(image omitted: this model does not take image input)"
-const SKIP_THOUGHT_SIGNATURE_VALIDATOR = "skip_thought_signature_validator"
 
 const THINKING_BUDGETS: Readonly<Record<string, number>> = {
   minimal: 512,
@@ -193,9 +193,10 @@ const assistantItem = (
   message: AssistantMessage,
   route: MessageRoute,
   label: string,
-  callNames: Map<string, string>
+  callNames: Map<string, string>,
+  includeSearchCalls: boolean
 ): OrderedItem | undefined => {
-  const searches = searchesOf(message)
+  const searches = includeSearchCalls ? searchesOf(message) : []
   const runtimeCalls = message.tool_calls ?? []
   for (const call of searches) callNames.set(call.id, call.name)
   for (const call of runtimeCalls) callNames.set(call.id, call.function.name)
@@ -203,11 +204,20 @@ const assistantItem = (
 
   const replayed = replayParts(message, route)
   if (replayed !== undefined) {
-    return {
-      content: { role: "model", parts: replayed },
-      callIds,
-      answerId: undefined
+    const filtered = includeSearchCalls
+      ? replayed
+      : replayed.filter(
+          (part) =>
+            !(isRecord(part.functionCall) && part.functionCall.name === TOOL_SEARCH_TOOL_NAME)
+        )
+    if (filtered.length > 0) {
+      return {
+        content: { role: "model", parts: filtered },
+        callIds,
+        answerId: undefined
+      }
     }
+    return undefined
   }
 
   const text = textContent(message, label)
@@ -430,13 +440,14 @@ const buildPayload = (
               ]
         }
         case ROLE.assistant: {
-          const item = assistantItem(message, route, label, callNames)
+          const includeSearchCalls = search !== undefined
+          const item = assistantItem(message, route, label, callNames, includeSearchCalls)
           if (item === undefined) return []
           return [
             {
               items: [
                 item,
-                ...searchesOf(message).map((call): OrderedItem => ({
+                ...(includeSearchCalls ? searchesOf(message) : []).map((call): OrderedItem => ({
                   content: {
                     role: ROLE.user,
                     parts: [
