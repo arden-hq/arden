@@ -130,3 +130,23 @@ test("timerSlot keeps only the newest start and reports what is pending", async 
   await wait(20);
   expect(seen).toEqual(["second"]);
 });
+
+test("nextPaint yields until after the next frame and resolves immediately when aborted", async () => {
+  const { nextPaint } = await import("@/lib/dom/schedule");
+  let painted = false;
+  const waiting = nextPaint().then(() => {
+    painted = true;
+  });
+  expect(painted).toBe(false);
+  await waiting;
+  expect(painted).toBe(true);
+
+  const controller = new AbortController();
+  let aborted = false;
+  const cancelled = nextPaint(controller.signal).then(() => {
+    aborted = true;
+  });
+  controller.abort();
+  await cancelled;
+  expect(aborted).toBe(true);
+});

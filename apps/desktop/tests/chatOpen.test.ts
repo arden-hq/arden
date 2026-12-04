@@ -34,7 +34,7 @@ afterAll(() => {
   void mock.module("@/api/taskProposals", () => proposalsApi);
 });
 const { holdSessionRow, SessionUnavailableError } = await import("@/actions/session-roster");
-const { switchSession } = await import("@/actions/sessions");
+const { goToNewSessionHome, switchSession } = await import("@/actions/sessions");
 const { navigateToSession, openChatUnguarded } = await import("@/actions/navigation");
 const { useProposalRows, useSpaceProposals } = await import("@/stores/proposals");
 
@@ -159,4 +159,34 @@ test("a Space's proposal read starting during render writes no other component's
     console.error = original;
   }
   expect(errors.filter((text) => text.includes("Cannot update a component"))).toEqual([]);
+});
+
+test("switching chats updates pendingSessionId immediately for the sidebar and skips superseded commits", async () => {
+  const saved = getState();
+  const sessionA = row("chat-a", "space-a");
+  const sessionB = row("chat-b", "space-b");
+  const sessionC = row("chat-c", "space-c");
+  getState().setSessions([sessionA, sessionB, sessionC]);
+  setState({ currentSessionId: sessionA.session_id, pendingSessionId: null });
+
+  const first = switchSession(sessionB.session_id).catch(() => undefined);
+  expect(getState().pendingSessionId).toBe(sessionB.session_id);
+  expect(getState().currentSessionId).toBe(sessionA.session_id);
+
+  const second = switchSession(sessionC.session_id).catch(() => undefined);
+  expect(getState().pendingSessionId).toBe(sessionC.session_id);
+  expect(getState().currentSessionId).toBe(sessionA.session_id);
+
+  try {
+    await first;
+    expect(getState().currentSessionId).not.toBe(sessionB.session_id);
+
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(getState().currentSessionId).toBe(sessionC.session_id);
+    expect(getState().pendingSessionId).toBeNull();
+  } finally {
+    goToNewSessionHome();
+    await second;
+    setState(saved);
+  }
 });

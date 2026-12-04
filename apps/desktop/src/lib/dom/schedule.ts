@@ -63,6 +63,47 @@ export function framesPassed(count: number): Promise<void> {
   return new Promise((resolve) => afterFrames(count, () => resolve()));
 }
 
+export function nextPaint(signal?: AbortSignal): Promise<void> {
+  if (
+    signal?.aborted ||
+    typeof requestAnimationFrame !== "function" ||
+    (typeof document !== "undefined" && document.visibilityState === "hidden")
+  ) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    let frame = 0;
+    let channel: MessageChannel | undefined;
+    let fallback: ReturnType<typeof setTimeout> | undefined;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener("abort", done);
+      if (frame !== 0) cancelAnimationFrame(frame);
+      if (channel !== undefined) {
+        channel.port1.onmessage = null;
+        channel.port1.close();
+        channel.port2.close();
+      }
+      if (fallback !== undefined) clearTimeout(fallback);
+      resolve();
+    };
+    signal?.addEventListener("abort", done, { once: true });
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      if (settled) return;
+      if (typeof MessageChannel === "function") {
+        channel = new MessageChannel();
+        channel.port1.onmessage = done;
+        channel.port2.postMessage(null);
+      } else {
+        fallback = setTimeout(done, 0);
+      }
+    });
+  });
+}
+
 export function retryEachFrame(
   attempt: () => boolean,
   frames: number,

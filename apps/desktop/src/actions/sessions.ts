@@ -3,6 +3,7 @@ import { refreshQuestions } from "@/stores/questions";
 import { viewState } from "@/stores/view";
 import { abandonMessageJump, focusMessageInChat, readyMessageJump } from "@/actions/messageJump";
 import { beginNavigation } from "@/lib/navigation/navigationIntent";
+import { nextPaint } from "@/lib/dom/schedule";
 import type { SessionExportFormat } from "@arden-hq/protocol/sessions";
 import {
   branchSessionApi,
@@ -75,13 +76,24 @@ export async function switchSession(
     : undefined;
   viewState().closePalette();
   if (switched) closeReplies();
+  if (switched) {
+    setState({ pendingSessionId: sessionId });
+    await nextPaint(intent);
+    if (intent.aborted) {
+      lease.release();
+      if (getState().pendingSessionId === sessionId) setState({ pendingSessionId: null });
+      return;
+    }
+  }
+  const commitSnapshot = lease.sync.getSnapshot();
+  const commitRetained = hasRetainedSessionSyncState(commitSnapshot);
   setState((state) => ({
-    ...reduceCurrentSession(state, sessionId, { transcript: retained ? "keep" : "clear" }),
+    ...reduceCurrentSession(state, sessionId, { transcript: commitRetained ? "keep" : "clear" }),
     workspace: null,
     agentChatPeek: null,
     workPeek: null
   }));
-  materializeSessionSyncState(initialSnapshot);
+  materializeSessionSyncState(commitSnapshot);
   const focus = historyOptions.focusMessageId
     ? focusMessageInChat(sessionId, historyOptions.focusMessageId, { phase: "loading" })
     : undefined;

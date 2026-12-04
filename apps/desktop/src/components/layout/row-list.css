@@ -97,6 +97,7 @@
   color: var(--row-selected-ink, var(--ink));
   background: var(--row-selected-bg, var(--state-selected-bg));
   --row-shadow: var(--row-selected-shadow, none);
+  transition: none;
 }
 .list-row:is([aria-selected="true"], [aria-checked="true"]) {
   color: var(--ink);
@@ -110,7 +111,9 @@
   box-shadow: none;
 }
 .list-row:where(button, [role="button"]):not(:disabled):active {
+  background: var(--row-selected-bg, var(--state-selected-bg));
   transform: scale(var(--press-scale-subtle));
+  transition: none;
 }
 .list-row[data-picker-row="true"] {
   transition: none;
@@ -204,10 +207,10 @@
   row-gap: var(--list-gap);
 }
 @scope (.row-list) to (.list-row, .list-row-line) {
-  :where(:not(:scope):has(> :is(.list-row, .list-row-line), > * > :is(.list-row, .list-row-line))) {
+  :where(:scope :has(> :is(.list-row, .list-row-line), > * > :is(.list-row, .list-row-line))) {
     row-gap: var(--list-gap);
   }
-  :where(:not(:scope):has(> :is(.list-row, .list-row-line) + [inert])) {
+  :where(:scope :has(> :is(.list-row, .list-row-line) + [inert])) {
     row-gap: 0;
   }
 }
@@ -217,8 +220,8 @@
 }
 @scope (.layout-card[data-kind="rows"]) to (.list-row, .list-row-line) {
   :where(
-    :not(:scope):has(> :is(.list-row, .list-row-line)),
-    :is(ul, ol):has(> li > :is(.list-row, .list-row-line))
+    :scope :has(> :is(.list-row, .list-row-line)),
+    :scope :is(ul, ol):has(> li > :is(.list-row, .list-row-line))
   ) {
     display: flex;
     flex-direction: column;

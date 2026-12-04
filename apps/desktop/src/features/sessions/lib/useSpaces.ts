@@ -92,6 +92,7 @@ export function useSpaceItems(): readonly SpaceItem[] {
 
 export function useSpaces(): readonly SpaceItem[] {
   const currentSessionId = useStore((s) => selectViewedSessionId(s));
+  const pendingSessionId = useStore((s) => s.pendingSessionId);
   const foregroundSessionId = useStore((s) => s.currentSessionId);
   const foregroundRunId = useStore((s) => (s.running || s.compacting ? s.currentRunId : null));
   const foregroundBusy = useStore((s) => s.running || s.compacting);
@@ -119,7 +120,9 @@ export function useSpaces(): readonly SpaceItem[] {
         ? (spaceIdOf(runningSession.space) ?? undefined)
         : undefined;
     const currentSpaceId = current === undefined ? null : spaceIdOf(current.space);
-    const openKey = atPanel ? undefined : (currentSpaceId ?? openSpaceKey ?? undefined);
+    const resolvedSpace =
+      current !== undefined ? (currentSpaceId ?? undefined) : (openSpaceKey ?? undefined);
+    const openKey = atPanel && pendingSessionId === null ? undefined : resolvedSpace;
     const waiting = waitingSessionIds(sessions, asks.all, approvals, foregroundApprovals);
     const blockedSpaces = new Set<string>();
     for (const row of sessions) {
@@ -166,6 +169,7 @@ export function useSpaces(): readonly SpaceItem[] {
     foregroundApprovals,
     chatWorkingIds,
     currentSessionId,
+    pendingSessionId,
     openSpaceKey,
     overview,
     foregroundBusy,
