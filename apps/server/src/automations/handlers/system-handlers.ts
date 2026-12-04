@@ -96,7 +96,7 @@ const PostMessageInputSchema = Schema.Struct({
   item_refs: Schema.Array(Schema.NonEmptyString)
     .annotate({
       description:
-        "Exact item refs from this batch (the item=... values shown on each event) that this post is about. Include when posting separate messages for different items in a batch."
+        "Exact item refs from this batch (the item=... values shown on each event) that this post is about. Include when posting separate messages for different items in a batch, or in a mixed batch with both items and upcoming calendar events (pass [] for a post about a non-item event)."
     })
     .pipe(Schema.optionalKey)
 })
@@ -147,8 +147,21 @@ const makePostMessageTool = (services: SystemHandlerToolServices) =>
         }
         spaceId = space.space_id
       }
+      if (
+        input.item_refs === undefined &&
+        services.batchItems.length > 0 &&
+        services.hasNonItemEvents
+      ) {
+        throw new ToolExecutionError(
+          `This batch mixes items and non-item events (such as upcoming calendar events). Pass item_refs with exact item=... refs for item posts, or item_refs: [] for a post about a non-item event. ${batchItemChoices(services.batchItems)}`,
+          {
+            preview: "Missing item_refs in mixed batch",
+            retryable: true
+          }
+        )
+      }
       if (input.item_refs !== undefined) {
-        if (input.item_refs.length === 0)
+        if (input.item_refs.length === 0 && !services.hasNonItemEvents)
           throw new ToolExecutionError(
             `item_refs cannot be empty. ${batchItemChoices(services.batchItems)}`,
             {
@@ -250,7 +263,9 @@ const resolvePostItemIds = (
 ): PostItemResolution => {
   if (itemRefs !== undefined) {
     if (itemRefs.length === 0)
-      return { ok: false, error: "post_message received an empty item_refs list" }
+      return hasNonItemEvents
+        ? { ok: true, itemIds: [] }
+        : { ok: false, error: "post_message received an empty item_refs list" }
     const byToken = new Map(batchItemIds.map((id) => [connectionItemToken(id), id]))
     const matched = new Set<string>()
     const unknown: Array<string> = []
@@ -267,8 +282,15 @@ const resolvePostItemIds = (
       }
     return { ok: true, itemIds: [...matched] }
   }
+  if (batchItemIds.length === 0) return { ok: true, itemIds: [] }
+  if (hasNonItemEvents) {
+    return {
+      ok: false,
+      error:
+        "In a mixed batch with both items and non-item events, each post_message call must pass item_refs (exact item refs, or [] for a non-item event)"
+    }
+  }
   if (postCount > 1) {
-    if (batchItemIds.length === 0 || hasNonItemEvents) return { ok: true, itemIds: [] }
     return {
       ok: false,
       error: "Multiple post_message calls in one run must each include item_refs from the batch"

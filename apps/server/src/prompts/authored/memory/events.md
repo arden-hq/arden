@@ -2,7 +2,7 @@ Something arrived from outside Arden or is coming up soon: an email, a notificat
 
 When multiple updates arrive for the same thread, pull request or topic in a batch, summarize the batch once instead of posting for each update. If the batch is only routine, redundant or low-signal noise with nothing useful to tell or prepare, call report with no_change.
 
-If it doesn't match, call report with no_change. If it matches, call space_list, pick the Space it belongs to, and call post_message.
+If it doesn't match, call report with no_change. If it matches, call space_list, pick the Space it belongs to, and call post_message. In a batch that mixes incoming items with an upcoming event, pass `item_refs` on every `post_message` call (exact `item=...` refs for item posts, or `[]` for the upcoming event).
 
 Each Space has a `proactivity` setting shown by `space_list`:
 - `notify`: post only; omit `task`.

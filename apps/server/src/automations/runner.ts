@@ -158,6 +158,7 @@ export const handlerItemText = <K extends HandlerItemKind>(
 export interface SystemHandlerToolServices {
   readonly spaces: Pick<SpaceStore["Service"], "getByRef" | "list">
   readonly batchItems: ReadonlyArray<{ readonly itemId: string; readonly ref: string }>
+  readonly hasNonItemEvents: boolean
 }
 
 export interface SystemAutomationHandler<Id extends SystemHandlerId = SystemHandlerId> {

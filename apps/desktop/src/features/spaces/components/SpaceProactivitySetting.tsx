@@ -8,18 +8,20 @@ import {
 import { updateSpaceSettings } from "@/actions/spaces/detail";
 import { Section } from "@/components/layout/Layout";
 import { InlineError } from "@/components/ui/InlineError";
-import { createTabs } from "@/components/ui/Tabs";
+import { Select } from "@/components/ui/Select";
 import { useMutationState } from "@/hooks/useMutationState";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { useStore } from "@/stores";
 
-const { Tabs: ProactivityTabs, Tab: ProactivityTab } = createTabs<SpaceProactivity>();
-const PROACTIVITY_OPTIONS: readonly { readonly value: SpaceProactivity; readonly label: string }[] =
-  [
-    { value: SPACE_PROACTIVITY.notify, label: "Notify" },
-    { value: SPACE_PROACTIVITY.prepare, label: "Prepare" },
-    { value: SPACE_PROACTIVITY.act, label: "Act" }
-  ];
+const PROACTIVITY_OPTIONS: readonly {
+  readonly value: SpaceProactivity;
+  readonly label: string;
+  readonly description: string;
+}[] = [
+  { value: SPACE_PROACTIVITY.notify, label: "Notify", description: "Post alerts only" },
+  { value: SPACE_PROACTIVITY.prepare, label: "Prepare", description: "Post and prep context" },
+  { value: SPACE_PROACTIVITY.act, label: "Act", description: "Post and run full Tasks" }
+];
 
 export function SpaceProactivitySetting({
   detail,
@@ -50,20 +52,14 @@ export function SpaceProactivitySetting({
 
   return (
     <Section label="When events arrive">
-      <ProactivityTabs
-        variant="segmented"
+      <Select
         size="sm"
-        fill
-        label="When events arrive"
+        aria-label="When events arrive"
         value={stored}
+        options={PROACTIVITY_OPTIONS}
+        disabled={!mutable || busy}
         onChange={pick}
-      >
-        {PROACTIVITY_OPTIONS.map((option) => (
-          <ProactivityTab key={option.value} value={option.value} disabled={!mutable || busy}>
-            {option.label}
-          </ProactivityTab>
-        ))}
-      </ProactivityTabs>
+      />
       {error && <InlineError>{error}</InlineError>}
     </Section>
   );

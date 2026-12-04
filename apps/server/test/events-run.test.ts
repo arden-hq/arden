@@ -109,7 +109,8 @@ const fakeModel = (calls: ReadonlyArray<FakeCall>, ending: FakeEnding = {}) =>
 
 const defaultToolServices: SystemHandlerToolServices = {
   spaces: { getByRef: () => Effect.succeed(null), list: () => Effect.succeed([]) },
-  batchItems: []
+  batchItems: [],
+  hasNonItemEvents: false
 }
 
 const makeEventsTools = (services: Partial<SystemHandlerToolServices> = {}) =>

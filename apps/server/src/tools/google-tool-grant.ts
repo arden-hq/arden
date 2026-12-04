@@ -9,6 +9,7 @@ import {
 } from "@arden-hq/protocol/google"
 import { DECISION_WORD } from "@arden-hq/protocol/permissions"
 
+import { RUN_CAPABILITY } from "../execution/policy.js"
 import {
   defineServerTool,
   type ServerTool,
@@ -100,21 +101,31 @@ const missingGrantAccount = (
   return access.kind === GRANT_ACCESS.missing ? access.account.email : undefined
 }
 
+const missingGrantRefusal = (account: string, need: GoogleGrantDescription, inPrep: boolean) =>
+  inPrep
+    ? toolRefusal(
+        `Arden does not have Google permission to ${need.what} for ${account} in homework mode. Put the draft or details in your Markdown brief with task_save_result instead.`,
+        "Google permission not granted"
+      )
+    : toolRefusal(
+        `Arden is not allowed to ${need.what} for ${account} yet. Approve the tool's card to ask Google for access. The requested operation was not run.`,
+        "Google permission required"
+      )
+
 export const requireGoogleGrant = ({
   google,
   need,
-  target
+  target,
+  inPrep = false
 }: {
   readonly google: GoogleToolConnections
   readonly need: GoogleGrantDescription
   readonly target: { readonly accountRef: string | undefined } | undefined
+  readonly inPrep?: boolean
 }): void => {
   const account = missingGrantAccount(google, need, target)
   if (account === undefined) return
-  throw toolRefusal(
-    `Arden is not allowed to ${need.what} for ${account} yet. Approve the tool's card to ask Google for access. The requested operation was not run.`,
-    "Google permission required"
-  )
+  throw missingGrantRefusal(account, need, inPrep)
 }
 
 export const defineGoogleTool = <S extends StandardSchemaV1>({
@@ -144,12 +155,21 @@ export const defineGoogleTool = <S extends StandardSchemaV1>({
     metadata: { ...definition.metadata, requirement: "boundary" },
     approvalRequirement: async (input, ctx) => {
       const account = missingGrantAccount(google, grant, grant.target(input))
-      if (account !== undefined) return card(input, ctx, account)
+      if (account !== undefined) {
+        if (ctx.run.policy.capabilities.includes(RUN_CAPABILITY.prep))
+          throw missingGrantRefusal(account, grant, true)
+        return card(input, ctx, account)
+      }
       await grant.validate?.(input, ctx)
       return undefined
     },
     execute: async (input, ctx, effects) => {
-      requireGoogleGrant({ google, need: grant, target: grant.target(input) })
+      requireGoogleGrant({
+        google,
+        need: grant,
+        target: grant.target(input),
+        inPrep: ctx.run.policy.capabilities.includes(RUN_CAPABILITY.prep)
+      })
       await grant.validate?.(input, ctx)
       return definition.execute(input, ctx, effects)
     }

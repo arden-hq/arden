@@ -138,7 +138,8 @@ it("an Events run reads with the read-only scope and adds only post_message", as
     })(undefined),
     {
       spaces: { getByRef: () => Effect.succeed(null), list: () => Effect.succeed([]) },
-      batchItems: []
+      batchItems: [],
+      hasNonItemEvents: false
     }
   ).entries()
   expect(added.map((entry) => entry.meta.name)).toEqual(["post_message"])

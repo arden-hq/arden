@@ -97,7 +97,8 @@ describe("rawIdInputPaths", () => {
       })(undefined),
       {
         spaces: { getByRef: () => Effect.succeed(null), list: () => Effect.succeed([]) },
-        batchItems: []
+        batchItems: [],
+        hasNonItemEvents: false
       }
     )
     const entries = await toolset.entries()

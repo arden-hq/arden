@@ -265,14 +265,17 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
               const carried = yield* automationQueue
                 .runEvents({ sessionId: run.sessionId, chatRunId: run.runId })
                 .pipe(Effect.orElseSucceed(() => undefined))
-              const batchItems =
-                carried?.run === RUN_EVENTS_SOURCE.thisRun
-                  ? carried.events.flatMap((event) => {
-                      const ref = batchedEventItemRef(event)
-                      return ref === undefined ? [] : [{ itemId: event.event_key, ref }]
-                    })
-                  : []
-              return handlerTools(scoped, { spaces: services.spaces, batchItems })
+              const carriedEvents = carried?.run === RUN_EVENTS_SOURCE.thisRun ? carried.events : []
+              const batchItems = carriedEvents.flatMap((event) => {
+                const ref = batchedEventItemRef(event)
+                return ref === undefined ? [] : [{ itemId: event.event_key, ref }]
+              })
+              const hasNonItemEvents = carriedEvents.length > batchItems.length
+              return handlerTools(scoped, {
+                spaces: services.spaces,
+                batchItems,
+                hasNonItemEvents
+              })
             })
           ),
         preloadTools: ({ sessionId, runId, automationId }) =>

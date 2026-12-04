@@ -12,7 +12,8 @@ import {
 } from "@arden-hq/protocol/spaces"
 import { SPACE_TASK_WORK_MODE } from "@arden-hq/protocol/spaces/work"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { Effect } from "effect"
+import { createToolset } from "@arden-hq/loop"
+import { Effect, Schema } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { describe, expect, it } from "vitest"
 import { eventsHandler, makeEventsRunner } from "../src/automations/handlers/system-handlers.js"
@@ -26,6 +27,7 @@ import { AutomationQueue } from "../src/persistence/automations/queue.js"
 import { systemTakesTrigger } from "../src/persistence/automations/system-settings.js"
 import { AutomationTriggers } from "../src/persistence/automations/triggers.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
+import { connectionItemRef } from "../src/persistence/connections/item-ref.js"
 import { PostStore } from "../src/persistence/posts/store.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { ownerPolicy, readWorkOwner } from "../src/persistence/sqlite/automation-rows.js"
@@ -171,6 +173,8 @@ describe("RUN_CAPABILITY.prep tool scope and unattended email_draft", () => {
     expect(inPrep(wikiEdit)).toBe(false)
 
     expect(toolRunsUnattended(emailDraft, [RUN_CAPABILITY.prep])).toBe(true)
+    expect(toolRunsUnattended(emailDraft, [RUN_CAPABILITY.all])).toBe(false)
+    expect(toolRunsUnattended(emailDraft, [RUN_CAPABILITY.space])).toBe(false)
     expect(toolRunsUnattended(emailSend, [RUN_CAPABILITY.prep])).toBe(false)
 
     const decision = decide(
@@ -477,6 +481,182 @@ describe("Events generalization for approaching calendar events", () => {
             work_mode: SPACE_TASK_WORK_MODE.prep,
             token_budget: 120_000
           }
+        ])
+      })
+    )
+  })
+
+  it("requires explicit item_refs in mixed batches and supports item_refs: [] for non-item events without misattribution", async () => {
+    const emailRef = connectionItemRef("Proposal reply", "email-1")
+    const mixedTools = (eventsHandler.tools ?? ((base) => base))(
+      createToolset([], {
+        toJsonSchema: (schema: Schema.Constraint) => Schema.toJsonSchemaDocument(schema).schema
+      })(undefined),
+      {
+        spaces: { getByRef: () => Effect.succeed(null), list: () => Effect.succeed([]) },
+        batchItems: [{ itemId: "email-1", ref: emailRef }],
+        hasNonItemEvents: true
+      }
+    )
+
+    await expect(
+      mixedTools.execute({
+        name: "post_message",
+        args: { text: "Meeting starts in 1 hour." },
+        toolCallId: "tc-omitted"
+      })
+    ).rejects.toMatchObject({
+      name: "ToolExecutionError",
+      message: expect.stringContaining("item_refs: []")
+    })
+
+    const forMeeting = await mixedTools.execute({
+      name: "post_message",
+      args: { text: "Meeting starts in 1 hour.", item_refs: [] },
+      toolCallId: "tc-meeting"
+    })
+    expect(forMeeting.is_error).toBe(false)
+
+    const forEmail = await mixedTools.execute({
+      name: "post_message",
+      args: { text: "Alice replied to the proposal.", item_refs: [emailRef] },
+      toolCallId: "tc-email"
+    })
+    expect(forEmail.is_error).toBe(false)
+
+    await withTempDatabase(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const catalog = yield* AutomationCatalog
+        const chatWrite = yield* ChatWriteStore
+        const triggers = yield* AutomationTriggers
+        const queue = yield* AutomationQueue
+        const posts = yield* PostStore
+
+        yield* catalog.seedSystemAutomations([eventsHandler.spec])
+        const nowMs = Date.now()
+        const eventStart = new Date(nowMs + 50 * 60_000).toISOString()
+        yield* triggers.publishSourceEvents({
+          eventType: AUTOMATION_EVENT_TYPE.email_received,
+          source: "gmail",
+          cursor: "m-1",
+          events: [
+            {
+              eventType: AUTOMATION_EVENT_TYPE.email_received,
+              eventKey: "email-1",
+              producedBy: null,
+              chainDepth: 0,
+              context: {
+                item: {
+                  item_id: "email-1",
+                  title: "Proposal reply",
+                  sender: "Alice <alice@acme.com>",
+                  received_at: AT,
+                  snippet: "Looks good"
+                }
+              }
+            }
+          ]
+        })
+        yield* triggers.publishSourceEvents({
+          eventType: AUTOMATION_EVENT_TYPE.event_approaching,
+          source: "calendar",
+          cursor: "c-1",
+          events: [
+            {
+              eventType: AUTOMATION_EVENT_TYPE.event_approaching,
+              eventKey: `cal:primary:evt-mix:${eventStart}`,
+              producedBy: null,
+              chainDepth: 0,
+              context: {
+                event: {
+                  summary: "Sync with Bob",
+                  start: eventStart,
+                  minutes_until: 50
+                }
+              }
+            }
+          ]
+        })
+
+        const [lease] = yield* Effect.promise(() =>
+          queue.jobs.claim({ now: nowMs, limit: 5, leaseDurationMs: 60_000 })
+        )
+        if (lease === undefined || lease.payload.handler !== "events")
+          throw new Error("Expected mixed Events lease")
+        expect(lease.payload.itemIds).toEqual(["email-1"])
+        expect(lease.payload.eventCount).toBe(2)
+
+        const startAutomation: ChatMessage["Service"]["startAutomation"] = (input) =>
+          Effect.gen(function* () {
+            const started = yield* startChat(input.sessionId, input.clientId, {
+              automation: {
+                automationId: input.automation.automationId,
+                attemptId: input.automation.attemptId,
+                lease: input.lease
+              }
+            })
+            yield* sql`INSERT INTO tool_calls (run_id, session_id, tool_call_id, tool_name,
+                arguments_json, changes_state, status, result_json, started_at, ended_at)
+              VALUES (${started.runId}, ${input.sessionId}, 'tc-mix-meeting', 'post_message',
+                '{}', 0, 'completed',
+                ${JSON.stringify({ content: forMeeting.content, preview: "Message ready", is_error: false })},
+                ${AT}, ${AT}),
+              (${started.runId}, ${input.sessionId}, 'tc-mix-email', 'post_message',
+                '{}', 0, 'completed',
+                ${JSON.stringify({ content: forEmail.content, preview: "Message ready", is_error: false })},
+                ${AT}, ${AT})`
+            yield* chatWrite.finish({
+              runId: started.runId,
+              messages: [
+                ...started.activeMessages,
+                {
+                  message_id: `${input.clientId}-answer`,
+                  role: ROLE.assistant,
+                  content: "Posted both.",
+                  created_at: AT
+                }
+              ]
+            })
+            return {
+              sessionId: input.sessionId,
+              runId: started.runId,
+              clientId: input.clientId,
+              status: "running" as const
+            }
+          })
+        const runner = makeEventsRunner({
+          chat: { startAutomation },
+          queue,
+          posts,
+          awaitRun: (runId) =>
+            queue.observeChatRun(runId).pipe(
+              Effect.map((observed) => {
+                if (
+                  observed === null ||
+                  observed.status === "running" ||
+                  observed.status === "paused"
+                )
+                  throw new Error("Expected terminal run")
+                return observed
+              })
+            )
+        })
+
+        const result = yield* runner(renderAutomationJob(lease))
+        expect(result.outcome).toBe("finished")
+
+        const storedPosts = yield* sql<{
+          readonly text: string
+          readonly item_ids_json: string
+        }>`SELECT json_extract(payload, '$.text') AS text,
+            json_extract(payload, '$.itemIds') AS item_ids_json
+          FROM automation_deliveries
+          WHERE json_extract(payload, '$.kind') = 'post'
+          ORDER BY text`
+        expect(storedPosts).toEqual([
+          { text: "Alice replied to the proposal.", item_ids_json: JSON.stringify(["email-1"]) },
+          { text: "Meeting starts in 1 hour.", item_ids_json: JSON.stringify([]) }
         ])
       })
     )

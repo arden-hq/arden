@@ -182,5 +182,7 @@ export const toolRunsUnattended = (
   scopes: ReadonlyArray<ToolScopeKey>
 ): boolean => {
   const scope = tool.meta.unattended_scope
-  return scope !== undefined && (scopes.includes(scope) || scopes.includes("all"))
+  return (
+    scope !== undefined && (scopes.includes(scope) || (scope !== "prep" && scopes.includes("all")))
+  )
 }
