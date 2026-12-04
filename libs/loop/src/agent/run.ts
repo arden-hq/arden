@@ -56,9 +56,8 @@ import {
   isHumanMessage,
   makeHistoryBuffer,
   partitionToolEntries,
-  preloadRecord,
   renderInteraction,
-  toolsChangedRecord,
+  syncDeferredToolHistory,
   type HistoryBuffer
 } from "./history.js"
 import { runModelTurn, type ModelTurnOutput } from "./model-turn.js"
@@ -357,23 +356,18 @@ const prepare = async (run: Run, contextOverflow = false): Promise<StepView> => 
     model: config.model
   })
   const searches = capabilities.toolSearch === TOOL_SEARCH_MODE.client
-  const changed = searches ? toolsChangedRecord(state.deferredNames, deferred) : undefined
-  state.deferredNames = new Set(deferred.map((tool) => tool.name))
-  if (changed !== undefined) {
-    run.history.append(changed)
-    for (const name of changed.removed_tools ?? []) loaded.delete(name)
-  }
-  const preload =
-    searches && wiring.preloadTools !== undefined
-      ? preloadRecord(wiring.preloadTools, deferred, loaded)
-      : undefined
-  if (preload !== undefined) {
-    run.history.append(preload)
-    for (const name of preload.loaded_tools ?? []) loaded.add(name)
-  }
   const activeDeferred = searches
     ? deferred.filter((t) => t.hosted !== true || capabilities.hostedTools.includes(t.name))
     : []
+  state.deferredNames = searches
+    ? syncDeferredToolHistory({
+        history: run.history,
+        previousNames: state.deferredNames,
+        activeDeferred,
+        loaded,
+        preloadTools: wiring.preloadTools
+      })
+    : new Set(deferred.map((tool) => tool.name))
   const { toolChoice, overflowAnswered } = await applyCanonicalHistorySteps({
     steps: config.prepareCanonicalHistory,
     step: state.step,
@@ -423,7 +417,8 @@ const prepare = async (run: Run, contextOverflow = false): Promise<StepView> => 
               declaration,
               meta: metas.get(declaration.name) ?? { name: declaration.name }
             })),
-            loaded
+            loaded,
+            visibleNames: new Set(prepared.tools.map((tool) => tool.name))
           })
         }),
     asyncMode,

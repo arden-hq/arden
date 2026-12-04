@@ -173,12 +173,13 @@ describe("Anthropic Messages provider recovery", () => {
     }
     const toolSearch: ToolSearch = {
       description: "Search deferred tools",
+      catalogListing: "- other: email_send",
       parameters: {
         type: "object",
         properties: { query: { type: "string" } },
         required: ["query"]
       },
-      search: () => ({ text: "Loaded email_send", names: ["email_send"] }),
+      search: () => ({ tools: [emailTool], matched: ["email_send"], alreadyLoaded: [] }),
       lookup: (names) => (names.includes("email_send") ? [emailTool] : [])
     }
     const transport = scriptedFetch([
@@ -272,12 +273,13 @@ describe("Anthropic Messages provider recovery", () => {
     }
     const toolSearch: ToolSearch = {
       description: "Search deferred tools",
+      catalogListing: "- other: email_send",
       parameters: {
         type: "object",
         properties: { query: { type: "string" } },
         required: ["query"]
       },
-      search: () => ({ text: "Loaded email_send", names: ["email_send"] }),
+      search: () => ({ tools: [emailTool], matched: ["email_send"], alreadyLoaded: [] }),
       lookup: (names) => (names.includes("email_send") ? [emailTool] : [])
     }
     const transport = scriptedFetch([

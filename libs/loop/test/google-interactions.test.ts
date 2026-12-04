@@ -274,12 +274,17 @@ describe("Google Interactions provider", () => {
     ])
     const toolSearch: ToolSearch = {
       description: "Search deferred tools",
+      catalogListing: "- other: convert_currency, set_chat_summary",
       parameters: {
         type: "object",
         properties: { query: { type: "string" } },
         required: ["query"]
       },
-      search: () => ({ text: "Loaded convert_currency", names: ["convert_currency"] }),
+      search: () => ({
+        tools: [convertTool],
+        matched: ["convert_currency"],
+        alreadyLoaded: []
+      }),
       lookup: (names) => names.flatMap((name) => byName.get(name) ?? [])
     }
 

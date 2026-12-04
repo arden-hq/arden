@@ -61,6 +61,12 @@ export type CacheControlStyle = (typeof CACHE_CONTROL_STYLE)[keyof typeof CACHE_
 export const TOOL_CHOICE_NONE = { enforced: "enforced", unenforced: "unenforced" } as const
 export type ToolChoiceNone = (typeof TOOL_CHOICE_NONE)[keyof typeof TOOL_CHOICE_NONE]
 
+export const TOOL_DISCOVERY_MODE = {
+  mutateTools: "mutate_tools",
+  conversation: "conversation"
+} as const
+export type ToolDiscoveryMode = (typeof TOOL_DISCOVERY_MODE)[keyof typeof TOOL_DISCOVERY_MODE]
+
 export interface ChatCompletionsCompat {
   readonly maxTokensField: "max_completion_tokens" | "max_tokens"
   readonly systemRole: "system" | "developer"
@@ -71,6 +77,8 @@ export interface ChatCompletionsCompat {
   readonly parallelToolCalls: boolean
   readonly cacheControl: CacheControlStyle
   readonly toolChoiceNone: ToolChoiceNone
+  readonly toolDiscovery?: ToolDiscoveryMode
+  readonly toolDiscoveryRunner?: string
 }
 
 export const DEFAULT_COMPAT: ChatCompletionsCompat = Object.freeze({
@@ -282,17 +290,18 @@ const buildPayload = (
   const search = request.toolSearch
   let declared: ReadonlyArray<ToolDeclaration> = request.tools
   if (search !== undefined) {
-    const core = new Set(request.tools.map((tool) => tool.name))
-    const loaded = [...loadedToolNames(request.messages)].filter((name) => !core.has(name))
-    declared = [
-      ...request.tools,
-      {
-        name: TOOL_SEARCH_TOOL_NAME,
-        description: search.description,
-        parameters: search.parameters
-      },
-      ...search.lookup(loaded)
-    ]
+    const searchTool: ToolDeclaration = {
+      name: TOOL_SEARCH_TOOL_NAME,
+      description: search.description,
+      parameters: search.parameters
+    }
+    if (compat.toolDiscovery === TOOL_DISCOVERY_MODE.conversation) {
+      declared = [...request.tools, searchTool]
+    } else {
+      const core = new Set(request.tools.map((tool) => tool.name))
+      const loaded = [...loadedToolNames(request.messages)].filter((name) => !core.has(name))
+      declared = [...request.tools, searchTool, ...search.lookup(loaded)]
+    }
   }
   const tools: WireTool[] = declared.map((tool) => {
     if (tool.hosted === true) throw fail(`has no hosted tool ${tool.name}`)
@@ -571,7 +580,11 @@ export const makeChatCompletionsProvider = (
             label,
             generateId,
             toolSearch: request.toolSearch,
-            callsAllowed: request.toolChoice !== ToolChoice.NONE
+            callsAllowed: request.toolChoice !== ToolChoice.NONE,
+            ...(compat.toolDiscovery === undefined ? {} : { toolDiscovery: compat.toolDiscovery }),
+            ...(compat.toolDiscoveryRunner === undefined
+              ? {}
+              : { toolDiscoveryRunner: compat.toolDiscoveryRunner })
           })
       })
     }

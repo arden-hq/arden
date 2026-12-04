@@ -1,7 +1,9 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
 
-import { collect, completionOf, recordOf, sseResponse } from "./kit.js"
+import type { AssistantMessage } from "../src/contracts/index.js"
+import { makeToolSearch } from "../src/tools/search.js"
+import { collect, completionOf, defined, recordOf, sseResponse } from "./kit.js"
 import {
   GEMMA,
   SHELL_LOADED,
@@ -9,11 +11,13 @@ import {
   call,
   llamaChunk,
   llamaUsage,
+  mail,
   provider,
   request,
   searchChunk,
   searchRequest,
   searchTool,
+  shell,
   weather,
   wire
 } from "./chat-completions-kit.js"
@@ -188,6 +192,121 @@ describe("Chat Completions client tool search", () => {
           source_refs: []
         }
       ]
+    ])
+  })
+
+  it("keeps body.tools static and returns TypeScript signatures in conversation toolDiscovery mode", async () => {
+    const richMail = {
+      ...mail,
+      parameters: {
+        type: "object",
+        properties: {
+          to: { type: "string" },
+          subject: { type: "string" }
+        },
+        required: ["to"]
+      }
+    }
+    const conversationSearch = makeToolSearch({
+      catalog: [
+        {
+          declaration: shell,
+          meta: { name: shell.name, deferred: true, group: shell.group }
+        },
+        {
+          declaration: richMail,
+          meta: {
+            name: richMail.name,
+            deferred: true,
+            group: richMail.group,
+            input_sources: [{ input: "to", tools: ["shell_run"] }]
+          }
+        }
+      ],
+      loaded: new Set(),
+      visibleNames: new Set([weather.name])
+    })
+    const conversationSearchTool = {
+      type: "function",
+      function: {
+        name: "tool_search",
+        description: conversationSearch.description,
+        parameters: conversationSearch.parameters
+      }
+    }
+
+    const { provider: cc, transport } = provider(
+      [
+        () =>
+          sseResponse([
+            searchChunk("s_conv", '{"query":"select:mail_send"}'),
+            llamaChunk({}, "tool_calls"),
+            "[DONE]"
+          ]),
+        answered("Done.")
+      ],
+      {
+        compat: {
+          toolDiscovery: "conversation",
+          toolDiscoveryRunner: "code_mode"
+        }
+      }
+    )
+
+    const turn1 = completionOf(
+      await collect(
+        cc.stream(
+          searchRequest({
+            deferredTools: [shell, richMail],
+            toolSearch: conversationSearch
+          })
+        )
+      )
+    )
+
+    expect(turn1.message.provider_tool_calls).toEqual([
+      {
+        id: "s_conv",
+        name: "tool_search",
+        arguments: { query: "select:mail_send" },
+        result: [
+          "Loaded 2 tools; call them via code_mode:",
+          "- `mail_send(args: { to: string; subject?: string }): Promise<unknown>`: Send an email.",
+          "Where required inputs come from:",
+          "- to: from shell_run.",
+          "- `shell_run(args?: { command?: string }): Promise<unknown>`: Run a shell command and return its output."
+        ].join("\n"),
+        done: true,
+        loaded_tool_names: ["mail_send", "shell_run"],
+        source_refs: []
+      }
+    ])
+
+    const stored: AssistantMessage = {
+      role: ROLE.assistant,
+      content: "",
+      provider_tool_calls: defined(turn1.message.provider_tool_calls ?? undefined, "search calls"),
+      output_parts: defined(turn1.message.output_parts ?? undefined, "output parts"),
+      origin: defined(turn1.message.origin, "origin")
+    }
+
+    await collect(
+      cc.stream(
+        searchRequest({
+          deferredTools: [shell, richMail],
+          toolSearch: conversationSearch,
+          messages: [
+            { role: ROLE.user, content: "Email Bo." },
+            { role: ROLE.developer, content: "Preloaded.", loaded_tools: ["shell_run"] },
+            stored
+          ]
+        })
+      )
+    )
+
+    expect(transport.requests.map((sent) => recordOf(sent.body).tools)).toEqual([
+      [wire(weather), conversationSearchTool],
+      [wire(weather), conversationSearchTool]
     ])
   })
 })

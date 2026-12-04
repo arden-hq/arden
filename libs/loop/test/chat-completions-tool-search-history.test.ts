@@ -320,6 +320,11 @@ describe("Chat Completions client tool search against Responses history", () => 
     expect((sentMessages(sent[2]) as ReadonlyArray<unknown>).slice(1)).toEqual([
       { role: ROLE.user, content: "List my files." },
       {
+        role: ROLE.system,
+        content:
+          "Deferred tools by group (load with tool_search before calling):\n- mail: mail_send\n- system: shell_run"
+      },
+      {
         role: ROLE.assistant,
         content: "",
         tool_calls: [

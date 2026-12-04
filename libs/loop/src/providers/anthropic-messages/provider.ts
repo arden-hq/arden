@@ -533,11 +533,16 @@ const buildPayload = (
     }
     if (useDeferredToolSearch) {
       const preloaded = preloadedToolNames(request.messages, activeLoaded, core)
-      const deferredNames = [...activeLoaded].filter(
-        (name) => !core.has(name) && !preloaded.has(name)
+      const deferredNames = request.deferredTools
+        .map((tool) => tool.name)
+        .filter((name) => !core.has(name) && !preloaded.has(name))
+      const lookedUpDeferred = search.lookup(deferredNames)
+      const lookedUpSet = new Set(lookedUpDeferred.map((tool) => tool.name))
+      const remainingDeferred = request.deferredTools.filter(
+        (tool) => !core.has(tool.name) && !preloaded.has(tool.name) && !lookedUpSet.has(tool.name)
       )
       nonDeferred = [...request.tools, searchTool, ...search.lookup([...preloaded])]
-      deferred = search.lookup(deferredNames)
+      deferred = [...lookedUpDeferred, ...remainingDeferred]
     } else {
       const loaded = [...activeLoaded].filter((name) => !core.has(name))
       nonDeferred = [...request.tools, searchTool, ...search.lookup(loaded)]

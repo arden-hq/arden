@@ -183,6 +183,7 @@ interface DeveloperMessage extends MessageFields {
   readonly content: string | ReadonlyArray<Metadata>
   readonly loaded_tools?: ReadonlyArray<string>
   readonly removed_tools?: ReadonlyArray<string>
+  readonly deferred_catalog?: true
 }
 export interface UserMessage extends MessageFields {
   readonly role: typeof ROLE.user
@@ -313,9 +314,11 @@ export interface ToolDeclaration {
 export interface ToolSearchResult {
   readonly tools: ReadonlyArray<ToolDeclaration>
   readonly matched: ReadonlyArray<string>
+  readonly alreadyLoaded: ReadonlyArray<string>
 }
 export interface ToolSearch {
   readonly description: string
+  readonly catalogListing: string
   readonly parameters: JsonSchema
   readonly search: (input: { readonly query: string; readonly limit?: number }) => ToolSearchResult
   readonly lookup: (names: ReadonlyArray<string>) => ReadonlyArray<ToolDeclaration>

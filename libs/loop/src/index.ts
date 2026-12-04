@@ -44,4 +44,10 @@ export {
 } from "./tools/truncate.js"
 export type { TruncateToolResultOptions } from "./tools/truncate.js"
 export { splitToolArguments } from "./tools/dispatch.js"
+export {
+  renderJsonSchemaToTs,
+  renderToolSignature,
+  type RenderJsonSchemaToTsOptions,
+  type ToolSignatureInput
+} from "./tools/ts-signature.js"
 export { makeFairReadWriteLock } from "./internal/concurrency.js"

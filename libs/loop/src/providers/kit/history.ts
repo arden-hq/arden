@@ -13,6 +13,7 @@ import {
   type ToolDeclaration,
   type ToolSearch
 } from "../../contracts/index.js"
+import { renderToolSignature } from "../../contracts/ts-signature.js"
 
 export { isImageMediaType }
 
@@ -248,10 +249,43 @@ export const pendingToolSearch = (id: string, raw: unknown): ProviderToolCall =>
   source_refs: []
 })
 
+export interface AnswerToolSearchOptions {
+  readonly format?: "summary" | "typescript"
+  readonly runner?: string
+}
+
+const INPUT_HINTS_MARKER = "\n\nWhere required inputs come from:\n"
+
+const splitToolDescription = (
+  description: string
+): { readonly summary: string; readonly inputHints: string | undefined } => {
+  const markerIndex = description.indexOf(INPUT_HINTS_MARKER)
+  const body = markerIndex < 0 ? description : description.slice(0, markerIndex)
+  const inputHints = markerIndex < 0 ? undefined : description.slice(markerIndex + 2)
+  return { summary: clipLine(firstLine(body), 160), inputHints }
+}
+
+const formatToolSearchEntry = (tool: ToolDeclaration, format: "summary" | "typescript"): string => {
+  if (format === "summary") {
+    const summary = clipLine(firstLine(tool.description), 160)
+    return summary.length === 0 ? `- ${tool.name}` : `- ${tool.name}: ${summary}`
+  }
+  const { summary, inputHints } = splitToolDescription(tool.description)
+  const signature = renderToolSignature(tool)
+  const headline = summary.length === 0 ? `- \`${signature}\`` : `- \`${signature}\`: ${summary}`
+  return inputHints === undefined ? headline : `${headline}\n${inputHints}`
+}
+
+const alreadyAvailableLine = (names: ReadonlyArray<string>, runner: string | undefined): string =>
+  runner === undefined
+    ? `Already available and callable directly: ${names.join(", ")}.`
+    : `Already available and callable via ${runner}: ${names.join(", ")}.`
+
 export const answerToolSearch = (
   id: string,
   raw: unknown,
-  search: ToolSearch | undefined
+  search: ToolSearch | undefined,
+  options: AnswerToolSearchOptions = {}
 ): AnsweredToolSearch => {
   let decoded: unknown
   let error: string | undefined
@@ -271,22 +305,31 @@ export const answerToolSearch = (
     isRecord(decoded) && typeof decoded.limit === "number" && Number.isFinite(decoded.limit)
       ? decoded.limit
       : undefined
-  const tools =
+  const found =
     error !== undefined || search === undefined
-      ? []
-      : search.search(limit === undefined ? { query } : { query, limit }).tools
+      ? { tools: [], matched: [], alreadyLoaded: [] }
+      : search.search(limit === undefined ? { query } : { query, limit })
+  const { tools, alreadyLoaded } = found
+  const format = options.format ?? "summary"
+  const rawRunner = options.runner?.trim()
+  const runner = rawRunner !== undefined && rawRunner.length > 0 ? rawRunner : undefined
   let result = error
   if (result === undefined) {
-    result =
-      tools.length === 0
-        ? "No tools matched. Search again with other capability keywords, a group name from the listing, or select:name for an exact tool."
-        : [
-            `Loaded ${tools.length === 1 ? "1 tool" : `${tools.length} tools`}; call ${tools.length === 1 ? "it" : "them"} directly now:`,
-            ...tools.map((tool) => {
-              const summary = clipLine(firstLine(tool.description), 160)
-              return summary.length === 0 ? `- ${tool.name}` : `- ${tool.name}: ${summary}`
-            })
-          ].join("\n")
+    if (tools.length === 0 && alreadyLoaded.length === 0) {
+      result =
+        "No tools matched. Search again with other capability keywords, a group name from the listing, or select:name for an exact tool."
+    } else if (tools.length === 0) {
+      result = alreadyAvailableLine(alreadyLoaded, runner)
+    } else {
+      const pronoun = tools.length === 1 ? "it" : "them"
+      const callPhrase =
+        runner === undefined ? `call ${pronoun} directly now` : `call ${pronoun} via ${runner}`
+      result = [
+        `Loaded ${tools.length === 1 ? "1 tool" : `${tools.length} tools`}; ${callPhrase}:`,
+        ...tools.map((tool) => formatToolSearchEntry(tool, format)),
+        ...(alreadyLoaded.length === 0 ? [] : [alreadyAvailableLine(alreadyLoaded, runner)])
+      ].join("\n")
+    }
   }
   return {
     call: {

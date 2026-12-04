@@ -42,7 +42,7 @@ export const isToolCallPart = (part: AssistantOutputPart | undefined): part is T
   part?.type === ASSISTANT_OUTPUT_PART_TYPE.toolCall
 
 export const messageId = (
-  kind: "text" | "reasoning" | "tool" | "tool-load" | "tool-change"
+  kind: "text" | "reasoning" | "tool" | "tool-load" | "tool-change" | "tool-catalog"
 ): string => `${kind}-${globalThis.crypto.randomUUID()}`
 
 export const zeroUsage = (): Usage => ({

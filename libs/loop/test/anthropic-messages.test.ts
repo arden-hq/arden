@@ -356,12 +356,13 @@ describe("Anthropic Messages provider", () => {
     ])
     const toolSearch: ToolSearch = {
       description: "Search deferred tools",
+      catalogListing: "- other: email_send, set_chat_summary",
       parameters: {
         type: "object",
         properties: { query: { type: "string" } },
         required: ["query"]
       },
-      search: () => ({ text: "Loaded email_send", names: ["email_send"] }),
+      search: () => ({ tools: [emailTool], matched: ["email_send"], alreadyLoaded: [] }),
       lookup: (names) => names.flatMap((name) => byName.get(name) ?? [])
     }
 
@@ -414,6 +415,22 @@ describe("Anthropic Messages provider", () => {
           required: ["query"]
         },
         cache_control: { type: "ephemeral" }
+      },
+      {
+        name: "email_send",
+        description: "Send an email",
+        input_schema: { type: "object", properties: { to: { type: "string" } }, required: ["to"] },
+        defer_loading: true
+      },
+      {
+        name: "set_chat_summary",
+        description: "Save chat summary",
+        input_schema: {
+          type: "object",
+          properties: { title: { type: "string" } },
+          required: ["title"]
+        },
+        defer_loading: true
       }
     ])
     expect(transport.requests[0]?.headers["anthropic-beta"]).toBe(
@@ -464,13 +481,7 @@ describe("Anthropic Messages provider", () => {
 
     const turn2Body = recordOf(transport.requests[1]?.body)
     const turn2Tools = recordsOf(turn2Body.tools)
-    expect(turn2Tools.slice(0, 2)).toEqual(turn1Tools)
-    expect(turn2Tools[2]).toEqual({
-      name: "email_send",
-      description: "Send an email",
-      input_schema: { type: "object", properties: { to: { type: "string" } }, required: ["to"] },
-      defer_loading: true
-    })
+    expect(turn2Tools).toEqual(turn1Tools)
     expect(recordsOf(turn2Body.messages)[2]).toEqual({
       role: "user",
       content: [
@@ -582,13 +593,7 @@ describe("Anthropic Messages provider", () => {
 
     const turn4Body = recordOf(transport.requests[3]?.body)
     const turn4Tools = recordsOf(turn4Body.tools)
-    expect(turn4Tools.slice(0, 2)).toEqual(turn1Tools)
-    expect(turn4Tools[2]).toEqual({
-      name: "email_send",
-      description: "Send an email",
-      input_schema: { type: "object", properties: { to: { type: "string" } }, required: ["to"] },
-      defer_loading: true
-    })
+    expect(turn4Tools).toEqual(turn1Tools)
     expect(recordsOf(turn4Body.messages)[2]).toEqual({
       role: "user",
       content: [

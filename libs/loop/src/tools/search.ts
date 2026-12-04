@@ -9,13 +9,21 @@ const DEFAULT_LIMIT = 8
 const MAX_LIMIT = 20
 const STOP_WORDS = new Set(["a", "an", "and", "for", "of", "or", "the", "to", "tool", "tools"])
 
+const STATIC_SEARCH_DESCRIPTION = [
+  "Load deferred tools before you call them. Loaded tools stay available for the rest of this conversation.",
+  "Search with capability keywords, +keyword to require a term, a group name to browse, group plus capability to prefer matching tools in that group, or `select:name1,name2` for exact names in order.",
+  "The primary-match limit applies to every search (default 8, maximum 20); batch larger exact selections. Required input tools may load in addition.",
+  "Search whenever the request needs a capability from the deferred tool catalog; do not ask whether to load it.",
+  "Tools already in your tool list are callable directly; never search for them."
+].join("\n")
+
 const SEARCH_PARAMETERS = {
   type: "object",
   properties: {
     query: {
       type: "string",
       description:
-        "Capability keywords, a group name to browse, group plus capability to target it, or `select:name1,name2` for exact names in order. All obey the primary-match limit."
+        "Capability keywords, +keyword to require a term, a group name to browse, group plus capability to target it, or `select:name1,name2` for exact names in order. All obey the primary-match limit."
     },
     limit: {
       type: "integer",
@@ -38,12 +46,14 @@ const withInputHints = (doc: ToolSearchDocument): ToolDeclaration => {
   }
 }
 
-const catalogListing = (catalog: ReadonlyArray<ToolSearchDocument>): string => {
+export const formatDeferredCatalog = (
+  tools: ReadonlyArray<Pick<ToolDeclaration, "name" | "group">>
+): string => {
   const groups = new Map<string, string[]>()
-  for (const doc of catalog) {
-    const group = doc.meta.group ?? "other"
+  for (const tool of tools) {
+    const group = tool.group ?? "other"
     const names = groups.get(group) ?? []
-    names.push(doc.declaration.name)
+    names.push(tool.name)
     groups.set(group, names)
   }
   const sorted = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))
@@ -60,8 +70,15 @@ const stem = (word: string): string => {
   return word
 }
 
+const splitIdentifiers = (text: string): string =>
+  text.replace(/([a-z0-9])([A-Z])/gu, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/gu, "$1 $2")
+
 const tokenize = (text: string): ReadonlyArray<string> =>
-  (text.toLowerCase().match(/[a-z0-9]+/g) ?? [])
+  (
+    splitIdentifiers(text)
+      .toLowerCase()
+      .match(/[a-z0-9]+/gu) ?? []
+  )
     .filter((w) => w.length > 1 && !STOP_WORDS.has(w))
     .map(stem)
 
@@ -82,7 +99,8 @@ const schemaText = (schema: unknown): string => {
 }
 
 const rankBm25 = (
-  query: string,
+  words: ReadonlyArray<string>,
+  mandatory: ReadonlyArray<string>,
   catalog: ReadonlyArray<ToolSearchDocument>
 ): ReadonlyArray<string> => {
   const docs = catalog.map((doc) => {
@@ -99,19 +117,23 @@ const rankBm25 = (
     }
   })
   const freq = new Map<string, number>()
-  for (const doc of docs)
+  for (const doc of docs) {
     for (const term of new Set(doc.terms)) freq.set(term, (freq.get(term) ?? 0) + 1)
-  const qTerms = [...new Set(tokenize(query))].filter((t) => freq.has(t))
+  }
+  const mandatoryTerms = [...new Set(mandatory.flatMap(tokenize))]
+  if (mandatoryTerms.some((term) => !freq.has(term))) return []
+  const qTerms = [...new Set([...mandatoryTerms, ...words.flatMap(tokenize)])].filter((t) =>
+    freq.has(t)
+  )
   if (qTerms.length === 0) return []
-  const rarest = qTerms.reduce((best, t) => ((freq.get(t) ?? 0) < (freq.get(best) ?? 0) ? t : best))
-  const required = qTerms.length >= 4 ? Math.ceil(qTerms.length / 2) : 1
   const avgLen = docs.reduce((sum, d) => sum + d.terms.length, 0) / Math.max(1, docs.length)
   return docs
     .flatMap((doc) => {
       const counts = new Map<string, number>()
       for (const term of doc.terms) counts.set(term, (counts.get(term) ?? 0) + 1)
+      if (mandatoryTerms.some((term) => !counts.has(term))) return []
       const present = qTerms.filter((t) => counts.has(t))
-      if (!counts.has(rarest) || present.length < required) return []
+      if (present.length === 0) return []
       const score = present.reduce((sum, t) => {
         const c = counts.get(t) ?? 0
         const df = freq.get(t) ?? 0
@@ -129,33 +151,39 @@ const rankTools = (
   catalog: ReadonlyArray<ToolSearchDocument>
 ): ReadonlyArray<string> => {
   const trimmed = query.trim()
-  if (trimmed.toLowerCase().startsWith("select:"))
-    return trimmed
-      .slice(7)
-      .split(",")
-      .map((n) => n.trim())
-      .filter(Boolean)
   const exact: string[] = []
   const group: string[] = []
+  const mandatory: string[] = []
   const rest: string[] = []
-  for (const word of trimmed
-    .toLowerCase()
-    .split(/[\s,;]+/)
-    .filter(Boolean)) {
-    const match = catalog.find((d) => d.declaration.name.toLowerCase() === word)
+  for (const word of trimmed.split(/[\s,;]+/u).filter(Boolean)) {
+    if (word.startsWith("+") && word.length > 1) {
+      mandatory.push(word.slice(1))
+      continue
+    }
+    const lower = word.toLowerCase()
+    const match = catalog.find((d) => d.declaration.name.toLowerCase() === lower)
     if (match !== undefined) {
       exact.push(match.declaration.name)
       continue
     }
     const inGroup = catalog
-      .filter((d) => d.meta.group?.toLowerCase() === word)
+      .filter((d) => d.meta.group?.toLowerCase() === lower)
       .map((d) => d.declaration.name)
       .sort()
     if (inGroup.length > 0) group.push(...inGroup)
     else rest.push(word)
   }
   const groupSet = new Set(group)
-  const ranked = rest.length === 0 ? [] : rankBm25(rest.join(" "), catalog)
+  const ranked =
+    rest.length === 0 && mandatory.length === 0 ? [] : rankBm25(rest, mandatory, catalog)
+  if (mandatory.length > 0) {
+    const allowed = new Set(ranked)
+    return [
+      ...exact.filter((n) => allowed.has(n)),
+      ...ranked.filter((n) => groupSet.has(n)),
+      ...ranked.filter((n) => !groupSet.has(n))
+    ]
+  }
   return [
     ...exact,
     ...ranked.filter((n) => groupSet.has(n)),
@@ -167,6 +195,7 @@ const rankTools = (
 export const makeToolSearch = (options: {
   readonly catalog: ReadonlyArray<ToolSearchDocument>
   readonly loaded: ReadonlySet<string>
+  readonly visibleNames?: ReadonlySet<string>
 }): ToolSearch => {
   const byName = new Map(options.catalog.map((d) => [d.declaration.name, d]))
   const lookup = (names: ReadonlyArray<string>): ReadonlyArray<ToolDeclaration> =>
@@ -174,29 +203,63 @@ export const makeToolSearch = (options: {
       const doc = byName.get(name)
       return doc === undefined ? [] : [withInputHints(doc)]
     })
+  const listing = formatDeferredCatalog(
+    options.catalog.map((doc) => ({
+      name: doc.declaration.name,
+      ...(doc.meta.group === undefined && doc.declaration.group === undefined
+        ? {}
+        : { group: doc.meta.group ?? doc.declaration.group })
+    }))
+  )
   return {
-    description: [
-      "Load deferred tools before you call them. Loaded tools stay available for the rest of this conversation.",
-      "Search with capability keywords, a group name to browse, group plus capability to prefer matching tools in that group, or `select:name1,name2` for exact names in order.",
-      "The primary-match limit applies to every search (default 8, maximum 20); batch larger exact selections. Required input tools may load in addition.",
-      "Search whenever the request needs a capability from the listing below; do not ask whether to load it.",
-      "Tools already in your tool list are callable directly; never search for them.",
-      "",
-      "Deferred tools by group:",
-      catalogListing(options.catalog)
-    ].join("\n"),
+    description: STATIC_SEARCH_DESCRIPTION,
+    catalogListing: listing,
     parameters: SEARCH_PARAMETERS,
     lookup,
     search: ({ query, limit }) => {
       const bounded = Math.min(Math.max(1, Math.trunc(limit ?? DEFAULT_LIMIT)), MAX_LIMIT)
-      const matched = [...new Set(rankTools(query, options.catalog))]
+      const trimmed = query.trim()
+      if (trimmed.toLowerCase().startsWith("select:")) {
+        const requested = [
+          ...new Set(
+            trimmed
+              .slice(7)
+              .split(",")
+              .map((n) => n.trim())
+              .filter(Boolean)
+          )
+        ]
+        const alreadyLoaded = requested.filter(
+          (name) => options.loaded.has(name) || options.visibleNames?.has(name) === true
+        )
+        const alreadySet = new Set(alreadyLoaded)
+        const matched = requested
+          .filter((name) => byName.has(name) && !alreadySet.has(name))
+          .slice(0, bounded)
+        const companions = matched
+          .flatMap((name) => byName.get(name)?.meta.input_sources ?? [])
+          .flatMap((s) => s.tools)
+          .filter(
+            (name) => byName.has(name) && !matched.includes(name) && !options.loaded.has(name)
+          )
+        return {
+          matched,
+          tools: lookup([...matched, ...new Set(companions)]),
+          alreadyLoaded
+        }
+      }
+      const matched = [...new Set(rankTools(trimmed, options.catalog))]
         .filter((name) => byName.has(name))
         .slice(0, bounded)
       const companions = matched
         .flatMap((name) => byName.get(name)?.meta.input_sources ?? [])
         .flatMap((s) => s.tools)
         .filter((name) => byName.has(name) && !matched.includes(name) && !options.loaded.has(name))
-      return { matched, tools: lookup([...matched, ...new Set(companions)]) }
+      return {
+        matched,
+        tools: lookup([...matched, ...new Set(companions)]),
+        alreadyLoaded: []
+      }
     }
   }
 }

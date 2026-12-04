@@ -101,6 +101,8 @@ export const makeChunkMapper = (options: {
   readonly generateId: () => string
   readonly toolSearch: ToolSearch | undefined
   readonly callsAllowed: boolean
+  readonly toolDiscovery?: "mutate_tools" | "conversation"
+  readonly toolDiscoveryRunner?: string
 }): OpenAiStreamMapper<unknown> => {
   let text = ""
   let reasoning = ""
@@ -233,9 +235,18 @@ export const makeChunkMapper = (options: {
       type: "function",
       function: { name: c.name, arguments: c.arguments }
     }))
+    const searchOptions =
+      options.toolDiscovery === "conversation"
+        ? {
+            format: "typescript" as const,
+            ...(options.toolDiscoveryRunner === undefined
+              ? {}
+              : { runner: options.toolDiscoveryRunner })
+          }
+        : {}
     const searches = kept
       .filter((c) => c.search)
-      .map((c) => answerToolSearch(c.id, c.arguments, options.toolSearch).call)
+      .map((c) => answerToolSearch(c.id, c.arguments, options.toolSearch, searchOptions).call)
     const keptParts = new Map(
       kept.map((c): [number, AssistantOutputPart] => [
         c.index,
