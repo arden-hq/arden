@@ -80,18 +80,17 @@ const sourceCategory = (commit: Commit): string => {
 const changedPaths = (c: PageChange) =>
   [c.before?.path, c.after?.path].filter((p) => p !== undefined)
 const changesPage = (c: PageChange) => changedPaths(c).some((p) => p.endsWith(".md"))
-const isImportRecord = (folders: RecordFolders, path: string): boolean => {
-  const k = pageKind(folders, path)
-  return k.kind !== PAGE_KIND.knowledge && k.folder.producer.kind === RECORD_PRODUCER.import
+const isExcludedCollection = (folders: RecordFolders, path: string): boolean => {
+  const kind = pageKind(folders, path)
+  if (kind.kind === PAGE_KIND.knowledge) return false
+  switch (kind.folder.producer.kind) {
+    case RECORD_PRODUCER.import:
+    case RECORD_PRODUCER.automation:
+      return true
+  }
 }
 const isReviewable = (folders: RecordFolders, c: PageChange) =>
-  changesPage(c) && shownToRuns(c) && !changedPaths(c).some((p) => isImportRecord(folders, p))
-const readOnlyMark = (folders: RecordFolders, path: string): string => {
-  const { kind } = pageKind(folders, path)
-  return kind === PAGE_KIND.knowledge
-    ? ""
-    : ` (${kind === PAGE_KIND.record ? "record" : "folder contract"}; read only)`
-}
+  changesPage(c) && shownToRuns(c) && !changedPaths(c).some((p) => isExcludedCollection(folders, p))
 
 const directReferences = (
   snapshot: Snapshot
@@ -226,7 +225,7 @@ export const makeWikiMaintenanceMethods = (
       )
       const pages = candidatePageIds(changedPageIds, references).flatMap((id) => {
         const r = activeById.get(id)
-        return r === undefined || isImportRecord(folders, r.resource.path) ? [] : [r]
+        return r === undefined || isExcludedCollection(folders, r.resource.path) ? [] : [r]
       })
       const rangeSection = [
         "## Contiguous revision range under review",
@@ -267,7 +266,7 @@ export const makeWikiMaintenanceMethods = (
             suffix: "\n[diff truncated; read the page for its current state]"
           }
         )
-        const section = `### Revision ${source.commitId}: ${change.action} ${resource.path}${readOnlyMark(folders, resource.path)}\n\`\`\`diff\n${masked}\n\`\`\``
+        const section = `### Revision ${source.commitId}: ${change.action} ${resource.path}\n\`\`\`diff\n${masked}\n\`\`\``
         const bytes = Buffer.byteLength(section, "utf8")
         if (briefBytes + bytes > MAX_BRIEF_BYTES) {
           omitted += 1
@@ -284,12 +283,7 @@ export const makeWikiMaintenanceMethods = (
         [
           "## Discovery starting points (not a complete review scope)",
           "These paths and links are pinned to the range end above. Live reads can be newer; never overwrite newer evidence. Unlinked summaries can also contradict the changed facts.",
-          ...pages
-            .slice(0, MAX_RELATED_PAGES)
-            .map(
-              (r) =>
-                `- ${r.resource.path} — ${r.page.title}${readOnlyMark(folders, r.resource.path)}`
-            ),
+          ...pages.slice(0, MAX_RELATED_PAGES).map((r) => `- ${r.resource.path} — ${r.page.title}`),
           ...(pages.length > MAX_RELATED_PAGES
             ? [
                 `(${pages.length - MAX_RELATED_PAGES} more related pages exist; find them with wiki_links)`

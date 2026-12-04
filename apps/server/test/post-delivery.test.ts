@@ -11,7 +11,7 @@ import { recentNotices } from "../src/persistence/sqlite/notices.js"
 import { postDeliveryId } from "../src/persistence/sqlite/run-post.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
-import { AT, setup } from "./post-delivery-kit.js"
+import { AT, automationId, setup } from "./post-delivery-kit.js"
 
 it("a post lands in its Space chat as an unread assistant message, with a notice and no run", async () => {
   await withTempDatabase(
@@ -22,8 +22,13 @@ it("a post lands in its Space chat as an unread assistant message, with a notice
       expect(yield* message(posted.sessionId, posted.messageId)).toBeUndefined()
       expect(yield* drain).toBe(1)
       const context = yield* loadActiveContext(sql, posted.sessionId)
-      expect(context.map((row) => [row.message_id, row.role, row.content])).toEqual([
-        [posted.messageId, ROLE.assistant, "The bank wrote back."]
+      expect(context.map((row) => [row.message_id, row.role, row.content, row.post])).toEqual([
+        [
+          posted.messageId,
+          ROLE.assistant,
+          "The bank wrote back.",
+          { automation_id: automationId, run_id: "run-1" }
+        ]
       ])
       const chat = yield* sql<{ readonly has_unread: number; readonly space_id: string }>`
         SELECT has_unread, space_id FROM sessions WHERE session_id = ${posted.sessionId}`

@@ -38,6 +38,12 @@ const StoredTimestampSchema = NE.check(
   })
 )
 
+export const StoredPostOriginSchema = S.Struct({
+  automation_id: NE,
+  run_id: NE
+})
+export type StoredPostOrigin = (typeof StoredPostOriginSchema)["Type"]
+
 export const StoredMessageEnvelopeSchema = S.StructWithRest(
   S.Struct({
     message_id: NE,
@@ -47,11 +53,14 @@ export const StoredMessageEnvelopeSchema = S.StructWithRest(
     turn_id: Opt(NE),
     applied_at: Opt(StoredTimestampSchema),
     superseded: Opt(S.Literal(true)),
-    stopped: Opt(S.Literal(true))
+    stopped: Opt(S.Literal(true)),
+    post: Opt(StoredPostOriginSchema)
   }),
   [S.Record(S.String, S.Json)]
 )
 export type StoredMessageEnvelope = (typeof StoredMessageEnvelopeSchema)["Type"]
+
+export const isPostMessage = (message: StoredMessageEnvelope): boolean => message.post !== undefined
 
 export const MESSAGE_AUTHOR = {
   owner: "owner",

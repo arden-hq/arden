@@ -362,6 +362,7 @@ export const makePostStore = ({
       role: ROLE.assistant,
       content: payload.text,
       created_at: now,
+      post: { automation_id: payload.automationId, run_id: payload.runId },
       ...(quote === undefined ? {} : { replyTo: quote })
     }
     yield* appendMessagesInTransaction(
