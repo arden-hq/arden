@@ -37,6 +37,7 @@ interface SessionSyncClient {
     readonly preview?: SessionDocument<SessionDocumentContent>;
   }) => RendererSessionSyncLease;
   readonly get: (options: { readonly sessionId: string }) => RendererSessionSync | undefined;
+  readonly hasRetained: (options: { readonly sessionId: string }) => boolean;
   readonly refresh: (options: { readonly sessionId: string }) => boolean;
   readonly retry: (options: { readonly sessionId: string }) => void;
   readonly dispose: () => void;
@@ -86,6 +87,7 @@ function createSessionSyncClient<Connection, TimerHandle>({
   return {
     acquire: (options) => registry.acquire({ ...options, initialMode: "incremental" }),
     get: (options) => registry.get(options),
+    hasRetained: ({ sessionId }) => registry.hasRetained(sessionId),
     refresh: ({ sessionId }) => {
       const sync = registry.get({ sessionId });
       if (sync === undefined) return false;
@@ -128,6 +130,10 @@ export function getSessionSync({
   sessionId: string;
 }): RendererSessionSync | undefined {
   return getSessionSyncClient().get({ sessionId });
+}
+
+export function hasRetainedSessionSync({ sessionId }: { readonly sessionId: string }): boolean {
+  return singleton().client?.hasRetained({ sessionId }) ?? false;
 }
 
 export function refreshSessionSync({ sessionId }: { readonly sessionId: string }): boolean {

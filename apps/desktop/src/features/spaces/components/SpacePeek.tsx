@@ -75,6 +75,11 @@ import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useMirror } from "@/lib/react/useMirror";
 import { ICON } from "@/lib/theme/icons";
 import { showNotice } from "@/lib/toast/toast";
+import {
+  cancelScheduledPrefetch,
+  prefetchSession,
+  schedulePrefetchSession
+} from "@/session-sync/prefetch";
 import { getState, useStore } from "@/stores";
 import { useAutomations } from "@/stores/server-lists";
 import { sessionPages, useSessionPage, useSessionPageOnOpen } from "@/stores/session-pages";
@@ -646,6 +651,12 @@ function SpaceChatItem({
         }
         end={unread ? { kind: "value", node: railDot("unread").mark } : undefined}
         bind={preview.triggerProps}
+        onPointerEnter={() => schedulePrefetchSession(id)}
+        onPointerLeave={() => cancelScheduledPrefetch(id)}
+        onPointerDown={(event) => {
+          if ("onPointerDown" in preview.triggerProps) preview.triggerProps.onPointerDown();
+          if (event.button === 0) prefetchSession(id);
+        }}
         onClick={onOpen}
         onContextMenu={menuTriggers.onContextMenu}
         onKeyDown={menuTriggers.onKeyDown}

@@ -1,3 +1,4 @@
+import { spaceIdOf } from "@arden-hq/protocol/sessions";
 import { conversationSessionIdOf } from "@/api/spaces";
 import { LiftedMark } from "@/components/layout/LiftedMark";
 import { RailActions } from "@/components/layout/RailPlace";
@@ -31,9 +32,15 @@ import { Plus, Search } from "@/components/icons";
 import { SPACE_ROW_MARK_SIZE, SpaceMark } from "@/components/domain/space-mark/SpaceMark";
 import { ContextMenu, type ContextMenuPosition } from "@/components/ui/ContextMenu";
 import { Button } from "@/components/ui/Button";
+import { isSpaceConversation } from "@/domain/chat/sessionPresentation";
 import { spaceActionTarget } from "@/domain/space/spaceActions";
 import { ICON } from "@/lib/theme/icons";
-import { useStore } from "@/stores";
+import {
+  cancelScheduledPrefetch,
+  prefetchSession,
+  schedulePrefetchSession
+} from "@/session-sync/prefetch";
+import { getState, useStore } from "@/stores";
 import { viewState } from "@/stores/view";
 import { selectAtSpaceHome, selectSpaceWritable } from "@/stores/session-space";
 import { NewSpaceModal } from "@/features/sessions/components/NewSpaceModal";
@@ -293,6 +300,14 @@ function PinnedStrip({
   );
 }
 
+function spaceConversationSessionId(spaceKey: string): string | undefined {
+  const state = getState();
+  const detailSessionId = conversationSessionIdOf(state.spaces.detailByKey[spaceKey]);
+  if (detailSessionId !== null) return detailSessionId;
+  return state.sessions.find((row) => spaceIdOf(row.space) === spaceKey && isSpaceConversation(row))
+    ?.session_id;
+}
+
 function PinnedTile({
   space,
   onContextMenu
@@ -313,6 +328,12 @@ function PinnedTile({
       data-dragging={isDragging || undefined}
       tooltipDisabled={isDragging}
       onContextMenu={onContextMenu}
+      onPointerEnter={() => schedulePrefetchSession(spaceConversationSessionId(space.space.key))}
+      onPointerLeave={() => cancelScheduledPrefetch(spaceConversationSessionId(space.space.key))}
+      onPointerDown={(event) => {
+        listeners?.onPointerDown?.(event);
+        if (event.button === 0) prefetchSession(spaceConversationSessionId(space.space.key));
+      }}
     />
   );
 }
@@ -386,6 +407,12 @@ function SpaceRow({
       }
       detail={<SpaceDetail space={item} />}
       detailTone={detailTone}
+      onPointerEnter={() => schedulePrefetchSession(spaceConversationSessionId(space.key))}
+      onPointerLeave={() => cancelScheduledPrefetch(spaceConversationSessionId(space.key))}
+      onPointerDown={(event) => {
+        drag?.listeners?.onPointerDown?.(event);
+        if (event.button === 0) prefetchSession(spaceConversationSessionId(space.key));
+      }}
       onClick={() => void navigateToSpace(space.key)}
       onContextMenu={onContextMenu}
     />

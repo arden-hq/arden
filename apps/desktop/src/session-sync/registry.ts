@@ -33,7 +33,7 @@ interface RegistryEntry<Content, Event> {
   readonly sync: SessionSync<Content, Event>;
 }
 
-const MAX_RETAINED_SESSIONS = 8;
+const MAX_RETAINED_SESSIONS = 32;
 
 interface RetainedSession<Content> {
   readonly document: SessionDocument<Content>;
@@ -113,6 +113,10 @@ export class SessionSyncRegistry<Content, Event> {
 
   get({ sessionId }: { sessionId: string }): SessionSync<Content, Event> | undefined {
     return this.#entries.get(sessionId)?.sync;
+  }
+
+  hasRetained(sessionId: string): boolean {
+    return this.#retained.has(sessionId);
   }
 
   get size(): number {

@@ -41,6 +41,11 @@ import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
 import { useLatest } from "@/lib/react/useLatest";
 import { ICON } from "@/lib/theme/icons";
+import {
+  cancelScheduledPrefetch,
+  prefetchSession,
+  schedulePrefetchSession
+} from "@/session-sync/prefetch";
 import { useStore } from "@/stores";
 import {
   selectAtSpaceHome,
@@ -204,9 +209,11 @@ const preventMouseDown = (event: React.MouseEvent): void => {
 
 const PaletteEntryRow = memo(function PaletteEntryRow({
   entry,
+  sessionId,
   onActivate
 }: {
   readonly entry: CommandEntry;
+  readonly sessionId: string | undefined;
   readonly onActivate: (entry: CommandEntry) => void;
 }): React.JSX.Element {
   const Icon = entry.icon;
@@ -221,6 +228,19 @@ const PaletteEntryRow = memo(function PaletteEntryRow({
       <ListRow
         look="palette"
         data-picker-row="true"
+        onPointerEnter={
+          sessionId === undefined ? undefined : () => schedulePrefetchSession(sessionId)
+        }
+        onPointerLeave={
+          sessionId === undefined ? undefined : () => cancelScheduledPrefetch(sessionId)
+        }
+        onPointerDown={
+          sessionId === undefined
+            ? undefined
+            : (event) => {
+                if (event.button === 0) prefetchSession(sessionId);
+              }
+        }
         lead={
           entry.space !== undefined && !entry.hint ? (
             <SpaceStateMark spaceKey={entry.space} size={ICON.MD} />
@@ -278,6 +298,11 @@ const PaletteHitRow = memo(function PaletteHitRow({
         look="palette"
         density="tall"
         data-picker-row="true"
+        onPointerEnter={() => schedulePrefetchSession(chat.session_id)}
+        onPointerLeave={() => cancelScheduledPrefetch(chat.session_id)}
+        onPointerDown={(event) => {
+          if (event.button === 0) prefetchSession(chat.session_id);
+        }}
         lead={<MessageSquare size={ICON.MD} />}
         label={
           <SearchMarked
@@ -317,6 +342,7 @@ export function PaletteBody({
       setCrumbs(NO_CRUMBS);
     }
   }, [opened]);
+  const sessions = useStore((s) => s.sessions);
   const appEntries = useEntries();
   const spaceEntry = useSpacePaletteEntry();
   const rootEntries = useMemo(
@@ -330,6 +356,15 @@ export function PaletteBody({
   const liveCrumbs = staleCrumbs ? NO_CRUMBS : crumbs;
   const found = useMemo(() => filterEntries(view.entries, query), [view.entries, query]);
   const search = useChatSearch(query, liveCrumbs.length === 0);
+  const sessionIdByEntryId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of sessions) {
+      map.set(`session:${s.session_id}`, s.session_id);
+      map.set(`space-chat:${s.session_id}`, s.session_id);
+    }
+    for (const chat of search.titles) map.set(`session:${chat.session_id}`, chat.session_id);
+    return map;
+  }, [sessions, search.titles]);
   const filtered = useMemo(() => {
     if (search.titles.length === 0) return found;
     const seen = new Set(found.map((entry) => entry.id));
@@ -441,7 +476,12 @@ export function PaletteBody({
                 className={GROUP_CLASS}
               >
                 {items.map((entry) => (
-                  <PaletteEntryRow key={entry.id} entry={entry} onActivate={activate} />
+                  <PaletteEntryRow
+                    key={entry.id}
+                    entry={entry}
+                    sessionId={sessionIdByEntryId.get(entry.id)}
+                    onActivate={activate}
+                  />
                 ))}
               </Command.Group>
             ))
