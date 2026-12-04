@@ -73,7 +73,7 @@ const MOTIONS: ReadonlyArray<{ value: ReduceMotion; label: string }> = [
 ];
 const NOTIFICATIONS: ReadonlyArray<{ value: NotificationLevel; label: string }> = [
   { value: "off", label: "Off" },
-  { value: "needs_you", label: "Questions & approvals" },
+  { value: "needs_you", label: "Questions, approvals & events" },
   { value: "everything", label: "Everything" }
 ];
 const LINK_OPENS: ReadonlyArray<{ value: LinkOpenBehavior; label: string }> = [

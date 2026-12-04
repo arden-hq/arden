@@ -58,7 +58,8 @@ const ALLOWED_ROUTES: ReadonlyArray<{
     pattern: /^\/mobile\/sessions\/[^/]+\/conversation$/,
     query: new Set(["before"])
   },
-  { method: "POST", pattern: /^\/spaces\/[^/]+\/conversation$/, query: new Set() }
+  { method: "POST", pattern: /^\/spaces\/[^/]+\/conversation$/, query: new Set() },
+  { method: "POST", pattern: /^\/sessions\/[^/]+\/read$/, query: new Set() }
 ]
 
 type StreamRoute = { readonly kind: "bus" | "chat"; readonly path: string }
@@ -548,7 +549,7 @@ export class PhoneSession {
     readonly log: RelayLog
     readonly registerPush: (push: PushTarget) => Promise<void>
     readonly setKeepAwake: (on: boolean) => Promise<void>
-    readonly setMutedSpaces?: (spaceIds: ReadonlyArray<string>) => Promise<void>
+    readonly setMutedSpaces: (spaceIds: ReadonlyArray<string>) => Promise<void>
   }) {
     this.dev = options.dev
     this.#loopback = options.loopback
@@ -556,7 +557,7 @@ export class PhoneSession {
     this.#log = options.log
     this.#registerPush = options.registerPush
     this.#setKeepAwake = options.setKeepAwake
-    this.#setMutedSpaces = options.setMutedSpaces ?? (async () => {})
+    this.#setMutedSpaces = options.setMutedSpaces
   }
 
   attach(sink: Sink): void {

@@ -116,7 +116,9 @@ final class AppModel: ObservableObject {
 
     private var pushToken: String?
     private var sentPushToken: String?
+    private var desiredMutedSpaces: Set<String>?
     private var sentMutedSpaces: Set<String>?
+    private var muteSyncTask: Task<Void, Never>?
 
     private func sendPushToken() {
         guard let token = pushToken, token != sentPushToken, presence?.isReachable == true else { return }
@@ -130,8 +132,7 @@ final class AppModel: ObservableObject {
 
     private func sendMutedSpaces() {
         let silenced = NotificationChoice.silenced(UserDefaults.standard.string(forKey: NotificationChoice.key) ?? "")
-        guard silenced != sentMutedSpaces, presence?.isReachable == true else { return }
-        Task { await setMutedSpaces(silenced) }
+        setMutedSpaces(silenced)
     }
 
     func refresh() async {
@@ -139,10 +140,14 @@ final class AppModel: ObservableObject {
     }
 
     func shutdown() {
+        muteSyncTask?.cancel()
+        muteSyncTask = nil
         backend.shutdown()
     }
 
     func leave() {
+        muteSyncTask?.cancel()
+        muteSyncTask = nil
         backend.leave()
     }
 
@@ -176,6 +181,16 @@ final class AppModel: ObservableObject {
 
     func load(_ id: String) async throws -> Conversation {
         try await backend.openConversation(id: id)
+    }
+
+    func markRead(_ sessionId: String) async -> Bool {
+        guard presence?.isReachable == true else { return false }
+        do {
+            try await backend.markRead(sessionId: sessionId)
+            return true
+        } catch {
+            return false
+        }
     }
 
 
@@ -334,16 +349,29 @@ final class AppModel: ObservableObject {
         do { try await backend.setKeepAwake(on) } catch { notice = "Couldn't reach your Mac." }
     }
 
-    func setMutedSpaces(_ spaceIds: Set<String>) async {
+    func setMutedSpaces(_ spaceIds: Set<String>) {
+        desiredMutedSpaces = spaceIds
         guard presence?.isReachable == true else {
             sentMutedSpaces = nil
             return
         }
-        do {
-            try await backend.setMutedSpaces(spaceIds.sorted())
-            sentMutedSpaces = spaceIds
-        } catch {
-            sentMutedSpaces = nil
+        guard desiredMutedSpaces != sentMutedSpaces else { return }
+        guard muteSyncTask == nil else { return }
+        muteSyncTask = Task { [weak self] in
+            await self?.drainMutedSpaces()
+        }
+    }
+
+    private func drainMutedSpaces() async {
+        defer { muteSyncTask = nil }
+        while !Task.isCancelled, let target = desiredMutedSpaces, target != sentMutedSpaces, presence?.isReachable == true {
+            do {
+                try await backend.setMutedSpaces(target.sorted())
+                sentMutedSpaces = target
+            } catch {
+                sentMutedSpaces = nil
+                return
+            }
         }
     }
 
@@ -374,6 +402,9 @@ final class ConversationModel: ObservableObject {
     @Published private(set) var olderCursor: String?
     private var loadingOlder = false
     private var pagedBack = false
+    private var open = false
+    private var markedOpen = false
+    private var lastMarkedItemId: String?
 
     var items: [TranscriptItem] {
         guard let conversation else { return [] }
@@ -415,6 +446,7 @@ final class ConversationModel: ObservableObject {
 
     func load() async {
         guard let app else { return }
+        open = true
         if conversation == nil, let cached = app.cachedConversation(id) {
             conversation = cached
             olderCursor = cached.before
@@ -425,6 +457,13 @@ final class ConversationModel: ObservableObject {
         } catch {
             if conversation == nil { phase = .failed(error.localizedDescription) }
         }
+    }
+
+    func close() {
+        open = false
+        markedOpen = false
+        lastMarkedItemId = nil
+        app?.closeConversation(id)
     }
 
     func receive(_ conversation: Conversation) {
@@ -446,6 +485,20 @@ final class ConversationModel: ObservableObject {
             }
         }
         if ended { finished += 1 }
+        if open {
+            let latestId = conversation.items.last?.id
+            if !markedOpen || latestId != lastMarkedItemId {
+                markedOpen = true
+                lastMarkedItemId = latestId
+                let sessionId = id
+                Task { [weak self] in
+                    let ok = await self?.app?.markRead(sessionId) ?? false
+                    if !ok, let self, self.lastMarkedItemId == latestId {
+                        self.markedOpen = false
+                    }
+                }
+            }
+        }
     }
 
     @Published var replyingTo: ReplyTarget?

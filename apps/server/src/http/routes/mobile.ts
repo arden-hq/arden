@@ -18,7 +18,7 @@ import { ChatHistoryInvalidCursor, ChatSessionNotFound } from "../../chat/histor
 import { filingOf, mobileAsks, type AskPlace } from "../../mobile/asks.js"
 import { conversationLookupKeys, conversationPage } from "../../mobile/conversation.js"
 import { type PhoneHome } from "../../mobile/places.js"
-import { isSpaceHome, latestSpacePreview, looseChats, mobileSpace } from "../../mobile/spaces.js"
+import { isSpaceHome, looseChats, mobileSpace } from "../../mobile/spaces.js"
 import { AnswerBlockStore } from "../../persistence/answer-blocks/store.js"
 import { InboxStore } from "../../persistence/inbox/store.js"
 import type { JsonObject } from "../../persistence/json.js"
@@ -159,24 +159,6 @@ export const mobileRoutes = defineRoutes(
       const asks = yield* loadAsks()
       const overview = yield* spaces.overview()
       const live = yield* list({ live: true, scope: "all", limit: LIVE_SESSION_LIMIT })
-      const previewFor = (chats: ReadonlyArray<SessionListItem>) => {
-        const home = chats.find(isSpaceHome)
-        const target =
-          home !== undefined && home.message_count > 0
-            ? home
-            : chats.find((chat) => chat.message_count > 0)
-        if (target === undefined) return Effect.succeed<string | undefined>(undefined)
-        return history
-          .get({
-            sessionId: target.session_id,
-            limit: 5,
-            window: { kind: HISTORY_WINDOW.latest }
-          })
-          .pipe(
-            Effect.map((page) => latestSpacePreview(page.messages)),
-            Effect.catch(() => Effect.succeed<string | undefined>(undefined))
-          )
-      }
       const rows = yield* Effect.forEach(
         overview.spaces,
         Effect.fn("MobileRoutes.spaceRow")(function* (space: SpaceSummary) {
@@ -192,8 +174,7 @@ export const mobileRoutes = defineRoutes(
             asks: asks.filter(
               (ask: MobileAsk) =>
                 ask.space.kind === MOBILE_FILING.space && ask.space.space_id === space.key
-            ),
-            latestPreview: yield* previewFor(chats)
+            )
           })
         })
       )

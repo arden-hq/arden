@@ -17,6 +17,7 @@ protocol Backend: AnyObject {
     func leave()
     func refresh() async
     func openConversation(id: String) async throws -> Conversation
+    func markRead(sessionId: String) async throws
     func olderPage(sessionId: String, before: String) async throws -> Conversation
     func closeConversation(id: String)
     func send(sessionId: String, text: String, photos: [Photo], replyTo: ReplyTarget?, clientId: String) async throws

@@ -231,7 +231,7 @@ const unnotified = Effect.fn("Push.unnotified")(function* (state: PushState, now
 
 export interface PushRoute {
   readonly devices: ReadonlyArray<string>
-  readonly isMuted?: (dev: string, spaceId: string) => boolean
+  readonly isMuted: (dev: string, spaceId: string) => boolean
   readonly send: (notice: PushNotice, dev: string) => boolean
 }
 
@@ -262,7 +262,7 @@ export const deliverPushes = Effect.fn("Push.deliver")(function* (
     let everyPhone = true
     for (const dev of route.devices) {
       const key = `${notice.key}|${dev}`
-      if (notice.spaceId !== undefined && route.isMuted?.(dev, notice.spaceId) === true) {
+      if (notice.spaceId !== undefined && route.isMuted(dev, notice.spaceId)) {
         yield* delivery.claim(key)
         continue
       }

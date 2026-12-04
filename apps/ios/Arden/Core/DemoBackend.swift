@@ -49,6 +49,20 @@ final class DemoBackend: Backend {
         return empty
     }
 
+    func markRead(sessionId: String) async throws {
+        var changed = false
+        if let index = spaces.spaces.firstIndex(where: { $0.conversationId == sessionId }), spaces.spaces[index].unread {
+            spaces.spaces[index].unread = false
+            changed = true
+        }
+        if let index = spaces.loose.firstIndex(where: { $0.id == sessionId }), spaces.loose[index].unread {
+            let chat = spaces.loose[index]
+            spaces.loose[index] = LooseChat(id: chat.id, title: chat.title, unread: false, working: chat.working, updatedAt: chat.updatedAt)
+            changed = true
+        }
+        if changed { onUpdate?(.spaces(spaces)) }
+    }
+
     func olderPage(sessionId: String, before: String) async throws -> Conversation {
         try await Task.sleep(for: .milliseconds(400))
         let items: [TranscriptItem] = sessionId == "finance" ? DemoData.financeHistory : []

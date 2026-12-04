@@ -34,7 +34,7 @@ export function TaskPeekHistory({
     } else if (source?.kind === "connection_item") {
       const url = source.url;
       content =
-        url !== null ? (
+        url !== undefined ? (
           <span>
             {row.text}{" "}
             <Button textRole="inline" onClick={() => void linksBridge().openExternal(url)}>

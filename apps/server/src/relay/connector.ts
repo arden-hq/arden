@@ -78,7 +78,7 @@ export interface RelayConnectorOptions {
   readonly loopback: Loopback
   readonly log: RelayLog
   readonly setKeepAwake: (on: boolean) => Promise<void>
-  readonly setMutedSpaces?: (dev: string, spaceIds: ReadonlyArray<string>) => Promise<void>
+  readonly setMutedSpaces: (dev: string, spaceIds: ReadonlyArray<string>) => Promise<void>
   readonly onDeviceLeft?: (dev: string) => void
 }
 
@@ -553,8 +553,7 @@ export class RelayConnector {
       log: this.#options.log,
       registerPush: (push) => this.#setPush(dev, push),
       setKeepAwake: this.#options.setKeepAwake,
-      setMutedSpaces: (spaceIds) =>
-        this.#options.setMutedSpaces?.(dev, spaceIds) ?? Promise.resolve()
+      setMutedSpaces: (spaceIds) => this.#options.setMutedSpaces(dev, spaceIds)
     })
     this.#phones.set(dev, phone)
     return phone

@@ -37,7 +37,7 @@ const STATUS_TIER: Record<RecordToldStatus, NoticeTier | undefined> = {
   blocked: NOTICE_TIER.needs_you,
   failed: NOTICE_TIER.needs_you,
   paused: NOTICE_TIER.needs_you,
-  posted: NOTICE_TIER.everything,
+  posted: NOTICE_TIER.needs_you,
   cancelled: undefined,
   silent: undefined,
   waiting: undefined

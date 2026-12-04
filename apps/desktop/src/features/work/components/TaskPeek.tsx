@@ -237,7 +237,8 @@ function TaskPeekContent({
   onRetry: () => void;
 }) {
   const mutable = truth.mutable;
-  const sourceOrigin = useStore((state) => taskOrigin(item, state.sessions));
+  const sessions = useStore((state) => state.sessions);
+  const sourceOrigin = useMemo(() => taskOrigin(item, sessions), [item, sessions]);
   const {
     questions,
     phase: questionPhase,

@@ -56,27 +56,27 @@ describe("posted notification tier", () => {
     unread: true
   } as const;
 
-  test("routine Events posts do not fire OS popups in Questions & approvals mode", () => {
-    expect(noticeTier(posted)).toBe(NOTICE_TIER.everything);
+  test("filtered Events posts notify under the default Questions, approvals & events setting", () => {
+    expect(noticeTier(posted)).toBe(NOTICE_TIER.needs_you);
     expect(
       notifyOwner({ record: posted, level: NOTIFICATION_LEVEL.needs_you, inFront: false })
-    ).toBe(false);
-    expect(notifyOwner({ record: posted, level: NOTIFICATION_LEVEL.off, inFront: false })).toBe(
-      false
-    );
-  });
-
-  test("unread Events posts still notify in Everything mode when Arden is not in front", () => {
+    ).toBe(true);
     expect(
       notifyOwner({ record: posted, level: NOTIFICATION_LEVEL.everything, inFront: false })
     ).toBe(true);
+  });
+
+  test("Events posts stay silent when notifications are off, Arden is in front, or the record is hidden", () => {
+    expect(notifyOwner({ record: posted, level: NOTIFICATION_LEVEL.off, inFront: false })).toBe(
+      false
+    );
     expect(
-      notifyOwner({ record: posted, level: NOTIFICATION_LEVEL.everything, inFront: true })
+      notifyOwner({ record: posted, level: NOTIFICATION_LEVEL.needs_you, inFront: true })
     ).toBe(false);
     expect(
       notifyOwner({
-        record: { ...posted, unread: false },
-        level: NOTIFICATION_LEVEL.everything,
+        record: { ...posted, shown: false },
+        level: NOTIFICATION_LEVEL.needs_you,
         inFront: false
       })
     ).toBe(false);

@@ -137,12 +137,12 @@ export function taskHomeName(
 
 export type TaskOrigin =
   | { readonly kind: "chat"; readonly label: string }
-  | { readonly kind: "connection_item"; readonly label: string; readonly url: string | null };
+  | { readonly kind: "connection_item"; readonly label: string; readonly url?: string | undefined };
 
 export function taskOrigin(
   item: Pick<SpaceTask, "sources">,
   sessions: readonly { readonly session_id: string; readonly name: SessionName }[]
-): TaskOrigin | null {
+): TaskOrigin | undefined {
   const items = item.sources.filter((source) => source.kind === SOURCE_KIND.connection_item);
   if (items.length > 0) {
     const recorded = items.find((source) => source.item.kind === SOURCE_ITEM.recorded);
@@ -153,25 +153,26 @@ export function taskOrigin(
       const title = recorded.item.title.trim();
       const sender =
         recorded.item.sender.kind === SOURCE_SENDER.named
-          ? recorded.item.sender.name.trim() || null
-          : null;
+          ? recorded.item.sender.name.trim() || undefined
+          : undefined;
       let base = service;
       if (title !== "") base = `${service}: ${title}`;
-      else if (sender !== null) base = `${service} from ${sender}`;
-      const url = recorded.item.link.kind === SOURCE_LINK.linked ? recorded.item.link.url : null;
+      else if (sender !== undefined) base = `${service} from ${sender}`;
+      const url =
+        recorded.item.link.kind === SOURCE_LINK.linked ? recorded.item.link.url : undefined;
       return { kind: "connection_item", label: `${base}${more}`, url };
     }
     return {
       kind: "connection_item",
       label: items.length > 1 ? `${items.length} connected items` : "a connected item",
-      url: null
+      url: undefined
     };
   }
   const chat = item.sources.find((source) => source.kind === SOURCE_KIND.chat);
-  if (chat === undefined) return null;
+  if (chat === undefined) return undefined;
   const session = sessionById(sessions, chat.session_id);
-  const label = (session && nameText(session.name)) || null;
-  return label === null ? null : { kind: "chat", label };
+  const label = (session && nameText(session.name)) || undefined;
+  return label === undefined ? undefined : { kind: "chat", label };
 }
 
 const RUN_EVENTS = new Set([
@@ -313,7 +314,7 @@ export function taskHistoryRows(
   events: SpaceWorkPage["events"],
   comments: SpaceWorkPage["comments"],
   questions: readonly RunQuestion[],
-  source: TaskOrigin | null = null
+  source?: TaskOrigin | undefined
 ): TaskHistoryRow[] {
   const originText =
     item.created_by.kind === TASK_CREATOR.recorded && item.created_by.by === "user"
@@ -324,8 +325,8 @@ export function taskHistoryRows(
       id: "capture",
       at: item.created_at,
       verb: null,
-      text: source === null ? originText : "Started from",
-      source: source ?? undefined
+      text: source === undefined ? originText : "Started from",
+      source
     },
     ...events
       .filter((event) => event.event_type !== "created" && event.event_type !== "scheduled")

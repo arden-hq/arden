@@ -63,6 +63,11 @@ final class RelayBackend: Backend {
         return try await fetchConversation(id)
     }
 
+    func markRead(sessionId: String) async throws {
+        _ = try await request("POST", "/sessions/\(sessionId)/read")
+        scheduleRefresh()
+    }
+
     func olderPage(sessionId: String, before: String) async throws -> Conversation {
         let cursor = before.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? before
         let data = try await request("GET", "/mobile/sessions/\(sessionId)/conversation?before=\(cursor)")

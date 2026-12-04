@@ -270,7 +270,7 @@ describe("taskHistoryRows", () => {
     expect(taskOrigin(multiMailTask, [])).toEqual({
       kind: "connection_item",
       label: "Gmail: Invoice due Friday and 1 more",
-      url: null
+      url: undefined
     });
 
     const unrecordedTask = makeOpenTask({
@@ -286,7 +286,7 @@ describe("taskHistoryRows", () => {
     expect(taskOrigin(unrecordedTask, [])).toEqual({
       kind: "connection_item",
       label: "a connected item",
-      url: null
+      url: undefined
     });
   });
 });

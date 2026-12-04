@@ -28,7 +28,7 @@ struct ConversationView: View {
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: model.finished) { Haptics.finished() }
             .task { await model.load() }
-            .onDisappear { app.closeConversation(model.id) }
+            .onDisappear { model.close() }
     }
 }
 

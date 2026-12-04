@@ -192,6 +192,7 @@ describe("relay push", () => {
                 route: () =>
                   Effect.succeed({
                     devices: phones,
+                    isMuted: () => false,
                     send: (notice: PushNotice, dev: string) => {
                       sent.push(`${notice.askId?.slice(0, 6)} ${notice.askedAt} ${dev.slice(0, 1)}`)
                       return true
@@ -348,17 +349,37 @@ describe("relay push", () => {
       await store.runPromise(
         Effect.gen(function* () {
           const relay = yield* RelayStore
+          const edA = generateEd25519()
+          const edB = generateEd25519()
+          const phoneA = deviceId(edA.publicKey)
+          const phoneB = deviceId(edB.publicKey)
           expect((yield* relay.settings()).mutedSpacesByDevice).toEqual({})
-          yield* relay.setMutedSpaces("phone-a", ["space-1", "space-2", "space-1"])
-          yield* relay.setMutedSpaces("phone-b", ["space-3"])
-          expect((yield* relay.settings()).mutedSpacesByDevice).toEqual({
-            "phone-a": ["space-1", "space-2"],
-            "phone-b": ["space-3"]
+          yield* relay.addDevice({
+            dev: phoneA,
+            name: "Phone A",
+            edPub: toB64url(edA.publicKey),
+            xPub: toB64url(generateX25519().publicKey)
           })
-          yield* relay.setMutedSpaces("phone-a", [])
+          yield* relay.addDevice({
+            dev: phoneB,
+            name: "Phone B",
+            edPub: toB64url(edB.publicKey),
+            xPub: toB64url(generateX25519().publicKey)
+          })
+          yield* relay.setMutedSpaces(phoneA, ["space-1", "space-2", "space-1"])
+          yield* relay.setMutedSpaces(phoneB, ["space-3"])
           expect((yield* relay.settings()).mutedSpacesByDevice).toEqual({
-            "phone-a": [],
-            "phone-b": ["space-3"]
+            [phoneA]: ["space-1", "space-2"],
+            [phoneB]: ["space-3"]
+          })
+          yield* relay.setMutedSpaces(phoneA, [])
+          expect((yield* relay.settings()).mutedSpacesByDevice).toEqual({
+            [phoneA]: [],
+            [phoneB]: ["space-3"]
+          })
+          expect(yield* relay.revokeDevice(phoneA)).toBe(true)
+          expect((yield* relay.settings()).mutedSpacesByDevice).toEqual({
+            [phoneB]: ["space-3"]
           })
         })
       )

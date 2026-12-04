@@ -320,7 +320,12 @@ describe("relay connector", () => {
     })
     say({ t: "req", rid: "r2", method: "GET", path: "/mobile/../config" })
     expect(await heard("res", (message) => message.rid === "r2")).toMatchObject({ status: 403 })
-    expect(server.requests).toEqual([{ method: "GET", path: "/mobile/home" }])
+    say({ t: "req", rid: "r3", method: "POST", path: "/sessions/chat-1/read" })
+    expect(await heard("res", (message) => message.rid === "r3")).toMatchObject({ status: 200 })
+    expect(server.requests).toEqual([
+      { method: "GET", path: "/mobile/home" },
+      { method: "POST", path: "/sessions/chat-1/read" }
+    ])
 
     say({ t: "sub", sid: "bus", path: "/automations/events" })
     server.publish({

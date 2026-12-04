@@ -54,8 +54,8 @@ it("a post lands in its Space chat as an unread assistant message, with a notice
         shown: true,
         unread: true
       } as const
-      expect(noticeTier(postedRecord)).toBe("everything")
-      expect(notifyOwner({ record: postedRecord, level: "needs_you", inFront: false })).toBe(false)
+      expect(noticeTier(postedRecord)).toBe("needs_you")
+      expect(notifyOwner({ record: postedRecord, level: "needs_you", inFront: false })).toBe(true)
       expect(notifyOwner({ record: postedRecord, level: "everything", inFront: false })).toBe(true)
       expect(yield* drain).toBe(0)
     })
