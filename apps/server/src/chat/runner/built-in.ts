@@ -5,9 +5,9 @@ import { join } from "node:path"
 
 import { systemHandlerForAutomation } from "../../automations/system.js"
 import {
-  chatSystemPrompt,
   globalInstructionManifest,
-  loadForRun
+  loadForRun,
+  renderGlobalInstructions
 } from "../../context/global-instructions.js"
 import { loadLocalInstructions } from "../../context/local-instructions.js"
 import {
@@ -32,6 +32,7 @@ import { RUN_EXECUTION_MODE, runPolicyOf } from "../../execution/policy.js"
 import { onlyTools } from "../../execution/toolset-middleware.js"
 import { Memory } from "../../memory/service.js"
 import { ModelCatalog } from "../../models/catalog.js"
+import { baseSystemPrompt } from "../../models/instructions.js"
 import type { ModelRoute } from "../../models/provider.js"
 import { chatOutputOptions } from "../../models/structured-output.js"
 import { AnswerBlockStore } from "../../persistence/answer-blocks/store.js"
@@ -198,11 +199,17 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
             : chatOutputOptions(input.outputSchema, route.structuredOutputDialect),
         systemPrompt: () =>
           runEffect(
+            settingsStore
+              .settings()
+              .pipe(Effect.map((settings) => baseSystemPrompt(settings.assistantName)))
+          ),
+        globalInstructions: () =>
+          runEffect(
             Effect.all([settingsStore.settings(), loadForRun(services.wiki)], {
               concurrency: "unbounded"
             }).pipe(
               Effect.map(([settings, current]) =>
-                chatSystemPrompt(settings.assistantName, rulesFile, current)
+                renderGlobalInstructions(settings.assistantName, rulesFile, current)
               )
             )
           ),

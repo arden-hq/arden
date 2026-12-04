@@ -2,7 +2,6 @@ import { ROLE } from "@arden-hq/std/message-vocabulary"
 import type { ChatMessage } from "@arden-hq/loop"
 import { describe, expect, it } from "vitest"
 
-import { projectAnswerBlocks } from "../src/context/answer-blocks.js"
 import { findAnswer } from "../src/tools/artifacts.js"
 
 const block = (title: string) => `\`\`\`arden:ui\n{"title":"${title}"}\n\`\`\``
@@ -29,19 +28,6 @@ const history = [
   { role: ROLE.user, message_id: "77777777-7777-4777-8777-777777777777", content: "fourth" }
 ]
 
-describe("answer block history lines", () => {
-  it("names old blocks by answer number and block number, with no message id", () => {
-    const projected = projectAnswerBlocks(history)
-    const first = String(projected[1]?.content)
-    const second = String(projected[3]?.content)
-    expect(first).toContain("(answer_block_read: answer 2, block 1)")
-    expect(first).toContain("(answer_block_read: answer 2, block 2)")
-    expect(second).toContain("(answer_block_read: answer 1, block 1)")
-    expect(first + second).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/u)
-    expect(first + second).not.toContain("message_id")
-  })
-})
-
 describe("answer block lookup", () => {
   const messages = history as unknown as ReadonlyArray<ChatMessage>
 
@@ -51,7 +37,7 @@ describe("answer block lookup", () => {
     expect(findAnswer(messages, 3)).toBeUndefined()
   })
 
-  it("resolves the number the history line shows, however long the history", () => {
+  it("resolves the answer number however long the history", () => {
     const longer = [
       ...Array.from({ length: 150 }, (_, index) => [
         { role: ROLE.user, message_id: `user-${index}`, content: `ask ${index}` },
@@ -63,9 +49,6 @@ describe("answer block lookup", () => {
       ]).flat(),
       { role: ROLE.user, message_id: "last", content: "now" }
     ] as unknown as ReadonlyArray<ChatMessage>
-    const projected = projectAnswerBlocks(longer)
-    const oldest = String(projected[1]?.content)
-    expect(oldest).toContain("answer 150, block 1")
     expect(findAnswer(longer, 150)?.message_id).toBe("answer-0")
   })
 

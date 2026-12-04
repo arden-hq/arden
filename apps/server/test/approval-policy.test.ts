@@ -14,6 +14,7 @@ import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 import { makeToolApprovalPolicy } from "../src/tools/approval-policy.js"
 import { RunQueries } from "../src/persistence/runs/queries.js"
 import { defineServerTool, type ServerTool } from "../src/tools/define.js"
+import { scopedToolNames } from "../src/tools/tool-scopes.js"
 import { ToolHistoryQueries } from "../src/persistence/tools/history-queries.js"
 import { liveMode } from "./kit.js"
 import { sqlitePersistenceLayer, withTempDatabase } from "./fixtures/temp-database.js"
@@ -121,6 +122,18 @@ it("a changed approval mode reaches the run and its agent without resolving pend
           source: { kind: "settings" }
         })
         expect(yield* decisions()).toBe("deny")
+        const runAuthority = yield* (yield* RunQueries).authority(run.runId)
+        if (runAuthority === undefined) return yield* Effect.die("missing run authority")
+        const declaredDecisions = yield* approval.decisions({
+          runId: run.runId,
+          authority: runAuthority,
+          tools: [report, privateSpaceTool],
+          scopeNames: scopedToolNames([report, privateSpaceTool])
+        })
+        expect(declaredDecisions).toEqual({
+          wiki_publish_report: "approve",
+          space_private_record: "deny"
+        })
         expect(yield* toolHistory.pendingApprovals(session.sessionId)).toHaveLength(1)
         yield* rules.change({ ruleId: off.id, decision: "remove", source: { kind: "settings" } })
         expect(yield* toolHistory.pendingApprovals(session.sessionId)).toHaveLength(1)

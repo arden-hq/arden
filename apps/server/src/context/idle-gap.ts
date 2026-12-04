@@ -8,17 +8,12 @@ import type { StoredMessageEnvelope } from "../persistence/transcript/model.js"
 export const TIME_SINCE_LAST_MESSAGE_CONTEXT = "time_since_last_message"
 const IDLE_GAP_THRESHOLD_MS = 30 * 60 * 1_000
 
-interface ConversationMessage {
-  readonly role: string
-  readonly content?: unknown
-}
-
 const isIdleGap = (value: unknown): boolean =>
   Predicate.isObject(value) &&
   value.type === CONTENT_BLOCK_TYPE.context &&
   value.content_type === TIME_SINCE_LAST_MESSAGE_CONTEXT
 
-const withoutIdleGap = <Message extends ConversationMessage>(message: Message): Message => {
+const withoutIdleGap = (message: StoredMessageEnvelope): StoredMessageEnvelope => {
   if (!Array.isArray(message.content)) return message
   const content = message.content.filter((block) => !isIdleGap(block))
   return content.length === message.content.length ? message : { ...message, content }
@@ -58,13 +53,4 @@ export const withIdleGapContext = ({
     return { ...cleaned, content: [context, ...cleaned.content] }
   }
   return cleaned
-}
-
-export const projectCurrentIdleGap = <Message extends ConversationMessage>(
-  messages: ReadonlyArray<Message>
-): ReadonlyArray<Message> => {
-  const latestUser = messages.findLastIndex((message) => isWrittenByPerson(message))
-  return messages.map((message, index) =>
-    index === latestUser ? message : withoutIdleGap(message)
-  )
 }

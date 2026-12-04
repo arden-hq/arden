@@ -7,7 +7,6 @@ import {
   type Toolset
 } from "@arden-hq/loop"
 import {
-  PERMISSION_RULE_DECISION,
   PERMISSION_RULE_SUBJECT,
   SESSION_PERMISSION,
   type NewPermissionRule
@@ -67,7 +66,7 @@ import { skillGuard } from "../skills/guard.js"
 import { WorkflowHost } from "../workflows/host.js"
 import type { ScriptHost } from "../workflows/runtime/contract.js"
 import { makeApprovalGate } from "./approval-gate.js"
-import { makeToolApprovalPolicy, reachOf, toolRule } from "./approval-policy.js"
+import { makeToolApprovalPolicy, reachOf } from "./approval-policy.js"
 import { approvalReviewAuthority } from "./approval-review-authority.js"
 import { makeApprovalReview } from "./approval-review.js"
 import { makeCodeModeHost } from "./code-mode-host.js"
@@ -546,16 +545,9 @@ export class ServerToolRegistry extends Context.Service<
         const declared =
           options.declareTree === true
             ? async () => {
-                const live = await runEffect(
-                  approvalPolicy.live({ runId: run.runId, authority: run.authority })
-                )
                 const names = treeToolNames(current, scopes)
                 return current
-                  .filter(
-                    (tool) =>
-                      names.has(tool.definition.name) &&
-                      toolRule(live, tool.definition) !== PERMISSION_RULE_DECISION.never
-                  )
+                  .filter((tool) => names.has(tool.definition.name))
                   .map((tool) => tool.entry(toolParametersJsonSchema, TOOL_DISPLAY_TITLE))
               }
             : guarded.entries

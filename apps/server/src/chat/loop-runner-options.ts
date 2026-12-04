@@ -92,6 +92,7 @@ export interface LoopChatRunnerOptions {
     "model" | "reasoningEffort" | "toolCallMiddlewares" | "mintMessageId"
   >
   readonly systemPrompt?: string | (() => string | PromiseLike<string>)
+  readonly globalInstructions?: () => string | undefined | PromiseLike<string | undefined>
   readonly localTime?: () => string
   readonly todoReminder?: (input: {
     readonly sessionId: string

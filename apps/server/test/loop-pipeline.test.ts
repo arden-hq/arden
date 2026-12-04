@@ -378,11 +378,10 @@ describe("2-phase loop pipeline", () => {
     const sent = requests[0]?.messages ?? []
     const sentOldUser = sent.find((m) => m.message_id === "u-old")
     expect(Array.isArray(sentOldUser?.content)).toBe(true)
-    expect(JSON.stringify(sentOldUser?.content)).not.toContain(TIME_SINCE_LAST_MESSAGE_CONTEXT)
+    expect(JSON.stringify(sentOldUser?.content)).toContain(TIME_SINCE_LAST_MESSAGE_CONTEXT)
 
     const sentOldAssistant = sent.find((m) => m.message_id === "a-old")
-    expect(String(sentOldAssistant?.content)).toContain("answer_block_read")
-    expect(String(sentOldAssistant?.content)).not.toContain("```arden:ui")
+    expect(sentOldAssistant?.content).toBe(answerBlockMarkdown)
 
     const sentJsonTool = sent.find((m) => m.message_id === "t-json")
     expect(String(sentJsonTool?.content)).toContain("[call id: json-call-1]")
@@ -475,5 +474,109 @@ describe("2-phase loop pipeline", () => {
       "Steered answer."
     ])
     expect(changes).toEqual([HISTORY_CHANGE_KIND.replace, HISTORY_CHANGE_KIND.append])
+  })
+
+  it("pins the session system prompt until compaction changes the leading anchor and appends global instruction updates as developer messages", async () => {
+    const requests: Array<ModelProviderRequest> = []
+    const provider: ModelProvider = {
+      protocolVersion: MODEL_PROVIDER_PROTOCOL,
+      stream: (request) => {
+        requests.push(request)
+        return [completedText(`Reply ${requests.length}.`)]
+      }
+    }
+    let promptCalls = 0
+    let promptVersion = "System v1"
+    let rulesText: string | undefined = "## Global instructions\n\nRule 1."
+
+    const runner = makeLoopChatRunner({
+      provider,
+      toolset: emptyToolset,
+      systemPrompt: () => {
+        promptCalls += 1
+        return promptVersion
+      },
+      globalInstructions: () => rulesText
+    })
+
+    const turn1 = await runToResult(
+      runner(
+        makeRunnerInput({
+          messages: [{ role: ROLE.user, message_id: "u-1", content: "First" }],
+          onCheckpoint: () => undefined
+        })
+      )
+    )
+    expect(promptCalls).toBe(1)
+    expect(requests[0]?.messages[0]).toEqual({ role: ROLE.system, content: "System v1" })
+    const turn1Dev = turn1.messages.filter((m) => m.role === ROLE.developer)
+    expect(turn1Dev).toHaveLength(1)
+    expect(turn1Dev[0]?.arden_context_source).toBe(DEVELOPER_CONTEXT_SOURCE.globalInstructions)
+    expect(String(turn1Dev[0]?.content)).toContain("Rule 1.")
+
+    promptVersion = "System v2"
+    const persistedTurn1 = turn1.messages.filter((m) => m.role !== ROLE.system)
+    const turn2 = await runToResult(
+      runner(
+        makeRunnerInput({
+          messages: [...persistedTurn1, { role: ROLE.user, message_id: "u-2", content: "Second" }],
+          onCheckpoint: () => undefined
+        })
+      )
+    )
+    expect(promptCalls).toBe(1)
+    expect(requests[1]?.messages[0]).toEqual({ role: ROLE.system, content: "System v1" })
+    expect(turn2.messages.filter((m) => m.role === ROLE.developer)).toHaveLength(1)
+
+    rulesText = undefined
+    const persistedTurn2 = turn2.messages.filter((m) => m.role !== ROLE.system)
+    const turn3 = await runToResult(
+      runner(
+        makeRunnerInput({
+          messages: [...persistedTurn2, { role: ROLE.user, message_id: "u-3", content: "Third" }],
+          onCheckpoint: () => undefined
+        })
+      )
+    )
+    expect(promptCalls).toBe(1)
+    expect(turn3.messages.filter((m) => m.role === ROLE.developer)).toHaveLength(1)
+
+    rulesText = "## Global instructions\n\nRule 2."
+    const persistedTurn3 = turn3.messages.filter((m) => m.role !== ROLE.system)
+    const turn4 = await runToResult(
+      runner(
+        makeRunnerInput({
+          messages: [...persistedTurn3, { role: ROLE.user, message_id: "u-4", content: "Fourth" }],
+          onCheckpoint: () => undefined
+        })
+      )
+    )
+    expect(promptCalls).toBe(1)
+    expect(requests[3]?.messages[0]).toEqual({ role: ROLE.system, content: "System v1" })
+    const turn4Dev = turn4.messages.filter((m) => m.role === ROLE.developer)
+    expect(turn4Dev).toHaveLength(2)
+    expect(String(turn4Dev[1]?.content)).toContain("Rule 2.")
+
+    const afterCompaction = await runToResult(
+      runner(
+        makeRunnerInput({
+          messages: [
+            {
+              role: ROLE.handoff,
+              message_id: "handoff-after-idle",
+              compaction: { kind: COMPACTION_KIND.sessionHandoff },
+              content: "Summary"
+            },
+            { role: ROLE.user, message_id: "u-5", content: "Fifth" }
+          ],
+          onCheckpoint: () => undefined
+        })
+      )
+    )
+    expect(promptCalls).toBe(2)
+    expect(requests[4]?.messages[0]).toEqual({ role: ROLE.system, content: "System v2" })
+    const afterDev = afterCompaction.messages.filter((m) => m.role === ROLE.developer)
+    expect(afterDev).toHaveLength(1)
+    expect(String(afterDev[0]?.content)).toContain("Rule 2.")
   })
 })

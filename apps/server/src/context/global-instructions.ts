@@ -3,9 +3,8 @@ import { Effect, Layer } from "effect"
 import { readFile, rm } from "node:fs/promises"
 import { dirname } from "node:path"
 import { isErrnoCode } from "../fs/private-store.js"
-import { baseSystemPrompt } from "../models/instructions.js"
 import { PROMPTS } from "../prompts/catalog.js"
-import { joinPromptSections, renderPromptSection } from "../prompts/format.js"
+import { renderPromptSection } from "../prompts/format.js"
 import { isRulesPage } from "../wiki/code-owned-pages.js"
 import { Wiki } from "../wiki/service.js"
 import type { PageRecord, Snapshot } from "../wiki/snapshot.js"
@@ -90,24 +89,19 @@ export const globalInstructionManifest = (
   ]
 }
 
-export const chatSystemPrompt = (
+export const renderGlobalInstructions = (
   assistantName: string,
   file: string,
   load: GlobalInstructionsLoad
-): string => {
+): string | undefined => {
+  if (load.kind === "failed") return undefined
   const rules = rulesText(load)
-  return (
-    joinPromptSections([
-      baseSystemPrompt(assistantName),
-      rules === undefined
-        ? undefined
-        : renderPromptSection(
-            "Global instructions",
-            [
-              PROMPTS.globalInstructions({ assistant_name: JSON.stringify(assistantName) }),
-              renderInstructionSource(file, "loaded", rules)
-            ].join("\n\n")
-          )
-    ]) ?? ""
+  if (rules === undefined) return ""
+  return renderPromptSection(
+    "Global instructions",
+    [
+      PROMPTS.globalInstructions({ assistant_name: JSON.stringify(assistantName) }),
+      renderInstructionSource(file, "loaded", rules)
+    ].join("\n\n")
   )
 }

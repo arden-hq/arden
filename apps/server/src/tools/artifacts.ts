@@ -735,10 +735,10 @@ export const answerBlockTools = Effect.gen(function* () {
       summary: "Reads an earlier interactive block in this chat and what you set on it.",
       discovery: { group: "output" },
       description:
-        "Read the full source of an earlier interactive block in this chat, and the values the person set on it, to change or reuse it. Older blocks appear in your history as one compact line naming their answer number and block number.",
+        "Read the full source of an earlier interactive block in this chat, and the values the person set on it, to change or reuse it.",
       parameters: params({
         answer: optInt(
-          "Which answer, counting back from the latest one that has an interactive block: 1 is the latest, 2 the one before it, as the compact line in the history names it. Defaults to 1.",
+          "Which answer, counting back from the latest one that has an interactive block: 1 is the latest, 2 the one before it. Defaults to 1.",
           1
         ),
         block: optInt("Which block of that message, from 1. Omit for all of them.", 1)

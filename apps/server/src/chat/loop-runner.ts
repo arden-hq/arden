@@ -26,8 +26,6 @@ import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { ladderDelayMs } from "@arden-hq/std/retry"
 import { randomUUID } from "node:crypto"
 import { Option, Schema } from "effect"
-import { projectAnswerBlocks } from "../context/answer-blocks.js"
-import { projectCurrentIdleGap } from "../context/idle-gap.js"
 import {
   isRuntimeContextSource,
   presentedRuntimeState,
@@ -162,15 +160,65 @@ const observeModelRequests =
 const toLoopMessages = (messages: ReadonlyArray<ChatRunnerMessage>): ReadonlyArray<ChatMessage> =>
   messages.map((message) => ({ ...message }))
 
+const MAX_CACHED_SYSTEM_PROMPTS = 128
+
+interface SessionSystemPromptCache {
+  readonly read: (sessionId: string, anchor: string) => string | undefined
+  readonly remember: (sessionId: string, anchor: string, content: string) => void
+}
+
+const makeSessionSystemPromptCache = (): SessionSystemPromptCache => {
+  const entries = new Map<string, { readonly anchor: string; readonly content: string }>()
+  return {
+    read: (sessionId, anchor) => {
+      const entry = entries.get(sessionId)
+      if (entry === undefined || entry.anchor !== anchor) return undefined
+      entries.delete(sessionId)
+      entries.set(sessionId, entry)
+      return entry.content
+    },
+    remember: (sessionId, anchor, content) => {
+      entries.delete(sessionId)
+      entries.set(sessionId, { anchor, content })
+      if (entries.size > MAX_CACHED_SYSTEM_PROMPTS) {
+        const oldest = entries.keys().next()
+        if (!oldest.done) entries.delete(oldest.value)
+      }
+    }
+  }
+}
+
+const firstNonSystemId = (messages: ReadonlyArray<ChatMessage>): string | undefined =>
+  messages.find((message) => message.role !== ROLE.system && typeof message.message_id === "string")
+    ?.message_id
+
+const leadingSystemContent = (messages: ReadonlyArray<ChatMessage>): string | undefined => {
+  const first = messages[0]
+  return first?.role === ROLE.system && typeof first.content === "string"
+    ? first.content
+    : undefined
+}
+
 const initialMessages = async (
   input: ChatRunnerInput,
-  systemPrompt: LoopChatRunnerOptions["systemPrompt"]
+  systemPrompt: LoopChatRunnerOptions["systemPrompt"],
+  cache: SessionSystemPromptCache
 ): Promise<ReadonlyArray<ChatMessage>> => {
-  const resolved = typeof systemPrompt === "function" ? await systemPrompt() : systemPrompt
-  return [
-    ...(resolved === undefined ? [] : [{ role: ROLE.system, content: resolved }]),
-    ...toLoopMessages(input.messages)
-  ]
+  const messages = toLoopMessages(input.messages)
+  const anchor = firstNonSystemId(messages)
+  if (messages[0]?.role === ROLE.system) {
+    const existing = leadingSystemContent(messages)
+    if (existing !== undefined && anchor !== undefined) {
+      cache.remember(input.sessionId, anchor, existing)
+    }
+    return messages
+  }
+  if (systemPrompt === undefined) return messages
+  const cached = anchor === undefined ? undefined : cache.read(input.sessionId, anchor)
+  const resolved =
+    cached ?? (typeof systemPrompt === "function" ? await systemPrompt() : systemPrompt)
+  if (anchor !== undefined) cache.remember(input.sessionId, anchor, resolved)
+  return [{ role: ROLE.system, content: resolved }, ...messages]
 }
 
 const tokenCount = (value: number | undefined): number =>
@@ -288,6 +336,22 @@ const makeToolHistoryRepairProjection = (
     return { ...request, messages: repair.messages }
   }
 }
+
+const makeGlobalInstructionsStep =
+  (
+    load: NonNullable<LoopChatRunnerOptions["globalInstructions"]>,
+    input: ChatRunnerInput
+  ): CanonicalHistoryStep =>
+  async (context) => {
+    const content = await load()
+    if (content === undefined) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+    return developerContextUpdate({
+      messages: context.messages,
+      input,
+      source: DEVELOPER_CONTEXT_SOURCE.globalInstructions,
+      content
+    })
+  }
 
 const makeStepLimitStep =
   (input: ChatRunnerInput, maxSteps: number): CanonicalHistoryStep =>
@@ -467,10 +531,20 @@ const makeSystemContextStep = (
   }
 }
 
-export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
-  async function* loopChatRunner(originalInput: ChatRunnerInput): AsyncIterable<AgentStreamEvent> {
+export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner => {
+  const systemPrompts = makeSessionSystemPromptCache()
+  return async function* loopChatRunner(
+    originalInput: ChatRunnerInput
+  ): AsyncIterable<AgentStreamEvent> {
     await originalInput.executionBudget()
     const input = originalInput
+    const rememberSystemPrefix = (messages: ReadonlyArray<ChatMessage>): void => {
+      const content = leadingSystemContent(messages)
+      const anchor = firstNonSystemId(messages)
+      if (content !== undefined && anchor !== undefined) {
+        systemPrompts.remember(input.sessionId, anchor, content)
+      }
+    }
     const localInstructions =
       config.localInstructions === undefined
         ? undefined
@@ -616,6 +690,9 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
                   input
                 )
               ]),
+          ...(config.globalInstructions === undefined
+            ? []
+            : [makeGlobalInstructionsStep(config.globalInstructions, input)]),
           ...(localInstructions === undefined ? [] : [localInstructions.canonicalStep]),
           ...(config.systemContext === undefined
             ? []
@@ -638,8 +715,6 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
         ],
         projectModelRequest: [
           (request) => ({ ...request, messages: labelToolResults(request.messages) }),
-          (request) => ({ ...request, messages: projectAnswerBlocks(request.messages) }),
-          (request) => ({ ...request, messages: projectCurrentIdleGap(request.messages) }),
           makeToolHistoryRepairProjection(config.onOrphanToolOutputs, input),
           ...(config.config?.projectModelRequest ?? []),
           (request) => {
@@ -676,6 +751,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
           ...config.agentOptions?.hooks,
           onResponse: async (response, messages, change) => {
             seenMessages = messages
+            rememberSystemPrefix(messages)
             await meter.measure("accounting", () =>
               input.recordModelUsage({
                 sampleId: meter.sampleId(),
@@ -704,6 +780,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
             await config.agentOptions?.hooks?.onResponse?.(response, messages, change)
           },
           onCheckpoint: async (messages, change) => {
+            rememberSystemPrefix(messages)
             if (!input.signal.aborted)
               await input.checkpointMessages(messages, context, undefined, change)
             await config.agentOptions?.hooks?.onCheckpoint?.(messages, change)
@@ -754,10 +831,13 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
 
     const output = await config.output?.(input)
     try {
-      for await (const event of agent.stream(await initialMessages(input, config.systemPrompt), {
-        signal: input.signal,
-        ...(output === undefined ? {} : { output })
-      })) {
+      for await (const event of agent.stream(
+        await initialMessages(input, config.systemPrompt, systemPrompts),
+        {
+          signal: input.signal,
+          ...(output === undefined ? {} : { output })
+        }
+      )) {
         if (
           !("_tag" in event) &&
           event.stop_reason === StopReason.END_TURN &&
@@ -777,3 +857,4 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
       meter.endPreparation(false)
     }
   }
+}

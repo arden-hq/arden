@@ -76,7 +76,7 @@ export const latestHumanText = (messages: ReadonlyArray<ContentEnvelope>): strin
 const TABLE_RULE = /^\|(?:\s*-+\s*\|)+$/
 const compacted = new Map<string, string>()
 
-export const compactAnswerBlock = (body: string): string => {
+const compactAnswerBlock = (body: string): string => {
   const known = compacted.get(body)
   if (known !== undefined) return known
   const lines = answerBlockText(body)

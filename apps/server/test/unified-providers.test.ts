@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { Effect } from "effect"
 import { checkChatEndpoint, providerCapabilities } from "../src/models/endpoints/chat.js"
 import { checkGeminiEmbeddingEndpoint } from "../src/embedding/gemini.js"
@@ -6,7 +6,7 @@ import {
   makeOpenAiApiTranscription,
   OPENAI_API_BASE_URL
 } from "../src/providers/openai-api/route.js"
-import { ANTHROPIC_BASE_URL } from "../src/providers/anthropic/route.js"
+import { ANTHROPIC_BASE_URL, anthropicProvider } from "../src/providers/anthropic/route.js"
 import { GEMINI_BASE_URL } from "../src/providers/gemini/route.js"
 import { parseSettings } from "../src/serve/settings.js"
 import { modelsFor } from "../src/serve/models.js"
@@ -148,6 +148,87 @@ describe("unified providers", () => {
     if (result.result === "works") {
       expect(result.models.map((m) => m.id)).toEqual(["claude-opus-5-5", "claude-sonnet-4-6"])
     }
+  })
+
+  it("logs a structured warning when Anthropic reports thinking_dropped input_transformations", async () => {
+    const drops = [{ path: "messages[1].content[0]", reason: "invalid_signature" }]
+    const fetch: typeof globalThis.fetch = async (input) => {
+      if (String(input) === `${ANTHROPIC_BASE_URL}/messages`) {
+        return sse([
+          {
+            type: "message_start",
+            message: {
+              model: "claude-sonnet-4-6",
+              usage: { input_tokens: 12 },
+              input_transformations: [
+                {
+                  type: "thinking_dropped",
+                  path: "messages[1].content[0]",
+                  reason: "invalid_signature"
+                }
+              ]
+            }
+          },
+          { type: "content_block_start", index: 0, content_block: { type: "text", text: "OK" } },
+          { type: "content_block_stop", index: 0 },
+          {
+            type: "message_delta",
+            delta: { stop_reason: "end_turn" },
+            usage: { output_tokens: 1 }
+          },
+          { type: "message_stop" }
+        ])
+      }
+      return new Response(null, { status: 404 })
+    }
+    const provider = anthropicProvider({
+      baseUrl: ANTHROPIC_BASE_URL,
+      key: "sk-ant-test",
+      fetch,
+      providerId: "anthropic",
+      models: [
+        {
+          id: "claude-sonnet-4-6",
+          contextLimit: 200_000,
+          outputCap: 16_384,
+          reasoningEfforts: ["none", "low", "medium", "high", "max"],
+          compat: { imageInput: true, structuredOutput: "json_schema" }
+        }
+      ]
+    })
+    const logged: Array<ReadonlyArray<unknown>> = []
+    const logSpy = vi
+      .spyOn(console, "log")
+      .mockImplementation((...args: ReadonlyArray<unknown>) => {
+        logged.push(args)
+      })
+    const warnSpy = vi
+      .spyOn(console, "warn")
+      .mockImplementation((...args: ReadonlyArray<unknown>) => {
+        logged.push(args)
+      })
+    try {
+      for await (const _item of await provider.stream({
+        model: "claude-sonnet-4-6",
+        messages: [{ role: "user", content: "Hi" }],
+        tools: []
+      })) {
+        void _item
+      }
+    } finally {
+      logSpy.mockRestore()
+      warnSpy.mockRestore()
+    }
+    const warning = logged.find((entry) =>
+      entry.some((part) => String(part).includes("Anthropic dropped thinking blocks"))
+    )
+    expect(warning).toBeDefined()
+    expect(warning?.at(-1)).toEqual({
+      providerId: "anthropic",
+      model: "claude-sonnet-4-6",
+      count: 1,
+      drops
+    })
   })
 
   it("auto-discovers and verifies Gemini chat and native embeddings", async () => {

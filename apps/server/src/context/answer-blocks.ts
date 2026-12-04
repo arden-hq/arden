@@ -1,16 +1,19 @@
 import { CONTENT_BLOCK_TYPE } from "@arden-hq/loop"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { answerBlockBodies, replaceAnswerBlocks } from "@arden-hq/protocol/chat"
-import { isWrittenByPerson } from "../persistence/transcript/model.js"
-import { compactAnswerBlock } from "../persistence/transcript/content.js"
+import { answerBlockBodies } from "@arden-hq/protocol/chat"
 
 interface HistoryMessage {
   readonly role: string
   readonly content?: unknown
 }
 
-const answerBlockReference = (answer: number, block: number): string =>
-  `(answer_block_read: answer ${answer}, block ${block})`
+const isTextBlock = (block: unknown): block is { readonly type: "text"; readonly text: string } =>
+  typeof block === "object" &&
+  block !== null &&
+  "type" in block &&
+  block.type === CONTENT_BLOCK_TYPE.text &&
+  "text" in block &&
+  typeof block.text === "string"
 
 const messageText = (message: HistoryMessage): string => {
   if (typeof message.content === "string") return message.content
@@ -36,64 +39,3 @@ export const answerMessagesNewestFirst = <Message extends HistoryMessage>(
   answerIndexesNewestFirst(messages).flatMap((index) => messages[index] ?? [])
 
 export const answerMessageText = messageText
-
-const answerNumbers = (messages: ReadonlyArray<HistoryMessage>): ReadonlyMap<number, number> =>
-  new Map(answerIndexesNewestFirst(messages).map((index, position) => [index, position + 1]))
-
-export const projectAnswerBlocks = <Message extends HistoryMessage>(
-  messages: ReadonlyArray<Message>
-): ReadonlyArray<Message> => {
-  const latestUser = messages.findLastIndex((message) => isWrittenByPerson(message))
-  const latestAnswer = messages.findLastIndex(
-    (message, index) => index < latestUser && message.role === ROLE.assistant && hasText(message)
-  )
-  const numbers = answerNumbers(messages)
-  return messages.map((message, index) => {
-    const number = numbers.get(index)
-    return message.role !== ROLE.assistant ||
-      index === latestAnswer ||
-      index > latestUser ||
-      number === undefined
-      ? message
-      : withCompactBlocks(message, number)
-  })
-}
-
-const hasText = (message: HistoryMessage): boolean =>
-  Array.isArray(message.content)
-    ? message.content.some((block: unknown) => isTextBlock(block) && block.text.trim().length > 0)
-    : typeof message.content === "string" && message.content.trim().length > 0
-
-const isTextBlock = (block: unknown): block is { readonly type: "text"; readonly text: string } =>
-  typeof block === "object" &&
-  block !== null &&
-  "type" in block &&
-  block.type === CONTENT_BLOCK_TYPE.text &&
-  "text" in block &&
-  typeof block.text === "string"
-
-const withCompactBlocks = <Message extends HistoryMessage>(
-  message: Message,
-  answer: number
-): Message => {
-  let ordinal = 0
-  const compact = (markdown: string): string =>
-    replaceAnswerBlocks(markdown, (body) => {
-      ordinal += 1
-      return `${compactAnswerBlock(body)} ${answerBlockReference(answer, ordinal)}`
-    })
-  const content = message.content
-  if (typeof content === "string") {
-    const text = compact(content)
-    return text === content ? message : { ...message, content: text }
-  }
-  if (!Array.isArray(content)) return message
-  const blocks = content.map((block: unknown) => {
-    if (!isTextBlock(block)) return block
-    const text = compact(block.text)
-    return text === block.text ? block : { ...block, text }
-  })
-  return blocks.some((block, index) => block !== content[index])
-    ? { ...message, content: blocks }
-    : message
-}

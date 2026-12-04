@@ -10,7 +10,7 @@ import {
 } from "@arden-hq/loop/providers/anthropic-messages"
 import { ProviderError, unreachableMessage } from "@arden-hq/loop/provider-kit"
 import { parseJsonBody } from "@arden-hq/protocol/common"
-import { Option, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import {
   DiscoveryError,
   UnreachableError,
@@ -159,7 +159,17 @@ export const anthropicProvider = (input: {
         auth,
         thinkingMode: thinkingModeFor(model.id),
         structuredOutput: true,
-        imageInput: true
+        imageInput: true,
+        onThinkingDropped: (drops) => {
+          Effect.runSync(
+            Effect.logWarning("Anthropic dropped thinking blocks", {
+              providerId: input.providerId,
+              model: model.id,
+              count: drops.length,
+              drops
+            })
+          )
+        }
       })
     ])
   )

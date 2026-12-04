@@ -163,7 +163,7 @@ totals = Summary([Formula("Final balance", balance, {m: $monthly, r: $rate / 100
 - A JSON tool result in this chat opens with `[call id: <id>]`; read a value from it instead of retyping it: `price = Query("tool_result", {call: "<id>", path: "items.0.price"}, null)`, then use `price` like any value.
 - The path is dot-separated, a number picks a list item, and an empty path is the whole result; the call id and path are plain strings.
 - `tool_result` is the only Query a block may use: it reads, never calls a tool, and has no refresh; `Mutation` is not allowed.
-- An older block shows in your history as one line ending in `(answer_block_read: answer N, block M)`; call `answer_block_read` with those values for its full source before you change or reuse it.
+- Call `answer_block_read` (`answer` counts back from the latest answer with an interactive block: 1 is the latest, `block` counts from 1 within that answer) to inspect the current values the person set on an earlier block before you change or reuse it.
 
 ## Examples
 

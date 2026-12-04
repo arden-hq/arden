@@ -31,6 +31,7 @@ import type {
 import type { ChatRunnerInput } from "./runner-contract.js"
 
 export const DEVELOPER_CONTEXT_SOURCE = {
+  globalInstructions: "global_instructions",
   localInstructions: "local_instructions",
   localTime: "local_time",
   stepLimit: "step_limit"
@@ -39,6 +40,7 @@ type DeveloperContextSource =
   (typeof DEVELOPER_CONTEXT_SOURCE)[keyof typeof DEVELOPER_CONTEXT_SOURCE]
 
 const DEVELOPER_CONTEXT_LABEL: Readonly<Record<DeveloperContextSource, string>> = {
+  global_instructions: "global instructions",
   local_instructions: "local instructions",
   local_time: "local time",
   step_limit: "step limit"
