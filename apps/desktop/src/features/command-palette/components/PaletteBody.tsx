@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import {
   nameText,
   type ChatSearchByMessage,
@@ -37,7 +37,9 @@ import {
   type CommandView,
   type Crumb
 } from "@/lib/menu/commandEntries/types";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import { useLatest } from "@/lib/react/useLatest";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
 import {
@@ -87,7 +89,7 @@ function spaceChatsView(space: SpaceActionTarget, chats: readonly SessionListIte
         hint: formatRelativePast(chat.last_activity),
         icon: MessageSquare,
         run: () => navigateToSession(chat.session_id),
-        search: `${label.toLowerCase()} chat ${space.title.toLowerCase()}`
+        search: label.toLowerCase()
       };
     })
   };
@@ -196,26 +198,125 @@ function useSpacePaletteEntry(): CommandEntry | null {
   }, [key, kind, currentSessionId, pendingSessionId, detailByKey, writable, overview, sessions]);
 }
 
+const preventMouseDown = (event: React.MouseEvent): void => {
+  event.preventDefault();
+};
+
+const PaletteEntryRow = memo(function PaletteEntryRow({
+  entry,
+  onActivate
+}: {
+  readonly entry: CommandEntry;
+  readonly onActivate: (entry: CommandEntry) => void;
+}): React.JSX.Element {
+  const Icon = entry.icon;
+  return (
+    <Command.Item
+      asChild
+      value={entry.id}
+      id={`${LIST_ID}-opt-${entry.id}`}
+      onMouseDown={preventMouseDown}
+      onSelect={() => onActivate(entry)}
+    >
+      <ListRow
+        look="palette"
+        data-picker-row="true"
+        lead={
+          entry.space !== undefined && !entry.hint ? (
+            <SpaceStateMark spaceKey={entry.space} size={ICON.MD} />
+          ) : (
+            <Icon size={ICON.MD} />
+          )
+        }
+        label={entry.label}
+        shortcut={entry.shortcut}
+        end={
+          entry.hint || entry.children
+            ? {
+                kind: entry.children ? "chevron" : "value",
+                node: (
+                  <>
+                    {entry.hint && (
+                      <span className={HINT_CLASS}>
+                        {entry.space === undefined ? (
+                          entry.hint
+                        ) : (
+                          <SpaceName spaceKey={entry.space}>{entry.hint}</SpaceName>
+                        )}
+                      </span>
+                    )}
+                    {entry.children && (
+                      <ChevronRight size={ICON.XS} className="flex-none text-muted" aria-hidden />
+                    )}
+                  </>
+                )
+              }
+            : undefined
+        }
+      />
+    </Command.Item>
+  );
+});
+
+const PaletteHitRow = memo(function PaletteHitRow({
+  chat,
+  onOpenHit
+}: {
+  readonly chat: ChatSearchByMessage;
+  readonly onOpenHit: (chat: ChatSearchByMessage) => void;
+}): React.JSX.Element {
+  const id = hitValue(chat);
+  return (
+    <Command.Item
+      asChild
+      value={id}
+      id={`${LIST_ID}-opt-${id}`}
+      onMouseDown={preventMouseDown}
+      onSelect={() => onOpenHit(chat)}
+    >
+      <ListRow
+        look="palette"
+        density="tall"
+        data-picker-row="true"
+        lead={<MessageSquare size={ICON.MD} />}
+        label={
+          <SearchMarked
+            text={protocolChatName(nameText(chat.session_name))}
+            ranges={chat.name_ranges}
+          />
+        }
+        detail={<SearchMarked text={chat.hit.snippet} ranges={chat.hit.ranges} />}
+        end={{
+          kind: "value",
+          node: <span className={HINT_CLASS}>{formatRelativePast(chat.hit.created_at)}</span>
+        }}
+      />
+    </Command.Item>
+  );
+});
+
 export function PaletteBody({
-  query,
-  setQuery,
-  index,
-  setIndex,
-  crumbs,
-  setCrumbs,
+  opened,
   onClose
 }: {
-  query: string;
-  setQuery: (q: string) => void;
-  index: number;
-  setIndex: React.Dispatch<React.SetStateAction<number>>;
-  crumbs: Crumb[];
-  setCrumbs: React.Dispatch<React.SetStateAction<Crumb[]>>;
-  onClose: () => void;
+  readonly opened: { readonly query: string } | null;
+  readonly onClose: () => void;
 }): React.JSX.Element {
+  const [query, setQuery] = useState(() => opened?.query ?? "");
+  const [index, setIndex] = useState(0);
+  const [crumbs, setCrumbs] = useState<Crumb[]>(NO_CRUMBS);
+  const lastOpenedRef = useRef(opened);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   useScrollFade(listRef, true);
+  useAfterLayout(() => {
+    if (opened !== null && opened !== lastOpenedRef.current) {
+      lastOpenedRef.current = opened;
+      setQuery(opened.query);
+      setIndex(0);
+      setCrumbs(NO_CRUMBS);
+    }
+  }, [opened]);
   const appEntries = useEntries();
   const spaceEntry = useSpacePaletteEntry();
   const rootEntries = useMemo(
@@ -229,45 +330,63 @@ export function PaletteBody({
   const liveCrumbs = staleCrumbs ? NO_CRUMBS : crumbs;
   const found = useMemo(() => filterEntries(view.entries, query), [view.entries, query]);
   const search = useChatSearch(query, liveCrumbs.length === 0);
-  const filtered = useMemo(
-    () => [
-      ...found,
-      ...search.titles.flatMap((chat) =>
-        found.some((entry) => entry.id === `session:${chat.session_id}`) ? [] : [titleEntry(chat)]
-      )
-    ],
-    [found, search.titles]
-  );
+  const filtered = useMemo(() => {
+    if (search.titles.length === 0) return found;
+    const seen = new Set(found.map((entry) => entry.id));
+    const extras = search.titles.flatMap((chat) =>
+      seen.has(`session:${chat.session_id}`) ? [] : [titleEntry(chat)]
+    );
+    return extras.length === 0 ? found : [...found, ...extras];
+  }, [found, search.titles]);
   const grouped = useMemo(() => groupBySection(filtered), [filtered]);
-  const values = [...filtered.map((entry) => entry.id), ...search.hits.map(hitValue)];
+  const values = useMemo(
+    () => [...filtered.map((entry) => entry.id), ...search.hits.map(hitValue)],
+    [filtered, search.hits]
+  );
+  const valueIndex = useMemo(() => new Map(values.map((value, at) => [value, at])), [values]);
   useFocusWhen(true, () => inputRef.current?.focus());
 
-  const changeQuery = useCallback(
-    (next: string) => {
-      setQuery(next);
-      setIndex(0);
+  const changeQuery = useCallback((next: string) => {
+    setQuery(next);
+    setIndex(0);
+  }, []);
+
+  const liveCrumbsRef = useLatest(liveCrumbs);
+  const queryRef = useLatest(query);
+
+  const activate = useCallback(
+    (entry: CommandEntry) => {
+      if (entry.children) {
+        setCrumbs([...liveCrumbsRef.current, { id: entry.id, label: entry.label }]);
+        setQuery("");
+        setIndex(0);
+        return;
+      }
+      if (entry.run) {
+        onClose();
+        dismissTopBlockingOverlay();
+        void entry.run();
+      }
     },
-    [setIndex, setQuery]
+    [liveCrumbsRef, onClose]
   );
 
-  const activate = (entry: CommandEntry) => {
-    if (entry.children) {
-      setCrumbs([...liveCrumbs, { id: entry.id, label: entry.label }]);
-      changeQuery("");
-      return;
-    }
-    if (entry.run) {
+  const openHit = useCallback(
+    (chat: ChatSearchByMessage) => {
       onClose();
       dismissTopBlockingOverlay();
-      void entry.run();
-    }
-  };
+      openChatHit(chat, queryRef.current);
+    },
+    [onClose, queryRef]
+  );
 
-  const openHit = (chat: ChatSearchByMessage) => {
-    onClose();
-    dismissTopBlockingOverlay();
-    openChatHit(chat, query);
-  };
+  const onValueChange = useCallback(
+    (value: string) => {
+      const nextIndex = valueIndex.get(value);
+      if (nextIndex !== undefined) setIndex(nextIndex);
+    },
+    [valueIndex]
+  );
 
   const safe = values.length === 0 ? 0 : Math.min(Math.max(index, 0), values.length - 1);
   const selectedValue = values[safe] ?? "";
@@ -275,10 +394,7 @@ export function PaletteBody({
   return (
     <Command
       value={selectedValue}
-      onValueChange={(value) => {
-        const nextIndex = values.indexOf(value);
-        if (nextIndex >= 0) setIndex(nextIndex);
-      }}
+      onValueChange={onValueChange}
       shouldFilter={false}
       loop
       className="contents"
@@ -324,60 +440,9 @@ export function PaletteBody({
                 heading={<span className="picker-layout__heading">{SECTION_LABEL[section]}</span>}
                 className={GROUP_CLASS}
               >
-                {items.map((entry) => {
-                  const Icon = entry.icon;
-                  return (
-                    <Command.Item
-                      key={entry.id}
-                      asChild
-                      value={entry.id}
-                      keywords={entry.search.split(" ")}
-                      id={`${LIST_ID}-opt-${entry.id}`}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onSelect={() => activate(entry)}
-                    >
-                      <ListRow
-                        look="palette"
-                        lead={
-                          entry.space !== undefined && !entry.hint ? (
-                            <SpaceStateMark spaceKey={entry.space} size={ICON.MD} />
-                          ) : (
-                            <Icon size={ICON.MD} />
-                          )
-                        }
-                        label={entry.label}
-                        shortcut={entry.shortcut}
-                        end={
-                          entry.hint || entry.children
-                            ? {
-                                kind: entry.children ? "chevron" : "value",
-                                node: (
-                                  <>
-                                    {entry.hint && (
-                                      <span className={HINT_CLASS}>
-                                        {entry.space === undefined ? (
-                                          entry.hint
-                                        ) : (
-                                          <SpaceName spaceKey={entry.space}>{entry.hint}</SpaceName>
-                                        )}
-                                      </span>
-                                    )}
-                                    {entry.children && (
-                                      <ChevronRight
-                                        size={ICON.XS}
-                                        className="flex-none text-muted"
-                                        aria-hidden
-                                      />
-                                    )}
-                                  </>
-                                )
-                              }
-                            : undefined
-                        }
-                      />
-                    </Command.Item>
-                  );
-                })}
+                {items.map((entry) => (
+                  <PaletteEntryRow key={entry.id} entry={entry} onActivate={activate} />
+                ))}
               </Command.Group>
             ))
           )}
@@ -387,35 +452,7 @@ export function PaletteBody({
               className={GROUP_CLASS}
             >
               {search.hits.map((chat) => (
-                <Command.Item
-                  key={hitValue(chat)}
-                  asChild
-                  value={hitValue(chat)}
-                  id={`${LIST_ID}-opt-${hitValue(chat)}`}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onSelect={() => openHit(chat)}
-                >
-                  <ListRow
-                    look="palette"
-                    density="tall"
-                    lead={<MessageSquare size={ICON.MD} />}
-                    label={
-                      <SearchMarked
-                        text={protocolChatName(nameText(chat.session_name))}
-                        ranges={chat.name_ranges}
-                      />
-                    }
-                    detail={<SearchMarked text={chat.hit.snippet} ranges={chat.hit.ranges} />}
-                    end={{
-                      kind: "value",
-                      node: (
-                        <span className={HINT_CLASS}>
-                          {formatRelativePast(chat.hit.created_at)}
-                        </span>
-                      )
-                    }}
-                  />
-                </Command.Item>
+                <PaletteHitRow key={hitValue(chat)} chat={chat} onOpenHit={openHit} />
               ))}
             </Command.Group>
           )}

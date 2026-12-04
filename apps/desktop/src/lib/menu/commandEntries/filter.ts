@@ -1,6 +1,35 @@
 import { UI_ROLE } from "@/stores/message-types";
 import { SECTION_ORDER, type CommandEntry } from "@/lib/menu/commandEntries/types";
 
+const HIDDEN_BY_DEFAULT: ReadonlySet<CommandEntry["section"]> = new Set([
+  "session",
+  "space",
+  "automation"
+]);
+const DEFAULT_SECTION_LIMIT: Record<CommandEntry["section"], number | undefined> = {
+  suggested: 30,
+  open: undefined,
+  space: undefined,
+  automation: undefined,
+  appearance: undefined,
+  provider: undefined,
+  model: undefined,
+  session: 6,
+  system: undefined
+};
+const SEARCH_TOTAL_LIMIT = 30;
+const SEARCH_SECTION_LIMIT: Record<CommandEntry["section"], number> = {
+  suggested: SEARCH_TOTAL_LIMIT,
+  open: SEARCH_TOTAL_LIMIT,
+  space: 12,
+  automation: 12,
+  appearance: SEARCH_TOTAL_LIMIT,
+  provider: SEARCH_TOTAL_LIMIT,
+  model: SEARCH_TOTAL_LIMIT,
+  session: 12,
+  system: SEARCH_TOTAL_LIMIT
+};
+
 export function lastAssistantId(
   order: string[],
   messages: Map<string, { role: string }>
@@ -14,22 +43,40 @@ export function lastAssistantId(
 
 export function filterEntries(entries: CommandEntry[], query: string): CommandEntry[] {
   const q = query.trim().toLowerCase();
-  let filtered: CommandEntry[];
+  const buckets = new Map<CommandEntry["section"], CommandEntry[]>();
   if (!q) {
-    const HIDDEN_BY_DEFAULT = new Set(["session", "space", "automation"]);
-    const acts = entries.filter((e) => !HIDDEN_BY_DEFAULT.has(e.section));
-    const sess = entries.filter((e) => e.section === "session").slice(0, 6);
-    filtered = [...acts, ...sess];
-  } else {
-    const tokens = q.split(/\s+/);
-    filtered = entries.filter((e) => tokens.every((t) => e.search.includes(t)));
+    for (const entry of entries) {
+      if (HIDDEN_BY_DEFAULT.has(entry.section) && entry.section !== "session") continue;
+      const bucket = buckets.get(entry.section) ?? [];
+      const limit = DEFAULT_SECTION_LIMIT[entry.section];
+      if (limit !== undefined && bucket.length >= limit) continue;
+      bucket.push(entry);
+      buckets.set(entry.section, bucket);
+    }
+    const out: CommandEntry[] = [];
+    for (const section of SECTION_ORDER) {
+      const items = buckets.get(section);
+      if (items !== undefined) out.push(...items);
+    }
+    return out;
   }
-  const sectionRank = new Map(SECTION_ORDER.map((s, i) => [s, i]));
-  return filtered.sort((a, b) => {
-    const sa = sectionRank.get(a.section) ?? SECTION_ORDER.length;
-    const sb = sectionRank.get(b.section) ?? SECTION_ORDER.length;
-    return sa - sb;
-  });
+  const tokens = q.split(/\s+/);
+  for (const entry of entries) {
+    const bucket = buckets.get(entry.section) ?? [];
+    if (bucket.length >= SEARCH_SECTION_LIMIT[entry.section]) continue;
+    if (!tokens.every((token) => entry.search.includes(token))) continue;
+    bucket.push(entry);
+    buckets.set(entry.section, bucket);
+  }
+  const out: CommandEntry[] = [];
+  for (const section of SECTION_ORDER) {
+    const items = buckets.get(section);
+    if (items === undefined) continue;
+    const remaining = SEARCH_TOTAL_LIMIT - out.length;
+    if (remaining <= 0) break;
+    out.push(...(items.length > remaining ? items.slice(0, remaining) : items));
+  }
+  return out;
 }
 
 export function groupBySection(entries: CommandEntry[]): {

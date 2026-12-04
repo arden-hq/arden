@@ -1,5 +1,5 @@
 import { sessionApprovalMode } from "@arden-hq/protocol/permissions";
-import { useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import type { SessionPermission } from "@arden-hq/protocol/permissions";
 import { DEFAULT_APPROVAL_MODE } from "@arden-hq/protocol/permissions";
@@ -41,7 +41,6 @@ export function useChatPermission(sessionId: string | null): {
   const request = `${sessionId}\u0000${connected}\u0000${permissionRevision}`;
   const [held, setHeld] = useState<HeldPermission | null>(null);
   const state = held?.request === request ? held.state : LOADING;
-  const setState = (next: PermissionState) => setHeld({ request, state: next });
   const generation = useRef(0);
   useAsyncWork(
     (signal) => {
@@ -67,32 +66,38 @@ export function useChatPermission(sessionId: string | null): {
       : DEFAULT_APPROVAL_MODE;
   const mode = savedMode;
   const lock = permissionLock(sessionId, state);
-  const setMode = (next: ChatApprovalMode) => {
-    if (lock !== undefined || next === mode) return;
-    if (sessionId === null || permission?.kind !== "chat") return;
-    const current = ++generation.current;
-    setState({ kind: "saving", permission });
-    void setSessionPermission(sessionId, next).then(
-      (saved) => {
-        if (generation.current !== current) return;
-        setState({ kind: "ready", permission: saved });
-      },
-      (error: unknown) => {
-        if (generation.current !== current) return;
-        setState({ kind: "ready", permission });
-        useStore
-          .getState()
-          .setError(
-            `Couldn’t save permission settings. ${reportActionFailure("change chat approval mode", error, { context: { sessionId, next } })}`
-          );
-      }
-    );
-  };
-  return {
-    mode,
-    lock,
-    setMode
-  };
+  const setMode = useCallback(
+    (next: ChatApprovalMode) => {
+      if (lock !== undefined || next === mode) return;
+      if (sessionId === null || permission?.kind !== "chat") return;
+      const current = ++generation.current;
+      setHeld({ request, state: { kind: "saving", permission } });
+      void setSessionPermission(sessionId, next).then(
+        (saved) => {
+          if (generation.current !== current) return;
+          setHeld({ request, state: { kind: "ready", permission: saved } });
+        },
+        (error: unknown) => {
+          if (generation.current !== current) return;
+          setHeld({ request, state: { kind: "ready", permission } });
+          useStore
+            .getState()
+            .setError(
+              `Couldn’t save permission settings. ${reportActionFailure("change chat approval mode", error, { context: { sessionId, next } })}`
+            );
+        }
+      );
+    },
+    [lock, mode, permission, request, sessionId]
+  );
+  return useMemo(
+    () => ({
+      mode,
+      lock,
+      setMode
+    }),
+    [mode, lock, setMode]
+  );
 }
 
 function permissionLock(sessionId: string | null, state: PermissionState): string | undefined {

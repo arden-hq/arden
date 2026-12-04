@@ -1,8 +1,11 @@
 import "@/components/layout/row-list.css";
 import {
-  createElement,
+  useRef,
+  useState,
   type ElementType,
+  type FocusEvent,
   type HTMLAttributes,
+  type PointerEvent,
   type ReactNode,
   type Ref
 } from "react";
@@ -12,8 +15,9 @@ import { Collapse } from "@/components/ui/Collapse";
 import { EndSlot } from "@/components/ui/EndSlot";
 import { endMarks, type LineEnd } from "@/components/ui/lineEnd";
 import { RowShortcut, type ShortcutKeys } from "@/components/ui/Kbd";
-import { Tooltip } from "@/components/ui/Tooltip";
-import { useTruncatedWithin } from "@/hooks/useTruncated";
+import { AnchoredTooltip, Tooltip } from "@/components/ui/Tooltip";
+import { useMergedRef } from "@/hooks/useMergedRef";
+import { truncatedTextWithin } from "@/hooks/useTruncated";
 import { pressableRow } from "@/lib/dom/rowButton";
 import { withCssVars } from "@/lib/dom/cssVars";
 
@@ -77,6 +81,7 @@ export type ListRowProps = Omit<HTMLAttributes<HTMLElement>, "children"> &
   };
 
 export function ListRow({
+  ref,
   as = "div",
   density = "regular",
   sizing = "fill",
@@ -97,6 +102,11 @@ export function ListRow({
   interactive,
   pressable = false,
   onKeyDown,
+  onPointerEnter,
+  onPointerLeave,
+  onPointerDown,
+  onFocus,
+  onBlur,
   reveal,
   disabled,
   type,
@@ -112,11 +122,58 @@ export function ListRow({
   children,
   ...rest
 }: ListRowProps): React.JSX.Element {
-  const [titleRef, titleWhole] = useTruncatedWithin<HTMLSpanElement>(label);
-  const [detailRef, detailWhole] = useTruncatedWithin<HTMLSpanElement>(detail);
-  const whole = titleWhole ?? detailWhole;
+  const rowRef = useRef<HTMLElement>(null);
+  const titleRef = useRef<HTMLSpanElement>(null);
+  const detailRef = useRef<HTMLSpanElement>(null);
+  const pointerFocusRef = useRef(false);
+  const [truncatedTip, setTruncatedTip] = useState<{ text: string; instant: boolean } | null>(null);
+  const boundRef = useMergedRef(rowRef, bind?.ref);
+  const attachRow = useMergedRef(boundRef, ref);
+
+  const checkTruncated = (instant: boolean) => {
+    const measured =
+      truncatedTextWithin(titleRef.current) ?? truncatedTextWithin(detailRef.current);
+    setTruncatedTip((prev) => {
+      if (measured === null) return prev === null ? prev : null;
+      if (prev !== null && prev.text === measured && prev.instant === instant) return prev;
+      return { text: measured, instant };
+    });
+  };
+  const clearTruncated = () => {
+    setTruncatedTip((prev) => (prev === null ? prev : null));
+  };
+
+  const handlePointerEnter = (event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType !== "touch") checkTruncated(false);
+    (onPointerEnter ?? bind?.onPointerEnter)?.(event);
+  };
+  const handlePointerLeave = (event: PointerEvent<HTMLElement>) => {
+    pointerFocusRef.current = false;
+    clearTruncated();
+    (onPointerLeave ?? bind?.onPointerLeave)?.(event);
+  };
+  const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
+    pointerFocusRef.current = true;
+    clearTruncated();
+    (onPointerDown ?? bind?.onPointerDown)?.(event);
+  };
+  const handleFocus = (event: FocusEvent<HTMLElement>) => {
+    if (event.target === event.currentTarget) {
+      if (pointerFocusRef.current) pointerFocusRef.current = false;
+      else checkTruncated(true);
+    }
+    (onFocus ?? bind?.onFocus)?.(event);
+  };
+  const handleBlur = (event: FocusEvent<HTMLElement>) => {
+    pointerFocusRef.current = false;
+    clearTruncated();
+    (onBlur ?? bind?.onBlur)?.(event);
+  };
+
+  const staticTooltip = has(tooltip);
+  const whole = truncatedTip?.text ?? null;
   const hint =
-    whole && tooltip ? (
+    whole && staticTooltip ? (
       <>
         {whole}
         <br />
@@ -144,60 +201,82 @@ export function ListRow({
     "data-interactive": acts && as !== "button" && as !== "a" ? "" : undefined,
     ...endMarks(inRow)
   };
-  const rowEl = createElement(
-    as,
-    {
-      ...bind,
-      ...rest,
-      ...Object.fromEntries(Object.entries(own).filter(([, value]) => value !== undefined)),
-      className: clsx(LIST_ROW, hang && !beside && ROW_HANG, look && LIST_ROW_LOOK[look], className)
-    },
-    has(lead) && <span className="list-row__lead">{lead}</span>,
-    before?.map((node, index) => (
-      <span
-        key={index}
-        className="list-row__before"
-        style={withCssVars({
-          gridColumn: `before-${index}`,
-          "--row-before-narrow-display": `var(--row-list-before-${index}-narrow-display)`
-        })}
-      >
-        {node}
-      </span>
-    )),
-    children ??
-      (has(label) || has(detail) ? (
-        <span className="list-row__body">
-          {has(tag) ? (
-            <span className="list-row__line">
-              <span ref={titleRef} className="list-row__title">
-                {label}
-              </span>
-              {tag}
-            </span>
-          ) : (
-            has(label) && (
-              <span ref={titleRef} className="list-row__title">
-                {label}
-              </span>
-            )
-          )}
-          {has(detail) && (
-            <span ref={detailRef} className="list-row__detail">
-              {detail}
-            </span>
-          )}
+  const Tag = as;
+  const rowEl = (
+    <Tag
+      {...bind}
+      {...rest}
+      {...Object.fromEntries(Object.entries(own).filter(([, value]) => value !== undefined))}
+      ref={attachRow}
+      onPointerEnter={handlePointerEnter}
+      onPointerLeave={handlePointerLeave}
+      onPointerDown={handlePointerDown}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
+      className={clsx(
+        LIST_ROW,
+        hang && !beside && ROW_HANG,
+        look && LIST_ROW_LOOK[look],
+        className
+      )}
+    >
+      {has(lead) && <span className="list-row__lead">{lead}</span>}
+      {before?.map((node, index) => (
+        <span
+          key={index}
+          className="list-row__before"
+          style={withCssVars({
+            gridColumn: `before-${index}`,
+            "--row-before-narrow-display": `var(--row-list-before-${index}-narrow-display)`
+          })}
+        >
+          {node}
         </span>
-      ) : null),
-    has(cell) && <span className="list-row__cell">{cell}</span>,
-    has(meta) && <span className="list-row__meta">{meta}</span>,
-    shortcut !== undefined && <RowShortcut keys={shortcut} />,
-    inRow !== undefined && <EndSlot end={inRow} part="list-row" />
+      ))}
+      {children ??
+        (has(label) || has(detail) ? (
+          <span className="list-row__body">
+            {has(tag) ? (
+              <span className="list-row__line">
+                <span ref={titleRef} className="list-row__title">
+                  {label}
+                </span>
+                {tag}
+              </span>
+            ) : (
+              has(label) && (
+                <span ref={titleRef} className="list-row__title">
+                  {label}
+                </span>
+              )
+            )}
+            {has(detail) && (
+              <span ref={detailRef} className="list-row__detail">
+                {detail}
+              </span>
+            )}
+          </span>
+        ) : null)}
+      {has(cell) && <span className="list-row__cell">{cell}</span>}
+      {has(meta) && <span className="list-row__meta">{meta}</span>}
+      {shortcut !== undefined && <RowShortcut keys={shortcut} />}
+      {inRow !== undefined && <EndSlot end={inRow} part="list-row" />}
+    </Tag>
   );
-  const row = (
-    <Tooltip label={hint} disabled={!has(hint)}>
+  const row = staticTooltip ? (
+    <Tooltip label={hint}>{rowEl}</Tooltip>
+  ) : (
+    <>
       {rowEl}
-    </Tooltip>
+      {truncatedTip !== null && (
+        <AnchoredTooltip
+          anchor={rowRef}
+          label={truncatedTip.text}
+          delay={!truncatedTip.instant}
+          onClose={clearTruncated}
+        />
+      )}
+    </>
   );
   const line =
     beside && end !== undefined ? (

@@ -117,3 +117,15 @@ test("results of an earlier query are not shown for the next one", async () => {
   expect(probe.seen()?.titles).toEqual([]);
   await act(async () => probe.root.unmount());
 });
+
+test("hits and titles keep stable array references across re-renders", async () => {
+  const probe = mount();
+  await probe.show("ferry", true);
+  await settle();
+  const first = probe.seen();
+  await probe.show("ferry", true);
+  const second = probe.seen();
+  expect(second?.hits).toBe(first?.hits);
+  expect(second?.titles).toBe(first?.titles);
+  await act(async () => probe.root.unmount());
+});

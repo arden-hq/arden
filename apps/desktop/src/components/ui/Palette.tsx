@@ -32,6 +32,7 @@ export function Palette({
     (reducedMotion ? MOTION.reduced : Math.max(MOTION.base, SHEET_EXIT_TRANSITION.duration)) * 1_000
   );
   const overlayLayer = useOverlayLayer(layerRef, present && layerMounted, onClose, {
+    blocksInput: open,
     sharedScrim: true,
     sharedScrimOpen: open
   });
@@ -40,7 +41,7 @@ export function Palette({
   const root = document.querySelector<HTMLElement>("#app");
   if (!root || !present) return null;
   return (
-    <BaseDialog.Root open={present} modal="trap-focus" disablePointerDismissal>
+    <BaseDialog.Root open={present} modal={open ? "trap-focus" : false} disablePointerDismissal>
       <BaseDialog.Portal container={root}>
         <OverlayLayerScope layer={overlayLayer}>
           <div

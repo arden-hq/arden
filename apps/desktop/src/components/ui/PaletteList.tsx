@@ -1,9 +1,17 @@
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  memo,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject
+} from "react";
+import { useLatest } from "@/lib/react/useLatest";
 import { useMirror } from "@/lib/react/useMirror";
 import { ListRow } from "@/components/ui/ListRow";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { useScrollFade } from "@/components/ui/scrollFade";
-import { useDepsChanged } from "@/hooks/useDepsChanged";
 
 export interface PaletteListRow {
   readonly lead?: ReactNode;
@@ -11,6 +19,41 @@ export interface PaletteListRow {
   readonly detail?: ReactNode;
   readonly meta?: ReactNode;
 }
+
+const PaletteListRowItem = memo(function PaletteListRowItem({
+  id,
+  index,
+  active,
+  parts,
+  onOpenIndex,
+  onHighlight
+}: {
+  readonly id: string;
+  readonly index: number;
+  readonly active: boolean;
+  readonly parts: PaletteListRow;
+  readonly onOpenIndex: (index: number) => void;
+  readonly onHighlight: (index: number) => void;
+}): React.JSX.Element {
+  return (
+    <ListRow
+      id={id}
+      as="button"
+      density="tall"
+      role="option"
+      aria-selected={active}
+      selected={active}
+      data-active={active ? "true" : undefined}
+      data-picker-row="true"
+      onClick={() => onOpenIndex(index)}
+      onMouseEnter={() => onHighlight(index)}
+      lead={parts.lead}
+      label={parts.label}
+      detail={parts.detail}
+      meta={parts.meta}
+    />
+  );
+});
 
 export function PaletteList<T>({
   label,
@@ -39,19 +82,47 @@ export function PaletteList<T>({
   readonly empty?: ReactNode;
   readonly foot?: ReactNode;
 }): React.JSX.Element {
-  const [highlighted, setHighlighted] = useState(0);
+  const [selection, setSelection] = useState<{ readonly query: string; readonly index: number }>({
+    query,
+    index: 0
+  });
   const listRef = useRef<HTMLDivElement>(null);
   useScrollFade(listRef, true);
-  if (useDepsChanged([query])) setHighlighted(0);
+  const highlighted = selection.query === query ? selection.index : 0;
   const active = Math.min(highlighted, Math.max(0, items.length - 1));
-  const optionId = (item: T) => `${listId}-${itemKey(item)}`;
-  const current = items[active];
+  const queryRef = useLatest(query);
+  const itemsRef = useLatest(items);
+  const onOpenRef = useLatest(onOpen);
 
-  useMirror(active, () =>
-    listRef.current
-      ?.querySelector('[role="option"][data-active="true"]')
-      ?.scrollIntoView({ block: "nearest" })
+  const selectIndex = useCallback(
+    (index: number) => {
+      setSelection({ query: queryRef.current, index });
+    },
+    [queryRef]
   );
+
+  const openIndex = useCallback(
+    (index: number) => {
+      const item = itemsRef.current[index];
+      if (item !== undefined) onOpenRef.current(item);
+    },
+    [itemsRef, onOpenRef]
+  );
+
+  const rows = useMemo(
+    () =>
+      items.map((item) => {
+        const key = itemKey(item);
+        return { key, id: `${listId}-${key}`, parts: row(item) };
+      }),
+    [items, itemKey, listId, row]
+  );
+  const currentRow = rows[active];
+
+  useMirror(active, () => {
+    const id = currentRow?.id;
+    if (id !== undefined) document.getElementById(id)?.scrollIntoView({ block: "nearest" });
+  });
 
   return (
     <>
@@ -67,18 +138,18 @@ export function PaletteList<T>({
             role: "combobox",
             "aria-expanded": true,
             "aria-controls": listId,
-            "aria-activedescendant": current === undefined ? undefined : optionId(current),
+            "aria-activedescendant": currentRow?.id,
             spellCheck: false,
             onKeyDown: (event) => {
               if (event.key === "ArrowDown") {
                 event.preventDefault();
-                setHighlighted(Math.min(active + 1, Math.max(0, items.length - 1)));
+                selectIndex(Math.min(active + 1, Math.max(0, rows.length - 1)));
               } else if (event.key === "ArrowUp") {
                 event.preventDefault();
-                setHighlighted(Math.max(active - 1, 0));
+                selectIndex(Math.max(active - 1, 0));
               } else if (event.key === "Enter") {
                 event.preventDefault();
-                if (current !== undefined) onOpen(current);
+                openIndex(active);
               }
             }
           }}
@@ -91,29 +162,19 @@ export function PaletteList<T>({
         aria-label={label}
         className="picker-layout__results scroll-thin"
       >
-        {items.length === 0
+        {rows.length === 0
           ? empty
-          : items.map((item, index) => {
-              const parts = row(item);
-              return (
-                <ListRow
-                  key={itemKey(item)}
-                  id={optionId(item)}
-                  as="button"
-                  density="tall"
-                  role="option"
-                  aria-selected={index === active}
-                  selected={index === active}
-                  data-active={index === active ? "true" : undefined}
-                  onClick={() => onOpen(item)}
-                  onMouseEnter={() => setHighlighted(index)}
-                  lead={parts.lead}
-                  label={parts.label}
-                  detail={parts.detail}
-                  meta={parts.meta}
-                />
-              );
-            })}
+          : rows.map((entry, index) => (
+              <PaletteListRowItem
+                key={entry.key}
+                id={entry.id}
+                index={index}
+                active={index === active}
+                parts={entry.parts}
+                onOpenIndex={openIndex}
+                onHighlight={selectIndex}
+              />
+            ))}
         {foot}
       </div>
     </>

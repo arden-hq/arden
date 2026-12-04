@@ -24,6 +24,16 @@ function truncatedBox(node: Element): boolean {
   );
 }
 
+export function truncatedTextWithin(element: HTMLElement | null): string | null {
+  if (element === null) return null;
+  if (truncatedBox(element)) return element.textContent ?? "";
+  if (element.childElementCount === 0) return null;
+  for (const child of element.querySelectorAll("*")) {
+    if (truncatedBox(child)) return element.textContent ?? "";
+  }
+  return null;
+}
+
 export function useTruncatedWithin<T extends HTMLElement>(
   text: ReactNode
 ): [RefCallback<T>, string | null] {
@@ -33,8 +43,7 @@ export function useTruncatedWithin<T extends HTMLElement>(
     () => [element],
     () => {
       if (element === null) return;
-      const found = truncatedBox(element) || [...element.querySelectorAll("*")].some(truncatedBox);
-      setWhole(found ? (element.textContent ?? "") : null);
+      setWhole(truncatedTextWithin(element));
     },
     [element, text],
     { beforePaint: true, immediate: true }

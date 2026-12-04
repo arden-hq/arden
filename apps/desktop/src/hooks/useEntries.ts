@@ -77,7 +77,6 @@ export function useEntries(): CommandEntry[] {
   const setPref = useStore((s) => s.setPref);
   const currentTheme = useStore((s) => s.prefs.theme);
   const running = useStore((s) => s.running);
-  const lastAssistant = useStore((s) => lastAssistantId(s.order, s.messages));
   const serverModels = serverModelsRemote.useValue();
   const serverConfig = serverConfigRemote.useValue();
   const chatPermission = useChatPermission(currentSessionId);
@@ -217,13 +216,18 @@ export function useEntries(): CommandEntry[] {
           search: "approval mode permission read only ask auto never ask this chat"
         });
       }
-      if (lastAssistant) {
+      if (lastAssistantId(getState().order, getState().messages) !== null) {
         entries.push({
           id: "suggested:branch-last",
           section: "suggested",
           label: "Branch from last assistant message",
           icon: GitBranch,
-          run: () => branchAtMessage(lastAssistant),
+          run: () => {
+            const state = getState();
+            const assistantId = lastAssistantId(state.order, state.messages);
+            if (assistantId !== null) return branchAtMessage(assistantId);
+            return undefined;
+          },
           search: "branch fork split"
         });
       }
@@ -406,7 +410,7 @@ export function useEntries(): CommandEntry[] {
         hint: formatRelativePast(s.last_activity),
         icon: MessageSquare,
         run: () => void navigateToSession(s.session_id),
-        search: `${label.toLowerCase()} chat`
+        search: label.toLowerCase()
       });
     }
 
@@ -422,7 +426,6 @@ export function useEntries(): CommandEntry[] {
     setPref,
     currentTheme,
     running,
-    lastAssistant,
     serverModels,
     currentChatModel,
     approvalMode,

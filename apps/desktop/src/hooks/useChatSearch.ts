@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   CHAT_SEARCH_MATCH,
   type ChatSearchByMessage,
@@ -65,12 +65,17 @@ export function useChatSearch(query: string, on: boolean): ChatSearch {
     ready && searched?.kind === "found" && searched.query === trimmed
       ? searched.response
       : undefined;
-  return {
-    status: statusOf(ready, searched, trimmed),
-    hits: response?.chats.filter(isMessageHit) ?? NO_HITS,
-    titles: response?.chats.filter(isTitleHit) ?? NO_TITLES,
-    more: response?.has_more === true
-  };
+  const status = statusOf(ready, searched, trimmed);
+  const hits = useMemo(
+    () => (response === undefined ? NO_HITS : response.chats.filter(isMessageHit)),
+    [response]
+  );
+  const titles = useMemo(
+    () => (response === undefined ? NO_TITLES : response.chats.filter(isTitleHit)),
+    [response]
+  );
+  const more = response?.has_more === true;
+  return useMemo(() => ({ status, hits, titles, more }), [status, hits, titles, more]);
 }
 
 export function openChatHit(chat: ChatSearchByMessage, query: string): void {
