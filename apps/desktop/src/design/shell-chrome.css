@@ -54,73 +54,67 @@
   right: var(--stage-inset);
 }
 
-@property --stage-pool-y {
-  syntax: "<length-percentage>";
-  inherits: true;
-  initial-value: 50%;
-}
-@property --stage-pool-rx {
-  syntax: "<length-percentage>";
-  inherits: true;
-  initial-value: 54%;
-}
-@property --stage-pool-ry {
-  syntax: "<length-percentage>";
-  inherits: true;
-  initial-value: 50%;
-}
-@property --stage-pool-strength {
-  syntax: "<percentage>";
-  inherits: true;
-  initial-value: 0%;
-}
-
 .stage-grain {
   /* --stage-pool-light comes from TINT_RULES in lib/theme/palettes.ts: every palette is
      solved to the same CIEDE2000 distance from the paper, so Blue and Rose read equally
      loud and Mono has no pool at all. Populated chats, Memory and Automations get 30% of
      it (about ΔE00 1.5, just past noticeable); the start screen gets the full glow. */
-  --stage-pool-strength: 30%;
-  --stage-pool-y: 85%;
-  --stage-pool-rx: 150%;
-  --stage-pool-ry: 115%;
   --stage-grain-strength: var(--stage-grain-opacity);
   --stage-dim: 1;
-  --stage-field-core: color-mix(
-    in srgb,
-    var(--stage-pool-light) calc(var(--stage-pool-strength) * var(--stage-dim)),
-    transparent
-  );
   /* No z-index and no opacity here: either would make this a stacking context, and
      the grain's blend would then see only the translucent wash instead of the stage. */
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+
+.stage-grain__pool {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-sheet) var(--smooth-out);
+}
+
+.stage-grain__pool[data-pool="default"] {
+  opacity: calc(0.3 * var(--stage-dim));
   background: radial-gradient(
-    ellipse var(--stage-pool-rx) var(--stage-pool-ry) at 50% var(--stage-pool-y),
-    var(--stage-field-core) 0%,
-    color-mix(in srgb, var(--stage-field-core) 97.6%, transparent) 10%,
-    color-mix(in srgb, var(--stage-field-core) 91.2%, transparent) 20%,
-    color-mix(in srgb, var(--stage-field-core) 81.3%, transparent) 30%,
-    color-mix(in srgb, var(--stage-field-core) 68.6%, transparent) 40%,
-    color-mix(in srgb, var(--stage-field-core) 54.4%, transparent) 50%,
-    color-mix(in srgb, var(--stage-field-core) 40%, transparent) 60%,
-    color-mix(in srgb, var(--stage-field-core) 26.6%, transparent) 70%,
-    color-mix(in srgb, var(--stage-field-core) 15.3%, transparent) 80%,
-    color-mix(in srgb, var(--stage-field-core) 6.6%, transparent) 90%,
+    ellipse 150% 115% at 50% 85%,
+    var(--stage-pool-light) 0%,
+    color-mix(in srgb, var(--stage-pool-light) 97.6%, transparent) 10%,
+    color-mix(in srgb, var(--stage-pool-light) 91.2%, transparent) 20%,
+    color-mix(in srgb, var(--stage-pool-light) 81.3%, transparent) 30%,
+    color-mix(in srgb, var(--stage-pool-light) 68.6%, transparent) 40%,
+    color-mix(in srgb, var(--stage-pool-light) 54.4%, transparent) 50%,
+    color-mix(in srgb, var(--stage-pool-light) 40%, transparent) 60%,
+    color-mix(in srgb, var(--stage-pool-light) 26.6%, transparent) 70%,
+    color-mix(in srgb, var(--stage-pool-light) 15.3%, transparent) 80%,
+    color-mix(in srgb, var(--stage-pool-light) 6.6%, transparent) 90%,
     transparent 100%
   );
-  transition:
-    --stage-pool-y var(--motion-sheet) var(--smooth-out),
-    --stage-pool-rx var(--motion-sheet) var(--smooth-out),
-    --stage-pool-ry var(--motion-sheet) var(--smooth-out),
-    --stage-pool-strength var(--motion-sheet) var(--smooth-out);
+}
+
+.stage-grain__pool[data-pool="centered"] {
+  opacity: 0;
+  background: radial-gradient(
+    ellipse 74% 72% at 50% 50%,
+    var(--stage-pool-light) 0%,
+    color-mix(in srgb, var(--stage-pool-light) 97.6%, transparent) 10%,
+    color-mix(in srgb, var(--stage-pool-light) 91.2%, transparent) 20%,
+    color-mix(in srgb, var(--stage-pool-light) 81.3%, transparent) 30%,
+    color-mix(in srgb, var(--stage-pool-light) 68.6%, transparent) 40%,
+    color-mix(in srgb, var(--stage-pool-light) 54.4%, transparent) 50%,
+    color-mix(in srgb, var(--stage-pool-light) 40%, transparent) 60%,
+    color-mix(in srgb, var(--stage-pool-light) 26.6%, transparent) 70%,
+    color-mix(in srgb, var(--stage-pool-light) 15.3%, transparent) 80%,
+    color-mix(in srgb, var(--stage-pool-light) 6.6%, transparent) 90%,
+    transparent 100%
+  );
 }
 
 /* grain-film.png is baked by scripts/bake-grain.mjs: seamless 512px film grain centred
    on 128, drawn at 256px so one texel lands on one Retina pixel. soft-light in both
    themes: it leaves pure white paper untouched and only dithers inside the tint. */
-.stage-grain::before {
+.stage-grain::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -133,19 +127,23 @@
 }
 
 .stage-grain[data-centered="true"] {
-  --stage-pool-strength: 100%;
-  --stage-pool-y: 50%;
-  --stage-pool-rx: 74%;
-  --stage-pool-ry: 72%;
   --stage-grain-strength: var(--stage-grain-opacity-centered);
+}
+
+.stage-grain[data-centered="true"] > .stage-grain__pool[data-pool="default"] {
+  opacity: 0;
+}
+
+.stage-grain[data-centered="true"] > .stage-grain__pool[data-pool="centered"] {
+  opacity: var(--stage-dim);
 }
 
 .stage-grain[data-dimmed="true"] {
   --stage-dim: 0.45;
 }
 
-:where(:root[data-reduce-motion="true"]) .stage-grain,
-:where(:root[data-reduce-motion="true"]) .stage-grain::before {
+:where(:root[data-reduce-motion="true"]) .stage-grain__pool,
+:where(:root[data-reduce-motion="true"]) .stage-grain::after {
   transition: none;
 }
 

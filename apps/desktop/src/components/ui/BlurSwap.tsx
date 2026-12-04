@@ -3,7 +3,6 @@ import { useAfterLayout } from "@/lib/react/observeLayout";
 import { AnimatePresence, motion, useIsPresent, useReducedMotionConfig } from "motion/react";
 import clsx from "clsx";
 import {
-  BLUR,
   DISTANCE,
   DRIFT_TRANSITION,
   EASE_MOVE,
@@ -29,7 +28,6 @@ type BlurSwapPropsVariant = "swap" | "roll" | "drift" | "block";
 export function BlurSwap({
   swapKey,
   children,
-  blur,
   className,
   variant = "swap",
   pace = "quick",
@@ -50,8 +48,8 @@ export function BlurSwap({
           key={swapKey}
           className={className}
           data-column={columnMark}
-          initial={{ ...TEXT_BLOCK_ENTER, filter: `blur(${blur ?? BLUR.textSwap}px)` }}
-          animate={{ opacity: 1, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
+          initial={TEXT_BLOCK_ENTER}
+          animate={{ opacity: 1 }}
           transition={TEXT_SWAP_TRANSITION}
         >
           {children}
@@ -61,11 +59,10 @@ export function BlurSwap({
   }
   const rolling = variant === "roll";
   const drifting = variant === "drift";
-  const blurPx = blur ?? (drifting ? BLUR.drift : BLUR.textSwap);
   const enterY = rolling ? "100%" : `${drifting ? DISTANCE.drift : TEXT_SWAP_ENTER.y}px`;
   const exitY = rolling ? "-100%" : `${drifting ? -DISTANCE.drift : TEXT_SWAP_EXIT.y}px`;
-  const enter = { opacity: 0, transform: `translateY(${enterY})`, filter: `blur(${blurPx}px)` };
-  const exit = { opacity: 0, transform: `translateY(${exitY})`, filter: `blur(${blurPx}px)` };
+  const enter = { opacity: 0, transform: `translateY(${enterY})` };
+  const exit = { opacity: 0, transform: `translateY(${exitY})` };
   const transition = swapTransition(variant, pace);
 
   if (reducedMotion)
@@ -120,8 +117,8 @@ function SwapLayer({
   keepWidth
 }: {
   children: ReactNode;
-  enter: { filter: string; opacity: number; transform: string };
-  exit: { filter: string; opacity: number; transform: string };
+  enter: { opacity: number; transform: string };
+  exit: { opacity: number; transform: string };
   transition: SwapTransition;
   keepWidth: boolean;
 }) {
@@ -137,7 +134,7 @@ function SwapLayer({
     }
     element.style.width = `${width.current}px`;
     element.style.maxWidth = "none";
-  });
+  }, [keepWidth, present]);
   return (
     <motion.span
       ref={layer}
@@ -146,7 +143,7 @@ function SwapLayer({
       data-leaving={present ? undefined : ""}
       style={{ position: present ? "relative" : "absolute", left: 0, top: 0 }}
       initial={enter}
-      animate={{ opacity: 1, transform: "translateY(0%)", filter: "blur(0px)" }}
+      animate={{ opacity: 1, transform: "translateY(0%)" }}
       exit={exit}
       transition={transition}
     >

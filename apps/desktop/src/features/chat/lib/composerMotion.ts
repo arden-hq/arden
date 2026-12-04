@@ -29,15 +29,10 @@ export type ComposerSectionMotionResult =
       transition: { duration: 0.001 };
     }
   | {
-      initial: { readonly opacity: 0; readonly y: 6; readonly filter: "blur(3px)" };
-      animate: { scale: number; opacity: 1; y: 0; filter: "blur(0px)" };
-      exit: {
-        transition: { duration: 0.12; ease: readonly [0.22, 1, 0.36, 1] };
-        opacity: 0;
-        scale: 0.97;
-        filter: "blur(3px)";
-      };
-      transition: { duration: 0.12; ease: readonly [0.22, 1, 0.36, 1] };
+      initial: typeof RISE_IN;
+      animate: typeof SECTION_SETTLED;
+      exit: typeof SECTION_EXIT;
+      transition: typeof SECTION_ENTER;
     };
 
 export function composerSectionMotion(reducedMotion: boolean | null): ComposerSectionMotionResult {

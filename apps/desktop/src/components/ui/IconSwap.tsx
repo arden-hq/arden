@@ -2,7 +2,7 @@ import type { ReactNode, Ref } from "react";
 import { motion, useIsPresent, useReducedMotionConfig } from "motion/react";
 import clsx from "clsx";
 import { PopPresence } from "@/components/ui/PopPresence";
-import { BLUR, EASE_MOVE, MOTION, SCALE } from "@/lib/motion/tokens";
+import { EASE_MOVE, MOTION, SCALE } from "@/lib/motion/tokens";
 
 export function IconSwap({
   state,
@@ -67,7 +67,6 @@ function SwappingGlyph({
   const present = useIsPresent();
   const hidden = {
     opacity: 0,
-    filter: `blur(${BLUR.iconSwap}px)`,
     scale: SCALE.iconSwapStart
   } as const;
 
@@ -77,7 +76,7 @@ function SwappingGlyph({
       data-glyph-hidden={present ? undefined : ""}
       className="col-start-1 row-start-1 inline-flex"
       initial={hidden}
-      animate={{ opacity: 1, filter: "blur(0px)", scale: 1 }}
+      animate={{ opacity: 1, scale: 1 }}
       exit={hidden}
       transition={{ duration: MOTION.sheet, ease: EASE_MOVE }}
     >

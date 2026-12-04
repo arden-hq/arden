@@ -130,17 +130,15 @@ export const MOTION_CSS_VARIABLES: Readonly<Record<string, string>> = Object.fro
 
 export const TEXT_SWAP_ENTER = {
   opacity: 0,
-  y: DISTANCE.textSwap,
-  filter: `blur(${BLUR.textSwap}px)`
+  y: DISTANCE.textSwap
 } as const;
 export const TEXT_SWAP_EXIT = {
   opacity: 0,
-  y: -DISTANCE.textSwap,
-  filter: `blur(${BLUR.textSwap}px)`
+  y: -DISTANCE.textSwap
 } as const;
 export const TEXT_SWAP_TRANSITION = { duration: MOTION.sheet, ease: EASE_TEXT_SWAP } as const;
 export const DRIFT_TRANSITION = { duration: MOTION.slow, ease: EASE_MOVE } as const;
-export const TEXT_BLOCK_ENTER = { opacity: 0, filter: `blur(${BLUR.textSwap}px)` } as const;
+export const TEXT_BLOCK_ENTER = { opacity: 0 } as const;
 
 export const POPOVER_ENTER_TRANSITION = {
   duration: MOTION.base,
@@ -164,10 +162,9 @@ export const SIDEBAR_TRANSITION = {
 
 export const RISE_IN = {
   opacity: 0,
-  y: DISTANCE.entry,
-  filter: `blur(${BLUR.entry}px)`
+  y: DISTANCE.entry
 } as const;
-export const RISE_SETTLED = { opacity: 1, y: 0, filter: "blur(0px)" } as const;
+export const RISE_SETTLED = { opacity: 1, y: 0, transitionEnd: { filter: "none" } } as const;
 export const REDUCED_SETTLED = {
   opacity: [null, 1],
   y: [0, 0],
@@ -177,32 +174,27 @@ export const REDUCED_SETTLED = {
 };
 export const DISSOLVE_OUT = {
   opacity: 0,
-  scale: 0.97,
-  filter: `blur(${BLUR.entry}px)`
+  scale: 0.97
 } as const;
 export const POSE_PORTALED_POPOVER_IN = {
   opacity: 0,
   y: DISTANCE.popover,
-  scale: 0.985,
-  filter: `blur(${BLUR.subtle}px)`
+  scale: 0.985
 } as const;
 export const POSE_PORTALED_POPOVER_VISIBLE = {
   opacity: 1,
   y: 0,
   scale: 1,
-  filter: "blur(0px)",
   transitionEnd: { filter: "none" }
 } as const;
 export const POSE_PORTALED_POPOVER_OUT = {
   opacity: 0,
   y: DISTANCE.popover,
-  scale: 0.985,
-  filter: `blur(${BLUR.subtle}px)`
+  scale: 0.985
 } as const;
 export const ROW_EXIT = {
   opacity: 0,
-  scale: 0.96,
-  filter: `blur(${BLUR.surfaceExit}px)`
+  scale: 0.96
 } as const;
 
 export const POSE_PEEK_IN = {

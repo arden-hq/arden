@@ -1,3 +1,5 @@
+import { oncePerFrame } from "@/lib/dom/schedule";
+
 interface FadeReach {
   readonly start?: number | undefined;
   readonly end?: number | undefined;
@@ -52,6 +54,21 @@ export function createScrollFadeRuntime({
       ramps[edge] = value;
       scroller.style.setProperty(`--sf-${edge}`, `${value}px`);
     };
+    const onWheel = (event: WheelEvent) => {
+      if (!reach.x || event.ctrlKey) return;
+      if (scroller.scrollWidth <= scroller.clientWidth + 1) return;
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || event.deltaY === 0) return;
+      const before = scroller.scrollLeft;
+      scroller.scrollLeft += event.deltaY;
+      if (scroller.scrollLeft !== before) event.preventDefault();
+    };
+    let wheelAttached = false;
+    const syncWheel = (overflowsX: boolean) => {
+      if (!reach.x || overflowsX === wheelAttached) return;
+      wheelAttached = overflowsX;
+      if (overflowsX) scroller.addEventListener("wheel", onWheel, { passive: false });
+      else scroller.removeEventListener("wheel", onWheel);
+    };
     const write = () => {
       const { top, bottom } = fadeReach(
         scroller.scrollTop,
@@ -62,6 +79,7 @@ export function createScrollFadeRuntime({
         reversed
       );
       const sideways = reach.x ? scroller.scrollWidth - scroller.clientWidth : 0;
+      syncWheel(sideways > 1);
       const scrollLeft = reach.x ? scroller.scrollLeft : 0;
       const left = sideways > 1 ? Math.min(Math.max(0, scrollLeft), X_REACH) : 0;
       const right = sideways > 1 ? Math.min(Math.max(0, sideways - scrollLeft), X_REACH) : 0;
@@ -88,14 +106,42 @@ export function createScrollFadeRuntime({
       writeRamp("left", Math.min(left, leftRoom));
       writeRamp("right", Math.min(right, rightRoom));
     };
-    const measure = () => {
+    const readStyles = () => {
       const styles = getComputedStyle(scroller);
       start = parseFloat(styles.getPropertyValue("--scroll-edge-start")) || 0;
       end = parseFloat(styles.getPropertyValue("--scroll-edge-end")) || 0;
       reversed = styles.flexDirection === columnReverse;
+    };
+    const measure = () => {
+      readStyles();
       write();
     };
-    const resize = new ResizeObserver(measure);
+    let pendingMeasure = false;
+    let pendingWrite = false;
+    const flush = () => {
+      const shouldMeasure = pendingMeasure;
+      const shouldWrite = pendingWrite;
+      pendingMeasure = false;
+      pendingWrite = false;
+      if (shouldMeasure) measure();
+      else if (shouldWrite) write();
+    };
+    const frameBatch =
+      typeof oncePerFrame === "function" && typeof requestAnimationFrame === "function"
+        ? oncePerFrame(flush)
+        : undefined;
+    const schedule = (needsMeasure: boolean) => {
+      if (needsMeasure) pendingMeasure = true;
+      else pendingWrite = true;
+      if (!frameBatch) {
+        flush();
+        return;
+      }
+      frameBatch.request();
+    };
+    const scheduleMeasure = () => schedule(true);
+    const scheduleWrite = () => schedule(false);
+    const resize = new ResizeObserver(scheduleMeasure);
     const watch = () => {
       resize.disconnect();
       resize.observe(scroller, { box: "border-box" });
@@ -104,32 +150,25 @@ export function createScrollFadeRuntime({
     const rows = new MutationObserver((records) => {
       if (records.some((record) => record.type === childListType && record.target === scroller))
         watch();
-      measure();
+      scheduleWrite();
     });
     watch();
     rows.observe(scroller, {
       childList: true,
       subtree: true,
-      characterData: true,
       attributes: true,
       attributeFilter: ["hidden"]
     });
     measure();
-    const onWheel = (event: WheelEvent) => {
-      if (!reach.x || event.ctrlKey) return;
-      if (scroller.scrollWidth <= scroller.clientWidth + 1) return;
-      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || event.deltaY === 0) return;
-      const before = scroller.scrollLeft;
-      scroller.scrollLeft += event.deltaY;
-      if (scroller.scrollLeft !== before) event.preventDefault();
-    };
-    scroller.addEventListener("scroll", write, { passive: true });
-    scroller.addEventListener("input", measure);
-    if (reach.x) scroller.addEventListener("wheel", onWheel, { passive: false });
+    scroller.addEventListener("scroll", scheduleWrite, { passive: true });
+    scroller.addEventListener("input", scheduleWrite);
     return () => {
-      scroller.removeEventListener("scroll", write);
-      scroller.removeEventListener("input", measure);
-      if (reach.x) scroller.removeEventListener("wheel", onWheel);
+      frameBatch?.cancel();
+      pendingMeasure = false;
+      pendingWrite = false;
+      scroller.removeEventListener("scroll", scheduleWrite);
+      scroller.removeEventListener("input", scheduleWrite);
+      syncWheel(false);
       resize.disconnect();
       rows.disconnect();
       scroller.style.removeProperty("--sf-top");

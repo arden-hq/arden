@@ -35,8 +35,8 @@
   > [data-chat-segment-index]:not(
     :has(
       > :not(.board-turn, [data-chat-standalone]),
-      .board-turn > :not(:empty),
-      [data-chat-standalone]:not(:empty)
+      > .board-turn > :not(:empty),
+      > [data-chat-standalone]:not(:empty)
     )
   )
 ),

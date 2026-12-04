@@ -11,3 +11,22 @@
   flex: none;
   contain-intrinsic-block-size: auto var(--panel-row-pitch);
 }
+
+.workspace-rail__session:not(.spaces__row, .workspace-rail__session--rename) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto var(--control-size-sm);
+}
+
+.workspace-rail__session[data-rail-density="detail"] {
+  contain-intrinsic-block-size: auto 2.75rem;
+}
+
+.rail-tree__row {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto var(--control-size-sm);
+}
+
+.rail-note {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 3.5rem;
+}

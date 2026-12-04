@@ -15,6 +15,9 @@ export function StageGrain({
       data-centered={held ? "true" : "false"}
       data-dimmed={dimmed ? "true" : "false"}
       className="stage-grain"
-    />
+    >
+      <div className="stage-grain__pool" data-pool="default" />
+      <div className="stage-grain__pool" data-pool="centered" />
+    </div>
   );
 }

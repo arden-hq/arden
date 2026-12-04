@@ -201,23 +201,28 @@
 
 :where(.row-list) {
   display: flow-root;
-}
-:where(.row-list),
-:where(.row-list)
-  :where(:has(> :is(.list-row, .list-row-line), > * > :is(.list-row, .list-row-line))) {
   row-gap: var(--list-gap);
 }
-:where(.row-list:not(.row-list--hairlines)):has(> :is(.list-row, .list-row-line, .list-row-group)),
-:where(.layout-card[data-kind="rows"])
-  :where(
-    :has(> :is(.list-row, .list-row-line)),
-    :is(ul, ol):has(> li > :is(.list-row, .list-row-line))
-  ):not(:where(.list-row *, .list-row-line *)) {
+@scope (.row-list) to (.list-row, .list-row-line) {
+  :where(:not(:scope):has(> :is(.list-row, .list-row-line), > * > :is(.list-row, .list-row-line))) {
+    row-gap: var(--list-gap);
+  }
+  :where(:not(:scope):has(> :is(.list-row, .list-row-line) + [inert])) {
+    row-gap: 0;
+  }
+}
+:where(.row-list:not(.row-list--hairlines)):has(> :is(.list-row, .list-row-line, .list-row-group)) {
   display: flex;
   flex-direction: column;
 }
-:where(.row-list) :where(:has(> :is(.list-row, .list-row-line) + [inert])) {
-  row-gap: 0;
+@scope (.layout-card[data-kind="rows"]) to (.list-row, .list-row-line) {
+  :where(
+    :not(:scope):has(> :is(.list-row, .list-row-line)),
+    :is(ul, ol):has(> li > :is(.list-row, .list-row-line))
+  ) {
+    display: flex;
+    flex-direction: column;
+  }
 }
 :where(.row-list) :is(.list-row, .list-row-line):not(:where(.list-row *, .list-row-line *)),
 :is(.list-row, .list-row-line).row-hang {

@@ -73,7 +73,7 @@ export function usePresenceRise({
   return {
     ...inert,
     initial: from,
-    animate: { ...RISE_SETTLED, scale: 1 },
+    animate: { ...RISE_SETTLED, scale: 1, transitionEnd: { filter: "none" } },
     exit: { ...to, transition: EXIT_FAST },
     transition: enter
   };

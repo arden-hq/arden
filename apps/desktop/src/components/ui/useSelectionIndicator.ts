@@ -26,11 +26,14 @@ export function useSelectionIndicator({
   const hasMeasured = useRef(false);
 
   const frame = useRef<Cancel | undefined>(undefined);
+  const measureFrame = useRef<Cancel | undefined>(undefined);
   const session = useRef<object | null>(null);
   const tracking = value !== undefined;
   const reset = () => {
     frame.current?.();
     frame.current = undefined;
+    measureFrame.current?.();
+    measureFrame.current = undefined;
     hasMeasured.current = false;
     setGeometry(undefined);
     setReady(false);
@@ -55,6 +58,17 @@ export function useSelectionIndicator({
       if (session.current === current) setReady(true);
     });
   };
+  const scheduleMeasure = () => {
+    if (measureFrame.current !== undefined) return;
+    if (typeof requestAnimationFrame !== "function") {
+      measure();
+      return;
+    }
+    measureFrame.current = afterFrames(1, () => {
+      measureFrame.current = undefined;
+      measure();
+    });
+  };
   const deps = [containerRef, value, kind];
   useAfterLayout(() => {
     if (!containerRef.current || value === undefined) {
@@ -68,6 +82,10 @@ export function useSelectionIndicator({
     });
     return () => {
       session.current = null;
+      if (measureFrame.current !== undefined) {
+        measureFrame.current();
+        measureFrame.current = undefined;
+      }
       if (frame.current !== undefined) {
         frame.current();
         frame.current = undefined;
@@ -113,7 +131,7 @@ export function useSelectionIndicator({
         chain.push(node);
       return chain;
     },
-    measure,
+    scheduleMeasure,
     { attributes: true, attributeFilter: ["class", "style", "hidden", "inert"] },
     deps,
     { enabled: tracking, beforePaint: true }

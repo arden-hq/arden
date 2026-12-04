@@ -25,9 +25,7 @@
 :where(
   .arden-icon-button:has(svg[data-bearing="4"]:not([data-glyph-hidden] *)),
   .arden-button:has(svg[data-bearing="4"]:not([data-glyph-hidden] *)),
-  .arden-field-shell[data-start]:has(
-      > svg[data-bearing="4"]:not([data-glyph-hidden] *):first-child
-    ),
+  .arden-field-shell[data-start]:has(> svg[data-bearing="4"]:first-child),
   .arden-field-shell[data-start]:has(
       > :first-child svg[data-bearing="4"]:not([data-glyph-hidden] *)
     ),
@@ -54,9 +52,7 @@
       > :is(.arden-icon-button, [data-control-placeholder="icon"]):last-child
       svg[data-bearing="4"]:not([data-glyph-hidden] *)
   ),
-  [data-end="chevron"]:has(
-    > .line__end > svg[data-bearing="4"]:not([data-glyph-hidden] *):last-child
-  ),
+  [data-end="chevron"]:has(> .line__end > svg[data-bearing="4"]:last-child),
   [data-end="chevron"]:has(
     > .line__end > :last-child svg[data-bearing="4"]:not([data-glyph-hidden] *)
   )
@@ -66,9 +62,7 @@
 :where(
   .arden-icon-button:has(svg[data-bearing="6"]:not([data-glyph-hidden] *)),
   .arden-button:has(svg[data-bearing="6"]:not([data-glyph-hidden] *)),
-  .arden-field-shell[data-start]:has(
-      > svg[data-bearing="6"]:not([data-glyph-hidden] *):first-child
-    ),
+  .arden-field-shell[data-start]:has(> svg[data-bearing="6"]:first-child),
   .arden-field-shell[data-start]:has(
       > :first-child svg[data-bearing="6"]:not([data-glyph-hidden] *)
     ),
@@ -95,9 +89,7 @@
       > :is(.arden-icon-button, [data-control-placeholder="icon"]):last-child
       svg[data-bearing="6"]:not([data-glyph-hidden] *)
   ),
-  [data-end="chevron"]:has(
-    > .line__end > svg[data-bearing="6"]:not([data-glyph-hidden] *):last-child
-  ),
+  [data-end="chevron"]:has(> .line__end > svg[data-bearing="6"]:last-child),
   [data-end="chevron"]:has(
     > .line__end > :last-child svg[data-bearing="6"]:not([data-glyph-hidden] *)
   )

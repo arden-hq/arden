@@ -1,5 +1,5 @@
 import { chosenColour } from "@/components/domain/space-mark/spaceLook";
-import { after, afterFrames, type Cancel } from "@/lib/dom/schedule";
+import { after, afterFrames, oncePerFrame, type Cancel } from "@/lib/dom/schedule";
 import type { SpaceMarkLook, SpaceMarkMedium } from "@arden-hq/protocol/spaces";
 import type { MarkCues, MarkFrame, MarkWorkerRequest } from "./causticFrames";
 import { lensTerms, MEDIUM_SLOT, type LensTerms } from "./spaceLook";
@@ -126,6 +126,23 @@ interface Live {
 const entries = new Map<MarkEntry, Live>();
 const WORKER_FAILED = "failed";
 const VISIBILITY_PROPERTY = "visibility";
+const MODAL_SCRIM_OPEN = '[data-shared-modal-scrim][data-overlay-state="open"]';
+const MODAL_LAYER_OPEN = '[data-overlay-layer="modal"][data-overlay-state="open"]';
+
+function isScrimOpen(): boolean {
+  return document.querySelector(MODAL_SCRIM_OPEN) !== null;
+}
+
+function isMarkPainted(canvas: HTMLCanvasElement, scrimOpen: boolean): boolean {
+  if (!canvas.checkVisibility({ visibilityProperty: true })) return false;
+  if (!scrimOpen) return true;
+  return canvas.closest(MODAL_LAYER_OPEN) !== null;
+}
+
+function hasPaintedEntry(): boolean {
+  for (const live of entries.values()) if (live.painted) return true;
+  return false;
+}
 let worker: Worker | typeof WORKER_FAILED | undefined;
 let inFlight = false;
 let nextId = 0;
@@ -153,18 +170,29 @@ function observersOf(): Observers {
     start();
   });
   const refreshVisibility = () => {
-    for (const [entry, live] of entries)
-      live.painted = entry.canvas.checkVisibility({ visibilityProperty: true });
-    start();
+    const scrimOpen = isScrimOpen();
+    let anyPainted = false;
+    for (const [entry, live] of entries) {
+      live.painted = isMarkPainted(entry.canvas, scrimOpen);
+      if (live.painted) anyPainted = true;
+    }
+    if (anyPainted) start();
+    else stop();
   };
+  const scheduleRefresh = oncePerFrame(refreshVisibility);
   document.addEventListener("transitionend", (event) => {
-    if (event.propertyName === VISIBILITY_PROPERTY) refreshVisibility();
+    if (event.propertyName === VISIBILITY_PROPERTY) scheduleRefresh.request();
   });
-  new MutationObserver(refreshVisibility).observe(document.documentElement, {
+  new MutationObserver(() => scheduleRefresh.request()).observe(document.documentElement, {
     attributes: true,
     subtree: true,
-    attributeFilter: ["data-theme", "inert"]
+    attributeFilter: ["data-theme", "inert", "data-overlay-state"]
   });
+  if (document.body) {
+    new MutationObserver(() => scheduleRefresh.request()).observe(document.body, {
+      childList: true
+    });
+  }
   subscribeWindowPresentation(() => {
     if (isWindowPresented()) start();
     else stop();
@@ -219,7 +247,7 @@ export function registerMark(entry: MarkEntry): () => void {
   entries.set(entry, {
     id,
     visible: false,
-    painted: entry.canvas.checkVisibility({ visibilityProperty: true }),
+    painted: isMarkPainted(entry.canvas, isScrimOpen()),
     width: 0,
     weights,
     time,
@@ -305,6 +333,7 @@ function start(): void {
     inFlight ||
     worker === WORKER_FAILED ||
     entries.size === 0 ||
+    !hasPaintedEntry() ||
     !isWindowPresented()
   )
     return;

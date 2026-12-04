@@ -177,9 +177,18 @@ body.quick-capture-mode .window-drag-region {
 }
 
 /* Electron builds one ordered native region: drag rectangles are unioned,
-   then later no-drag rectangles are subtracted. Keep every interactive box
-   after the root titlebar in DOM order and out of native window dragging. */
-#app
+   then later no-drag rectangles are subtracted. Scope no-drag to controls and
+   surfaces that overlap the titlebar drag region rather than every button or
+   link inside transcripts and lists. */
+:is(
+  .sidebar-toggle,
+  .shell-nav,
+  .skip-to-content,
+  .arden-resize-handle,
+  .find-bar,
+  .surface-popover
+),
+:is(.surface-head, header, .shell-nav)
   :is(
     a,
     button,
@@ -188,7 +197,6 @@ body.quick-capture-mode .window-drag-region {
     textarea,
     [contenteditable="true"],
     [role="button"],
-    [role="separator"],
     [role="slider"],
     [role="tab"]
   ) {
@@ -239,10 +247,9 @@ button,
   cursor: default;
 }
 
-#app > [data-overlay-layer] {
-  -webkit-app-region: no-drag;
-}
-#app > [data-overlay-layer] * {
+#app > [data-overlay-layer],
+#app > [data-overlay-layer] > *,
+#app > [data-overlay-layer] [role="dialog"] {
   -webkit-app-region: no-drag;
 }
 
@@ -257,19 +264,16 @@ button,
   display: inline-flex;
   transition:
     opacity var(--icon-swap-dur) var(--icon-swap-ease),
-    filter var(--icon-swap-dur) var(--icon-swap-ease),
     transform var(--icon-swap-dur) var(--icon-swap-ease);
 }
 .t-icon-swap[data-state="a"] .t-icon[data-icon="a"],
 .t-icon-swap[data-state="b"] .t-icon[data-icon="b"] {
   opacity: 1;
-  filter: blur(0);
   transform: scale(1);
 }
 .t-icon-swap[data-state="a"] .t-icon[data-icon="b"],
 .t-icon-swap[data-state="b"] .t-icon[data-icon="a"] {
   opacity: 0;
-  filter: blur(var(--icon-swap-blur));
   transform: scale(var(--icon-swap-start-scale));
 }
 
