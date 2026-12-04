@@ -282,7 +282,7 @@ export function Messages(): React.JSX.Element {
     !sessionReady ||
     entryDestination.kind === "pending" ||
     entryDestination.kind === "navigation-loading";
-  const [opened, setOpened] = useState(false);
+  const [opened, setOpened] = useState(!waitsForData);
   if (!opened && !waitsForData) setOpened(true);
   const transcriptSlot = useLoadingSlot(currentSessionId !== null && !syncFailed && !opened);
   const entryKeyRef = useRef<string | undefined>(undefined);

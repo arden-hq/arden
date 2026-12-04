@@ -98,7 +98,6 @@ export class SessionSyncRegistry<Content, Event> {
         this.#lastGenerationBySession.set(sessionId, state.generation);
         if (
           state.projection.kind === "authoritative" &&
-          state.appliedSequence > 0 &&
           this.#canRetain(state.projection.document)
         ) {
           this.#rememberRetained(sessionId, {

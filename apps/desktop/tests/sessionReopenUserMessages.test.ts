@@ -346,3 +346,48 @@ test("question_answer turns stay hidden without triggering unresolved turnShell 
     await GlobalRegistrator.unregister();
   }
 });
+
+test("reopening an empty chat at sequence 0 reuses retained authoritative state while refreshing cleanly", async () => {
+  GlobalRegistrator.register();
+  const saved = getState();
+  const { opens, framesBySession, runtime, registry } = makeSyncHarness();
+
+  try {
+    const sessionA = "chat-a-empty";
+    const sessionB = "chat-b-empty";
+
+    getState().setCurrentSession(sessionA);
+    const leaseA1 = registry.acquire({ sessionId: sessionA, initialMode: "incremental" });
+    const emitA1 = framesBySession.get(sessionA);
+    if (!emitA1) throw new Error("expected open transport for session A");
+
+    emitA1({
+      type: "snapshot",
+      snapshot: {
+        sequence: 0,
+        document: createSessionDocument({
+          history: idleHistory({ sessionId: sessionA, sequence: 0 }),
+          activeEvents: []
+        })
+      }
+    });
+    emitA1({ type: "live", caughtUpThrough: 0 });
+
+    getState().setCurrentSession(sessionB);
+    leaseA1.release();
+    expect(registry.hasRetained(sessionA)).toBe(true);
+
+    getState().setCurrentSession(sessionA);
+    const leaseA2 = registry.acquire({ sessionId: sessionA, initialMode: "incremental" });
+    const reopened = leaseA2.sync.getSnapshot();
+    expect(reopened.projection.kind).toBe("authoritative");
+    expect(reopened.phase).toBe("resuming");
+    expect(opens.at(-1)).toEqual({ sessionId: sessionA, afterSequence: undefined });
+
+    leaseA2.release();
+  } finally {
+    runtime.dispose();
+    setState(saved);
+    await GlobalRegistrator.unregister();
+  }
+});

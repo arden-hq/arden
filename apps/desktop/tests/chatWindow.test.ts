@@ -230,3 +230,103 @@ test("hidden rows do not wipe sibling row heights, update adjacent virtual gaps,
   host.remove();
   scroller.remove();
 });
+
+test("newly mounted rows measure before scroll reconciliation and commit scroll jumps stay in sync", async () => {
+  const { useChatWindow } = await import("@/features/chat/hooks/useChatWindow");
+  const { TAIL_OPENING } = await import("@/features/chat/lib/chatVirtualizer");
+  const { chatRowHeights } = await import("@/features/chat/lib/chatRowHeights");
+  const scroller = document.createElement("div");
+  Object.defineProperty(scroller, "offsetHeight", { value: 800, configurable: true });
+  Object.defineProperty(scroller, "clientHeight", { value: 800, configurable: true });
+  scroller.getBoundingClientRect = () => new DOMRect(0, 0, 600, 800);
+  document.body.append(scroller);
+  const scrollRef: RefObject<HTMLElement | null> = { current: scroller };
+  let port: ScrollWindowPort | undefined;
+  let lastSegments: ReadonlyArray<{ readonly kind: string; readonly key: string; readonly index?: number }> = [];
+  let pendingJumpTop: number | null = null;
+  const engine: ScrollEngine = {
+    attachScroller: () => {},
+    attachContent: () => {},
+    attachInset: () => {},
+    observe: () => {},
+    bindWindow: (next) => {
+      port = next;
+    },
+    follow: () => {},
+    land: () => () => {},
+    hold: () => {},
+    reconcile: () => {
+      if (pendingJumpTop !== null && port !== undefined) {
+        const target = pendingJumpTop;
+        pendingJumpTop = null;
+        scroller.scrollTop = target;
+        port.viewportMoved({ scroller, flush: false, keep: [] });
+      }
+    },
+    subscribe: () => () => {},
+    view: () => ({ following: false, nearTail: false })
+  };
+  const entries = Array.from({ length: 100 }, (_, index) => ({
+    key: `row-${index}`,
+    gapBefore: "block" as const
+  }));
+  const layoutContent = { display: new Map(), blocks: [undefined, undefined, undefined] } as const;
+  const heightFor = (index: number) => (index % 5 === 4 ? 1200 : 100);
+
+  function Harness() {
+    const window = useChatWindow({
+      sessionId: "chat-window-sync-measure-test",
+      entries,
+      layoutContent,
+      engine,
+      scrollRef,
+      pinnedKey: undefined,
+      opening: TAIL_OPENING
+    });
+    lastSegments = window.segments;
+    return createElement(
+      "div",
+      {
+        ref: (node: HTMLDivElement | null) => {
+          if (node) node.getBoundingClientRect = () => new DOMRect(0, -scroller.scrollTop, 600, 1000);
+          return window.attachWindow(node);
+        }
+      },
+      window.segments.map((segment) =>
+        segment.kind === "spacer"
+          ? createElement("div", { key: segment.key })
+          : createElement("div", {
+              key: segment.key,
+              "data-scroll-key": segment.key,
+              ref: (row: HTMLDivElement | null) => {
+                if (row) {
+                  const height = heightFor(segment.index);
+                  row.getBoundingClientRect = () => new DOMRect(0, 0, 600, height);
+                }
+              }
+            })
+      )
+    );
+  }
+
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Harness)));
+
+  pendingJumpTop = 17_800;
+  await act(async () => {
+    engine.reconcile();
+  });
+
+  const drawnIndexes = lastSegments
+    .filter((segment): segment is { readonly kind: "row"; readonly key: string; readonly index: number } => segment.kind === "row")
+    .map((segment) => segment.index);
+  expect(drawnIndexes.length).toBeGreaterThan(0);
+  expect(drawnIndexes[0]).toBeLessThanOrEqual(59);
+  expect(drawnIndexes.at(-1)).toBeGreaterThanOrEqual(60);
+
+  await act(async () => root.unmount());
+  const kept = chatRowHeights.restore("chat-window-sync-measure-test");
+  expect(kept?.heights.get("row-59")).toBe(1200);
+  expect(kept?.heights.get("row-60")).toBe(100);
+  scroller.remove();
+});

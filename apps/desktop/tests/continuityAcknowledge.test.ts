@@ -37,7 +37,9 @@ void mock.module("@/api/continuity", () => ({
 }));
 const { acknowledgeContinuity, refreshSpaceContinuity, useSpaceContinuity } =
   await import("@/stores/continuity");
-const { useAcknowledgeContinuity } = await import("@/features/chat/hooks/useContinuityLane");
+const { useAcknowledgeContinuity, useContinuityLane } =
+  await import("@/features/chat/hooks/useContinuityLane");
+const { getState, setState } = await import("@/stores");
 const RENDERED = [{ kind: "question", question_id: "q-1", revision: 11 }] as const;
 
 beforeAll(() => {
@@ -163,4 +165,76 @@ test("useAcknowledgeContinuity flushes a visible question when leaving before th
   await act(async () => root.unmount());
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(saves).toBe(1);
+});
+
+test("reopening a Space keeps the continuity lane ready on first render while refreshing seen state", async () => {
+  reads = 0;
+  currentSeen = SEEN;
+  const saved = getState();
+  const spaceId = "space-instant-reopen";
+  const sessionId = "space-session-instant";
+  setState({
+    sessions: [
+      {
+        session_id: sessionId,
+        public_ref: `ref-${sessionId}`,
+        started_at: "2026-11-01T00:00:00.000Z",
+        last_activity: "2026-11-01T00:00:00.000Z",
+        name: { kind: "named", name: "Main" },
+        message_count: 1,
+        space: { kind: "space", space_id: spaceId },
+        chat_model: { kind: "inherited" },
+        session_type: "chat",
+        origin_automation: { kind: "none" },
+        parent: { kind: "none" },
+        presentation: { kind: "conversation", role: "space" },
+        current_activity: { kind: "idle" },
+        has_unread: false,
+        run: { kind: "none" },
+        checkpoint_seq: 1,
+        latest_event_seq: 1,
+        pending_approvals_count: 0,
+        pending_connections_count: 0,
+        triage: { kind: "none" },
+        fork: { kind: "none" },
+        thread_source: { kind: "none" },
+        summary: { kind: "none" },
+        agent_workspace: { kind: "none" },
+        origin: "ordinary"
+      }
+    ]
+  });
+
+  const readySamples: boolean[] = [];
+  function LaneProbe() {
+    const lane = useContinuityLane(sessionId);
+    readySamples.push(lane.ready);
+    return null;
+  }
+
+  const flush = async () => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+
+  try {
+    const first = createRoot(document.createElement("div"));
+    await act(async () => first.render(createElement(LaneProbe)));
+    await flush();
+    expect(reads).toBe(1);
+    expect(readySamples.at(-1)).toBe(true);
+    await act(async () => first.unmount());
+
+    readySamples.length = 0;
+    const second = createRoot(document.createElement("div"));
+    await act(async () => second.render(createElement(LaneProbe)));
+    expect(readySamples[0]).toBe(true);
+    await flush();
+    expect(reads).toBe(2);
+    expect(readySamples.every(Boolean)).toBe(true);
+    await act(async () => second.unmount());
+  } finally {
+    setState(saved);
+  }
 });

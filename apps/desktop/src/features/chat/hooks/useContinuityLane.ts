@@ -110,7 +110,9 @@ export function useContinuityLane(sessionId: string | null): ContinuityLane {
     }
   }, [spaceId, rowSignature, state]);
 
-  const ready = spaceId === null || (entry !== null && entry.phase !== LOAD_PHASE.loading);
+  const ready =
+    spaceId === null ||
+    (entry !== null && (entry.phase !== LOAD_PHASE.loading || entry.value !== null));
   const tail = order.at(-1) ?? null;
   const [held, setHeld] = useState<VisitPin>(() => freshPin(sessionId));
   const pin = advancePin(held, sessionId, lane, ready ? state : null, tail);

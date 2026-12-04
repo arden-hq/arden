@@ -115,6 +115,7 @@ export function useChatWindow({
   const revealedKeysRef = useRef<Set<string>>(new Set());
   const measuredHeightsRef = useRef<Map<string, number>>(new Map());
   const measuringRef = useRef(false);
+  const notifyOffsetRef = useRef<((offset: number, isScrolling: boolean) => void) | null>(null);
 
   const entryGeometry = useMemo(() => computeChatEntryGeometry(entries, edges), [entries, edges]);
   const entryGeometryRef = useRef(entryGeometry);
@@ -165,6 +166,21 @@ export function useChatWindow({
     return [...indexes].sort((left, right) => left - right);
   }, []);
 
+  const observeOffset = useCallback(
+    (
+      instance: Virtualizer<HTMLElement, Element>,
+      cb: (offset: number, isScrolling: boolean) => void
+    ) => {
+      notifyOffsetRef.current = cb;
+      const stop = observeElementOffset(instance, cb);
+      return () => {
+        if (notifyOffsetRef.current === cb) notifyOffsetRef.current = null;
+        stop?.();
+      };
+    },
+    []
+  );
+
   const buildOptions = useCallback(
     (
       onChange: (instance: Virtualizer<HTMLElement, Element>, sync: boolean) => void
@@ -172,7 +188,7 @@ export function useChatWindow({
       count: entriesRef.current.length,
       getScrollElement: () => scrollRef.current,
       observeElementRect,
-      observeElementOffset,
+      observeElementOffset: observeOffset,
       scrollToFn: elementScroll,
       getItemKey: (index) => entriesRef.current[index]?.key ?? index,
       estimateSize: (index) =>
@@ -183,7 +199,7 @@ export function useChatWindow({
       rangeExtractor: (range) => extractRange(range),
       onChange
     }),
-    [extractRange, initialOffset, scrollMargin, scrollRef]
+    [extractRange, initialOffset, observeOffset, scrollMargin, scrollRef]
   );
 
   const [snapshot, setSnapshot] = useState<VirtualSnapshot>({ items: [], totalSize: 0 });
@@ -365,7 +381,12 @@ export function useChatWindow({
           nextKeep.length !== prevKeep.length || nextKeep.some((key, at) => key !== prevKeep[at]);
         keepKeysRef.current = nextKeep;
         const instance = virtualizerRef.current;
-        if (instance && keepChanged) redrawRange(instance, flush);
+        if (instance) {
+          if (!flush && Math.abs(scroller.scrollTop - (instance.scrollOffset ?? 0)) >= 0.5) {
+            notifyOffsetRef.current?.(scroller.scrollTop, false);
+          }
+          if (keepChanged) redrawRange(instance, flush);
+        }
       },
       rowMeasured: ({ key, element, heightPx, widthPx }) => {
         traceChatRowMeasurement(element);
@@ -429,16 +450,46 @@ export function useChatWindow({
     if (node) {
       let next = edgesRef.current;
       const instance = virtualizerRef.current;
+      const measured: Array<{
+        readonly key: string;
+        readonly empty: boolean;
+        readonly heightPx: number;
+        readonly widthPx: number;
+      }> = [];
       for (const row of node.children) {
         if (row instanceof HTMLElement && row.dataset.scrollKey !== undefined) {
           const key = row.dataset.scrollKey;
+          const rect = row.getBoundingClientRect();
           next = recordEdges(next, key, row);
-          if (instance && next.get(key)?.empty === true) {
-            const index = entryGeometryRef.current.indexByKey.get(key);
-            if (index !== undefined) {
-              withMeasuring(measuringRef, () => instance.resizeItem(index, 0));
-            }
-          }
+          measured.push({
+            key,
+            empty: next.get(key)?.empty === true,
+            heightPx: Math.max(0, rect.height),
+            widthPx: rect.width
+          });
+        }
+      }
+      for (const item of measured) {
+        const geometry = !item.empty && item.widthPx > 0 ? rowGeometry(item.widthPx) : undefined;
+        const previous = geometryRef.current ?? keptGeometryRef.current;
+        if (geometry !== undefined) {
+          keptGeometryRef.current = undefined;
+          geometryRef.current = geometry;
+        }
+        const geometryChanged =
+          geometry !== undefined && previous !== undefined && previous !== geometry;
+        if (geometryChanged) measuredHeightsRef.current.clear();
+        if (item.empty) measuredHeightsRef.current.delete(item.key);
+        else if (item.heightPx > 0) measuredHeightsRef.current.set(item.key, item.heightPx);
+        if (!instance) continue;
+        if (geometryChanged) withMeasuring(measuringRef, () => instance.measure());
+        const index = entryGeometryRef.current.indexByKey.get(item.key);
+        if (index === undefined || (!item.empty && item.heightPx <= 0)) continue;
+        const gap = item.empty ? "none" : (entryGeometryRef.current.gapsBefore[index] ?? "seam");
+        const size = item.empty ? 0 : item.heightPx + gapsRef.current[gap];
+        const cached = instance.itemSizeCache.get(item.key);
+        if (cached === undefined || Math.abs(cached - size) >= 0.5) {
+          withMeasuring(measuringRef, () => instance.resizeItem(index, size));
         }
       }
       if (next !== edgesRef.current) {
