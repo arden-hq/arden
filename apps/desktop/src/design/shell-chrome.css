@@ -157,7 +157,7 @@
     [data-workspace="chat"],
     [data-workspace="space"]
   )[data-browser-open="true"] {
-  right: calc(var(--browser-pane-shown-width) + var(--space-2) + var(--stage-inset));
+  right: calc(var(--browser-pane-shown-width) + var(--stage-inset) * 2);
 }
 
 @media (max-width: 55rem) {

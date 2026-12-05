@@ -75,12 +75,13 @@
       ),
     var(--window-drop);
 
-  --stage-inset: 0.5rem;
+  --stage-inset: 0.375rem;
   --stage-shadow:
-    inset 0 0 0 1px light-dark(transparent, rgb(255 255 255 / 5.5%)),
-    inset 0 1px 0 light-dark(#ffffff, rgb(255 255 255 / 5%)),
-    0 0 0 1px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 60%)), 0 1px 2px var(--shadow-lift-a),
-    0 10px 28px -10px var(--shadow-lift-c);
+    inset 0 0 0 1px light-dark(transparent, rgb(255 255 255 / 7.5%)),
+    inset 0 1px 0 light-dark(rgb(255 255 255 / 85%), rgb(255 255 255 / 3%)),
+    0 0 0 0.5px light-dark(rgb(0 0 0 / 9%), rgb(0 0 0 / 40%)),
+    0 1px 3px light-dark(rgb(0 0 0 / 3.5%), rgb(0 0 0 / 24%)),
+    0 4px 12px -4px light-dark(rgb(0 0 0 / 5%), rgb(0 0 0 / 28%));
   --stage-pool-light: light-dark(oklch(0.972 0.0104 257.3), oklch(0.206 0.0223 256.8));
   --stage-grain-opacity: 0.36;
   --stage-grain-opacity-centered: 0.5;
