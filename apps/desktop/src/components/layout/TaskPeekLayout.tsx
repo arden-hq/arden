@@ -195,19 +195,6 @@ export function TaskLiveCard({
   );
 }
 
-export function TaskPlainRows({ children }: { readonly children: ReactNode }): React.JSX.Element {
-  return (
-    <div
-      className={clsx(
-        "layout-card flex flex-col [--row-inset:0px] [--row-edge:0px] [--row-hang-edge:0px] [--row-content-inset:var(--card-inset)] [--row-pad-block:var(--space-1)]",
-        ROW_LIST
-      )}
-    >
-      {children}
-    </div>
-  );
-}
-
 export function TaskCapChoiceGroup({
   choices,
   action

@@ -167,7 +167,7 @@ export function accentTokensOf(palette: AccentPalette): Record<string, ThemePair
   };
 }
 
-export function accentPaletteOf(id: string): AccentPalette | undefined {
+function accentPaletteOf(id: string): AccentPalette | undefined {
   return (
     ACCENT_PALETTES.find((x) => x.id === id) ??
     ACCENT_PALETTES.find((x) => x.id === DEFAULT_ACCENT) ??
