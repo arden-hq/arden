@@ -31,7 +31,7 @@ export function TriageChip(): React.JSX.Element {
     <Collapse open={show}>
       <div className="board-triage-chip flex justify-center pb-2">
         {sessionId !== null && (filed !== undefined || suggestion !== undefined) && (
-          <div className="inline-flex max-w-full items-center gap-1 rounded-control bg-surface-soft shadow-[var(--shadow-1)] py-1 pr-1.5 pl-3 text-metadata text-ink-soft">
+          <div className="inline-flex max-w-full items-center gap-1 rounded-pill bg-surface-soft shadow-[var(--shadow-1)] py-1 pr-1.5 pl-3 text-metadata text-ink-soft">
             {filed !== undefined ? (
               <>
                 <span className="inline-flex min-w-0 items-center gap-1">
@@ -42,7 +42,7 @@ export function TriageChip(): React.JSX.Element {
                 </span>
                 <BareButton
                   onClick={() => void undoTriage(sessionId)}
-                  className="shrink-0 rounded-control px-1.5 transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] [@media(hover:hover)]:hover:bg-state-hover-bg [@media(hover:hover)]:hover:text-ink"
+                  className="shrink-0 rounded-pill px-1.5 transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] [@media(hover:hover)]:hover:bg-state-hover-bg [@media(hover:hover)]:hover:text-ink"
                 >
                   Undo
                 </BareButton>

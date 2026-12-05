@@ -179,8 +179,8 @@ describe("standalone onboarding window lifecycle", () => {
     expect(relaunched.win.bounds.height).toBe(880);
     expect(relaunched.win.resizable).toBe(true);
     expect(relaunched.win.minSize).toEqual([980, 660]);
-    expect(relaunched.win.buttonPosition).toEqual({ x: 18, y: 26 });
-    expect(relaunched.mode.trafficLights().inset).toEqual({ x: 18, y: 26 });
+    expect(relaunched.win.buttonPosition).toEqual({ x: 18, y: 19 });
+    expect(relaunched.mode.trafficLights().inset).toEqual({ x: 18, y: 19 });
   });
 
   test("existing profile with saved maximized bounds opens full workspace and restores maximized after exiting onboarding", () => {
@@ -193,7 +193,7 @@ describe("standalone onboarding window lifecycle", () => {
     const existing = makeController(userData);
     expect(existing.win.bounds).toEqual({ x: 120, y: 80, width: 1440, height: 900 });
     expect(existing.win.resizable).toBe(true);
-    expect(existing.mode.trafficLights().inset).toEqual({ x: 18, y: 26 });
+    expect(existing.mode.trafficLights().inset).toEqual({ x: 18, y: 19 });
 
     existing.mode.set(true, existing.win);
     existing.win.emit("ready-to-show");

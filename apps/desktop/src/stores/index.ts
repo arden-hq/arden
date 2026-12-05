@@ -168,7 +168,6 @@ export type {
 } from "@/stores/activity-types";
 export type { Actions, State } from "@/stores/types";
 export type {
-  CornerProfile,
   DictationEngine,
   LinkOpenBehavior,
   NotificationLevel,

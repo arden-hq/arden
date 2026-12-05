@@ -8,7 +8,7 @@ export function QrCode({ value, label }: { value: string; label: string }): Reac
     .join("");
   return (
     <svg
-      className="size-46 rounded-inner"
+      className="size-46 rounded-house"
       viewBox={`0 0 ${size} ${size}`}
       role="img"
       aria-label={label}
@@ -29,7 +29,7 @@ export function QrPlaceholder({
 }): ReactElement {
   return (
     <div
-      className="size-46 rounded-inner grid place-content-center gap-2 bg-surface-sunken"
+      className="size-46 rounded-house grid place-content-center gap-2 bg-surface-sunken"
       data-empty
       aria-busy={busy || undefined}
     >

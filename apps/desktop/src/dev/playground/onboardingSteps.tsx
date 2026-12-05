@@ -22,7 +22,7 @@ import { HOLD, SPRING_DISCLOSURE } from "@/lib/motion/tokens";
 import { ICON } from "@/lib/theme/icons";
 import { ACCENT_PALETTES } from "@/lib/theme/palettes";
 import { ASIDE_CHORD, ASIDE_CHORD_LABEL, type AsideChord } from "@/stores/pref-types";
-import type { CornerProfile, NotificationLevel, ThemeChoice } from "@/stores";
+import type { NotificationLevel, ThemeChoice } from "@/stores";
 import {
   ASSISTANT_BUBBLE,
   INSTANT,
@@ -58,7 +58,6 @@ export interface OnboardingDraft {
   readonly connections: Readonly<Record<ConnectionId, boolean>>;
   readonly theme: ThemeChoice;
   readonly accent: string;
-  readonly cornerProfile: CornerProfile;
   readonly notificationLevel: NotificationLevel;
 }
 
@@ -82,11 +81,6 @@ const THEME_OPTIONS: ReadonlyArray<{ readonly value: ThemeChoice; readonly label
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
   { value: "system", label: "System" }
-];
-
-const CORNER_OPTIONS: ReadonlyArray<{ readonly value: CornerProfile; readonly label: string }> = [
-  { value: "round", label: "Round" },
-  { value: "square", label: "Soft square" }
 ];
 
 const NOTIFICATION_OPTIONS: ReadonlyArray<{
@@ -661,16 +655,6 @@ export function AppearanceStep({
             value={draft.accent}
             options={ACCENT_SWATCHES}
             onChange={(accent) => onPatch({ accent })}
-          />
-        </div>
-
-        <div className="flex items-center justify-between gap-3 px-3 py-2.5">
-          <span className="text-label font-medium text-ink">Corners</span>
-          <SettingsSegmented
-            label="Corner shape"
-            value={draft.cornerProfile}
-            options={CORNER_OPTIONS}
-            onChange={(cornerProfile) => onPatch({ cornerProfile })}
           />
         </div>
 

@@ -127,12 +127,6 @@ textarea,
   -electron-corner-smoothing: system-ui;
 }
 
-html.radius-transitioning *,
-html.radius-transitioning *::before,
-html.radius-transitioning *::after {
-  transition: border-radius var(--motion-snap) var(--smooth-out) !important;
-}
-
 html,
 body {
   margin-block: 0;

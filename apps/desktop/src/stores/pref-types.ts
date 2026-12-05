@@ -15,14 +15,6 @@ export const DICTATION_ENGINE = { chatgpt: "chatgpt", openai: "openai", mac: "ma
 export type DictationEngine = (typeof DICTATION_ENGINE)[keyof typeof DICTATION_ENGINE];
 export type { NotificationLevel };
 
-const CORNER_PROFILE_IDS = ["round", "square"] as const;
-
-export type CornerProfile = (typeof CORNER_PROFILE_IDS)[number];
-
-export function isCornerProfile(value: unknown): value is CornerProfile {
-  return typeof value === "string" && (CORNER_PROFILE_IDS as readonly string[]).includes(value);
-}
-
 const READING_WIDTH_IDS = ["narrow", "default", "roomy", "wider", "wide"] as const;
 
 export type ReadingWidth = (typeof READING_WIDTH_IDS)[number];
@@ -52,7 +44,6 @@ export function isReduceMotion(value: unknown): value is ReduceMotion {
 export interface Prefs {
   theme: ThemeChoice;
   accent: string;
-  cornerProfile: CornerProfile;
   readingWidth: ReadingWidth;
   reduceMotion: ReduceMotion;
   readingTextSize: ReadingTextSize;

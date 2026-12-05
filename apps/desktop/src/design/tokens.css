@@ -67,8 +67,8 @@
 
   --radius-pill: var(--r-pill);
   --radius-circle: var(--r-circle);
-  --radius-square: var(--r-square);
   --radius-control: var(--r-control);
+  --radius-control-xs: var(--r-control-xs);
   --radius-row: var(--r-row);
   --radius-icon: var(--r-icon);
   --radius-house: var(--r-house);
@@ -76,7 +76,6 @@
   --radius-tag: var(--r-tag);
   --radius-mark: var(--r-mark);
   --radius-hair: var(--r-hair);
-  --radius-inner: var(--r-inner);
   --radius-menu: var(--r-menu);
   --radius-panel: var(--r-panel);
   --radius-shell: var(--r-shell);

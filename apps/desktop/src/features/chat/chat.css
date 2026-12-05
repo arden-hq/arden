@@ -48,7 +48,7 @@
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  --chat-head-h: 52px;
+  --chat-head-h: calc(var(--control-size-sm) + var(--stage-inset) * 2);
   --chat-head-pad: 26px;
   --chat-head-clear: calc(var(--chat-head-h) + var(--chat-head-pad));
   top: calc(-1 * var(--chat-head-h));

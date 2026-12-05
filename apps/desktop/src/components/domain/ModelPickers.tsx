@@ -409,7 +409,7 @@ export function ModelPicker(props: ModelPickerProps): React.JSX.Element {
           />
         ) : (
           <Combobox.Trigger
-            className="h-[var(--control-size-md)] min-w-0 px-2.5 inline-flex items-center gap-1.5 border-0 rounded-control text-ink type-label outline-none bg-[var(--control-bg)] shadow-[var(--control-shadow)] transition-[background,transform,box-shadow] duration-[var(--motion-snap)] ease-[var(--smooth-out)] data-[popup-open]:bg-[var(--control-hover-bg)] hover:not-focus-visible:bg-[var(--control-hover-bg)] active:scale-[var(--press-scale)] focus-visible:shadow-[var(--control-shadow),var(--focus-ring)]"
+            className="h-[var(--control-size-sm)] min-w-0 px-2.5 inline-flex items-center gap-1.5 border-0 rounded-control text-ink type-label outline-none bg-[var(--control-bg)] shadow-[var(--control-shadow)] transition-[background,transform,box-shadow] duration-[var(--motion-snap)] ease-[var(--smooth-out)] data-[popup-open]:bg-[var(--control-hover-bg)] hover:not-focus-visible:bg-[var(--control-hover-bg)] active:scale-[var(--press-scale)] focus-visible:shadow-[var(--control-shadow),var(--focus-ring)]"
             data-appearance={props.appearance}
             title={currentModel ?? undefined}
             aria-label={ariaLabel}

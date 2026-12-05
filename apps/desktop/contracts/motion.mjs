@@ -60,9 +60,9 @@ export default [
     files: ["src/**/*.{ts,tsx}"],
     ignores: ["src/lib/dom/rootRules.ts", "src/**/*.test.{ts,tsx}"],
     forbid:
-      "AssignmentExpression > MemberExpression.left[object.property.name='dataset'][property.name=/^(reduceMotion|themeSwitching|paneResizing|corners)$/], UnaryExpression[operator='delete'] > MemberExpression[object.property.name='dataset'][property.name=/^(reduceMotion|themeSwitching|paneResizing|corners)$/]",
+      "AssignmentExpression > MemberExpression.left[object.property.name='dataset'][property.name=/^(reduceMotion|themeSwitching|paneResizing)$/], UnaryExpression[operator='delete'] > MemberExpression.argument[object.property.name='dataset'][property.name=/^(reduceMotion|themeSwitching|paneResizing)$/]",
     message:
-      "Write the <html> switches reduceMotion, themeSwitching, paneResizing and corners through setRootSwitch (lib/dom/rootRules.ts)."
+      "Write the <html> switches reduceMotion, themeSwitching and paneResizing through setRootSwitch (lib/dom/rootRules.ts)."
   },
   {
     files: ["src/**/*.{ts,tsx}"],

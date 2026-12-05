@@ -288,8 +288,8 @@
   --kbd-size: 1.25rem;
   --kbd-inline-padding: var(--space-1);
   --kbd-font-size: var(--text-label);
-  --kbd-radius: var(--r-control);
-  --tooltip-radius: var(--r-control);
+  --kbd-radius: var(--r-tag);
+  --tooltip-radius: var(--r-house);
   --tooltip-bg: light-dark(var(--ink), var(--floating));
   --tooltip-ink: light-dark(var(--paper), var(--ink));
   --tooltip-shadow:
@@ -330,12 +330,11 @@
   --popover-scale: 0.985;
   --bar-width: 17.25rem;
   --floating-edge: 1rem;
-  --shell-titlebar-height: 3.25rem;
-  --shell-light-center-y: 33px;
-  --stage-chrome-center: max(
-    var(--space-5),
-    calc(var(--shell-light-center-y) - var(--stage-inset))
-  );
+  /* Matches Electron TRAFFIC_LIGHT_INSET (y: 19, size: 14 -> 26px center) so traffic lights,
+     sidebar nav icons, and stage header controls share one centerline with a 6px stage step. */
+  --shell-light-center-y: 26px;
+  --stage-chrome-center: calc(var(--shell-light-center-y) - var(--stage-inset));
+  --shell-titlebar-height: calc(var(--shell-light-center-y) + var(--stage-chrome-center));
   --shell-toggle-size: var(--control-size-xs);
   --shell-control-size: var(--control-size-xs);
   --z-base: 0;
@@ -355,30 +354,21 @@
   --z-demo: 100;
   --z-control-content: 4;
   --r-circle: 50%;
-  --r-pill: 20px;
-  --r-square: var(--r-house);
-  --r-control-round: var(--r-pill);
-  --r-control-square: var(--r-square);
-  --r-shell-round: 23px;
-  --r-shell-square: 12px;
+  --r-pill: 9999px;
   --r-stage: 14px;
-  --r-shell: var(--r-shell-round);
+  --r-stage-control: max(var(--r-floor), calc(var(--r-stage) - var(--stage-inset)));
+  --r-shell: 20px;
   --r-shell-join: calc(var(--r-shell) / 3);
-  --bubble-pad-round: var(--space-2-5);
-  --bubble-pad-square: var(--space-2);
-  --bubble-pad-block: var(--bubble-pad-round);
-  --r-bubble-round: var(--r-shell-round);
-  --r-bubble: var(--r-bubble-round);
-  --r-house: 8px;
-  --r-menu-round: var(--r-pill);
-  --r-menu-square: var(--r-shell-square);
-  --r-menu: var(--r-menu-round);
+  --bubble-pad-block: var(--space-2-5);
+  --r-bubble: 18px;
+  --r-house: var(--r-control);
+  --r-menu: 16px;
   --r-panel: var(--r-shell);
-  --r-control: var(--r-pill);
-  --r-row: var(--r-control);
+  --r-control: 10px;
+  --r-control-xs: 8px;
+  --r-row: 12px;
   --r-icon: var(--r-control);
-  --r-inner: calc(var(--r-menu) - var(--space-1));
-  --r-card: 10px;
+  --r-card: 16px;
   --r-tag: 6px;
   --r-floor: var(--r-tag);
   --r-hair: 2px;
@@ -390,7 +380,7 @@
   --pill-pad-lead: var(--space-2);
   --pill-gap: var(--space-1-5);
   --pill-icon: 14px;
-  --pill-radius: var(--r-control);
+  --pill-radius: var(--r-pill);
   --type-pill: var(--weight-regular) var(--text-label)/var(--leading-metadata) var(--sans);
   --group-fill: light-dark(#f7f7f8, #1d1d21);
   --group-fill-panel: light-dark(#f7f7f8, #242428);
@@ -424,26 +414,6 @@
     --aside-stage-bg: var(--paper);
     --aside-user-bubble-bg: var(--user-bubble-bg);
   }
-}
-
-html[data-corners="round"] {
-  --r-control: var(--r-control-round);
-  --r-shell: var(--r-shell-round);
-  --r-bubble: var(--r-bubble-round);
-  --bubble-pad-block: var(--bubble-pad-round);
-  --r-menu: var(--r-menu-round);
-}
-html[data-corners="square"] {
-  --r-control: var(--r-control-square);
-  --r-shell: var(--r-shell-square);
-  --r-bubble: var(--r-shell-square);
-  --bubble-pad-block: var(--bubble-pad-square);
-  --r-stage: var(--r-shell-square);
-  --r-menu: var(--r-menu-square);
-}
-html[data-corners="square"] {
-  --kbd-radius: var(--r-tag);
-  --tooltip-radius: var(--r-tag);
 }
 
 [data-surface-level="1"] {

@@ -36,8 +36,7 @@ import {
   STEP_TRAVEL,
   WINDOW,
   WINDOW_SHELL,
-  accentVarsOf,
-  cornerVarsOf
+  accentVarsOf
 } from "./onboardingLook";
 import {
   CONNECTIONS,
@@ -176,7 +175,7 @@ const STEP_BY_ID: Record<SetupStep, StepSpec> = {
     id: "appearance",
     railLabel: "Appearance",
     heading: "Make it yours",
-    subtitle: "Pick your theme, accent color and corner shape.",
+    subtitle: "Pick your theme and accent color.",
     optional: true
   }
 };
@@ -234,7 +233,6 @@ function makeInitialDraft(savedProvider: ProviderId | null = null): OnboardingDr
     },
     theme: "system",
     accent: DEFAULT_ACCENT,
-    cornerProfile: "round",
     notificationLevel: "needs_you"
   };
 }
@@ -844,8 +842,7 @@ function OnboardingWindowInner({
   const windowStyle = {
     ...WINDOW_SHELL,
     ...(resolvedTheme ? { colorScheme: resolvedTheme } : {}),
-    ...accentVarsOf(draft.accent),
-    ...cornerVarsOf(draft.cornerProfile)
+    ...accentVarsOf(draft.accent)
   };
   const liveStatus = stage === "restarting" ? "Restarting Arden…" : pendingStatusLabel(pendingSave);
 
@@ -855,7 +852,6 @@ function OnboardingWindowInner({
         ref={rootRef}
         tabIndex={still ? undefined : -1}
         data-theme={resolvedTheme}
-        data-corners={draft.cornerProfile}
         className="relative overflow-hidden outline-none select-none transition-colors duration-[var(--motion-base)]"
         style={windowStyle}
       >

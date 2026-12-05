@@ -160,7 +160,7 @@ export function SettingsModal(): React.JSX.Element {
                           value={tab.id}
                           onMenu={(at) => setNavMenu({ tab: tab.id, ...at })}
                         >
-                          <span className="grid h-4 w-4 shrink-0 place-items-center">
+                          <span className="flex h-4 w-4 shrink-0 items-center justify-center">
                             <Icon size={ICON.LG} />
                           </span>
                           <span className="truncate">{tab.label}</span>

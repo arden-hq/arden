@@ -60,7 +60,7 @@ function sizeClasses(
   onMedia: boolean
 ): string {
   if (onMedia) {
-    return "h-auto py-0 px-1.5 rounded-control bg-[var(--media-scrim-ground)] text-white type-meta tracking-normal";
+    return "h-auto py-0 px-1.5 rounded-pill bg-[var(--media-scrim-ground)] text-white type-meta tracking-normal";
   }
   if (size === "lg") {
     let pad = hasIcon ? "pl-[var(--pill-pad-lead)] pr-[var(--pill-pad)]" : "px-[var(--pill-pad)]";
@@ -112,7 +112,7 @@ export function Badge({
   else if (strong || lgGhost) colorClass = "text-ink";
   let radiusClass = "";
   if (!onMedia && size !== "lg") {
-    radiusClass = shape === "rounded" ? "rounded-tag" : "rounded-control";
+    radiusClass = shape === "rounded" ? "rounded-tag" : "rounded-pill";
   }
 
   return (

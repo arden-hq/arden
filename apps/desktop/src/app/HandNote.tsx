@@ -25,7 +25,6 @@ import { useLatest } from "@/lib/react/useLatest";
 import { usePollLoop } from "@/lib/react/usePollLoop";
 import { useTimeout } from "@/lib/react/useTimeout";
 import { useThemeEffect } from "@/hooks/useThemeEffect";
-import { useCornerProfileEffect } from "@/hooks/useCornerProfileEffect";
 import { cancelRun, getChatHistoryApi } from "@/api/chat";
 import { archiveSessionApi, handCaptureApi, revertSessionApi } from "@/api/sessions";
 import { captureOutcome, type CaptureForward } from "@/app/handNoteOutcome";
@@ -93,7 +92,6 @@ function parseCapture(value: unknown): Extract<Note, { kind: "permission" | "fie
 
 export function HandNote(): React.JSX.Element {
   useThemeEffect();
-  useCornerProfileEffect();
   const bridge = handNoteBridge();
   const [note, setNote] = useState<Note>({ kind: "idle" });
   const [text, setText] = useState("");

@@ -94,7 +94,6 @@
   }
 }
 .arden-tab-indicator[data-tab-indicator="sidebar"] {
-  border-radius: var(--r-row);
   background: var(--state-selected-bg);
   box-shadow: none;
 }

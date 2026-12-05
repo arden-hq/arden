@@ -177,9 +177,6 @@
   box-shadow: var(--focus-ring);
 }
 :is(.md.typeset, .inline-markup) {
-  --prose-reference-radius: var(--r-control);
-}
-html[data-corners="square"] :is(.md.typeset, .inline-markup) {
   --prose-reference-radius: var(--r-tag);
 }
 :is(.md.typeset, .inline-markup) a.wikilink:not(.markdown-link-action, .wikilink--unresolved) {

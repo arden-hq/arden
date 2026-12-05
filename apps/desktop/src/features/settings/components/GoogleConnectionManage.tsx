@@ -113,7 +113,7 @@ export function GoogleConnectionManage({
   let clientControl: JSX.Element;
   if (settingUpClient) {
     clientControl = (
-      <Button disabled={busy} onClick={() => setSettingUpClient(false)}>
+      <Button size="sm" disabled={busy} onClick={() => setSettingUpClient(false)}>
         Cancel setup
       </Button>
     );
@@ -132,7 +132,7 @@ export function GoogleConnectionManage({
     );
   } else {
     clientControl = (
-      <Button disabled={busy} onClick={replaceClient}>
+      <Button size="sm" disabled={busy} onClick={replaceClient}>
         Change Google client
       </Button>
     );

@@ -30,7 +30,7 @@ export function SpacePill({
     <>
       <button
         type="button"
-        className="inline-flex items-center gap-1 max-w-32 min-h-[var(--control-size-sm)] mr-1 px-2 rounded-control bg-[var(--surface-muted)] text-ink type-meta-strong whitespace-nowrap hover:not-disabled:bg-[var(--state-selected-bg)] [&_svg]:flex-none [&_svg]:text-whisper focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+        className="inline-flex items-center gap-1 max-w-32 min-h-[var(--control-size-sm)] mr-1 px-2 rounded-pill bg-[var(--surface-muted)] text-ink type-meta-strong whitespace-nowrap hover:not-disabled:bg-[var(--state-selected-bg)] [&_svg]:flex-none [&_svg]:text-whisper focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
         aria-haspopup="menu"
         aria-expanded={menuAt !== null}
         aria-label={`${label}: ${current.name}`}

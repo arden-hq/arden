@@ -113,7 +113,7 @@ const STEP_BY_ID: Record<SetupStep, StepSpec> = {
     id: "appearance",
     railLabel: "Appearance",
     heading: "Make it yours",
-    subtitle: "Pick your theme, accent color and corner shape.",
+    subtitle: "Pick your theme and accent color.",
     optional: true
   }
 };

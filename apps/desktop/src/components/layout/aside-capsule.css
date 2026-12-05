@@ -31,7 +31,7 @@
   );
   --aside-inset: var(--space-1-5);
   --aside-stage-pad: var(--space-1-5);
-  --aside-field-radius: var(--r-control);
+  --aside-field-radius: var(--r-panel);
   --aside-inner-radius: calc(var(--aside-field-radius) + var(--aside-stage-pad));
   --aside-bubble-radius: max(
     var(--r-tag),
@@ -358,6 +358,8 @@
   outline: none;
 }
 .aside-capsule__actions {
+  --r-icon: var(--r-circle);
+  --end-control-radius: var(--r-circle);
   display: flex;
   align-items: center;
   gap: var(--space-1);

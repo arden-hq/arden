@@ -4,7 +4,6 @@ import { APP_CONTEXT_MENU } from "@/app/contextMenuItems";
 import { useStore } from "@/stores";
 import { ONBOARDING_STEP } from "@/stores/pref-types";
 import { useThemeEffect } from "@/hooks/useThemeEffect";
-import { useCornerProfileEffect } from "@/hooks/useCornerProfileEffect";
 import { useReduceMotionPref } from "@/hooks/useReduceMotion";
 import { useReadingTextSizeEffect } from "@/hooks/useReadingTextSizeEffect";
 import { useReadingWidthEffect } from "@/hooks/useReadingWidthEffect";
@@ -67,7 +66,6 @@ export function useWindowChrome(): void {
   });
   useDockWidthVars();
   useThemeEffect();
-  useCornerProfileEffect();
   useReadingWidthEffect();
   useReadingTextSizeEffect();
   useReduceMotionPref();

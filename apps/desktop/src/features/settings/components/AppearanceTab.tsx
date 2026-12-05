@@ -28,7 +28,6 @@ import {
   DEFAULT_PREFS,
   HAND_CAPTURE_BOTH_COMMAND,
   useStore,
-  type CornerProfile,
   type LinkOpenBehavior,
   type NotificationLevel,
   type Prefs,
@@ -44,7 +43,6 @@ const ASIDE_CHORD_OPTIONS = Object.values(ASIDE_CHORD).map((value) => ({
 const APPEARANCE_KEYS = [
   "theme",
   "accent",
-  "cornerProfile",
   "readingWidth",
   "readingTextSize",
   "reduceMotion",
@@ -61,10 +59,6 @@ const THEMES: ReadonlyArray<{ value: ThemeChoice; label: string }> = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
   { value: "system", label: "System" }
-];
-const CORNER_PROFILES: ReadonlyArray<{ value: CornerProfile; label: string }> = [
-  { value: "round", label: "Round" },
-  { value: "square", label: "Soft square" }
 ];
 const TEXT_SIZES = READING_TEXT_SIZES.map(({ id, label }) => ({ value: id, label }));
 const MOTIONS: ReadonlyArray<{ value: ReduceMotion; label: string }> = [
@@ -146,12 +140,6 @@ export function AppearanceTab(): React.JSX.Element {
                 onChange={(id) => setPref("accent", id)}
               />
             }
-          />
-          <SettingsSegmentRow
-            title="Corner shape"
-            value={prefs.cornerProfile}
-            options={CORNER_PROFILES}
-            onChange={(v) => setPref("cornerProfile", v)}
           />
           <SettingsSliderRow
             title="Page width"
@@ -313,6 +301,7 @@ function ShortcutRecorder({
     <Stack end gap="xs">
       <Button
         ref={ref}
+        size="sm"
         onClick={() => setRecording((r) => !r)}
         steady
         active={recording}

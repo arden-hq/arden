@@ -52,7 +52,7 @@ const TITLE_TAG: Record<SurfaceKind, "h1" | "h2" | "strong"> = {
 
 const HEAD_PAD_CLASS: Record<SurfaceKind, string> = {
   page: "pt-0 pb-4 min-h-0",
-  bar: "py-0 min-h-13",
+  bar: "py-0 min-h-[calc(var(--control-size-sm)+var(--stage-inset)*2)]",
   peek: "pt-[var(--surface-inset)] pb-0 min-h-0",
   dialog: "pt-[var(--surface-inset)] pb-0 min-h-0"
 };
@@ -595,7 +595,7 @@ function CardFrame({
   return (
     <div
       className={clsx(
-        "layout-card [--surface-radius:var(--r-self)] min-w-0 p-[var(--surface-inset)] empty:hidden",
+        "layout-card [--r-cap:var(--r-card)] [--surface-radius:var(--r-self)] min-w-0 p-[var(--surface-inset)] empty:hidden",
         kind === CARD_KIND.rows &&
           clsx(
             "[--surface-inset:calc(var(--card-inset)-var(--card-row-inset))] [--row-inset:0px] [--row-edge:0px] [--row-hang-edge:0px] [--row-content-inset:var(--card-row-inset)] [--row-pad-block:var(--space-1)] bg-[var(--group-fill)] shadow-[inset_0_0_0_var(--border-width)_var(--line)] [&_.layout-card-block]:px-[var(--card-row-inset)]",

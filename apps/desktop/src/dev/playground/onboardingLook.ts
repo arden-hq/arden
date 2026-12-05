@@ -1,7 +1,6 @@
 import type { Transition } from "motion/react";
 import { DISTANCE, EASE_OUT, EXIT_FAST, HOLD, MOTION, SPRING_LAYOUT } from "@/lib/motion/tokens";
 import { accentPaletteOf, accentTokensOf } from "@/lib/theme/palettes";
-import type { CornerProfile } from "@/stores";
 
 export const WINDOW = { width: 792, height: 536, railWidth: 220 } as const;
 
@@ -96,29 +95,4 @@ export function accentVarsOf(accentId: string): Record<string, string> {
       `light-dark(${value.light}, ${value.dark})`
     ])
   );
-}
-
-export function cornerVarsOf(profile: CornerProfile): Record<string, string> {
-  if (profile === "square") {
-    return {
-      "--r-control": "var(--r-control-square)",
-      "--r-shell": "var(--r-shell-square)",
-      "--r-bubble": "var(--r-shell-square)",
-      "--bubble-pad-block": "var(--bubble-pad-square)",
-      "--r-stage": "var(--r-shell-square)",
-      "--r-menu": "var(--r-menu-square)",
-      "--kbd-radius": "var(--r-tag)",
-      "--tooltip-radius": "var(--r-tag)"
-    };
-  }
-  return {
-    "--r-control": "var(--r-control-round)",
-    "--r-shell": "var(--r-shell-round)",
-    "--r-bubble": "var(--r-bubble-round)",
-    "--bubble-pad-block": "var(--bubble-pad-round)",
-    "--r-stage": "14px",
-    "--r-menu": "var(--r-menu-round)",
-    "--kbd-radius": "var(--r-control)",
-    "--tooltip-radius": "var(--r-control)"
-  };
 }

@@ -2,7 +2,6 @@ import { isApprovalMode, type ApprovalMode } from "@arden-hq/protocol/permission
 import { decodeJsonText } from "@/lib/data/jsonText";
 import { isStoredAbsent, readStored, readStoredText, writeStoredText } from "@/lib/data/storage";
 import {
-  isCornerProfile,
   isReadingTextSize,
   isReduceMotion,
   isReadingWidth,
@@ -47,7 +46,6 @@ const PREFS_VERSION = 15;
 export const DEFAULT_PREFS: Prefs = {
   theme: "system",
   accent: DEFAULT_ACCENT,
-  cornerProfile: "round",
   readingWidth: "default",
   readingTextSize: "default",
   reduceMotion: "system",
@@ -79,13 +77,11 @@ const FIRST_RUN_PREFS: Prefs = {
 };
 
 const LEGACY_PREF_VALUE: {
-  readonly squircle: "squircle";
   readonly space: "space";
   readonly privacy: "privacy";
   readonly chatgpt: "chatgpt";
   readonly models: "models";
 } = {
-  squircle: "squircle",
   space: "space",
   privacy: "privacy",
   chatgpt: "chatgpt",
@@ -114,12 +110,9 @@ function onboardingStepOf(value: unknown): OnboardingStep {
 
 function decodePrefs(value: unknown): Prefs | undefined {
   if (!isRecord(value) || value.prefsVersion !== PREFS_VERSION) return undefined;
-  const cornerProfile =
-    value.cornerProfile === LEGACY_PREF_VALUE.squircle ? "round" : value.cornerProfile;
   if (
     !["light", "dark", "system"].includes(String(value.theme)) ||
     typeof value.accent !== "string" ||
-    !isCornerProfile(cornerProfile) ||
     !isReadingWidth(value.readingWidth) ||
     !Array.isArray(value.pinnedSessionIds) ||
     !value.pinnedSessionIds.every((id) => typeof id === "string") ||
@@ -138,7 +131,6 @@ function decodePrefs(value: unknown): Prefs | undefined {
         ? value.theme
         : "system",
     accent: value.accent,
-    cornerProfile,
     readingWidth: value.readingWidth,
     readingTextSize: isReadingTextSize(value.readingTextSize) ? value.readingTextSize : "default",
     reduceMotion: isReduceMotion(value.reduceMotion) ? value.reduceMotion : "system",
@@ -209,7 +201,6 @@ export function isValidPrefValue(key: keyof Prefs, value: unknown): boolean {
   if (key === "readingWidth") return isReadingWidth(value);
   if (key === "readingTextSize") return isReadingTextSize(value);
   if (key === "reduceMotion") return isReduceMotion(value);
-  if (key === "cornerProfile") return isCornerProfile(value);
   if (key === "linkOpenBehavior") return isLinkOpenBehavior(value);
   if (key === "onboarding") return isOnboardingStep(value);
   if (key === "notificationLevel") return isNotificationLevel(value);

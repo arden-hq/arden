@@ -122,7 +122,7 @@ export function FeedbackSheet({
       ref={ref}
       className={clsx(
         "surface-panel surface-popover scroll-frame fixed z-[var(--z-nested)] right-0 bottom-5 left-0 max-h-[calc(100dvh-4rem)] mx-auto text-ink [&_textarea]:min-h-12 [&_textarea]:max-h-44",
-        confirmed && "[--surface-radius:var(--r-shell-square)]"
+        confirmed && "[--surface-radius:var(--r-card)]"
       )}
       style={
         confirmed

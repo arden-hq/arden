@@ -468,6 +468,7 @@ export function UsageTab(): React.JSX.Element {
             title="Review usage"
             control={
               <Button
+                size="sm"
                 disabled={report === null || report.days !== range}
                 title="Ask Arden in a new Chat"
                 onClick={() => {

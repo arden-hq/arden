@@ -185,7 +185,7 @@ function ApprovalImage({
 }) {
   const ring = image.ring;
   return (
-    <div className="relative justify-self-start max-w-full overflow-hidden rounded-inner border border-line leading-none">
+    <div className="relative justify-self-start max-w-full overflow-hidden rounded-house border border-line leading-none">
       <img
         className="block h-auto w-[var(--approval-image-width)] max-w-full"
         src={image.src}

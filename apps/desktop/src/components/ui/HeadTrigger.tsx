@@ -21,7 +21,7 @@ export function HeadTrigger({
       {...rest}
       data-active={active || undefined}
       data-lead={lead === undefined ? undefined : ""}
-      className="relative -top-px flex flex-none items-center gap-1.5 h-[var(--control-size-sm)] max-w-45 px-2.5 py-0 rounded-pill bg-surface-soft shadow-[inset_0_0_0_var(--border-width)_var(--line)] text-ink-soft text-label whitespace-nowrap transition-[background,color] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:bg-fill-hover hover:text-ink data-[active]:bg-fill-selected data-[active]:text-ink @max-[34em]/surface-head:data-[lead]:px-1.5"
+      className="relative flex flex-none items-center gap-1.5 h-[var(--control-size-sm)] max-w-45 px-2.5 py-0 rounded-[var(--r-stage-control)] bg-transparent text-ink-soft text-label font-medium whitespace-nowrap transition-[background,color,transform] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:bg-[var(--state-hover-bg)] hover:text-ink data-[active]:bg-[var(--state-selected-bg)] data-[active]:text-ink active:scale-[var(--press-scale)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] @max-[34em]/surface-head:data-[lead]:px-1.5"
     >
       {lead}
       {children}

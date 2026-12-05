@@ -207,7 +207,7 @@ export function createTabs<T extends string>(): {
 
     function tabButtonClass(variant: typeof ctx.variant): string {
       if (variant === "sidebar") {
-        return "arden-tab group relative z-[var(--z-raised)] block w-full h-[var(--control-size-md)] px-3 rounded-row text-muted type-rail-item text-left transition-[color,transform] duration-fast ease-out hover:text-ink data-[active=true]:text-ink data-[active=true]:bg-transparent data-[active=true]:shadow-none focus-visible:shadow-[var(--focus-ring)] motion-reduce:transition-none";
+        return "arden-tab group relative z-[var(--z-raised)] block w-full h-[var(--control-size-md)] px-3 text-muted type-rail-item text-left transition-[color,transform] duration-fast ease-out hover:text-ink data-[active=true]:text-ink data-[active=true]:bg-transparent data-[active=true]:shadow-none focus-visible:shadow-[var(--focus-ring)] motion-reduce:transition-none";
       }
       if (variant === "pill") {
         return "arden-pill-tab group relative z-[var(--z-raised)] inline-flex min-w-0 shrink-[1000000] aria-selected:shrink aria-selected:max-w-full items-center min-h-[var(--control-size-sm)] px-[var(--pill-tab-pad)] rounded-control text-muted type-body whitespace-nowrap transition-[color,background] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:text-ink aria-selected:text-ink aria-selected:bg-[var(--state-selected-bg)]";
@@ -237,6 +237,7 @@ export function createTabs<T extends string>(): {
         data-active={active ? "true" : undefined}
         data-tab-value={value}
         data-selection-value={value}
+        {...(ctx.variant === "sidebar" ? CORNER.row : {})}
         disabled={disabled}
         onKeyDown={menu?.onKeyDown}
         onContextMenu={menu?.onContextMenu}

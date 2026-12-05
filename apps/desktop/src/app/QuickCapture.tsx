@@ -24,7 +24,6 @@ import { selectContents } from "@/lib/dom/caret";
 import { ICON } from "@/lib/theme/icons";
 import { useMutationState } from "@/hooks/useMutationState";
 import { useThemeEffect } from "@/hooks/useThemeEffect";
-import { useCornerProfileEffect } from "@/hooks/useCornerProfileEffect";
 import {
   POSE_SHEET_IN,
   POSE_SHEET_OUT,
@@ -55,7 +54,6 @@ interface PickerItem {
 export function QuickCapture(): React.JSX.Element {
   useReduceMotionPref();
   useThemeEffect();
-  useCornerProfileEffect();
 
   const [text, setText] = useState("");
   const [phase, setPhase] = useState<Phase>("compose");

@@ -139,7 +139,7 @@ export default [
     ignores: ["src/**/*.test.tsx"],
     forbid: elementWithClassName("/\\brounded-\\[calc\\(/").join(", "),
     message:
-      "A corner is never a sum in a class: a child of a padded surface wears var(--r-inner) (the surface states --surface-radius and --surface-inset, design/foundation.css, Nested corners)."
+      "A corner is never a sum in a class: a child of a padded surface derives var(--r-self) via CORNER (components/layout/corners.css)."
   },
   {
     files: ["src/**/*.tsx"],

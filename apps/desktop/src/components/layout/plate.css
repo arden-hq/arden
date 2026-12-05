@@ -9,7 +9,7 @@
 [data-plate="cell"] {
   padding: var(--space-3) var(--space-3-5) var(--space-3);
   border: 0;
-  border-radius: var(--r-shell-square);
+  border-radius: var(--r-card);
   background: color-mix(in oklab, var(--surface-muted) 55%, transparent);
 }
 [data-plate="tray"] {

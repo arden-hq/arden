@@ -37,7 +37,7 @@ export function ApprovalAttachments({
               : undefined;
           return (
             <li className="inline-flex min-w-0 items-center gap-1" key={position}>
-              <span className="grid grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2 max-w-[min(24rem,100%)] min-w-0 min-h-[var(--control-size-md)] rounded-inner bg-surface-soft py-1.5 px-2.5 text-ink-soft text-metadata font-normal leading-[var(--leading-metadata)] whitespace-normal">
+              <span className="grid grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2 max-w-[min(24rem,100%)] min-w-0 min-h-[var(--control-size-md)] rounded-house bg-surface-soft py-1.5 px-2.5 text-ink-soft text-metadata font-normal leading-[var(--leading-metadata)] whitespace-normal">
                 <span className="row-span-2 inline-flex shrink-0 text-muted [&_svg]:size-[var(--pill-icon)] [&_svg]:flex-none">
                   {file.kind === "file" ? (
                     <FileText aria-hidden size={ICON.SM} />

@@ -2,7 +2,7 @@ import reducedMotionCss from "@/design/reduced-motion.css?raw";
 import transitionsHeldCss from "@/design/transitions-held.css?raw";
 import { layerOf } from "../../../css-layers.mjs";
 
-type RootSwitch = "reduceMotion" | "themeSwitching" | "paneResizing" | "corners";
+type RootSwitch = "reduceMotion" | "themeSwitching" | "paneResizing";
 
 interface RootRuleSheet {
   readonly file: string;

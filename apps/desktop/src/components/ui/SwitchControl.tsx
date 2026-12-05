@@ -33,7 +33,7 @@ export function SwitchControl({
       aria-label={ariaLabel}
       aria-labelledby={labelledBy}
       className={clsx(
-        "switch-control [--hit-inset-block:-0.25rem] [--hit-inset-inline:-0.1875rem] relative inline-flex items-center shrink-0 p-0 w-8 h-4.5 border-0 rounded-control [[data-corners=square]_&]:rounded-tag cursor-default disabled:cursor-not-allowed appearance-none transition-colors duration-fast ease-out focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]",
+        "switch-control [--hit-inset-block:-0.25rem] [--hit-inset-inline:-0.1875rem] relative inline-flex items-center shrink-0 p-0 w-8 h-4.5 border-0 rounded-pill cursor-default disabled:cursor-not-allowed appearance-none transition-colors duration-fast ease-out focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]",
         checked
           ? "switch-control-on bg-accent shadow-none"
           : "bg-[var(--switch-track)] shadow-[var(--switch-track-shadow)]",
@@ -43,7 +43,7 @@ export function SwitchControl({
       <Switch.Thumb
         aria-hidden
         className={clsx(
-          "switch-control-knob absolute z-[var(--z-raised)] top-0.5 left-0.5 size-3.5 rounded-control [[data-corners=square]_&]:rounded-mark shadow-[var(--switch-thumb-shadow)] pointer-events-none transition-transform duration-fast ease-out",
+          "switch-control-knob absolute z-[var(--z-raised)] top-0.5 left-0.5 size-3.5 rounded-circle shadow-[var(--switch-thumb-shadow)] pointer-events-none transition-transform duration-fast ease-out",
           checked ? "bg-[var(--on-accent)] translate-x-3.5" : "bg-[var(--switch-thumb)]"
         )}
       />

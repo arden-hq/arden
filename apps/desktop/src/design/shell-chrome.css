@@ -16,7 +16,7 @@
   --chrome-chat-title-inset: calc(
     var(--chrome-back-control-resolved-left) + var(--chrome-shell-nav-width) + var(--space-2)
   );
-  --chrome-chat-title-end-inset: calc(var(--stage-chrome-center) - var(--control-size-sm) / 2);
+  --chrome-chat-title-end-inset: var(--stage-inset);
   --chrome-chat-title-start: 1.125rem;
 }
 

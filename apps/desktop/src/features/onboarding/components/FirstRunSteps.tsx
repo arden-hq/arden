@@ -42,13 +42,7 @@ import { SPRING_DISCLOSURE } from "@/lib/motion/tokens";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { ICON } from "@/lib/theme/icons";
 import { ACCENT_PALETTES } from "@/lib/theme/palettes";
-import {
-  DEFAULT_PREFS,
-  useStore,
-  type CornerProfile,
-  type NotificationLevel,
-  type ThemeChoice
-} from "@/stores";
+import { DEFAULT_PREFS, useStore, type NotificationLevel, type ThemeChoice } from "@/stores";
 import { ASIDE_CHORD, ASIDE_CHORD_LABEL, type AsideChord } from "@/stores/pref-types";
 import {
   isOnboardingConnectionAdded,
@@ -89,11 +83,6 @@ const THEME_OPTIONS: ReadonlyArray<{ readonly value: ThemeChoice; readonly label
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
   { value: "system", label: "System" }
-];
-
-const CORNER_OPTIONS: ReadonlyArray<{ readonly value: CornerProfile; readonly label: string }> = [
-  { value: "round", label: "Round" },
-  { value: "square", label: "Soft square" }
 ];
 
 const NOTIFICATION_OPTIONS: ReadonlyArray<{
@@ -906,7 +895,6 @@ export function ConnectionsStep({
 export function AppearanceStep(): React.JSX.Element {
   const theme = useStore((s) => s.prefs.theme);
   const accent = useStore((s) => s.prefs.accent);
-  const cornerProfile = useStore((s) => s.prefs.cornerProfile);
   const notificationLevel = useStore((s) => s.prefs.notificationLevel);
   const setPref = useStore((s) => s.setPref);
 
@@ -931,16 +919,6 @@ export function AppearanceStep(): React.JSX.Element {
             value={accent}
             options={ACCENT_SWATCHES}
             onChange={(next) => setPref("accent", next)}
-          />
-        </div>
-
-        <div className="flex items-center justify-between gap-3 px-3 py-2.5">
-          <span className="text-label font-medium text-ink">Corners</span>
-          <SettingsSegmented
-            label="Corner shape"
-            value={cornerProfile}
-            options={CORNER_OPTIONS}
-            onChange={(next) => setPref("cornerProfile", next)}
           />
         </div>
 

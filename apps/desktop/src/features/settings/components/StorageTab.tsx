@@ -322,6 +322,7 @@ export function StorageTab(): React.JSX.Element {
                 ) : (
                   <>
                     <Input
+                      size="sm"
                       aria-label="Cleanup space limit in GB"
                       width="narrow"
                       inputMode="decimal"
@@ -400,6 +401,7 @@ export function StorageTab(): React.JSX.Element {
                 title="Preview cleanup"
                 control={
                   <Button
+                    size="sm"
                     disabled={busy || settings === null}
                     onClick={() =>
                       void cleanup.run(async () => {
@@ -469,7 +471,7 @@ function CleanupPlan({
         detail={blockers ? `${lead} ${blockers}` : lead}
         control={
           <>
-            <Button variant="quiet" disabled={cleaning} onClick={onCancel}>
+            <Button size="sm" variant="quiet" disabled={cleaning} onClick={onCancel}>
               Cancel
             </Button>
             {count > 0 && (
@@ -478,7 +480,7 @@ function CleanupPlan({
                 description="Also removes each chat’s instruction, permission and decision history. This can’t be undone."
                 confirmLabel="Delete chats"
                 triggerVariant="secondary"
-                triggerSize="md"
+                triggerSize="sm"
                 disabled={busy}
                 busy={cleaning}
                 onConfirm={onDelete}
@@ -688,6 +690,7 @@ function StorageRetentionSettings() {
               control={
                 <>
                   <Button
+                    size="sm"
                     variant="quiet"
                     disabled={retention.busy}
                     onClick={() => setPending(null)}
@@ -699,7 +702,7 @@ function StorageRetentionSettings() {
                     description="Trims existing data older than this now. It can’t be brought back."
                     confirmLabel="Apply"
                     triggerVariant="secondary"
-                    triggerSize="md"
+                    triggerSize="sm"
                     disabled={retention.busy}
                     onConfirm={() => {
                       retention.edit(pending);

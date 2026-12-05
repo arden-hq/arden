@@ -94,6 +94,22 @@ const BUTTON_SIZE_HEIGHT: Record<ButtonSize, string> = {
   lg: "min-h-[var(--control-size-lg)]"
 };
 
+const BUTTON_SIZE_RADIUS: Record<ButtonSize, string> = {
+  "2xs": "rounded-tag",
+  xs: "rounded-control-xs",
+  sm: "rounded-[var(--end-value-radius,var(--r-control))]",
+  md: "rounded-[var(--end-value-radius,var(--r-control))]",
+  lg: "rounded-[var(--end-value-radius,var(--r-control))]"
+};
+
+const ICON_SIZE_RADIUS: Record<ButtonSize, string> = {
+  "2xs": "rounded-[var(--end-control-radius,var(--r-tag))]",
+  xs: "rounded-[var(--end-control-radius,var(--r-control-xs))]",
+  sm: "rounded-[var(--end-control-radius,var(--r-icon))]",
+  md: "rounded-[var(--end-control-radius,var(--r-icon))]",
+  lg: "rounded-[var(--end-control-radius,var(--r-icon))]"
+};
+
 const BUTTON_PAD_START: Record<ButtonSize, string> = {
   "2xs": "ps-2 [--hang-start:var(--space-2)]",
   xs: "ps-2 [--hang-start:var(--space-2)]",
@@ -129,7 +145,7 @@ const BUTTON_VARIANT_SURFACE: Record<Exclude<ButtonVariant, "bare">, string> = {
   quiet:
     "bg-[var(--well)] shadow-[inset_0_0_0_var(--border-width)_var(--control-line)] hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[var(--state-selected-bg)]",
   outline:
-    "[--r-control:var(--r-pill)] px-2.5 [--hang-start:var(--space-2-5)] [--hang-end:var(--space-2-5)] bg-[var(--paper)] shadow-[inset_0_0_0_var(--border-width)_var(--line-strong)] text-[length:var(--text-metadata)] hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[color-mix(in_oklab,var(--ink)_6%,var(--paper))]",
+    "px-2.5 [--hang-start:var(--space-2-5)] [--hang-end:var(--space-2-5)] bg-[var(--paper)] shadow-[inset_0_0_0_var(--border-width)_var(--line-strong)] text-[length:var(--text-metadata)] hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[color-mix(in_oklab,var(--ink)_6%,var(--paper))]",
   danger:
     "[--hang-ink:1] bg-transparent shadow-none hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[var(--danger-bg)]"
 };
@@ -152,9 +168,9 @@ const BUTTON_TEXT_ROLE_COLOR: Partial<Record<ButtonPropsTextRole, string>> = {
   name: "text-inherit hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-inherit"
 };
 
-const ICON_BUTTON_CLASS = String.raw`arden-icon-button [--hang-start:calc((var(--icon-button-size)-var(--icon-size))/2+var(--control-glyph-bearing))] [--hang-end:calc((var(--icon-button-size)-var(--icon-size))/2+var(--control-glyph-bearing))] relative grid place-items-center flex-none p-0 rounded-[var(--end-control-radius,var(--r-icon))] transition-[background,color,transform] duration-fast ease-out active:not-aria-[disabled=true]:not-aria-[busy=true]:scale-[var(--press-scale)] aria-[disabled=true]:cursor-default disabled:cursor-not-allowed disabled:transform-none aria-[busy=true]:disabled:cursor-wait focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] [&>svg]:size-[var(--icon-size)] [&>.t-icon-swap]:size-[var(--icon-size)] [&_.t-icon]:size-[var(--icon-size)] [&_.t-icon>svg]:size-[var(--icon-size)] [&_.t-icon]:items-center [&_.t-icon]:justify-center [.line\_\_end_&]:shrink-0 [[data-end=icon]>.line\_\_end_&]:[--icon-button-size:var(--end-control)] [.rail-actions>&]:bg-[var(--row-rest-bg)] [.rail-actions>&:not(:focus-visible)]:shadow-[var(--row-rest-shadow)] [.rail-actions>&]:text-muted hover:not-aria-[disabled=true]:not-aria-[busy=true]:[.rail-actions>&]:bg-[var(--row-hover-bg)] hover:not-aria-[disabled=true]:not-aria-[busy=true]:[.rail-actions>&]:text-ink-soft`;
+const ICON_BUTTON_CLASS = String.raw`arden-icon-button [--hang-start:calc((var(--icon-button-size)-var(--icon-size))/2+var(--control-glyph-bearing))] [--hang-end:calc((var(--icon-button-size)-var(--icon-size))/2+var(--control-glyph-bearing))] relative grid place-items-center flex-none p-0 transition-[background,color,transform] duration-fast ease-out active:not-aria-[disabled=true]:not-aria-[busy=true]:scale-[var(--press-scale)] aria-[disabled=true]:cursor-default disabled:cursor-not-allowed disabled:transform-none aria-[busy=true]:disabled:cursor-wait focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] [&>svg]:size-[var(--icon-size)] [&>.t-icon-swap]:size-[var(--icon-size)] [&_.t-icon]:size-[var(--icon-size)] [&_.t-icon>svg]:size-[var(--icon-size)] [&_.t-icon]:items-center [&_.t-icon]:justify-center [.line\_\_end_&]:shrink-0 [[data-end=icon]>.line\_\_end_&]:[--icon-button-size:var(--end-control)] [.rail-actions>&]:bg-[var(--row-rest-bg)] [.rail-actions>&:not(:focus-visible)]:shadow-[var(--row-rest-shadow)] [.rail-actions>&]:text-muted hover:not-aria-[disabled=true]:not-aria-[busy=true]:[.rail-actions>&]:bg-[var(--row-hover-bg)] hover:not-aria-[disabled=true]:not-aria-[busy=true]:[.rail-actions>&]:text-ink-soft`;
 
-const BUTTON_CLASS = String.raw`arden-button [--hang-ink:0] inline-flex items-center justify-center gap-[var(--button-gap,var(--space-2))] py-0 rounded-control whitespace-nowrap transition-[background,color,transform] duration-fast ease-out active:not-aria-[disabled=true]:not-aria-[busy=true]:scale-[var(--press-scale)] aria-[disabled=true]:cursor-default aria-[busy=true]:relative aria-[busy=true]:not-disabled:text-muted disabled:cursor-not-allowed disabled:transform-none aria-[busy=true]:disabled:cursor-wait focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] [.line\_\_end_&]:shrink [.line\_\_end_&]:overflow-hidden [&>:not(svg,.arden-button\_\_icon)]:[.line\_\_end_&]:min-w-0 [&>:not(svg,.arden-button\_\_icon)]:[.line\_\_end_&]:truncate`;
+const BUTTON_CLASS = String.raw`arden-button [--hang-ink:0] inline-flex items-center justify-center gap-[var(--button-gap,var(--space-2))] py-0 whitespace-nowrap transition-[background,color,transform] duration-fast ease-out active:not-aria-[disabled=true]:not-aria-[busy=true]:scale-[var(--press-scale)] aria-[disabled=true]:cursor-default aria-[busy=true]:relative aria-[busy=true]:not-disabled:text-muted disabled:cursor-not-allowed disabled:transform-none aria-[busy=true]:disabled:cursor-wait focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] [.line\_\_end_&]:shrink [.line\_\_end_&]:overflow-hidden [&>:not(svg,.arden-button\_\_icon)]:[.line\_\_end_&]:min-w-0 [&>:not(svg,.arden-button\_\_icon)]:[.line\_\_end_&]:truncate`;
 
 const BUTTON_IN_LINE_END_CLASS = String.raw`[.line\_\_end_&]:justify-start [.line\_\_end_&]:min-w-0`;
 
@@ -190,17 +206,23 @@ function buttonInlinePadding({
   }
   let startPad = BUTTON_PAD_START[size];
   if (hasLeading && !hasTrailing) {
-    startPad =
-      size === "sm"
-        ? "ps-[0.4375rem] [--hang-start:calc(0.4375rem+var(--control-glyph-bearing))]"
-        : "ps-2.5 [--hang-start:calc(var(--space-2-5)+var(--control-glyph-bearing))]";
+    if (size === "2xs" || size === "xs") {
+      startPad = "ps-1.5 [--hang-start:calc(var(--space-1-5)+var(--control-glyph-bearing))]";
+    } else if (size === "sm") {
+      startPad = "ps-[0.4375rem] [--hang-start:calc(0.4375rem+var(--control-glyph-bearing))]";
+    } else {
+      startPad = "ps-2.5 [--hang-start:calc(var(--space-2-5)+var(--control-glyph-bearing))]";
+    }
   }
   let endPad = BUTTON_PAD_END[size];
   if (hasTrailing && !hasLeading) {
-    endPad =
-      size === "sm"
-        ? "pe-[0.4375rem] [--hang-end:calc(0.4375rem+var(--control-glyph-bearing))]"
-        : "pe-2.5 [--hang-end:calc(var(--space-2-5)+var(--control-glyph-bearing))]";
+    if (size === "2xs" || size === "xs") {
+      endPad = "pe-1.5 [--hang-end:calc(var(--space-1-5)+var(--control-glyph-bearing))]";
+    } else if (size === "sm") {
+      endPad = "pe-[0.4375rem] [--hang-end:calc(0.4375rem+var(--control-glyph-bearing))]";
+    } else {
+      endPad = "pe-2.5 [--hang-end:calc(var(--space-2-5)+var(--control-glyph-bearing))]";
+    }
   }
   return clsx(startPad, endPad);
 }
@@ -335,8 +357,12 @@ export function Button({
       data-push={push || undefined}
       className={clsx(
         ICON_BUTTON_CLASS,
+        shape === "circle" ? "rounded-circle" : !iconFootprint && ICON_SIZE_RADIUS[size],
         iconFootprint
-          ? ICON_FOOTPRINT_CLASS[iconFootprint]
+          ? clsx(
+              ICON_FOOTPRINT_CLASS[iconFootprint],
+              iconFootprint === "padded" && shape !== "circle" && ICON_SIZE_RADIUS[size]
+            )
           : clsx(ICON_SIZE_CLASS[size], "w-[var(--icon-button-size)] h-[var(--icon-button-size)]"),
         ICON_TONE_CLASS[iconTone],
         "data-[active=true]:text-ink data-[active=true]:bg-[var(--state-selected-bg)] data-[danger=true]:hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-bad data-[danger=true]:data-[active=true]:text-bad data-[danger=true]:data-[active=true]:bg-[var(--danger-bg)]",
@@ -366,6 +392,7 @@ export function Button({
       aria-keyshortcuts={ariaShortcut(shortcut)}
       className={clsx(
         BUTTON_CLASS,
+        BUTTON_SIZE_RADIUS[size],
         steady !== "compact" && BUTTON_IN_LINE_END_CLASS,
         !(textRole && UNBOXED_TEXT_ROLES.has(textRole)) && [
           BUTTON_SIZE_HEIGHT[size],

@@ -17,7 +17,7 @@ export function TabIndicator({
     <span
       aria-hidden="true"
       data-tab-indicator={variant}
-      {...CORNER.fill}
+      {...(variant === "sidebar" ? CORNER.row : CORNER.fill)}
       data-ready={ready ? "true" : undefined}
       hidden={!geometry}
       className="arden-tab-indicator"

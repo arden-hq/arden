@@ -58,7 +58,6 @@ import {
   type AsidePanelState,
   type AsideTab
 } from "@/features/aside";
-import { useCornerProfileEffect } from "@/hooks/useCornerProfileEffect";
 import { useReduceMotionPref } from "@/hooks/useReduceMotion";
 import { useThemeEffect } from "@/hooks/useThemeEffect";
 import { asideBridge } from "@/lib/desktop/bridge";
@@ -166,7 +165,6 @@ function swapKey(surface: AsideShownSurface): string {
 export function AsideCapsule(): ReactElement {
   useReduceMotionPref();
   useThemeEffect();
-  useCornerProfileEffect();
 
   const [state, dispatch] = useReducer(asidePanelReducer, ASIDE_PANEL_START);
   const [held, setHeld] = useState<AsideShownSurface | undefined>(undefined);

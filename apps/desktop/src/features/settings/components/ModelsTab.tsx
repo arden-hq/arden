@@ -199,6 +199,7 @@ function ProvidersSection({
               <SettingsSkeleton width={80} />
             ) : (
               <Button
+                size="sm"
                 variant={state === "connected" || status.canReset ? "secondary" : "primary"}
                 onClick={() => void changeConnection()}
                 disabled={busy || (state === "unavailable" && !status.canReset)}

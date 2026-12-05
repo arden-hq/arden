@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import clsx from "clsx";
+import { ChevronDown } from "@/components/icons";
 import { HeadTrigger, TriggerText } from "@/components/ui/HeadTrigger";
 import { MotionMark } from "@/components/ui/MotionMark";
 import { SiteMark, SiteMarkStack } from "@/components/ui/SiteMark";
@@ -72,6 +73,7 @@ function PagesPill({
           aria-label={`Browser, ${open.label}`}
           aria-haspopup={many ? "menu" : undefined}
           aria-expanded={many ? menuOpen : undefined}
+          aria-pressed={many ? undefined : paneOpen}
           active={many ? menuOpen : paneOpen}
           onClick={many ? () => setMenuOpen((was) => !was) : onToggleSingle}
           lead={
@@ -100,6 +102,7 @@ function PagesPill({
               <HostLabel host={open.label} working={open.browsing} />
             )}
           </TriggerText>
+          {many && <ChevronDown size={ICON.XS} className="shrink-0 text-muted" aria-hidden />}
         </HeadTrigger>
       </Tooltip>
       <BrowserTabMenu

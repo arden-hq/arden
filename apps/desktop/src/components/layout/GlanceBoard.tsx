@@ -149,7 +149,7 @@ export function GlanceTile({
         data-target={isTarget ? "" : undefined}
         className={clsx(
           "group/tile relative flex h-full min-w-0 flex-col cursor-grab touch-none select-none transition-[background-color,transform,box-shadow] duration-[var(--motion-snap)] ease-[var(--smooth-out)] data-[target]:outline-2 data-[target]:outline-dashed data-[target]:outline-[color-mix(in_oklab,var(--ink)_40%,transparent)] data-[target]:-outline-offset-2 data-[dragging]:z-[3] data-[dragging]:cursor-grabbing data-[dragging]:shadow-[0_18px_40px_-18px_var(--shade-45),0_0_0_1px_var(--edge-strong)] data-[dragging]:scale-[1.02] data-[gone]:transition-[opacity,transform] data-[gone]:opacity-0 data-[gone]:scale-[0.97]",
-          weight === 3 ? "rounded-inner" : "rounded-card",
+          weight === 3 ? "rounded-house" : "rounded-card",
           tileToneClass(tone)
         )}
         data-reveal-scope

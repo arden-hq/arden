@@ -112,7 +112,7 @@
   position: absolute;
   z-index: var(--z-raised);
   width: 14rem;
-  border-radius: var(--r-shell-square);
+  border-radius: var(--r-card);
   color: var(--ink);
   background: var(--card);
   box-shadow: var(--shadow-5);

@@ -1,5 +1,5 @@
 /* Side tray: a full-height track outside the anchor's outer edge, inset 2px inside the bubble's
-   block padding (8px Round, 6px Soft square), holds a bottom-sticky borderless icon row. The row
+   block padding, holds a bottom-sticky borderless icon row. The row
    rests on the last line, rides above the composer (--hover-actions-bottom) through a tall
    message and stops on the first line; a one-line bubble's track is one row tall, so the row is
    centered on it. The empty track takes no pointer; the row's anchor-facing padding bridges the

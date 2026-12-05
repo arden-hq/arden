@@ -22,7 +22,7 @@ function createReloadThrottle() {
   };
 }
 
-const TRAFFIC_LIGHT_INSET = { x: 18, y: 26 };
+const TRAFFIC_LIGHT_INSET = { x: 18, y: 19 };
 const ONBOARDING_TRAFFIC_LIGHT_INSET = { x: 16, y: 16 };
 const TRAFFIC_LIGHT_SIZE = 14;
 const ONBOARDING_SIZE = { width: 792, height: 536 };

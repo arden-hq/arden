@@ -42,7 +42,7 @@ import { SitePermissionPrompt } from "./SitePermissionPrompt";
 import { BrowserTabMark, BrowserTabMenu, HostLabel } from "@/components/domain/BrowserTabMenu";
 import { type BrowserTabStatus, tabStatus } from "@/domain/browser/openPages";
 import { useEventListener } from "@/lib/react/useEventListener";
-import { useAfterLayout, useMutationObserver, useResizeObserver } from "@/lib/react/observeLayout";
+import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
@@ -137,13 +137,6 @@ export function BrowserPane({
     enabled: placing,
     beforePaint: true
   });
-  useMutationObserver(
-    () => (pageRef.current ? [document.documentElement] : []),
-    scheduleSurface,
-    { attributes: true, attributeFilter: ["data-corners"] },
-    surfaceDeps,
-    { enabled: placing, beforePaint: true }
-  );
   useEventListener(window, "resize", scheduleSurface, {
     enabled: placing,
     beforePaint: true
