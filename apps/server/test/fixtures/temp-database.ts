@@ -33,7 +33,7 @@ export const withTempDatabaseFile = async <A>(
 }
 
 export const testSqlClientLayer = (filename: string): Layer.Layer<SqlClient.SqlClient> =>
-  Layer.effect(SqlClient.SqlClient, makeSqliteThreadClient({ filename })).pipe(
+  Layer.effect(SqlClient.SqlClient, makeSqliteThreadClient({ filename, recordScans: false })).pipe(
     Layer.provide(Reactivity.layer)
   )
 

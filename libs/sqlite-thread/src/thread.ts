@@ -8,6 +8,7 @@ export interface SqliteThreadOptions {
   readonly busyTimeoutMs: number
   readonly wal: boolean
   readonly prepareCacheSize: number
+  readonly recordScans: boolean
 }
 
 const SQLITE_THREAD_SHAPE = { objects: "objects", values: "values" } as const
@@ -110,7 +111,7 @@ const prepare = (sql: string): PreparedStatement => {
   return entry
 }
 
-const scanLog = process.env.ARDEN_SQL_SCAN_LOG
+const scanLog = options.recordScans ? process.env.ARDEN_SQL_SCAN_LOG : undefined
 const planned = new Set<string>()
 const SCAN_STEP = /^SCAN (\S+)(?: USING (?:COVERING )?INDEX (\S+))?/
 const noteScans = (sql: string): void => {

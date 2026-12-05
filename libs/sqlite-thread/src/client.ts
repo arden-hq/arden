@@ -19,6 +19,7 @@ export interface SqliteThreadClientConfig {
   readonly busyTimeout?: Duration.Input
   readonly disableWAL?: boolean
   readonly connections?: number
+  readonly recordScans?: boolean
 }
 
 const threadUrl = new URL(
@@ -185,7 +186,8 @@ export const makeSqliteThreadClient = Effect.fn("makeSqliteThreadClient")(functi
       Math.max(0, Math.round(Duration.toMillis(config.busyTimeout ?? Duration.seconds(5))))
     ),
     wal: config.disableWAL !== true,
-    prepareCacheSize: 200
+    prepareCacheSize: 200,
+    recordScans: config.recordScans !== false
   }
   const count = config.readonly === true ? Math.max(1, Math.floor(config.connections ?? 1)) : 1
   const lanes = yield* Effect.forEach(Array.from({ length: count }), () => openLane(options), {
