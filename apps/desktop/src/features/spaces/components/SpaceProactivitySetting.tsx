@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   SPACE_CHANGE,
   SPACE_EXPECTED,
@@ -6,9 +7,12 @@ import {
   type SpaceProactivity
 } from "@arden-hq/protocol/spaces";
 import { updateSpaceSettings } from "@/actions/spaces/detail";
-import { Section } from "@/components/layout/Layout";
+import { SpaceOpenSection } from "@/components/layout/SpacePeekLayout";
+import { ContextMenu } from "@/components/ui/ContextMenu";
 import { InlineError } from "@/components/ui/InlineError";
-import { Select } from "@/components/ui/Select";
+import { ListRow } from "@/components/ui/ListRow";
+import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
+import { ValueTrigger } from "@/components/ui/ValueTrigger";
 import { useMutationState } from "@/hooks/useMutationState";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { useStore } from "@/stores";
@@ -23,6 +27,15 @@ const PROACTIVITY_OPTIONS: readonly {
   { value: SPACE_PROACTIVITY.act, label: "Act", description: "Post and run full Tasks" }
 ];
 
+const OPTION_BY_VALUE: Record<
+  SpaceProactivity,
+  { readonly label: string; readonly description: string }
+> = {
+  notify: { label: "Notify", description: "Post alerts only" },
+  prepare: { label: "Prepare", description: "Post and prep context" },
+  act: { label: "Act", description: "Post and run full Tasks" }
+};
+
 export function SpaceProactivitySetting({
   detail,
   mutable
@@ -33,8 +46,10 @@ export function SpaceProactivitySetting({
   const stored = useStore(
     (state) => state.spaces.recordsById[detail.key]?.proactivity ?? detail.proactivity
   );
+  const [menu, setMenu] = useState<MenuAt | null>(null);
   const mutation = useMutationState<"save">();
   const { busy, error } = mutation;
+  const current = OPTION_BY_VALUE[stored];
 
   const pick = (next: SpaceProactivity) => {
     if (!mutable || busy || next === stored) return;
@@ -51,16 +66,38 @@ export function SpaceProactivitySetting({
   };
 
   return (
-    <Section label="Proactivity">
-      <Select
-        size="sm"
-        aria-label="Proactivity"
-        value={stored}
-        options={PROACTIVITY_OPTIONS}
-        disabled={!mutable || busy}
-        onChange={pick}
+    <SpaceOpenSection ariaLabel="Proactivity" divider>
+      <ListRow
+        label="Proactivity"
+        detail={current.description}
+        end={{
+          kind: "value",
+          node: (
+            <ValueTrigger
+              label={`Proactivity: ${current.label}`}
+              open={menu !== null}
+              disabled={!mutable || busy}
+              onOpen={(event) => setMenu(menu !== null ? null : menuUnder(event, "end"))}
+            >
+              {current.label}
+            </ValueTrigger>
+          )
+        }}
       />
       {error && <InlineError>{error}</InlineError>}
-    </Section>
+      <ContextMenu
+        state={menu}
+        onClose={() => setMenu(null)}
+        ariaLabel="Proactivity"
+        entries={PROACTIVITY_OPTIONS.map((option) => ({
+          id: option.value,
+          label: option.label,
+          hint: option.description,
+          checked: option.value === stored,
+          disabled: !mutable || busy,
+          run: () => pick(option.value)
+        }))}
+      />
+    </SpaceOpenSection>
   );
 }

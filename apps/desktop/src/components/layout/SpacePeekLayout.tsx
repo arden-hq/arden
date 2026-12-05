@@ -85,12 +85,14 @@ export function SpaceFocalCard({
 
 export function SpaceOpenSection({
   label,
+  ariaLabel,
   count,
   action,
   divider = false,
   children
 }: {
-  readonly label: string;
+  readonly label?: string | undefined;
+  readonly ariaLabel?: string | undefined;
   readonly count?: number | undefined;
   readonly action?: ReactNode;
   readonly divider?: boolean;
@@ -99,18 +101,20 @@ export function SpaceOpenSection({
   return (
     <section
       className="grid gap-1 min-w-0 [--hang-start:var(--card-inset)] [--hang-end:var(--card-inset)]"
-      aria-label={label}
+      aria-label={ariaLabel ?? label}
     >
       {divider && <div role="separator" className="h-px mb-2 bg-[var(--line)]" />}
-      <div className="flex items-center justify-between gap-2 min-h-[var(--control-size-xs)]">
-        <div className="flex items-baseline gap-1.5 min-w-0">
-          <h3 className="my-0 text-metadata font-medium text-muted">{label}</h3>
-          {count !== undefined && count > 0 && (
-            <span className="text-metadata text-muted tabular-nums">{count}</span>
-          )}
+      {label !== undefined && (
+        <div className="flex items-center justify-between gap-2 min-h-[var(--control-size-xs)]">
+          <div className="flex items-baseline gap-1.5 min-w-0">
+            <h3 className="my-0 text-metadata font-medium text-muted">{label}</h3>
+            {count !== undefined && count > 0 && (
+              <span className="text-metadata text-muted tabular-nums">{count}</span>
+            )}
+          </div>
+          {action != null && <div className="flex-none -me-2">{action}</div>}
         </div>
-        {action != null && <div className="flex-none -me-2">{action}</div>}
-      </div>
+      )}
       <div
         className={clsx(
           "space-editorial-open flex flex-col gap-[var(--list-gap)] min-w-0",
