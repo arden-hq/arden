@@ -658,12 +658,6 @@
   --chat-banner-room: calc(108px - var(--chat-head-clear));
 }
 
-[data-ask-dock] > .board-composer {
-  z-index: 2;
-  --composer-lift: 0 0 transparent;
-  background: transparent;
-}
-
 .board-chat
   :is(
     .md.typeset :is(h5, h6),

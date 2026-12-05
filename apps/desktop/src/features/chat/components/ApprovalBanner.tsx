@@ -17,19 +17,16 @@ import {
 } from "@/actions/approvals";
 import { allowDrafts } from "@/actions/gmailDrafts";
 import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
+import { ApprovalContext } from "@/components/domain/ApprovalContext";
+import { approvalHasContext } from "@/domain/approval/approvalContext";
 import { DestinationLink } from "@/components/domain/DestinationLink";
 import { GooglePermissionIssues } from "@/components/domain/GooglePermissionIssues";
-import { ApprovalSections } from "@/components/layout/ApprovalCardParts";
-import { ApprovalFileChangeDetails } from "@/components/ui/ApprovalFileChange";
 import { ApprovalMailDetails } from "@/components/ui/ApprovalMail";
-import { ApprovalPresentationDetails } from "@/components/ui/ApprovalPresentationDetails";
 import { Button } from "@/components/ui/Button";
 import { CardFoot, CardHead } from "@/components/ui/CardParts";
 import { Dialog } from "@/components/ui/Dialog";
 import { Pager } from "@/components/ui/Pager";
-import { ProseHunkDiff } from "@/components/ui/ProseHunkDiff";
 import { getApprovalEditsDraft, setApprovalEditsDraft } from "@/domain/approval/approvalEdits";
-import { presentationSays } from "@/domain/approval/approvalFields";
 import {
   mailEditPatch,
   mailWordsSendable,
@@ -169,7 +166,7 @@ function ApprovalCard({
   live: boolean;
   onDismissWith: ApprovalDismiss;
 }) {
-  const { toolId, presentation, path, diff, from } = approval;
+  const { toolId, presentation, path, from } = approval;
   const detail = approval.actions.detail;
   const isMail = detail.kind === APPROVAL_CARD_DETAIL.mail;
   const isDocument = isMail || detail.kind === APPROVAL_CARD_DETAIL.calendar;
@@ -245,9 +242,6 @@ function ApprovalCard({
     );
   }
 
-  const fileChange = detail.kind === APPROVAL_CARD_DETAIL.fileChange ? detail : null;
-  const previewLine = presentation || fileChange ? "" : approval.preview;
-  const pagePatch = !fileChange ? diff : undefined;
   const mailPatch =
     mailEdit === null || mailWords === null ? undefined : mailEditPatch(mailEdit, mailWords);
   const mailDraftLabel =
@@ -272,35 +266,13 @@ function ApprovalCard({
           onChange: setMailWords,
           tabIndex: live ? 0 : -1
         };
-  const isCommand = detail.kind === APPROVAL_CARD_DETAIL.command;
-  const details = !isCommand &&
-    ((presentation && (isDocument || presentationSays(presentation))) ||
-      (!presentation && fileChange) ||
-      previewLine ||
-      pagePatch) && (
-      <ApprovalSections kind="details">
-        {presentation && (
-          <ApprovalPresentationDetails
-            detail={detail}
-            presentation={presentation}
-            mailShowFrom={account ? false : accountCount !== 1}
-            mailEditing={mailEditing}
-          />
-        )}
-        {!presentation && fileChange && (
-          <ApprovalFileChangeDetails change={fileChange} diff={diff ?? ""} />
-        )}
-        {previewLine && (
-          <p
-            data-plate="well"
-            className="approval-card__preview font-mono text-fixed-label leading-[calc(1.25/0.875)] text-ink-soft whitespace-pre-wrap [overflow-wrap:anywhere]"
-          >
-            {previewLine}
-          </p>
-        )}
-        {pagePatch && <ProseHunkDiff patch={pagePatch} maxRows={Number.POSITIVE_INFINITY} />}
-      </ApprovalSections>
-    );
+  const context = approvalHasContext(approval) ? (
+    <ApprovalContext
+      approval={approval}
+      mailShowFrom={account ? false : accountCount !== 1}
+      mailEditing={mailEditing}
+    />
+  ) : undefined;
 
   return wrap(
     `approval-card overflow-hidden${isDocument ? " approval-document" : ""}`,
@@ -331,13 +303,7 @@ function ApprovalCard({
         approval={approval}
         disabled={!live}
         allowDisabled={isMail && !mailCanSend}
-        context={
-          isCommand && presentation ? (
-            <ApprovalPresentationDetails detail={detail} presentation={presentation} />
-          ) : (
-            details
-          )
-        }
+        context={context}
         shortcut={approveChord}
         onDecision={(decision) => {
           if (isMail) {

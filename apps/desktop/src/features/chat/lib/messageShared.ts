@@ -41,6 +41,23 @@ export function readChatBottom(node: HTMLElement | null): void {
   if (height !== undefined) node.style.setProperty(BOTTOM_PROPERTY, height);
 }
 
+const DOCK_PROPERTY = "--chat-dock-h";
+const dockHost = new WeakMap<HTMLElement, HTMLElement>();
+
+export function writeChatDock(node: HTMLElement, height: number): void {
+  const host = bottomHostOf(node) ?? dockHost.get(node) ?? null;
+  if (!host) return;
+  if (height > 0) dockHost.set(node, host);
+  else dockHost.delete(node);
+  const value = height > 0 ? `calc(${height}px + var(--space-2))` : "0px";
+  if (host.style.getPropertyValue(DOCK_PROPERTY) !== value)
+    host.style.setProperty(DOCK_PROPERTY, value);
+}
+
+export function clearChatDock(host: HTMLElement): void {
+  host.style.removeProperty(DOCK_PROPERTY);
+}
+
 export const trimmedNameOf = (
   session: { readonly name: SessionName } | undefined
 ): string | undefined => (session === undefined ? undefined : nameText(session.name)?.trim());

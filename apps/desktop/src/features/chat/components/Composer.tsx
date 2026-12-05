@@ -24,7 +24,6 @@ import { QueueCard } from "@/features/chat/components/QueueCard";
 import { CommandPicker } from "@/features/chat/components/CommandPicker";
 import { selectComposerPlaceholder } from "@/features/chat/lib/emptyChat";
 import { useServiceOutage } from "@/lib/desktop/serviceScreen";
-import { QuestionDock } from "@/features/chat/components/QuestionDock";
 import { useComposerAnswer } from "@/features/chat/hooks/useComposerAnswer";
 import { HeightGlide } from "@/components/ui/HeightGlide";
 import { RichTextField } from "@/components/ui/RichTextField";
@@ -101,7 +100,6 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
   const queuedCount = useStore((s) => s.queuedMessages.length);
   const answer = useComposerAnswer(sessionId);
   const inputPlaceholder = answer.active ? "Write your answer" : placeholder;
-  const formRef = useRef<HTMLFormElement>(null);
   const queueFull = queuedCount >= QUEUE_CAP;
   const inputRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -232,9 +230,6 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
     <ComposerStack>
       <QueueCard key={sessionId ?? "new-chat"} onEdit={editQueuedMessage} />
       <ComposerWrap>
-        {sessionId !== null && (
-          <QuestionDock key={sessionId} sessionId={sessionId} composer={formRef} />
-        )}
         {pickerOpen && query !== null && (
           <CommandPicker
             referenceTargets={picker.referenceTargets}
@@ -247,7 +242,6 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
         )}
         {history.picker}
         <form
-          ref={formRef}
           onSubmit={(e) => {
             e.preventDefault();
             submitHere();

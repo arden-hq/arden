@@ -18,6 +18,7 @@ import {
 } from "@arden-hq/protocol/chat";
 import { getChatHistoryApi, submitToolResult } from "@/api/chat";
 import { answerHere } from "@/actions/decisions";
+import { steerMessage } from "@/actions/steering";
 import { ApiError } from "@/api/core";
 import { refreshSpaces } from "@/actions/spaces/records";
 import { fetchInbox } from "@/actions/inbox-view";
@@ -33,6 +34,16 @@ import {
   type ApprovalAddress
 } from "@/domain/approval/approvalSnapshot";
 import { userErrorText } from "@/lib/format/userErrorText";
+import {
+  dropReview,
+  holdReview,
+  REVIEW_AS_ASKED,
+  REVIEW_CHOICE,
+  REVIEW_ONCE,
+  type ReviewChoice,
+  type ReviewedApproval,
+  type ReviewGrant
+} from "@/stores/reviewed-approvals";
 
 export const APPROVAL_DECISION = {
   approve: APPROVAL_ACTION_DECISION.approve,
@@ -132,6 +143,35 @@ function toolResultInput(
   };
 }
 
+function grantOf(resolution: ApprovalResolution): ReviewGrant {
+  if (!resolution.approved) return REVIEW_ONCE;
+  if (resolution.attachFolderToSpace)
+    return { kind: "standing", decision: APPROVAL_DECISION.allowForSpace };
+  switch (resolution.standing) {
+    case "default":
+      return { kind: "standing", decision: APPROVAL_DECISION.alwaysAllow };
+    case "everywhere":
+      return { kind: "standing", decision: APPROVAL_DECISION.alwaysAllowEverywhere };
+    case "none":
+      return REVIEW_ONCE;
+  }
+}
+
+function reviewOf(approval: ApprovalState, resolution: ApprovalResolution): ReviewedApproval {
+  let choice: ReviewChoice = REVIEW_CHOICE.deny;
+  if (resolution.approved)
+    choice = resolution.alternative === undefined ? REVIEW_CHOICE.allow : REVIEW_CHOICE.draft;
+  return {
+    approval,
+    choice,
+    grant: grantOf(resolution),
+    edits:
+      resolution.editedArguments === undefined
+        ? REVIEW_AS_ASKED
+        : { kind: "edited", arguments: resolution.editedArguments }
+  };
+}
+
 async function submitApprovalResolution(
   address: ApprovalAddress,
   resolution: ApprovalResolution
@@ -183,6 +223,8 @@ async function submitApprovalResolution(
     sessionId: pending?.sessionId ?? null,
     attempt: crypto.randomUUID()
   } as const;
+  const review = pending === undefined ? undefined : reviewOf(pending, resolution);
+  if (review !== undefined) holdReview(review);
   try {
     await answerHere(decision, async () => {
       try {
@@ -203,6 +245,9 @@ async function submitApprovalResolution(
     if (resolution.attachFolderToSpace) {
       void refreshSpaces().catch(() => undefined);
     }
+  } catch (error) {
+    if (review !== undefined) dropReview(review);
+    throw error;
   } finally {
     if (!own)
       await Promise.all([
@@ -334,4 +379,41 @@ export async function respondToApprovalForSpace(toolId: string, runIdHint?: stri
 function reportApprovalFailure(error: unknown): void {
   if (error instanceof GooglePermissionIssue) return;
   appendError(userErrorText(error));
+}
+
+class ReplyNotSent extends Error {}
+
+export function denyApprovalByReply(reason: string, address: ApprovalAddress): Promise<boolean> {
+  const pending = getState().pendingApprovals.find(
+    (approval) => approval.runId === address.runId && approval.toolId === address.toolId
+  );
+  const review: ReviewedApproval | undefined =
+    pending === undefined
+      ? undefined
+      : {
+          approval: pending,
+          choice: REVIEW_CHOICE.deny,
+          grant: REVIEW_ONCE,
+          edits: REVIEW_AS_ASKED
+        };
+  if (review !== undefined) holdReview(review);
+  const sent = steerMessage(reason, { approvalReply: address });
+  answerHere(
+    {
+      address: {
+        kind: "approval",
+        runId: address.runId,
+        toolId: address.toolId,
+        askedAt: pending?.askedAt ?? null
+      },
+      sessionId: pending?.sessionId ?? null,
+      attempt: crypto.randomUUID()
+    },
+    async () => {
+      if (!(await sent)) throw new ReplyNotSent();
+    }
+  ).catch(() => {
+    if (review !== undefined) dropReview(review);
+  });
+  return sent;
 }

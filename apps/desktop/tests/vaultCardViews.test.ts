@@ -19,7 +19,7 @@ const { readToolCatalog } = await import("@/domain/tool-display");
 await readToolCatalog();
 const { cardForm, readCardForm } = await import("@/domain/vault/vaultCards");
 const { cardPaymentFromToolResult } = await import("@/domain/approval/vaultCardApproval");
-const { doneActionOf } = await import("@/domain/approval/doneAction");
+const { DONE_TOOL, doneActionOf } = await import("@/domain/approval/doneAction");
 const { activityItemOf } = await import("@/stores/activity-item");
 const attached = (value: Record<string, string>) => ({ kind: "attached", value }) as const;
 
@@ -83,7 +83,9 @@ describe("the settled line", () => {
     });
     expect(doneActionOf(item("approved", { cardPayment: cardPayment ?? null }))).toEqual({
       lead: "Approved $84.20 at booking.com with Visa ending 4242",
-      at: null
+      at: null,
+      tool: DONE_TOOL.payment,
+      running: false
     });
     expect(
       cardPaymentFromToolResult({
@@ -96,7 +98,9 @@ describe("the settled line", () => {
   test("denied: the payment and the shop", () => {
     expect(doneActionOf(item("rejected"))).toEqual({
       lead: "Pay $84.20 at booking.com, denied",
-      at: null
+      at: null,
+      tool: DONE_TOOL.payment,
+      running: false
     });
     const withArgs = (args: object) => item("rejected", { args: JSON.stringify(args) });
     expect(doneActionOf(withArgs({ amount: "lots", currency: "USD", shop: "https://booking.com" }))).toBeNull();

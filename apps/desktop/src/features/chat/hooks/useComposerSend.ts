@@ -5,6 +5,7 @@ import { useMutationState } from "@/hooks/useMutationState";
 import { enqueueMessage } from "@/actions/queued-messages";
 import { sendMessage } from "@/actions/send-message";
 import { steerMessage } from "@/actions/steering";
+import { denyApprovalByReply } from "@/actions/approvals";
 import { parseBuiltinCommand, runBuiltinCommand } from "@/actions/builtins";
 import { useStore } from "@/stores";
 import {
@@ -118,8 +119,9 @@ export function useComposerSend({
       !parseBuiltinCommand(reason)
     ) {
       const settleDraft = snapshot.consumeComposerDraft(key, { text: "" });
-      void steerMessage(reason, {
-        approvalReply: { runId: visibleApproval.runId, toolId: visibleApproval.toolId }
+      void denyApprovalByReply(reason, {
+        runId: visibleApproval.runId,
+        toolId: visibleApproval.toolId
       }).then((accepted) => {
         const answering = useQuestionStore.getState().answering;
         settleDraft(!accepted && answering?.sessionId !== snapshot.currentSessionId);

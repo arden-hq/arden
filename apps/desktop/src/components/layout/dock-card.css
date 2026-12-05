@@ -2,26 +2,7 @@
   --ask-dock-cap: calc(var(--chat-stage-h, 100vh) * 0.4);
   position: relative;
   z-index: 1;
-  transition: height var(--motion-sheet) var(--smooth-out);
-}
-.ask-dock:not([data-open]) {
-  transition-duration: var(--motion-base);
-}
-.ask-dock[data-snap],
-.ask-dock[data-snap] .ask-dock__card,
-.ask-dock[data-settled][data-open],
-.ask-dock[data-settled][data-open] .ask-dock__card {
-  transition: none;
-}
-:where(:root[data-reduce-motion="true"]) {
-  .ask-dock,
-  .ask-dock__card {
-    transition: none;
-  }
-}
-
-.ask-dock__fill[data-settled] > div {
-  box-shadow: var(--shadow-3-inset);
+  height: 0;
 }
 
 .ask-dock__card {
@@ -31,15 +12,19 @@
   --approval-called-placement: inset;
   --approval-called-base: 0 0 transparent;
   position: absolute;
-  inset-inline: 0;
-  top: 0;
+  inset-inline: var(--content-gutter);
+  bottom: var(--space-2);
   display: flex;
   flex-direction: column;
   max-height: var(--ask-dock-cap);
   overflow: hidden;
   overscroll-behavior: contain;
-  border-radius: var(--r-panel);
   outline: none;
+  transform-origin: 50% 100%;
+  will-change: transform, opacity;
+}
+.ask-dock:not([data-open]) .ask-dock__card {
+  pointer-events: none;
 }
 .ask-dock__card:has(.board-approval-stack) {
   --ask-dock-cap: calc(var(--chat-stage-h, 100vh) * 0.64);

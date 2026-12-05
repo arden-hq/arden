@@ -2,7 +2,7 @@ import { runApprovalPresentation } from "@/domain/approval/approvalFields";
 import { useAfterFrames } from "@/lib/react/useFrames";
 import { useStore } from "@/stores";
 import { GooglePermissionIssues } from "@/components/domain/GooglePermissionIssues";
-import { useState, type RefObject } from "react";
+import { useState } from "react";
 import { useReducedMotionConfig } from "motion/react";
 import { AskBlock, type OptionKeys } from "@/components/domain/AskBlock";
 import { useCardChord } from "@/features/chat/hooks/useCardChord";
@@ -24,16 +24,11 @@ import { useOpenRepliesIn } from "@/stores/reply-index";
 import { RepliesDock } from "./MessageReplies";
 import { DockCard } from "@/components/layout/DockCard";
 import { useSubscription } from "@/lib/react/useSubscription";
+import { writeChatDock } from "@/features/chat/lib/messageShared";
 
 const NO_PROPOSALS: readonly PlacedProposals[] = [];
 
-export function QuestionDock({
-  sessionId,
-  composer
-}: {
-  sessionId: string;
-  composer: RefObject<HTMLFormElement | null>;
-}): React.JSX.Element | null {
+export function QuestionDock({ sessionId }: { sessionId: string }): React.JSX.Element | null {
   const waiting = useWaitingPages();
   const focusedApproval = useStore((s) => s.focusedApproval);
   const loaded = useChatWork((work) => work?.questionsLoaded ?? false);
@@ -102,11 +97,11 @@ export function QuestionDock({
   return (
     <DockCard
       landings={landings}
-      composer={composer}
       docked={shown !== undefined}
       arrive={settled ? "slide" : "snap"}
       label={dockLabel(page)}
       onGone={() => setHeld(undefined)}
+      onRoom={writeChatDock}
       pager={pager}
     >
       <EdgeScroll look="dockPage" tabIndex={0} key={page.key}>

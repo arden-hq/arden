@@ -150,6 +150,20 @@ export function answeredHere(
   );
 }
 
+function decidingHere(
+  receipts: readonly DecisionReceipt[],
+  address: DecisionAddress | undefined
+): boolean {
+  return (
+    address !== undefined &&
+    receipts.some(
+      (receipt) =>
+        (receipt.state === "answered" || receipt.state === "answering") &&
+        sameDecision(receipt.address, address)
+    )
+  );
+}
+
 export function answering(
   receipts: readonly DecisionReceipt[],
   address: DecisionAddress,
@@ -184,6 +198,16 @@ export function approvalsStillAsked(
   receipts: readonly DecisionReceipt[]
 ): ApprovalState[] {
   return approvals.filter((approval) => !answeredHere(receipts, approvalAddress(approval)));
+}
+
+export function approvalsAwaitingDecision<A extends ApprovalState>(
+  approvals: readonly A[],
+  receipts: readonly DecisionReceipt[]
+): readonly A[] {
+  const awaiting = approvals.filter(
+    (approval) => !decidingHere(receipts, approvalAddress(approval))
+  );
+  return awaiting.length === approvals.length ? approvals : awaiting;
 }
 
 export function connectionsStillAsked(

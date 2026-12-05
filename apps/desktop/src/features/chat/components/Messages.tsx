@@ -494,7 +494,9 @@ export function Messages(): React.JSX.Element {
                 ? `${countOf(unreadCount, "new message")}, jump to latest`
                 : "Scroll to bottom"
             }
-            style={{ bottom: "calc(var(--chat-bottom-h, 96px) + 12px)" }}
+            style={{
+              bottom: "calc(var(--chat-bottom-h, 96px) + var(--chat-dock-h, 0px) + 12px)"
+            }}
             className={clsx(
               "board-chat__jump absolute -translate-x-1/2 z-[var(--z-sticky)] inline-flex items-center justify-center h-7.5 overflow-hidden transition-[background-color,color,scale] duration-check ease-out active:scale-[0.97]",
               unreadCount > 0 ? "board-chat__jump--unread pl-2.5 pr-3" : "w-8"

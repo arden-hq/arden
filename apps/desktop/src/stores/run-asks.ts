@@ -124,7 +124,8 @@ export function reduceAnsweredForgotten(
   { listed }: FreshAsks
 ): RunLifecyclePatch {
   const stale = (receipt: DecisionReceipt) =>
-    receipt.sessionId === sessionId || listed.some((address) => supersedes(receipt, address));
+    receipt.state !== "answering" &&
+    (receipt.sessionId === sessionId || listed.some((address) => supersedes(receipt, address)));
   return {
     decisionReceipts: state.decisionReceipts.filter((receipt) => !stale(receipt))
   };

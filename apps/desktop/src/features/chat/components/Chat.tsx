@@ -25,9 +25,10 @@ import { ChatWork, type ChatWorkState } from "@/features/chat/components/chatQue
 import { Composer } from "@/features/chat/components/Composer";
 import { CHAT_BOTTOM_READER } from "@/components/ui/chatBottomReader";
 import { Messages } from "@/features/chat/components/Messages";
+import { QuestionDock } from "@/features/chat/components/QuestionDock";
 import { ConnectionBanner, TriageChip } from "@/features/chat/components/TriageChip";
 import { useConversationReadMarker } from "@/features/chat/hooks/useChatTranscript";
-import { clearChatBottom, writeChatBottom } from "@/features/chat/lib/messageShared";
+import { clearChatBottom, clearChatDock, writeChatBottom } from "@/features/chat/lib/messageShared";
 import { selectChatEmpty } from "@/features/chat/lib/emptyChat";
 import { resolveChatHeader } from "@/features/chat/lib/header";
 import { ChatTerminalLayout } from "@/features/chat/terminal/ChatTerminalLayout";
@@ -325,6 +326,7 @@ export function Chat({
     return () => {
       unbind();
       clearChatBottom(host);
+      clearChatDock(host);
       host.style.removeProperty("--chat-stage-h");
     };
   }, []);
@@ -335,6 +337,7 @@ export function Chat({
       {...CHAT_BOTTOM_READER}
       className="board-chat__bottom-stack absolute bottom-0 left-0 right-0 z-[var(--z-popover)]"
     >
+      {sessionId && !runCopy && <QuestionDock key={sessionId} sessionId={sessionId} />}
       {hostStatus}
       {sessionId && <ChatSyncStatus key={sessionId} sessionId={sessionId} />}
       <ChatLoadErrors />

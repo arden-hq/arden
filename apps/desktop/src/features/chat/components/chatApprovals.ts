@@ -24,6 +24,7 @@ import type { DrawnQuestion } from "@/lib/navigation/chatLanding";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useStore, type ApprovalState } from "@/stores";
+import { approvalsAwaitingDecision } from "@/stores/decision-receipts";
 import { automationsRemote } from "@/stores/server-lists";
 import { useTaskStore } from "@/stores/tasks";
 import { approvalsDestinedHere, useChatWork } from "./chatQuestionHooks";
@@ -92,7 +93,9 @@ export type DockPage =
   | { readonly kind: "replies"; readonly key: string; readonly messageId: string };
 
 export function useChatApprovals(): readonly ChatApproval[] {
-  const pending = useStore((s) => s.pendingApprovals);
+  const held = useStore((s) => s.pendingApprovals);
+  const receipts = useStore((s) => s.decisionReceipts);
+  const pending = useMemo(() => approvalsAwaitingDecision(held, receipts), [held, receipts]);
   const focused = useStore((s) => s.focusedApproval);
   const sessionId = useStore((s) => s.currentSessionId);
   const agents = useStore((s) => s.backgroundAgents.rows);

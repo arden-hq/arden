@@ -1,9 +1,10 @@
 import { UI_ROLE } from "@/stores/message-types";
 import type { State, UiMessage } from "@/stores";
+import { approvalsAwaitingDecision } from "@/stores/decision-receipts";
 
 export function selectForegroundApprovalCount(state: State): number {
   if (!state.running || !state.currentRunId) return 0;
-  return state.pendingApprovals.filter((approval) => {
+  return approvalsAwaitingDecision(state.pendingApprovals, state.decisionReceipts).filter((approval) => {
     if (approval.sessionId && approval.sessionId !== state.currentSessionId) return false;
     return approval.runId === state.currentRunId;
   }).length;
