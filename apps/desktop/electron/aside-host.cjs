@@ -22,6 +22,21 @@ function languagesForSetting(pref) {
   return pref === "en" ? ["en"] : [];
 }
 
+/** @typedef {"granted" | "denied" | "notDetermined" | "unavailable"} ScreenAccess */
+
+/** @type {ReadonlyMap<string, ScreenAccess>} */
+const SCREEN_ACCESS_BY_STATUS = new Map([
+  ["granted", "granted"],
+  ["denied", "denied"],
+  ["restricted", "denied"],
+  ["not-determined", "notDetermined"]
+]);
+
+/** @param {string} status @returns {ScreenAccess} */
+function screenAccessOf(status) {
+  return SCREEN_ACCESS_BY_STATUS.get(status) ?? "unavailable";
+}
+
 /** @param {string} file @param {string[]} args */
 const run = (file, args) => promisify(execFile)(file, args, { timeout: 8_000, maxBuffer: 1 << 20 });
 
@@ -818,8 +833,23 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
     return true;
   };
 
+  /** @returns {ScreenAccess} */
+  const screenAccess = () => screenAccessOf(systemPreferences.getMediaAccessStatus("screen"));
+
+  /** @returns {Promise<ScreenAccess>} */
+  const requestScreenAccess = async () => {
+    try {
+      await run(binary, ["--request-screen-access"]);
+    } catch (error) {
+      warn(`screen access request failed: ${errorMessage(error)}`);
+    }
+    return screenAccess();
+  };
+
   return {
     start: watch,
+    screenAccess,
+    requestScreenAccess,
     stopListenOnSleep: () => {
       if (listenState === "listening") void stopListen();
     },
@@ -978,4 +1008,4 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
   };
 }
 
-module.exports = { createAsideHost };
+module.exports = { createAsideHost, screenAccessOf };

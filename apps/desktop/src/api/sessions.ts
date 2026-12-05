@@ -33,8 +33,6 @@ import {
   type SessionListResponse,
   type SessionTarget,
   type CreateSessionResponse,
-  type HandCaptureRequest,
-  type HandCaptureResponse,
   type SessionTriageAction,
   type SessionTriageDecision,
   type SessionListCursor,
@@ -314,12 +312,5 @@ export function branchSessionApi(
   return apiDecoded(sessionRoutes.branch(sessionId), sessionDecoders.branchResponse, {
     method: "POST",
     body: sessionRequests.branch(payload)
-  });
-}
-
-export function handCaptureApi(input: HandCaptureRequest): Promise<HandCaptureResponse> {
-  return apiDecoded(sessionRoutes.capture, sessionDecoders.captureResponse, {
-    method: "POST",
-    body: sessionRequests.capture(input)
   });
 }

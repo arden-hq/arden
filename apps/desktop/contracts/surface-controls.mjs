@@ -74,7 +74,6 @@ export default [
       "src/features/chat/answer-ui/controlParts.tsx",
       "src/components/domain/ModelPickers.tsx",
       "src/features/automations/components/AutomationRunSetup.tsx",
-      "src/app/HandNote.tsx",
       "src/app/AppSidebar.tsx",
       "src/features/memory/components/NotebookRail.tsx",
       "src/features/automations/components/AutomationsPlaceHead.tsx"

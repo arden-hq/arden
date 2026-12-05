@@ -59,11 +59,9 @@ import { applyEphemeralProfile, onThrowawayProfile } from "./ephemeral-profile.c
 import { registerFavicons } from "./favicons.cjs";
 import { registerFeedback } from "./feedback.cjs";
 import { createGoMenu } from "./go-menu.cjs";
-import { createAsideHost } from "./aside-host.cjs";
+import { createAsideHost, screenAccessOf } from "./aside-host.cjs";
 import { createAsideWindow } from "./aside-window.cjs";
 import { loadGoogleOAuthClient } from "./google-oauth-client.cjs";
-import { createHandCaptureHost, screenAccessOf } from "./hand-capture.cjs";
-import { createHandNoteWindow } from "./hand-note-window.cjs";
 import { createHaptic } from "./haptic.cjs";
 import { createInterfaceZoom } from "./interface-zoom.cjs";
 import { ipcContract as ipc } from "./ipc-contract.cjs";
@@ -236,7 +234,6 @@ const serviceLifecycle = createServiceLifecycle({
 
 let codexAuth: CodexAuth | null = null;
 let systemPermissions: ReturnType<typeof createSystemPermissions> | null = null;
-let handCapture: ReturnType<typeof createHandCaptureHost> | null = null;
 let asideHost: ReturnType<typeof createAsideHost> | null = null;
 let vaultHost: ReturnType<typeof createVaultHost> | null = null;
 
@@ -326,14 +323,6 @@ const quickCapture = createQuickWindow({
   getMainWindow,
   contextMenus,
   openLink: links.open
-});
-const handNote = createHandNoteWindow({
-  BrowserWindow,
-  globalShortcut,
-  screen,
-  url: pageUrl("hand-note.html"),
-  openChat,
-  guideScreenRecording: async () => systemPermissions?.guide("screenRecording")
 });
 const haptic = createHaptic();
 const asideWindow = createAsideWindow({
@@ -512,7 +501,6 @@ async function startApp(): Promise<void> {
       );
     }
   );
-  handCapture = createHandCaptureHost({ app, systemPreferences, globalShortcut, handNote });
   asideHost = createAsideHost({
     app,
     systemPreferences,
@@ -522,8 +510,8 @@ async function startApp(): Promise<void> {
   });
   systemPermissions = createSystemPermissions({
     app,
-    screenAccess: handCapture.screenAccess,
-    requestScreenAccess: handCapture.requestScreenAccess,
+    screenAccess: asideHost.screenAccess,
+    requestScreenAccess: asideHost.requestScreenAccess,
     microphoneAccess: () => screenAccessOf(systemPreferences.getMediaAccessStatus("microphone")),
     requestMicrophoneAccess: () => systemPreferences.askForMediaAccess("microphone"),
     BrowserWindow,
@@ -613,9 +601,7 @@ async function startApp(): Promise<void> {
     links,
     contextMenus,
     quickCapture,
-    handNote,
     haptic,
-    handCapture,
     asideHost,
     dockMenu,
     goMenu,
@@ -660,7 +646,6 @@ async function startApp(): Promise<void> {
   updates.start();
   updates.installMenu();
   quickCapture.warm();
-  handCapture.start();
   asideHost.start();
   if (!quickCapture.setShortcut(DEFAULT_QUICK_SHORTCUT)) {
     console.warn(
@@ -732,7 +717,6 @@ app.on("will-quit", () => {
   serviceTray.stop();
   codexAuth?.dispose();
   globalShortcut.unregisterAll();
-  handCapture?.dispose();
   asideHost?.dispose();
   browser.dispose();
   vaultHost?.close();

@@ -538,6 +538,11 @@ func streamSystem() -> Never {
     }
 }
 
+func requestScreenAccess() -> Never {
+    emitJSON(["kind": "screen-access", "granted": CGRequestScreenCaptureAccess()])
+    exit(0)
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
 switch args.first {
 case "--watch":
@@ -547,6 +552,8 @@ case "--watch":
 case "--front-window":
     let excludeArg = args.dropFirst().first == "--exclude-window-id" ? args.dropFirst(2).first : nil
     frontWindow(excludeWindowId: excludeArg.flatMap(Int.init))
+case "--request-screen-access":
+    requestScreenAccess()
 case "--detect-media":
     detectMediaActive()
 case "--mic":
@@ -554,6 +561,6 @@ case "--mic":
 case "--system":
     streamSystem()
 default:
-    emitStderr("Usage: aside-capture --watch [--chord opt-cmd|both-command|ctrl-opt] | --front-window | --detect-media | --mic | --system")
+    emitStderr("Usage: aside-capture --watch [--chord opt-cmd|both-command|ctrl-opt] | --front-window | --request-screen-access | --detect-media | --mic | --system")
     exit(64)
 }

@@ -13,7 +13,7 @@ import type {
   Shell,
   nativeImage as NativeImageNamespace
 } from "electron";
-import type { ScreenAccess } from "./hand-capture.cjs";
+import type { ScreenAccess } from "./aside-host.cjs";
 import { defineHandlers, ipcContract } from "./ipc-contract.cjs";
 import { nativeHelper } from "./native-helpers.ts";
 import type { NotificationAccess } from "./notification-access.cjs";

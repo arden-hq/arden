@@ -43,14 +43,6 @@
     transform: scale(0.97);
   }
 }
-@keyframes countdown-drain {
-  from {
-    transform: scaleX(1);
-  }
-  to {
-    transform: scaleX(0);
-  }
-}
 @keyframes composer-dictated-in {
   from {
     opacity: 0;
@@ -164,7 +156,6 @@ samp {
 }
 
 body.quick-capture-mode,
-body.hand-note-mode,
 body.aside-mode {
   min-width: 0;
   min-height: 0;

@@ -21,8 +21,6 @@ import { createDockMenu } from "./dock-menu.cjs";
 import { createGoMenu } from "./go-menu.cjs";
 import { importGoogleOAuthClient } from "./google-oauth-client.cjs";
 import type { createAsideHost } from "./aside-host.cjs";
-import { createHandCaptureHost } from "./hand-capture.cjs";
-import { createHandNoteWindow } from "./hand-note-window.cjs";
 import { createHaptic } from "./haptic.cjs";
 import { registerHostIpc } from "./host-ipc.cjs";
 import { createInterfaceZoom } from "./interface-zoom.cjs";
@@ -68,9 +66,7 @@ export interface MainIpcDeps {
   links: ReturnType<typeof createLinkRouter>;
   contextMenus: ContextMenuHost;
   quickCapture: ReturnType<typeof createQuickWindow>;
-  handNote: ReturnType<typeof createHandNoteWindow>;
   haptic: ReturnType<typeof createHaptic>;
-  handCapture: ReturnType<typeof createHandCaptureHost>;
   asideHost: ReturnType<typeof createAsideHost>;
   dockMenu: ReturnType<typeof createDockMenu>;
   goMenu: ReturnType<typeof createGoMenu>;
@@ -133,9 +129,7 @@ export function registerMainIpc(deps: MainIpcDeps): void {
     links,
     contextMenus,
     quickCapture,
-    handNote,
     haptic,
-    handCapture,
     asideHost,
     dockMenu,
     goMenu,
@@ -303,9 +297,7 @@ export function registerMainIpc(deps: MainIpcDeps): void {
   links.registerIpc(ipcMain, trust);
   contextMenus.registerIpc(ipcMain, trust);
   quickCapture.registerIpc(ipcMain, trust);
-  handNote.registerIpc(ipcMain, trust);
   haptic.registerIpc(ipcMain, trust);
-  handCapture.registerIpc(ipcMain, trust);
   asideHost.registerIpc(ipcMain, trust);
   createSpeechToText({
     binary: nativeHelper("speech-to-text", { packaged: app.isPackaged })

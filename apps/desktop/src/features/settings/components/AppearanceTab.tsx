@@ -9,7 +9,6 @@ import { Swatches, type SwatchOption } from "@/components/ui/Swatches";
 import {
   RestoreDefaults,
   SettingsPageAction,
-  SettingsSegmented,
   SettingsSegmentRow,
   SettingsSettingRow,
   SettingsSliderRow,
@@ -19,14 +18,13 @@ import { INTERFACE_SIZE_RANGE, useInterfaceZoom } from "@/hooks/useInterfaceZoom
 import { useMutationState } from "@/hooks/useMutationState";
 import { READING_TEXT_SIZES } from "@/hooks/useReadingTextSizeEffect";
 import { READING_WIDTHS } from "@/hooks/useReadingWidthEffect";
-import { handCaptureBridge, quickCaptureBridge } from "@/lib/desktop/bridge";
+import { quickCaptureBridge } from "@/lib/desktop/bridge";
 import { eventToAccelerator, formatAccelerator } from "@/lib/format/accelerator";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { ACCENT_PALETTES } from "@/lib/theme/palettes";
 import { ASIDE_CHORD, ASIDE_CHORD_LABEL } from "@/stores/pref-types";
 import {
   DEFAULT_PREFS,
-  HAND_CAPTURE_BOTH_COMMAND,
   useStore,
   type LinkOpenBehavior,
   type NotificationLevel,
@@ -48,12 +46,10 @@ const APPEARANCE_KEYS = [
   "reduceMotion",
   "linkOpenBehavior",
   "quickCaptureShortcut",
-  "handCaptureShortcut",
   "notificationLevel",
   "automaticUpdates"
 ] as const;
 type AppearanceKey = (typeof APPEARANCE_KEYS)[number];
-type HandShortcutMode = "both" | "custom" | "off";
 
 const THEMES: ReadonlyArray<{ value: ThemeChoice; label: string }> = [
   { value: "light", label: "Light" },
@@ -74,11 +70,6 @@ const LINK_OPENS: ReadonlyArray<{ value: LinkOpenBehavior; label: string }> = [
   { value: "system", label: "Your browser" },
   { value: "arden", label: "Arden" }
 ];
-const HAND_MODES: ReadonlyArray<{ value: HandShortcutMode; label: string }> = [
-  { value: "both", label: "⇧ + both ⌘" },
-  { value: "custom", label: "Custom" },
-  { value: "off", label: "Off" }
-];
 const ACCENT_SWATCHES: readonly SwatchOption<string>[] = ACCENT_PALETTES.map((p) => ({
   value: p.id,
   name: p.name,
@@ -86,8 +77,6 @@ const ACCENT_SWATCHES: readonly SwatchOption<string>[] = ACCENT_PALETTES.map((p)
 }));
 
 const bindQuickCapture = (accelerator: string) => quickCaptureBridge().setShortcut(accelerator);
-const bindHandCapture = (shortcut: string): Promise<boolean> =>
-  handCaptureBridge()?.setShortcut(shortcut) ?? Promise.resolve(false);
 
 export function AppearanceTab(): React.JSX.Element {
   const prefs = useStore((s) => s.prefs);
@@ -99,11 +88,6 @@ export function AppearanceTab(): React.JSX.Element {
     if (
       next.quickCaptureShortcut !== cur.quickCaptureShortcut &&
       !(await bindQuickCapture(next.quickCaptureShortcut))
-    )
-      throw new Error("The shortcut could not be registered.");
-    if (
-      next.handCaptureShortcut !== cur.handCaptureShortcut &&
-      !(await bindHandCapture(next.handCaptureShortcut))
     )
       throw new Error("The shortcut could not be registered.");
     for (const key of APPEARANCE_KEYS) setPref(key, next[key]);
@@ -211,7 +195,6 @@ export function AppearanceTab(): React.JSX.Element {
               />
             }
           />
-          <SettingsSettingRow title="Hand it to Arden" control={<HandCaptureShortcut />} />
           <SettingsSegmentRow
             title="Aside shortcut"
             value={prefs.asideChord}
@@ -311,61 +294,6 @@ function ShortcutRecorder({
           {recording ? "Press a shortcut…" : <ShortcutKeys accelerator={value} />}
         </BlurSwap>
       </Button>
-      {error && (
-        <InlineError className="text-right max-w-[var(--setting-error-measure)]">
-          {error}
-        </InlineError>
-      )}
-    </Stack>
-  );
-}
-
-function handShortcutMode(value: string): HandShortcutMode {
-  if (value === HAND_CAPTURE_BOTH_COMMAND) return "both";
-  return value === "" ? "off" : "custom";
-}
-
-function HandCaptureShortcut() {
-  const value = useStore((s) => s.prefs.handCaptureShortcut);
-  const setPref = useStore((s) => s.setPref);
-  const [choosingCustom, setChoosingCustom] = useState(false);
-  const { error, run, reset } = useMutationState();
-  const bound = handShortcutMode(value);
-  const mode: HandShortcutMode = choosingCustom ? "custom" : bound;
-
-  const choose = async (next: HandShortcutMode) => {
-    if (next === "custom") {
-      reset();
-      if (bound !== "custom") setChoosingCustom(true);
-      return;
-    }
-    setChoosingCustom(false);
-    const shortcut = next === "both" ? HAND_CAPTURE_BOTH_COMMAND : "";
-    await run(async () => {
-      if (!(await bindHandCapture(shortcut).catch(() => false)))
-        throw new Error("The shortcut could not be set.");
-      setPref("handCaptureShortcut", shortcut);
-    });
-  };
-
-  return (
-    <Stack end gap="sm">
-      <SettingsSegmented
-        label="Hand it to Arden shortcut"
-        value={mode}
-        options={HAND_MODES}
-        onChange={(next) => void choose(next)}
-      />
-      {mode === "custom" && (
-        <ShortcutRecorder
-          key={choosingCustom ? "choosing" : "bound"}
-          value={value}
-          bind={bindHandCapture}
-          startRecording={choosingCustom}
-          onBound={(a) => setPref("handCaptureShortcut", a)}
-          onDone={() => setChoosingCustom(false)}
-        />
-      )}
       {error && (
         <InlineError className="text-right max-w-[var(--setting-error-measure)]">
           {error}

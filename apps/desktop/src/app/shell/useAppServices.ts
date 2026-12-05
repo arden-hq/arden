@@ -6,12 +6,7 @@ import { useGoMenu } from "@/app/goMenu";
 import { useNativeNotifications } from "@/app/nativeNotifications";
 import { useAutomationEvents } from "@/features/automations";
 import { useTaskResultToasts } from "@/hooks/useTaskResultToasts";
-import {
-  asideBridge,
-  handCaptureBridge,
-  quickCaptureBridge,
-  updateBridge
-} from "@/lib/desktop/bridge";
+import { asideBridge, quickCaptureBridge, updateBridge } from "@/lib/desktop/bridge";
 import { useUpdateNotices } from "@/lib/desktop/appUpdate";
 import { useStore } from "@/stores";
 import { useEventListener } from "@/lib/react/useEventListener";
@@ -50,8 +45,6 @@ export function useAppServices(hash: string): { readonly retryLiveUpdates: () =>
 
   const quickCaptureShortcut = useStore((s) => s.prefs.quickCaptureShortcut);
   useMirror(quickCaptureShortcut, (shortcut) => void quickCaptureBridge().setShortcut(shortcut));
-  const handCaptureShortcut = useStore((s) => s.prefs.handCaptureShortcut);
-  useMirror(handCaptureShortcut, (shortcut) => void handCaptureBridge()?.setShortcut(shortcut));
   const asideChord = useStore((s) => s.prefs.asideChord);
   useMirror(asideChord, (chord) => void asideBridge()?.setChord(chord));
   const asideLanguage = useStore((s) => s.prefs.asideLanguage);

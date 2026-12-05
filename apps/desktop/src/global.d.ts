@@ -238,20 +238,9 @@ interface ArdenDesktopSignatures {
     onSummon: (callback: () => void) => () => void;
     onDismiss: (callback: () => void) => () => void;
   };
-  handCapture: {
-    setShortcut: (shortcut: string) => Promise<boolean>;
-  };
   speech: {
     prepare: () => Promise<unknown>;
     transcribe: (wav: Uint8Array) => Promise<unknown>;
-  };
-  handNote: {
-    settle: () => Promise<void>;
-    close: () => Promise<void>;
-    openChat: (sessionId: string) => Promise<void>;
-    openScreenRecording: () => Promise<void>;
-    onPresent: (callback: (value: unknown) => void) => () => void;
-    onCancel: (callback: () => void) => () => void;
   };
   haptic: {
     tick: (pattern: "alignment" | "levelChange" | "generic") => void;

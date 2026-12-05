@@ -199,20 +199,9 @@ const ipcContract = {
     onSummon: event("quick:summon"),
     onDismiss: event("quick:dismiss")
   },
-  handCapture: {
-    setShortcut: invoke("hand:set-shortcut", 1, "main-window")
-  },
   speech: {
     prepare: invoke("speech:prepare", 0, "main-window"),
     transcribe: invoke("speech:transcribe", 1, "main-window")
-  },
-  handNote: {
-    settle: invoke("hand:settle", 0),
-    close: invoke("hand:close", 0),
-    openChat: invoke("hand:open-chat", 1),
-    openScreenRecording: invoke("hand:open-screen-recording", 0),
-    onPresent: event("hand:present"),
-    onCancel: event("hand:cancel")
   },
   haptic: {
     tick: send("haptic:tick", 1)

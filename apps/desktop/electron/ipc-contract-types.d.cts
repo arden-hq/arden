@@ -190,20 +190,9 @@ export interface DesktopContract {
     readonly onSummon: Push;
     readonly onDismiss: Push;
   };
-  readonly handCapture: {
-    readonly setShortcut: Invoke<1, "main-window">;
-  };
   readonly speech: {
     readonly prepare: Invoke<0, "main-window">;
     readonly transcribe: Invoke<1, "main-window">;
-  };
-  readonly handNote: {
-    readonly settle: Invoke<0>;
-    readonly close: Invoke<0>;
-    readonly openChat: Invoke<1>;
-    readonly openScreenRecording: Invoke<0>;
-    readonly onPresent: Push;
-    readonly onCancel: Push;
   };
   readonly haptic: {
     readonly tick: Send<1>;

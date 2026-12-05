@@ -59,7 +59,6 @@ export interface Prefs {
   linkOpenBehavior: LinkOpenBehavior;
   browserPreviewPosition: { x: number; y: number } | null;
   quickCaptureShortcut: string;
-  handCaptureShortcut: string;
   asideChord: AsideChord;
   asideLanguage: AsideLanguage;
   automaticUpdates: boolean;

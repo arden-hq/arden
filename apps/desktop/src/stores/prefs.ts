@@ -38,7 +38,6 @@ export const BROWSER_PANE_MAX_WIDTH = 960;
 export const BROWSER_PANE_SNAP_POINTS = [420, 520, 640, 800] as const;
 
 const DEFAULT_QUICK_CAPTURE_SHORTCUT = "CommandOrControl+Shift+Space";
-export const HAND_CAPTURE_BOTH_COMMAND = "Shift+BothCommand";
 
 const PREFS_KEY = "arden.desktop.prefs";
 const PREFS_VERSION = 15;
@@ -59,7 +58,6 @@ export const DEFAULT_PREFS: Prefs = {
   linkOpenBehavior: "system",
   browserPreviewPosition: null,
   quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
-  handCaptureShortcut: HAND_CAPTURE_BOTH_COMMAND,
   asideChord: ASIDE_CHORD.optCmd,
   asideLanguage: ASIDE_LANGUAGE.auto,
   automaticUpdates: true,
@@ -146,10 +144,6 @@ function decodePrefs(value: unknown): Prefs | undefined {
     linkOpenBehavior: value.linkOpenBehavior,
     browserPreviewPosition: value.browserPreviewPosition,
     quickCaptureShortcut: value.quickCaptureShortcut,
-    handCaptureShortcut:
-      typeof value.handCaptureShortcut === "string"
-        ? value.handCaptureShortcut
-        : HAND_CAPTURE_BOTH_COMMAND,
     asideChord: isAsideChord(value.asideChord) ? value.asideChord : ASIDE_CHORD.optCmd,
     asideLanguage: isAsideLanguage(value.asideLanguage) ? value.asideLanguage : ASIDE_LANGUAGE.auto,
     automaticUpdates: value.automaticUpdates !== false,
