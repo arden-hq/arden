@@ -15,6 +15,7 @@ import { afterFrames, type Cancel } from "@/lib/dom/schedule";
 import { installBoardMotion } from "@/lib/motion/boardMotion";
 import { ICON } from "@/lib/theme/icons";
 import { loadPrefs } from "@/stores/prefs";
+import { APPROVAL_FLOW_SCENE } from "./playground/approvalFlowScene";
 import { MATERIALS_SCENE } from "./playground/materialsScene";
 import { ONBOARDING_SCENE } from "./playground/onboardingScene";
 import type { PlaygroundFrame, PlaygroundScene } from "./playground/scenes";
@@ -24,6 +25,7 @@ import { TASKS_SCENE } from "./playground/tasksScene";
 installBoardMotion(loadPrefs().reduceMotion);
 
 const SCENES: readonly [PlaygroundScene, ...PlaygroundScene[]] = [
+  APPROVAL_FLOW_SCENE,
   SPACE_PANEL_SCENE,
   ONBOARDING_SCENE,
   TASKS_SCENE,
