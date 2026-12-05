@@ -4,10 +4,12 @@ import { approvalsAwaitingDecision } from "@/stores/decision-receipts";
 
 export function selectForegroundApprovalCount(state: State): number {
   if (!state.running || !state.currentRunId) return 0;
-  return approvalsAwaitingDecision(state.pendingApprovals, state.decisionReceipts).filter((approval) => {
-    if (approval.sessionId && approval.sessionId !== state.currentSessionId) return false;
-    return approval.runId === state.currentRunId;
-  }).length;
+  return approvalsAwaitingDecision(state.pendingApprovals, state.decisionReceipts).filter(
+    (approval) => {
+      if (approval.sessionId && approval.sessionId !== state.currentSessionId) return false;
+      return approval.runId === state.currentRunId;
+    }
+  ).length;
 }
 
 export function selectForegroundThinking(state: State): boolean {

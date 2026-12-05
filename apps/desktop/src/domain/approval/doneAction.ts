@@ -144,7 +144,11 @@ export function doneActionOf(item: ActivityItem): DoneAction | null {
       if (approval.decision !== "rejected") return null;
       const name = argument(item, "name");
       const note = approval.feedback === null ? "" : `: ${escapeInline(quoted(approval.feedback))}`;
-      return said(`${escapeInline(name ?? "Automation")}, denied${note}`, null, DONE_TOOL.automation);
+      return said(
+        `${escapeInline(name ?? "Automation")}, denied${note}`,
+        null,
+        DONE_TOOL.automation
+      );
     }
     const place = appDestinationHref({
       kind: "automation",
