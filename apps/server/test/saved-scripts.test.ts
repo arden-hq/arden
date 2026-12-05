@@ -27,21 +27,19 @@ import {
   makeSubScriptRunner
 } from "../src/workflows/saved-script-exec.js"
 import { executeScriptAttempt } from "../src/workflows/script-attempt.js"
-import { sqlitePersistenceLayer, testSqlClientLayer } from "./fixtures/temp-database.js"
+import { sqlitePersistenceLayer, withTestSqlClient } from "./fixtures/temp-database.js"
 
 const makeLayer = (filename: string) =>
   sqlitePersistenceLayer({ dataDir: null, filename }).pipe(
     Layer.provide(PersistenceWriteQueue.layer),
-    Layer.provideMerge(
-      Layer.merge(
-        testSqlClientLayer(filename),
-        diagnosticsLayer({
-          startupPhase: () => {},
-          migration: () => {},
-          operational: () => {}
-        })
-      )
-    )
+    Layer.provide(
+      diagnosticsLayer({
+        startupPhase: () => {},
+        migration: () => {},
+        operational: () => {}
+      })
+    ),
+    withTestSqlClient(filename)
   )
 
 const withSavedEnv = async <A>(

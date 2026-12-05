@@ -12,7 +12,7 @@ import { Persistence } from "../src/persistence/service.js"
 import { TranscriptQueries } from "../src/persistence/transcript/queries.js"
 import { transcriptSearchText } from "../src/persistence/transcript/search-text.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
-import { sqlitePersistenceLayer, testSqlClientLayer } from "./fixtures/temp-database.js"
+import { sqlitePersistenceLayer, withTestSqlClient } from "./fixtures/temp-database.js"
 
 const AT = "2026-11-12T09:00:00.000Z"
 
@@ -23,11 +23,9 @@ const openAt = <A, E>(
   Effect.runPromise(
     body.pipe(
       Effect.provide(
-        Layer.merge(
-          sqlitePersistenceLayer({ dataDir: null, filename }).pipe(
-            Layer.provide(PersistenceWriteQueue.layer)
-          ),
-          testSqlClientLayer(filename)
+        sqlitePersistenceLayer({ dataDir: null, filename }).pipe(
+          Layer.provide(PersistenceWriteQueue.layer),
+          withTestSqlClient(filename)
         )
       )
     )

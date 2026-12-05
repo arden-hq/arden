@@ -12,7 +12,7 @@ import { recoveredSqlitePersistenceLayer } from "../src/runtime/persistence-laye
 import { makeSpaceJobSql, readTaskWorkerContext } from "../src/persistence/sqlite/space-jobs.js"
 import { SessionLifecycleEvents } from "../src/persistence/sessions/events.js"
 import { inUnitOfWork } from "./fixtures/unit-of-work.js"
-import { testSqlClientLayer } from "./fixtures/temp-database.js"
+import { withTestSqlClient } from "./fixtures/temp-database.js"
 import { taskJobId } from "../src/persistence/space-job-id.js"
 import { freePage } from "./fixtures/free-space-page.js"
 
@@ -34,11 +34,9 @@ it("persists the state record atomically and rejects stale edits", async () => {
   const directory = await mkdtemp(join(tmpdir(), "arden-task-continuation-"))
   const filename = join(directory, "arden.db")
   const storage = () =>
-    Layer.merge(
-      recoveredSqlitePersistenceLayer({ dataDir: null, filename }).pipe(
-        Layer.provide(PersistenceWriteQueue.layer)
-      ),
-      testSqlClientLayer(filename)
+    recoveredSqlitePersistenceLayer({ dataDir: null, filename }).pipe(
+      Layer.provide(PersistenceWriteQueue.layer),
+      withTestSqlClient(filename)
     )
   const context = {
     in_progress: [{ what: "Airline reply on the missed connection", handle: "case A7" }],
@@ -223,11 +221,9 @@ it("a wait on something external ends when its booked check comes due, not befor
         ).toEqual([{ item_id: external.item_id }])
       }).pipe(
         Effect.provide(
-          Layer.merge(
-            recoveredSqlitePersistenceLayer({ dataDir: null, filename }).pipe(
-              Layer.provide(PersistenceWriteQueue.layer)
-            ),
-            testSqlClientLayer(filename)
+          recoveredSqlitePersistenceLayer({ dataDir: null, filename }).pipe(
+            Layer.provide(PersistenceWriteQueue.layer),
+            withTestSqlClient(filename)
           )
         )
       )

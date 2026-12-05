@@ -15,8 +15,8 @@ import type { Outbox } from "../src/runtime/outbox.js"
 import { setup as setupPostDelivery } from "./post-delivery-kit.js"
 import {
   sqlitePersistenceLayer,
-  testSqlClientLayer,
-  withTempDatabaseFile
+  withTempDatabaseFile,
+  withTestSqlClient
 } from "./fixtures/temp-database.js"
 
 describe("DeliveryScheduler", () => {
@@ -261,10 +261,11 @@ describe("DeliveryScheduler", () => {
   it("drains a real SQLite post immediately via PostStore post-commit notify", async () => {
     await withTempDatabaseFile(async (filename) => {
       const storage = sqlitePersistenceLayer({ dataDir: null, filename }).pipe(
-        Layer.provide(PersistenceWriteQueue.layer)
+        Layer.provide(PersistenceWriteQueue.layer),
+        withTestSqlClient(filename)
       )
       const runtime = CommunicationDeliveryRuntime.pipe(Layer.provide(storage))
-      const testLayer = Layer.mergeAll(storage, runtime, testSqlClientLayer(filename)).pipe(
+      const testLayer = Layer.mergeAll(storage, runtime).pipe(
         Layer.provideMerge(deliverySchedulerLayer)
       )
 
@@ -312,13 +313,12 @@ describe("DeliveryScheduler", () => {
         }))
       )
       const storage = sqlitePersistenceLayer({ dataDir: null, filename }).pipe(
-        Layer.provide(PersistenceWriteQueue.layer)
+        Layer.provide(PersistenceWriteQueue.layer),
+        withTestSqlClient(filename)
       )
-      const testLayer = Layer.mergeAll(
-        storage,
-        PersistenceWriteQueue.layer,
-        testSqlClientLayer(filename)
-      ).pipe(Layer.provideMerge(spyLayer))
+      const testLayer = Layer.mergeAll(storage, PersistenceWriteQueue.layer).pipe(
+        Layer.provideMerge(spyLayer)
+      )
 
       await Effect.runPromise(
         Effect.scoped(

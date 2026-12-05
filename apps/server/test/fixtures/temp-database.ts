@@ -32,10 +32,22 @@ export const withTempDatabaseFile = async <A>(
   }
 }
 
-export const testSqlClientLayer = (filename: string): Layer.Layer<SqlClient.SqlClient> =>
-  Layer.effect(SqlClient.SqlClient, makeSqliteThreadClient({ filename, recordScans: false })).pipe(
-    Layer.provide(Reactivity.layer)
-  )
+export const withTestSqlClient =
+  (
+    filename: string
+  ): (<ROut, E, RIn>(
+    storage: Layer.Layer<ROut, E, RIn>
+  ) => Layer.Layer<ROut | SqlClient.SqlClient, E, RIn>) =>
+  (storage) =>
+    Layer.flatMap(storage, (context) =>
+      Layer.merge(
+        Layer.succeedContext(context),
+        Layer.effect(
+          SqlClient.SqlClient,
+          makeSqliteThreadClient({ filename, recordScans: false })
+        ).pipe(Layer.provide(Reactivity.layer))
+      )
+    )
 
 export const runTestDatabase = <A, E>(
   filename: string,
@@ -44,11 +56,9 @@ export const runTestDatabase = <A, E>(
   Effect.runPromise(
     body.pipe(
       Effect.provide(
-        Layer.merge(
-          sqlitePersistenceLayer({ dataDir: null, filename }).pipe(
-            Layer.provide(PersistenceWriteQueue.layer)
-          ),
-          testSqlClientLayer(filename)
+        sqlitePersistenceLayer({ dataDir: null, filename }).pipe(
+          Layer.provide(PersistenceWriteQueue.layer),
+          withTestSqlClient(filename)
         )
       )
     )

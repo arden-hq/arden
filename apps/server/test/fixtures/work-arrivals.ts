@@ -21,7 +21,7 @@ import { recoveredSqlitePersistenceLayer } from "../../src/runtime/persistence-l
 import { TerminalSessions } from "../../src/terminals/service.js"
 import { toSendInput } from "../../src/work/arrivals-runtime.js"
 import { noModelProvider } from "./no-model-provider.js"
-import { testSqlClientLayer } from "./temp-database.js"
+import { withTestSqlClient } from "./temp-database.js"
 
 const at = "2026-11-01T00:00:00.000Z"
 
@@ -55,10 +55,10 @@ export const arrivalsLayer = (options: {
             migration: () => {},
             operational: (event) => options.events?.push(event)
           })
-        )
+        ),
+        withTestSqlClient(options.filename)
       )
-    ),
-    Layer.provideMerge(testSqlClientLayer(options.filename))
+    )
   )
 
 export const openTurn: ChatRunner = async function* ({ signal }) {

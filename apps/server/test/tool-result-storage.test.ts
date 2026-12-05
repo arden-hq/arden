@@ -24,7 +24,7 @@ import { ToolExecutionStore, type ToolExecutionIdentity } from "../src/persisten
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 import { recoveredSqlitePersistenceLayer } from "../src/runtime/persistence-layer.js"
 import { SessionFileCleanup } from "../src/storage/session-file-cleanup.js"
-import { testSqlClientLayer } from "./fixtures/temp-database.js"
+import { withTestSqlClient } from "./fixtures/temp-database.js"
 import { inUnitOfWork } from "./fixtures/unit-of-work.js"
 
 import {
@@ -39,14 +39,11 @@ import {
 } from "./tool-result-storage-fixtures.js"
 
 const storage = (rig: Rig, { slim }: { readonly slim: boolean }) =>
-  Layer.merge(
-    recoveredSqlitePersistenceLayer({
-      dataDir: null,
-      filename: rig.filename,
-      managedOutputs: slim ? rig.outputs : undefined
-    }).pipe(Layer.provide(PersistenceWriteQueue.layer)),
-    testSqlClientLayer(rig.filename)
-  )
+  recoveredSqlitePersistenceLayer({
+    dataDir: null,
+    filename: rig.filename,
+    managedOutputs: slim ? rig.outputs : undefined
+  }).pipe(Layer.provide(PersistenceWriteQueue.layer), withTestSqlClient(rig.filename))
 
 const settle = (identity: ToolExecutionIdentity, result: ToolResult) =>
   Effect.gen(function* () {

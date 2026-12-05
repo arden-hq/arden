@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { recoveredSqlitePersistenceLayer } from "../src/runtime/persistence-layer.js"
-import { testSqlClientLayer } from "./fixtures/temp-database.js"
+import { withTestSqlClient } from "./fixtures/temp-database.js"
 import { markRunToolExecutionsUncertainInTransaction } from "../src/persistence/sqlite/tool-terminal.js"
 import {
   attachMutationReceipt,
@@ -126,11 +126,9 @@ describe("mutation receipts", () => {
   it("persists and replays identity-bound mutation receipts", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "arden-mutation-receipt-"))
     const filename = path.join(directory, "arden.db")
-    const storage = Layer.merge(
-      recoveredSqlitePersistenceLayer({ dataDir: null, filename }).pipe(
-        Layer.provide(PersistenceWriteQueue.layer)
-      ),
-      testSqlClientLayer(filename)
+    const storage = recoveredSqlitePersistenceLayer({ dataDir: null, filename }).pipe(
+      Layer.provide(PersistenceWriteQueue.layer),
+      withTestSqlClient(filename)
     )
     try {
       const outcomes = await Effect.runPromise(

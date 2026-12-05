@@ -10,7 +10,7 @@ import { databaseSchema } from "../src/persistence/schema/database.js"
 import { LATEST_SCHEMA_VERSION } from "../src/persistence/migrations/index.js"
 import { StorageStartupError } from "../src/persistence/service.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
-import { sqlitePersistenceLayer, testSqlClientLayer } from "./fixtures/temp-database.js"
+import { sqlitePersistenceLayer, withTestSqlClient } from "./fixtures/temp-database.js"
 import { rebuildSessionTurns } from "../src/persistence/sqlite/turns.js"
 import { diagnosticsLayer } from "../src/runtime/diagnostics.js"
 
@@ -42,16 +42,14 @@ const useInitializedDatabase = <A>(
     Effect.provide(
       sqlitePersistenceLayer({ dataDir: null, filename }).pipe(
         Layer.provide(PersistenceWriteQueue.layer),
-        Layer.provideMerge(
-          Layer.merge(
-            testSqlClientLayer(filename),
-            diagnosticsLayer({
-              startupPhase: () => {},
-              migration: () => {},
-              operational: () => {}
-            })
-          )
-        )
+        Layer.provide(
+          diagnosticsLayer({
+            startupPhase: () => {},
+            migration: () => {},
+            operational: () => {}
+          })
+        ),
+        withTestSqlClient(filename)
       )
     )
   )

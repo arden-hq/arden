@@ -9,23 +9,21 @@ import { InboxStore } from "../src/persistence/inbox/store.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 import { diagnosticsLayer } from "../src/runtime/diagnostics.js"
-import { sqlitePersistenceLayer, testSqlClientLayer } from "./fixtures/temp-database.js"
+import { sqlitePersistenceLayer, withTestSqlClient } from "./fixtures/temp-database.js"
 
 const at = "2026-09-22T00:00:00.000Z"
 
 const makeStorage = (filename: string, events: Array<OperationalEvent>) =>
-  Layer.merge(
-    sqlitePersistenceLayer({ dataDir: null, filename }).pipe(
-      Layer.provide(PersistenceWriteQueue.layer),
-      Layer.provide(
-        diagnosticsLayer({
-          startupPhase: () => {},
-          migration: () => {},
-          operational: (event) => events.push(event)
-        })
-      )
+  sqlitePersistenceLayer({ dataDir: null, filename }).pipe(
+    Layer.provide(PersistenceWriteQueue.layer),
+    Layer.provide(
+      diagnosticsLayer({
+        startupPhase: () => {},
+        migration: () => {},
+        operational: (event) => events.push(event)
+      })
     ),
-    testSqlClientLayer(filename)
+    withTestSqlClient(filename)
   )
 
 const insertSession = (

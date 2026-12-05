@@ -14,8 +14,8 @@ import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 import { startServerWithLocalAccess } from "../src/server.js"
 import {
   sqlitePersistenceLayer,
-  testSqlClientLayer,
-  withTempDatabase
+  withTempDatabase,
+  withTestSqlClient
 } from "./fixtures/temp-database.js"
 import { setup } from "./post-delivery-kit.js"
 
@@ -51,11 +51,9 @@ it("mobile spaces surfaces unread state, timestamp, and preview line for Events 
   const directory = await mkdtemp(join(tmpdir(), "arden-mobile-spaces-"))
   const databasePath = join(directory, "arden.db")
   try {
-    const persistence = Layer.merge(
-      sqlitePersistenceLayer({ dataDir: null, filename: databasePath }).pipe(
-        Layer.provide(PersistenceWriteQueue.layer)
-      ),
-      testSqlClientLayer(databasePath)
+    const persistence = sqlitePersistenceLayer({ dataDir: null, filename: databasePath }).pipe(
+      Layer.provide(PersistenceWriteQueue.layer),
+      withTestSqlClient(databasePath)
     )
     const store = ManagedRuntime.make(persistence)
     const ids = await store.runPromise(
