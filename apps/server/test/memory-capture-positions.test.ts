@@ -3,7 +3,8 @@ import { createToolset } from "@arden-hq/loop"
 import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { expect, it } from "vitest"
-import { makeMemoryCaptureBatches } from "../src/memory/capture-batches.js"
+import { makeMemoryCaptureBatches, POST_SOURCE_WORDS } from "../src/memory/capture-batches.js"
+import { setup as setupPosts } from "./post-delivery-kit.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { MemoryCaptureStore } from "../src/persistence/memory/store.js"
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
@@ -233,4 +234,45 @@ it("saves a repeated Capture request once in its run, and a different one again"
     await patch("closed", "done")
     expect((await Effect.runPromise(wiki.read("a"))).content).toContain("Status: open, then done\n")
   })
+})
+
+it("Memory Capture skips post-only Space chats and labels Events posts in mixed batches", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { spaces, post, drain } = yield* setupPosts
+      const receipts = new Set<string>()
+      const batches = makeMemoryCaptureBatches({
+        wiki: {
+          hasCaptureReceipt: (key) => Effect.succeed(receipts.has(key)),
+          finalizeCaptureBatch: (identity) =>
+            Effect.sync(() => void receipts.add(captureBatchKey(identity))),
+          snapshot: () => Effect.succeed(snapshotOf(null, []))
+        },
+        captures: yield* MemoryCaptureStore,
+        sessions: yield* SessionQueries,
+        transcript: yield* TranscriptQueries
+      })
+
+      const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+      yield* post(1, { spaceId: taxes.space_id, text: "Unanswered event post." })
+      expect(yield* drain).toBe(1)
+      expect(yield* batches.nextCaptureBatch(true)).toBeNull()
+
+      const travel = yield* spaces.create({ name: "Travel", instructions: { kind: "unwritten" } })
+      const posted = yield* post(2, {
+        spaceId: travel.space_id,
+        text: "Flight BA215 moved to 18:30."
+      })
+      expect(yield* drain).toBe(1)
+      yield* turn(posted.sessionId, "Book the later airport taxi.")
+
+      const batch = yield* batches.nextCaptureBatch(true)
+      if (batch === null) throw new Error("Expected a reviewable mixed batch")
+      expect(batch.markdown).toContain(POST_SOURCE_WORDS)
+      expect(batch.markdown).toContain("Flight BA215 moved to 18:30.")
+      expect(batch.markdown).not.toContain("Unverified source context only")
+      expect(batch.markdown).toContain("Human source, cite as")
+      expect(batch.markdown).toContain("Book the later airport taxi.")
+    })
+  )
 })

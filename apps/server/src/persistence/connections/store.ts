@@ -52,11 +52,6 @@ export interface ConnectionItemsReport {
     readonly source: string
     readonly fetched: number
   }>
-  readonly offers: {
-    readonly offered: number
-    readonly started: number
-    readonly skipped: number
-  }
 }
 
 export class ConnectionItemStoreError extends Schema.TaggedError<ConnectionItemStoreError>()(

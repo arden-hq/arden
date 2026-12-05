@@ -249,7 +249,6 @@ const nextPage = (more: boolean, last: number | undefined) =>
 
 const historyTables = {
   task: { owner: "space_tasks", history: "space_task_revisions", key: "item_id" },
-  proposal: { owner: "task_proposals", history: "task_proposal_revisions", key: "proposal_id" },
   space: { owner: "spaces", history: "space_revisions", key: "space_id" },
   session: { owner: "sessions", history: "session_revisions", key: "session_id" },
   automation: {

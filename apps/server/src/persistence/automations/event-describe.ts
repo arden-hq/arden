@@ -1,3 +1,4 @@
+import { Predicate } from "effect"
 import { AUTOMATION_EVENT_TYPE, isAutomationEventType } from "@arden-hq/protocol/automations"
 import { readChangeArgs } from "../../lib/memory-link.js"
 import { iso } from "../../runtime/clock.js"
@@ -51,6 +52,18 @@ const calSlotCall = (
   return [call("calendar_search", args)]
 }
 
+const calAttachments = (e: BatchedEvent): ReadonlyArray<string> => {
+  const raw = readField(e.context, "event.attachments")
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((entry) => {
+    if (!Predicate.isObject(entry) || Array.isArray(entry)) return []
+    const url = typeof entry["url"] === "string" ? entry["url"].trim() : ""
+    const title = typeof entry["title"] === "string" ? entry["title"].trim() : ""
+    if (url === "" && title === "") return []
+    return [title !== "" && url !== "" && title !== url ? `${title} (${url})` : url || title]
+  })
+}
+
 const calExcerpt = (
   e: BatchedEvent,
   title: string,
@@ -58,13 +71,22 @@ const calExcerpt = (
 ): ReadonlyArray<string> => {
   const t = (p: string) => readText(e.context, p)
   const atts = readTexts(e.context, "event.attendees")
+  const changed = readTexts(e.context, "event.changed_fields")
+  const attachments = calAttachments(e)
   return [
     `Title: ${title}`,
     ...extra,
+    ...(changed.length === 0 ? [] : [`Changed: ${changed.join(", ")}`]),
     ...(t("event.location") === undefined ? [] : [`Location: ${t("event.location")}`]),
+    ...(t("event.meeting_link") === undefined ? [] : [`Meeting link: ${t("event.meeting_link")}`]),
+    ...(t("event.html_link") === undefined ? [] : [`Calendar link: ${t("event.html_link")}`]),
     ...(atts.length === 0 ? [] : [`Attendees: ${atts.slice(0, LISTED_VALUES).join(", ")}`]),
     ...(t("event.organizer") === undefined ? [] : [`Organizer: ${t("event.organizer")}`]),
-    ...(t("event.my_response") === undefined ? [] : [`Your answer: ${t("event.my_response")}`])
+    ...(t("event.my_response") === undefined ? [] : [`Your answer: ${t("event.my_response")}`]),
+    ...(t("event.description") === undefined ? [] : [`Description: ${t("event.description")}`]),
+    ...(attachments.length === 0
+      ? []
+      : [`Attachments: ${attachments.slice(0, LISTED_VALUES).join(", ")}`])
   ]
 }
 
@@ -92,6 +114,21 @@ const CAPTURE_WAYS: Readonly<Record<string, string>> = {
   screenshot: "The user handed Arden a screenshot",
   quick: "The user sent a quick capture",
   phone: "The user sent a capture from iPhone"
+}
+
+export const batchedEventItemRef = (event: BatchedEvent): string | undefined => {
+  if (event.event_type === E.email_received || event.event_type === E.github_received) {
+    const item = readText(event.context, "item.item_id")
+    return item === undefined
+      ? undefined
+      : connectionItemRef(readText(event.context, "item.title") ?? "", item)
+  }
+  if (event.event_type === E.calendar_changed) {
+    return event.event_key === ""
+      ? undefined
+      : connectionItemRef(readText(event.context, "event.summary") ?? "", event.event_key)
+  }
+  return undefined
 }
 
 export const describe = (event: BatchedEvent): EventLines => {
@@ -205,10 +242,18 @@ export const describe = (event: BatchedEvent): EventLines => {
             )
           ]
       }
-      let extra: ReadonlyArray<string> = readFlag(ctx, "event.all_day") ? ["An all-day event"] : []
+      const itemRef = changed ? batchedEventItemRef(event) : undefined
+      const itemFollowUps =
+        itemRef === undefined ? [] : [call("connection_item_read", `item=${jsonText(itemRef)}`)]
+      const end = text("event.end")
+      let extra: ReadonlyArray<string> = [
+        ...(readFlag(ctx, "event.all_day") ? ["An all-day event"] : []),
+        ...(!changed && !ended && end !== undefined ? [`Ends: ${end}`] : [])
+      ]
       if (changed)
         extra = [
           ...(start === undefined ? [] : [`Starts: ${start}`]),
+          ...(end === undefined ? [] : [`Ends: ${end}`]),
           ...(readFlag(ctx, "event.recurring") ? ["A recurring series"] : [])
         ]
       let atRaw = ended ? text("event.end") : start
@@ -221,7 +266,7 @@ export const describe = (event: BatchedEvent): EventLines => {
         {
           at: dateOr(atRaw, queuedAt),
           excerpt: calExcerpt(event, title, extra),
-          followUps,
+          followUps: [...followUps, ...itemFollowUps],
           note: cancelled
             ? "It was cancelled, so no tool opens it now; its time slot shows what is there instead."
             : undefined
@@ -241,7 +286,7 @@ export const describe = (event: BatchedEvent): EventLines => {
       )
     case E.email_received:
     case E.github_received: {
-      const item = text("item.item_id")
+      const itemRef = batchedEventItemRef(event)
       const email = event.event_type === E.email_received
       return make(
         email ? "An email arrived" : "A GitHub notification arrived",
@@ -258,14 +303,7 @@ export const describe = (event: BatchedEvent): EventLines => {
             ...list(text("item.snippet"))
           ],
           followUps:
-            item === undefined
-              ? []
-              : [
-                  call(
-                    "connection_item_read",
-                    `item=${jsonText(connectionItemRef(text("item.title") ?? "", item))}`
-                  )
-                ]
+            itemRef === undefined ? [] : [call("connection_item_read", `item=${jsonText(itemRef)}`)]
         }
       )
     }

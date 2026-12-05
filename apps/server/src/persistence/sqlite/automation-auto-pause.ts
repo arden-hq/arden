@@ -26,7 +26,8 @@ import {
   type StoreOperation,
   type WorkOwner
 } from "./automation-rows.js"
-import { eventItemIds } from "../automations/event-batch.js"
+import { eventBatchCount, eventItemIds } from "../automations/event-batch.js"
+import { eventRulesOf } from "./automation-event-batch.js"
 import { haltAutomation } from "./automation-authority.js"
 import { internalRef } from "./space-row.js"
 import { isUserAutomationPurpose, type JobClassification } from "../job-classification.js"
@@ -117,7 +118,15 @@ export const jobHandler = (
     case SYSTEM_HANDLER.chatSummaries:
       return { handler: id }
     case SYSTEM_HANDLER.events:
-      return { handler: id, itemIds: eventItemIds(eventBatchOf(context)) }
+    case SYSTEM_HANDLER.checkIn: {
+      const batch = eventBatchOf(context)
+      return {
+        handler: id,
+        itemIds: eventItemIds(batch),
+        eventCount: eventBatchCount(batch),
+        rules: eventRulesOf(context)
+      }
+    }
   }
 }
 

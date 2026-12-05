@@ -46,6 +46,7 @@ import { selectSpaceKind, selectSpaceWritable } from "@/stores/session-space";
 import { closeSpacePanel, useSpacePanelStore } from "@/stores/space-panel";
 import { useTaskPage, useTaskStore } from "@/stores/tasks";
 import { useSpaceAutomations } from "@/features/spaces/hooks/useSpaceAutomations";
+import { SpaceProactivitySetting } from "./SpaceProactivitySetting";
 import { useSpacePanelPlaceMoved } from "@/features/spaces/hooks/useSpacePanelPlaceMoved";
 import { SpaceAllChats, SpaceChatsSection } from "./SpacePeekChats";
 import { SpaceAutomationsSection, SpaceTasksSection } from "./SpacePeekWork";
@@ -268,6 +269,11 @@ function SpaceSheetSections({
         previewCap={automations.length > 0 ? CHATS_PREVIEW_WITH_AUTOMATIONS : CHATS_PREVIEW_CAP}
         onClose={onClose}
         onOpenAllChats={onOpenAllChats}
+      />
+      <SpaceProactivitySetting
+        key={`proactivity:${detail.key}`}
+        detail={detail}
+        mutable={mutable}
       />
     </>
   );

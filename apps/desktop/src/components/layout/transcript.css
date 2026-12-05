@@ -62,10 +62,10 @@
 .board-turn > [data-chat-boundary="stack"] {
   margin-block-start: calc(var(--chat-group-gap) - var(--chat-block-gap));
 }
-:is(.ask-timeline, .chat-proposals) > [data-chat-boundary="stack"] {
+.ask-timeline > [data-chat-boundary="stack"] {
   margin-block-start: var(--chat-group-gap);
 }
-:is(.ask-timeline, .chat-proposals) > [data-chat-boundary="block"] {
+.ask-timeline > [data-chat-boundary="block"] {
   margin-block-start: var(--chat-block-gap);
 }
 
@@ -92,14 +92,10 @@
 .board-phase > .ask-timeline + * {
   margin-block-start: calc(var(--chat-block-gap) - var(--phase-gap));
 }
-.ask-timeline,
-.chat-proposals {
+.ask-timeline {
   display: flex;
   flex-direction: column;
   min-width: 0;
-}
-.activity-lane__content > .chat-proposals {
-  margin-block: var(--space-2);
 }
 .ask-timeline > .ask-stack + * {
   margin-block-start: var(--space-2);

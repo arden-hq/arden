@@ -68,7 +68,6 @@ import {
   verifyTaskCompletion
 } from "./work-page.js"
 import { makeWorkQuestionSql } from "./work-questions.js"
-import { readInferenceReview } from "./work-inference.js"
 import { readRecordedHistory } from "./recorded-history.js"
 import { countsAsRun, readWorkOwner } from "./automation-rows.js"
 import { spaceChoices } from "../spaces/store.js"
@@ -164,7 +163,10 @@ const makeWorkJobTarget = (sql: SqlClient.SqlClient): JobTarget => {
   ) {
     const origin = yield* jobOrigin(originAutomationId)
     if (origin.stableKey !== null && origin.stableKey !== key)
-      return yield* workError("invalid", "This job cannot mutate that Space task")
+      return yield* workError(
+        "invalid",
+        `This job can only mutate its own Space task (key "${origin.stableKey}"), not "${key}".`
+      )
     if (
       origin.spaceId !== undefined &&
       requestedSpaceId !== undefined &&
@@ -757,8 +759,6 @@ export const makeWorkStore = ({
     ...makeInChatTaskStore({ writer, sessionEvents }),
     stop,
     comment: comments.comment,
-    inferenceReview: (spaceId) =>
-      readInferenceReview({ sql: reader, consistent: writer.snapshot }, spaceId),
     updateFromJob: Effect.fn("SqliteWorkStore.updateFromJob")(function* (
       originAutomationId: string,
       key: string,

@@ -325,12 +325,15 @@ export const makeSessionReadState = ({
     const marked = yield* writer
       .transact(
         Effect.gen(function* () {
-          const rows = yield* sql<{ readonly session_id: string }>`
+          const [row] = yield* sql<{ readonly has_unread: number }>`
+            SELECT has_unread FROM sessions
+            WHERE session_id = ${sessionId} AND archived_at IS NULL`
+          if (row === undefined) return false
+          yield* sql`
             UPDATE sessions SET has_unread = 0, last_accessed_at = ${accessedAt}
-            WHERE session_id = ${sessionId} AND archived_at IS NULL
-            RETURNING session_id`
-          if (rows.length === 0) return false
-          yield* sessionEvents.appendInTransaction("session_activity", sessionId)
+            WHERE session_id = ${sessionId} AND archived_at IS NULL`
+          if (row.has_unread !== 0)
+            yield* sessionEvents.appendInTransaction("session_activity", sessionId)
           return true
         })
       )
@@ -380,7 +383,7 @@ export const sessionPresentations = Effect.fn("Sessions.presentation")(function*
   ids: ReadonlyArray<string>
 ) {
   if (ids.length === 0) return new Map<string, SessionPresentation>()
-  const ownerSpace = sql`COALESCE(task.owner_space_id, item.space_id, job_key.space_id)`
+  const ownerSpace = sql`COALESCE(task.owner_space_id, item.space_id)`
   const rows = yield* sql<PresentationRow>`
     SELECT conversation.space_id AS conversation_space_id, s.session_id, s.session_type, s.name,
       s.parent_session_id, s.parent_message_id, parent.name AS parent_name,

@@ -508,4 +508,133 @@ describe("schema migrations", () => {
       }
     })
   })
+
+  it("migration 221 drops task_proposals, cleans retired rows, and drops space_review CHECK literals", () => {
+    const upTo220 = migrations.filter((migration) => migration.version <= 220)
+    const retire221 = migrations.filter((migration) => migration.version === 221)
+    const at = "2026-12-04T12:00:00.000Z"
+    const result = withDatabase((database) => {
+      for (const statement of baselineStatements) database.exec(statement)
+      database.exec(`PRAGMA user_version = ${BASELINE_VERSION}`)
+      runMigrations(database, { kind: "pending", from: BASELINE_VERSION }, upTo220)
+
+      database.exec(`
+        INSERT INTO spaces (space_id, space_ref, name, name_key, kind, created_at, updated_at)
+        VALUES ('space-1', 'alpha', 'Alpha', 'alpha', 'ordinary', '${at}', '${at}');
+
+        INSERT INTO sessions (session_id, public_ref, started_at, last_activity, session_type, origin_automation_id)
+        VALUES ('auto-chat', 'auto-chat-ref', '${at}', '${at}', 'channel', 'auto-1');
+
+        INSERT INTO scheduled_tasks (task_id, automation_ref, name, prompt, triggers, created_at, thread_id, purpose)
+        VALUES ('auto-1', 'auto-1-ref', 'Daily check', 'Check', '[]', '${at}', 'auto-chat', 'user_automation');
+
+        INSERT INTO automation_deliveries (delivery_id, task_id, delivered_at, subject, body, destinations)
+        VALUES ('${"b".repeat(64)}', 'auto-1', '${at}', 'Subject', 'Body', '[]');
+
+        INSERT INTO automation_idle_state (task_id, latest_input_sequence, latest_input_at)
+        VALUES ('auto-1', 1, '${at}');
+
+        INSERT INTO automation_runs (task_id, automation_ref, origin, purpose, context_mode, started_at, ended_at, status, outcome)
+        VALUES ('auto-1', 'auto-1-ref', '{"kind":"automation","automation_id":"auto-1","occurrence_id":"occ-1"}', 'user_automation', 'continue', '${at}', '${at}', 'completed', 'finished');
+
+        INSERT INTO space_tasks (item_id, task_ref, space_id, stable_key, text, status, owner, created_at, updated_at)
+        VALUES ('task-1', 'task-1-ref', 'space-1', 'ship', 'Ship it', 'open', 'worker', '${at}', '${at}');
+
+        INSERT INTO task_proposals (proposal_id, place, space_id, dedupe_key, stable_key, text, owner,
+          capture_json, sources_json, evidence_revision_key, candidate_hash, revision, seq, status, created_at, updated_at)
+        VALUES ('prop-1', 'space', 'space-1', 'k1', 'ship-2', 'Suggested', 'worker',
+          '{"basis":"inferred","reason":"x"}', '[]', 'e1', 'h1', 0, 1, 'offered', '${at}', '${at}');
+
+        INSERT INTO data_backfills (name, started_at, updated_at, finished_at)
+        VALUES ('task_proposal_revisions_baseline', '${at}', '${at}', '${at}');
+
+        INSERT INTO permission_rules (rule_id, list_kind, subject_kind, tool_name, decision, source_kind, created_at)
+        VALUES ('r-propose', 'global', 'tool', 'task_propose', 'allow', 'settings', '${at}'),
+               ('r-review', 'global', 'tool', 'space_inference_review', 'allow', 'settings', '${at}'),
+               ('r-keep', 'global', 'tool', 'task_start', 'allow', 'settings', '${at}');
+
+        INSERT INTO journal_streams (stream_id, head_sequence)
+        VALUES ('automation:events', 3);
+        INSERT INTO journal_records (stream_id, sequence, event_type, data_json, attributes_json, created_at)
+        VALUES ('automation:events', 1, 'task_proposal_changed', '{"type":"task_proposal_changed"}', '{}', '${at}'),
+               ('automation:events', 2, 'entity_changed', '{"type":"entity_changed","kind":"proposal"}', '{}', '${at}'),
+               ('automation:events', 3, 'entity_changed', '{"type":"entity_changed","kind":"task"}', '{}', '${at}');
+      `)
+
+      runMigrations(database, { kind: "pending", from: 220 }, retire221)
+
+      const droppedTables = database
+        .prepare(
+          `SELECT name FROM sqlite_schema WHERE type = 'table'
+           AND name IN ('task_proposals', 'task_proposal_revisions', 'task_proposal_mutation_links')`
+        )
+        .all()
+      const rejectsSpaceReviewTask = (() => {
+        try {
+          database.exec(`INSERT INTO scheduled_tasks
+            (task_id, automation_ref, name, prompt, triggers, created_at, purpose, owner_space_id)
+            VALUES ('space:space-1', 'sr-ref', 'Review', 'Review', '[]', '${at}', 'space_review', 'space-1')`)
+          return false
+        } catch {
+          return true
+        }
+      })()
+      const rejectsSpaceReviewRun = (() => {
+        try {
+          database.exec(`INSERT INTO automation_runs
+            (task_id, origin, purpose, context_mode, started_at, status, outcome)
+            VALUES ('space:space-1', '{"kind":"unrecorded"}', 'space_review', 'continue', '${at}', 'completed', 'skipped:space_review_gate')`)
+          return false
+        } catch {
+          return true
+        }
+      })()
+      const rejectsSpaceReviewKey = (() => {
+        try {
+          database.exec(`INSERT INTO space_job_keys (automation_id, purpose, item_id)
+            VALUES ('space:space-1', 'space_review', 'x')`)
+          return false
+        } catch {
+          return true
+        }
+      })()
+
+      return {
+        droppedTables,
+        backfills: database
+          .prepare(
+            "SELECT name FROM data_backfills WHERE name = 'task_proposal_revisions_baseline'"
+          )
+          .all(),
+        rules: database.prepare("SELECT rule_id FROM permission_rules ORDER BY rule_id").all(),
+        journal: database
+          .prepare(
+            "SELECT sequence, event_type FROM journal_records WHERE stream_id = 'automation:events' ORDER BY sequence"
+          )
+          .all(),
+        tasks: database.prepare("SELECT task_id, purpose FROM scheduled_tasks").all(),
+        runs: database.prepare("SELECT task_id, outcome FROM automation_runs").all(),
+        jobKeys: database
+          .prepare("SELECT automation_id, purpose, item_id FROM space_job_keys")
+          .all(),
+        fkCheck: database.prepare("PRAGMA foreign_key_check").all(),
+        rejectsSpaceReviewTask,
+        rejectsSpaceReviewRun,
+        rejectsSpaceReviewKey
+      }
+    })
+    expect(result).toEqual({
+      droppedTables: [],
+      backfills: [],
+      rules: [{ rule_id: "r-keep" }],
+      journal: [{ sequence: 3, event_type: "entity_changed" }],
+      tasks: [{ task_id: "auto-1", purpose: "user_automation" }],
+      runs: [{ task_id: "auto-1", outcome: "finished" }],
+      jobKeys: [{ automation_id: "task:task-1", purpose: "task_execution", item_id: "task-1" }],
+      fkCheck: [],
+      rejectsSpaceReviewTask: true,
+      rejectsSpaceReviewRun: true,
+      rejectsSpaceReviewKey: true
+    })
+  })
 })

@@ -394,7 +394,7 @@ const spaceHistoryBackfill = baselineHistoryBackfill({
   revTable: "space_revisions",
   idCol: "space_id",
   stateExpr:
-    "json_object('name', entity.name, 'instructions', entity.instructions, 'instructions_source', entity.instructions_source, 'page_path', entity.page_path, 'page_id', entity.page_id, 'inference_policy', entity.inference_policy, 'archived_at', entity.archived_at)"
+    "json_object('name', entity.name, 'instructions', entity.instructions, 'instructions_source', entity.instructions_source, 'page_path', entity.page_path, 'page_id', entity.page_id, 'inference_policy', entity.inference_policy, 'proactivity', entity.proactivity, 'archived_at', entity.archived_at)"
 })
 
 const sessionHistoryBackfill = baselineHistoryBackfill({
@@ -425,17 +425,7 @@ const taskHistoryBackfill = baselineHistoryBackfill({
   revTable: "space_task_revisions",
   idCol: "item_id",
   stateExpr:
-    "json_object('space_id', entity.space_id, 'home_session_id', entity.home_session_id, 'stable_key', entity.stable_key, 'text', entity.text, 'body', entity.body, 'status', entity.status, 'owner', entity.owner, 'runs_in', entity.runs_in, 'token_budget', entity.token_budget, 'blocked', entity.blocked, 'waiting_on', entity.waiting_on, 'due_at', entity.due_at, 'next_attempt_at', entity.next_attempt_at, 'completed_at', entity.completed_at, 'created_by', entity.created_by, 'capture', entity.capture, 'continuation_context', entity.continuation_context, 'origin_message_id', entity.origin_message_id, 'original_body', entity.original_body, 'sources', json(COALESCE((SELECT json_group_array(json(source)) FROM (SELECT source FROM space_task_sources WHERE item_id = entity.item_id ORDER BY source_key)), '[]')))"
-})
-
-const proposalHistoryBackfill = baselineHistoryBackfill({
-  name: "task_proposal_revisions_baseline",
-  span: "WorkHistory.proposalHistoryBackfill",
-  table: "task_proposals",
-  revTable: "task_proposal_revisions",
-  idCol: "proposal_id",
-  stateExpr:
-    "json_object('place', entity.place, 'space_id', entity.space_id, 'chat_session_id', entity.chat_session_id, 'stable_key', entity.stable_key, 'text', entity.text, 'body', entity.body, 'owner', entity.owner, 'capture_json', entity.capture_json, 'sources_json', entity.sources_json, 'signal_json', entity.signal_json, 'evidence_revision_key', entity.evidence_revision_key, 'candidate_hash', entity.candidate_hash, 'source_run_id', entity.source_run_id, 'source_session_id', entity.source_session_id, 'source_turn_id', entity.source_turn_id, 'source_tool_call_id', entity.source_tool_call_id, 'capture_policy_json', entity.capture_policy_json, 'revision', entity.revision, 'status', entity.status, 'item_id', entity.item_id, 'settlement_client_id', entity.settlement_client_id, 'settlement_decision', entity.settlement_decision, 'settlement_task_json', entity.settlement_task_json, 'settled_at', entity.settled_at, 'retirement_json', entity.retirement_json)"
+    "json_object('space_id', entity.space_id, 'home_session_id', entity.home_session_id, 'stable_key', entity.stable_key, 'text', entity.text, 'body', entity.body, 'status', entity.status, 'owner', entity.owner, 'runs_in', entity.runs_in, 'work_mode', entity.work_mode, 'token_budget', entity.token_budget, 'blocked', entity.blocked, 'waiting_on', entity.waiting_on, 'due_at', entity.due_at, 'next_attempt_at', entity.next_attempt_at, 'completed_at', entity.completed_at, 'created_by', entity.created_by, 'capture', entity.capture, 'continuation_context', entity.continuation_context, 'origin_message_id', entity.origin_message_id, 'original_body', entity.original_body, 'sources', json(COALESCE((SELECT json_group_array(json(source)) FROM (SELECT source FROM space_task_sources WHERE item_id = entity.item_id ORDER BY source_key)), '[]')))"
 })
 
 const SPACE_WORDS_BACKFILL = "space_words"
@@ -932,7 +922,6 @@ export const backfills: ReadonlyArray<AnyBackfill> = checkBackfills([
   runOutcomeBackfill,
   automationInstructionBackfill,
   taskHistoryBackfill,
-  proposalHistoryBackfill,
   spaceHistoryBackfill,
   sessionHistoryBackfill,
   automationHistoryBackfill,

@@ -4,7 +4,11 @@ import {
   EVENT_ITEM,
   EVENT_RUN,
   HOME_CHAT,
+  SOURCE_ITEM,
+  SOURCE_KIND,
+  SOURCE_LINK,
   SOURCE_REVISION,
+  SOURCE_SENDER,
   SOURCE_TURN,
   SPACE_TASK_CAPTURE_BASIS,
   TASK_ACTIVITY,
@@ -27,6 +31,7 @@ import { isHeaderActiveTaskState, taskListGroup, type WorkState } from "@/domain
 import {
   isTokenBudgetStop,
   taskHistoryRows,
+  taskOrigin,
   tokenCapUpgradeOptions,
   unrepeatedRunWords
 } from "@/features/work/lib/taskPeek";
@@ -45,6 +50,7 @@ function makeOpenTask(overrides: Partial<OpenSpaceTask> = {}): OpenSpaceTask {
     status: "open",
     owner: "worker",
     runs_in: "background",
+    work_mode: "full",
     home_chat: { kind: HOME_CHAT.chat, session_id: "chat-1" },
     token_budget: { kind: "capped", tokens: 250_000 },
     block: { kind: TASK_BLOCK.unblocked },
@@ -187,13 +193,102 @@ describe("taskHistoryRows", () => {
         created_at: "2026-11-30T10:00:00.000Z"
       }
     ];
-    const rows = taskHistoryRows(item, events, comments, [], "Job Applications");
+    const rows = taskHistoryRows(item, events, comments, [], {
+      kind: "chat",
+      label: "Job Applications"
+    });
     const created = rows.find((row) => row.id === "capture");
     expect(created?.text).toBe("Started from");
-    expect(created?.sourceChat).toBe("Job Applications");
+    expect(created?.source).toEqual({ kind: "chat", label: "Job Applications" });
     expect(rows.some((row) => row.text.includes("explicitly asked"))).toBe(false);
     expect(rows.find((row) => row.id === "comment:1")?.verb).toBe("Note");
     expect(rows.find((row) => row.id === "comment:2")?.verb).toBe("Question");
+  });
+
+  test("surfaces connection_item sources for event-created Tasks even when a Space post chat source is also recorded", () => {
+    const githubTask = makeOpenTask({
+      sources: [
+        {
+          kind: SOURCE_KIND.chat,
+          session_id: "space-chat-1",
+          turn: { kind: SOURCE_TURN.turn, turn_id: "post:1" },
+          revision: { kind: SOURCE_REVISION.recorded, revision: "post:1" }
+        },
+        {
+          kind: SOURCE_KIND.connection_item,
+          item_id: "item-gh-1",
+          revision: "rev-1",
+          item: {
+            kind: SOURCE_ITEM.recorded,
+            source: "github",
+            title: "Fix flaky mobile build",
+            sender: { kind: SOURCE_SENDER.named, name: "octocat" },
+            link: { kind: SOURCE_LINK.linked, url: "https://github.com/acme/arden/pull/42" }
+          }
+        }
+      ]
+    });
+    const origin = taskOrigin(githubTask, [
+      { session_id: "space-chat-1", name: { kind: "named", name: "Engineering" } }
+    ]);
+    expect(origin).toEqual({
+      kind: "connection_item",
+      label: "GitHub: Fix flaky mobile build",
+      url: "https://github.com/acme/arden/pull/42"
+    });
+    const rows = taskHistoryRows(githubTask, [], [], [], origin);
+    expect(rows.find((row) => row.id === "capture")).toMatchObject({
+      text: "Started from",
+      source: {
+        kind: "connection_item",
+        label: "GitHub: Fix flaky mobile build",
+        url: "https://github.com/acme/arden/pull/42"
+      }
+    });
+
+    const multiMailTask = makeOpenTask({
+      sources: [
+        {
+          kind: SOURCE_KIND.connection_item,
+          item_id: "item-mail-1",
+          revision: "rev-1",
+          item: {
+            kind: SOURCE_ITEM.recorded,
+            source: "gmail",
+            title: "Invoice due Friday",
+            sender: { kind: SOURCE_SENDER.named, name: "billing@example.com" },
+            link: { kind: SOURCE_LINK.unlinked }
+          }
+        },
+        {
+          kind: SOURCE_KIND.connection_item,
+          item_id: "item-mail-2",
+          revision: "rev-2",
+          item: { kind: SOURCE_ITEM.unrecorded }
+        }
+      ]
+    });
+    expect(taskOrigin(multiMailTask, [])).toEqual({
+      kind: "connection_item",
+      label: "Gmail: Invoice due Friday and 1 more",
+      url: undefined
+    });
+
+    const unrecordedTask = makeOpenTask({
+      sources: [
+        {
+          kind: SOURCE_KIND.connection_item,
+          item_id: "item-old-1",
+          revision: "rev-1",
+          item: { kind: SOURCE_ITEM.unrecorded }
+        }
+      ]
+    });
+    expect(taskOrigin(unrecordedTask, [])).toEqual({
+      kind: "connection_item",
+      label: "a connected item",
+      url: undefined
+    });
   });
 });
 

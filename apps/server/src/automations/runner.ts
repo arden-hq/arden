@@ -75,6 +75,7 @@ import {
   RUN_SETTLED_STATUS
 } from "../persistence/sessions/internal-events.js"
 import type { SessionStore } from "../persistence/sessions/store.js"
+import type { SpaceStore } from "../persistence/spaces/store.js"
 import { ITEM_GIVE_UP } from "../persistence/sqlite/automation-auto-pause.js"
 import { RUN_AUTHORITY_STATE } from "../persistence/sqlite/run-context.js"
 import type { StoragePolicyStore } from "../persistence/storage/store.js"
@@ -154,10 +155,16 @@ export const handlerItemText = <K extends HandlerItemKind>(
   text: (data) => (isItemKind(kind, data) ? text(data) : undefined)
 })
 
+export interface SystemHandlerToolServices {
+  readonly spaces: Pick<SpaceStore["Service"], "getByRef" | "list">
+  readonly batchItems: ReadonlyArray<{ readonly itemId: string; readonly ref: string }>
+  readonly hasNonItemEvents: boolean
+}
+
 export interface SystemAutomationHandler<Id extends SystemHandlerId = SystemHandlerId> {
   readonly spec: SystemAutomationSpec & { readonly handler: Id }
   readonly item?: Id extends HandlerItemOwnerId ? HandlerItemText : never
-  readonly tools?: (base: Toolset) => Toolset
+  readonly tools?: (base: Toolset, services: SystemHandlerToolServices) => Toolset
   readonly extraCapabilities?: ReadonlyArray<RunCapability>
   readonly run: (services: SystemHandlerServices) => AutomationRunner
 }
@@ -571,17 +578,28 @@ const renderAutomationJobPrompt = (prompt: AutomationJobPrompt): string => {
 
 export const withScreenedEvents = (
   job: ClaimedAutomationJobLease,
-  screened: { readonly triggerContext: string; readonly itemIds: ReadonlyArray<string> }
+  screened: {
+    readonly triggerContext: string
+    readonly itemIds: ReadonlyArray<string>
+    readonly eventCount: number
+    readonly rules: ReadonlyArray<string>
+  }
 ): ClaimedAutomationJobLease => {
   const payload = {
     ...job.payload,
+    prefilter: null,
     prompt: { ...job.payload.prompt, triggerContext: screened.triggerContext }
   }
   return {
     ...job,
     payload:
-      payload.handler === SYSTEM_HANDLER.events
-        ? { ...payload, itemIds: screened.itemIds }
+      payload.handler === SYSTEM_HANDLER.events || payload.handler === SYSTEM_HANDLER.checkIn
+        ? {
+            ...payload,
+            itemIds: screened.itemIds,
+            eventCount: screened.eventCount,
+            rules: screened.rules
+          }
         : payload
   }
 }
@@ -620,7 +638,13 @@ export const triggerFeedRecord = (
           : null
     })
   ) {
-    return { ...base, kind: TRIGGER_FEED_KIND.activity, sessionId: event.session.session_id }
+    const lastActivity = Date.parse(event.session.last_activity)
+    return {
+      ...base,
+      atMs: Number.isFinite(lastActivity) ? lastActivity : delivery.createdAtMs,
+      kind: TRIGGER_FEED_KIND.activity,
+      sessionId: event.session.session_id
+    }
   }
   return { ...base, kind: TRIGGER_FEED_KIND.other, sessionId: null }
 }

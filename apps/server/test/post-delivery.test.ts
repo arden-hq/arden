@@ -1,5 +1,5 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { noticeTier } from "@arden-hq/protocol/notifications"
+import { noticeTier, notifyOwner } from "@arden-hq/protocol/notifications"
 import { Effect } from "effect"
 import { expect, it } from "vitest"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
@@ -9,9 +9,10 @@ import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { loadActiveContext } from "../src/persistence/sqlite/session-rows.js"
 import { recentNotices } from "../src/persistence/sqlite/notices.js"
 import { postDeliveryId } from "../src/persistence/sqlite/run-post.js"
+import { publicPage } from "../src/persistence/work/public.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
-import { AT, setup } from "./post-delivery-kit.js"
+import { AT, automationId, setup } from "./post-delivery-kit.js"
 
 it("a post lands in its Space chat as an unread assistant message, with a notice and no run", async () => {
   await withTempDatabase(
@@ -22,8 +23,13 @@ it("a post lands in its Space chat as an unread assistant message, with a notice
       expect(yield* message(posted.sessionId, posted.messageId)).toBeUndefined()
       expect(yield* drain).toBe(1)
       const context = yield* loadActiveContext(sql, posted.sessionId)
-      expect(context.map((row) => [row.message_id, row.role, row.content])).toEqual([
-        [posted.messageId, ROLE.assistant, "The bank wrote back."]
+      expect(context.map((row) => [row.message_id, row.role, row.content, row.post])).toEqual([
+        [
+          posted.messageId,
+          ROLE.assistant,
+          "The bank wrote back.",
+          { automation_id: automationId, run_id: "run-1" }
+        ]
       ])
       const chat = yield* sql<{ readonly has_unread: number; readonly space_id: string }>`
         SELECT has_unread, space_id FROM sessions WHERE session_id = ${posted.sessionId}`
@@ -41,9 +47,16 @@ it("a post lands in its Space chat as an unread assistant message, with a notice
           chatSessionId: posted.sessionId
         }
       ])
-      expect(
-        noticeTier({ kind: "entity", key: "k", status: "posted", shown: true, unread: true })
-      ).toBe("needs_you")
+      const postedRecord = {
+        kind: "entity",
+        key: "k",
+        status: "posted",
+        shown: true,
+        unread: true
+      } as const
+      expect(noticeTier(postedRecord)).toBe("needs_you")
+      expect(notifyOwner({ record: postedRecord, level: "needs_you", inFront: false })).toBe(true)
+      expect(notifyOwner({ record: postedRecord, level: "everything", inFront: false })).toBe(true)
       expect(yield* drain).toBe(0)
     })
   )
@@ -331,6 +344,140 @@ it("a reply waits for the reply queued before it, even while that one is retried
       yield* posts.defer({ deliveryId: postDeliveryId(2), attempt: 0 }, "failed once")
       expect(yield* drain).toBe(0)
       expect(yield* delivery(3)).toMatchObject({ status: "pending" })
+    })
+  )
+})
+
+it("a Task created from a connection_item surfaces its title, source, sender, and GitHub link", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { sql, main, post, drain } = yield* setup
+      const work = yield* WorkStore
+      yield* sql`INSERT INTO connection_items (
+          item_id, source, account, external_id, thread_key, title, sender,
+          received_at, snippet, fetched_at, detail
+        ) VALUES (
+          'gh-1', 'github', 'octocat', 'ext-gh-1', 'acme/arden#42',
+          'Fix flaky mobile build', 'octocat', ${AT}, 'Build failed on iOS', ${AT}, '{}'
+        )`
+      yield* sql`INSERT INTO connection_item_threads (item_id, source, account, thread_key)
+        VALUES ('gh-1', 'github', 'octocat', 'acme/arden#42')`
+      const posted = yield* post(1, {
+        itemIds: ["gh-1"],
+        task: { title: "Check mobile build failure", brief: "Inspect the PR check output." }
+      })
+      expect(yield* drain).toBe(1)
+      const raw = yield* work.page({
+        scope: { kind: "space", space_id: main.space_id },
+        start: { kind: "first" },
+        limit: 50
+      })
+      const page = publicPage(raw)
+      expect(page.items).toHaveLength(1)
+      expect(page.items[0]?.sources).toEqual([
+        {
+          kind: "chat",
+          session_id: posted.sessionId,
+          turn: { kind: "turn", turn_id: posted.messageId },
+          revision: { kind: "recorded", revision: posted.messageId }
+        },
+        {
+          kind: "connection_item",
+          item_id: "gh-1",
+          revision: "gh-1",
+          item: {
+            kind: "recorded",
+            source: "github",
+            title: "Fix flaky mobile build",
+            sender: { kind: "named", name: "octocat" },
+            link: { kind: "linked", url: "https://github.com/acme/arden/issues/42" }
+          }
+        }
+      ])
+    })
+  )
+})
+
+it("pre-upgrade single-post delivery ID is reused when a reclaimed occurrence supplies toolCallId", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { sql, spaces, post, drain } = yield* setup
+      const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+      const legacy = yield* post(1, { spaceId: taxes.space_id, text: "Pre-upgrade post." })
+      expect(yield* drain).toBe(1)
+      const reclaimed = yield* post(1, {
+        spaceId: taxes.space_id,
+        text: "Pre-upgrade post.",
+        toolCallId: "call-0"
+      })
+      expect(reclaimed).toEqual(legacy)
+      expect(yield* drain).toBe(0)
+      expect(yield* sql`SELECT delivery_id FROM automation_deliveries`).toEqual([
+        { delivery_id: postDeliveryId(1) }
+      ])
+    })
+  )
+})
+
+it("rolls back post delivery atomically on Task storage error and retries cleanly once cleared", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { sql, spaces, post, drain, posts, message } = yield* setup
+      const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+      const posted = yield* post(1, {
+        spaceId: taxes.space_id,
+        text: "Bank form needed.",
+        task: { title: "Send bank form", brief: "Fill and return the bank form." }
+      })
+      yield* sql.unsafe(`CREATE TRIGGER fail_task_insert BEFORE INSERT ON space_tasks
+        BEGIN SELECT RAISE(ABORT, 'simulated task storage failure'); END`)
+      const failed = yield* posts
+        .deliver({ deliveryId: postDeliveryId(1), attempt: 0 })
+        .pipe(Effect.flip)
+      expect(failed).toMatchObject({ reason: "storage" })
+      expect(yield* message(posted.sessionId, posted.messageId)).toBeUndefined()
+      expect(
+        yield* sql<{ readonly status: string }>`
+          SELECT status FROM automation_deliveries WHERE delivery_id = ${postDeliveryId(1)}`
+      ).toEqual([{ status: "pending" }])
+      expect(yield* sql`SELECT item_id FROM space_tasks`).toEqual([])
+
+      yield* sql.unsafe("DROP TRIGGER fail_task_insert")
+      expect(yield* drain).toBe(1)
+      expect(yield* message(posted.sessionId, posted.messageId)).toMatchObject({
+        content: "Bank form needed."
+      })
+      expect(
+        yield* sql<{ readonly text: string }>`
+          SELECT text FROM space_tasks WHERE space_id = ${taxes.space_id}`
+      ).toEqual([{ text: "Send bank form" }])
+    })
+  )
+})
+
+it("still delivers the post when a stored task draft fails validation instead of head-of-line blocking", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { sql, spaces, post, drain, message } = yield* setup
+      const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+      const posted = yield* post(1, {
+        spaceId: taxes.space_id,
+        text: "Corrupt draft test.",
+        task: { title: "Valid title", brief: "Valid brief." }
+      })
+      const invalidItemIds = JSON.stringify(["x".repeat(4097)])
+      yield* sql`UPDATE automation_deliveries
+        SET payload = json_set(payload, '$.itemIds', json(${invalidItemIds}))
+        WHERE delivery_id = ${postDeliveryId(1)}`
+      expect(yield* drain).toBe(1)
+      expect(yield* message(posted.sessionId, posted.messageId)).toMatchObject({
+        content: "Corrupt draft test."
+      })
+      expect(
+        yield* sql<{ readonly status: string }>`
+          SELECT status FROM automation_deliveries WHERE delivery_id = ${postDeliveryId(1)}`
+      ).toEqual([{ status: "delivered" }])
+      expect(yield* sql`SELECT item_id FROM space_tasks`).toEqual([])
     })
   )
 })

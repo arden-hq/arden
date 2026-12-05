@@ -6,11 +6,16 @@ import {
   type RunQuestion
 } from "@arden-hq/protocol/runs";
 import { nameText, type SessionName } from "@arden-hq/protocol/sessions";
+import { signalSourceLabel } from "@arden-hq/protocol/signals";
 import { TOKEN_CAP, type TokenCap } from "@arden-hq/protocol/settings";
 import {
   HOME_CHAT,
   RUN_REF,
   RUN_RESULT,
+  SOURCE_ITEM,
+  SOURCE_KIND,
+  SOURCE_LINK,
+  SOURCE_SENDER,
   TASK_ACTIVITY,
   TASK_BODY,
   TASK_CREATOR,
@@ -130,14 +135,44 @@ export function taskHomeName(
   return (home && nameText(home.name)) || "Chat";
 }
 
-export function taskSourceName(
+export type TaskOrigin =
+  | { readonly kind: "chat"; readonly label: string }
+  | { readonly kind: "connection_item"; readonly label: string; readonly url?: string | undefined };
+
+export function taskOrigin(
   item: Pick<SpaceTask, "sources">,
   sessions: readonly { readonly session_id: string; readonly name: SessionName }[]
-): string | null {
-  const origin = item.sources.find((source) => source.kind === "chat");
-  if (!origin) return null;
-  const session = sessionById(sessions, origin.session_id);
-  return (session && nameText(session.name)) || null;
+): TaskOrigin | undefined {
+  const items = item.sources.filter((source) => source.kind === SOURCE_KIND.connection_item);
+  if (items.length > 0) {
+    const recorded = items.find((source) => source.item.kind === SOURCE_ITEM.recorded);
+    const extra = items.length - 1;
+    const more = extra > 0 ? ` and ${extra} more` : "";
+    if (recorded !== undefined && recorded.item.kind === SOURCE_ITEM.recorded) {
+      const service = signalSourceLabel(recorded.item.source);
+      const title = recorded.item.title.trim();
+      const sender =
+        recorded.item.sender.kind === SOURCE_SENDER.named
+          ? recorded.item.sender.name.trim() || undefined
+          : undefined;
+      let base = service;
+      if (title !== "") base = `${service}: ${title}`;
+      else if (sender !== undefined) base = `${service} from ${sender}`;
+      const url =
+        recorded.item.link.kind === SOURCE_LINK.linked ? recorded.item.link.url : undefined;
+      return { kind: "connection_item", label: `${base}${more}`, url };
+    }
+    return {
+      kind: "connection_item",
+      label: items.length > 1 ? `${items.length} connected items` : "a connected item",
+      url: undefined
+    };
+  }
+  const chat = item.sources.find((source) => source.kind === SOURCE_KIND.chat);
+  if (chat === undefined) return undefined;
+  const session = sessionById(sessions, chat.session_id);
+  const label = (session && nameText(session.name)) || undefined;
+  return label === undefined ? undefined : { kind: "chat", label };
 }
 
 const RUN_EVENTS = new Set([
@@ -253,7 +288,7 @@ export interface TaskHistoryRow {
   readonly at: string;
   readonly verb: "Run" | "Edited" | "Question" | "Note" | null;
   readonly text: string;
-  readonly sourceChat?: string | undefined;
+  readonly source?: TaskOrigin | undefined;
 }
 
 function resolutionVerb(
@@ -279,7 +314,7 @@ export function taskHistoryRows(
   events: SpaceWorkPage["events"],
   comments: SpaceWorkPage["comments"],
   questions: readonly RunQuestion[],
-  sourceName: string | null = null
+  source?: TaskOrigin | undefined
 ): TaskHistoryRow[] {
   const originText =
     item.created_by.kind === TASK_CREATOR.recorded && item.created_by.by === "user"
@@ -290,8 +325,8 @@ export function taskHistoryRows(
       id: "capture",
       at: item.created_at,
       verb: null,
-      text: sourceName === null ? originText : "Started from",
-      sourceChat: sourceName ?? undefined
+      text: source === undefined ? originText : "Started from",
+      source
     },
     ...events
       .filter((event) => event.event_type !== "created" && event.event_type !== "scheduled")

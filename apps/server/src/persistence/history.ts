@@ -9,7 +9,7 @@ export {
 } from "@arden-hq/protocol/effect/history"
 export type { RecordedHistoryInput, RecordedHistoryPage } from "@arden-hq/protocol/history"
 
-export const RECORDED_HISTORY_ERROR_TAG = "RecordedHistoryError"
+const RECORDED_HISTORY_ERROR_TAG = "RecordedHistoryError"
 
 export class RecordedHistoryError extends Schema.TaggedError<RecordedHistoryError>()(
   RECORDED_HISTORY_ERROR_TAG,

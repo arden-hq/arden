@@ -21,18 +21,18 @@ const event = (
   prompt,
   event: {
     event_type: "email.received",
-    event_key: key,
-    summary: prompt
+    title: prompt,
+    link: { kind: "none" }
   }
 })
 
 const leaseWithEvents = (
   events: readonly [AutomationJobPrefilterEvent, ...Array<AutomationJobPrefilterEvent>]
 ): AutomationJobLeaseRef => ({
-  id: 1,
+  id: "1",
   token: "lease-1",
   attempt: 1,
-  maxAttempts: 3,
+  leasedAt: Date.now(),
   expiresAt: Date.now() + 30_000,
   payload: {
     purpose: "system",
@@ -48,8 +48,7 @@ const leaseWithEvents = (
     occurrence: "event",
     triggeringChange: null,
     prefilter: { events },
-    handler: "events",
-    itemIds: events.map((entry) => entry.key)
+    handler: "events"
   }
 })
 

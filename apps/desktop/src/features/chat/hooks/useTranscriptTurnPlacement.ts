@@ -1,5 +1,5 @@
 import { useStore, type State } from "@/stores";
-import { turnStarts } from "@/domain/chat/proposalPlacement";
+import { turnStarts } from "@/domain/chat/turnPlacement";
 import { loadedTurns } from "@/lib/navigation/chatLanding";
 
 const placements = new WeakMap<

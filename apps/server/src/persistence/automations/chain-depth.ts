@@ -3,6 +3,7 @@ import { JOB_PURPOSE, type JobPurpose } from "../job-classification.js"
 import { type RunOrigin } from "../runs/stored-context.js"
 import { AUTOMATION_TRIGGER_SOURCE } from "@arden-hq/protocol/effect/automations"
 import type { AutomationTriggerContext } from "@arden-hq/protocol/automations"
+import { SYSTEM_HANDLER } from "./model.js"
 
 const CHAIN_LIMIT = 1
 
@@ -30,5 +31,12 @@ export const causedChainDepth = (
   producerWakeDepth: number | undefined
 ): number => (producerWakeDepth ?? 0) + (producedBy === null ? 0 : 1)
 
-export const chainMayWake = (chainDepth: number, listener: JobPurpose): boolean =>
-  listener === JOB_PURPOSE.system || chainDepth <= CHAIN_LIMIT
+export const chainMayWake = (
+  chainDepth: number,
+  listener: JobPurpose,
+  handler?: string | null,
+  producedBy?: string | null
+): boolean => {
+  if (handler === SYSTEM_HANDLER.checkIn) return chainDepth === 0 && (producedBy ?? null) === null
+  return listener === JOB_PURPOSE.system || chainDepth <= CHAIN_LIMIT
+}

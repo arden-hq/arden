@@ -8,7 +8,6 @@ type ChangeDomain = ChangeEntry["domain"];
 
 export const CHANGED_DOMAIN = {
   task: "task",
-  proposal: "proposal",
   space: "space",
   automation: "automation",
   file: "file",

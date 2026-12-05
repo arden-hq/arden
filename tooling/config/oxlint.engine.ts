@@ -467,7 +467,7 @@ export default defineConfig({
     },
     {
       files: [
-        "apps/server/src/tools/{space-controls,task-inference,connection-items,skill,automation-limits}.ts",
+        "apps/server/src/tools/{space-controls,connection-items,skill,automation-limits}.ts",
         "apps/server/src/mcp/tool.ts"
       ],
       rules: restrictedSyntax(...serverToolRules, noRetryableLiteral)

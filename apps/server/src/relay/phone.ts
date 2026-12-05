@@ -58,7 +58,8 @@ const ALLOWED_ROUTES: ReadonlyArray<{
     pattern: /^\/mobile\/sessions\/[^/]+\/conversation$/,
     query: new Set(["before"])
   },
-  { method: "POST", pattern: /^\/spaces\/[^/]+\/conversation$/, query: new Set() }
+  { method: "POST", pattern: /^\/spaces\/[^/]+\/conversation$/, query: new Set() },
+  { method: "POST", pattern: /^\/sessions\/[^/]+\/read$/, query: new Set() }
 ]
 
 type StreamRoute = { readonly kind: "bus" | "chat"; readonly path: string }
@@ -166,6 +167,12 @@ const CommandSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(COMMAND_KIND.set_keep_awake),
     args: Schema.Struct({ on: Schema.Boolean })
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(COMMAND_KIND.set_muted_spaces),
+    args: Schema.Struct({
+      space_ids: Schema.Array(Id).check(Schema.isMaxLength(500))
+    })
   })
 ])
 
@@ -246,7 +253,12 @@ export const runCommand = async (
   cid: string,
   command: Exclude<
     Command,
-    { readonly kind: typeof COMMAND_KIND.register_push | typeof COMMAND_KIND.set_keep_awake }
+    {
+      readonly kind:
+        | typeof COMMAND_KIND.register_push
+        | typeof COMMAND_KIND.set_keep_awake
+        | typeof COMMAND_KIND.set_muted_spaces
+    }
   >
 ): Promise<CommandOutcome> => {
   const post = async (path: string, body: Schema.Json): Promise<Call> => ({
@@ -523,6 +535,7 @@ export class PhoneSession {
   readonly #log: RelayLog
   readonly #registerPush: (push: PushTarget) => Promise<void>
   readonly #setKeepAwake: (on: boolean) => Promise<void>
+  readonly #setMutedSpaces: (spaceIds: ReadonlyArray<string>) => Promise<void>
   readonly #streams = new Map<string, RelayStream>()
   readonly #requests = new Map<string, AbortController>()
   readonly #running = new Set<string>()
@@ -536,6 +549,7 @@ export class PhoneSession {
     readonly log: RelayLog
     readonly registerPush: (push: PushTarget) => Promise<void>
     readonly setKeepAwake: (on: boolean) => Promise<void>
+    readonly setMutedSpaces: (spaceIds: ReadonlyArray<string>) => Promise<void>
   }) {
     this.dev = options.dev
     this.#loopback = options.loopback
@@ -543,6 +557,7 @@ export class PhoneSession {
     this.#log = options.log
     this.#registerPush = options.registerPush
     this.#setKeepAwake = options.setKeepAwake
+    this.#setMutedSpaces = options.setMutedSpaces
   }
 
   attach(sink: Sink): void {
@@ -622,6 +637,11 @@ export class PhoneSession {
     }
     if (command.kind === COMMAND_KIND.set_keep_awake) {
       await this.#setKeepAwake(command.args.on)
+      this.#ack(message.cid, { state: COMMAND_ACK_STATE.done, result: null })
+      return
+    }
+    if (command.kind === COMMAND_KIND.set_muted_spaces) {
+      await this.#setMutedSpaces(command.args.space_ids)
       this.#ack(message.cid, { state: COMMAND_ACK_STATE.done, result: null })
       return
     }

@@ -2,7 +2,9 @@ import { STORE_REASON } from "../errors.js"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { sha256Hex } from "@arden-hq/std/hash"
 import type { ChatProjectionEvent } from "@arden-hq/protocol"
-import { TaskInferencePolicySchema } from "@arden-hq/protocol/effect/spaces"
+import { SpaceProactivitySchema } from "@arden-hq/protocol/effect/spaces"
+import { SPACE_PROACTIVITY } from "@arden-hq/protocol/spaces"
+import { SPACE_TASK_WORK_MODE } from "@arden-hq/protocol/spaces/work"
 import { Clock, Effect, Option, Schema } from "effect"
 import { nextOutboxRetry, OUTBOX_RETRY_DECISION } from "../../runtime/outbox.js"
 import { DELIVERY_OUTBOX, notifyDeliveryAfterCommit } from "../../runtime/delivery-scheduler.js"
@@ -17,6 +19,7 @@ import {
 } from "../posts/model.js"
 import { PostStore, PostStoreError, type PostInput, type PostedMessage } from "../posts/store.js"
 import { SessionStoreError } from "../sessions/store.js"
+import { WorkStoreError } from "../work/store.js"
 import type { StoredMessageEnvelope } from "../transcript/model.js"
 import type { PersistenceDeps } from "./deps.js"
 import { appendMessagesInTransaction } from "./chat-transcript.js"
@@ -27,7 +30,6 @@ import { mainSpaceId } from "./space-row.js"
 import { messageQuote } from "./turns.js"
 import { chatHasActiveWork } from "./session-archive.js"
 import { eventThreadLiveSql } from "./events.js"
-import { decodeJson } from "./json.js"
 import { liftChat } from "./session-rows.js"
 import { ensureSpaceConversationInTransaction } from "./space-jobs.js"
 import { makeWorkCaptureSql } from "./work-capture.js"
@@ -46,7 +48,8 @@ type Withdrawal = (typeof POST_WITHDRAWAL_REASONS)[number]
 const encodePayload = Schema.encodeEffect(Schema.fromJsonString(PostDeliveryPayloadSchema))
 const decodePayload = Schema.decodeUnknownOption(Schema.fromJsonString(PostDeliveryPayloadSchema))
 
-export const postDeliveryId = (attemptId: number): string => sha256Hex(`post:${attemptId}`)
+export const postDeliveryId = (attemptId: number, toolCallId?: string): string =>
+  sha256Hex(toolCallId === undefined ? `post:${attemptId}` : `post:${attemptId}:${toolCallId}`)
 
 const POST_ATTEMPTS = 10
 
@@ -189,12 +192,16 @@ export const makePostStore = ({
   })
 
   const post = Effect.fn("PostStore.post")(function* (input: PostInput) {
-    const deliveryId = postDeliveryId(input.attemptId)
+    const deliveryId = postDeliveryId(input.attemptId, input.toolCallId)
     const messageId = postMessageId(deliveryId)
     return yield* writer
       .transact(
         Effect.gen(function* () {
-          const found = yield* existing(deliveryId)
+          const found =
+            (yield* existing(deliveryId)) ??
+            (input.toolCallId === undefined
+              ? undefined
+              : yield* existing(postDeliveryId(input.attemptId)))
           if (found !== undefined) return found
           if (
             !(yield* jobMayPublish(sql, {
@@ -285,12 +292,12 @@ export const makePostStore = ({
           json_object('at', ${at}, 'reason', ${reason}))
       WHERE delivery_id = ${deliveryId} AND status = 'pending'`
 
-  const inferenceOn = Effect.fn("PostStore.inferenceOn")(function* (spaceId: string) {
-    const row = (yield* sql<{ readonly inference_policy: string }>`
-      SELECT inference_policy FROM spaces WHERE space_id = ${spaceId}`)[0]
-    if (row === undefined) return false
-    const policy = yield* Effect.option(decodeJson(TaskInferencePolicySchema, row.inference_policy))
-    return Option.isSome(policy) && policy.value.enabled
+  const spaceProactivity = Effect.fn("PostStore.spaceProactivity")(function* (spaceId: string) {
+    const row = (yield* sql<{ readonly proactivity: string }>`
+      SELECT proactivity FROM spaces WHERE space_id = ${spaceId}`)[0]
+    if (row === undefined) return SPACE_PROACTIVITY.notify
+    const decoded = Schema.decodeUnknownOption(SpaceProactivitySchema)(row.proactivity)
+    return Option.isSome(decoded) ? decoded.value : SPACE_PROACTIVITY.notify
   })
 
   const createTask = Effect.fn("PostStore.createTask")(function* (
@@ -299,13 +306,19 @@ export const makePostStore = ({
   ) {
     const task = payload.task
     if (task === undefined) return
-    if (!(yield* inferenceOn(spaceId))) return
-    if (yield* threadTaken(sql, { itemIds: payload.itemIds, exceptProposal: undefined })) return
+    const proactivity = yield* spaceProactivity(spaceId)
+    if (proactivity === SPACE_PROACTIVITY.notify) return
+    if (payload.itemIds.length > 0 && (yield* threadTaken(sql, payload.itemIds))) return
     const scope = { kind: "space", spaceId } as const
     const parts = postTaskParts(payload, task)
+    const isPrep = proactivity === SPACE_PROACTIVITY.prepare
     yield* work.createInTransaction({
       scope,
-      input: { ...parts.input, key: yield* work.freeKey(scope, task.title) },
+      input: {
+        ...parts.input,
+        key: yield* work.freeKey(scope, task.title),
+        work_mode: isPrep ? SPACE_TASK_WORK_MODE.prep : SPACE_TASK_WORK_MODE.full
+      },
       actor: "worker",
       taskSources: parts.taskSources,
       capture: parts.capture,
@@ -328,6 +341,12 @@ export const makePostStore = ({
       return false
     }
     const payload = decoded.value
+    const [automation] = yield* sql<{ readonly enabled: number }>`
+      SELECT enabled FROM scheduled_tasks WHERE task_id = ${payload.automationId}`
+    if (automation === undefined || automation.enabled !== 1) {
+      yield* withdraw(deliveryId, "automation_paused", now)
+      return false
+    }
     const chat = (yield* sql<{
       readonly archived_at: string | null
       readonly space_id: string | null
@@ -355,6 +374,7 @@ export const makePostStore = ({
       role: ROLE.assistant,
       content: payload.text,
       created_at: now,
+      post: { automation_id: payload.automationId, run_id: payload.runId },
       ...(quote === undefined ? {} : { replyTo: quote })
     }
     yield* appendMessagesInTransaction(
@@ -388,7 +408,21 @@ export const makePostStore = ({
       text: payload.text,
       occurredAt: now
     })
-    if (chat.space_id !== null) yield* createTask(payload, chat.space_id)
+    if (chat.space_id !== null && payload.task !== undefined) {
+      yield* sql.withTransaction(createTask(payload, chat.space_id)).pipe(
+        Effect.catchIf(
+          (error): error is WorkStoreError =>
+            error instanceof WorkStoreError &&
+            (error.reason === STORE_REASON.invalid || error.reason === STORE_REASON.conflict),
+          (cause) =>
+            Effect.logWarning("Could not create Task from delivered post", {
+              deliveryId,
+              spaceId: chat.space_id,
+              cause
+            })
+        )
+      )
+    }
     return true
   })
 

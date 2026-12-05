@@ -49,6 +49,20 @@ final class DemoBackend: Backend {
         return empty
     }
 
+    func markRead(sessionId: String) async throws {
+        var changed = false
+        if let index = spaces.spaces.firstIndex(where: { $0.conversationId == sessionId }), spaces.spaces[index].unread {
+            spaces.spaces[index].unread = false
+            changed = true
+        }
+        if let index = spaces.loose.firstIndex(where: { $0.id == sessionId }), spaces.loose[index].unread {
+            let chat = spaces.loose[index]
+            spaces.loose[index] = LooseChat(id: chat.id, title: chat.title, unread: false, working: chat.working, updatedAt: chat.updatedAt)
+            changed = true
+        }
+        if changed { onUpdate?(.spaces(spaces)) }
+    }
+
     func olderPage(sessionId: String, before: String) async throws -> Conversation {
         try await Task.sleep(for: .milliseconds(400))
         let items: [TranscriptItem] = sessionId == "finance" ? DemoData.financeHistory : []
@@ -121,6 +135,8 @@ final class DemoBackend: Backend {
 
     func setKeepAwake(_ on: Bool) async throws {}
 
+    func setMutedSpaces(_ spaceIds: [String]) async throws {}
+
     func capture(text: String, target: CaptureTarget, photos: [Photo], clientId: String) async throws {
         try requireMac()
         try await Task.sleep(for: .milliseconds(300))
@@ -184,7 +200,7 @@ final class DemoBackend: Backend {
         guard let index = spaces.spaces.firstIndex(where: { $0.conversationId == sessionId }) else { return }
         let space = spaces.spaces[index]
         guard space.state != state else { return }
-        spaces.spaces[index] = SpaceSummary(id: space.id, name: space.name, conversationId: space.conversationId, state: state, preview: space.preview, updatedAt: .now)
+        spaces.spaces[index] = SpaceSummary(id: space.id, name: space.name, conversationId: space.conversationId, state: state, preview: space.preview, updatedAt: .now, unread: space.unread)
         onUpdate?(.spaces(spaces))
     }
 }

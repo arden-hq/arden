@@ -76,6 +76,8 @@ export type AutomationEventScreenOutcome =
       readonly kind: typeof AUTOMATION_EVENT_SCREEN_KIND.run
       readonly triggerContext: string
       readonly itemIds: ReadonlyArray<string>
+      readonly eventCount: number
+      readonly rules: ReadonlyArray<string>
     }
 
 interface StoredPrefilterSkip extends AutomationRunSkip {
@@ -93,7 +95,12 @@ export type AutomationJobHandler =
   | { readonly handler: null }
   | { readonly handler: HandlerItemOwnerId; readonly handlerItem?: HandlerItem }
   | { readonly handler: "chat_summaries" }
-  | { readonly handler: "events"; readonly itemIds: ReadonlyArray<string> }
+  | {
+      readonly handler: "events" | "check_in"
+      readonly itemIds: ReadonlyArray<string>
+      readonly eventCount: number
+      readonly rules: ReadonlyArray<string>
+    }
 
 export type AutomationJobPayload = AutomationJobPayloadFields<string> & AutomationJobHandler
 

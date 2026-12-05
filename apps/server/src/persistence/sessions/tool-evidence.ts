@@ -1,4 +1,11 @@
-import type { ChatActionRetirementSource } from "@arden-hq/protocol/proposals"
+export interface ChatActionSource {
+  readonly kind: "chat_action"
+  readonly session_id: string
+  readonly turn_id: string
+  readonly run_id: string
+  readonly tool_call_id: string
+  readonly revision: string
+}
 
 export interface SessionToolEvidenceInput {
   readonly sessionId: string
@@ -16,7 +23,7 @@ interface SessionToolEvidence {
   readonly tool_name: string
   readonly status: string
   readonly changes_state: boolean
-  readonly source: ChatActionRetirementSource | undefined
+  readonly source: ChatActionSource | undefined
   readonly payload: {
     readonly text: string
     readonly total_chars: number

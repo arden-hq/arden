@@ -88,9 +88,10 @@ export const makeAutomationEventDispatch = ({
       readonly task_id: string
       readonly triggers: string
       readonly purpose: "user_automation" | "system"
+      readonly handler: string | null
       readonly paused_at: string | null
     }>`
-      SELECT task_id, triggers, purpose, paused_at
+      SELECT task_id, triggers, purpose, handler, paused_at
       FROM scheduled_tasks
       WHERE ${listensForEvents(sql, sql`scheduled_tasks`)}
         AND purpose IN ('user_automation', 'system')
@@ -99,7 +100,7 @@ export const makeAutomationEventDispatch = ({
     let queued = 0
     for (const row of rows) {
       if (row.task_id === event.producedBy) continue
-      if (!chainMayWake(event.chainDepth, row.purpose)) continue
+      if (!chainMayWake(event.chainDepth, row.purpose, row.handler, event.producedBy)) continue
       if (!listensFor({ pausedAt: row.paused_at, eventType: event.eventType })) continue
       const triggers = yield* listenerTriggers(row)
       if (triggers === undefined) continue

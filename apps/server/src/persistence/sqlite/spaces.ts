@@ -9,13 +9,17 @@ import {
 import { DateTime, Effect, Schema, type SchemaAST } from "effect"
 import {
   type CreateSpaceInput,
+  DEFAULT_SPACE_PROACTIVITY,
   DEFAULT_TASK_INFERENCE_POLICY,
   SPACE_CHANGE,
   SPACE_EXPECTED,
   SPACE_INSTRUCTIONS_INPUT,
   SPACE_KIND,
+  SPACE_PROACTIVITY,
   type SpaceChange,
   type SpaceKind,
+  type SpaceProactivity,
+  type TaskInferencePolicy,
   type UpdateSpaceInput
 } from "@arden-hq/protocol/spaces"
 
@@ -47,7 +51,7 @@ import { storedMark, type StoredMarkLook } from "../spaces/mark.js"
 import { preserveOrMap, requireNonEmpty } from "./store-helpers.js"
 
 const SPACE_COLS =
-  "space_id, space_ref, name, instructions, instructions_source, page_path, page_id, inference_policy, mark, kind, created_at, updated_at, archived_at"
+  "space_id, space_ref, name, instructions, instructions_source, page_path, page_id, inference_policy, proactivity, mark, kind, created_at, updated_at, archived_at"
 
 const strict: SchemaAST.ParseOptions = { onExcessProperty: "error" }
 
@@ -86,6 +90,13 @@ interface SpaceEdit {
   readonly instructions: string | null
   readonly instructions_source: SpaceInstructionsSource | null
   readonly mark: StoredMarkLook | null
+  readonly inference: TaskInferencePolicy
+  readonly proactivity: SpaceProactivity
+}
+
+const proactivityForInference = (enabled: boolean, current: SpaceProactivity): SpaceProactivity => {
+  if (!enabled) return SPACE_PROACTIVITY.notify
+  return current === SPACE_PROACTIVITY.notify ? SPACE_PROACTIVITY.prepare : current
 }
 
 const applySpaceChanges = (current: SpaceRecord, changes: ReadonlyArray<SpaceChange>): SpaceEdit =>
@@ -98,13 +109,27 @@ const applySpaceChanges = (current: SpaceRecord, changes: ReadonlyArray<SpaceCha
           return { ...edit, ...instructionsColumns(change.instructions) }
         case SPACE_CHANGE.mark:
           return { ...edit, mark: storedMark(change.mark) }
+        case SPACE_CHANGE.inference:
+          return {
+            ...edit,
+            inference: change.inference,
+            proactivity: proactivityForInference(change.inference.enabled, edit.proactivity)
+          }
+        case SPACE_CHANGE.proactivity:
+          return {
+            ...edit,
+            proactivity: change.proactivity,
+            inference: { enabled: change.proactivity !== SPACE_PROACTIVITY.notify }
+          }
       }
     },
     {
       name: current.name,
       instructions: current.instructions,
       instructions_source: current.instructions_source,
-      mark: current.mark
+      mark: current.mark,
+      inference: current.inference,
+      proactivity: current.proactivity
     }
   )
 
@@ -244,10 +269,10 @@ export const makeSpaceStore = ({
             const created = yield* sql<SpaceRow>`
               INSERT INTO spaces (
                 space_id, space_ref, name, name_key, instructions, instructions_source,
-                page_path, page_id, inference_policy, created_at, updated_at, archived_at
+                page_path, page_id, inference_policy, proactivity, created_at, updated_at, archived_at
               ) VALUES (
                 ${spaceId}, ${spaceRef}, ${name}, ${nameKey}, ${instructions}, ${instructionsSource},
-                NULL, NULL, ${JSON.stringify(DEFAULT_TASK_INFERENCE_POLICY)}, ${timestamp}, ${timestamp}, NULL
+                NULL, NULL, ${JSON.stringify(DEFAULT_TASK_INFERENCE_POLICY)}, ${DEFAULT_SPACE_PROACTIVITY}, ${timestamp}, ${timestamp}, NULL
               ) RETURNING ${cols}`
             yield* recordVersions
             const row = created[0]
@@ -322,11 +347,17 @@ export const makeSpaceStore = ({
                 validSpaceId
               )
             }
+            const inferencePolicy =
+              edit.inference.enabled === current.inference.enabled
+                ? row.inference_policy
+                : JSON.stringify(edit.inference)
             const updated = yield* sql<SpaceRow>`
               UPDATE spaces
               SET name = ${edit.name}, name_key = ${nameKey},
                   instructions = ${edit.instructions}, instructions_source = ${edit.instructions_source},
                   mark = ${edit.mark === null ? null : JSON.stringify(edit.mark)},
+                  inference_policy = ${inferencePolicy},
+                  proactivity = ${edit.proactivity},
                   updated_at = ${updatedAt}
               WHERE space_id = ${validSpaceId} AND archived_at IS NULL
               RETURNING ${cols}`
@@ -552,7 +583,6 @@ export const makeSpaceStore = ({
               WHERE space_id = ${validSpaceId}`
             yield* sql`DELETE FROM permission_rules
               WHERE list_kind = 'space' AND space_id = ${validSpaceId}`
-            yield* sql`DELETE FROM task_proposals WHERE space_id = ${validSpaceId}`
             if (ownedJobIds.length > 0) {
               yield* sql`DELETE FROM scheduled_tasks WHERE task_id IN ${sql.in(ownedJobIds)}`
             }

@@ -322,7 +322,9 @@ export const gmailDraftTool = ({
     metadata: googleWriteMeta("gmail", "Save Email Draft", "Save this Gmail draft.", {
       display: [{ fact: "mail", value: "draft" }],
       concurrency_group: "gmail_write",
-      destructive: false
+      destructive: false,
+      scopes: ["prep"],
+      unattended_scope: "prep"
     }),
     approvalPrompt: async (input, ctx) => {
       const draft = await resolveDraft({ google, request: input, signal: ctx.signal })

@@ -22,8 +22,11 @@ import {
   AutomationToolScopeSchema,
   AutomationTriggerContextSchema
 } from "@arden-hq/protocol/effect/automations"
+import { TaskWorkModeSchema } from "@arden-hq/protocol/effect/spaces/work"
+import { SPACE_TASK_WORK_MODE } from "@arden-hq/protocol/spaces/work"
 import { Effect, Result, Schema, type SchemaAST } from "effect"
 import { RUN_ORIGIN } from "@arden-hq/protocol/runs"
+import { RUN_CAPABILITY } from "../../execution/policy.js"
 
 import type { EventBatch } from "../automations/event-batch.js"
 import type { PersistenceDeps } from "./deps.js"
@@ -271,6 +274,7 @@ const WorkOwnerSchema = Schema.Union([
     key: AutomationId,
     spaceId: Schema.NullOr(SpaceId),
     text: Schema.String,
+    workMode: TaskWorkModeSchema,
     stands: Schema.Boolean,
     chatId: Schema.NullOr(Schema.String)
   })
@@ -315,7 +319,7 @@ export const ownerJson = (
       'lastRunAt', task.last_run_at, 'lastResult', task.last_result))
   WHEN item.item_id IS NOT NULL THEN json_object(
     'kind', 'task', 'key', ${key}, 'itemId', item.item_id, 'spaceId', item.space_id,
-    'text', item.text, 'stands', ${jsonBool(sql, taskStandsSql(sql, "item"))},
+    'text', item.text, 'workMode', item.work_mode, 'stands', ${jsonBool(sql, taskStandsSql(sql, "item"))},
     'chatId', (SELECT own.session_id FROM sessions AS own
       WHERE own.origin_automation_id = ${key} AND own.session_type = 'channel' AND own.archived_at IS NULL
       ORDER BY own.started_at, own.session_id LIMIT 1))
@@ -405,7 +409,8 @@ export const ownerPolicy = (owner: WorkOwner): OwnerPolicy =>
         approval: { kind: "own", autoApprove: owner.policy.autoApprove }
       }
     : {
-        toolScope: "space",
+        toolScope:
+          owner.workMode === SPACE_TASK_WORK_MODE.prep ? RUN_CAPABILITY.prep : RUN_CAPABILITY.space,
         approval: owner.spaceId === null ? { kind: "own", autoApprove: false } : { kind: "space" }
       }
 
@@ -609,6 +614,7 @@ export const QueueContextSchema = Schema.Struct({
   trigger_context: Schema.optionalKey(Schema.String),
   triggering_change: Schema.optionalKey(Schema.String),
   run_only_if: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
+  screened_rules: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
   event_batch: Schema.optionalKey(
     Schema.Struct({
       events: Schema.NonEmptyArray(BatchedEventSchema),

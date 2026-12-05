@@ -8,6 +8,7 @@ const itemId = "11111111-2222-4333-8444-555555555555"
 
 const snapshot: TaskWorkerSnapshot = {
   itemId,
+  stableKey: "ship-it",
   taskRef: "ship-it~k3x9ab",
   text: "Ship it",
   body: undefined,
@@ -17,6 +18,7 @@ const snapshot: TaskWorkerSnapshot = {
   blockReason: undefined,
   status: "open",
   owner: "worker",
+  workMode: "full",
   blocked: false,
   waitingOn: undefined,
   updatedAt: "2026-11-28T10:00:00.000Z",
@@ -31,6 +33,7 @@ const snapshot: TaskWorkerSnapshot = {
   comments: [],
   history: [],
   saved: [{ ref: "report-md~k3x9ab", name: "report.md", createdAt: "2026-11-28T09:00:00.000Z" }],
+  sources: [],
   stalledRuns: 0,
   openQuestion: undefined,
   contract: {

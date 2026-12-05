@@ -317,6 +317,7 @@ const SCOPE_LABELS: Record<AutomationToolScope, string> = {
   browser: "Browser on this Mac",
   all: "All tools",
   space: "Space tools",
+  prep: "Prepare",
   memory_capture: "Memory capture",
   chat_summary: "Chat summary"
 }
@@ -367,7 +368,8 @@ const projectionOf = Effect.fn("SqliteAutomationStore.projectionOf")(function* (
       settings: {
         default_triggers: spec.triggers,
         settable: systemSettable({ contextMode: row.context_mode, promptEdit: spec.promptEdit }),
-        changed: changedSystemSettings(row, spec)
+        changed: changedSystemSettings(row, spec),
+        trigger_scope: spec.triggerScope
       }
     } satisfies SystemAutomation
   }

@@ -4,7 +4,11 @@ import type { SqlClient, Statement } from "effect/unstable/sql"
 import type { SqlError } from "effect/unstable/sql/SqlError"
 import { Effect, Schema } from "effect"
 import { IsoDateTimeStringSchema } from "@arden-hq/protocol/effect/common"
-import { SpaceKindSchema, TaskInferencePolicySchema } from "@arden-hq/protocol/effect/spaces"
+import {
+  SpaceKindSchema,
+  SpaceProactivitySchema,
+  TaskInferencePolicySchema
+} from "@arden-hq/protocol/effect/spaces"
 import { sha256Hex } from "@arden-hq/std/hash"
 
 import type { SessionLifecycleEventError } from "../sessions/events.js"
@@ -46,6 +50,7 @@ export interface TaskRow {
   readonly home_session_id: string | null
   readonly speaks_in_space_chat: number
   readonly runs_in: "chat" | "background"
+  readonly work_mode: "full" | "prep"
   readonly stable_key: string
   readonly text: string
   readonly body: string | null
@@ -72,7 +77,7 @@ export const readJobTask = Effect.fn("SpaceJobSql.taskByItemId")(function* (
   itemId: string
 ) {
   const rows = yield* sql<TaskRow>`
-    SELECT item.item_id, item.task_ref, item.space_id, item.home_session_id, item.runs_in, item.stable_key,
+    SELECT item.item_id, item.task_ref, item.space_id, item.home_session_id, item.runs_in, item.work_mode, item.stable_key,
            ${taskConversationSql(sql, sql`item.item_id`)} IS (SELECT conversation.session_id
              FROM space_conversations AS conversation WHERE conversation.space_id = item.space_id)
              AS speaks_in_space_chat,
@@ -197,6 +202,7 @@ export const descendantsFollowRoot = (
 
 const SpaceRecordSchema = Schema.Struct({
   inference: TaskInferencePolicySchema,
+  proactivity: SpaceProactivitySchema,
   space_id: Schema.NonEmptyString,
   space_ref: Schema.NonEmptyString,
   kind: SpaceKindSchema,
@@ -220,6 +226,7 @@ export interface SpaceRow {
   readonly page_path: string | null
   readonly page_id: string | null
   readonly inference_policy: string
+  readonly proactivity: string
   readonly mark: string | null
   readonly kind: string
   readonly created_at: string
@@ -262,6 +269,7 @@ export const decodeRow = Effect.fn("SqliteSpaceStore.decodeRow")(function* (
         )
       )
     ),
+    proactivity: row.proactivity,
     space_id: row.space_id,
     space_ref: row.space_ref,
     kind: row.kind,

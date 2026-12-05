@@ -210,7 +210,8 @@ export const relayLayer = (
                   store
                     .updateSettings({ keepAwake: on })
                     .pipe(Effect.andThen(holdAwake()), Effect.asVoid)
-                )
+                ),
+              setMutedSpaces: (dev, spaceIds) => run(store.setMutedSpaces(dev, spaceIds))
             })
             connector = { url, instance }
             await instance.start()
@@ -249,8 +250,10 @@ export const relayLayer = (
         const ready = identity
         if (live === undefined || targets.length === 0 || ready === undefined) return undefined
         const mac = yield* Effect.promise(() => ready)
+        const settings = yield* store.settings()
         return {
           devices: targets.map((device) => device.dev),
+          isMuted: (dev, spaceId) => settings.mutedSpacesByDevice[dev]?.includes(spaceId) ?? false,
           send: (notice, dev) => {
             const device = targets.find((target) => target.dev === dev)
             if (device === undefined) return false

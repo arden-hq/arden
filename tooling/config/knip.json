@@ -21,6 +21,7 @@
         "src/main.ts!",
         "src/daemon.ts!",
         "src/index.ts!",
+        "src/persistence/migrations/0*.ts!",
         "scripts/**/*.{mjs,ts,cjs}"
       ],
       "project": ["src/**/*.ts!", "test/**/*.ts", "scripts/**/*.{mjs,ts,cjs}"],

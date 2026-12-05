@@ -366,6 +366,8 @@ it("person runs keep Space.instructions inside Current Space without a duplicate
 it("space-jobs prompts do not duplicate Space instructions", () => {
   const workerTask: TaskWorkerSnapshot = {
     itemId: "task-1",
+    stableKey: "ship-release",
+    taskRef: "ship-release~000001",
     text: "Ship release",
     body: "Cut v1",
     state: undefined,
@@ -374,6 +376,7 @@ it("space-jobs prompts do not duplicate Space instructions", () => {
     blockReason: undefined,
     status: "open",
     owner: "worker",
+    workMode: "full",
     blocked: false,
     waitingOn: undefined,
     updatedAt: AT,
@@ -387,6 +390,7 @@ it("space-jobs prompts do not duplicate Space instructions", () => {
     comments: [],
     history: [],
     saved: [],
+    sources: [],
     stalledRuns: 0,
     openQuestion: undefined,
     contract: { lines: [], met: [] }

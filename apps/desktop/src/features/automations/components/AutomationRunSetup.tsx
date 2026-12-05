@@ -1,4 +1,5 @@
 import {
+  SYSTEM_TRIGGER_SCOPE,
   TRIGGER_STATE,
   type AutomationChatChoice,
   type AutomationHistory,
@@ -284,6 +285,7 @@ export function AutomationRunSetup({
                 (t) => t.type === "event" && t.run_only_if.kind === TRIGGER_STATE.sentence
               )
             }
+            triggerScope={system?.trigger_scope ?? SYSTEM_TRIGGER_SCOPE.any}
             anchor={anchorMinute}
             disabled={!mutable}
             onToggle={(index) => {

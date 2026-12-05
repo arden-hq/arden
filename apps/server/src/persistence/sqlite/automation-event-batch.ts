@@ -31,6 +31,26 @@ import type { Row } from "effect/unstable/sql/SqlConnection"
 import type { Statement } from "effect/unstable/sql/Statement"
 import { batchedEventOf, eventCauseOf } from "../automations/event-cause.js"
 
+type ClaimBatchPolicy = "wiki_changes" | "waiting_events" | "none"
+
+const claimBatchPolicy = (row: {
+  readonly purpose: string
+  readonly handler: string | null
+  readonly source: AutomationQueueSource
+  readonly attempt_count: number
+}): ClaimBatchPolicy => {
+  if (row.handler === SYSTEM_HANDLER.wikiMaintenance) return "wiki_changes"
+  if (
+    row.attempt_count === 0 &&
+    (row.source === AUTOMATION_OCCURRENCE.event || row.source === AUTOMATION_OCCURRENCE.manual) &&
+    (isUserAutomationPurpose(row.purpose) ||
+      row.handler === SYSTEM_HANDLER.events ||
+      row.handler === SYSTEM_HANDLER.checkIn)
+  )
+    return "waiting_events"
+  return "none"
+}
+
 export const batchAtClaim = Effect.fn("AutomationEventBatch.batchAtClaim")(function* (options: {
   readonly sql: SqlClient.SqlClient
   readonly row: {
@@ -46,15 +66,14 @@ export const batchAtClaim = Effect.fn("AutomationEventBatch.batchAtClaim")(funct
   readonly context: QueueContext
   readonly now: string
 }) {
-  const { row } = options
-  if (row.handler === SYSTEM_HANDLER.wikiMaintenance) return yield* absorbMemoryChanges(options)
-  if (
-    (row.source === AUTOMATION_OCCURRENCE.event || row.source === AUTOMATION_OCCURRENCE.manual) &&
-    isUserAutomationPurpose(row.purpose) &&
-    row.attempt_count === 0
-  )
-    return yield* absorbWaitingEvents(options)
-  return options.context
+  switch (claimBatchPolicy(options.row)) {
+    case "wiki_changes":
+      return yield* absorbMemoryChanges(options)
+    case "waiting_events":
+      return yield* absorbWaitingEvents(options)
+    case "none":
+      return options.context
+  }
 })
 
 const absorbMemoryChanges = Effect.fn("AutomationEventBatch.absorbMemoryChanges")(
@@ -178,6 +197,11 @@ export const textOptions = (
     snapshot.causes.some((c) => c.source === AUTOMATION_OCCURRENCE.manual)
   return { now, afterCooldown: (cooldownMinutes ?? 0) > 0 && !manual }
 }
+
+export const eventRulesOf = (context: QueueContext): ReadonlyArray<string> =>
+  context.screened_rules ?? [
+    ...new Set(eventBatchOf(context)?.events.flatMap((event) => event.run_only_if ?? []) ?? [])
+  ]
 
 export const jobPrefilter = (
   context: QueueContext,

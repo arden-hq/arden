@@ -4,6 +4,7 @@ import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { emptyFileAccess } from "./kit-file-access.js"
 
+import { RUN_CAPABILITY } from "../src/execution/policy.js"
 import type { GoogleToolConnections } from "../src/tools/google-accounts.js"
 import { makeCalendarTools } from "../src/tools/google-calendar.js"
 import { gmailDraftTool } from "../src/tools/google-gmail-draft.js"
@@ -222,5 +223,24 @@ describe("declared Google grants", () => {
       })
     ).rejects.toBeInstanceOf(ToolExecutionError)
     expect(requests).toEqual([])
+  })
+
+  it("refuses missing Google grants cleanly in prep mode instead of raising an OAuth card", async () => {
+    const { tool } = googleFixture()
+    const draft = cases[0]
+    const baseCtx = ctx()
+    const prepCtx: ToolContext<ServerRunContext> = {
+      ...baseCtx,
+      run: {
+        ...baseCtx.run,
+        policy: { ...baseCtx.run.policy, capabilities: [RUN_CAPABILITY.prep] }
+      }
+    }
+    await expect(
+      tool("email_draft").definition.approvalRequirement?.(draft.input, prepCtx)
+    ).rejects.toMatchObject({
+      name: "ToolExecutionError",
+      message: expect.stringContaining("task_save_result")
+    })
   })
 })

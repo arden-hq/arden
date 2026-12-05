@@ -1,10 +1,12 @@
 import {
   AUTOMATION_ACTIVITY_TRIGGERS,
   AUTOMATION_EVENTS,
+  SYSTEM_TRIGGER_SCOPE,
   TRIGGER_STATE,
   type AutomationEventType,
   type AutomationOldCondition,
-  type AutomationTriggerSpec
+  type AutomationTriggerSpec,
+  type SystemTriggerScope
 } from "@arden-hq/protocol/automations";
 import { useState, type JSX } from "react";
 import { AUTOMATION_EVENT_ICONS } from "@/components/domain/automationTriggerIcon";
@@ -31,7 +33,7 @@ import { CloseButton } from "@/components/ui/CloseButton";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
 import { appEventChoices, appEventLabel } from "@/domain/automation/appEvents";
-import { triggerMenuGroups } from "@/domain/automation/triggerMenuGroups";
+import { triggerChoicesForScope, triggerMenuGroups } from "@/domain/automation/triggerMenuGroups";
 import {
   DEFAULT_SCHEDULE,
   triggerKind,
@@ -73,6 +75,7 @@ export function AutomationTriggerRows({
   openIndex,
   oldCondition,
   runOnlyIf,
+  triggerScope = SYSTEM_TRIGGER_SCOPE.any,
   anchor,
   disabled,
   onToggle,
@@ -84,6 +87,7 @@ export function AutomationTriggerRows({
   openIndex: number | undefined;
   oldCondition: (row: Schedule) => AutomationOldCondition | undefined;
   runOnlyIf: boolean;
+  triggerScope?: SystemTriggerScope;
   anchor: number | undefined;
   disabled: boolean;
   onToggle: (index: number) => void;
@@ -93,16 +97,18 @@ export function AutomationTriggerRows({
 }): JSX.Element {
   const catalog = useEventCatalog();
   const appEvents = appEventChoices(useMcpServers());
-  const offered = catalog.filter((e) => AUTOMATION_EVENTS[e.event_type].audience === "user");
-  const internal = catalog.filter((e) => AUTOMATION_EVENTS[e.event_type].audience === "internal");
+  const scopeChoices = triggerChoicesForScope(
+    catalog.map((e) => e.event_type),
+    triggerScope
+  );
   const [addAt, setAddAt] = useState<MenuAt | null>(null);
   const kinds = rows.map(triggerKind);
   const eventTypes = rows.flatMap((r) => (r.kind === "event" ? [r.event] : []));
   const appEventsAdded = rows.flatMap((r) =>
     r.kind === "event" && r.mcpEvent ? [`${r.mcpEvent.server}/${r.mcpEvent.event}`] : []
   );
-  const { groups, flat } = triggerMenuGroups(offered.map((e) => e.event_type));
-  const appServers = offered.some((e) => e.event_type === "mcp.event")
+  const { groups, flat } = triggerMenuGroups(scopeChoices.offered);
+  const appServers = scopeChoices.includeMcpEvents
     ? [...new Set(appEvents.map((c) => c.server))]
     : [];
 
@@ -122,87 +128,89 @@ export function AutomationTriggerRows({
       )
   });
 
-  const entries: MenuEntry[] = [
-    { id: "time", type: "heading", label: "Time" },
-    {
-      id: "schedule",
-      icon: TimeSchedule,
-      label: kinds.includes("time") ? "Another schedule" : "On a schedule",
-      run: () => onAdd(NEW_TIME_TRIGGER)
-    },
-    { id: "activity", type: "heading", label: "Activity" },
-    {
-      id: "idle",
-      icon: Hourglass,
-      label: AUTOMATION_ACTIVITY_TRIGGERS.idle.name,
-      tag: kinds.includes("idle") ? "Added" : undefined,
-      disabled: kinds.includes("idle"),
-      run: () => onAdd({ type: "idle", idle_minutes: 10 })
-    },
-    {
-      id: "count",
-      icon: Hash,
-      label: AUTOMATION_ACTIVITY_TRIGGERS.count.label,
-      tag: kinds.includes("count") ? "Added" : undefined,
-      disabled: kinds.includes("count"),
-      run: () => onAdd({ type: "count", every_n: 10 })
-    },
-    ...(flat.length > 0 || groups.length > 0 || appServers.length > 0
-      ? [{ id: "events", type: "heading" as const, label: "Events" }]
-      : []),
-    ...groups.map((group) => ({
-      id: group.id,
-      icon: GROUP_ICONS[group.id] ?? Zap,
-      label: group.label,
-      tag: String(group.events.length),
-      children: group.events.map(eventItem)
-    })),
-    ...flat.map(eventItem),
-    ...appServers.map((server) => {
-      const choices = appEvents.filter((c) => c.server === server);
-      const names = choices.map((c) => c.event.name);
-      return {
-        id: `app:${server}`,
-        icon: AUTOMATION_EVENT_ICONS["mcp.event"],
-        label: server,
-        tag: String(choices.length),
-        children: choices.map((choice) => {
-          const id = `${choice.server}/${choice.event.name}`;
-          let tag: string | undefined;
-          if (appEventsAdded.includes(id)) tag = "Added";
-          else if (choice.needsArguments) tag = "Set up in chat";
+  const entries: MenuEntry[] = scopeChoices.includeTimeAndActivity
+    ? [
+        { id: "time", type: "heading", label: "Time" },
+        {
+          id: "schedule",
+          icon: TimeSchedule,
+          label: kinds.includes("time") ? "Another schedule" : "On a schedule",
+          run: () => onAdd(NEW_TIME_TRIGGER)
+        },
+        { id: "activity", type: "heading", label: "Activity" },
+        {
+          id: "idle",
+          icon: Hourglass,
+          label: AUTOMATION_ACTIVITY_TRIGGERS.idle.name,
+          tag: kinds.includes("idle") ? "Added" : undefined,
+          disabled: kinds.includes("idle"),
+          run: () => onAdd({ type: "idle", idle_minutes: 10 })
+        },
+        {
+          id: "count",
+          icon: Hash,
+          label: AUTOMATION_ACTIVITY_TRIGGERS.count.label,
+          tag: kinds.includes("count") ? "Added" : undefined,
+          disabled: kinds.includes("count"),
+          run: () => onAdd({ type: "count", every_n: 10 })
+        },
+        ...(flat.length > 0 || groups.length > 0 || appServers.length > 0
+          ? [{ id: "events", type: "heading" as const, label: "Events" }]
+          : []),
+        ...groups.map((group) => ({
+          id: group.id,
+          icon: GROUP_ICONS[group.id] ?? Zap,
+          label: group.label,
+          tag: String(group.events.length),
+          children: group.events.map(eventItem)
+        })),
+        ...flat.map(eventItem),
+        ...appServers.map((server) => {
+          const choices = appEvents.filter((c) => c.server === server);
+          const names = choices.map((c) => c.event.name);
           return {
-            id,
+            id: `app:${server}`,
             icon: AUTOMATION_EVENT_ICONS["mcp.event"],
-            label: appEventLabel(choice.event.name, names),
-            tag,
-            disabled: choice.needsArguments,
-            run: () =>
-              onAdd(
-                triggerSpecFromSchedule({
-                  ...DEFAULT_SCHEDULE,
-                  kind: "event",
-                  event: "mcp.event",
-                  mcpEvent: { server: choice.server, event: choice.event.name, arguments: {} }
-                })
-              )
+            label: server,
+            tag: String(choices.length),
+            children: choices.map((choice) => {
+              const id = `${choice.server}/${choice.event.name}`;
+              let tag: string | undefined;
+              if (appEventsAdded.includes(id)) tag = "Added";
+              else if (choice.needsArguments) tag = "Set up in chat";
+              return {
+                id,
+                icon: AUTOMATION_EVENT_ICONS["mcp.event"],
+                label: appEventLabel(choice.event.name, names),
+                tag,
+                disabled: choice.needsArguments,
+                run: () =>
+                  onAdd(
+                    triggerSpecFromSchedule({
+                      ...DEFAULT_SCHEDULE,
+                      kind: "event",
+                      event: "mcp.event",
+                      mcpEvent: { server: choice.server, event: choice.event.name, arguments: {} }
+                    })
+                  )
+              };
+            })
           };
-        })
-      };
-    }),
-    ...(internal.length > 0
-      ? [
-          { id: "internal-sep", type: "separator" as const },
-          {
-            id: "internals",
-            icon: Settings,
-            label: "Arden internals",
-            tag: String(internal.length),
-            children: internal.map((e) => eventItem(e.event_type))
-          }
-        ]
-      : [])
-  ];
+        }),
+        ...(scopeChoices.internal.length > 0
+          ? [
+              { id: "internal-sep", type: "separator" as const },
+              {
+                id: "internals",
+                icon: Settings,
+                label: "Arden internals",
+                tag: String(scopeChoices.internal.length),
+                children: scopeChoices.internal.map(eventItem)
+              }
+            ]
+          : [])
+      ]
+    : scopeChoices.offered.map(eventItem);
 
   return (
     <>

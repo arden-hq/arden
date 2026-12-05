@@ -8,6 +8,7 @@ import { AutomationTriggerContextSchema } from "@arden-hq/protocol/effect/automa
 import { Clock, Effect } from "effect"
 import { RUN_ORIGIN } from "@arden-hq/protocol/runs"
 import { cutText } from "@arden-hq/std/text"
+import { machineTimeZone } from "@arden-hq/std/time"
 import {
   type JobClaimInput,
   type JobCompleteInput,
@@ -65,7 +66,11 @@ import {
   resumeDueAutomations,
   unknownHandlerMessage
 } from "./automation-auto-pause.js"
-import { dropClosedAsks } from "./automation-trigger-feed.js"
+import {
+  dropClosedAsks,
+  dropStaleApproachingEvents,
+  pruneStaleApproachingContext
+} from "./automation-trigger-feed.js"
 import { encodeJson } from "./json.js"
 import { enqueue, holdForCooldown, parseLease, type QueueWriter } from "./automation-enqueue.js"
 import { iso } from "../../runtime/clock.js"
@@ -218,6 +223,7 @@ const makeAutomationJobClaim = ({
           yield* materializeDue(nowText)
           yield* spaceJobs.materializeDue(nowText)
           yield* dropClosedAsks(sql, nowText)
+          yield* dropStaleApproachingEvents(sql, input.now)
           const leases: Array<ClaimedAutomationJobLease> = []
           while (leases.length < input.limit) {
             const [candidate] = yield* sql<
@@ -351,6 +357,12 @@ const makeAutomationJobClaim = ({
                 context,
                 now: nowText
               })
+              const pruned = pruneStaleApproachingContext(context, input.now, machineTimeZone())
+              if (pruned.kind === "empty") {
+                yield* sql`DELETE FROM automation_event_queue WHERE id = ${candidate.id}`
+                continue
+              }
+              context = pruned.context
               if (
                 candidate.source === AUTOMATION_OCCURRENCE.event ||
                 candidate.source === AUTOMATION_OCCURRENCE.manual
@@ -450,6 +462,34 @@ const makeAutomationJobClaim = ({
                 "Automation run snapshot is missing",
                 candidate.task_id
               )
+            if (runSnapshot.chat_run_id === null) {
+              const pruned = pruneStaleApproachingContext(context, input.now, machineTimeZone())
+              if (pruned.kind === "empty") {
+                const fenced = yield* loadFenced(
+                  {
+                    id: String(candidate.id),
+                    token: `${automationRunId}|${runSnapshot.claim_count}`
+                  },
+                  "claim",
+                  input.now
+                )
+                yield* settleFenced(fenced, input.now, "claim", {
+                  status: "ended",
+                  outcome: "no_input",
+                  result: "Calendar event already started before this run could begin",
+                  error: null,
+                  chatRunId: null,
+                  chatSessionId: null
+                })
+                continue
+              }
+              if (pruned.kind === "pruned") {
+                context = withEventText(pruned.context, input.now, work.cooldownMinutes)
+                const contextJson = yield* encodeQueueContext(context, "claim", candidate.task_id)
+                yield* sql`UPDATE automation_event_queue SET context = ${contextJson}
+                  WHERE id = ${candidate.id} AND claimed_at = ${stamp}`
+              }
+            }
             const handler = work.handler
             if (!isJobHandlerId(handler)) {
               const fenced = yield* loadFenced(

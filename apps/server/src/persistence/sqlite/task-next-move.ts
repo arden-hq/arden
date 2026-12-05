@@ -1,5 +1,9 @@
 import type { Row } from "effect/unstable/sql/SqlConnection"
-import type { SpaceTaskEventType, SpaceWorkPageOptions } from "@arden-hq/protocol/spaces/work"
+import {
+  SPACE_TASK_RUNS_IN,
+  type SpaceTaskEventType,
+  type SpaceWorkPageOptions
+} from "@arden-hq/protocol/spaces/work"
 import type { SqlClient, Statement } from "effect/unstable/sql"
 import type { TodoListItem } from "@arden-hq/protocol"
 import {
@@ -11,7 +15,6 @@ import {
   type TransientRunErrorCode
 } from "@arden-hq/protocol/chat"
 import { Effect, Schema } from "effect"
-import { MODEL_ROLE } from "@arden-hq/protocol/models"
 import { TodoListItemSchema } from "@arden-hq/protocol/effect/common"
 import { WorkTaskKeySchema } from "@arden-hq/protocol/effect/spaces/work"
 
@@ -35,6 +38,7 @@ import {
 } from "../work/store.js"
 import {
   ladderStepMs,
+  STUCK_AFTER_WAKES,
   TASK_RETRY_LADDER_MS,
   TASK_STILL_LADDER_MS
 } from "../automations/retry-ladders.js"
@@ -291,7 +295,6 @@ export const TASK_STOP_CAUSE = {
   failed: "failed"
 } as const
 export type TaskStopCause = (typeof TASK_STOP_CAUSE)[keyof typeof TASK_STOP_CAUSE]
-const STUCK_AFTER_WAKES = 3
 const RECORD_ONLY_GAP_MS = 2 * 60_000
 const TRANSIENT_CAUSE: Readonly<Record<TransientRunErrorCode, string>> = {
   provider_unavailable: "Couldn't reach the model provider",
@@ -493,7 +496,7 @@ export const keepTaskMoving = Effect.fn("TaskNextMove.keepMoving")(function* (
         WHERE waiting.task_id = ${taskJobId(input.itemId)} AND waiting.claimed_at IS NULL)`
   if (item === undefined) return
   if (item.moved === 1) {
-    if (item.runs_in === MODEL_ROLE.background && item.next_attempt_at === null)
+    if (item.runs_in === SPACE_TASK_RUNS_IN.background && item.next_attempt_at === null)
       yield* scheduleRetry(sql, item.item_id, input.now, input.now)
     return
   }

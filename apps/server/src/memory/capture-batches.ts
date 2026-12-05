@@ -330,6 +330,7 @@ export const startMemoryContentSteps = Effect.fn("Memory.startContentSteps")(fun
 type CaptureEvidenceKind =
   | { readonly kind: "human" }
   | { readonly kind: "automation"; readonly automationId: string; readonly occurrenceId: string }
+  | { readonly kind: "post"; readonly automationId: string; readonly runId: string }
   | { readonly kind: "task"; readonly itemId: string; readonly occurrenceId: string }
   | { readonly kind: "unknown" }
 
@@ -357,6 +358,7 @@ export interface MemoryCaptureBatches {
 }
 
 export const AUTOMATION_SOURCE_WORDS = "Automation source; not a human assertion"
+export const POST_SOURCE_WORDS = "Automation post from an external event; not a human assertion"
 export const TASK_SOURCE_WORDS = "Task worker source; not a human assertion"
 
 export const makeMemoryCaptureBatches = (input: {
@@ -387,6 +389,8 @@ export const makeMemoryCaptureBatches = (input: {
         )}`
       case "automation":
         return AUTOMATION_SOURCE_WORDS
+      case "post":
+        return POST_SOURCE_WORDS
       case "task":
         return TASK_SOURCE_WORDS
       case "unknown":
@@ -590,6 +594,7 @@ const readCaptureBatch = Effect.fn("Memory.readCaptureBatch")(function* (
     reviewable: selected.excerpts.some(
       (excerpt) =>
         excerpt.evidence.kind !== "unknown" &&
+        excerpt.evidence.kind !== "post" &&
         (excerpt.record.role === ROLE.user ||
           excerpt.record.role === ROLE.interaction ||
           excerpt.evidence.kind !== "human")
@@ -603,6 +608,13 @@ const evidenceKind = (
   owned: ReadonlySet<string>
 ): CaptureEvidenceKind => {
   if (owned.has(record.messageId)) return { kind: "human" }
+  if (record.envelope.post !== undefined) {
+    return {
+      kind: "post",
+      automationId: record.envelope.post.automation_id,
+      runId: record.envelope.post.run_id
+    }
+  }
   switch (origin?.kind) {
     case RUN_ORIGIN.automation:
       return {

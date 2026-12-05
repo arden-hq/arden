@@ -2,12 +2,11 @@ const SOURCE = ["src/**/*.{ts,tsx}"];
 const TESTS = ["src/**/*.test.{ts,tsx}"];
 
 const CARD_PART_CLASSES =
-  "/(^|\\s)(card-(head|foot)(__(source|when|end))?|ask-block__(head|source|when|acts|spacer)|shortcut-card__(head|tile|label|foot|actions)|board-capability__head|approval-card__(foot|inset)|approval-document__actions|approval-edit__(eyebrow|head)|proposal-offer__bar)(\\s|$)/";
+  "/(^|\\s)(card-(head|foot)(__(source|when|end))?|ask-block__(head|source|when|acts|spacer)|shortcut-card__(head|tile|label|foot|actions)|board-capability__head|approval-card__(foot|inset)|approval-document__actions|approval-edit__(eyebrow|head))(\\s|$)/";
 const DOCK_FEET = [
   "src/components/domain/ConnectionRequest.tsx",
   "src/components/domain/AskBlock.tsx",
   "src/components/domain/FocusAsk.tsx",
-  "src/components/domain/ProposalRow.tsx",
   "src/features/chat/components/ApprovalBanner.tsx",
   "src/features/chat/components/SiteSecretCard.tsx",
   "src/features/chat/automation/AutomationApprovalCard.tsx"
@@ -16,7 +15,6 @@ const DOCK_HEADS = [
   "src/components/layout/ApprovalCardParts.tsx",
   "src/features/chat/components/CapabilityCard.tsx",
   "src/components/ui/AskShell.tsx",
-  "src/features/chat/components/QuestionDock.tsx",
   "src/components/domain/TaskApproval.tsx",
   "src/features/chat/components/ApprovalBanner.tsx",
   "src/features/chat/components/SiteSecretCard.tsx",
@@ -240,13 +238,12 @@ export default [
   {
     files: [
       "src/components/ui/AskShell.tsx",
-      "src/components/domain/ProposalRow.tsx",
       "src/components/domain/ApprovalDecisionRow.tsx",
       "src/features/chat/components/CapabilityCard.tsx"
     ],
     require: "JSXIdentifier[name='CardContent']",
     message:
-      "Asks, proposals, decisions and open security lists compose the shared payload/actions boundary beneath their existing heads."
+      "Asks, decisions and open security lists compose the shared payload/actions boundary beneath their existing heads."
   },
   ...DOCK_FEET.map((file) => ({
     files: [file],
@@ -400,7 +397,6 @@ export default [
       ...TESTS,
       "src/components/ui/ValueTrigger.tsx",
       "src/components/ui/Select.tsx",
-      "src/components/domain/SpacePill.tsx",
       "src/features/chat/automation/AutomationApprovalCard.tsx"
     ],
     forbid: [

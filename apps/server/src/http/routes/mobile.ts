@@ -162,13 +162,14 @@ export const mobileRoutes = defineRoutes(
       const rows = yield* Effect.forEach(
         overview.spaces,
         Effect.fn("MobileRoutes.spaceRow")(function* (space: SpaceSummary) {
+          const chats = yield* list({
+            spaceId: space.key,
+            scope: "primary",
+            limit: SPACE_CHAT_LIMIT
+          })
           return mobileSpace({
             space,
-            chats: yield* list({
-              spaceId: space.key,
-              scope: "primary",
-              limit: SPACE_CHAT_LIMIT
-            }),
+            chats,
             live: live.filter((session) => spaceIdOf(session.space) === space.key),
             asks: asks.filter(
               (ask: MobileAsk) =>

@@ -23,7 +23,6 @@ const AUTOMATION_EVENT_TYPES: Record<AutomationEventBody["type"], true> = {
   work_changed: true,
   task_work_changed: true,
   question_changed: true,
-  task_proposal_changed: true,
   focus_choice_changed: true,
   stream_keepalive: true,
   stream_reset: true

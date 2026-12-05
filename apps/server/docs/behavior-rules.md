@@ -8,7 +8,7 @@ A detached child agent saves its result in a delivery outbox. The server adds it
 
 ## Tasks in a chat
 
-A Task with `runs_in: "chat"` takes its next step in its chat as a hidden turn. It spends the Task's token budget. A spent budget stops the Task until the person raises it. Only the person's own turn starts a Task (`task_start`). Other sources use `task_propose`. At most three proposals wait on a Space.
+A Task with `runs_in: "chat"` takes its next step in its chat as a hidden turn. Every Task owns a shared `task:<item_id>` execution budget from creation so setting or changing `token_budget` later preserves tokens already spent. A spent budget stops the Task until the person raises it. Unattended Task execution runs under the `background` quota class (`backgroundLimit`). The person's own chats and their user Automations start Tasks via `task_start`; `Events` posts also create a Space Task on delivery when the Space's `inference.enabled` policy is enabled and no Task already owns that thread. Other background workers (Task workers, sub-agents, and other system automations) cannot call `task_start`.
 
 ## Queued messages
 

@@ -1,6 +1,7 @@
 import type { SqlClient } from "effect/unstable/sql"
 import type { SqlError } from "effect/unstable/sql/SqlError"
 import { AUTOMATION_RUN_OUTCOME, ranOutcome, TRIGGER_STATE } from "@arden-hq/protocol/automations"
+import { machineTimeZone } from "@arden-hq/std/time"
 import { Effect } from "effect"
 import { OPERATIONAL_SESSION } from "@arden-hq/protocol/daemon"
 import {
@@ -79,6 +80,7 @@ import {
   type DispatchInTransaction,
   makeAutomationEventDispatch
 } from "./automation-event-dispatch.js"
+import { pruneStaleApproachingContext } from "./automation-trigger-feed.js"
 
 const raiseRunEnded = Effect.fn("AutomationSettlement.raiseRunEnded")(function* (input: {
   readonly sql: SqlClient.SqlClient
@@ -401,7 +403,7 @@ export const makeFencedOccurrences = ({
           automationId: fenced.queue.task_id,
           idle: schedule.idle?.idle_minutes ?? null,
           count: schedule.count?.every_n ?? null,
-          chatQuiet: null
+          chatQuiet: []
         },
         settledAt
       )
@@ -529,6 +531,24 @@ export const makeAutomationJobSettlement = ({
       .transact(
         Effect.gen(function* () {
           const fenced = yield* loadFenced(input, "defer", input.completedAt)
+          if (fenced.pinned.chatRunId === null) {
+            const pruned = pruneStaleApproachingContext(
+              fenced.context,
+              input.completedAt,
+              machineTimeZone()
+            )
+            if (pruned.kind === "empty") {
+              yield* settleFenced(fenced, input.completedAt, "complete", {
+                status: "ended",
+                outcome: "no_input",
+                result: "Calendar event already started before this run could begin",
+                error: null,
+                chatRunId: null,
+                chatSessionId: null
+              })
+              return undefined
+            }
+          }
           const requestedRetryAt = Number.isFinite(input.result.retryAt)
             ? input.result.retryAt
             : input.completedAt + AUTOMATION_DEFERRAL_MIN_MS
@@ -553,6 +573,7 @@ export const makeAutomationJobSettlement = ({
         })
       )
       .pipe(Effect.mapError(preserveFenced("defer", "Could not defer Automation firing")))
+    if (deferred === undefined) return
     yield* diagnostics.operational({
       code: "automation.firing_deferred",
       severity: "info",

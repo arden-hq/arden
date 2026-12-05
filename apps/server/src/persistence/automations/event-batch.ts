@@ -46,6 +46,9 @@ export const eventItemIds = (batch: EventBatch | undefined): ReadonlyArray<strin
         .filter((e) => isItemEventType(e.event_type))
         .map((e) => e.event_key)
 
+export const eventBatchCount = (batch: EventBatch | undefined): number =>
+  batch === undefined ? 0 : batch.events.length + batch.overflow.length
+
 const identityOf = (e: BatchedEvent): string => {
   const chat = e.context["chat"]
   return e.event_type === AUTOMATION_EVENT_TYPE.chat_quiet &&
@@ -88,25 +91,42 @@ export const mergeEventBatches = (batches: ReadonlyArray<EventBatch>): EventBatc
   }
 }
 
+export interface ScreenedEventBatch {
+  readonly batch: EventBatch
+  readonly rules: ReadonlyArray<string>
+}
+
 export const screenedBatch = (
   batch: EventBatch,
   passed: ReadonlySet<string>,
   keyOf: (event: BatchedEvent) => string
-): EventBatch | undefined => {
+): ScreenedEventBatch | undefined => {
   const strip = ({ run_only_if: _asked, ...e }: BatchedEvent): BatchedEvent => e
-  const [head, ...tail] = batch.events.filter((e) => passed.has(keyOf(e))).map(strip)
+  const kept = batch.events.filter((e) => passed.has(keyOf(e)))
+  const [head, ...tail] = kept.map(strip)
   const { events: _judged, overflow: _stored, unchecked: _count, ...reason } = batch
   if (head !== undefined)
-    return { ...reason, events: [head, ...tail], overflow: batch.overflow, omitted: batch.omitted }
+    return {
+      batch: {
+        ...reason,
+        events: [head, ...tail],
+        overflow: batch.overflow,
+        omitted: batch.omitted
+      },
+      rules: [...new Set(kept.flatMap((e) => e.run_only_if ?? []))]
+    }
   const [oldest, ...older] = batch.overflow.map(strip)
   return oldest === undefined
     ? undefined
     : {
-        ...reason,
-        events: [oldest, ...older],
-        overflow: [],
-        omitted: batch.omitted,
-        unchecked: batch.overflow.length
+        batch: {
+          ...reason,
+          events: [oldest, ...older],
+          overflow: [],
+          omitted: batch.omitted,
+          unchecked: batch.overflow.length
+        },
+        rules: [...new Set(batch.overflow.flatMap((e) => e.run_only_if ?? []))]
       }
 }
 

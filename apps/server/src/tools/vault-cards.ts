@@ -122,12 +122,13 @@ const refuseSecretShaped = (reason: string): void => {
     )
 }
 
-const cardReadMeta = (
+const cardActionMeta = (
   display_name: string,
   card: "vault_card_pay" | "vault_card_frame",
   approval_preview: string
 ) =>
   readToolMeta({
+    action: "execute",
     display: [{ fact: "card", value: card }],
     display_name,
     approval_preview,
@@ -197,7 +198,7 @@ export const vaultCardTools = Effect.gen(function* () {
           )
         }).check(Schema.makeFilter((input) => shopIssues(input.shop, "shop")))
       ),
-      metadata: cardReadMeta(
+      metadata: cardActionMeta(
         "Pay with a card",
         "vault_card_pay",
         "Pay at a shop with a saved card."
@@ -267,7 +268,7 @@ export const vaultCardTools = Effect.gen(function* () {
           ])
         )
       ),
-      metadata: cardReadMeta(
+      metadata: cardActionMeta(
         "Payment frame",
         "vault_card_frame",
         "Let a payment frame get a saved card."

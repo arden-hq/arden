@@ -77,6 +77,7 @@ export const loadQuietChat = Effect.fn("SqliteAutomationStore.loadQuietChat")(fu
     SELECT seq, role, created_at, search_text AS text FROM session_messages
     WHERE session_id = ${sessionId}
       AND ${chatActivitySql(sql, sql`message_json`)}
+      AND json_type(message_json, '$.post') IS NULL
     ORDER BY seq DESC
     LIMIT 200
   `
@@ -98,7 +99,7 @@ export const armChatQuiet = Effect.fn("SqliteAutomationStore.armChatQuiet")(func
   readonly writer: QueueWriter
   readonly rules: AutomationRules["Service"]
   readonly automationId: string
-  readonly trigger: EventAutomationTrigger
+  readonly triggers: ReadonlyArray<EventAutomationTrigger>
   readonly chat: QuietChat
   readonly atMs: number
   readonly nowMs: number
@@ -106,12 +107,35 @@ export const armChatQuiet = Effect.fn("SqliteAutomationStore.armChatQuiet")(func
   const { sql } = input.writer
   const pendingKey = `chat.quiet:${input.chat.sessionId}`
   const event = input.rules.chatQuietEvent(input.chat)
-  if (event === undefined || !input.rules.eventMatches(input.trigger, event)) {
+  const matched =
+    event === undefined
+      ? []
+      : input.triggers.filter((trigger) => input.rules.eventMatches(trigger, event))
+  if (event === undefined || matched.length === 0) {
     yield* sql`
       DELETE FROM automation_event_queue
       WHERE task_id = ${input.automationId} AND source = 'event' AND event_key = ${pendingKey}
         AND ${freshRow(sql)}
     `
+    return
+  }
+  const dueAt = input.atMs + QUIET_AFTER_MS
+  const [existing] = yield* sql<{
+    readonly next_attempt_at: string | null
+    readonly snapshot_key: string | null
+  }>`
+    SELECT next_attempt_at,
+      json_extract(context, '$.trigger_context_snapshot.event_key') AS snapshot_key
+    FROM automation_event_queue
+    WHERE task_id = ${input.automationId} AND source = 'event' AND event_key = ${pendingKey}
+      AND ${freshRow(sql)}
+    ORDER BY id LIMIT 1`
+  if (
+    existing !== undefined &&
+    existing.snapshot_key === event.eventKey &&
+    existing.next_attempt_at !== null &&
+    Date.parse(existing.next_attempt_at) >= dueAt
+  ) {
     return
   }
   const snapshot = {
@@ -121,13 +145,13 @@ export const armChatQuiet = Effect.fn("SqliteAutomationStore.armChatQuiet")(func
     produced_by: event.producedBy,
     context: event.context
   }
-  const runOnlyIf = runOnlyIfSentences([input.trigger])
+  const runOnlyIf = runOnlyIfSentences(matched)
   yield* enqueue(input.writer, {
     automationId: input.automationId,
     source: "event",
     key: pendingKey,
     once: `${pendingKey}:${event.eventKey}`,
-    dueAt: input.atMs + QUIET_AFTER_MS,
+    dueAt,
     pending: "replace",
     context: {
       scheduled_for: null,
@@ -305,7 +329,7 @@ interface ListeningAutomation {
   readonly automationId: string
   readonly idle: number | null
   readonly count: number | null
-  readonly chatQuiet: EventAutomationTrigger | null
+  readonly chatQuiet: ReadonlyArray<EventAutomationTrigger>
 }
 
 export interface TriggerArming {
@@ -362,17 +386,17 @@ export const makeTriggerArming = ({
       if (triggers === undefined) continue
       const idle = triggers.find((trigger) => trigger.type === TRIGGER_TYPE.idle)
       const count = triggers.find((trigger) => trigger.type === TRIGGER_TYPE.count)
-      const chatQuiet = triggers.find(
+      const chatQuiet = triggers.filter(
         (trigger): trigger is EventAutomationTrigger =>
           trigger.type === TRIGGER_TYPE.event &&
           trigger.event_type === AUTOMATION_EVENT_TYPE.chat_quiet
       )
-      if (idle === undefined && count === undefined && chatQuiet === undefined) continue
+      if (idle === undefined && count === undefined && chatQuiet.length === 0) continue
       tasks.push({
         automationId: row.task_id,
         idle: idle?.type === TRIGGER_TYPE.idle ? idle.idle_minutes : null,
         count: count?.type === TRIGGER_TYPE.count ? count.every_n : null,
-        chatQuiet: chatQuiet ?? null
+        chatQuiet
       })
     }
     return tasks

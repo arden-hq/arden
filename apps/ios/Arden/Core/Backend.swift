@@ -17,6 +17,7 @@ protocol Backend: AnyObject {
     func leave()
     func refresh() async
     func openConversation(id: String) async throws -> Conversation
+    func markRead(sessionId: String) async throws
     func olderPage(sessionId: String, before: String) async throws -> Conversation
     func closeConversation(id: String)
     func send(sessionId: String, text: String, photos: [Photo], replyTo: ReplyTarget?, clientId: String) async throws
@@ -27,6 +28,7 @@ protocol Backend: AnyObject {
     func capture(text: String, target: CaptureTarget, photos: [Photo], clientId: String) async throws
     func startChat(text: String, spaceId: String?, photos: [Photo], clientId: String) async throws -> String
     func setKeepAwake(_ on: Bool) async throws
+    func setMutedSpaces(_ spaceIds: [String]) async throws
     func registerPush(token: String, environment: String) async throws
 }
 

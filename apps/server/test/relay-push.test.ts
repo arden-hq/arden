@@ -192,6 +192,7 @@ describe("relay push", () => {
                 route: () =>
                   Effect.succeed({
                     devices: phones,
+                    isMuted: () => false,
                     send: (notice: PushNotice, dev: string) => {
                       sent.push(`${notice.askId?.slice(0, 6)} ${notice.askedAt} ${dev.slice(0, 1)}`)
                       return true
@@ -297,6 +298,97 @@ describe("relay push", () => {
     expect(await world.reconcile()).toEqual([])
   })
 
+  it("mutes pushes per Space per device without suppressing other devices, unmuted Spaces, or loose chats", async () => {
+    const world = makeWorld({ seeded: true })
+    world.devices = ["phone-a", "phone-b"]
+    world.muted = new Map([["phone-a", new Set(["space-muted"])]])
+    world.asks = [
+      question("q-muted", "space-muted"),
+      question("q-loud", "space-loud"),
+      question("q-loose")
+    ]
+    world.notices = [
+      notice("post-muted", {
+        record: "entity",
+        key: "post:muted",
+        status: "posted",
+        purpose: null,
+        spaceId: "space-muted"
+      }),
+      notice("post-loud", {
+        record: "entity",
+        key: "post:loud",
+        status: "posted",
+        purpose: null,
+        spaceId: "space-loud"
+      })
+    ]
+    await world.reconcile()
+    expect(world.sent).toEqual([
+      "ask:question:q-muted>phone-b",
+      "ask:question:q-loud>phone-a",
+      "ask:question:q-loud>phone-b",
+      "ask:question:q-loose>phone-a",
+      "ask:question:q-loose>phone-b",
+      "post:muted>phone-b",
+      "post:loud>phone-a",
+      "post:loud>phone-b"
+    ])
+    world.muted = new Map()
+    expect(await world.reconcile()).toEqual([])
+  })
+
+  it("persists per-device muted Spaces in RelayStore and reads legacy relay settings cleanly", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "arden-relay-muted-"))
+    const store = ManagedRuntime.make(
+      sqlitePersistenceLayer({ dataDir: null, filename: join(directory, "arden.db") }).pipe(
+        Layer.provide(PersistenceWriteQueue.layer)
+      )
+    )
+    try {
+      await store.runPromise(
+        Effect.gen(function* () {
+          const relay = yield* RelayStore
+          const edA = generateEd25519()
+          const edB = generateEd25519()
+          const phoneA = deviceId(edA.publicKey)
+          const phoneB = deviceId(edB.publicKey)
+          expect((yield* relay.settings()).mutedSpacesByDevice).toEqual({})
+          yield* relay.addDevice({
+            dev: phoneA,
+            name: "Phone A",
+            edPub: toB64url(edA.publicKey),
+            xPub: toB64url(generateX25519().publicKey)
+          })
+          yield* relay.addDevice({
+            dev: phoneB,
+            name: "Phone B",
+            edPub: toB64url(edB.publicKey),
+            xPub: toB64url(generateX25519().publicKey)
+          })
+          yield* relay.setMutedSpaces(phoneA, ["space-1", "space-2", "space-1"])
+          yield* relay.setMutedSpaces(phoneB, ["space-3"])
+          expect((yield* relay.settings()).mutedSpacesByDevice).toEqual({
+            [phoneA]: ["space-1", "space-2"],
+            [phoneB]: ["space-3"]
+          })
+          yield* relay.setMutedSpaces(phoneA, [])
+          expect((yield* relay.settings()).mutedSpacesByDevice).toEqual({
+            [phoneA]: [],
+            [phoneB]: ["space-3"]
+          })
+          expect(yield* relay.revokeDevice(phoneA)).toBe(true)
+          expect((yield* relay.settings()).mutedSpacesByDevice).toEqual({
+            [phoneB]: ["space-3"]
+          })
+        })
+      )
+    } finally {
+      await store.dispose()
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   it("a read that fails is retried, waiting longer each time, and the loop goes on", async () => {
     const tries: number[] = []
     await Effect.gen(function* () {
@@ -318,10 +410,11 @@ describe("relay push", () => {
 const NOW = Date.parse("2026-10-12T10:00:00.000Z")
 const NOW_ISO = "2026-10-12T09:59:00.000Z"
 
-const question = (id: string) => ({
+const question = (id: string, spaceId?: string) => ({
   kind: "question",
   question_id: id,
   session_id: `chat-${id}`,
+  ...(spaceId === undefined ? {} : { space: { kind: "space", space_id: spaceId } }),
   place: "Lab",
   prompt: id
 })
@@ -344,6 +437,7 @@ const notice = (id: string, fields: Partial<Notice>): Notice => ({
   title: "Morning brief",
   text: "Sent the summary",
   chatSessionId: `own-${id}`,
+  spaceId: null,
   automationId: null,
   itemId: null,
   unread: true,
@@ -362,6 +456,7 @@ const makeWorld = (options: { readonly seeded: boolean }) => {
     present: false,
     failing: new Set<string>(),
     devices: ["phone"] as ReadonlyArray<string>,
+    muted: new Map<string, ReadonlySet<string>>(),
     refusing: new Set<string>(),
     sent: [] as Array<string>,
     bodies: [] as Array<string>,
@@ -408,6 +503,8 @@ const makeWorld = (options: { readonly seeded: boolean }) => {
                   ? undefined
                   : {
                       devices: world.devices,
+                      isMuted: (dev: string, spaceId: string) =>
+                        world.muted.get(dev)?.has(spaceId) ?? false,
                       send: (notice: PushNotice, dev: string) => {
                         if (world.failing.has(notice.key)) throw new Error("device unreachable")
                         if (world.refusing.has(dev)) return false

@@ -1,5 +1,4 @@
 import type { LoadFailureKind } from "@/components/domain/LoadFailure";
-import { type PlacedProposals } from "@/domain/chat/proposalPlacement";
 import { continuedElsewhere } from "@/domain/run/answeredStretches";
 import {
   asksUnderTurn,
@@ -31,8 +30,6 @@ export interface ChatWorkState {
   settledSeenThrough: number | null | undefined;
   heldApart: ReadonlySet<string>;
   quiet: boolean;
-  proposals: readonly PlacedProposals[];
-  proposalsMutable: boolean;
   loadFailures: readonly ChatLoadFailure[];
 }
 
@@ -55,16 +52,7 @@ export function approvalsDestinedHere<
 
 export function useTurnsHostingBlocks(): ReadonlySet<string> {
   const turns = useChatWork(
-    useShallow((work) =>
-      work === null
-        ? []
-        : [
-            ...turnsHostingBlocks(work.drawn),
-            ...work.proposals.flatMap((group) =>
-              group.place.kind === "turn" ? [group.place.turnKey] : []
-            )
-          ]
-    )
+    useShallow((work) => (work === null ? [] : [...turnsHostingBlocks(work.drawn)]))
   );
   return useMemo(() => new Set(turns), [turns]);
 }

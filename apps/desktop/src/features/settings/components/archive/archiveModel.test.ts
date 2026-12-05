@@ -60,6 +60,7 @@ function makeSpace(id: string, name: string, archivedAt: string): Space {
     page: { kind: SPACE_PAGE.unbound },
     mark: { kind: SPACE_MARK.automatic },
     inference: { enabled: true },
+    proactivity: "prepare",
     created_at: "2026-09-01T10:00:00.000Z",
     updated_at: archivedAt,
     state: { kind: SPACE_STATE.archived, archived_at: archivedAt }

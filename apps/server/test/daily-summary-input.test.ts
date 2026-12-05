@@ -1,13 +1,30 @@
+import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { expect, it } from "vitest"
 import {
+  dailySummaryHandler,
+  makeDailySummaryRunner,
   pickChatExcerpts,
   taskExcerpts,
   type ChatExcerpt
 } from "../src/automations/handlers/daily-summary.js"
+import { renderAutomationJob } from "../src/automations/runner.js"
+import { makeHandlerItemRunner } from "../src/automations/system.js"
+import { mapWriteError } from "../src/chat/message-errors.js"
+import { automationRequestHash, makeAutomationMessage, receipt } from "../src/chat/message-input.js"
+import { AutomationCatalog } from "../src/persistence/automations/catalog.js"
 import { DayActivity } from "../src/persistence/automations/day-activity.js"
+import { AutomationHandlerItems } from "../src/persistence/automations/handler-items.js"
+import { DAILY_SUMMARY_AUTOMATION_ID } from "../src/persistence/automations/model.js"
+import { AutomationQueue } from "../src/persistence/automations/queue.js"
+import { CHAT_WRITE_START, ChatWriteStore } from "../src/persistence/chat/store.js"
+import { SessionStore } from "../src/persistence/sessions/store.js"
+import { TranscriptQueries } from "../src/persistence/transcript/queries.js"
+import { claimAll } from "./fixtures/job-runs.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
+import { withWikiRepository } from "./fixtures/wiki-repository.js"
+import { setup as setupPosts } from "./post-delivery-kit.js"
 
 const chat = (name: string, owner: number, replies: number): ReadonlyArray<ChatExcerpt> => [
   ...Array.from({ length: owner }, (_, index) => ({
@@ -97,4 +114,240 @@ it("a day's Tasks and items are read once each, inside the day", async () => {
       expect(lines[0]?.text).toContain("done it")
     })
   )
+})
+
+it("Daily summary excludes Events post messages from chat excerpts while keeping owner turns and items", async () => {
+  await withWikiRepository(async ({ wiki }) => {
+    await withTempDatabase(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const catalog = yield* AutomationCatalog
+        const queue = yield* AutomationQueue
+        const sessions = yield* SessionStore
+        const transcripts = yield* TranscriptQueries
+        const dayActivity = yield* DayActivity
+        const handlerItems = yield* AutomationHandlerItems
+        const chat = yield* ChatWriteStore
+        const { spaces, post, drain } = yield* setupPosts
+        yield* catalog.seedSystemAutomations([dailySummaryHandler.spec])
+
+        const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+        const delivered = yield* post(1, {
+          spaceId: taxes.space_id,
+          text: "External alert: suspicious invoice from Malicious Co."
+        })
+        expect(yield* drain).toBe(1)
+
+        const dayAt = "2026-11-04T10:00:00.000Z"
+        yield* sql`UPDATE session_messages
+          SET created_at = ${dayAt},
+              message_json = json_set(message_json, '$.created_at', ${dayAt})
+          WHERE session_id = ${delivered.sessionId} AND message_id = ${delivered.messageId}`
+        yield* sql`UPDATE sessions SET last_activity = ${dayAt}
+          WHERE session_id = ${delivered.sessionId}`
+
+        const started = yield* chat.start({
+          sessionId: delivered.sessionId,
+          clientId: "owner-turn",
+          requestHash: "owner-turn",
+          assistantMessageId: "owner-reply",
+          message: {
+            message_id: "owner-turn",
+            client_id: "owner-turn",
+            role: ROLE.user,
+            content: "Please check my tax deadline.",
+            created_at: "2026-11-04T11:00:00.000Z"
+          }
+        })
+        if (started._tag !== "Started") throw new Error("Turn did not start")
+        yield* chat.finish({
+          runId: started.runId,
+          messages: [
+            ...started.activeMessages,
+            {
+              message_id: "owner-reply",
+              role: ROLE.assistant,
+              content: "Your quarterly filing is due Friday.",
+              created_at: "2026-11-04T11:01:00.000Z"
+            }
+          ]
+        })
+        yield* sql`UPDATE sessions SET last_activity = '2026-11-04T11:01:00.000Z'
+          WHERE session_id = ${delivered.sessionId}`
+        yield* sql`INSERT INTO connection_items (item_id, source, account, external_id, thread_key,
+            title, sender, received_at, snippet, fetched_at)
+          VALUES ('mail-1', 'gmail', 'me@example.com', 'ext-1', 'thread-1', 'Invoice notice',
+            'Billing <billing@vendor.test>', '2026-11-04T09:55:00.000Z',
+            'Invoice attached for review.', '2026-11-04T09:55:00.000Z')`
+
+        expect(yield* queue.requestRun(DAILY_SUMMARY_AUTOMATION_ID)).toBe(true)
+        const leasedAt = Date.now()
+        const lease = (yield* claimAll("daily-test", leasedAt)).find(
+          (entry) => entry.payload.automationId === DAILY_SUMMARY_AUTOMATION_ID
+        )
+        if (lease === undefined) throw new Error("Daily summary job was not claimed")
+
+        let cursor = "2026-11-03"
+        const prompts: Array<string> = []
+        const runItem = makeHandlerItemRunner({
+          handlerItems,
+          chat: {
+            startAutomation: (input) =>
+              Effect.gen(function* () {
+                prompts.push(input.prompt)
+                const message = yield* makeAutomationMessage(input)
+                const assistantMessageId = `${input.clientId}-answer`
+                const startedRun = yield* chat
+                  .start({
+                    sessionId: input.sessionId,
+                    clientId: input.clientId,
+                    requestHash: automationRequestHash(input),
+                    assistantMessageId,
+                    message,
+                    approvalMode: "ask",
+                    automation: input.automation,
+                    automationContextMode: input.contextMode,
+                    automationLease: input.lease,
+                    ...(input.handlerItem === undefined ? {} : { handlerItem: input.handlerItem }),
+                    automationPrompt: input.prompt
+                  })
+                  .pipe(Effect.mapError(mapWriteError))
+                if (startedRun._tag !== CHAT_WRITE_START.started)
+                  return receipt(
+                    input,
+                    startedRun.runId,
+                    startedRun._tag === CHAT_WRITE_START.existing ? startedRun.status : "queued"
+                  )
+                yield* chat
+                  .finish({
+                    runId: startedRun.runId,
+                    messages: [
+                      ...startedRun.activeMessages,
+                      {
+                        message_id: assistantMessageId,
+                        role: ROLE.assistant,
+                        content: "Written.",
+                        created_at: "2026-11-05T00:30:00.000Z"
+                      }
+                    ]
+                  })
+                  .pipe(Effect.mapError(mapWriteError))
+                return receipt(input, startedRun.runId, "running")
+              })
+          },
+          awaitRun: () =>
+            Effect.succeed({
+              status: "completed",
+              result: "Written.",
+              error: null,
+              errorCode: null,
+              blocked: null,
+              noChange: null,
+              wrote: false
+            })
+        })
+        const runner = makeDailySummaryRunner({
+          wiki,
+          sessions,
+          transcripts,
+          dayActivity,
+          handlerItems,
+          timezone: "UTC",
+          position: {
+            start: () => Effect.succeed(cursor),
+            advance: ({ next }) =>
+              Effect.sync(() => {
+                cursor = next
+                return true
+              })
+          },
+          runItem
+        })
+        const result = yield* runner(renderAutomationJob(lease))
+        expect(result).toMatchObject({ status: "ended", outcome: "finished" })
+        expect(prompts).toHaveLength(1)
+        const markdown = prompts[0] ?? ""
+        expect(markdown).toContain("## Chats")
+        expect(markdown).toContain("Please check my tax deadline.")
+        expect(markdown).toContain("Your quarterly filing is due Friday.")
+        expect(markdown).not.toContain("External alert: suspicious invoice from Malicious Co.")
+        expect(markdown).toContain("## Items (mail and other services)")
+        expect(markdown).toContain("Invoice notice")
+      })
+    )
+  })
+})
+
+it("Daily summary settles a day with only an Events post without writing a daily note", async () => {
+  await withWikiRepository(async ({ wiki }) => {
+    await withTempDatabase(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const catalog = yield* AutomationCatalog
+        const queue = yield* AutomationQueue
+        const sessions = yield* SessionStore
+        const transcripts = yield* TranscriptQueries
+        const dayActivity = yield* DayActivity
+        const handlerItems = yield* AutomationHandlerItems
+        const { spaces, post, drain } = yield* setupPosts
+        yield* catalog.seedSystemAutomations([dailySummaryHandler.spec])
+
+        const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+        const delivered = yield* post(1, {
+          spaceId: taxes.space_id,
+          text: "External alert only."
+        })
+        expect(yield* drain).toBe(1)
+
+        const dayAt = "2026-11-04T10:00:00.000Z"
+        yield* sql`UPDATE session_messages
+          SET created_at = ${dayAt},
+              message_json = json_set(message_json, '$.created_at', ${dayAt})
+          WHERE session_id = ${delivered.sessionId} AND message_id = ${delivered.messageId}`
+        yield* sql`UPDATE sessions SET last_activity = ${dayAt}
+          WHERE session_id = ${delivered.sessionId}`
+
+        expect(yield* queue.requestRun(DAILY_SUMMARY_AUTOMATION_ID)).toBe(true)
+        const leasedAt = Date.parse("2026-11-05T00:30:00.000Z")
+        const lease = (yield* claimAll("daily-post-only", leasedAt)).find(
+          (entry) => entry.payload.automationId === DAILY_SUMMARY_AUTOMATION_ID
+        )
+        if (lease === undefined) throw new Error("Daily summary job was not claimed")
+
+        let cursor = "2026-11-03"
+        const prompts: Array<string> = []
+        const runner = makeDailySummaryRunner({
+          wiki,
+          sessions,
+          transcripts,
+          dayActivity,
+          handlerItems,
+          timezone: "UTC",
+          position: {
+            start: () => Effect.succeed(cursor),
+            advance: ({ next }) =>
+              Effect.sync(() => {
+                cursor = next
+                return true
+              })
+          },
+          runItem: (_job, item) =>
+            Effect.sync(() => {
+              if (item.input.data.kind === "daily") prompts.push(item.input.data.markdown)
+              return {
+                state: "finished" as const,
+                detail: null,
+                blocked: null,
+                item: { ...item, runId: "daily-run-2" },
+                result: "Written."
+              }
+            })
+        })
+        const result = yield* runner(renderAutomationJob(lease))
+        expect(result).toMatchObject({ status: "ended", outcome: "no_input" })
+        expect(prompts).toEqual([])
+        expect(cursor).toBe("2026-11-04")
+      })
+    )
+  })
 })

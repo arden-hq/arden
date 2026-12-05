@@ -617,7 +617,7 @@ export const makeAutomationUpdate = ({
                   automationId: validId,
                   idle: schedule.idle.idle_minutes,
                   count: null,
-                  chatQuiet: null
+                  chatQuiet: []
                 },
                 yield* Clock.currentTimeMillis
               )

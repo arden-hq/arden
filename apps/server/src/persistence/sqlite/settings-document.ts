@@ -22,7 +22,6 @@ import {
   ModelEndpointStoreError
 } from "../model-endpoints/store.js"
 import { GRANITE_GGUF_ID } from "../../local-models/catalog.js"
-import { JOB_PURPOSE } from "../job-classification.js"
 import { UnitOfWork } from "../unit-of-work.js"
 import { WorkStoreError } from "../work/store.js"
 import { activeRunStatusList } from "./status-sets.js"
@@ -208,9 +207,10 @@ const workConflict = (message: string, cause?: unknown) =>
   new WorkStoreError({ reason: "conflict", message, ...(cause === undefined ? {} : { cause }) })
 
 const quotaClass = (kind: string | null, purpose: string | null): QuotaClass => {
-  if (purpose === JOB_PURPOSE.taskExecution) return QUOTA_CLASS.interactive
   if (purpose !== null) return QUOTA_CLASS.background
-  return kind === RUN_ORIGIN.automation ? QUOTA_CLASS.background : QUOTA_CLASS.interactive
+  return kind === RUN_ORIGIN.automation || kind === RUN_ORIGIN.task
+    ? QUOTA_CLASS.background
+    : QUOTA_CLASS.interactive
 }
 
 export const runQuotaClass = Effect.fn("PlanQuota.runClass")(function* (

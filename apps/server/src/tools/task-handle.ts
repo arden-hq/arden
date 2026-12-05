@@ -1,4 +1,3 @@
-import { unsavedTaskRevision } from "../persistence/work/inference.js"
 import { observedKey, type ServerRunContext } from "./run-context.js"
 
 export const TASK_USER_FACING =
@@ -17,7 +16,7 @@ export const TASK_SPACE_RULE =
 export const taskRevision = (task: {
   readonly item_id: string
   readonly history_revision: string | null
-}): string => task.history_revision ?? unsavedTaskRevision(task.item_id)
+}): string => task.history_revision ?? `${task.item_id}:0`
 
 export const namedLink = (label: string, url: string): string =>
   `[${label.replace(/[\\[\]]/g, "\\$&").replace(/[\r\n]+/g, " ")}](${url})`

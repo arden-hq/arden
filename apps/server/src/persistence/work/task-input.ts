@@ -4,6 +4,7 @@ import {
   TaskOwnerSchema,
   TaskRunsInSchema,
   TaskTextInputSchema,
+  TaskWorkModeSchema,
   WorkTaskKeySchema
 } from "@arden-hq/protocol/effect/spaces/work"
 import { TOKEN_CAP, type TokenCap } from "@arden-hq/protocol/settings"
@@ -19,6 +20,7 @@ const taskDraftFields = {
   body: Schema.optionalKey(Schema.NullOr(TaskBodyInputSchema)),
   owner: Schema.optionalKey(TaskOwnerSchema),
   runs_in: Schema.optionalKey(TaskRunsInSchema),
+  work_mode: Schema.optionalKey(TaskWorkModeSchema),
   token_budget: Schema.optionalKey(PositiveIntSchema)
 } as const
 

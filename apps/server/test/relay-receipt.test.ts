@@ -218,7 +218,8 @@ it("a phone decision whose answer is lost after it took effect is acknowledged d
         commands: commandLog(store),
         log: () => {},
         registerPush: async () => {},
-        setKeepAwake: async () => {}
+        setKeepAwake: async () => {},
+        setMutedSpaces: async () => {}
       })
       session.attach((message) => acks.push(message))
       const allow = {

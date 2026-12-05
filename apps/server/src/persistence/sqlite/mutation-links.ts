@@ -26,11 +26,6 @@ import {
 
 const owners = {
   task: { history: "space_task_revisions", links: "space_task_mutation_links", key: "item_id" },
-  proposal: {
-    history: "task_proposal_revisions",
-    links: "task_proposal_mutation_links",
-    key: "proposal_id"
-  },
   space: { history: "space_revisions", links: "space_mutation_links", key: "space_id" },
   session: { history: "session_revisions", links: "session_mutation_links", key: "session_id" },
   automation: {

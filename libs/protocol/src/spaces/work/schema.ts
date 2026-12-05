@@ -63,6 +63,7 @@ export const EVENT_CONTENT = { summary: "summary", result: "result" } as const
 export const SPACE_TASK_WAITING_ON = { you: "you", external: "external" } as const
 export const SPACE_TASK_OWNER = { worker: "worker", user: "user", external: "external" } as const
 export const SPACE_TASK_RUNS_IN = { chat: "chat", background: "background" } as const
+export const SPACE_TASK_WORK_MODE = { full: "full", prep: "prep" } as const
 export const SPACE_TASK_CAPTURE_BASIS = {
   explicit: "explicit",
   long_horizon: "long_horizon",
@@ -78,6 +79,9 @@ export const SOURCE_KIND = {
 } as const
 export const SOURCE_REVISION = { unrecorded: "unrecorded", recorded: "recorded" } as const
 export const SOURCE_TURN = { whole_chat: "whole_chat", turn: "turn" } as const
+export const SOURCE_ITEM = { unrecorded: "unrecorded", recorded: "recorded" } as const
+export const SOURCE_SENDER = { none: "none", named: "named" } as const
+export const SOURCE_LINK = { unlinked: "unlinked", linked: "linked" } as const
 export const TASK_HISTORY = { unrecorded: "unrecorded", recorded: "recorded" } as const
 export const TASK_SPACE = { loose: "loose", space: "space" } as const
 export const HOME_CHAT = { none: "none", chat: "chat" } as const
@@ -128,6 +132,7 @@ export const SpaceTaskActivitySchema = Schema.Literals(Object.values(TASK_ACTIVI
 export const TaskWaitingOnSchema = Schema.Literals(Object.values(SPACE_TASK_WAITING_ON))
 export const TaskOwnerSchema = Schema.Literals(Object.values(SPACE_TASK_OWNER))
 export const TaskRunsInSchema = Schema.Literals(Object.values(SPACE_TASK_RUNS_IN))
+export const TaskWorkModeSchema = Schema.Literals(Object.values(SPACE_TASK_WORK_MODE))
 export const SpaceTaskEventTypeSchema = Schema.Literals(Object.values(SPACE_TASK_EVENT_TYPE))
 export const isSpaceTaskEventType = Schema.is(SpaceTaskEventTypeSchema)
 export const SpaceTaskEventContentKindSchema = Schema.Literals(Object.values(EVENT_CONTENT))
@@ -234,6 +239,23 @@ const SourceTurnSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(SOURCE_TURN.turn), turn_id: sourceIdentitySchema })
 ]).pipe(Schema.toTaggedUnion("kind"))
 
+const SourceItemSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(SOURCE_ITEM.unrecorded) }),
+  Schema.Struct({
+    kind: Schema.Literal(SOURCE_ITEM.recorded),
+    source: Schema.String,
+    title: Schema.String,
+    sender: Schema.Union([
+      Schema.Struct({ kind: Schema.Literal(SOURCE_SENDER.none) }),
+      Schema.Struct({ kind: Schema.Literal(SOURCE_SENDER.named), name: Schema.String })
+    ]).pipe(Schema.toTaggedUnion("kind")),
+    link: Schema.Union([
+      Schema.Struct({ kind: Schema.Literal(SOURCE_LINK.unlinked) }),
+      Schema.Struct({ kind: Schema.Literal(SOURCE_LINK.linked), url: Schema.String })
+    ]).pipe(Schema.toTaggedUnion("kind"))
+  })
+]).pipe(Schema.toTaggedUnion("kind"))
+
 export const SpaceTaskSourceSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(SOURCE_KIND.chat),
@@ -259,7 +281,10 @@ export const SpaceTaskSourceSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(SOURCE_KIND.connection_item),
     item_id: sourceIdentitySchema,
-    revision: sourceIdentitySchema
+    revision: sourceIdentitySchema,
+    item: SourceItemSchema.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed({ kind: SOURCE_ITEM.unrecorded }))
+    )
   })
 ]).pipe(Schema.toTaggedUnion("kind"))
 
@@ -414,6 +439,7 @@ const spaceTaskFields = {
   ]).pipe(Schema.toTaggedUnion("kind")),
   owner: TaskOwnerSchema,
   runs_in: TaskRunsInSchema,
+  work_mode: TaskWorkModeSchema,
   token_budget: Schema.Union([
     Schema.Struct({ kind: Schema.Literal("uncapped") }),
     Schema.Struct({ kind: Schema.Literal("capped"), tokens: Schema.Number })
@@ -632,6 +658,7 @@ export type SpaceTaskActor = typeof SpaceTaskCreatedBySchema.Type
 export type SpaceTaskStopKind = typeof SpaceTaskStopKindSchema.Type
 export type SpaceTaskWaitingOn = typeof TaskWaitingOnSchema.Type
 export type SpaceTaskRunsIn = typeof TaskRunsInSchema.Type
+export type SpaceTaskWorkMode = typeof TaskWorkModeSchema.Type
 export type SpaceTaskCaptureInput = typeof SpaceTaskCaptureInputSchema.Type
 export type SourceRevision = typeof SourceRevisionSchema.Type
 export type SpaceTaskSource = typeof SpaceTaskSourceSchema.Type

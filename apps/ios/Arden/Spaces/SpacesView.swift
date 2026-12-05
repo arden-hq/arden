@@ -96,7 +96,8 @@ struct SpacesView: View {
                 time: model.home.asks.first.map { RelativeTime.short($0.askedAt) },
                 preview: askPreview ?? "Ask me anything",
                 tone: model.home.asks.isEmpty ? .quiet : .waiting,
-                working: false
+                working: false,
+                unread: false
             )
         }
         .hidesRowSeparators()
@@ -147,9 +148,10 @@ private struct SpaceRow: View {
             orb: SpaceOrb(space: space, look: model.looks[space.id]),
             name: space.name,
             time: space.updatedAt.map { RelativeTime.short($0) },
-            preview: space.preview ?? askText,
+            preview: askText ?? space.preview,
             tone: space.state.asks != nil ? .waiting : .quiet,
-            working: space.state == .working
+            working: space.state == .working,
+            unread: space.unread
         )
     }
 
@@ -171,6 +173,7 @@ private struct SpaceRowLayout: View {
     let preview: String?
     let tone: Tone
     let working: Bool
+    let unread: Bool
 
     var body: some View {
         HStack(spacing: Metrics.markGap) {
@@ -189,12 +192,14 @@ private struct SpaceRowLayout: View {
                 HStack(alignment: .capCentre, spacing: Metrics.sm) {
                     Text(preview ?? " ")
                         .font(.subheadline)
-                        .foregroundStyle(tone == .waiting ? Palette.waiting : Color.secondary)
+                        .foregroundStyle(tone == .waiting ? Palette.waiting : unread ? Palette.ink : Color.secondary)
                         .lineLimit(1)
                         .capCentred(.subheadline)
                     Spacer(minLength: 0)
                     if tone == .waiting {
                         StatusDot()
+                    } else if unread {
+                        StatusDot(color: Palette.accent)
                     }
                 }
             }

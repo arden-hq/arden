@@ -55,6 +55,25 @@ export const AUTOMATION_EVENT_TYPE = {
 } as const
 export type AutomationEventType = (typeof AUTOMATION_EVENT_TYPE)[keyof typeof AUTOMATION_EVENT_TYPE]
 
+export const ITEM_EVENTS = [
+  AUTOMATION_EVENT_TYPE.email_received,
+  AUTOMATION_EVENT_TYPE.github_received,
+  AUTOMATION_EVENT_TYPE.calendar_changed
+] as const satisfies ReadonlyArray<AutomationEventType>
+export type ItemEventType = (typeof ITEM_EVENTS)[number]
+
+export const isItemEventType = (value: string): value is ItemEventType =>
+  ITEM_EVENTS.some((type) => type === value)
+
+export const PROACTIVE_EVENTS = [
+  ...ITEM_EVENTS,
+  AUTOMATION_EVENT_TYPE.event_approaching
+] as const satisfies ReadonlyArray<AutomationEventType>
+export type ProactiveEventType = (typeof PROACTIVE_EVENTS)[number]
+
+export const isProactiveEventType = (value: string): value is ProactiveEventType =>
+  PROACTIVE_EVENTS.some((type) => type === value)
+
 export const AUTOMATION_EVENT_AUDIENCE = { user: "user", internal: "internal" } as const
 export type AutomationEventAudience =
   (typeof AUTOMATION_EVENT_AUDIENCE)[keyof typeof AUTOMATION_EVENT_AUDIENCE]
@@ -89,6 +108,7 @@ const CALENDAR_INVITE_FIELDS = [
 export const ALL_DAY_EVENT_HOUR_WORDS = "08:00"
 
 export const DEFAULT_EVENT_LEAD_MINUTES = 60
+export const MAX_EVENT_LEAD_MINUTES = 10_080
 
 export const AUTOMATION_EVENTS: {
   readonly [T in AutomationEventType]: AutomationEventDefinition<T>
@@ -441,8 +461,7 @@ export const AUTOMATION_ACTIVITY_TRIGGERS = {
 export const EVENT_TRIGGER_FIELDS: Readonly<
   Record<"lead_minutes" | "mcp_event" | "run_only_if", string>
 > = {
-  lead_minutes:
-    "Only for event_approaching: whole minutes before the event starts. null goes back to the default.",
+  lead_minutes: `Only for event_approaching: whole minutes before the event starts (0 to ${MAX_EVENT_LEAD_MINUTES}, 7 days). null goes back to the default.`,
   mcp_event:
     "Only for mcp.event, and required there: server (the MCP server's name), event (one event that server lists) and arguments (an object matching that event's input schema, often filters; {} for none).",
   run_only_if:

@@ -11,7 +11,6 @@ export type TellKind =
   | "automation"
   | "permission"
   | "task"
-  | "proposal"
   | "task_visibility"
   | "run_card"
 
@@ -61,7 +60,7 @@ const ownSetting =
 const internal = "Internal bookkeeping that no screen shows."
 const files = "File lifecycle bookkeeping that no screen shows."
 const pipeline =
-  "The connections pipeline: what reaches the owner is a proposal or a Task, told by theirs."
+  "The connections pipeline: what reaches the owner is a post or a Task, told by theirs."
 const search = "Search index sync; search reads it on each query."
 const delivered = "What a run told: delivered into a chat, whose stream tells it."
 
@@ -198,7 +197,7 @@ export const tableTells = {
   space_task_events: { tell: "task", id: "{row}.item_id", scope: "{row}.space_id" },
   [TASK_COMMENT_TABLE]: { tell: "task", id: "{row}.item_id", scope: "{row}.space_id" },
   [TASK_ATTACHMENT_TABLE]: { tell: "task", id: "{row}.item_id", scope: "{row}.space_id" },
-  owner_presence: { silent: "Presence lease: relay push and offer expiry read it." },
+  owner_presence: { silent: "Presence lease: relay push reads it." },
   inbox_reads: { silent: "The Inbox that marked it applies it; the Inbox rereads on its own." },
   inbox_dismissals: {
     silent: "The Inbox that dismissed it applies it; the Inbox rereads on its own."
@@ -267,11 +266,8 @@ export const tableTells = {
   connection_cursors: { silent: pipeline },
   connection_item_threads: { silent: pipeline },
   event_threads: { silent: pipeline },
-  task_proposals: { tell: "proposal", id: "{row}.proposal_id", scope: "{row}.space_id" },
   space_task_mutation_links: { silent: history },
-  task_proposal_mutation_links: { silent: history },
   space_task_revisions: { silent: history },
-  task_proposal_revisions: { silent: history },
   space_mutation_links: { silent: history },
   session_mutation_links: { silent: history },
   automation_configuration_mutation_links: { silent: history },

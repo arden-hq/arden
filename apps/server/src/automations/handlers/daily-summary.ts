@@ -11,6 +11,7 @@ import type {
   DayItem,
   DayTaskEvent
 } from "../../persistence/automations/day-activity.js"
+import { isPostMessage } from "../../persistence/transcript/model.js"
 import { ownerText } from "../../persistence/transcript/owner-words.js"
 import { DAILY_SUMMARY_AUTOMATION_ID } from "../../persistence/automations/model.js"
 import type { HandlerItemDataOf } from "../../persistence/automations/handler-item.js"
@@ -223,7 +224,7 @@ type DayPreparation =
   | { readonly kind: "settled"; readonly note?: string }
   | { readonly kind: "write"; readonly markdown: string }
 
-const makeDailySummaryRunner = (
+export const makeDailySummaryRunner = (
   services: ItemLoopServices & {
     readonly wiki: Pick<Wiki["Service"], "snapshot" | "pageTimes" | "createDirectory">
     readonly sessions: Pick<SessionStore["Service"], "list">
@@ -274,6 +275,7 @@ const makeDailySummaryRunner = (
             )
               continue
             if (record.role === ROLE.tool) continue
+            if (isPostMessage(record.envelope)) continue
             if (time < startMs) continue
             const text =
               record.envelope.question_answer !== undefined

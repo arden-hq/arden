@@ -29,7 +29,6 @@ import { backgroundAgentFromSession, backgroundAgentKey } from "@/stores/backgro
 import { refreshFocusChoice, resyncFocusChoices } from "@/stores/focusChoices";
 import { markNavigationOpened } from "@/stores/navigation-request";
 import { refreshPlanLimits } from "@/stores/plan-limits";
-import { refreshSpaceProposals, resyncProposals } from "@/stores/proposals";
 import { refreshQuestions } from "@/stores/questions";
 import { invalidateRunProgress } from "@/stores/run-progress";
 import { automationsRemote } from "@/stores/server-lists";
@@ -137,9 +136,7 @@ async function reconcileStreamReset(): Promise<void> {
     refreshPlanLimits(),
     refreshSpaces(),
     resyncTaskScopes(),
-    Promise.all([resyncProposals(), refreshQuestions()]).then(
-      async ([proposals]) => proposals && (await resyncFocusChoices())
-    ),
+    refreshQuestions().then(() => resyncFocusChoices()),
     loadMcpServers()
   ]).catch((cause: unknown) => {
     throw new StreamResyncError("a refresh failed after stream reset", { cause });
@@ -148,8 +145,7 @@ async function reconcileStreamReset(): Promise<void> {
   if (!overviewOk) throw new StreamResyncError("spaces overview refresh failed after stream reset");
   if (!detailOk) throw new StreamResyncError("open space refresh failed after stream reset");
   if (!workOk) throw new StreamResyncError("work resync failed after stream reset");
-  if (!authorityOk)
-    throw new StreamResyncError("proposal/question resync failed after stream reset");
+  if (!authorityOk) throw new StreamResyncError("question resync failed after stream reset");
 }
 
 async function applyNavigationRequest(
@@ -308,10 +304,6 @@ export function handleAutomationEvent(event: AutomationEvent): Promise<void> | u
       refreshOpenSpaceIfMatch(spaceId);
       return undefined;
     }
-
-    case "task_proposal_changed":
-      void refreshSpaceProposals(event.space_id);
-      return undefined;
 
     case "focus_choice_changed":
       void refreshFocusChoice(event.space_id, event.question_id);

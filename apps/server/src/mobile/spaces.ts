@@ -7,7 +7,7 @@ import {
   SESSION_TYPE,
   type SessionListItem
 } from "@arden-hq/protocol/sessions"
-import type { SpaceSummary } from "@arden-hq/protocol/spaces"
+import { LAST_LINE, SPACE_UNSEEN, type SpaceSummary } from "@arden-hq/protocol/spaces"
 import { chatName, isSystemRun, SPACE_ASK, SPACE_TONE, spaceState } from "@arden-hq/protocol/views"
 import { nameText, runIsActive } from "../sessions/session-states.js"
 
@@ -20,6 +20,28 @@ export const isSpaceHome = (session: SessionListItem): boolean =>
 
 const isWorking = (session: SessionListItem): boolean =>
   !isSystemRun(session.presentation) && runIsActive(session.run)
+
+const spacePreview = (space: SpaceSummary): string | undefined => {
+  if (space.last_line.kind === LAST_LINE.line) return space.last_line.text
+  if (space.unseen.kind === SPACE_UNSEEN.unseen && space.unseen.line !== "")
+    return space.unseen.line
+  return undefined
+}
+
+const latestSpaceActivity = (
+  space: SpaceSummary,
+  chats: ReadonlyArray<SessionListItem>,
+  home: SessionListItem | undefined
+): string | undefined => {
+  const populated = chats.filter((chat) => chat.message_count > 0)
+  let source: ReadonlyArray<SessionListItem> = populated
+  if (source.length === 0) source = home === undefined ? chats : [home]
+  let newest = space.unseen.kind === SPACE_UNSEEN.unseen ? space.unseen.at : undefined
+  for (const chat of source) {
+    if (newest === undefined || chat.last_activity > newest) newest = chat.last_activity
+  }
+  return newest
+}
 
 export function mobileSpace({
   space,
@@ -39,7 +61,10 @@ export function mobileSpace({
       return previewLine(text) ?? text
     })
   })
-  const homeId = chats.find(isSpaceHome)?.session_id
+  const home = chats.find(isSpaceHome)
+  const homeId = home?.session_id
+  const updatedAt = latestSpaceActivity(space, chats, home)
+  const preview = spacePreview(space)
   return {
     id: space.key,
     name: space.title,
@@ -48,7 +73,10 @@ export function mobileSpace({
     state_line:
       tone === SPACE_TONE.asks && ask.kind === SPACE_ASK.waiting
         ? { tone, text: ask.text, more: ask.more }
-        : { tone, text: "", more: 0 }
+        : { tone, text: "", more: 0 },
+    has_unread: space.unseen.kind === SPACE_UNSEEN.unseen || chats.some((chat) => chat.has_unread),
+    updated_at: updatedAt === undefined ? { kind: "none" } : { kind: "at", at: updatedAt },
+    preview: preview === undefined ? { kind: "none" } : { kind: "line", text: preview }
   }
 }
 

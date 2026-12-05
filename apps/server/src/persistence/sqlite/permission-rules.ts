@@ -6,10 +6,8 @@ import { ApprovalModeSchema } from "@arden-hq/protocol/effect/permissions"
 import { CONNECTION_ARRIVAL } from "@arden-hq/protocol/chat"
 import { DateTime, Effect, Schema } from "effect"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { SOURCE_KIND } from "@arden-hq/protocol/spaces/work"
-import { TASK_PROPOSAL_STATUS } from "@arden-hq/protocol/proposals"
 import { homedir } from "node:os"
-import { isActiveRunStatus, RUN_QUESTION_ANSWER } from "@arden-hq/protocol/runs"
+import { RUN_QUESTION_ANSWER } from "@arden-hq/protocol/runs"
 import {
   type ApprovalMode,
   DEFAULT_APPROVAL_MODE,
@@ -20,9 +18,7 @@ import {
   WORDS_RULE_REPLACES
 } from "@arden-hq/protocol/permissions"
 
-import type { ProposalRow } from "./work-inference.js"
 import type { StoredResolveAnswer } from "../runs/stored-question.js"
-import type { TaskSourceRecord } from "../work/task-record.js"
 import { WorkStoreError } from "../work/store.js"
 import {
   CAPABILITY_OFFER_DECLINE,
@@ -236,43 +232,6 @@ export const makeCapabilityOfferStore = ({
           Effect.mapError(failed("Could not read the connection offers"))
         )
   }
-}
-
-export const OFFER_EXPIRY_HOURS = 48
-export const OFFER_LATER_HOURS = 24
-export const citedTurnFinished = (runStatuses: ReadonlyArray<string>): boolean =>
-  runStatuses.length > 0 && !runStatuses.some(isActiveRunStatus)
-export const UNFINISHED_TURN =
-  "That chat turn has not finished, or is not a turn of one of your chats; wait for its outcome and review again"
-export const OFFER_NEEDS_ANCHOR =
-  "A Memory page is background, not a reason to offer a Task. Cite the chat turn or the mail item that asks for this outcome (a Task's worker may cite its own Task); if none does, offer nothing."
-
-export const offerAnchorRefusal = (
-  sources: ReadonlyArray<{ readonly kind: TaskSourceRecord["kind"] }>
-): string | undefined =>
-  sources.some(
-    (s) =>
-      s.kind === SOURCE_KIND.chat ||
-      s.kind === SOURCE_KIND.task ||
-      s.kind === SOURCE_KIND.connection_item
-  )
-    ? undefined
-    : OFFER_NEEDS_ANCHOR
-
-export const storedOfferStands = (
-  stored: Pick<ProposalRow, "status" | "evidence_revision_key" | "candidate_hash"> & {
-    readonly retired_evidence_key: string | null
-  },
-  call: { readonly evidenceKey: string; readonly candidateHash: string }
-): boolean => {
-  if (stored.status === TASK_PROPOSAL_STATUS.retired)
-    return (
-      stored.evidence_revision_key === call.evidenceKey ||
-      stored.retired_evidence_key === call.evidenceKey
-    )
-  if (stored.status === TASK_PROPOSAL_STATUS.offered)
-    return stored.candidate_hash === call.candidateHash
-  return stored.status !== TASK_PROPOSAL_STATUS.held
 }
 
 export const defaultModeSql = (sql: SqlClient.SqlClient): DefaultApprovalModeStatement<Row> =>

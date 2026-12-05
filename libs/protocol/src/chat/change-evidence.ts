@@ -61,7 +61,6 @@ const ChangeEntryPlaceSchema = Schema.Union([
 
 export const CHANGE_ENTRY_DOMAIN = {
   task: "task",
-  proposal: "proposal",
   space: "space",
   session: "session",
   automation: "automation",

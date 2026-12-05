@@ -1,3 +1,4 @@
+import type { SpaceTaskWorkMode } from "@arden-hq/protocol/spaces/work"
 import type { TaskContract } from "../work/contract.js"
 import type { TaskStateView } from "../work/task-state.js"
 
@@ -12,6 +13,24 @@ interface TaskWorkerAttachment {
   readonly name: string
   readonly createdAt: string
 }
+
+export type TaskWorkerSource =
+  | {
+      readonly kind: "connection_item"
+      readonly available: true
+      readonly itemRef: string
+      readonly source: string
+      readonly title: string
+      readonly sender: string | undefined
+      readonly receivedAt: string
+      readonly snippet: string
+      readonly url: string | undefined
+    }
+  | {
+      readonly kind: "connection_item"
+      readonly available: false
+      readonly itemRef: string
+    }
 
 interface TaskWorkerSpace {
   readonly spaceId: string
@@ -28,6 +47,7 @@ export const SPACE_JOB_PROMPT = {
 
 export interface TaskWorkerSnapshot {
   readonly itemId: string
+  readonly stableKey: string
   readonly taskRef: string
   readonly text: string
   readonly body: string | undefined
@@ -37,6 +57,7 @@ export interface TaskWorkerSnapshot {
   readonly blockReason: string | undefined
   readonly status: string
   readonly owner: string
+  readonly workMode: SpaceTaskWorkMode
   readonly blocked: boolean
   readonly waitingOn: string | undefined
   readonly updatedAt: string
@@ -45,6 +66,7 @@ export interface TaskWorkerSnapshot {
   readonly comments: ReadonlyArray<TaskWorkerComment>
   readonly history: ReadonlyArray<{ readonly at: string; readonly summary: string }>
   readonly saved: ReadonlyArray<TaskWorkerAttachment>
+  readonly sources: ReadonlyArray<TaskWorkerSource>
   readonly stalledRuns: number
   readonly openQuestion: { readonly prompt: string; readonly askedAt: string } | undefined
   readonly contract: TaskContract

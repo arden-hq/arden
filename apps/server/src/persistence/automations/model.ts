@@ -11,7 +11,14 @@ import type {
   IdleAutomationTrigger,
   TimeSchedule
 } from "@arden-hq/protocol/automations"
-import { AUTOMATION_EVENT_TYPE } from "@arden-hq/protocol/automations"
+import {
+  AUTOMATION_EVENT_TYPE,
+  ITEM_EVENTS,
+  SYSTEM_TRIGGER_SCOPE,
+  isItemEventType,
+  isProactiveEventType,
+  type SystemTriggerScope
+} from "@arden-hq/protocol/automations"
 import { Context, type Effect, Schema } from "effect"
 import type { InternalLifecycleEvent } from "../sessions/internal-events.js"
 import type { AutomationStoreError } from "./store.js"
@@ -23,7 +30,8 @@ export const SYSTEM_HANDLER = {
   dailySummary: "daily_summary",
   wikiMaintenance: "wiki_maintenance",
   chatSummaries: "chat_summaries",
-  events: "events"
+  events: "events",
+  checkIn: "check_in"
 } as const
 export type SystemHandlerId = (typeof SYSTEM_HANDLER)[keyof typeof SYSTEM_HANDLER]
 const SYSTEM_HANDLER_IDS: ReadonlyArray<SystemHandlerId> = Object.values(SYSTEM_HANDLER)
@@ -35,25 +43,21 @@ export type AutomationId = typeof AutomationId.Type
 
 export const DAILY_SUMMARY_AUTOMATION_ID = AutomationId.make("builtin-daily-summary")
 export const EVENTS_AUTOMATION_ID = AutomationId.make("builtin-urgent-events")
+export const CHECK_IN_AUTOMATION_ID = AutomationId.make("builtin-check-in")
+
+export {
+  ITEM_EVENTS,
+  SYSTEM_TRIGGER_SCOPE,
+  isItemEventType,
+  isProactiveEventType,
+  type SystemTriggerScope
+}
 
 export const SYSTEM_PROMPT_EDIT = { owner: "owner", fixed: "fixed" } as const
 export type SystemPromptEdit = (typeof SYSTEM_PROMPT_EDIT)[keyof typeof SYSTEM_PROMPT_EDIT]
 
-export const SYSTEM_TRIGGER_SCOPE = { any: "any", item_events: "item_events" } as const
-export type SystemTriggerScope = (typeof SYSTEM_TRIGGER_SCOPE)[keyof typeof SYSTEM_TRIGGER_SCOPE]
-
 export const TRIGGERS_SOURCE = { manual: "manual" } as const
 export type TriggersSource = (typeof TRIGGERS_SOURCE)[keyof typeof TRIGGERS_SOURCE]
-
-export const ITEM_EVENTS = [
-  "email.received",
-  "github.received",
-  "calendar.changed"
-] as const satisfies ReadonlyArray<AutomationEventType>
-export type ItemEventType = (typeof ITEM_EVENTS)[number]
-
-export const isItemEventType = (value: string): value is ItemEventType =>
-  ITEM_EVENTS.some((type) => type === value)
 
 export interface SystemAutomationSpec {
   readonly automationId: AutomationId

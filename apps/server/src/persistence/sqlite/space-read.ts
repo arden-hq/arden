@@ -108,7 +108,7 @@ export const makeSpaceReads = (
     return yield* Effect.gen(function* () {
       const spaces = yield* reader<OverviewSpaceRow>`
         SELECT d.space_id, d.space_ref, d.name, d.instructions, d.instructions_source, d.page_path, d.page_id,
-               d.inference_policy, d.mark, d.kind, d.created_at, d.updated_at, d.archived_at,
+               d.inference_policy, d.proactivity, d.mark, d.kind, d.created_at, d.updated_at, d.archived_at,
                d.pinned_position,
                (SELECT m.search_text FROM session_messages AS m
                 WHERE m.session_id = latest.session_id AND ${assistantTextSql(reader)}
@@ -235,7 +235,7 @@ export const makeSpaceReads = (
     return yield* Effect.gen(function* () {
       const spaces = yield* reader<SpaceRow>`
         SELECT space_id, space_ref, name, instructions, instructions_source, page_path, page_id,
-               inference_policy, mark, kind, created_at, updated_at, archived_at
+               inference_policy, proactivity, mark, kind, created_at, updated_at, archived_at
         FROM spaces WHERE space_id = ${validSpaceId} AND archived_at IS NULL LIMIT 1`
       if (spaces[0] === undefined) return null
       const space = yield* decodeRow(spaces[0], "detail")
@@ -331,7 +331,7 @@ export const makeSpaceLists = (
   list: Effect.fn("SqliteSpaceStore.list")(function* () {
     const rows = yield* sql<SpaceRow>`
       SELECT space_id, space_ref, name, instructions, instructions_source, page_path, page_id,
-             inference_policy, mark, kind, created_at, updated_at, archived_at
+             inference_policy, proactivity, mark, kind, created_at, updated_at, archived_at
       FROM spaces WHERE archived_at IS NULL
       ORDER BY kind <> 'main', updated_at DESC, created_at DESC, space_id DESC`.pipe(
       Effect.mapError(preserve("list", "Could not list Spaces"))
@@ -341,7 +341,7 @@ export const makeSpaceLists = (
   listArchived: Effect.fn("SqliteSpaceStore.listArchived")(function* () {
     const rows = yield* sql<SpaceRow>`
       SELECT space_id, space_ref, name, instructions, instructions_source, page_path, page_id,
-             inference_policy, mark, kind, created_at, updated_at, archived_at
+             inference_policy, proactivity, mark, kind, created_at, updated_at, archived_at
       FROM spaces WHERE archived_at IS NOT NULL
       ORDER BY archived_at DESC, created_at DESC, space_id DESC`.pipe(
       Effect.mapError(preserve("list", "Could not list archived Spaces"))

@@ -9,6 +9,7 @@ import {
   SPACE_REF_COLUMN,
   SPACE_REF_INDEX
 } from "../../migrations/0211_space_task_refs.js"
+import { SPACE_PROACTIVITY_COLUMN } from "../../migrations/0222_proactive_prep.js"
 
 export const contextWorkSchemaSection = {
   name: "context.work",
@@ -47,7 +48,8 @@ export const contextWorkSchemaSection = {
     SPACE_KIND_COLUMN,
     MAIN_SPACE_INDEX,
     SPACE_REF_COLUMN,
-    SPACE_REF_INDEX
+    SPACE_REF_INDEX,
+    SPACE_PROACTIVITY_COLUMN
   ]
 } as const satisfies OperationalSchemaSection
 

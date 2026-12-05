@@ -4,6 +4,8 @@ import { Clock, Effect, Option, Schema } from "effect"
 import {
   CalendarSyncPageSchema,
   PRIMARY_CALENDAR,
+  calendarAttachmentSummaries,
+  calendarMeetingLink,
   calendarSyncUrl,
   isCancelledStatus,
   type CalendarSyncEvent
@@ -22,11 +24,21 @@ class CalendarSyncError extends Schema.TaggedError<CalendarSyncError>()("Calenda
   cause: Schema.optionalKey(Schema.Defect())
 }) {}
 
+const KnownAttachmentSchema = Schema.Struct({
+  title: Schema.String,
+  url: Schema.String,
+  mime_type: Schema.optionalKey(Schema.String)
+})
+
 const KnownEventSchema = Schema.Struct({
   summary: Schema.String,
   start: Schema.optionalKey(Schema.String),
   end: Schema.optionalKey(Schema.String),
   location: Schema.String,
+  description: Schema.optionalKey(Schema.String),
+  meeting_link: Schema.optionalKey(Schema.String),
+  html_link: Schema.optionalKey(Schema.String),
+  attachments: Schema.optionalKey(Schema.Array(KnownAttachmentSchema)),
   attendees: Schema.Array(Schema.String),
   recurring: Schema.Boolean,
   organizer: Schema.optionalKey(Schema.String),
@@ -66,11 +78,21 @@ const knownEvent = (event: CalendarSyncEvent): KnownEvent => {
   const end = event.end?.dateTime ?? event.end?.date
   const organizer = event.organizer?.email?.trim()
   const response = event.attendees?.find((a) => a.self === true)?.responseStatus
+  const description = event.description?.trim()
+  const redactedDescription =
+    description === undefined || description === "" ? undefined : redactText(description, 2_000)
+  const meetingLink = calendarMeetingLink(event)
+  const htmlLink = event.htmlLink?.trim()
+  const attachments = calendarAttachmentSummaries(event.attachments)
   return {
     summary: event.summary?.trim().slice(0, 200) ?? "",
     ...(start === undefined ? {} : { start }),
     ...(end === undefined ? {} : { end }),
     location: event.location?.trim() ?? "",
+    ...(redactedDescription === undefined ? {} : { description: redactedDescription }),
+    ...(meetingLink === undefined ? {} : { meeting_link: meetingLink }),
+    ...(htmlLink === undefined || htmlLink === "" ? {} : { html_link: htmlLink }),
+    ...(attachments.length === 0 ? {} : { attachments }),
     attendees: (event.attendees ?? [])
       .flatMap((a) => {
         const email = a.email?.trim()
@@ -83,6 +105,24 @@ const knownEvent = (event: CalendarSyncEvent): KnownEvent => {
   }
 }
 
+const changedEventFields = (before: KnownEvent, after: KnownEvent): ReadonlyArray<string> => {
+  const diffs: Array<string> = []
+  if (before.summary !== after.summary) diffs.push("summary")
+  if (before.start !== after.start) diffs.push("start")
+  if (before.end !== after.end) diffs.push("end")
+  if (before.location !== after.location) diffs.push("location")
+  if (before.description !== after.description) diffs.push("description")
+  if (before.meeting_link !== after.meeting_link) diffs.push("meeting_link")
+  if (before.html_link !== after.html_link) diffs.push("html_link")
+  if (JSON.stringify(before.attendees) !== JSON.stringify(after.attendees)) diffs.push("attendees")
+  if (JSON.stringify(before.attachments ?? []) !== JSON.stringify(after.attachments ?? []))
+    diffs.push("attachments")
+  if (before.recurring !== after.recurring) diffs.push("recurring")
+  if (before.organizer !== after.organizer) diffs.push("organizer")
+  if (before.my_response !== after.my_response) diffs.push("my_response")
+  return diffs
+}
+
 const calendarChange = (
   event: CalendarSyncEvent,
   known: KnownEvent | undefined,
@@ -91,6 +131,7 @@ const calendarChange = (
   if (isCancelledStatus(event.status))
     return known === undefined || endedBefore(known, nowMs) ? undefined : "cancelled"
   if (endedBefore(knownEvent(event), nowMs)) return undefined
+  if (known !== undefined) return "changed"
   const created = Date.parse(event.created ?? "")
   const updated = Date.parse(event.updated ?? "")
   return Number.isFinite(created) && Number.isFinite(updated) && updated - created <= 2 * 60_000
@@ -109,7 +150,11 @@ const calendarItem = (
   if (change === undefined) return undefined
   const fields = change === "cancelled" ? known : knownEvent(event)
   if (fields === undefined) return undefined
-  const revision = change === "created" ? "created" : (event.updated ?? event.status ?? "")
+  const changedFields =
+    change === "changed" && known !== undefined ? changedEventFields(known, fields) : []
+  if (change === "changed" && known !== undefined && changedFields.length === 0) return undefined
+  const revision = event.updated ?? event.status ?? change
+  const whatChanged = changedFields.length === 0 ? "" : ` (${changedFields.join(", ")})`
   const when = fields.start === undefined ? "" : `, starts ${fields.start}`
   const where = fields.location === "" ? "" : `, at ${fields.location}`
   return {
@@ -120,7 +165,10 @@ const calendarItem = (
     title: clipLine(redactText(fields.summary, 300) || "Event without a title", 300),
     sender: fields.organizer === undefined ? undefined : clipLine(fields.organizer, 200),
     receivedAt: event.updated ?? iso(nowMs),
-    snippet: clipLine(redactText(`${CHANGE_WORDS[change]}${when}${where}.`, 280), 280),
+    snippet: clipLine(
+      redactText(`${CHANGE_WORDS[change]}${whatChanged}${when}${where}.`, 280),
+      280
+    ),
     detail: {
       change,
       event_id: event.id,
@@ -128,8 +176,21 @@ const calendarItem = (
       ...(calendarId === PRIMARY_CALENDAR ? {} : { calendar_id: calendarId }),
       summary: fields.summary,
       ...(fields.start === undefined ? {} : { start: fields.start }),
-      ...(change === "cancelled" && fields.end !== undefined ? { end: fields.end } : {}),
+      ...(fields.end === undefined ? {} : { end: fields.end }),
       location: fields.location,
+      ...(fields.description === undefined ? {} : { description: fields.description }),
+      ...(fields.meeting_link === undefined ? {} : { meeting_link: fields.meeting_link }),
+      ...(fields.html_link === undefined ? {} : { html_link: fields.html_link }),
+      ...(fields.attachments === undefined || fields.attachments.length === 0
+        ? {}
+        : {
+            attachments: fields.attachments.map((attachment) => ({
+              title: attachment.title,
+              url: attachment.url,
+              ...(attachment.mime_type === undefined ? {} : { mime_type: attachment.mime_type })
+            }))
+          }),
+      ...(changedFields.length === 0 ? {} : { changed_fields: [...changedFields] }),
       attendees: [...fields.attendees],
       recurring: fields.recurring,
       ...(fields.organizer === undefined ? {} : { organizer: fields.organizer }),

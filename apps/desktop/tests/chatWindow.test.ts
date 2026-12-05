@@ -39,7 +39,7 @@ test("moving the viewport keeps measured row heights and never keeps estimates a
     view: () => ({ following: true, nearTail: true })
   };
   const entries = Array.from({ length: 40 }, (_, index) => ({ key: `row-${index}` }));
-  const layoutContent = { display: new Map(), blocks: [undefined, undefined, undefined] } as const;
+  const layoutContent = { display: new Map(), blocks: [undefined, undefined] } as const;
 
   function Harness() {
     useChatWindow({
@@ -102,7 +102,7 @@ test("row heights are kept under the chat they were measured in when the chat ch
     subscribe: () => () => {},
     view: () => ({ following: true, nearTail: true })
   };
-  const layoutContent = { display: new Map(), blocks: [undefined, undefined, undefined] } as const;
+  const layoutContent = { display: new Map(), blocks: [undefined, undefined] } as const;
   const chats = {
     "chat-a": Array.from({ length: 10 }, (_, index) => ({ key: `a-${index}` })),
     "chat-b": Array.from({ length: 10 }, (_, index) => ({ key: `b-${index}` }))
@@ -171,7 +171,7 @@ test("hidden rows do not wipe sibling row heights, update adjacent virtual gaps,
     { key: "row-0", gapBefore: "turn" as const },
     { key: "row-1", gapBefore: "turn" as const }
   ];
-  const layoutContent = { display: new Map(), blocks: [undefined, undefined, undefined] } as const;
+  const layoutContent = { display: new Map(), blocks: [undefined, undefined] } as const;
 
   function Harness() {
     const window = useChatWindow({
@@ -270,7 +270,7 @@ test("newly mounted rows measure before scroll reconciliation and commit scroll 
     key: `row-${index}`,
     gapBefore: "block" as const
   }));
-  const layoutContent = { display: new Map(), blocks: [undefined, undefined, undefined] } as const;
+  const layoutContent = { display: new Map(), blocks: [undefined, undefined] } as const;
   const heightFor = (index: number) => (index % 5 === 4 ? 1200 : 100);
 
   function Harness() {

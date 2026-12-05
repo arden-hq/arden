@@ -37,7 +37,6 @@ export const SERVER_EVENT_TYPE = {
   questionChanged: "question_changed",
   taskVisibilityChanged: "task_visibility_changed",
   workChanged: "work_changed",
-  taskProposalChanged: "task_proposal_changed",
   focusChoiceChanged: "focus_choice_changed",
   taskWorkChanged: "task_work_changed",
   runStarted: "RUN_STARTED",

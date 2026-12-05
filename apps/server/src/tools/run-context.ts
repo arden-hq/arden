@@ -34,8 +34,6 @@ export const observedKey = {
   space: (spaceRef: string): string => `space:${spaceRef}`,
   skill: (name: string, resource: string | undefined): string =>
     resource === undefined ? `skill:${name}` : `skill:${name}/${resource}`,
-  inferenceReview: (spaceId: string | undefined): string =>
-    spaceId === undefined ? "inference-review" : `inference-review:${spaceId}`,
   chatAction: (runId: string, toolCallId: string): string => `chat-action:${runId}:${toolCallId}`
 } as const
 

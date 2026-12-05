@@ -20,6 +20,7 @@ export const PostTextSchema = Schema.Trim.check(
 )
 
 export const POST_WITHDRAWAL_REASONS = [
+  "automation_paused",
   "destination_archived",
   "destination_deleted",
   "undecodable",

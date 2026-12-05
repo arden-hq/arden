@@ -61,12 +61,14 @@ public actor RelayClient {
     private var leaveAcknowledged = false
 
     private struct PendingCommand {
+        let seq: Int
         let message: [String: Any]
         var continuations: [CheckedContinuation<CommandAck, Error>]
     }
 
     private var requests: [String: CheckedContinuation<Response, Error>] = [:]
     private var commands: [String: PendingCommand] = [:]
+    private var nextCommandSeq = 0
     private var subscriptions: [String: Subscription] = [:]
     private var parts: [String: [Int: Data]] = [:]
     private var readyWaiters: [UUID: CheckedContinuation<Void, Error>] = [:]
@@ -260,7 +262,11 @@ public actor RelayClient {
             "args": try JSONSerialization.jsonObject(with: args),
         ]
         return try await withCheckedThrowingContinuation { continuation in
-            commands[cid, default: PendingCommand(message: message, continuations: [])].continuations.append(continuation)
+            if commands[cid] == nil {
+                nextCommandSeq += 1
+                commands[cid] = PendingCommand(seq: nextCommandSeq, message: message, continuations: [])
+            }
+            commands[cid]?.continuations.append(continuation)
             Task {
                 do {
                     try await self.sendApp(message)
@@ -484,7 +490,8 @@ public actor RelayClient {
                 if sub.lastSeq > 0 { message["from_seq"] = sub.lastSeq }
                 try await sendApp(message)
             }
-            for (_, pending) in commands { try await sendApp(pending.message) }
+            let orderedCommands = commands.values.sorted { $0.seq < $1.seq }
+            for pending in orderedCommands { try await sendApp(pending.message) }
         } catch {
             failWaiters(.connectionLost)
             throw error

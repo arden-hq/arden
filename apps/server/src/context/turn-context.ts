@@ -35,6 +35,7 @@ import { recallQuery, type MemorySources, type RenderedMemory } from "../memory/
 import type { Memory, MemoryTurn } from "../memory/service.js"
 import type { AnswerBlockStore } from "../persistence/answer-blocks/store.js"
 import type { TaskWorkerSnapshot } from "../persistence/automations/job-prompt.js"
+import { SYSTEM_HANDLER } from "../persistence/automations/model.js"
 import type { ChatWriteStore } from "../persistence/chat/store.js"
 import type { FocusChoiceStore } from "../persistence/focus-choices/store.js"
 import type { PermissionRules } from "../persistence/permissions/rules.js"
@@ -126,8 +127,15 @@ interface TurnContextInput {
   readonly signal: AbortSignal
 }
 
-const memoryReaderOf = (actor: Actor): RunMemoryReader | undefined =>
-  actor.kind === ACTOR.person ? "owner" : undefined
+const memoryReaderOf = (actor: Actor): RunMemoryReader | undefined => {
+  if (actor.kind === ACTOR.person) return "owner"
+  if (
+    actor.kind === ACTOR.automation &&
+    (actor.handler === SYSTEM_HANDLER.events || actor.handler === SYSTEM_HANDLER.checkIn)
+  )
+    return "worker"
+  return undefined
+}
 
 const standingPageLimitChars = Math.max(
   ...STANDING_FACTS_PAGES.map((path) => {
@@ -158,7 +166,7 @@ const EMPTY_MEMORY: RenderedMemory = { text: undefined, sources: [] }
 const ASKED_WITHIN_MS = 7 * 24 * 60 * 60 * 1000
 const ASKS_SHOWN = 12
 const ASKED_RULE =
-  "What Arden already asked the person on this Space in the last 7 days, from any chat, Task or Space review, newest first. Before you ask, read it: if your question asks the same thing, use its answer, or leave the open one to be answered. Never ask it again in other words; ask only what the answer leaves open."
+  "What Arden already asked the person on this Space in the last 7 days, from any chat or Task, newest first. Before you ask, read it: if your question asks the same thing, use its answer, or leave the open one to be answered. Never ask it again in other words; ask only what the answer leaves open."
 
 const CONTRACT_KIND_HEADING: Record<ContractLine["kind"], string> = {
   rule: "Rules",
@@ -447,17 +455,21 @@ export const prefetchTurnMemory = Effect.fn("Context.prefetchTurnMemory")(functi
       : yield* input.memory
           .sources({
             sessionId: input.sessionId,
-            recall: {
-              query: input.query,
-              ...(preparedSpace?.page === undefined
-                ? {}
-                : {
-                    sent: {
-                      pageId: preparedSpace.page.pageId,
-                      chars: preparedSpace.rendered.page?.sent ?? 0
-                    }
-                  })
-            }
+            ...(input.reader === "owner"
+              ? {
+                  recall: {
+                    query: input.query,
+                    ...(preparedSpace?.page === undefined
+                      ? {}
+                      : {
+                          sent: {
+                            pageId: preparedSpace.page.pageId,
+                            chars: preparedSpace.rendered.page?.sent ?? 0
+                          }
+                        })
+                  }
+                }
+              : {})
           })
           .pipe(
             Effect.catchCause((cause) =>
@@ -531,7 +543,7 @@ const assembleMemoryContext = ({
 } => {
   const standing = sources?.standing(MEMORY_BUDGET.standing_page) ?? EMPTY_MEMORY
   const list = space?.page?.list(MEMORY_BUDGET.space_page_list)
-  const recall = sources?.recall?.(MEMORY_BUDGET.recall)
+  const recall = reader === "owner" ? sources?.recall?.(MEMORY_BUDGET.recall) : undefined
   const spaceSource: ReadonlyArray<RunMemorySource> =
     space === undefined
       ? []

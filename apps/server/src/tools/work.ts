@@ -318,7 +318,7 @@ const taskSaveResultTool = (work: WorkStore["Service"]): ServerTool =>
     }),
     metadata: writeToolMeta({
       effect: "arden_db",
-      scopes: ["worker", "agent_research", "agent_code"],
+      scopes: ["worker", "prep", "agent_research", "agent_code"],
       display_name: "Save Task report",
       source: "_spaces",
       destructive: false,

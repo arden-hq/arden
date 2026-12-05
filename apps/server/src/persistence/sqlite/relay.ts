@@ -148,10 +148,21 @@ export const makeRelayStore = Effect.fn("SqliteRelayStore.make")(function* ({
     revokeDevice: Effect.fn("SqliteRelayStore.revokeDevice")(
       function* (dev) {
         const at = yield* now
-        const rows = yield* writer.run(sql<{ readonly dev: string }>`
-          UPDATE paired_devices SET revoked_at = ${at}
-          WHERE dev = ${dev} AND revoked_at IS NULL RETURNING dev`)
-        return rows.length > 0
+        return yield* writer.transact(
+          Effect.gen(function* () {
+            const rows = yield* sql<{ readonly dev: string }>`
+              UPDATE paired_devices SET revoked_at = ${at}
+              WHERE dev = ${dev} AND revoked_at IS NULL RETURNING dev`
+            const current = yield* document.read()
+            if (Object.hasOwn(current.mutedSpacesByDevice, dev)) {
+              const mutedSpacesByDevice = Object.fromEntries(
+                Object.entries(current.mutedSpacesByDevice).filter(([key]) => key !== dev)
+              )
+              yield* document.updateInTransaction({ mutedSpacesByDevice })
+            }
+            return rows.length > 0
+          })
+        )
       },
       Effect.mapError(failure("device_write", "Could not remove the paired phone"))
     ),
@@ -179,6 +190,15 @@ export const makeRelayStore = Effect.fn("SqliteRelayStore.make")(function* ({
             failure("device_write", "Could not save where the phone gets notifications")
           )
         ),
+    setMutedSpaces: (dev, spaceIds) =>
+      document
+        .update((current) => ({
+          mutedSpacesByDevice: {
+            ...current.mutedSpacesByDevice,
+            [dev]: [...new Set(spaceIds)]
+          }
+        }))
+        .pipe(Effect.asVoid),
     personPresent: Effect.fn("SqliteRelayStore.personPresent")(
       function* () {
         const at = yield* now

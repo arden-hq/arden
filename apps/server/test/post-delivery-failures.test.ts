@@ -1,3 +1,4 @@
+import { SPACE_CHANGE, SPACE_EXPECTED, SPACE_PROACTIVITY } from "@arden-hq/protocol/spaces"
 import { Effect } from "effect"
 import { expect, it } from "vitest"
 import { ConnectionItemStore } from "../src/persistence/connections/store.js"
@@ -79,8 +80,10 @@ it("a post to a Space whose inference is off arrives without its Task", async ()
     Effect.gen(function* () {
       const { sql, spaces, post, drain, message } = yield* setup
       const quiet = yield* spaces.create({ name: "Quiet", instructions: { kind: "unwritten" } })
-      yield* sql`UPDATE spaces SET inference_policy = json_set(inference_policy, '$.enabled', json('false'))
-        WHERE space_id = ${quiet.space_id}`
+      yield* spaces.update(quiet.space_id, {
+        expected: { kind: SPACE_EXPECTED.at, updated_at: quiet.updated_at },
+        changes: [{ kind: SPACE_CHANGE.proactivity, proactivity: SPACE_PROACTIVITY.notify }]
+      })
       const posted = yield* post(1, {
         spaceId: quiet.space_id,
         text: "The bank wrote back.",
@@ -117,6 +120,66 @@ it("a thread counts as owned for its sent mail only while its post is live, like
         delivered: true,
         archived: false
       })
+    })
+  )
+})
+
+it("a transient Task storage failure rolls back delivery so retry delivers both message and Task atomically", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { sql, spaces, post, drain, message, delivery } = yield* setup
+      const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+      yield* sql`CREATE TRIGGER fail_task_insert BEFORE INSERT ON space_tasks
+        BEGIN SELECT RAISE(ABORT, 'simulated task failure'); END`
+      const first = yield* post(1, {
+        spaceId: taxes.space_id,
+        text: "First update.",
+        task: { title: "Will retry", brief: "Simulated transient DB failure during Task creation." }
+      })
+      const second = yield* post(2, {
+        spaceId: taxes.space_id,
+        text: "Second update."
+      })
+      const failed = yield* Effect.exit(drain)
+      expect(failed._tag).toBe("Failure")
+      expect(yield* delivery(1)).toMatchObject({ status: "pending" })
+      expect(yield* message(first.sessionId, first.messageId)).toBeUndefined()
+      expect(yield* sql`SELECT 1 FROM space_tasks WHERE space_id = ${taxes.space_id}`).toEqual([])
+
+      yield* sql`DROP TRIGGER fail_task_insert`
+      expect(yield* drain).toBe(1)
+      expect(yield* delivery(1)).toMatchObject({ status: "delivered" })
+      expect(yield* message(first.sessionId, first.messageId)).toMatchObject({
+        content: "First update."
+      })
+      expect(
+        yield* sql<{
+          readonly text: string
+        }>`SELECT text FROM space_tasks WHERE space_id = ${taxes.space_id}`
+      ).toEqual([{ text: "Will retry" }])
+      expect(yield* drain).toBe(1)
+      expect(yield* delivery(2)).toMatchObject({ status: "delivered" })
+      expect(yield* message(second.sessionId, second.messageId)).toMatchObject({
+        content: "Second update."
+      })
+    })
+  )
+})
+
+it("a queued post is withdrawn without delivering if Events was disabled before delivery", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { sql, spaces, post, drain, message, delivery } = yield* setup
+      const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+      const queued = yield* post(1, { spaceId: taxes.space_id, text: "Queued before disable." })
+      yield* sql`UPDATE scheduled_tasks SET enabled = 0 WHERE task_id = ${automationId}`
+      expect(yield* drain).toBe(0)
+      expect(yield* delivery(1)).toEqual({
+        status: "discarded",
+        attempt_count: 0,
+        reason: "automation_paused"
+      })
+      expect(yield* message(queued.sessionId, queued.messageId)).toBeUndefined()
     })
   )
 })

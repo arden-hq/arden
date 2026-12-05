@@ -11,6 +11,7 @@ export const RUN_CAPABILITY = {
   browser: "browser",
   all: "all",
   space: "space",
+  prep: "prep",
   memoryCapture: "memory_capture",
   chatSummary: "chat_summary",
   agentResearch: "agent_research",

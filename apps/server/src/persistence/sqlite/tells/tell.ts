@@ -1,4 +1,3 @@
-import { TASK_PROPOSAL_STATUS } from "@arden-hq/protocol/proposals"
 import { SESSION_NAME } from "@arden-hq/protocol/chat"
 import type { ChatProjectionEvent, EntityKind } from "@arden-hq/protocol"
 import { entityTarget, taskSpace } from "../events.js"
@@ -113,24 +112,6 @@ const tellTask = Effect.fn("Tells.task")(function* (context: TellContext, row: T
     if (spaceId !== null && spaceId !== current) yield* entityChanged(context, "space", spaceId)
 })
 
-const tellProposal = Effect.fn("Tells.proposal")(function* (context: TellContext, id: string) {
-  const [proposal] = yield* context.sql<{
-    readonly space_id: string | null
-    readonly revision: number
-    readonly status: "held" | "offered" | "accepted" | "rejected" | "expired" | "retired"
-  }>`SELECT space_id, revision, status FROM task_proposals WHERE proposal_id = ${id}`
-  if (proposal === undefined || proposal.space_id === null)
-    return yield* entityChanged(context, "proposal", id)
-  yield* context.sessionEvents.appendEventInTransaction({
-    type: "task_proposal_changed",
-    space_id: proposal.space_id,
-    proposal_id: id,
-    revision: proposal.revision,
-    status:
-      proposal.status === TASK_PROPOSAL_STATUS.held ? TASK_PROPOSAL_STATUS.offered : proposal.status
-  })
-})
-
 const tellVisibility = Effect.fn("Tells.visibility")(function* (
   context: TellContext,
   itemId: string
@@ -165,10 +146,6 @@ const tellers: Record<
   task: (context, rows) =>
     rowsOrList(context, "task", rows, (row) => [
       { what: `task ${row.id}`, tell: tellTask(context, row) }
-    ]),
-  proposal: (context, rows) =>
-    rowsOrList(context, "proposal", rows, (row) => [
-      { what: `proposal ${row.id}`, tell: tellProposal(context, row.id) }
     ]),
   task_visibility: (context, rows) =>
     rowsOrList(context, "task", rows, (row) => [

@@ -41,7 +41,8 @@ export const COMMAND_KIND = {
   stop: "stop",
   capture: "capture",
   register_push: "register_push",
-  set_keep_awake: "set_keep_awake"
+  set_keep_awake: "set_keep_awake",
+  set_muted_spaces: "set_muted_spaces"
 } as const
 export type CommandKind = (typeof COMMAND_KIND)[keyof typeof COMMAND_KIND]
 

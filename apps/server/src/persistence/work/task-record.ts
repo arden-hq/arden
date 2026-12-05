@@ -4,7 +4,6 @@ import {
   PositiveIntSchema,
   withExtras
 } from "@arden-hq/protocol/effect/common"
-import { ChatActionRetirementSourceSchema } from "@arden-hq/protocol/effect/proposals"
 import {
   DueAtSchema,
   EvidenceSourceRefSchema,
@@ -18,7 +17,8 @@ import {
   TaskCommentKindSchema,
   TaskOwnerSchema,
   TaskRunsInSchema,
-  TaskWaitingOnSchema
+  TaskWaitingOnSchema,
+  TaskWorkModeSchema
 } from "@arden-hq/protocol/effect/spaces/work"
 import { WikiPageIdSchema } from "@arden-hq/protocol/effect/wiki"
 import {
@@ -42,12 +42,24 @@ const NonNeg = NonNegativeIntSchema
 const SrcId = S.Trim.check(S.isMinLength(1), S.isMaxLength(4096))
 const SrcRev = Null(SrcId)
 
+const ConnectionItemDetailSchema = S.Struct({
+  source: S.String,
+  title: S.String,
+  sender: Null(S.String),
+  url: Null(S.String)
+})
+
 export const TaskSourceRecordSchema = S.Union([
   S.Struct({ kind: Lit("chat"), session_id: SrcId, turn_id: Null(SrcId), revision: SrcRev }),
   S.Struct({ kind: Lit("memory"), page_ref: WikiPageIdSchema, revision: SrcId }),
   S.Struct({ kind: Lit("task"), item_id: SrcId, revision: SrcRev }),
   S.Struct({ kind: Lit("space"), space_id: SrcId, revision: SrcRev }),
-  S.Struct({ kind: Lit("connection_item"), item_id: SrcId, revision: SrcId })
+  S.Struct({
+    kind: Lit("connection_item"),
+    item_id: SrcId,
+    revision: SrcId,
+    item: Opt(ConnectionItemDetailSchema)
+  })
 ])
 
 const TaskEvidenceRecordSchema = S.Union([
@@ -93,6 +105,7 @@ export const TaskRecordSchema = withExtras({
   stop_kind: Null(S.Literals(["restart", "cancelled", "stalled", "failed"])),
   owner: TaskOwnerSchema,
   runs_in: TaskRunsInSchema,
+  work_mode: TaskWorkModeSchema,
   token_budget: Null(Pos),
   blocked: S.Boolean,
   waiting_on: Null(TaskWaitingOnSchema),
@@ -242,11 +255,6 @@ export const WorkPageRecordSchema = withExtras({
   next_cursor: Null(S.String.check(S.isMinLength(1), S.isMaxLength(1_024)))
 })
 
-export const RetirementSourceRecordSchema = S.Union([
-  TaskSourceRecordSchema,
-  ChatActionRetirementSourceSchema
-])
-
 export type TaskSourceRecord = typeof TaskSourceRecordSchema.Type
 export type TaskRecord = typeof TaskRecordSchema.Type
 export type TaskAttachmentRecord = typeof TaskAttachmentRecordSchema.Type
@@ -259,4 +267,3 @@ export type WorkPageRecord = typeof WorkPageRecordSchema.Type
 export type StopTaskRecord = typeof StopTaskRecordSchema.Type
 export type TaskContractLineRecord = typeof TaskContractLineRecordSchema.Type
 export type TaskJobRecord = (typeof TaskStateRecordSchema.Type)["in_progress"][number]
-export type RetirementSourceRecord = typeof RetirementSourceRecordSchema.Type

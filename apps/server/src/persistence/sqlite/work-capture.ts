@@ -13,6 +13,7 @@ import {
   type SpaceTaskEventType,
   SPACE_TASK_CAPTURE_BASIS,
   SPACE_TASK_RUNS_IN,
+  SPACE_TASK_WORK_MODE,
   type SpaceTaskActor
 } from "@arden-hq/protocol/spaces/work"
 import { SpaceTaskCaptureInputSchema } from "@arden-hq/protocol/effect/spaces/work"
@@ -95,8 +96,6 @@ export interface WorkCaptureSql {
     readonly capture: SpaceTaskCaptureInput
     readonly runId?: string
     readonly toolCallId?: string
-    readonly settledInference?: boolean
-    readonly reuseExisting?: boolean
     readonly fromChat?: string
     readonly originMessageId?: string
     readonly causedBy?: string
@@ -152,8 +151,6 @@ export const makeWorkCaptureSql = ({
       taskSources,
       capture,
       runId,
-      settledInference = false,
-      reuseExisting = false,
       fromChat,
       originMessageId,
       causedBy = runId
@@ -169,13 +166,10 @@ export const makeWorkCaptureSql = ({
       )
     )
     if (validCapture.basis === SPACE_TASK_CAPTURE_BASIS.inferred) {
-      if (scope.kind !== TASK_SCOPE.space)
-        return yield* workError("invalid", "An inferred Task belongs to a Space's inference flow.")
-      if (!settledInference)
-        return yield* workError(
-          "invalid",
-          "An inferred Task is proposed first; it exists once the person accepts the proposal."
-        )
+      return yield* workError(
+        "invalid",
+        "Inferred capture is retired; create Tasks with explicit or long-horizon capture."
+      )
     }
     const now = DateTime.formatIso(yield* DateTime.now)
     const itemId = yield* freeItemId(sql, taskItemId(scope, validInput.key)).pipe(
@@ -196,6 +190,7 @@ export const makeWorkCaptureSql = ({
       if (runId) yield* assertRunTaskAuthority(sql, runId)
       yield* requireScope(scope)
       const runsIn = validInput.runs_in ?? "background"
+      const workMode = validInput.work_mode ?? SPACE_TASK_WORK_MODE.full
       const filedFrom =
         fromChat !== undefined && (yield* isOrdinaryChat(sql, fromChat)) ? fromChat : undefined
       const home = scope.kind === TASK_SCOPE.chat ? scope.sessionId : filedFrom
@@ -209,13 +204,9 @@ export const makeWorkCaptureSql = ({
         SELECT ${workItemColumns(sql, "item")} FROM space_tasks AS item
         WHERE item.stable_key = ${validInput.key} AND ${taskScopeSql(sql, scope)} LIMIT 1`
       if (existing !== undefined) {
-        if (validCapture.basis === SPACE_TASK_CAPTURE_BASIS.inferred && reuseExisting)
-          return yield* loadWorkItem(sql, existing)
         return yield* workError(
           "conflict",
-          validCapture.basis === SPACE_TASK_CAPTURE_BASIS.inferred
-            ? "That Task already exists; inference cannot replace its original capture"
-            : `A task with key '${validInput.key}' already exists ${scopeWords(scope)}`
+          `A task with key '${validInput.key}' already exists ${scopeWords(scope)}`
         )
       }
 
@@ -223,14 +214,14 @@ export const makeWorkCaptureSql = ({
       const [row] = yield* sql<WorkItemRow>`
         INSERT INTO space_tasks (
           item_id, task_ref, space_id, home_session_id, stable_key, text, body, status, owner,
-          runs_in, token_budget, blocked, waiting_on, due_at, next_attempt_at, created_at,
+          runs_in, work_mode, token_budget, blocked, waiting_on, due_at, next_attempt_at, created_at,
           updated_at, completed_at, created_by, seq, block_count, capture,
           origin_message_id, original_body
         ) VALUES (
           ${itemId}, ${taskRef}, ${scope.kind === TASK_SCOPE.space ? scope.spaceId : null},
           ${home ?? null}, ${validInput.key}, ${validInput.text},
           ${validInput.body ?? null}, 'open', ${validInput.owner ?? "worker"},
-          ${runsIn}, ${validInput.token_budget ?? null},
+          ${runsIn}, ${workMode}, ${validInput.token_budget ?? null},
           0, NULL, NULL, NULL, ${now}, ${now}, NULL, ${actor},
           (SELECT COALESCE(MAX(item.seq), 0) + 1 FROM space_tasks AS item WHERE ${taskScopeSql(sql, scope)}),
           0, ${JSON.stringify(validCapture)}, ${originMessageId ?? null}, ${originalBody}
@@ -238,8 +229,7 @@ export const makeWorkCaptureSql = ({
       if (row === undefined) return yield* workError("storage", "Could not create Space task")
 
       yield* sources.add({ itemId: row.item_id, sources: taskSources, now })
-      if (row.runs_in === SPACE_TASK_RUNS_IN.chat || row.token_budget !== null)
-        yield* ensureTaskBudget(sql, row.item_id, row.token_budget)
+      yield* ensureTaskBudget(sql, row.item_id, row.token_budget)
       yield* taskEvent(row.space_id, row.item_id, "created", row.text, now, causedBy)
       yield* spaceJobs.queueTaskWake(row.item_id, now, taskWaker(causedBy))
 
@@ -329,7 +319,7 @@ export const makeWorkCaptureSql = ({
       if (options.capture.basis === SPACE_TASK_CAPTURE_BASIS.inferred)
         return yield* workError(
           "invalid",
-          "Chat creates Tasks only for explicit tracking or long-horizon requests. Inferred capture belongs to the Space inference flow."
+          "Chat creates Tasks only for explicit tracking or long-horizon requests."
         )
       const [run] = yield* sql<{ readonly turn_id: unknown }>`
         SELECT json_extract(run.metadata_json, '$.turn_id') AS turn_id FROM chat_runs AS run

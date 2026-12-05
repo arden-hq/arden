@@ -13,8 +13,11 @@ import {
   RESULT_SUMMARY,
   RUN_REF,
   RUN_RESULT,
+  SOURCE_ITEM,
   SOURCE_KIND,
+  SOURCE_LINK,
   SOURCE_REVISION,
+  SOURCE_SENDER,
   SOURCE_TURN,
   TASK_ACTIVITY,
   TASK_BLOCK,
@@ -78,7 +81,7 @@ const sourceRevision = (rev: string | null): SourceRevision =>
 const runRef = (id: string | null): RunRef =>
   tag(id, RUN_REF.none, RUN_REF.run, (run_id) => ({ run_id }))
 
-export const publicSource = (s: TaskSourceRecord): SpaceTaskSource => {
+const publicSource = (s: TaskSourceRecord): SpaceTaskSource => {
   switch (s.kind) {
     case SOURCE_KIND.chat:
       return {
@@ -91,8 +94,25 @@ export const publicSource = (s: TaskSourceRecord): SpaceTaskSource => {
     case SOURCE_KIND.space:
       return { ...s, revision: sourceRevision(s.revision) }
     case SOURCE_KIND.memory:
-    case SOURCE_KIND.connection_item:
       return s
+    case SOURCE_KIND.connection_item:
+      return {
+        kind: s.kind,
+        item_id: s.item_id,
+        revision: s.revision,
+        item:
+          s.item === undefined
+            ? { kind: SOURCE_ITEM.unrecorded }
+            : {
+                kind: SOURCE_ITEM.recorded,
+                source: s.item.source,
+                title: s.item.title,
+                sender: tag(s.item.sender, SOURCE_SENDER.none, SOURCE_SENDER.named, (name) => ({
+                  name
+                })),
+                link: tag(s.item.url, SOURCE_LINK.unlinked, SOURCE_LINK.linked, (url) => ({ url }))
+              }
+      }
   }
 }
 
@@ -173,6 +193,7 @@ export const publicTask = (t: TaskRecord): SpaceTask => {
     hold: tag(t.hold, TASK_HOLD.none, TASK_HOLD.held, (h) => h),
     owner: t.owner,
     runs_in: t.runs_in,
+    work_mode: t.work_mode,
     token_budget: tag(t.token_budget, TOKEN_CAP.uncapped, TOKEN_CAP.capped, (tokens) => ({
       tokens
     })),

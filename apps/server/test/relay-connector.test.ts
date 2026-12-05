@@ -180,6 +180,8 @@ describe("relay connector", () => {
     const identity = await loadMacIdentity(memoryVault())
     const devices = memoryDevices(seed)
     const server = fakeServer()
+    const mutedUpdates: Array<{ readonly dev: string; readonly spaceIds: ReadonlyArray<string> }> =
+      []
     const connector = new RelayConnector({
       identity,
       relayUrl: relay.url,
@@ -189,7 +191,10 @@ describe("relay connector", () => {
       commands: unusedCommands,
       loopback: server.loopback,
       log: () => {},
-      setKeepAwake: async () => {}
+      setKeepAwake: async () => {},
+      setMutedSpaces: async (dev, spaceIds) => {
+        mutedUpdates.push({ dev, spaceIds })
+      }
     })
     cleanups.push(async () => {
       connector.stop()
@@ -199,7 +204,7 @@ describe("relay connector", () => {
     const auth = await relay.take("auth")
     relay.deliver({ t: "ready", peers: [] })
     await waitFor(() => (connector.state === "connected" ? true : undefined), "connected")
-    return { relay, identity, devices, server, connector, auth }
+    return { relay, identity, devices, server, connector, auth, mutedUpdates }
   }
 
   it("authenticates, offers a pairing link and adds the approved phone", async () => {
@@ -260,7 +265,7 @@ describe("relay connector", () => {
 
   it("answers a paired phone's read and streams events over the sealed session", async () => {
     const phone = newPhone()
-    const { relay, identity, server } = await boot([pairedRow(phone)])
+    const { relay, identity, server, mutedUpdates } = await boot([pairedRow(phone)])
     const macId = identity.macId
 
     const ephemeral = generateX25519()
@@ -315,7 +320,12 @@ describe("relay connector", () => {
     })
     say({ t: "req", rid: "r2", method: "GET", path: "/mobile/../config" })
     expect(await heard("res", (message) => message.rid === "r2")).toMatchObject({ status: 403 })
-    expect(server.requests).toEqual([{ method: "GET", path: "/mobile/home" }])
+    say({ t: "req", rid: "r3", method: "POST", path: "/sessions/chat-1/read" })
+    expect(await heard("res", (message) => message.rid === "r3")).toMatchObject({ status: 200 })
+    expect(server.requests).toEqual([
+      { method: "GET", path: "/mobile/home" },
+      { method: "POST", path: "/sessions/chat-1/read" }
+    ])
 
     say({ t: "sub", sid: "bus", path: "/automations/events" })
     server.publish({
@@ -333,6 +343,21 @@ describe("relay connector", () => {
     expect(await heard("ev", (message) => message.seq === 2)).toMatchObject({
       data: { type: "work_changed", seq: 45 }
     })
+
+    say({
+      t: "cmd",
+      cid: "mute-1",
+      ts: Date.now(),
+      kind: "set_muted_spaces",
+      args: { space_ids: ["space-a", "space-b"] }
+    })
+    expect(await heard("cmd_ack", (message) => message.cid === "mute-1")).toEqual({
+      t: "cmd_ack",
+      cid: "mute-1",
+      state: "done",
+      result: null
+    })
+    expect(mutedUpdates).toEqual([{ dev: phone.dev, spaceIds: ["space-a", "space-b"] }])
   })
 
   it("forgets a revoked phone, and honors a phone's leave only when it signed it", async () => {

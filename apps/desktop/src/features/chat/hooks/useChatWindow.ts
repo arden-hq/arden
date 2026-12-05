@@ -10,7 +10,6 @@ import {
 } from "@tanstack/react-virtual";
 import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import type { PlacedProposals } from "@/domain/chat/proposalPlacement";
 import { chatRowHeights } from "@/features/chat/lib/chatRowHeights";
 import {
   CHAT_VIRTUAL_ESTIMATED_HEIGHT_PX,
@@ -87,7 +86,6 @@ export function useChatWindow({
     readonly display: ReadonlyMap<string, TranscriptDisplayMeta>;
     readonly blocks: readonly [
       readonly DrawnQuestion[] | undefined,
-      readonly PlacedProposals[] | undefined,
       ReadonlySet<string> | undefined
     ];
   };

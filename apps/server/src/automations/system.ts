@@ -20,6 +20,7 @@ import { EXECUTION_OUTCOME } from "../persistence/runs/outcome-verdict.js"
 import { dailySummaryHandler } from "./handlers/daily-summary.js"
 import {
   chatSummariesHandler,
+  checkInHandler,
   eventsHandler,
   memoryCaptureHandler,
   wikiMaintenanceHandler
@@ -39,7 +40,8 @@ export const SYSTEM_HANDLERS: { readonly [Id in SystemHandlerId]: SystemAutomati
   daily_summary: dailySummaryHandler,
   wiki_maintenance: wikiMaintenanceHandler,
   chat_summaries: chatSummariesHandler,
-  events: eventsHandler
+  events: eventsHandler,
+  check_in: checkInHandler
 }
 
 const handlers: ReadonlyArray<SystemAutomationHandler> = Object.values(SYSTEM_HANDLER).map(

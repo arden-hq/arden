@@ -63,6 +63,11 @@ final class RelayBackend: Backend {
         return try await fetchConversation(id)
     }
 
+    func markRead(sessionId: String) async throws {
+        _ = try await request("POST", "/sessions/\(sessionId)/read")
+        scheduleRefresh()
+    }
+
     func olderPage(sessionId: String, before: String) async throws -> Conversation {
         let cursor = before.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? before
         let data = try await request("GET", "/mobile/sessions/\(sessionId)/conversation?before=\(cursor)")
@@ -104,6 +109,10 @@ final class RelayBackend: Backend {
 
     func setKeepAwake(_ on: Bool) async throws {
         try await command("set_keep_awake", AppModel.newId(), ["on": on])
+    }
+
+    func setMutedSpaces(_ spaceIds: [String]) async throws {
+        try await command("set_muted_spaces", AppModel.newId(), ["space_ids": spaceIds])
     }
 
     func registerPush(token: String, environment: String) async throws {

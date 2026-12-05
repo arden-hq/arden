@@ -1,4 +1,3 @@
-import type { ChatActionRetirementSource } from "@arden-hq/protocol/proposals"
 import type { SqlClient } from "effect/unstable/sql"
 import {
   BROWSER_SCOPE,
@@ -16,7 +15,7 @@ import { sha256Hex } from "@arden-hq/std/hash"
 
 import type { JobPurpose } from "../job-classification.js"
 import type { PersistenceDeps } from "./deps.js"
-import type { SessionToolEvidenceInput } from "../sessions/tool-evidence.js"
+import type { ChatActionSource, SessionToolEvidenceInput } from "../sessions/tool-evidence.js"
 import {
   ActiveSessionSnapshotSchema,
   AgentChildReferenceSchema,
@@ -144,7 +143,7 @@ const decodeChatToolEvidence = Effect.fn("Chat.decodeToolEvidence")(function* (
   const validResult = Option.getOrUndefined(
     Schema.decodeUnknownOption(PersistedToolResultSchema)(result)
   )
-  const source: ChatActionRetirementSource | undefined =
+  const source: ChatActionSource | undefined =
     row.status === TOOL_STATUS.completed &&
     row.changes_state === 1 &&
     Predicate.isObject(arguments_) &&

@@ -1,6 +1,7 @@
 import type { Row } from "effect/unstable/sql/SqlConnection"
 import type { SqlClient, Statement } from "effect/unstable/sql"
 import { CHAT_RUN_ERROR_CODE, inTaskWords } from "@arden-hq/protocol/chat"
+import { SIGNAL_SOURCE } from "@arden-hq/protocol/signals"
 import { DateTime, Effect, Schema } from "effect"
 import {
   SOURCE_KIND,
@@ -46,6 +47,7 @@ import {
   TaskSourceRecordSchema
 } from "../work/task-record.js"
 import { userChatSql } from "./chat-ownership.js"
+import { githubItemUrl } from "../connections/item-url.js"
 
 export const workStorage =
   (message: string): ((cause: unknown) => WorkStoreError) =>
@@ -94,10 +96,44 @@ export const requireInChatHome = Effect.fn("InChatTask.requireHome")(
 
 export const ensureTaskBudget = Effect.fn("InChatTask.ensureBudget")(
   function* (sql: SqlClient.SqlClient, itemId: string, tokenLimit: number | null) {
-    yield* sql`INSERT INTO execution_budgets (budget_id, task_item_id, token_limit)
-      VALUES (${`task:${itemId}`}, ${itemId}, ${tokenLimit})
-      ON CONFLICT (task_item_id) WHERE task_item_id IS NOT NULL
-        DO UPDATE SET token_limit = excluded.token_limit`
+    const prior = yield* sql<{
+      readonly budget_id: string
+      readonly tokens_used: number
+      readonly active: number
+    }>`
+      SELECT budget.budget_id, budget.tokens_used,
+        MAX(CASE WHEN run.status IN ${activeRunStatusList} THEN 1 ELSE 0 END) AS active
+      FROM chat_runs AS run
+      JOIN execution_budgets AS budget
+        ON budget.budget_id = json_extract(run.metadata_json, '$.run_policy.budget_id')
+      WHERE json_extract(run.metadata_json, '$.run_context.task.item_id') = ${itemId}
+        AND budget.task_item_id IS NULL
+      GROUP BY budget.budget_id, budget.tokens_used`
+    const migratedTokens = prior.reduce((sum, row) => sum + row.tokens_used, 0)
+    const [existing] = yield* sql<{ readonly budget_id: string }>`
+      SELECT budget_id FROM execution_budgets WHERE task_item_id = ${itemId} LIMIT 1`
+    const activeBudgetId = prior.find((row) => row.active === 1)?.budget_id
+    let promotedId: string | undefined
+    if (existing !== undefined) {
+      yield* sql`UPDATE execution_budgets
+        SET token_limit = ${tokenLimit}, tokens_used = tokens_used + ${migratedTokens}
+        WHERE budget_id = ${existing.budget_id}`
+    } else if (activeBudgetId !== undefined) {
+      promotedId = activeBudgetId
+      yield* sql`UPDATE execution_budgets
+        SET task_item_id = ${itemId}, token_limit = ${tokenLimit}, tokens_used = ${migratedTokens}
+        WHERE budget_id = ${activeBudgetId}`
+    } else {
+      yield* sql`INSERT INTO execution_budgets (budget_id, task_item_id, token_limit, tokens_used)
+        VALUES (${`task:${itemId}`}, ${itemId}, ${tokenLimit}, ${migratedTokens})`
+    }
+    const zeroedIds = prior
+      .filter((row) => row.budget_id !== promotedId)
+      .map((row) => row.budget_id)
+    if (zeroedIds.length > 0) {
+      yield* sql`UPDATE execution_budgets SET tokens_used = 0
+        WHERE budget_id IN ${sql.in(zeroedIds)} AND task_item_id IS NULL`
+    }
   },
   Effect.mapError(workStorage("Could not keep the Task's budget"))
 )
@@ -109,8 +145,10 @@ export const liftsBudgetStop = (
 
 const spentScopeSql = (sql: SqlClient.SqlClient, scope: SpentScope) => {
   if ("runId" in scope)
-    return sql`budget.budget_id = (SELECT json_extract(run.metadata_json, '$.run_policy.budget_id')
-      FROM chat_runs AS run WHERE run.run_id = ${scope.runId})`
+    return sql`(budget.budget_id = (SELECT json_extract(run.metadata_json, '$.run_policy.budget_id')
+        FROM chat_runs AS run WHERE run.run_id = ${scope.runId})
+      OR item.item_id = (SELECT json_extract(run.metadata_json, '$.run_context.task.item_id')
+        FROM chat_runs AS run WHERE run.run_id = ${scope.runId}))`
   if ("sessionId" in scope)
     return sql`item.home_session_id = ${scope.sessionId} AND item.runs_in = 'chat'`
   return sql`item.item_id = ${scope.itemId}`
@@ -489,11 +527,52 @@ export const makeWorkSourceSql = (sql: SqlClient.SqlClient): WorkSourceSql => ({
       const rows = yield* sql<{ readonly item_id: string; readonly source: string }>`
         SELECT item_id, source FROM space_task_sources
         WHERE ${sql.in("item_id", itemIds)} ORDER BY created_at, source_key`
+      const decoded: Array<{ readonly itemId: string; readonly source: TaskSourceRecord }> = []
+      const connectionItemIds = new Set<string>()
       for (const row of rows) {
         const source = yield* decodeJson(TaskSourceRecordSchema, row.source)
-        const list = result.get(row.item_id) ?? []
-        list.push(source)
-        result.set(row.item_id, list)
+        decoded.push({ itemId: row.item_id, source })
+        if (source.kind === SOURCE_KIND.connection_item) connectionItemIds.add(source.item_id)
+      }
+      const itemMap = new Map<
+        string,
+        {
+          readonly source: string
+          readonly title: string
+          readonly sender: string | null
+          readonly url: string | null
+        }
+      >()
+      if (connectionItemIds.size > 0) {
+        const items = yield* sql<{
+          readonly item_id: string
+          readonly source: string
+          readonly title: string
+          readonly sender: string | null
+          readonly thread_key: string
+        }>`SELECT item_id, source, title, sender, thread_key FROM connection_items
+          WHERE ${sql.in("item_id", [...connectionItemIds])}`
+        for (const item of items) {
+          itemMap.set(item.item_id, {
+            source: item.source,
+            title: item.title,
+            sender: item.sender,
+            url:
+              item.source === SIGNAL_SOURCE.github ? (githubItemUrl(item.thread_key) ?? null) : null
+          })
+        }
+      }
+      for (const { itemId, source } of decoded) {
+        const enriched =
+          source.kind === SOURCE_KIND.connection_item
+            ? (() => {
+                const detail = itemMap.get(source.item_id)
+                return detail === undefined ? source : { ...source, item: detail }
+              })()
+            : source
+        const list = result.get(itemId) ?? []
+        list.push(enriched)
+        result.set(itemId, list)
       }
       return result
     },
@@ -551,17 +630,6 @@ export const readTaskResults = Effect.fn("SqliteWorkStore.readTaskResults")(
   Effect.mapError(workStorage("Could not read Task results"))
 )
 
-export const assertCurrentTaskRevision = Effect.fn("WorkHistory.assertCurrentTaskRevision")(
-  function* (sql: SqlClient.SqlClient, itemId: string, revision: string | null) {
-    const rows = yield* sql`SELECT 1 FROM space_tasks AS task WHERE task.item_id = ${itemId}
-      AND task.item_id || ':' || COALESCE(
-        (SELECT MAX(version) FROM space_task_revisions WHERE item_id = task.item_id), 0
-      ) = ${revision}`
-    if (rows.length === 0)
-      return yield* workError("conflict", "Task evidence changed; read the Task again")
-  }
-)
-
 export interface WorkItemRow {
   readonly history_revision: string | null
   readonly item_id: string
@@ -574,6 +642,7 @@ export interface WorkItemRow {
   readonly status: string
   readonly owner: string
   readonly runs_in: string
+  readonly work_mode: string
   readonly token_budget: number | null
   readonly blocked: number
   readonly waiting_on: string | null
@@ -591,7 +660,7 @@ export interface WorkItemRow {
 }
 
 const WORK_ITEM_COLUMNS =
-  "item_id,task_ref,space_id,home_session_id,stable_key,text,body,status,owner,runs_in,token_budget,blocked,waiting_on,due_at,next_attempt_at,created_at,updated_at,completed_at,created_by,seq,block_count,capture".split(
+  "item_id,task_ref,space_id,home_session_id,stable_key,text,body,status,owner,runs_in,work_mode,token_budget,blocked,waiting_on,due_at,next_attempt_at,created_at,updated_at,completed_at,created_by,seq,block_count,capture".split(
     ","
   )
 

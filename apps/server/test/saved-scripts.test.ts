@@ -584,10 +584,19 @@ describe("saved Code Mode scripts", () => {
         nestedCall: (req) => Effect.succeed({ kind: "run", toolCallId: req.toolCallId }),
         retryVerdict: () => Effect.succeed({ kind: "allow" }),
         awaitingDecision: () => Effect.succeed(false),
-        activeChildRuns: () => Effect.succeed([])
+        activeChildRuns: () => Effect.succeed([]),
+        agents: () => Effect.succeed([]),
+        executions: () => Effect.succeed([])
       })
       const host = {
-        executionProfile: { hash: "profile-1", model: "test" },
+        executionProfile: {
+          hash: "profile-1",
+          modes: {
+            work: { changesState: true },
+            code: { changesState: true },
+            research: { changesState: false }
+          }
+        },
         tool: () => Promise.resolve({ ok: true }),
         agent: () => Promise.resolve({}),
         changesState: () => false,
@@ -650,7 +659,7 @@ describe("saved Code Mode scripts", () => {
             expect(manageTool).toBeDefined()
             if (saveTool === undefined || manageTool === undefined) return
 
-            const makeCtx = (kind: (typeof ACTOR)[keyof typeof ACTOR]) => {
+            const makeCtx = (actor: Record<string, unknown>) => {
               const raw: unknown = {
                 toolCallId: "tc-1",
                 signal: new AbortController().signal,
@@ -658,20 +667,73 @@ describe("saved Code Mode scripts", () => {
                 run: {
                   runId: "run-1",
                   sessionId: "sess-1",
-                  authority: { actor: { kind } }
+                  authority: { actor }
                 }
               }
               return raw as never
             }
-            const personCtx = makeCtx(ACTOR.person)
-            const autoCtx = makeCtx(ACTOR.automation)
+            const personCtx = makeCtx({ kind: ACTOR.person, session_id: "sess-1", turn_id: "t-1" })
+            const personAgentCtx = makeCtx({
+              kind: ACTOR.agent,
+              mode: "code",
+              parent_run_id: "run-0",
+              root: ACTOR.person
+            })
+            const autoCtx = makeCtx({
+              kind: ACTOR.automation,
+              automation_id: "auto-1",
+              purpose: "user_automation",
+              handler: null
+            })
+            const taskWorkerCtx = makeCtx({
+              kind: ACTOR.taskWorker,
+              item_id: "task-1",
+              space_id: "space-1"
+            })
+            const autoAgentCtx = makeCtx({
+              kind: ACTOR.agent,
+              mode: "work",
+              parent_run_id: "run-0",
+              root: ACTOR.automation
+            })
+            const taskAgentCtx = makeCtx({
+              kind: ACTOR.agent,
+              mode: "code",
+              parent_run_id: "run-0",
+              root: ACTOR.taskWorker
+            })
+            const unrecordedCtx = makeCtx({ kind: ACTOR.unrecorded })
 
-            await expect(
-              saveTool.execute(
-                { slug: "auto-spam", description: "Automation tries to create", code: "return 1" },
-                autoCtx
-              )
-            ).rejects.toThrow("Unattended Automation runs cannot create or overwrite")
+            for (const blockedCtx of [
+              autoCtx,
+              taskWorkerCtx,
+              autoAgentCtx,
+              taskAgentCtx,
+              unrecordedCtx
+            ]) {
+              await expect(
+                saveTool.execute(
+                  { slug: "auto-spam", description: "Unattended save", code: "return 1" },
+                  blockedCtx
+                )
+              ).rejects.toThrow("Unattended runs cannot create or overwrite saved scripts.")
+              await expect(
+                manageTool.execute({ slug: "auto-spam", action: "archive" }, blockedCtx)
+              ).rejects.toThrow("Unattended runs cannot rollback, archive, delete, or clear")
+            }
+
+            await saveTool.execute(
+              {
+                slug: "person-delegate-ok",
+                description: "Person sub-agent can save",
+                code: "return { ok: true }"
+              },
+              personAgentCtx
+            )
+            await manageTool.execute(
+              { slug: "person-delegate-ok", action: "archive" },
+              personAgentCtx
+            )
 
             await expect(
               saveTool.execute(

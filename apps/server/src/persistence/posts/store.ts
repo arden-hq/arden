@@ -12,6 +12,7 @@ export class PostStoreError extends Schema.TaggedError<PostStoreError>()("PostSt
 export interface PostInput {
   readonly automationId: AutomationId
   readonly attemptId: number
+  readonly toolCallId?: string | undefined
   readonly lease: JobLeaseRef
   readonly runId: string
   readonly spaceId?: string | undefined
