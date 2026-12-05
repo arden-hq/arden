@@ -96,7 +96,7 @@ export type AutomationJobHandler =
   | { readonly handler: HandlerItemOwnerId; readonly handlerItem?: HandlerItem }
   | { readonly handler: "chat_summaries" }
   | {
-      readonly handler: "events"
+      readonly handler: "events" | "check_in"
       readonly itemIds: ReadonlyArray<string>
       readonly eventCount: number
       readonly rules: ReadonlyArray<string>

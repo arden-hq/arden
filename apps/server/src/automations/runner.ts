@@ -593,7 +593,7 @@ export const withScreenedEvents = (
   return {
     ...job,
     payload:
-      payload.handler === SYSTEM_HANDLER.events
+      payload.handler === SYSTEM_HANDLER.events || payload.handler === SYSTEM_HANDLER.checkIn
         ? {
             ...payload,
             itemIds: screened.itemIds,

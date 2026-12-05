@@ -43,7 +43,9 @@ const claimBatchPolicy = (row: {
   if (
     row.attempt_count === 0 &&
     (row.source === AUTOMATION_OCCURRENCE.event || row.source === AUTOMATION_OCCURRENCE.manual) &&
-    (isUserAutomationPurpose(row.purpose) || row.handler === SYSTEM_HANDLER.events)
+    (isUserAutomationPurpose(row.purpose) ||
+      row.handler === SYSTEM_HANDLER.events ||
+      row.handler === SYSTEM_HANDLER.checkIn)
   )
     return "waiting_events"
   return "none"

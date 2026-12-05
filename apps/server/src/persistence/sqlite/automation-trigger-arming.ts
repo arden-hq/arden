@@ -77,6 +77,7 @@ export const loadQuietChat = Effect.fn("SqliteAutomationStore.loadQuietChat")(fu
     SELECT seq, role, created_at, search_text AS text FROM session_messages
     WHERE session_id = ${sessionId}
       AND ${chatActivitySql(sql, sql`message_json`)}
+      AND json_type(message_json, '$.post') IS NULL
     ORDER BY seq DESC
     LIMIT 200
   `

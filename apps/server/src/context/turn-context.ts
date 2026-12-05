@@ -129,7 +129,11 @@ interface TurnContextInput {
 
 const memoryReaderOf = (actor: Actor): RunMemoryReader | undefined => {
   if (actor.kind === ACTOR.person) return "owner"
-  if (actor.kind === ACTOR.automation && actor.handler === SYSTEM_HANDLER.events) return "worker"
+  if (
+    actor.kind === ACTOR.automation &&
+    (actor.handler === SYSTEM_HANDLER.events || actor.handler === SYSTEM_HANDLER.checkIn)
+  )
+    return "worker"
   return undefined
 }
 

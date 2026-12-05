@@ -30,7 +30,8 @@ export const SYSTEM_HANDLER = {
   dailySummary: "daily_summary",
   wikiMaintenance: "wiki_maintenance",
   chatSummaries: "chat_summaries",
-  events: "events"
+  events: "events",
+  checkIn: "check_in"
 } as const
 export type SystemHandlerId = (typeof SYSTEM_HANDLER)[keyof typeof SYSTEM_HANDLER]
 const SYSTEM_HANDLER_IDS: ReadonlyArray<SystemHandlerId> = Object.values(SYSTEM_HANDLER)
@@ -42,6 +43,7 @@ export type AutomationId = typeof AutomationId.Type
 
 export const DAILY_SUMMARY_AUTOMATION_ID = AutomationId.make("builtin-daily-summary")
 export const EVENTS_AUTOMATION_ID = AutomationId.make("builtin-urgent-events")
+export const CHECK_IN_AUTOMATION_ID = AutomationId.make("builtin-check-in")
 
 export {
   ITEM_EVENTS,

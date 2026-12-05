@@ -8,6 +8,7 @@ import type { HandlerItemDataOf } from "../../persistence/automations/handler-it
 import { AUTOMATION_EVENT_TYPE } from "@arden-hq/protocol/automations"
 import {
   AutomationId,
+  CHECK_IN_AUTOMATION_ID,
   EVENTS_AUTOMATION_ID,
   ITEM_EVENTS,
   SYSTEM_HANDLER
@@ -65,6 +66,14 @@ const DEFAULT_EVENTS_RULE =
 const DEFAULT_APPROACHING_RULE =
   "A meeting, deadline or event coming up where preparing context, notes or follow-ups would help. Not solo blocks, reminders or routine holds."
 
+const DEFAULT_CHECK_IN_CHAT_RULE =
+  "A real conversation where the user left a concrete unaddressed follow-up, deadline, or decision that needs background prep. Not greetings, quick Q&A, or chats already wrapped up."
+
+const DEFAULT_CHECK_IN_CAPTURE_RULE =
+  "A quick capture with a concrete note, task, deadline, reference, or screenshot worth checking. Not empty or accidental captures."
+
+const CHECK_IN_MAX_POSTS = 2
+
 const TIDY_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "session_read",
   "session_search_transcripts",
@@ -114,11 +123,16 @@ const batchItemChoices = (
     ? "This run has no batch item refs."
     : `Valid item_refs for this batch: ${batchItems.map((item) => item.ref).join(", ")}.`
 
-const makePostMessageTool = (services: SystemHandlerToolServices) =>
-  createTool({
+const makePostMessageTool = (
+  services: SystemHandlerToolServices,
+  limits?: { readonly maxPosts: number; readonly onePerSpace: boolean }
+) => {
+  const postedSpaces = new Set<string>()
+  let postedCount = 0
+  return createTool({
     name: POST_MESSAGE_TOOL,
     description:
-      "Post one message to the user in a Space's chat. Say what arrived, from whom, what they need to do and by when, in two or three sentences, with a clickable link to the source. Leave space_ref out if no Space fits. Add task only for work Arden can do. In a batch covering different Spaces or topics, call post_message once per Space/topic and pass item_refs for the items each post covers.",
+      "Post one message to the user in a Space's chat. Say what matters, why now, and what to do next in two or three sentences, with clickable links to sources. Leave space_ref out if no Space fits. Add task only for work Arden can do. In a batch covering different Spaces or topics, call post_message once per Space/topic and pass item_refs for the items each post covers.",
     parameters: Schema.toStandardSchemaV1(PostMessageInputSchema),
     metadata: {
       display_name: "Post a message",
@@ -132,6 +146,14 @@ const makePostMessageTool = (services: SystemHandlerToolServices) =>
       internal_catalog: true
     },
     execute: async (input) => {
+      if (limits !== undefined && postedCount >= limits.maxPosts)
+        throw new ToolExecutionError(
+          `This run already posted ${postedCount} messages (maximum ${limits.maxPosts}). Stop posting and finish the run.`,
+          {
+            preview: "Post limit reached",
+            retryable: false
+          }
+        )
       let spaceId: string | undefined
       if (input.space_ref !== undefined) {
         const space = await Effect.runPromise(services.spaces.getByRef(input.space_ref))
@@ -147,6 +169,15 @@ const makePostMessageTool = (services: SystemHandlerToolServices) =>
         }
         spaceId = space.space_id
       }
+      const spaceKey = spaceId ?? "main"
+      if (limits?.onePerSpace === true && postedSpaces.has(spaceKey))
+        throw new ToolExecutionError(
+          "This run already posted to that Space. Post at most once per Space in a run.",
+          {
+            preview: "Duplicate Space post",
+            retryable: false
+          }
+        )
       if (
         input.item_refs === undefined &&
         services.batchItems.length > 0 &&
@@ -161,7 +192,11 @@ const makePostMessageTool = (services: SystemHandlerToolServices) =>
         )
       }
       if (input.item_refs !== undefined) {
-        if (input.item_refs.length === 0 && !services.hasNonItemEvents)
+        if (
+          input.item_refs.length === 0 &&
+          services.batchItems.length > 0 &&
+          !services.hasNonItemEvents
+        )
           throw new ToolExecutionError(
             `item_refs cannot be empty. ${batchItemChoices(services.batchItems)}`,
             {
@@ -231,6 +266,8 @@ const makePostMessageTool = (services: SystemHandlerToolServices) =>
         text,
         ...(task === undefined ? {} : { task })
       }
+      postedCount += 1
+      postedSpaces.add(spaceKey)
       return {
         result: JSON.stringify(normalized),
         preview: "Message ready",
@@ -238,18 +275,27 @@ const makePostMessageTool = (services: SystemHandlerToolServices) =>
       }
     }
   })
-
-const withPostMessageTool = (base: Toolset, services: SystemHandlerToolServices): Toolset => {
-  const bindPostToolset = createToolset([makePostMessageTool(services)], {
-    toJsonSchema: (schema: Schema.Constraint): Record<string, unknown> =>
-      Schema.toJsonSchemaDocument(schema).schema,
-    displayTitle: TOOL_DISPLAY_TITLE
-  })
-  return mergeToolsets(base, {
-    toolset: bindPostToolset(undefined),
-    names: new Set([POST_MESSAGE_TOOL])
-  })
 }
+
+const makeWithPostMessageTool =
+  (limits?: { readonly maxPosts: number; readonly onePerSpace: boolean }) =>
+  (base: Toolset, services: SystemHandlerToolServices): Toolset => {
+    const bindPostToolset = createToolset([makePostMessageTool(services, limits)], {
+      toJsonSchema: (schema: Schema.Constraint): Record<string, unknown> =>
+        Schema.toJsonSchemaDocument(schema).schema,
+      displayTitle: TOOL_DISPLAY_TITLE
+    })
+    return mergeToolsets(base, {
+      toolset: bindPostToolset(undefined),
+      names: new Set([POST_MESSAGE_TOOL])
+    })
+  }
+
+const withPostMessageTool = makeWithPostMessageTool()
+const withCheckInPostMessageTool = makeWithPostMessageTool({
+  maxPosts: CHECK_IN_MAX_POSTS,
+  onePerSpace: true
+})
 
 type PostItemResolution =
   | { readonly ok: true; readonly itemIds: ReadonlyArray<string> }
@@ -263,7 +309,7 @@ const resolvePostItemIds = (
 ): PostItemResolution => {
   if (itemRefs !== undefined) {
     if (itemRefs.length === 0)
-      return hasNonItemEvents
+      return batchItemIds.length === 0 || hasNonItemEvents
         ? { ok: true, itemIds: [] }
         : { ok: false, error: "post_message received an empty item_refs list" }
     const byToken = new Map(batchItemIds.map((id) => [connectionItemToken(id), id]))
@@ -299,27 +345,39 @@ const resolvePostItemIds = (
   return { ok: true, itemIds: batchItemIds }
 }
 
-export const makeEventsRunner = (services: {
+interface PostRunnerServices {
   readonly chat: Pick<ChatMessage["Service"], "startAutomation">
   readonly queue: Pick<AutomationQueue["Service"], "prepareRunSession" | "handlerToolResults">
   readonly posts: Pick<PostStore["Service"], "post">
   readonly awaitRun: AwaitAutomationRun
-}): AutomationRunner =>
-  Effect.fn("EventsRunner")(function* (job) {
-    const itemIds = job.payload.handler === SYSTEM_HANDLER.events ? job.payload.itemIds : []
-    const eventCount = job.payload.handler === SYSTEM_HANDLER.events ? job.payload.eventCount : 0
-    if (itemIds.length === 0 && eventCount === 0)
+}
+
+const isPostHandler = (
+  payload: AutomationJobLease["payload"]
+): payload is Extract<AutomationJobLease["payload"], { readonly handler: "events" | "check_in" }> =>
+  payload.handler === SYSTEM_HANDLER.events || payload.handler === SYSTEM_HANDLER.checkIn
+
+const makePostRunner = (
+  services: PostRunnerServices,
+  options: { readonly name: string; readonly requireEvents: boolean }
+): AutomationRunner =>
+  Effect.fn(options.name)(function* (job) {
+    const itemIds = isPostHandler(job.payload) ? job.payload.itemIds : []
+    const eventCount = isPostHandler(job.payload) ? job.payload.eventCount : 0
+    if (options.requireEvents && itemIds.length === 0 && eventCount === 0)
       return jobResult.withoutRun("no_input", "Nothing arrived to check")
     const hasNonItemEvents = eventCount > itemIds.length
     const sessionId =
       job.payload.chatRun?.sessionId ?? (yield* services.queue.prepareRunSession(job))
-    const rules = job.payload.handler === SYSTEM_HANDLER.events ? job.payload.rules : []
+    const rules = isPostHandler(job.payload) ? job.payload.rules : []
+    const ruleHeading =
+      job.payload.handler === SYSTEM_HANDLER.checkIn ? "## Trigger rule" : "## The user's rule"
     const observed = yield* runByRule(services, job, {
       sessionId,
       prompt:
         rules.length === 0
           ? job.payload.prompt
-          : `${job.payload.prompt}\n\n## The user's rule\n${rules.join("\n")}`,
+          : `${job.payload.prompt}\n\n${ruleHeading}\n${rules.join("\n")}`,
       name: job.payload.name
     })
     const run = { chatRunId: observed.runId, chatSessionId: sessionId }
@@ -376,6 +434,12 @@ export const makeEventsRunner = (services: {
     return jobResult.completed("finished", decoded.map(({ post }) => post.text).join("\n\n"), run)
   })
 
+export const makeEventsRunner = (services: PostRunnerServices): AutomationRunner =>
+  makePostRunner(services, { name: "EventsRunner", requireEvents: true })
+
+export const makeCheckInRunner = (services: PostRunnerServices): AutomationRunner =>
+  makePostRunner(services, { name: "CheckInRunner", requireEvents: false })
+
 export const eventsHandler: SystemAutomationHandler<"events"> = {
   spec: {
     automationId: EVENTS_AUTOMATION_ID,
@@ -412,6 +476,71 @@ export const eventsHandler: SystemAutomationHandler<"events"> = {
   tools: withPostMessageTool,
   run: (services) =>
     makeEventsRunner({
+      chat: services.chat,
+      queue: services.queue,
+      posts: services.posts,
+      awaitRun: services.awaitRun
+    })
+}
+
+export const checkInHandler: SystemAutomationHandler<"check_in"> = {
+  spec: {
+    automationId: CHECK_IN_AUTOMATION_ID,
+    name: "Check-in",
+    description:
+      "Check your Spaces daily and after real chats or Memory edits, and post when something concrete is worth moving.",
+    prompt: PROMPTS.checkIn,
+    handler: "check_in",
+    triggers: [
+      { type: "time", schedule: { kind: "daily", at: "09:00", days: "daily" } },
+      {
+        type: "event",
+        event_type: AUTOMATION_EVENT_TYPE.chat_quiet,
+        run_only_if: { kind: "sentence", sentence: DEFAULT_CHECK_IN_CHAT_RULE },
+        condition: {
+          kind: "old",
+          condition: {
+            kind: "compare",
+            field: "chat.your_messages",
+            op: "gte",
+            value: 1
+          }
+        }
+      },
+      {
+        type: "event",
+        event_type: AUTOMATION_EVENT_TYPE.wiki_changed,
+        run_only_if: { kind: "any_event" },
+        condition: {
+          kind: "old",
+          condition: {
+            kind: "compare",
+            field: "change.source",
+            op: "eq",
+            value: "user"
+          }
+        }
+      },
+      {
+        type: "event",
+        event_type: AUTOMATION_EVENT_TYPE.capture_arrived,
+        run_only_if: { kind: "sentence", sentence: DEFAULT_CHECK_IN_CAPTURE_RULE },
+        condition: { kind: "none" }
+      }
+    ],
+    enabled: true,
+    cooldownMinutes: 240,
+    toolScope: "read_only",
+    contextMode: "fresh",
+    chatSession: true,
+    manualRun: true,
+    promptEdit: "fixed",
+    triggerScope: "any",
+    rearmOnSeed: false
+  },
+  tools: withCheckInPostMessageTool,
+  run: (services) =>
+    makeCheckInRunner({
       chat: services.chat,
       queue: services.queue,
       posts: services.posts,

@@ -78,6 +78,7 @@ export const PROMPTS = Object.freeze({
   chatSummary: fixedPrompt("memory/chat-summary.md"),
   dailySummary: fixedPrompt("memory/daily-summary.md"),
   events: fixedPrompt("memory/events.md"),
+  checkIn: fixedPrompt("memory/check-in.md"),
   wikiMaintenance: fixedPrompt("memory/wiki-maintenance.md"),
   taskContinuation: templatePrompt("chat/task-continuation.md", ["task_link"]),
   communication: templatePrompt("context/communication.md", ["role_guidance"]),

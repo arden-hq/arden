@@ -100,20 +100,24 @@ export interface PrefilterFallback {
   readonly eventKeys: ReadonlyArray<string>
 }
 
+export type PrefilterFailurePolicy = "open" | "closed"
+
 type EventVerdict =
   | { readonly kind: "passed"; readonly fellBack: boolean }
-  | { readonly kind: "skipped"; readonly skip: StoredAutomationRunSkip }
+  | { readonly kind: "skipped"; readonly fellBack: boolean; readonly skip: StoredAutomationRunSkip }
 
 const judgeEvent = Effect.fn("Automation.judgeEvent")(function* (
   completion: Pick<StructuredCompletion["Service"], "run">,
   event: AutomationJobPrefilterEvent,
-  owner: string | undefined
+  owner: string | undefined,
+  failurePolicy: PrefilterFailurePolicy
 ): Effect.fn.Return<EventVerdict> {
   if (event.sentences === null) return { kind: "passed", fellBack: false }
   const stateSections = [
     `## event\n\n${markdownValue(event.prompt)}`,
     ...(owner === undefined ? [] : [`## owner\n\n${markdownValue(owner)}`])
   ].join("\n\n")
+  let hadFallback = false
   for (const sentence of event.sentences) {
     const decided = yield* completion
       .run({
@@ -129,17 +133,27 @@ const judgeEvent = Effect.fn("Automation.judgeEvent")(function* (
         Effect.timeout(PREFILTER_TIMEOUT),
         Effect.map((answer) => ({ fellBack: false as const, matches: answer.matches })),
         Effect.catch((error) =>
-          Effect.logWarning("An automation prefilter failed; the event runs", {
-            reason: "reason" in error ? error.reason : "timeout",
-            message: error.message
-          }).pipe(Effect.as({ fellBack: true as const, matches: true }))
+          Effect.logWarning(
+            failurePolicy === "closed"
+              ? "An automation prefilter failed; the event is skipped"
+              : "An automation prefilter failed; the event runs",
+            {
+              reason: "reason" in error ? error.reason : "timeout",
+              message: error.message
+            }
+          ).pipe(Effect.as({ fellBack: true as const, matches: failurePolicy === "open" }))
         )
       )
-    if (decided.fellBack) return { kind: "passed", fellBack: true }
+    if (decided.fellBack) {
+      if (failurePolicy === "open") return { kind: "passed", fellBack: true }
+      hadFallback = true
+      continue
+    }
     if (decided.matches) return { kind: "passed", fellBack: false }
   }
   return {
     kind: "skipped",
+    fellBack: hadFallback,
     skip: {
       reason: AUTOMATION_RUN_SKIP_REASON.prefilter,
       backend: "llm",
@@ -155,7 +169,10 @@ export const screenEventWake = (
   completion: Pick<StructuredCompletion["Service"], "run">,
   ownerOf: (job: AutomationJobLeaseRef) => Effect.Effect<string | undefined> = () =>
     Effect.succeed(undefined),
-  options?: { readonly onFallback?: (fallback: PrefilterFallback) => Effect.Effect<void> }
+  options?: {
+    readonly onFallback?: (fallback: PrefilterFallback) => Effect.Effect<void>
+    readonly failurePolicy?: (job: AutomationJobLeaseRef) => PrefilterFailurePolicy
+  }
 ): ((job: AutomationJobLeaseRef) => Effect.Effect<{
   readonly screen: AutomationEventScreen | undefined
   readonly fellBackCount: number
@@ -169,17 +186,16 @@ export const screenEventWake = (
     )
       return { screen: undefined, fellBackCount: 0 }
     const owner = yield* ownerOf(job)
+    const failurePolicy = options?.failurePolicy?.(job) ?? "open"
     const verdicts = yield* Effect.forEach(
       prefilter.events,
       (event) =>
-        judgeEvent(completion, event, owner).pipe(
+        judgeEvent(completion, event, owner, failurePolicy).pipe(
           Effect.map((verdict) => ({ key: event.key, verdict }) as const)
         ),
       { concurrency: SCREEN_CONCURRENCY }
     )
-    const fellBackKeys = verdicts.flatMap(({ key, verdict }) =>
-      verdict.kind === "passed" && verdict.fellBack ? [key] : []
-    )
+    const fellBackKeys = verdicts.flatMap(({ key, verdict }) => (verdict.fellBack ? [key] : []))
     const fellBackCount = fellBackKeys.length
     if (fellBackCount > 0 && options?.onFallback !== undefined) {
       yield* options.onFallback({
@@ -264,7 +280,8 @@ export class AutomationRuntime extends Context.Service<
       const posts = yield* PostStore
       const completion = yield* StructuredCompletion
       const ownerProfile = (job: AutomationJobLeaseRef) =>
-        job.payload.handler !== SYSTEM_HANDLER.events
+        job.payload.handler !== SYSTEM_HANDLER.events &&
+        job.payload.handler !== SYSTEM_HANDLER.checkIn
           ? Effect.succeed(undefined)
           : wiki.snapshot().pipe(
               Effect.map((snapshot) =>
@@ -281,6 +298,8 @@ export class AutomationRuntime extends Context.Service<
               Effect.orElseSucceed(() => undefined)
             )
       const screenWake = screenEventWake(completion, ownerProfile, {
+        failurePolicy: (job) =>
+          job.payload.handler === SYSTEM_HANDLER.checkIn ? "closed" : "open",
         onFallback: (fallback) =>
           diagnostics.operational({
             code: "automation.prefilter_fallback",

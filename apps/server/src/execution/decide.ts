@@ -9,6 +9,7 @@ import {
   type ToolAction,
   type ToolDefaultApproval
 } from "@arden-hq/protocol/tools"
+import { SYSTEM_HANDLER } from "../persistence/automations/model.js"
 import type { RuleDecision } from "../persistence/permissions/rules.js"
 import {
   ACTOR,
@@ -282,7 +283,10 @@ export const boundary = (authority: RunAuthority, target: Target): BoundaryVerdi
     case "memory_forget":
       return actsAsPerson(authority.actor) ? ALLOW : deniedTo([ASK_USER])
     case "chat_browse":
-      return actsAsPerson(authority.actor) || target.scope === CHAT_BROWSE_SCOPE.space
+      return actsAsPerson(authority.actor) ||
+        target.scope === CHAT_BROWSE_SCOPE.space ||
+        (authority.actor.kind === ACTOR.automation &&
+          authority.actor.handler === SYSTEM_HANDLER.checkIn)
         ? ALLOW
         : deniedTo([{ kind: PATH.tool, name: "session_read" }])
     case "chat": {
