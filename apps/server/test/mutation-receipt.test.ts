@@ -2,7 +2,6 @@ import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { createTool, failedToolResult, ToolExecutionError } from "@arden-hq/loop"
 import { Effect, Layer, Schema } from "effect"
 import { SqlClient } from "effect/unstable/sql"
-import { SqliteClient } from "@effect/sql-sqlite-node"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -11,6 +10,7 @@ import { describe, expect, it } from "vitest"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { recoveredSqlitePersistenceLayer } from "../src/runtime/persistence-layer.js"
+import { testSqlClientLayer } from "./fixtures/temp-database.js"
 import { markRunToolExecutionsUncertainInTransaction } from "../src/persistence/sqlite/tool-terminal.js"
 import {
   attachMutationReceipt,
@@ -130,7 +130,7 @@ describe("mutation receipts", () => {
       recoveredSqlitePersistenceLayer({ dataDir: null, filename }).pipe(
         Layer.provide(PersistenceWriteQueue.layer)
       ),
-      SqliteClient.layer({ filename })
+      testSqlClientLayer(filename)
     )
     try {
       const outcomes = await Effect.runPromise(

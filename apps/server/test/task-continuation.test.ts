@@ -1,7 +1,6 @@
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { SqliteClient } from "@effect/sql-sqlite-node"
 import { Effect, Layer } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { afterAll, beforeAll, expect, it, vi } from "vitest"
@@ -13,6 +12,7 @@ import { recoveredSqlitePersistenceLayer } from "../src/runtime/persistence-laye
 import { makeSpaceJobSql, readTaskWorkerContext } from "../src/persistence/sqlite/space-jobs.js"
 import { SessionLifecycleEvents } from "../src/persistence/sessions/events.js"
 import { inUnitOfWork } from "./fixtures/unit-of-work.js"
+import { testSqlClientLayer } from "./fixtures/temp-database.js"
 import { taskJobId } from "../src/persistence/space-job-id.js"
 import { freePage } from "./fixtures/free-space-page.js"
 
@@ -38,7 +38,7 @@ it("persists the state record atomically and rejects stale edits", async () => {
       recoveredSqlitePersistenceLayer({ dataDir: null, filename }).pipe(
         Layer.provide(PersistenceWriteQueue.layer)
       ),
-      SqliteClient.layer({ filename })
+      testSqlClientLayer(filename)
     )
   const context = {
     in_progress: [{ what: "Airline reply on the missed connection", handle: "case A7" }],
@@ -227,7 +227,7 @@ it("a wait on something external ends when its booked check comes due, not befor
             recoveredSqlitePersistenceLayer({ dataDir: null, filename }).pipe(
               Layer.provide(PersistenceWriteQueue.layer)
             ),
-            SqliteClient.layer({ filename })
+            testSqlClientLayer(filename)
           )
         )
       )

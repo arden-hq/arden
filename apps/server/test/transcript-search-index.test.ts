@@ -1,5 +1,4 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { SqliteClient } from "@effect/sql-sqlite-node"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -13,7 +12,7 @@ import { Persistence } from "../src/persistence/service.js"
 import { TranscriptQueries } from "../src/persistence/transcript/queries.js"
 import { transcriptSearchText } from "../src/persistence/transcript/search-text.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
-import { sqlitePersistenceLayer } from "./fixtures/temp-database.js"
+import { sqlitePersistenceLayer, testSqlClientLayer } from "./fixtures/temp-database.js"
 
 const AT = "2026-11-12T09:00:00.000Z"
 
@@ -28,7 +27,7 @@ const openAt = <A, E>(
           sqlitePersistenceLayer({ dataDir: null, filename }).pipe(
             Layer.provide(PersistenceWriteQueue.layer)
           ),
-          SqliteClient.layer({ filename })
+          testSqlClientLayer(filename)
         )
       )
     )

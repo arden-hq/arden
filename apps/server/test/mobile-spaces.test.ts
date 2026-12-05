@@ -1,7 +1,6 @@
 import { LOCAL_CAPABILITY_HEADER } from "@arden-hq/protocol/daemon"
 import { MobileSpacesSchema } from "@arden-hq/protocol/effect/mobile"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { SqliteClient } from "@effect/sql-sqlite-node"
 import { Effect, Layer, ManagedRuntime, Schema } from "effect"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -13,7 +12,11 @@ import { SessionReadState } from "../src/persistence/sessions/read-state.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 import { startServerWithLocalAccess } from "../src/server.js"
-import { sqlitePersistenceLayer, withTempDatabase } from "./fixtures/temp-database.js"
+import {
+  sqlitePersistenceLayer,
+  testSqlClientLayer,
+  withTempDatabase
+} from "./fixtures/temp-database.js"
 import { setup } from "./post-delivery-kit.js"
 
 const access = {
@@ -52,7 +55,7 @@ it("mobile spaces surfaces unread state, timestamp, and preview line for Events 
       sqlitePersistenceLayer({ dataDir: null, filename: databasePath }).pipe(
         Layer.provide(PersistenceWriteQueue.layer)
       ),
-      SqliteClient.layer({ filename: databasePath })
+      testSqlClientLayer(databasePath)
     )
     const store = ManagedRuntime.make(persistence)
     const ids = await store.runPromise(

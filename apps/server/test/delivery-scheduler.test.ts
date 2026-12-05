@@ -13,8 +13,11 @@ import {
 } from "../src/runtime/delivery-scheduler.js"
 import type { Outbox } from "../src/runtime/outbox.js"
 import { setup as setupPostDelivery } from "./post-delivery-kit.js"
-import { sqlitePersistenceLayer, withTempDatabaseFile } from "./fixtures/temp-database.js"
-import { SqliteClient } from "@effect/sql-sqlite-node"
+import {
+  sqlitePersistenceLayer,
+  testSqlClientLayer,
+  withTempDatabaseFile
+} from "./fixtures/temp-database.js"
 
 describe("DeliveryScheduler", () => {
   it("drains an enqueued row while idle in under 100ms via notify without waiting for the 30s sweep", async () => {
@@ -261,7 +264,7 @@ describe("DeliveryScheduler", () => {
         Layer.provide(PersistenceWriteQueue.layer)
       )
       const runtime = CommunicationDeliveryRuntime.pipe(Layer.provide(storage))
-      const testLayer = Layer.mergeAll(storage, runtime, SqliteClient.layer({ filename })).pipe(
+      const testLayer = Layer.mergeAll(storage, runtime, testSqlClientLayer(filename)).pipe(
         Layer.provideMerge(deliverySchedulerLayer)
       )
 
@@ -314,7 +317,7 @@ describe("DeliveryScheduler", () => {
       const testLayer = Layer.mergeAll(
         storage,
         PersistenceWriteQueue.layer,
-        SqliteClient.layer({ filename })
+        testSqlClientLayer(filename)
       ).pipe(Layer.provideMerge(spyLayer))
 
       await Effect.runPromise(

@@ -1,4 +1,3 @@
-import { SqliteClient } from "@effect/sql-sqlite-node"
 import type { OperationalEvent } from "@arden-hq/protocol/daemon"
 import { sha256Hex } from "@arden-hq/std/hash"
 import { mkdtemp, rm } from "node:fs/promises"
@@ -22,6 +21,7 @@ import { recoveredSqlitePersistenceLayer } from "../../src/runtime/persistence-l
 import { TerminalSessions } from "../../src/terminals/service.js"
 import { toSendInput } from "../../src/work/arrivals-runtime.js"
 import { noModelProvider } from "./no-model-provider.js"
+import { testSqlClientLayer } from "./temp-database.js"
 
 const at = "2026-11-01T00:00:00.000Z"
 
@@ -41,10 +41,7 @@ export const arrivalsLayer = (options: {
   readonly runner: ChatRunner
   readonly events?: Array<OperationalEvent>
   readonly lifecycle?: Layer.Layer<never>
-}): Layer.Layer<
-  SqlitePersistence | ChatMessage | SqlClient.SqlClient | SqliteClient.SqliteClient,
-  StorageStartupError
-> =>
+}): Layer.Layer<SqlitePersistence | ChatMessage | SqlClient.SqlClient, StorageStartupError> =>
   ChatMessage.layer({ runner: options.runner }).pipe(
     Layer.provide(noModelProvider),
     Layer.provide(TerminalSessions.layer),
@@ -61,7 +58,7 @@ export const arrivalsLayer = (options: {
         )
       )
     ),
-    Layer.provideMerge(SqliteClient.layer({ filename: options.filename }))
+    Layer.provideMerge(testSqlClientLayer(options.filename))
   )
 
 export const openTurn: ChatRunner = async function* ({ signal }) {

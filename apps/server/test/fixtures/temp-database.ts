@@ -1,9 +1,10 @@
-import { SqliteClient } from "@effect/sql-sqlite-node"
+import { makeSqliteThreadClient } from "@arden-hq/sqlite-thread"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Layer } from "effect"
-import type { SqlClient } from "effect/unstable/sql"
+import { Reactivity } from "effect/unstable/reactivity"
+import { SqlClient } from "effect/unstable/sql"
 
 import type { StorageStartupError } from "../../src/persistence/service.js"
 import type { SqlitePersistence } from "../../src/persistence/sqlite/layer.js"
@@ -31,6 +32,11 @@ export const withTempDatabaseFile = async <A>(
   }
 }
 
+export const testSqlClientLayer = (filename: string): Layer.Layer<SqlClient.SqlClient> =>
+  Layer.effect(SqlClient.SqlClient, makeSqliteThreadClient({ filename })).pipe(
+    Layer.provide(Reactivity.layer)
+  )
+
 export const runTestDatabase = <A, E>(
   filename: string,
   body: Effect.Effect<A, E, SqlitePersistence | SqlClient.SqlClient>
@@ -42,7 +48,7 @@ export const runTestDatabase = <A, E>(
           sqlitePersistenceLayer({ dataDir: null, filename }).pipe(
             Layer.provide(PersistenceWriteQueue.layer)
           ),
-          SqliteClient.layer({ filename })
+          testSqlClientLayer(filename)
         )
       )
     )

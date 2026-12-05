@@ -2,7 +2,6 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Layer } from "effect"
-import { SqliteClient } from "@effect/sql-sqlite-node"
 import { SqlClient } from "effect/unstable/sql"
 import { describe, expect, it } from "vitest"
 
@@ -28,14 +27,14 @@ import {
   makeSubScriptRunner
 } from "../src/workflows/saved-script-exec.js"
 import { executeScriptAttempt } from "../src/workflows/script-attempt.js"
-import { sqlitePersistenceLayer } from "./fixtures/temp-database.js"
+import { sqlitePersistenceLayer, testSqlClientLayer } from "./fixtures/temp-database.js"
 
 const makeLayer = (filename: string) =>
   sqlitePersistenceLayer({ dataDir: null, filename }).pipe(
     Layer.provide(PersistenceWriteQueue.layer),
     Layer.provideMerge(
       Layer.merge(
-        SqliteClient.layer({ filename }),
+        testSqlClientLayer(filename),
         diagnosticsLayer({
           startupPhase: () => {},
           migration: () => {},

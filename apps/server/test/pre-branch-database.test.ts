@@ -1,5 +1,4 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { SqliteClient } from "@effect/sql-sqlite-node"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -16,7 +15,7 @@ import { migrateAtStartup } from "../src/persistence/sqlite/schema-init.js"
 import { TranscriptQueries } from "../src/persistence/transcript/queries.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 import { transcriptSearchText } from "../src/persistence/transcript/search-text.js"
-import { sqlitePersistenceLayer } from "./fixtures/temp-database.js"
+import { sqlitePersistenceLayer, testSqlClientLayer } from "./fixtures/temp-database.js"
 
 const AT = "2026-11-12T09:00:00.000Z"
 const LAST_PRE_BRANCH_VERSION = 201
@@ -147,7 +146,7 @@ it("opens a database and search file written before the simplification without l
             sqlitePersistenceLayer({ dataDir: null, filename }).pipe(
               Layer.provide(PersistenceWriteQueue.layer)
             ),
-            SqliteClient.layer({ filename })
+            testSqlClientLayer(filename)
           )
         )
       )

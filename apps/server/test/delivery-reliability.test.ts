@@ -4,13 +4,12 @@ import { join } from "node:path"
 import type { OperationalEvent } from "@arden-hq/protocol/daemon"
 import { Effect, Layer } from "effect"
 import { SqlClient } from "effect/unstable/sql"
-import { SqliteClient } from "@effect/sql-sqlite-node"
 import { describe, expect, it } from "vitest"
 import { InboxStore } from "../src/persistence/inbox/store.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 import { diagnosticsLayer } from "../src/runtime/diagnostics.js"
-import { sqlitePersistenceLayer } from "./fixtures/temp-database.js"
+import { sqlitePersistenceLayer, testSqlClientLayer } from "./fixtures/temp-database.js"
 
 const at = "2026-09-22T00:00:00.000Z"
 
@@ -26,7 +25,7 @@ const makeStorage = (filename: string, events: Array<OperationalEvent>) =>
         })
       )
     ),
-    SqliteClient.layer({ filename })
+    testSqlClientLayer(filename)
   )
 
 const insertSession = (

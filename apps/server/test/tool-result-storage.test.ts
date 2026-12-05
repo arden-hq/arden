@@ -1,7 +1,6 @@
 import { isComputerStep } from "@arden-hq/protocol/computer"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import type { ToolResult } from "@arden-hq/loop"
-import { SqliteClient } from "@effect/sql-sqlite-node"
 import { Effect, Layer } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { readdir, rm } from "node:fs/promises"
@@ -25,6 +24,7 @@ import { ToolExecutionStore, type ToolExecutionIdentity } from "../src/persisten
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 import { recoveredSqlitePersistenceLayer } from "../src/runtime/persistence-layer.js"
 import { SessionFileCleanup } from "../src/storage/session-file-cleanup.js"
+import { testSqlClientLayer } from "./fixtures/temp-database.js"
 import { inUnitOfWork } from "./fixtures/unit-of-work.js"
 
 import {
@@ -45,7 +45,7 @@ const storage = (rig: Rig, { slim }: { readonly slim: boolean }) =>
       filename: rig.filename,
       managedOutputs: slim ? rig.outputs : undefined
     }).pipe(Layer.provide(PersistenceWriteQueue.layer)),
-    SqliteClient.layer({ filename: rig.filename })
+    testSqlClientLayer(rig.filename)
   )
 
 const settle = (identity: ToolExecutionIdentity, result: ToolResult) =>

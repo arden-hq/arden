@@ -5,13 +5,12 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Cause, Effect, Exit, Layer } from "effect"
 import { SqlClient } from "effect/unstable/sql"
-import { SqliteClient } from "@effect/sql-sqlite-node"
 import { describe, expect, it } from "vitest"
 import { databaseSchema } from "../src/persistence/schema/database.js"
 import { LATEST_SCHEMA_VERSION } from "../src/persistence/migrations/index.js"
 import { StorageStartupError } from "../src/persistence/service.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
-import { sqlitePersistenceLayer } from "./fixtures/temp-database.js"
+import { sqlitePersistenceLayer, testSqlClientLayer } from "./fixtures/temp-database.js"
 import { rebuildSessionTurns } from "../src/persistence/sqlite/turns.js"
 import { diagnosticsLayer } from "../src/runtime/diagnostics.js"
 
@@ -45,7 +44,7 @@ const useInitializedDatabase = <A>(
         Layer.provide(PersistenceWriteQueue.layer),
         Layer.provideMerge(
           Layer.merge(
-            SqliteClient.layer({ filename }),
+            testSqlClientLayer(filename),
             diagnosticsLayer({
               startupPhase: () => {},
               migration: () => {},
