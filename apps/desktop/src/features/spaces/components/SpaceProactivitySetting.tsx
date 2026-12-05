@@ -51,10 +51,10 @@ export function SpaceProactivitySetting({
   };
 
   return (
-    <Section label="When events arrive">
+    <Section label="Proactivity">
       <Select
         size="sm"
-        aria-label="When events arrive"
+        aria-label="Proactivity"
         value={stored}
         options={PROACTIVITY_OPTIONS}
         disabled={!mutable || busy}
