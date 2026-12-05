@@ -1,8 +1,12 @@
 const path = require("node:path");
 const { ipcContract: ipc } = require("./ipc-contract.cjs");
 const { ardenWindowArguments } = require("./renderer-frames.cjs");
-const { FLOAT_OVER_FULLSCREEN_KEEPING_DOCK_ICON } = require("./quick-window.cjs");
 const { watchWindowPresentation } = require("./window-presentation.cjs");
+
+const FLOAT_OVER_FULLSCREEN_KEEPING_DOCK_ICON = {
+  visibleOnFullScreen: true,
+  skipTransformProcessType: true
+};
 
 const ASIDE_DEFAULT_WIDTH = 520;
 const ASIDE_MIN_WIDTH = 400;

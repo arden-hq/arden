@@ -336,7 +336,7 @@ export default [
   },
   {
     files: ["src/**/*.{ts,tsx}"],
-    ignores: ["src/lib/format/shortcut.ts", "src/lib/format/accelerator.ts"],
+    ignores: ["src/lib/format/shortcut.ts"],
     forbid: "Literal[regex.pattern=/[⌘⇧⌥⌃]/]",
     message: "Splitting a shortcut into keycaps is shortcutKeys() in lib/format/shortcut.ts."
   },

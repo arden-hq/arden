@@ -232,12 +232,6 @@ interface ArdenDesktopSignatures {
     describe: (items: readonly import("@/lib/menu/nativeContextMenu").NativeMenuWireItem[]) => void;
     onCommand: (callback: (id: string) => void) => () => void;
   };
-  quickCapture: {
-    close: () => Promise<void>;
-    setShortcut: (accelerator: string) => Promise<boolean>;
-    onSummon: (callback: () => void) => () => void;
-    onDismiss: (callback: () => void) => () => void;
-  };
   speech: {
     prepare: () => Promise<unknown>;
     transcribe: (wav: Uint8Array) => Promise<unknown>;

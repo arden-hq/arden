@@ -102,7 +102,6 @@ select:focus-visible {
 .aside-capsule,
 .aside-capsule__inset,
 .browser-pane,
-.quick-capture-card,
 .arden-tab-indicator,
 .arden-button,
 .arden-icon-button,
@@ -155,17 +154,12 @@ samp {
   text-wrap: wrap;
 }
 
-body.quick-capture-mode,
 body.aside-mode {
   min-width: 0;
   min-height: 0;
   background: transparent;
   -webkit-app-region: drag;
 }
-body.quick-capture-mode input,
-body.quick-capture-mode textarea,
-body.quick-capture-mode button,
-body.quick-capture-mode .quick-capture-card,
 body.aside-mode input,
 body.aside-mode button {
   -webkit-app-region: no-drag;
@@ -185,10 +179,6 @@ body.aside-mode button {
   height: var(--shell-titlebar-height);
   user-select: none;
   -webkit-app-region: drag;
-}
-
-body.quick-capture-mode .window-drag-region {
-  display: none;
 }
 
 /* Electron builds one ordered native region: drag rectangles are unioned,

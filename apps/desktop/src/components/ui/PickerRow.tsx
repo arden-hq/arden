@@ -7,22 +7,6 @@ type PickerRowProps = Omit<ListRowProps, "as" | "selected" | "highlighted"> & {
   children?: ReactNode;
 };
 
-export function PickerList({
-  label,
-  className,
-  children
-}: {
-  label: string;
-  className?: string;
-  children: ReactNode;
-}): React.JSX.Element {
-  return (
-    <div className={className} role="listbox" aria-label={label}>
-      {children}
-    </div>
-  );
-}
-
 export function PickerRow({ active, choice, ...rest }: PickerRowProps): React.JSX.Element {
   return (
     <ListRow

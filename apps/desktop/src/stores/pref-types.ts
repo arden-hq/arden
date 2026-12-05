@@ -58,7 +58,6 @@ export interface Prefs {
   dictationEngine: DictationEngine;
   linkOpenBehavior: LinkOpenBehavior;
   browserPreviewPosition: { x: number; y: number } | null;
-  quickCaptureShortcut: string;
   asideChord: AsideChord;
   asideLanguage: AsideLanguage;
   automaticUpdates: boolean;

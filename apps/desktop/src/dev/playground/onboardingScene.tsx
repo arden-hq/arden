@@ -215,7 +215,6 @@ function makeInitialDraft(savedProvider: ProviderId | null = null): OnboardingDr
     openAtLogin: true,
     keepAwake: true,
     asideChord: ASIDE_CHORD.optCmd,
-    quickCapture: true,
     approvalMode: "safe",
     permissions: {
       fullDisk: "idle",

@@ -129,14 +129,6 @@ export function splitSessionCollections(sessions: readonly SessionListItem[]): S
   };
 }
 
-export async function listRecentPrimarySessionsApi(limit: number): Promise<SessionListItem[]> {
-  const response = await apiDecoded(
-    sessionRoutes.list(sessionListOptions({ limit, scope: "primary" })),
-    sessionDecoders.listResponse
-  );
-  return [...response.sessions];
-}
-
 export async function createSessionApi(
   input: CreateSessionRequest
 ): Promise<CreateSessionResponse> {

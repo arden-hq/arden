@@ -11,7 +11,7 @@
 /* The stage padding is the transparent window margin (ASIDE_STAGE_PAD in
    aside-window.cjs). The window clips at it, so --window-drop and
    --shadow-aside-glow must fade to zero inside it: offset + spread + 1.5 x blur
-   stays under 16px. Quick capture and Hand Note cards share --window-drop. */
+   stays under 16px. */
 .aside-stage {
   display: flex;
   flex-direction: column;

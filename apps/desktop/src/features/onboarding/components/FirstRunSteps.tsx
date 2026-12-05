@@ -13,7 +13,6 @@ import { BlurSwap } from "@/components/ui/BlurSwap";
 import { BareButton, Button } from "@/components/ui/Button";
 import { InlineError } from "@/components/ui/InlineError";
 import { Input } from "@/components/ui/Input";
-import { Kbd } from "@/components/ui/Kbd";
 import { ROW_LIST_HAIRLINES } from "@/components/ui/ListRow";
 import { Swatches, type SwatchOption } from "@/components/ui/Swatches";
 import { SwitchControl } from "@/components/ui/SwitchControl";
@@ -34,15 +33,14 @@ import {
 import { codexHint, type useCodexAccount } from "@/hooks/useCodexAccount";
 import { useDefaultApprovalMode } from "@/hooks/useDefaultApprovalMode";
 import { useMutationState } from "@/hooks/useMutationState";
-import { appBridge, quickCaptureBridge } from "@/lib/desktop/bridge";
+import { appBridge } from "@/lib/desktop/bridge";
 import type { SystemPermissionId, SystemPermissionSnapshot } from "@/lib/desktop/systemPermissions";
-import { formatAccelerator } from "@/lib/format/accelerator";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { SPRING_DISCLOSURE } from "@/lib/motion/tokens";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { ICON } from "@/lib/theme/icons";
 import { ACCENT_PALETTES } from "@/lib/theme/palettes";
-import { DEFAULT_PREFS, useStore, type NotificationLevel, type ThemeChoice } from "@/stores";
+import { useStore, type NotificationLevel, type ThemeChoice } from "@/stores";
 import { ASIDE_CHORD, ASIDE_CHORD_LABEL, type AsideChord } from "@/stores/pref-types";
 import {
   isOnboardingConnectionAdded,
@@ -574,11 +572,8 @@ export function MacStep({
   readonly onRelayStatusChange: (next: RelayStatus) => void;
 }): React.JSX.Element {
   const asideChord = useStore((s) => s.prefs.asideChord);
-  const quickCaptureShortcut = useStore((s) => s.prefs.quickCaptureShortcut);
   const setPref = useStore((s) => s.setPref);
   const { busy: relayBusy, run: runRelay } = useMutationState();
-  const [shortcutBusy, setShortcutBusy] = useState(false);
-  const [shortcutConflict, setShortcutConflict] = useState(false);
 
   const toggleLogin = (next: boolean) => {
     onOpenAtLoginChange(next);
@@ -596,31 +591,6 @@ export function MacStep({
       onRelayStatusChange(updated);
     });
   };
-
-  const quickEnabled = quickCaptureShortcut !== "";
-  const toggleQuickCapture = (next: boolean) => {
-    if (shortcutBusy) return;
-    const target = next ? DEFAULT_PREFS.quickCaptureShortcut : "";
-    setShortcutBusy(true);
-    setShortcutConflict(false);
-    void quickCaptureBridge()
-      .setShortcut(target)
-      .then((ok) => {
-        if (ok) {
-          setPref("quickCaptureShortcut", target);
-          return;
-        }
-        if (next) setShortcutConflict(true);
-      })
-      .catch(() => {
-        if (next) setShortcutConflict(true);
-      })
-      .finally(() => setShortcutBusy(false));
-  };
-
-  const displayedShortcut = formatAccelerator(
-    quickEnabled ? quickCaptureShortcut : DEFAULT_PREFS.quickCaptureShortcut
-  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -653,7 +623,7 @@ export function MacStep({
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <span className="px-1 text-metadata font-medium text-muted">Global shortcuts</span>
+        <span className="px-1 text-metadata font-medium text-muted">Global shortcut</span>
         <div className={GROUP_CARD_CLASS}>
           <div className="flex items-center justify-between gap-3 px-3 py-3">
             <div className="min-w-0">
@@ -666,26 +636,6 @@ export function MacStep({
               options={ASIDE_CHORD_OPTIONS}
               onChange={(next) => setPref("asideChord", next)}
             />
-          </div>
-
-          <div className="flex items-center justify-between gap-3 px-3 py-3">
-            <div className="min-w-0">
-              <div className="text-label font-medium text-ink">Quick capture</div>
-              <div className="text-metadata text-muted">
-                {shortcutConflict
-                  ? "Shortcut is already used by another app"
-                  : "Save a quick note anywhere"}
-              </div>
-            </div>
-            <div className="flex items-center gap-3 shrink-0">
-              <Kbd keys={displayedShortcut} aria-label={displayedShortcut} />
-              <SwitchControl
-                checked={quickEnabled}
-                disabled={shortcutBusy}
-                aria-label="Quick capture shortcut"
-                onChange={toggleQuickCapture}
-              />
-            </div>
           </div>
         </div>
       </div>

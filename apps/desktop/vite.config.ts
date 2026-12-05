@@ -64,7 +64,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: fileURLToPath(new URL("./src/index.html", import.meta.url)),
-        quickCapture: fileURLToPath(new URL("./src/quick-capture.html", import.meta.url)),
         aside: fileURLToPath(new URL("./src/aside.html", import.meta.url)),
       },
     },

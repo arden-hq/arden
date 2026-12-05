@@ -193,12 +193,6 @@ const ipcContract = {
   favicons: {
     get: invoke("favicons:get", 1)
   },
-  quickCapture: {
-    close: invoke("quick:close", 0),
-    setShortcut: invoke("quick:setShortcut", 1),
-    onSummon: event("quick:summon"),
-    onDismiss: event("quick:dismiss")
-  },
   speech: {
     prepare: invoke("speech:prepare", 0, "main-window"),
     transcribe: invoke("speech:transcribe", 1, "main-window")

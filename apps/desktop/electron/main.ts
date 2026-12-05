@@ -13,7 +13,6 @@ import {
   clipboard,
   crashReporter,
   dialog,
-  globalShortcut,
   ipcMain,
   nativeImage,
   nativeTheme,
@@ -76,7 +75,6 @@ import {
   createNotificationSettingsQuery
 } from "./notification-access.cjs";
 import { redactText, systemName } from "./problem-report.cjs";
-import { DEFAULT_QUICK_SHORTCUT, createQuickWindow } from "./quick-window.cjs";
 import { downloadUrl, releaseChannel } from "./release-channel.cjs";
 import { keepHiddenRenderersLive } from "./renderer-frames.cjs";
 import { createServerSupervisor, resolveDesktopDataRoot } from "./server-supervisor.ts";
@@ -315,15 +313,6 @@ const contextMenus = createContextMenus({
 const pageUrl = (file: string): string =>
   isDev ? new URL(file, devServerUrl).toString() : rendererUrl(file);
 const openChat = (sessionId: string): void => dockMenu.openChat(sessionId);
-const quickCapture = createQuickWindow({
-  BrowserWindow,
-  globalShortcut,
-  screen,
-  url: pageUrl("quick-capture.html"),
-  getMainWindow,
-  contextMenus,
-  openLink: links.open
-});
 const haptic = createHaptic();
 const asideWindow = createAsideWindow({
   BrowserWindow,
@@ -526,9 +515,7 @@ async function startApp(): Promise<void> {
     bundleId: app.isPackaged ? APP_BUNDLE_ID : undefined,
     restart: () => void appLifecycle.requestRestart(),
     isTrustedAppSender: (event) =>
-      trust.isTrustedSender(event) &&
-      (event.sender === getMainWindow()?.webContents ||
-        event.sender === quickCapture.current()?.webContents)
+      trust.isTrustedSender(event) && event.sender === getMainWindow()?.webContents
   });
   codexAuth = createCodexAuth({
     safeStorage,
@@ -600,7 +587,6 @@ async function startApp(): Promise<void> {
     vault,
     links,
     contextMenus,
-    quickCapture,
     haptic,
     asideHost,
     dockMenu,
@@ -645,13 +631,7 @@ async function startApp(): Promise<void> {
   goMenu.reset();
   updates.start();
   updates.installMenu();
-  quickCapture.warm();
   asideHost.start();
-  if (!quickCapture.setShortcut(DEFAULT_QUICK_SHORTCUT)) {
-    console.warn(
-      `[arden] failed to register default global shortcut ${DEFAULT_QUICK_SHORTCUT} — already in use?`
-    );
-  }
   app.on("activate", mainWindow.revealIfHidden);
 }
 
@@ -716,7 +696,6 @@ app.on("will-quit", () => {
   dockIcon.stop();
   serviceTray.stop();
   codexAuth?.dispose();
-  globalShortcut.unregisterAll();
   asideHost?.dispose();
   browser.dispose();
   vaultHost?.close();

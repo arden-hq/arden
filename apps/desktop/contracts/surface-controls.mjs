@@ -400,7 +400,6 @@ export default [
       ...TESTS,
       "src/components/ui/ValueTrigger.tsx",
       "src/components/ui/Select.tsx",
-      "src/app/QuickCapture.tsx",
       "src/components/domain/SpacePill.tsx",
       "src/features/chat/automation/AutomationApprovalCard.tsx"
     ],

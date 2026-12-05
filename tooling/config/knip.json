@@ -32,7 +32,6 @@
     },
     "apps/desktop": {
       "entry": [
-        "src/app/quick-capture-main.tsx!",
         "src/app/aside-main.tsx!",
         "src/dev/*.tsx",
         "src/global.d.ts!",

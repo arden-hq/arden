@@ -55,9 +55,6 @@
     0 1px 2px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 40%)),
     0 5px 12px -4px light-dark(rgb(0 0 0 / 16%), rgb(0 0 0 / 60%));
   --shadow-window-card: var(--shadow-1), inset 0 1px 0 var(--rim-top), var(--window-drop);
-  --shadow-window-sheet:
-    0 0 0 1px var(--sheet-edge), inset 0 0 0 1px var(--rim), inset 0 1px 0 var(--rim-top),
-    var(--window-drop);
   --shadow-aside-glass:
     var(--aside-glass-rim), 0 0 0 1px light-dark(rgb(0 0 0 / 9%), rgb(0 0 0 / 45%)),
     var(--window-drop);
@@ -468,7 +465,6 @@
 :root {
   --measure-document: 46rem;
   --measure-sheet: 34rem;
-  --setting-error-measure: 260px;
   --review-pane-height: 280px;
   --chat-image-height: 180px;
   --chat-image-width: 220px;

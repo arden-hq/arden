@@ -184,12 +184,6 @@ export interface DesktopContract {
   readonly favicons: {
     readonly get: Invoke<1>;
   };
-  readonly quickCapture: {
-    readonly close: Invoke<0>;
-    readonly setShortcut: Invoke<1>;
-    readonly onSummon: Push;
-    readonly onDismiss: Push;
-  };
   readonly speech: {
     readonly prepare: Invoke<0, "main-window">;
     readonly transcribe: Invoke<1, "main-window">;

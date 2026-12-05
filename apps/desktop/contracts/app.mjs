@@ -45,35 +45,15 @@ export default [
     message: "No utility type stack around Markdown: typeset.css sets the prose."
   },
   {
-    files: ["src/app/main.tsx", "src/app/quick-capture-main.tsx"],
+    files: ["src/app/main.tsx"],
     require:
       "JSXAttribute[name.name='value'] Property[key.name='strokeWidth'][value.name='ICON_STROKE']",
     message: "The root's IconContext seeds strokeWidth: ICON_STROKE, the one weight."
   },
   {
-    files: ["src/app/main.tsx", "src/app/quick-capture-main.tsx"],
+    files: ["src/app/main.tsx"],
     forbid:
       "Property[key.name='strokeWidth'][value.type='Literal'], JSXAttribute[name.name='strokeWidth'] > JSXExpressionContainer > Literal, JSXAttribute[name.name='strokeWidth'][value.type='Literal']",
     message: "No numeric stroke weight at a root: ICON_STROKE is the only number."
-  },
-  {
-    files: ["src/app/QuickCapture.tsx"],
-    require:
-      "JSXAttribute[name.name='initial'] > JSXExpressionContainer > Identifier[name='POSE_SHEET_IN']",
-    message: "The capture card enters from the shared sheet pose (POSE_SHEET_IN)."
-  },
-  {
-    files: ["src/app/QuickCapture.tsx"],
-    require:
-      "JSXAttribute[name.name='transition'] > JSXExpressionContainer > ConditionalExpression[consequent.name='SHEET_EXIT_TRANSITION'][alternate.name='SHEET_ENTER_TRANSITION']",
-    message:
-      "The capture card moves on the shared sheet transitions: SHEET_EXIT_TRANSITION leaving, SHEET_ENTER_TRANSITION arriving."
-  },
-  {
-    files: ["src/app/QuickCapture.tsx"],
-    forbid:
-      "Identifier[name=/^(captureScreen|ResizeObserver|useResizeObserver)$/], MemberExpression[property.name='resize']",
-    message:
-      "Quick Capture neither captures the screen nor resizes its window: the fixed window cannot clip the card."
   }
 ];

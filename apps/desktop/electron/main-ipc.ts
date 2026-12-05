@@ -33,7 +33,6 @@ import { createMainWindow } from "./main-window.cjs";
 import { importMcpOAuthClient, type loadMcpOAuthApps } from "./mcp-oauth-client.cjs";
 import { nativeHelper } from "./native-helpers.ts";
 import { systemName } from "./problem-report.cjs";
-import { createQuickWindow } from "./quick-window.cjs";
 import { downloadUrl } from "./release-channel.cjs";
 import { readReleaseHistory } from "./release-notes.cjs";
 import { createSpeechToText } from "./speech-to-text.cjs";
@@ -65,7 +64,6 @@ export interface MainIpcDeps {
   vault: ReturnType<typeof createVaultHost>;
   links: ReturnType<typeof createLinkRouter>;
   contextMenus: ContextMenuHost;
-  quickCapture: ReturnType<typeof createQuickWindow>;
   haptic: ReturnType<typeof createHaptic>;
   asideHost: ReturnType<typeof createAsideHost>;
   dockMenu: ReturnType<typeof createDockMenu>;
@@ -128,7 +126,6 @@ export function registerMainIpc(deps: MainIpcDeps): void {
     vault,
     links,
     contextMenus,
-    quickCapture,
     haptic,
     asideHost,
     dockMenu,
@@ -296,7 +293,6 @@ export function registerMainIpc(deps: MainIpcDeps): void {
   vault.registerIpc(ipcMain, trust);
   links.registerIpc(ipcMain, trust);
   contextMenus.registerIpc(ipcMain, trust);
-  quickCapture.registerIpc(ipcMain, trust);
   haptic.registerIpc(ipcMain, trust);
   asideHost.registerIpc(ipcMain, trust);
   createSpeechToText({

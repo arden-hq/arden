@@ -12,7 +12,6 @@ import { BrandMark } from "@/components/brand/BrandMark";
 import { Check, ChevronLeft, Plus, RotateCcw } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { Kbd } from "@/components/ui/Kbd";
 import { ROW_LIST_HAIRLINES } from "@/components/ui/ListRow";
 import { Swatches, type SwatchOption } from "@/components/ui/Swatches";
 import { SwitchControl } from "@/components/ui/SwitchControl";
@@ -52,7 +51,6 @@ export interface OnboardingDraft {
   readonly openAtLogin: boolean;
   readonly keepAwake: boolean;
   readonly asideChord: AsideChord;
-  readonly quickCapture: boolean;
   readonly approvalMode: ChatApprovalMode;
   readonly permissions: Readonly<Record<MacPermissionId, MacPermissionState>>;
   readonly connections: Readonly<Record<ConnectionId, boolean>>;
@@ -425,7 +423,7 @@ export function MacStep({
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <span className="px-1 text-metadata font-medium text-muted">Global shortcuts</span>
+        <span className="px-1 text-metadata font-medium text-muted">Global shortcut</span>
         <div className={GROUP_CARD_CLASS}>
           <div className="flex items-center justify-between gap-3 px-3 py-3">
             <div className="min-w-0">
@@ -438,20 +436,6 @@ export function MacStep({
               options={ASIDE_CHORD_OPTIONS}
               onChange={(asideChord) => onPatch({ asideChord })}
             />
-          </div>
-          <div className="flex items-center justify-between gap-3 px-3 py-3">
-            <div className="min-w-0">
-              <div className="text-label font-medium text-ink">Quick capture</div>
-              <div className="text-metadata text-muted">Save a quick note anywhere</div>
-            </div>
-            <div className="flex items-center gap-3 shrink-0">
-              <Kbd keys={["⌘", "⇧", "Space"]} />
-              <SwitchControl
-                checked={draft.quickCapture}
-                aria-label="Quick capture shortcut"
-                onChange={(checked) => onPatch({ quickCapture: checked })}
-              />
-            </div>
           </div>
         </div>
       </div>

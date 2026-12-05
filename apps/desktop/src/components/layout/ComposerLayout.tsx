@@ -29,20 +29,7 @@ const composerBaseMetrics = withCssVars({
   "--composer-overlay-end": "var(--composer-overlay-start)"
 });
 
-const composerCaptureMetrics = withCssVars({
-  "--composer-control-glyph": `${ICON.LG}px`,
-  "--composer-stop-glyph": `${ICON.SM}px`,
-  "--composer-controls-inset": "0px",
-  "--composer-controls-gap": "var(--space-1)",
-  "--composer-end-bearing": "var(--glyph-bearing)",
-  "--composer-end-glyph": "var(--composer-control-glyph)",
-  "--composer-text-inset-start": "var(--space-5)",
-  "--composer-text-inset-end": "var(--space-3)",
-  "--composer-overlay-start": COMPOSER_OVERLAY_START,
-  "--composer-overlay-end": "var(--composer-overlay-start)"
-});
-
-type ComposerLayoutRole = "full" | "compact" | "compact-inline" | "capture";
+type ComposerLayoutRole = "full" | "compact" | "compact-inline";
 
 function roleLayoutClass(role: ComposerLayoutRole): string {
   if (role === "compact-inline") {
@@ -50,9 +37,6 @@ function roleLayoutClass(role: ComposerLayoutRole): string {
   }
   if (role === "compact") {
     return String.raw`[&_.board-composer\_\_input-row]:min-h-0 [&_.board-composer\_\_input-row]:py-2 [&_.board-composer\_\_input-row]:ps-[var(--composer-text-inset-start)] [&_.board-composer\_\_input-row]:pe-[var(--composer-text-inset-end)]`;
-  }
-  if (role === "capture") {
-    return String.raw`[&>.inline-error]:pt-2 [&>.inline-error]:pe-[var(--composer-text-inset-end)] [&>.inline-error]:pb-0 [&>.inline-error]:ps-[var(--composer-text-inset-start)] [&>.board-composer\_\_input-row]:min-h-14 [&>.board-composer\_\_input-row]:flex-none [&>.board-composer\_\_input-row]:items-center [&>.board-composer\_\_input-row]:gap-2 [&>.board-composer\_\_input-row]:py-0 [&>.board-composer\_\_input-row]:pe-[var(--composer-text-inset-end)] [&>.board-composer\_\_input-row]:ps-[var(--composer-text-inset-start)] [&_.board-composer\_\_plain-input]:py-1 [&_.composer-controls\_\_space]:hidden`;
   }
   return "has-[.composer-controls>.toolbar>.composer-toolbar-control:not(:first-child)]:[--composer-overlay-end:calc(var(--composer-overlay-start)+var(--control-size-md)+var(--composer-controls-gap))]";
 }
@@ -70,7 +54,7 @@ export function ComposerLayout({
     <div
       className={clsx(COMPOSER_SHARED_CLASS, roleLayoutClass(role))}
       data-composer-layout={role}
-      style={role === "capture" ? composerCaptureMetrics : composerBaseMetrics}
+      style={composerBaseMetrics}
     >
       {children}
     </div>

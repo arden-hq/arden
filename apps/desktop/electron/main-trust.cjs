@@ -1,6 +1,6 @@
 const { rendererPathOf } = require("./renderer-protocol.ts");
 
-const APP_PAGES = ["index.html", "quick-capture.html", "aside.html"];
+const APP_PAGES = ["index.html", "aside.html"];
 const VISUALIZATION_FRAME = "visualization-frame.html";
 
 /** @typedef {import("electron").IpcMainInvokeEvent | import("electron").IpcMainEvent} IpcEvent */

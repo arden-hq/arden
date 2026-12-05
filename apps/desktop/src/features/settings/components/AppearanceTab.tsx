@@ -1,10 +1,5 @@
-import { useRef, useState } from "react";
-import { Section, Stack } from "@/components/layout/Layout";
+import { Section } from "@/components/layout/Layout";
 import { SettingsRows } from "@/components/layout/SettingsRows";
-import { BlurSwap } from "@/components/ui/BlurSwap";
-import { Button } from "@/components/ui/Button";
-import { InlineError } from "@/components/ui/InlineError";
-import { Kbd } from "@/components/ui/Kbd";
 import { Swatches, type SwatchOption } from "@/components/ui/Swatches";
 import {
   RestoreDefaults,
@@ -15,12 +10,8 @@ import {
   SettingsSwitchRow
 } from "@/features/settings/components/SettingsPage";
 import { INTERFACE_SIZE_RANGE, useInterfaceZoom } from "@/hooks/useInterfaceZoom";
-import { useMutationState } from "@/hooks/useMutationState";
 import { READING_TEXT_SIZES } from "@/hooks/useReadingTextSizeEffect";
 import { READING_WIDTHS } from "@/hooks/useReadingWidthEffect";
-import { quickCaptureBridge } from "@/lib/desktop/bridge";
-import { eventToAccelerator, formatAccelerator } from "@/lib/format/accelerator";
-import { useSubscription } from "@/lib/react/useSubscription";
 import { ACCENT_PALETTES } from "@/lib/theme/palettes";
 import { ASIDE_CHORD, ASIDE_CHORD_LABEL } from "@/stores/pref-types";
 import {
@@ -45,7 +36,6 @@ const APPEARANCE_KEYS = [
   "readingTextSize",
   "reduceMotion",
   "linkOpenBehavior",
-  "quickCaptureShortcut",
   "notificationLevel",
   "automaticUpdates"
 ] as const;
@@ -76,20 +66,12 @@ const ACCENT_SWATCHES: readonly SwatchOption<string>[] = ACCENT_PALETTES.map((p)
   fill: p.light.accent
 }));
 
-const bindQuickCapture = (accelerator: string) => quickCaptureBridge().setShortcut(accelerator);
-
 export function AppearanceTab(): React.JSX.Element {
   const prefs = useStore((s) => s.prefs);
   const setPref = useStore((s) => s.setPref);
   const interfaceZoom = useInterfaceZoom();
 
-  const applyAppearance = async (next: Pick<Prefs, AppearanceKey>) => {
-    const cur = useStore.getState().prefs;
-    if (
-      next.quickCaptureShortcut !== cur.quickCaptureShortcut &&
-      !(await bindQuickCapture(next.quickCaptureShortcut))
-    )
-      throw new Error("The shortcut could not be registered.");
+  const applyAppearance = (next: Pick<Prefs, AppearanceKey>) => {
     for (const key of APPEARANCE_KEYS) setPref(key, next[key]);
   };
 
@@ -185,16 +167,6 @@ export function AppearanceTab(): React.JSX.Element {
             options={LINK_OPENS}
             onChange={(v) => setPref("linkOpenBehavior", v)}
           />
-          <SettingsSettingRow
-            title="Quick capture shortcut"
-            control={
-              <ShortcutRecorder
-                value={prefs.quickCaptureShortcut}
-                bind={bindQuickCapture}
-                onBound={(a) => setPref("quickCaptureShortcut", a)}
-              />
-            }
-          />
           <SettingsSegmentRow
             title="Aside shortcut"
             value={prefs.asideChord}
@@ -214,91 +186,5 @@ export function AppearanceTab(): React.JSX.Element {
         </SettingsRows>
       </Section>
     </>
-  );
-}
-
-function ShortcutKeys({ accelerator }: { accelerator: string }) {
-  if (!accelerator) return "Disabled";
-  return <Kbd keys={formatAccelerator(accelerator)} aria-label={formatAccelerator(accelerator)} />;
-}
-
-function ShortcutRecorder({
-  value,
-  bind,
-  onBound,
-  startRecording = false,
-  onDone
-}: {
-  value: string;
-  bind: (shortcut: string) => Promise<boolean>;
-  onBound: (accelerator: string) => void;
-  startRecording?: boolean;
-  onDone?: (bound: boolean) => void;
-}) {
-  const [recording, setRecording] = useState(startRecording);
-  const { error, fail: setError } = useMutationState();
-  const ref = useRef<HTMLButtonElement>(null);
-
-  useSubscription(() => {
-    if (!recording) return;
-    const previous = value;
-    let bound = false;
-    let active = true;
-    let submitting = false;
-    const released = bind("").catch(() => false);
-
-    const record = async (event: KeyboardEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.key === "Escape") {
-        setRecording(false);
-        onDone?.(false);
-        return;
-      }
-      if (submitting) return;
-      const accelerator = eventToAccelerator(event);
-      if (!accelerator) return;
-      submitting = true;
-      const ok = (await released) && active && (await bind(accelerator).catch(() => false));
-      if (!active) return;
-      if (ok) {
-        bound = true;
-        onBound(accelerator);
-        setError(null);
-      } else {
-        setError(`'${formatAccelerator(accelerator)}' is already in use.`);
-      }
-      setRecording(false);
-      onDone?.(ok);
-    };
-    const handler = (event: KeyboardEvent) => void record(event);
-    window.addEventListener("keydown", handler, true);
-    return () => {
-      active = false;
-      window.removeEventListener("keydown", handler, true);
-      if (!bound) void bind(previous).catch(() => false);
-    };
-  }, [recording]);
-
-  return (
-    <Stack end gap="xs">
-      <Button
-        ref={ref}
-        size="sm"
-        onClick={() => setRecording((r) => !r)}
-        steady
-        active={recording}
-        tone={recording ? "accent" : undefined}
-      >
-        <BlurSwap swapKey={recording ? "recording" : value || "disabled"}>
-          {recording ? "Press a shortcut…" : <ShortcutKeys accelerator={value} />}
-        </BlurSwap>
-      </Button>
-      {error && (
-        <InlineError className="text-right max-w-[var(--setting-error-measure)]">
-          {error}
-        </InlineError>
-      )}
-    </Stack>
   );
 }

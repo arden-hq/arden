@@ -9,7 +9,6 @@ export const serviceBridge = (): Bridge["service"] => window.ardenDesktop.servic
 export const browserBridge = (): Bridge["browser"] => window.ardenDesktop.browser;
 export const vaultBridge = (): Bridge["vault"] => window.ardenDesktop.vault;
 export const linksBridge = (): Bridge["links"] => window.ardenDesktop.links;
-export const quickCaptureBridge = (): Bridge["quickCapture"] => window.ardenDesktop.quickCapture;
 export const asideBridge = (): Bridge["aside"] | undefined => window.ardenDesktop?.aside;
 export const hapticTickBridge = (): Bridge["haptic"]["tick"] | undefined =>
   window.ardenDesktop?.haptic?.tick;
