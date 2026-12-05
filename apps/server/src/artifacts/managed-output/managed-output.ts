@@ -36,15 +36,25 @@ const SPILL_KIND = {
   both: "both"
 } as const
 
+const CONTENT_ENCODING = {
+  raw: "raw",
+  compactJson: "compact_json"
+} as const
+
+const ContentEncodingSchema = Schema.Literals([CONTENT_ENCODING.raw, CONTENT_ENCODING.compactJson])
+type ContentEncoding = (typeof ContentEncodingSchema)["Type"]
+
 const ManagedOutputSpillSchema = Schema.Union([
   Schema.Struct({
-    kind: Schema.Literal(SPILL_KIND.content)
+    kind: Schema.Literal(SPILL_KIND.content),
+    content_encoding: Schema.optionalKey(ContentEncodingSchema)
   }),
   Schema.Struct({
     kind: Schema.Literal(SPILL_KIND.data)
   }),
   Schema.Struct({
-    kind: Schema.Literal(SPILL_KIND.both)
+    kind: Schema.Literal(SPILL_KIND.both),
+    content_encoding: Schema.optionalKey(ContentEncodingSchema)
   })
 ])
 type ManagedOutputSpill = (typeof ManagedOutputSpillSchema)["Type"]
@@ -269,12 +279,23 @@ export const makeManagedOutputWriter = (
     readonly format: "text" | "json"
     readonly meta: ManagedOutputSpill
   } => {
+    const parsedContent = parsedJsonContainer(content)
+    const compactJson =
+      parsedContent !== undefined && JSON.stringify(parsedContent) === content
+        ? parsedContent
+        : undefined
     if (oversizedData && oversizedContent) {
-      return {
-        text: JSON.stringify({ content, data }, null, 2),
-        format: "json",
-        meta: { kind: SPILL_KIND.both }
-      }
+      return compactJson !== undefined
+        ? {
+            text: JSON.stringify({ content: compactJson, data }, null, 2),
+            format: "json",
+            meta: { kind: SPILL_KIND.both, content_encoding: CONTENT_ENCODING.compactJson }
+          }
+        : {
+            text: JSON.stringify({ content, data }, null, 2),
+            format: "json",
+            meta: { kind: SPILL_KIND.both, content_encoding: CONTENT_ENCODING.raw }
+          }
     }
     if (oversizedData) {
       return {
@@ -283,10 +304,17 @@ export const makeManagedOutputWriter = (
         meta: { kind: SPILL_KIND.data }
       }
     }
+    if (compactJson !== undefined) {
+      return {
+        text: JSON.stringify(compactJson, null, 2),
+        format: "json",
+        meta: { kind: SPILL_KIND.content, content_encoding: CONTENT_ENCODING.compactJson }
+      }
+    }
     return {
       text: content,
-      format: parsedJsonContainer(content) !== undefined ? "json" : "text",
-      meta: { kind: SPILL_KIND.content }
+      format: parsedContent !== undefined ? "json" : "text",
+      meta: { kind: SPILL_KIND.content, content_encoding: CONTENT_ENCODING.raw }
     }
   }
 
@@ -356,11 +384,24 @@ export const makeManagedOutputWriter = (
     if (spill === undefined) return input.result
     const saved = await objects.read({ sessionId: input.sessionId, ref: descriptor.ref })
     switch (spill.kind) {
-      case SPILL_KIND.content:
-        return {
-          ...input.result,
-          content: saved
+      case SPILL_KIND.content: {
+        const encoding: ContentEncoding = spill.content_encoding ?? CONTENT_ENCODING.raw
+        switch (encoding) {
+          case CONTENT_ENCODING.raw:
+            return {
+              ...input.result,
+              content: saved
+            }
+          case CONTENT_ENCODING.compactJson: {
+            const parsed = parseJsonTextOrUndefined(saved)
+            if (parsed === undefined) throw new Error("Managed-output content JSON is corrupt")
+            return {
+              ...input.result,
+              content: JSON.stringify(parsed)
+            }
+          }
         }
+      }
       case SPILL_KIND.data: {
         const parsed = parseJsonTextOrUndefined(saved)
         if (!isJsonObject(parsed)) throw new Error("Managed-output data payload is corrupt")
@@ -375,13 +416,27 @@ export const makeManagedOutputWriter = (
         if (!isJsonObject(parsed)) throw new Error("Managed-output combined payload is corrupt")
         const rawContent = parsed["content"]
         const rawData = parsed["data"]
-        if (typeof rawContent !== "string" || !isJsonObject(rawData)) {
+        if (rawContent === undefined || !isJsonObject(rawData)) {
           throw new Error("Managed-output combined payload is corrupt")
         }
-        return {
-          ...input.result,
-          content: rawContent,
-          data: rawData
+        const encoding: ContentEncoding = spill.content_encoding ?? CONTENT_ENCODING.raw
+        switch (encoding) {
+          case CONTENT_ENCODING.raw: {
+            if (typeof rawContent !== "string") {
+              throw new Error("Managed-output combined payload is corrupt")
+            }
+            return {
+              ...input.result,
+              content: rawContent,
+              data: rawData
+            }
+          }
+          case CONTENT_ENCODING.compactJson:
+            return {
+              ...input.result,
+              content: JSON.stringify(rawContent),
+              data: rawData
+            }
         }
       }
     }
