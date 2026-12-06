@@ -15,6 +15,9 @@ const EFFORT_ORDER: ReadonlyArray<string> = [
 export const OUTPUT_LIMIT_DELIVERY = { sent: "sent", omitted: "omitted" } as const
 
 export const REASONING_ALLOWANCE_TOKENS = 4_096
+export const COMPACTION_THINKING_ALLOWANCE_TOKENS = 32_768
+export const COMPACTION_WINDOW_DIVISOR = 4
+export const COMPACTION_COLD_EFFORT_CAP = "low"
 
 export type OutputLimitDelivery = (typeof OUTPUT_LIMIT_DELIVERY)[keyof typeof OUTPUT_LIMIT_DELIVERY]
 
@@ -54,6 +57,60 @@ export const capReasoningEffort = ({
     declared.includes(effort)
   )
   return lower ?? assigned
+}
+
+export const isLowerReasoningEffort = (
+  candidate: string | undefined,
+  baseline: string | undefined
+): boolean => {
+  if (candidate === undefined || candidate === baseline) return false
+  const candidateIndex = EFFORT_ORDER.indexOf(candidate)
+  if (candidateIndex < 0) return false
+  if (baseline === undefined)
+    return candidateIndex <= EFFORT_ORDER.indexOf(COMPACTION_COLD_EFFORT_CAP)
+  const baselineIndex = EFFORT_ORDER.indexOf(baseline)
+  return baselineIndex >= 0 && candidateIndex < baselineIndex
+}
+
+export const compactionOutputLimit = ({
+  targetTokens,
+  contextWindow,
+  effort,
+  outputCap,
+  availableWindow
+}: {
+  readonly targetTokens: number
+  readonly contextWindow: number
+  readonly effort: string | undefined
+  readonly outputCap: number | undefined
+  readonly availableWindow?: number | undefined
+}): number => {
+  const windowQuarter = Math.max(1, Math.floor(contextWindow / COMPACTION_WINDOW_DIVISOR))
+  const desired =
+    effort === THINKING_OFF ? targetTokens * 2 : targetTokens + COMPACTION_THINKING_ALLOWANCE_TOKENS
+  const bounded = Math.min(
+    desired,
+    windowQuarter,
+    outputCap ?? Number.POSITIVE_INFINITY,
+    availableWindow === undefined ? Number.POSITIVE_INFINITY : Math.max(1, availableWindow)
+  )
+  return Math.max(1, bounded)
+}
+
+export const compactionMinimumWarmOutput = ({
+  targetTokens,
+  contextWindow,
+  effort,
+  outputCap
+}: {
+  readonly targetTokens: number
+  readonly contextWindow: number
+  readonly effort: string | undefined
+  readonly outputCap: number | undefined
+}): number => {
+  const fullReserve = compactionOutputLimit({ targetTokens, contextWindow, effort, outputCap })
+  if (effort === THINKING_OFF) return Math.min(fullReserve, Math.max(1, targetTokens))
+  return Math.min(fullReserve, Math.max(targetTokens, Math.floor(fullReserve / 2)))
 }
 
 export const sideCallOutputLimit = ({

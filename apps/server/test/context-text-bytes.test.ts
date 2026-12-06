@@ -4,7 +4,8 @@ import {
   MODEL_PROVIDER_PROTOCOL,
   ToolChoice,
   type ChatMessage,
-  type ModelProvider
+  type ModelProvider,
+  type ModelProviderRequest
 } from "@arden-hq/loop"
 import { CONTEXT_COMPACTION_STATUS } from "@arden-hq/protocol/context"
 import { DEFAULT_INTELLIGENCE_SETTINGS, DEFAULT_LIMIT_SETTINGS } from "@arden-hq/protocol/settings"
@@ -122,17 +123,17 @@ const dummyPlanLimits: PlanLimitsSource = {
 
 const makeSnapshot = (
   sessionId: string,
-  modelId: string,
   messages: ReadonlyArray<StoredMessageEnvelope>,
-  ownerIds: ReadonlyArray<string>
+  ownerIds: ReadonlyArray<string>,
+  runAssignment: ContextCompactionSnapshot["runAssignment"] = null
 ): ContextCompactionSnapshot => ({
   sessionId,
   sessionRef: `ref-${sessionId}`,
-  runId: null,
-  modelId,
-  reasoningEffort: "none",
+  sourceSessionRef: undefined,
+  runId: runAssignment === null ? null : "run-1",
+  runAssignment,
   contextGeneration: 1,
-  contextVersion: 1,
+  contextVersion: "1:1:1:1",
   messages,
   ownerWords: new Set(ownerIds),
   metadata: {}
@@ -141,6 +142,8 @@ const makeSnapshot = (
 const makeDepsLayer = (options: {
   readonly provider: ModelProvider
   readonly modelId: string
+  readonly reasoningEffort?: string | null
+  readonly hardLimit?: number
   readonly planLimits?: PlanLimitsSource
   readonly store: Partial<ContextCompactionStore["Service"]>
 }) =>
@@ -162,11 +165,15 @@ const makeDepsLayer = (options: {
     Layer.succeed(
       ModelStore,
       partialService<ModelStore["Service"]>("ModelStore", {
-        selection: () => Effect.succeed({ modelId: options.modelId, reasoningEffort: "none" }),
+        selection: () =>
+          Effect.succeed({
+            modelId: options.modelId,
+            reasoningEffort: options.reasoningEffort ?? "none"
+          }),
         contextBudget: ({ messageCount }) =>
           Effect.succeed({
             model_id: options.modelId,
-            hard_limit: 128_000,
+            hard_limit: options.hardLimit ?? 128_000,
             compaction_trigger: 100_000,
             input_tokens: 70_000,
             message_count: messageCount,
@@ -326,9 +333,7 @@ describe("I-06 Fix 4: messageTextBytes excludes opaque blobs across planning and
                 modelId: "test-model",
                 store: {
                   snapshot: () =>
-                    Effect.succeed(
-                      makeSnapshot("s-1", "test-model", shortSource, ["u-1", "u-2", "u-3"])
-                    ),
+                    Effect.succeed(makeSnapshot("s-1", shortSource, ["u-1", "u-2", "u-3"])),
                   commit: () => {
                     throw new Error("commit must not be called when text did not shrink")
                   }
@@ -362,15 +367,13 @@ describe("I-06 Fix 4: messageTextBytes excludes opaque blobs across planning and
                 provider: staticProvider("Short summary."),
                 modelId: "test-model",
                 store: {
-                  snapshot: () =>
-                    Effect.succeed(makeSnapshot("s-1", "test-model", largeMetaSource, ["u-1"])),
+                  snapshot: () => Effect.succeed(makeSnapshot("s-1", largeMetaSource, ["u-1"])),
                   commit: ({ handoff }) =>
                     Effect.sync(() => {
                       committed = true
                       return {
-                        compactionId: handoff.messageId,
+                        sessionId: "s-1",
                         contextGeneration: 2,
-                        contextVersion: 1,
                         messagesBefore: largeMetaSource.length,
                         messagesAfter: 1 + tailMessages.length,
                         messages: [handoff.envelope, ...tailMessages]
@@ -459,9 +462,7 @@ describe("I-06 Fix 4: messageTextBytes excludes opaque blobs across planning and
             planLimits: dummyPlanLimits,
             store: {
               snapshot: () =>
-                Effect.succeed(
-                  makeSnapshot("s-idle", modelId, messages, ["u-1", "u-2", "u-3", "u-4"])
-                )
+                Effect.succeed(makeSnapshot("s-idle", messages, ["u-1", "u-2", "u-3", "u-4"]))
             }
           })
         )
@@ -469,5 +470,113 @@ describe("I-06 Fix 4: messageTextBytes excludes opaque blobs across planning and
     )
     expect(committed).toBe(true)
     expect(decisions.at(-1)?.decision).toBe("ran")
+  })
+
+  it("manual compaction resolves chat reasoningEffort for warm cache replay", async () => {
+    const modelId = "gemini-4-neon"
+    const messages: ReadonlyArray<StoredMessageEnvelope> = [
+      storedMessage("u-1", ROLE.user, "U1 ".repeat(1_000)),
+      storedMessage("a-1", ROLE.assistant, "A1 ".repeat(1_000)),
+      storedMessage("u-2", ROLE.user, "U2 ".repeat(1_000)),
+      storedMessage("a-2", ROLE.assistant, "A2 ".repeat(1_000)),
+      storedMessage("u-3", ROLE.user, "Recent question"),
+      storedMessage("a-3", ROLE.assistant, "Recent answer")
+    ]
+    const seen: Array<ModelProviderRequest> = []
+    const provider: ModelProvider = {
+      protocolVersion: MODEL_PROVIDER_PROTOCOL,
+      capabilities: () => ({ hostedTools: [], structuredOutput: "native" }),
+      stream: (request) => {
+        seen.push(request)
+        return [
+          {
+            _tag: "Completed",
+            message: {
+              role: ROLE.assistant,
+              content: "Compact handoff.",
+              tool_calls: null,
+              reasoning_content: null
+            },
+            finish_reason: "stop",
+            usage: { prompt_tokens: 100, completion_tokens: 50 },
+            model: request.model
+          }
+        ]
+      }
+    }
+    const replay: ReadonlyArray<ChatMessage> = messages.slice(0, -1).map((m) => ({
+      role: m.role === ROLE.user ? ROLE.user : ROLE.assistant,
+      message_id: m.message_id,
+      content: String(m.content)
+    }))
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const service = yield* ContextCompaction
+        service.rememberRequest({
+          sessionId: "s-warm",
+          provider,
+          startedAt: Date.now() - 5_000,
+          request: {
+            model: modelId,
+            reasoningEffort: "medium",
+            messages: [{ role: ROLE.system, content: "system" }, ...replay],
+            tools: [],
+            deferredTools: [],
+            toolChoice: ToolChoice.AUTO,
+            cacheScope: "tree-warm",
+            renderInteraction: () => ""
+          },
+          response: {
+            _tag: "Completed",
+            message: {
+              role: ROLE.assistant,
+              content: "Recent answer",
+              tool_calls: null,
+              reasoning_content: null
+            },
+            finish_reason: "stop",
+            usage: { prompt_tokens: 10_000, cache_read_tokens: 560_000, completion_tokens: 200 },
+            model: modelId
+          }
+        })
+        return yield* service.manual("s-warm")
+      }).pipe(
+        Effect.provide(
+          ContextCompaction.layer.pipe(
+            Layer.provide(
+              makeDepsLayer({
+                provider,
+                modelId,
+                reasoningEffort: "medium",
+                hardLimit: 1_000_000,
+                store: {
+                  snapshot: () =>
+                    Effect.succeed(makeSnapshot("s-warm", messages, ["u-1", "u-2", "u-3"])),
+                  commit: ({ handoff }) =>
+                    Effect.succeed({
+                      sessionId: "s-warm",
+                      contextGeneration: 2,
+                      messagesBefore: messages.length,
+                      messagesAfter: 3,
+                      messages: [handoff.envelope, ...messages.slice(-2)]
+                    })
+                }
+              })
+            )
+          )
+        )
+      )
+    )
+    expect(result.status).toBe(CONTEXT_COMPACTION_STATUS.compacted)
+    expect(seen).toHaveLength(1)
+    expect({
+      cacheScope: seen[0]?.cacheScope,
+      reasoningEffort: seen[0]?.reasoningEffort,
+      maxOutputTokens: seen[0]?.maxOutputTokens
+    }).toEqual({
+      cacheScope: "tree-warm",
+      reasoningEffort: "medium",
+      maxOutputTokens: DEFAULT_INTELLIGENCE_SETTINGS.summaryMaxTokens + 32_768
+    })
   })
 })

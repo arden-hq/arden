@@ -62,7 +62,7 @@ import { WorkStore } from "../../persistence/work/store.js"
 import { ServerToolRegistry } from "../../tools/registry.js"
 import { makeSourceReferences } from "../../tools/source-references.js"
 import { Wiki } from "../../wiki/service.js"
-import { badRequest, orNotFound, serviceUnavailable, storeErrorToHttp } from "../errors.js"
+import { badRequest, HttpReplyError, orNotFound, storeErrorToHttp } from "../errors.js"
 import { defineRoutes } from "../route.js"
 import { modelSettingsResponse } from "./models.js"
 
@@ -75,7 +75,7 @@ const policyResponse = (policy: ToolPolicy) => ({
 
 const compactionError = (cause: ContextCompactionError) =>
   cause.reason === CONTEXT_COMPACTION_FAILURE.provider
-    ? serviceUnavailable()
+    ? new HttpReplyError({ status: 503, cause })
     : storeErrorToHttp({ reason: cause.reason, message: cause.message })
 
 const compactionResponse = (result: ManualCompactionResult) => {

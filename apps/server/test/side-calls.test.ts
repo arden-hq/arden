@@ -8,7 +8,10 @@ import { summarizeContext } from "../src/context/planner.js"
 import { ModelCatalog } from "../src/models/catalog.js"
 import type { ModelHost } from "../src/models/host.js"
 import { ModelProviderService } from "../src/models/provider.js"
-import { REASONING_ALLOWANCE_TOKENS } from "../src/models/side-call.js"
+import {
+  COMPACTION_THINKING_ALLOWANCE_TOKENS,
+  REASONING_ALLOWANCE_TOKENS
+} from "../src/models/side-call.js"
 import { StructuredCompletion } from "../src/models/structured-completion.js"
 import { makeSettingsRuntime } from "../src/persistence/models/settings.js"
 import { ModelStore } from "../src/persistence/models/store.js"
@@ -212,18 +215,22 @@ describe("a side call's effort and output limit", () => {
   describe("a compaction summary", () => {
     const summary = async (input: {
       readonly reasoningEffort: string | null
+      readonly declaredEfforts?: ReadonlyArray<string>
       readonly contextWindow: number
+      readonly summaryTargetTokens?: number
       readonly outputCap?: number
+      readonly outputLimit?: "sent" | "omitted"
     }) => {
-      const model = recording("Handoff: planning a trip to Lisbon.")
+      const model = recording("Handoff: planning a trip to Lisbon.", input.outputLimit)
       await summarizeContext({
         provider: model.provider,
         model: "m",
         reasoningEffort: input.reasoningEffort,
+        declaredEfforts: input.declaredEfforts,
         sessionRef: "chat-1",
-        sourceText: "x".repeat(500_000),
+        sourceText: "x".repeat(1_000_000),
         contextWindow: input.contextWindow,
-        maxOutputTokens: 1_500,
+        summaryTargetTokens: input.summaryTargetTokens ?? 1_500,
         outputCap: input.outputCap,
         onResponse: () => undefined
       })
@@ -231,33 +238,58 @@ describe("a side call's effort and output limit", () => {
         const source = request.messages[1]?.content
         return {
           limit: request.maxOutputTokens,
+          effort: request.reasoningEffort,
           sourceChars: typeof source === "string" ? source.length : undefined
         }
       })
     }
 
-    it("leaves room for thinking on top of the handoff, however small the window", async () => {
+    it("reserves thinking headroom on large windows while bounding small windows to a quarter", async () => {
       expect(await summary({ reasoningEffort: "none", contextWindow: 131_072 })).toEqual([
-        { limit: 1_500, sourceChars: (131_072 - 1_500 - 2_000) * 3 }
+        { limit: 3_000, effort: "none", sourceChars: (131_072 - 3_000 - 2_000) * 3 }
       ])
-      expect(await summary({ reasoningEffort: null, contextWindow: 131_072 })).toEqual([
+      expect(
+        await summary({
+          reasoningEffort: "medium",
+          declaredEfforts: ["minimal", "low", "medium", "high"],
+          contextWindow: 1_000_000,
+          summaryTargetTokens: 3_200,
+          outputCap: 65_536
+        })
+      ).toEqual([
         {
-          limit: 1_500 + REASONING_ALLOWANCE_TOKENS,
-          sourceChars: (131_072 - 1_500 - REASONING_ALLOWANCE_TOKENS - 2_000) * 3
+          limit: 3_200 + COMPACTION_THINKING_ALLOWANCE_TOKENS,
+          effort: "low",
+          sourceChars: 1_000_000
+        }
+      ])
+      expect(await summary({ reasoningEffort: null, contextWindow: 32_000 })).toEqual([
+        {
+          limit: 8_000,
+          effort: undefined,
+          sourceChars: (32_000 - 8_000 - 2_000) * 3
         }
       ])
       expect(await summary({ reasoningEffort: "high", contextWindow: 8_192 })).toEqual([
         {
-          limit: 1_500 + REASONING_ALLOWANCE_TOKENS,
-          sourceChars: (8_192 - 1_500 - REASONING_ALLOWANCE_TOKENS - 2_000) * 3
+          limit: 2_048,
+          effort: "high",
+          sourceChars: (8_192 - 2_048 - 2_000) * 3
         }
       ])
     })
 
-    it("stays within the model's output cap", async () => {
+    it("stays within the model's output cap and accounts for omitted wire caps", async () => {
       expect(
         await summary({ reasoningEffort: "high", contextWindow: 131_072, outputCap: 1_000 })
-      ).toEqual([{ limit: 1_000, sourceChars: (131_072 - 1_000 - 2_000) * 3 }])
+      ).toEqual([{ limit: 1_000, effort: "high", sourceChars: (131_072 - 1_000 - 2_000) * 3 }])
+      expect(
+        await summary({
+          reasoningEffort: "medium",
+          contextWindow: 32_000,
+          outputLimit: "omitted"
+        })
+      ).toEqual([{ limit: 8_000, effort: "medium", sourceChars: (32_000 - 1_500 - 2_000) * 3 }])
     })
   })
 })

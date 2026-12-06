@@ -11,12 +11,18 @@ import {
   type ModelProviderRequest
 } from "@arden-hq/loop"
 import { isToolExecution, ROLE } from "@arden-hq/std/message-vocabulary"
+import { utf8Prefix, utf8Suffix } from "@arden-hq/std/text"
 import { Predicate } from "effect"
 import { withUntrustedDataRule } from "../models/instructions.js"
 import {
+  capReasoningEffort,
+  COMPACTION_COLD_EFFORT_CAP,
+  COMPACTION_WINDOW_DIVISOR,
+  compactionMinimumWarmOutput,
+  compactionOutputLimit,
+  isLowerReasoningEffort,
   OUTPUT_LIMIT_DELIVERY,
-  outputLimitDelivery,
-  sideCallOutputLimit
+  outputLimitDelivery
 } from "../models/side-call.js"
 import { compactAnswerBlocks } from "../persistence/transcript/content.js"
 import {
@@ -29,14 +35,67 @@ import { ownerText } from "../persistence/transcript/owner-words.js"
 import { PROMPTS } from "../prompts/catalog.js"
 import { TIME_SINCE_LAST_MESSAGE_CONTEXT } from "./idle-gap.js"
 
-export const HANDOFF_BYTES_PER_TOKEN = 3
+const HANDOFF_BYTES_PER_TOKEN = 3
 
 const DEFAULT_COMPACTION_KEEP_RATIO = 0.2
 const MEDIA_BLOCK_PLACEHOLDER_BYTES = 16
 const MAX_PROMPT_HEADROOM_TOKENS = 2_000
 const HANDOFF_BYTES_PER_WORD = 6
-const HANDOFF_WINDOW_DIVISOR = 4
 const OMITTED_HISTORY = "[oldest history omitted because it did not fit the summarizer context]"
+const OMITTED_MIDDLE = "[middle history omitted because it did not fit the summarizer context]"
+const FIT_HEAD_SHARE = 0.25
+
+export const COMPACTION_SUMMARY_FAILURE = {
+  length: "length",
+  toolCall: "tool_call",
+  continuation: "continuation",
+  empty: "empty",
+  incomplete: "incomplete"
+} as const
+
+export type CompactionSummaryFailureReason =
+  (typeof COMPACTION_SUMMARY_FAILURE)[keyof typeof COMPACTION_SUMMARY_FAILURE]
+
+export type CompactionAttemptMode = "cached" | "standalone" | "rewrite"
+
+export class CompactionSummaryError extends Error {
+  readonly reason: CompactionSummaryFailureReason
+  readonly mode: CompactionAttemptMode
+  readonly finishReason: string | undefined
+  readonly requestedMaxOutputTokens: number
+
+  constructor(input: {
+    readonly reason: CompactionSummaryFailureReason
+    readonly mode: CompactionAttemptMode
+    readonly finishReason?: string | undefined
+    readonly requestedMaxOutputTokens: number
+    readonly message: string
+  }) {
+    super(input.message)
+    this.name = "CompactionSummaryError"
+    this.reason = input.reason
+    this.mode = input.mode
+    this.finishReason = input.finishReason
+    this.requestedMaxOutputTokens = input.requestedMaxOutputTokens
+  }
+}
+
+export const compactionPromptHeadroom = (contextWindow: number): number =>
+  Math.min(
+    MAX_PROMPT_HEADROOM_TOKENS,
+    Math.max(1, Math.floor(contextWindow / COMPACTION_WINDOW_DIVISOR))
+  )
+
+export const compactionTargetTokens = (
+  summaryTargetTokens: number,
+  contextWindow: number,
+  outputCap: number | undefined
+): number =>
+  Math.min(
+    summaryTargetTokens,
+    Math.max(1, Math.floor(contextWindow / COMPACTION_WINDOW_DIVISOR)),
+    outputCap ?? Number.POSITIVE_INFINITY
+  )
 
 export interface CompactionPlan {
   readonly source: ReadonlyArray<StoredMessageEnvelope>
@@ -52,16 +111,20 @@ export interface SummarizeContextInput {
   readonly provider: ModelProvider
   readonly model: string
   readonly reasoningEffort: string | null
+  readonly declaredEfforts?: ReadonlyArray<string> | undefined
   readonly sessionRef: string
   readonly sourceSessionRef?: string | undefined
   readonly sourceText: string
   readonly priorSummary?: string
   readonly contextWindow: number
-  readonly maxOutputTokens: number
+  readonly summaryTargetTokens: number
   readonly outputCap: number | undefined
+  readonly replacedBytes?: number | undefined
+  readonly rewriteOversized?: boolean | undefined
   readonly signal?: AbortSignal
   readonly onResponse: (response: CompletionResponse) => void
   readonly cachedRequest?: ModelProviderRequest | undefined
+  readonly cachedInputTokens?: number | undefined
   readonly fallback?: "standalone" | "none"
 }
 
@@ -460,34 +523,96 @@ const fitSource = (
   contextWindow: number,
   maxOutputTokens: number
 ): string => {
-  const promptHeadroom = Math.min(
-    MAX_PROMPT_HEADROOM_TOKENS,
-    Math.max(1, Math.floor(contextWindow / 4))
-  )
-  const maxChars =
+  const promptHeadroom = compactionPromptHeadroom(contextWindow)
+  const maxBytes =
     Math.max(1, contextWindow - maxOutputTokens - promptHeadroom) * HANDOFF_BYTES_PER_TOKEN
   const prior =
     priorSummary === undefined
       ? ""
       : `[PRIOR HANDOFF — reconcile with newer evidence]\n${priorSummary}`
-  if (source.length === 0 || prior.length >= maxChars) return prior.slice(0, maxChars)
+  const priorBytes = Buffer.byteLength(prior)
+  if (source.length === 0 || priorBytes >= maxBytes) return utf8Prefix(prior, maxBytes)
   const separator = prior.length === 0 ? "" : "\n\n"
-  const available = maxChars - prior.length - separator.length
-  if (available <= 0) return prior.slice(0, maxChars)
-  if (source.length <= available) return `${prior}${separator}${source}`
-  const suffixLength = Math.max(0, available - OMITTED_HISTORY.length - 2)
+  const available = maxBytes - priorBytes - Buffer.byteLength(separator)
+  if (available <= 0) return utf8Prefix(prior, maxBytes)
+  if (Buffer.byteLength(source) <= available) return `${prior}${separator}${source}`
+  if (priorSummary === undefined) {
+    const room = available - Buffer.byteLength(OMITTED_MIDDLE) - 4
+    if (room <= 0) return utf8Prefix(OMITTED_MIDDLE, available)
+    const headBytes = Math.max(1, Math.floor(room * FIT_HEAD_SHARE))
+    const tailBytes = Math.max(0, room - headBytes)
+    const head = utf8Prefix(source, headBytes)
+    const tail = utf8Suffix(source, tailBytes)
+    return `${head}\n\n${OMITTED_MIDDLE}\n\n${tail}`
+  }
+  const suffixBytes = Math.max(0, available - Buffer.byteLength(OMITTED_HISTORY) - 2)
   const recent =
-    suffixLength === 0
-      ? OMITTED_HISTORY.slice(0, available)
-      : `${OMITTED_HISTORY}\n\n${source.slice(-suffixLength)}`
+    suffixBytes === 0
+      ? utf8Prefix(OMITTED_HISTORY, available)
+      : `${OMITTED_HISTORY}\n\n${utf8Suffix(source, suffixBytes)}`
   return `${prior}${separator}${recent}`
 }
+
+const summaryFailure = (
+  response: CompletionResponse | undefined,
+  mode: CompactionAttemptMode,
+  requestedMaxOutputTokens: number
+): CompactionSummaryError | undefined => {
+  const finishReason = response?.finish_reason ?? undefined
+  const fail = (reason: CompactionSummaryFailureReason, detail: string) =>
+    new CompactionSummaryError({
+      reason,
+      mode,
+      finishReason,
+      requestedMaxOutputTokens,
+      message: `Compaction (${mode}, maxOutputTokens=${requestedMaxOutputTokens}) ${detail}`
+    })
+  if (response === undefined)
+    return fail(COMPACTION_SUMMARY_FAILURE.incomplete, "ended without a completion response")
+  if (response.continuation === true)
+    return fail(COMPACTION_SUMMARY_FAILURE.continuation, "returned a continuation response")
+  if (
+    (response.message.tool_calls?.length ?? 0) > 0 ||
+    (response.message.provider_tool_calls?.length ?? 0) > 0
+  )
+    return fail(COMPACTION_SUMMARY_FAILURE.toolCall, "attempted a tool call")
+  if (finishReason === "length")
+    return fail(COMPACTION_SUMMARY_FAILURE.length, "hit output length limit")
+  if (finishReason !== "stop")
+    return fail(
+      COMPACTION_SUMMARY_FAILURE.incomplete,
+      `stopped with finish_reason=${finishReason ?? "null"}`
+    )
+  return undefined
+}
+
+const makeTextOnlyRequest = (
+  model: string,
+  system: string,
+  user: string,
+  effort: string | undefined,
+  label: string
+): ModelProviderRequest => ({
+  model,
+  messages: [
+    { role: ROLE.system, content: system },
+    { role: ROLE.user, content: user }
+  ],
+  tools: [],
+  deferredTools: [],
+  toolChoice: ToolChoice.NONE,
+  renderInteraction: () => {
+    throw new Error(`${label} compaction only carries serialized text`)
+  },
+  ...(effort === undefined ? {} : { reasoningEffort: effort })
+})
 
 const completeSummary = async (
   input: SummarizeContextInput,
   request: ModelProviderRequest,
   instruction: string,
-  maxOutputTokens: number
+  maxOutputTokens: number,
+  mode: CompactionAttemptMode
 ): Promise<string> => {
   input.signal?.throwIfAborted()
   const session = await input.provider.openSession?.()
@@ -511,17 +636,18 @@ const completeSummary = async (
       }
     }
     input.signal?.throwIfAborted()
-    if (
-      response === undefined ||
-      response.continuation === true ||
-      response.finish_reason !== "stop" ||
-      (response.message.tool_calls?.length ?? 0) > 0 ||
-      (response.message.provider_tool_calls?.length ?? 0) > 0
-    )
-      throw new Error("Compaction did not return a complete tool-free handoff")
+    const failure = summaryFailure(response, mode, maxOutputTokens)
+    if (failure !== undefined) throw failure
     const summary =
-      typeof response.message.content === "string" ? response.message.content.trim() : ""
-    if (summary.length === 0) throw new Error("Compaction model returned an empty handoff")
+      typeof response?.message.content === "string" ? response.message.content.trim() : ""
+    if (summary.length === 0)
+      throw new CompactionSummaryError({
+        reason: COMPACTION_SUMMARY_FAILURE.empty,
+        mode,
+        finishReason: response?.finish_reason ?? undefined,
+        requestedMaxOutputTokens: maxOutputTokens,
+        message: `Compaction (${mode}, maxOutputTokens=${maxOutputTokens}) returned an empty handoff`
+      })
     return summary
   } finally {
     await session?.close()
@@ -529,14 +655,25 @@ const completeSummary = async (
 }
 
 export const summarizeContext = async (input: SummarizeContextInput): Promise<string> => {
-  const handoffTokens = Math.min(
-    input.maxOutputTokens,
-    Math.max(1, Math.floor(input.contextWindow / HANDOFF_WINDOW_DIVISOR)),
-    input.outputCap ?? Number.POSITIVE_INFINITY
+  const targetTokens = compactionTargetTokens(
+    input.summaryTargetTokens,
+    input.contextWindow,
+    input.outputCap
   )
-  const requestTokens = sideCallOutputLimit({
-    answerTokens: handoffTokens,
-    effort: input.reasoningEffort ?? undefined,
+  const targetBytes = targetTokens * HANDOFF_BYTES_PER_TOKEN
+  const wrapperBytes = Buffer.byteLength(handoffContent({ ...input, summary: "" }))
+  const summaryTargetBytes = targetBytes - wrapperBytes
+  if (summaryTargetBytes <= 0)
+    throw new Error("Compaction budget cannot fit its recovery reference")
+  const coldEffort = capReasoningEffort({
+    assigned: input.reasoningEffort ?? undefined,
+    cap: COMPACTION_COLD_EFFORT_CAP,
+    declared: input.declaredEfforts ?? []
+  })
+  const standaloneRequestTokens = compactionOutputLimit({
+    targetTokens,
+    contextWindow: input.contextWindow,
+    effort: coldEffort,
     outputCap: input.outputCap
   })
   const capabilities = await resolveModelCapabilities({
@@ -544,57 +681,111 @@ export const summarizeContext = async (input: SummarizeContextInput): Promise<st
     model: input.model
   })
   const tokensActuallySent =
-    outputLimitDelivery(capabilities) === OUTPUT_LIMIT_DELIVERY.sent ? requestTokens : handoffTokens
-  const maxBytes = handoffTokens * HANDOFF_BYTES_PER_TOKEN
-  const summaryBytes = maxBytes - Buffer.byteLength(handoffContent({ ...input, summary: "" }))
-  if (summaryBytes <= 0) throw new Error("Compaction budget cannot fit its recovery reference")
+    outputLimitDelivery(capabilities) === OUTPUT_LIMIT_DELIVERY.sent
+      ? standaloneRequestTokens
+      : targetTokens
   const compactionSystem = withUntrustedDataRule(PROMPTS.compaction)
-  const taskSuffix = `Return only the handoff, targeting at most ${Math.max(1, Math.floor(summaryBytes / HANDOFF_BYTES_PER_WORD))} words and never exceeding ${summaryBytes} UTF-8 bytes. The full transcript is recoverable through session_search_transcripts and session_read using session_ref ${JSON.stringify(input.sessionRef)}. Include short, distinctive lookup hints for omitted details. Recent messages will also be retained verbatim, so keep their detail concise. Do not call tools.`
-  const standalone: ModelProviderRequest = {
-    model: input.model,
-    messages: [
-      { role: ROLE.system, content: compactionSystem },
-      {
-        role: ROLE.user,
-        content: fitSource(
-          input.sourceText,
-          input.priorSummary,
-          input.contextWindow,
-          tokensActuallySent
-        )
-      }
-    ],
-    tools: [],
-    deferredTools: [],
-    toolChoice: ToolChoice.NONE,
-    renderInteraction: () => {
-      throw new Error("Standalone compaction only carries serialized text")
-    },
-    ...(input.reasoningEffort === null ? {} : { reasoningEffort: input.reasoningEffort })
-  }
-  const instructionFor = (target: ModelProviderRequest): string =>
-    target === standalone ? taskSuffix : `${compactionSystem}\n\n${taskSuffix}`
-  if (input.cachedRequest === undefined && input.fallback === "none")
-    throw new Error("No reusable request for idle compaction")
-  let request = input.cachedRequest ?? standalone
-  let summary: string
-  try {
-    summary = await completeSummary(input, request, instructionFor(request), requestTokens)
-  } catch (cause) {
-    if (input.signal?.aborted === true || input.fallback === "none" || request === standalone)
-      throw cause
-    request = standalone
-    summary = await completeSummary(input, request, instructionFor(request), requestTokens)
-  }
-  if (Buffer.byteLength(handoffContent({ ...input, summary })) > maxBytes) {
-    summary = await completeSummary(
-      input,
-      request,
-      `${instructionFor(request)}\nThe previous candidate was too long. Rewrite more concisely: keep active constraints and next actions; replace historical detail with lookup hints. Stay within the stated budget.`,
-      requestTokens
+  const targetWords = Math.max(1, Math.floor(summaryTargetBytes / HANDOFF_BYTES_PER_WORD))
+  const taskSuffix = `Return only the handoff, targeting at most ${targetWords} words. The full transcript is recoverable through session_search_transcripts and session_read using session_ref ${JSON.stringify(input.sessionRef)}. Include short, distinctive lookup hints for omitted details. Recent messages will also be retained verbatim, so keep their detail concise. Do not call tools.`
+  const standalone = makeTextOnlyRequest(
+    input.model,
+    compactionSystem,
+    fitSource(input.sourceText, input.priorSummary, input.contextWindow, tokensActuallySent),
+    coldEffort,
+    "Standalone"
+  )
+  const warmAvailableWindow =
+    input.cachedInputTokens === undefined
+      ? undefined
+      : input.contextWindow -
+        input.cachedInputTokens -
+        compactionPromptHeadroom(input.contextWindow)
+  const minWarmOutput = compactionMinimumWarmOutput({
+    targetTokens,
+    contextWindow: input.contextWindow,
+    effort: input.reasoningEffort ?? undefined,
+    outputCap: input.outputCap
+  })
+  const warmFits =
+    input.cachedRequest !== undefined &&
+    (warmAvailableWindow === undefined || warmAvailableWindow >= minWarmOutput)
+  if (!warmFits && input.fallback === "none")
+    throw new Error("No reusable request fits the context window for idle compaction")
+
+  const canFallbackToStandalone = (cause: unknown): boolean => {
+    if (input.signal?.aborted === true || input.fallback === "none") return false
+    if (
+      cause instanceof CompactionSummaryError &&
+      cause.reason === COMPACTION_SUMMARY_FAILURE.length
     )
+      return isLowerReasoningEffort(coldEffort, input.reasoningEffort ?? undefined)
+    return true
   }
-  if (Buffer.byteLength(handoffContent({ ...input, summary })) > maxBytes)
-    throw new Error("Compaction handoff still exceeds its byte budget after one rewrite")
-  return summary
+
+  const runInitial = async (): Promise<string> => {
+    if (!warmFits || input.cachedRequest === undefined)
+      return completeSummary(input, standalone, taskSuffix, standaloneRequestTokens, "standalone")
+    const cachedRequestTokens = compactionOutputLimit({
+      targetTokens,
+      contextWindow: input.contextWindow,
+      effort: input.reasoningEffort ?? undefined,
+      outputCap: input.outputCap,
+      availableWindow: warmAvailableWindow
+    })
+    try {
+      return await completeSummary(
+        input,
+        input.cachedRequest,
+        `${compactionSystem}\n\n${taskSuffix}`,
+        cachedRequestTokens,
+        "cached"
+      )
+    } catch (cause) {
+      if (!canFallbackToStandalone(cause)) throw cause
+      return completeSummary(input, standalone, taskSuffix, standaloneRequestTokens, "standalone")
+    }
+  }
+
+  const summary = await runInitial()
+
+  const wrappedBytes = Buffer.byteLength(handoffContent({ ...input, summary }))
+  const maxNextContextBytes =
+    Math.max(1, Math.floor(input.contextWindow / COMPACTION_WINDOW_DIVISOR)) *
+    HANDOFF_BYTES_PER_TOKEN
+  const softRewriteThreshold = Math.min(maxNextContextBytes, targetBytes * 2)
+  const failsShrink = input.replacedBytes !== undefined && wrappedBytes >= input.replacedBytes
+  const needsTighten =
+    input.rewriteOversized !== false && (wrappedBytes > softRewriteThreshold || failsShrink)
+  if (!needsTighten) return summary
+
+  const rewriteTargetBytes =
+    input.replacedBytes !== undefined && input.replacedBytes <= softRewriteThreshold
+      ? Math.max(1, input.replacedBytes - wrapperBytes - 1)
+      : summaryTargetBytes
+  const rewriteTargetWords = Math.max(1, Math.floor(rewriteTargetBytes / HANDOFF_BYTES_PER_WORD))
+  const sourceLineage =
+    input.sourceSessionRef === undefined
+      ? ""
+      : ` and source chat ${JSON.stringify(input.sourceSessionRef)}`
+  const rewriteInstruction = `The previous draft handoff was ${wrappedBytes} UTF-8 bytes, above the target budget. Rewrite only the draft above more concisely, targeting at most ${rewriteTargetWords} words. Keep active objective, constraints, user corrections, accepted decisions, open loops, and distinctive lookup hints for session_ref ${JSON.stringify(input.sessionRef)}${sourceLineage}. Return only the tightened handoff. Do not call tools.`
+  const draftRequest = makeTextOnlyRequest(
+    input.model,
+    compactionSystem,
+    `[DRAFT HANDOFF TO TIGHTEN]\n${summary}`,
+    coldEffort,
+    "Draft rewrite"
+  )
+  try {
+    const rewritten = await completeSummary(
+      input,
+      draftRequest,
+      rewriteInstruction,
+      standaloneRequestTokens,
+      "rewrite"
+    )
+    return Buffer.byteLength(rewritten) < Buffer.byteLength(summary) ? rewritten : summary
+  } catch (cause) {
+    if (input.signal?.aborted === true) throw cause
+    return summary
+  }
 }

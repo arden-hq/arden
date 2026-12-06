@@ -26,8 +26,10 @@ export interface ContextCompactionSnapshot {
   readonly sessionRef: string
   readonly sourceSessionRef: string | undefined
   readonly runId: string | null
-  readonly modelId: string | null
-  readonly reasoningEffort: string | null
+  readonly runAssignment: {
+    readonly modelId: string
+    readonly reasoningEffort: string | null
+  } | null
   readonly messages: ReadonlyArray<StoredMessageEnvelope>
   readonly ownerWords: ReadonlySet<string>
   readonly contextVersion: string

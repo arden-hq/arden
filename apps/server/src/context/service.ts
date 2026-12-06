@@ -20,6 +20,7 @@ import {
   quotaLimits
 } from "../models/plan-limits.js"
 import { ModelProviderService } from "../models/provider.js"
+import { compactionMinimumWarmOutput } from "../models/side-call.js"
 import {
   ContextCompactionStore,
   type ContextCompactionSnapshot,
@@ -43,8 +44,9 @@ import { currentMillis } from "../runtime/clock.js"
 import { Diagnostics } from "../runtime/diagnostics.js"
 import { operationalCauseText } from "../runtime/operational-events.js"
 import {
+  compactionPromptHeadroom,
+  compactionTargetTokens,
   estimateHistoryTokens,
-  HANDOFF_BYTES_PER_TOKEN,
   handoffContent,
   messagesTextBytes,
   messageTextBytes,
@@ -128,6 +130,12 @@ interface SummaryRequest {
   readonly sessionId: string
   readonly provider: ModelProvider
   readonly request: ModelProviderRequest
+  readonly inputTokens?: number | undefined
+}
+
+interface PrefixMatch {
+  readonly request: ModelProviderRequest
+  readonly inputTokens?: number | undefined
 }
 
 interface PrefixInput {
@@ -163,7 +171,11 @@ export type IdleCompactionDecision =
     }
 
 const MIN_IDLE_INPUT_TOKENS = 64_000
+const MIN_IDLE_WINDOW_SHARE = 0.4
 const IDLE_LATE_MS = 60_000
+
+const idleMinInputTokens = (hardLimit: number | undefined): number =>
+  hardLimit === undefined ? MIN_IDLE_INPUT_TOKENS : Math.floor(hardLimit * MIN_IDLE_WINDOW_SHARE)
 
 const replayedAssistant = ({
   content,
@@ -216,10 +228,16 @@ const replayPrefix = (
 class SummaryRequests {
   private readonly requests = new Map<string, SummaryRequest>()
 
-  remember({ sessionId, provider, request }: SummaryRequest): SummaryRequest {
+  remember({ sessionId, provider, request, response }: IdleCompactionRequest): SummaryRequest {
     const { signal: _signal, steering: _steering, ...replay } = request
+    const inputTokens = usageInputTokens(response.usage)
     this.requests.delete(sessionId)
-    const saved = { sessionId, provider, request: { ...replay, messages: [...request.messages] } }
+    const saved: SummaryRequest = {
+      sessionId,
+      provider,
+      request: { ...replay, messages: [...request.messages] },
+      ...(inputTokens > 0 ? { inputTokens } : {})
+    }
     this.requests.set(sessionId, saved)
     if (this.requests.size > 8) {
       const oldest = this.requests.keys().next()
@@ -228,8 +246,14 @@ class SummaryRequests {
     return saved
   }
 
-  prefix(input: PrefixInput): ModelProviderRequest | undefined {
-    return replayPrefix(this.requests.get(input.sessionId), input)
+  prefix(input: PrefixInput): PrefixMatch | undefined {
+    const saved = this.requests.get(input.sessionId)
+    const request = replayPrefix(saved, input)
+    if (request === undefined) return undefined
+    return {
+      request,
+      ...(saved?.inputTokens === undefined ? {} : { inputTokens: saved.inputTokens })
+    }
   }
 
   forget(sessionId: string): void {
@@ -245,11 +269,16 @@ export class IdleCompactionQueue {
     private readonly options: {
       readonly delayMs: number
       readonly isModelEligible?: (modelId: string) => boolean
+      readonly minInputTokens?: (modelId: string) => number | undefined
       readonly report?: (decision: IdleCompactionDecision) => void
     }
   ) {}
 
-  private rejection(input: IdleCompactionRequest, inputTokens: number): string | undefined {
+  private rejection(
+    input: IdleCompactionRequest,
+    inputTokens: number,
+    minTokens: number
+  ): string | undefined {
     if (input.response.finish_reason !== "stop") return "request did not end on stop"
     if (
       (input.response.message.tool_calls?.length ?? 0) > 0 ||
@@ -262,7 +291,7 @@ export class IdleCompactionQueue {
     if (input.request.responseFormat !== undefined) return "structured output request"
     if (input.request.cacheScope === undefined) return "request has no cache scope"
     if ((input.response.usage.cache_read_tokens ?? 0) === 0) return "no cache read"
-    if (inputTokens < MIN_IDLE_INPUT_TOKENS) return "under 64k input tokens"
+    if (inputTokens < minTokens) return "under 40% of context window"
     return undefined
   }
 
@@ -274,7 +303,8 @@ export class IdleCompactionQueue {
     this.cancel(input.sessionId, "chat ran again")
     if (this.options.delayMs <= 0) return
     const inputTokens = usageInputTokens(input.response.usage)
-    const rejection = this.rejection(input, inputTokens)
+    const minTokens = this.options.minInputTokens?.(input.request.model) ?? MIN_IDLE_INPUT_TOKENS
+    const rejection = this.rejection(input, inputTokens, minTokens)
     if (rejection !== undefined) {
       if (inputTokens >= MIN_IDLE_INPUT_TOKENS) this.decide(input.sessionId, "skipped", rejection)
       return
@@ -363,31 +393,31 @@ export const makeIdleCompactor = Effect.fn("ContextCompaction.makeIdleCompactor"
         input.report({ sessionId: candidate.sessionId, decision: "skipped", reason })
       const route = provider.current()
       if (route?.provider !== candidate.provider) return skip("model route changed")
-      const planLimits = route.planLimits
-      if (planLimits === undefined) return skip("provider has no plan meter")
       const now = yield* Clock.currentTimeMillis
       if (now < candidate.dueAt || now - candidate.dueAt > IDLE_LATE_MS)
         return skip("not at its time")
-      const reading = yield* Effect.promise(() => currentPlanReading(planLimits, now))
-      const checkedAt = yield* Clock.currentTimeMillis
-      if (reading === undefined) return skip("no plan reading")
-      if (checkedAt < reading.observedAt || checkedAt - reading.observedAt > IDLE_LATE_MS)
-        return skip("plan reading older than a minute")
-      if (!reading.windows.some((window) => window.resetsAt > checkedAt))
-        return skip("plan reading has no open window")
-      const quota = quotaDecision({
-        reading,
-        limits: quotaLimits(yield* limits.settings()),
-        quotaClass: "background",
-        itemLimitPercent: undefined,
-        now: checkedAt
-      })
-      if (quota.kind !== QUOTA_DECISION.admit) return skip(`quota paused: ${quota.reason}`)
       const snapshot = yield* store.snapshot({ sessionId: candidate.sessionId, purpose: "idle" })
       const selection = yield* models.selection(candidate.sessionId)
       if (selection.modelId === null) return skip("chat has no model")
       const modelId = selection.modelId
-      if (!route.planMeters(modelId)) return skip("chat model is not on the plan")
+      const planLimits = route.planLimits
+      if (planLimits !== undefined && route.planMeters(modelId)) {
+        const reading = yield* Effect.promise(() => currentPlanReading(planLimits, now))
+        const checkedAt = yield* Clock.currentTimeMillis
+        if (reading === undefined) return skip("no plan reading")
+        if (checkedAt < reading.observedAt || checkedAt - reading.observedAt > IDLE_LATE_MS)
+          return skip("plan reading older than a minute")
+        if (!reading.windows.some((window) => window.resetsAt > checkedAt))
+          return skip("plan reading has no open window")
+        const quota = quotaDecision({
+          reading,
+          limits: quotaLimits(yield* limits.settings()),
+          quotaClass: "background",
+          itemLimitPercent: undefined,
+          now: checkedAt
+        })
+        if (quota.kind !== QUOTA_DECISION.admit) return skip(`quota paused: ${quota.reason}`)
+      }
       const controls = yield* intelligence.settings()
       const plan = planCompaction(
         snapshot.messages,
@@ -395,6 +425,7 @@ export const makeIdleCompactor = Effect.fn("ContextCompaction.makeIdleCompactor"
         controls.compactionKeepRatio
       )
       if (plan === null) return skip("nothing to compact")
+      if (plan.sourceText.length === 0) return skip("no new conversation to compact")
       const cachedRequest = replayPrefix(candidate, {
         sessionId: candidate.sessionId,
         provider: route.provider,
@@ -421,19 +452,31 @@ export const makeIdleCompactor = Effect.fn("ContextCompaction.makeIdleCompactor"
         inputTokens: candidate.inputTokens,
         messageCount: snapshot.messages.length
       })
+      if (candidate.inputTokens < idleMinInputTokens(budget.hard_limit))
+        return skip("under 40% of context window")
+      const modelDefinition = catalog.installed().models.get(modelId)
+      const outputCap = modelDefinition?.context.outputCap
+      const targetTokens = compactionTargetTokens(
+        controls.summaryMaxTokens,
+        budget.hard_limit,
+        outputCap
+      )
+      const minWarmOutput = compactionMinimumWarmOutput({
+        targetTokens,
+        contextWindow: budget.hard_limit,
+        effort: selection.reasoningEffort ?? undefined,
+        outputCap
+      })
+      const replayInputTokens = candidate.inputTokens + candidate.response.usage.completion_tokens
       if (
-        candidate.inputTokens +
-          candidate.response.usage.completion_tokens +
-          controls.summaryMaxTokens +
-          2_000 >=
+        replayInputTokens + minWarmOutput + compactionPromptHeadroom(budget.hard_limit) >=
         budget.hard_limit
       )
         return skip("summary would not fit the context window")
       const before = messagesTextBytes(snapshot.messages)
       const tailBytes = messagesTextBytes(plan.tail)
       const retained = tailBytes + Buffer.byteLength(handoffContent({ ...snapshot, summary: "" }))
-      if (tailBytes + controls.summaryMaxTokens * HANDOFF_BYTES_PER_TOKEN > before / 2)
-        return skip("kept tail too large to save half")
+      if (retained >= before / 2) return skip("kept tail too large to save half")
       if (signal.aborted) return skip("aborted before the summary")
       const submittedAt = yield* Clock.currentTimeMillis
       if (
@@ -455,16 +498,20 @@ export const makeIdleCompactor = Effect.fn("ContextCompaction.makeIdleCompactor"
               provider: route.provider,
               model: modelId,
               reasoningEffort: selection.reasoningEffort,
+              declaredEfforts: modelDefinition?.reasoningEfforts,
               sessionRef: snapshot.sessionRef,
               sourceSessionRef: snapshot.sourceSessionRef,
               sourceText: plan.sourceText,
               contextWindow: budget.hard_limit,
-              maxOutputTokens: controls.summaryMaxTokens,
-              outputCap: catalog.installed().models.get(modelId)?.context.outputCap,
+              summaryTargetTokens: controls.summaryMaxTokens,
+              outputCap,
+              replacedBytes: messagesTextBytes(plan.source),
+              rewriteOversized: false,
               cachedRequest: {
                 ...cachedRequest,
                 messages: [...cachedRequest.messages, replayedAssistant(candidate.response.message)]
               },
+              cachedInputTokens: replayInputTokens,
               fallback: "none",
               signal: AbortSignal.any([signal, fiberSignal]),
               onResponse
@@ -628,17 +675,17 @@ export class ContextCompaction extends Context.Service<
           })
         )
       const modelProvider = yield* ModelProviderService
-      const idleQueue = new IdleCompactionQueue({
-        delayMs: config.idleCompactionAfterMs,
-        isModelEligible: (modelId) => {
-          const route = modelProvider.current()
-          return route !== undefined && route.planLimits !== undefined && route.planMeters(modelId)
-        },
-        report
-      })
       const store = yield* ContextCompactionStore
       const models = yield* ModelStore
       const catalog = yield* ModelCatalog
+      const idleQueue = new IdleCompactionQueue({
+        delayMs: config.idleCompactionAfterMs,
+        isModelEligible: (modelId) =>
+          modelProvider.current() !== undefined && catalog.installed().models.has(modelId),
+        minInputTokens: (modelId) =>
+          idleMinInputTokens(catalog.installed().models.get(modelId)?.context.hardLimit),
+        report
+      })
       const intelligence = yield* IntelligenceSettingsStore
       const events = yield* ChatEventStore
       const usage = yield* UsageStore
@@ -663,15 +710,15 @@ export class ContextCompaction extends Context.Service<
           )
         }
         const selection =
-          snapshot.modelId === null
-            ? yield* models
+          snapshot.runAssignment !== null
+            ? snapshot.runAssignment
+            : yield* models
                 .selection(snapshot.sessionId)
                 .pipe(
                   Effect.mapError((cause) =>
                     mapCompactionError(operation, snapshot.sessionId, undefined, cause)
                   )
                 )
-            : { modelId: snapshot.modelId, reasoningEffort: snapshot.reasoningEffort }
         const modelId = selection.modelId
         if (modelId === null) {
           return yield* compactionError(operation, "unavailable", "No Chat model is configured", {
@@ -689,6 +736,15 @@ export class ContextCompaction extends Context.Service<
               mapCompactionError(operation, snapshot.sessionId, undefined, cause)
             )
           )
+        const modelDefinition = catalog.installed().models.get(modelId)
+        const cached = requests.prefix({
+          sessionId: snapshot.sessionId,
+          provider: route.provider,
+          model: modelId,
+          reasoningEffort: selection.reasoningEffort,
+          source: plan.source,
+          history: snapshot.messages
+        })
         return yield* meteredModelCall(
           usage,
           {
@@ -703,23 +759,19 @@ export class ContextCompaction extends Context.Service<
                   provider: route.provider,
                   model: modelId,
                   reasoningEffort: selection.reasoningEffort,
+                  declaredEfforts: modelDefinition?.reasoningEfforts,
                   sessionRef: snapshot.sessionRef,
                   sourceSessionRef: snapshot.sourceSessionRef,
                   sourceText: plan.sourceText,
                   ...(plan.priorSummary === undefined ? {} : { priorSummary: plan.priorSummary }),
                   contextWindow: budget.hard_limit,
-                  maxOutputTokens,
-                  outputCap: catalog.installed().models.get(modelId)?.context.outputCap,
+                  summaryTargetTokens: maxOutputTokens,
+                  outputCap: modelDefinition?.context.outputCap,
+                  replacedBytes: messagesTextBytes(plan.source),
                   ...(signal === undefined ? {} : { signal }),
                   onResponse,
-                  cachedRequest: requests.prefix({
-                    sessionId: snapshot.sessionId,
-                    provider: route.provider,
-                    model: modelId,
-                    reasoningEffort: selection.reasoningEffort,
-                    source: plan.source,
-                    history: snapshot.messages
-                  })
+                  cachedRequest: cached?.request,
+                  cachedInputTokens: cached?.inputTokens
                 }),
               catch: (cause) =>
                 compactionError(operation, "provider", "Could not summarize the active context", {

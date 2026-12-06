@@ -17,7 +17,11 @@ import {
   type LoopChatCompactionResult
 } from "../src/chat/loop-runner-options.js"
 import type { ChatRunnerInput } from "../src/chat/runner-contract.js"
-import { handoffContent, summarizeContext } from "../src/context/planner.js"
+import {
+  COMPACTION_SUMMARY_FAILURE,
+  handoffContent,
+  summarizeContext
+} from "../src/context/planner.js"
 import {
   ContextCompaction,
   IdleCompactionQueue,
@@ -38,7 +42,12 @@ import { PROMPTS } from "../src/prompts/catalog.js"
 import { Diagnostics } from "../src/runtime/diagnostics.js"
 import { partialService } from "./kit.js"
 
-const recordingProvider = (responses: ReadonlyArray<string | Error>) => {
+type ScriptedReply =
+  | string
+  | Error
+  | { readonly content: string; readonly finishReason: "stop" | "length" }
+
+const recordingProvider = (responses: ReadonlyArray<ScriptedReply>) => {
   const requests: Array<ModelProviderRequest> = []
   let index = 0
   const provider: ModelProvider = {
@@ -49,16 +58,19 @@ const recordingProvider = (responses: ReadonlyArray<string | Error>) => {
       const next = responses[Math.min(index, responses.length - 1)]
       index += 1
       if (next instanceof Error) throw next
+      const content = typeof next === "string" ? next : (next?.content ?? "")
+      const finishReason =
+        typeof next === "string" || next === undefined ? "stop" : next.finishReason
       return [
         {
           _tag: "Completed",
           message: {
             role: ROLE.assistant,
-            content: next ?? "",
+            content,
             tool_calls: null,
             reasoning_content: null
           },
-          finish_reason: "stop",
+          finish_reason: finishReason,
           usage: { prompt_tokens: 100, completion_tokens: 50 },
           model: request.model
         }
@@ -85,7 +97,8 @@ const makeCachedRequest = (model: string): ModelProviderRequest => ({
 const makeIdleRequest = (
   provider: ModelProvider,
   model: string,
-  sessionId = "session-1"
+  sessionId = "session-1",
+  tokens: { readonly prompt?: number; readonly cacheRead?: number } = {}
 ): IdleCompactionRequest => ({
   sessionId,
   provider,
@@ -100,19 +113,23 @@ const makeIdleRequest = (
       reasoning_content: null
     },
     finish_reason: "stop",
-    usage: { prompt_tokens: 10_000, cache_read_tokens: 60_000, completion_tokens: 200 },
+    usage: {
+      prompt_tokens: tokens.prompt ?? 10_000,
+      cache_read_tokens: tokens.cacheRead ?? 60_000,
+      completion_tokens: 200
+    },
     model
   }
 })
 
-const testHost = (modelId: string): ModelHost => ({
+const testHost = (modelId: string, hardLimit = 128_000): ModelHost => ({
   models: [
     {
       id: modelId,
       name: modelId,
       provider: { id: "p", name: "P" },
-      reasoningEfforts: ["none"],
-      context: { hardLimit: 128_000, compactionTrigger: 100_000 }
+      reasoningEfforts: ["low", "medium", "high"],
+      context: { hardLimit, compactionTrigger: Math.floor(hardLimit * 0.78) }
     }
   ],
   defaults: {
@@ -152,6 +169,7 @@ const dummyPlanLimits: PlanLimitsSource = {
 const makeIdleLayer = (options: {
   readonly provider: ModelProvider
   readonly modelId: string
+  readonly hardLimit?: number | undefined
   readonly planLimits?: PlanLimitsSource | undefined
   readonly planMeters: (modelId: string) => boolean
   readonly onDiagnostic: (event: unknown) => void
@@ -189,7 +207,7 @@ const makeIdleLayer = (options: {
       Layer.succeed(
         ModelCatalog,
         partialService<ModelCatalog["Service"]>("ModelCatalog", {
-          installed: () => makeSettingsRuntime(testHost(options.modelId))
+          installed: () => makeSettingsRuntime(testHost(options.modelId, options.hardLimit))
         })
       )
     ),
@@ -242,21 +260,41 @@ const dummyCanonicalContext = (
 })
 
 describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable middleware", () => {
-  it("converts token budget to character budget using HANDOFF_BYTES_PER_TOKEN", async () => {
-    const model = recordingProvider(["Concise handoff."])
+  it("fits ASCII and multibyte UTF-8 source text within the byte budget", async () => {
+    const ascii = recordingProvider(["Concise handoff."])
     await summarizeContext({
-      provider: model.provider,
+      provider: ascii.provider,
       model: "m",
       reasoningEffort: "none",
       sessionRef: "chat-1",
       sourceText: "a".repeat(30_000),
       contextWindow: 10_000,
-      maxOutputTokens: 1_000,
+      summaryTargetTokens: 1_000,
       outputCap: undefined,
       onResponse: () => undefined
     })
-    const source = model.requests[0]?.messages[1]?.content
-    expect(typeof source === "string" ? source.length : 0).toBe((10_000 - 1_000 - 2_000) * 3)
+    expect(String(ascii.requests[0]?.messages[1]?.content ?? "").length).toBe(
+      (10_000 - 2_000 - 2_000) * 3
+    )
+
+    const utf8 = recordingProvider(["Concise handoff."])
+    await summarizeContext({
+      provider: utf8.provider,
+      model: "m",
+      reasoningEffort: "none",
+      sessionRef: "chat-1",
+      sourceText: `OPENING_SPEC_MARKER\n${"Привет🚀".repeat(5_000)}\nLATEST_CORRECTION_MARKER`,
+      contextWindow: 10_000,
+      summaryTargetTokens: 1_000,
+      outputCap: undefined,
+      onResponse: () => undefined
+    })
+    const fitted = String(utf8.requests[0]?.messages[1]?.content ?? "")
+    expect(Buffer.byteLength(fitted)).toBeLessThanOrEqual((10_000 - 2_000 - 2_000) * 3)
+    expect(Buffer.from(fitted, "utf8").toString("utf8")).toBe(fitted)
+    expect(fitted).toContain("OPENING_SPEC_MARKER")
+    expect(fitted).toContain("LATEST_CORRECTION_MARKER")
+    expect(fitted).toContain("middle history omitted")
   })
 
   it("keeps 15k source text intact inside a 10k-token window without premature omission", async () => {
@@ -269,16 +307,16 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
       sessionRef: "chat-1",
       sourceText,
       contextWindow: 10_000,
-      maxOutputTokens: 1_000,
+      summaryTargetTokens: 1_000,
       outputCap: undefined,
       onResponse: () => undefined
     })
     expect(model.requests[0]?.messages[1]?.content).toBe(sourceText)
   })
 
-  it("sends PROMPTS.compaction once on standalone and targets summaryBytes / 6 words", async () => {
+  it("sends PROMPTS.compaction once on standalone with a word target and no hard byte wall", async () => {
     const model = recordingProvider(["Concise handoff."])
-    const maxOutputTokens = 1_500
+    const summaryTargetTokens = 1_500
     await summarizeContext({
       provider: model.provider,
       model: "m",
@@ -286,7 +324,7 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
       sessionRef: "chat-1",
       sourceText: "user: hello\n\nassistant: hi",
       contextWindow: 32_000,
-      maxOutputTokens,
+      summaryTargetTokens,
       outputCap: undefined,
       onResponse: () => undefined
     })
@@ -294,8 +332,10 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
     expect(String(request?.messages[0]?.content ?? "")).toContain(PROMPTS.compaction)
     const instruction = String(request?.messages[2]?.content ?? "")
     expect(instruction).not.toContain(PROMPTS.compaction)
+    expect(instruction).not.toContain("never exceeding")
     const summaryBytes =
-      maxOutputTokens * 3 - Buffer.byteLength(handoffContent({ sessionRef: "chat-1", summary: "" }))
+      summaryTargetTokens * 3 -
+      Buffer.byteLength(handoffContent({ sessionRef: "chat-1", summary: "" }))
     expect(instruction).toContain(`targeting at most ${Math.floor(summaryBytes / 6)} words`)
   })
 
@@ -308,7 +348,7 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
       sessionRef: "chat-1",
       sourceText: "user: hello\n\nassistant: hi",
       contextWindow: 32_000,
-      maxOutputTokens: 1_500,
+      summaryTargetTokens: 1_500,
       outputCap: undefined,
       cachedRequest: makeCachedRequest("m"),
       onResponse: () => undefined
@@ -321,24 +361,97 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
     )
   })
 
-  it("does not duplicate PROMPTS.compaction during standalone length-rewrite pass", async () => {
-    const model = recordingProvider(["x".repeat(10_000), "Short rewritten handoff."])
-    const result = await summarizeContext({
-      provider: model.provider,
-      model: "m",
-      reasoningEffort: "none",
-      sessionRef: "chat-1",
-      sourceText: "user: hello\n\nassistant: hi",
-      contextWindow: 32_000,
-      maxOutputTokens: 1_500,
-      outputCap: undefined,
-      onResponse: () => undefined
-    })
-    expect(result).toBe("Short rewritten handoff.")
+  it("accepts 1.25x target in one call, and rewrites only the draft at low effort above 2x without throwing", async () => {
+    const modest = recordingProvider(["d".repeat(12_000)])
+    expect(
+      await summarizeContext({
+        provider: modest.provider,
+        model: "m",
+        reasoningEffort: "medium",
+        declaredEfforts: ["low", "medium", "high"],
+        sessionRef: "chat-1",
+        sourceText: "u".repeat(200_000),
+        contextWindow: 1_000_000,
+        summaryTargetTokens: 3_200,
+        outputCap: 65_536,
+        replacedBytes: 200_000,
+        onResponse: () => undefined
+      })
+    ).toHaveLength(12_000)
+    expect(modest.requests).toHaveLength(1)
+
+    const transcriptMarker = "UNIQUE_TRANSCRIPT_PAYLOAD_DO_NOT_REPLAY"
+    const model = recordingProvider(["a".repeat(12_000), "b".repeat(10_500)])
+    expect(
+      await summarizeContext({
+        provider: model.provider,
+        model: "m",
+        reasoningEffort: "high",
+        declaredEfforts: ["low", "medium", "high"],
+        sessionRef: "chat-1",
+        sourceSessionRef: "fork-parent-1",
+        sourceText: `user: ${transcriptMarker}\n\nassistant: hi`,
+        contextWindow: 32_000,
+        summaryTargetTokens: 1_500,
+        outputCap: undefined,
+        replacedBytes: 100_000,
+        onResponse: () => undefined
+      })
+    ).toBe("b".repeat(10_500))
     expect(model.requests).toHaveLength(2)
-    const rewriteInstruction = String(model.requests[1]?.messages.at(-1)?.content ?? "")
-    expect(rewriteInstruction).not.toContain(PROMPTS.compaction)
-    expect(rewriteInstruction).toContain("previous candidate was too long")
+    expect(model.requests[1]?.reasoningEffort).toBe("low")
+    const rewritePayload = model.requests[1]?.messages
+      .map((m) => String(m.content ?? ""))
+      .join("\n")
+    expect(rewritePayload).toContain("[DRAFT HANDOFF TO TIGHTEN]")
+    expect(rewritePayload).toContain("fork-parent-1")
+    expect(rewritePayload).not.toContain(transcriptMarker)
+  })
+
+  it("gates cold fallback on warm LENGTH: fails fast at low effort, retries at low from high", async () => {
+    const lowModel = recordingProvider([{ content: "partial", finishReason: "length" }])
+    await expect(
+      summarizeContext({
+        provider: lowModel.provider,
+        model: "m",
+        reasoningEffort: "low",
+        declaredEfforts: ["low", "medium", "high"],
+        sessionRef: "chat-1",
+        sourceText: "user: hi\n\nassistant: hello",
+        contextWindow: 128_000,
+        summaryTargetTokens: 1_500,
+        outputCap: undefined,
+        cachedRequest: { ...makeCachedRequest("m"), reasoningEffort: "low" },
+        onResponse: () => undefined
+      })
+    ).rejects.toMatchObject({
+      name: "CompactionSummaryError",
+      reason: COMPACTION_SUMMARY_FAILURE.length,
+      mode: "cached",
+      finishReason: "length"
+    })
+    expect(lowModel.requests).toHaveLength(1)
+
+    const highModel = recordingProvider([
+      { content: "partial", finishReason: "length" },
+      "Complete low-effort fallback."
+    ])
+    expect(
+      await summarizeContext({
+        provider: highModel.provider,
+        model: "m",
+        reasoningEffort: "high",
+        declaredEfforts: ["low", "medium", "high"],
+        sessionRef: "chat-1",
+        sourceText: "user: hi\n\nassistant: hello",
+        contextWindow: 128_000,
+        summaryTargetTokens: 1_500,
+        outputCap: undefined,
+        cachedRequest: { ...makeCachedRequest("m"), reasoningEffort: "high" },
+        onResponse: () => undefined
+      })
+    ).toBe("Complete low-effort fallback.")
+    expect(highModel.requests.map((r) => r.reasoningEffort)).toEqual(["high", "low"])
   })
 
   it("allows any model by default in IdleCompactionQueue and respects isModelEligible", () => {
@@ -366,7 +479,7 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
     expect(decisions.at(-1)).toMatchObject({ sessionId: "s-ok", decision: "queued" })
   })
 
-  it("wires ContextCompaction idle eligibility from active route planLimits and planMeters", async () => {
+  it("allows installed models with or without planLimits and enforces the 40% window guard", async () => {
     const { provider } = recordingProvider(["ok"])
     const decisions: Array<Record<string, unknown>> = []
     const record = (event: unknown) => {
@@ -376,14 +489,15 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
     await Effect.runPromise(
       Effect.gen(function* () {
         const service = yield* ContextCompaction
-        service.rememberRequest(makeIdleRequest(provider, "anthropic/claude-sonnet-4-6", "s-1"))
-        service.rememberRequest(makeIdleRequest(provider, "unmetered-model", "s-2"))
+        service.rememberRequest(makeIdleRequest(provider, "anthropic/claude-sonnet-4-6", "s-plan"))
+        service.rememberRequest(makeIdleRequest(provider, "uninstalled-model", "s-unknown"))
         yield* Effect.yieldNow
       }).pipe(
         Effect.provide(
           makeIdleLayer({
             provider,
             modelId: "anthropic/claude-sonnet-4-6",
+            hardLimit: 128_000,
             planLimits: dummyPlanLimits,
             planMeters: (m) => m === "anthropic/claude-sonnet-4-6",
             onDiagnostic: record
@@ -391,8 +505,8 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
         )
       )
     )
-    expect(decisions.find((d) => d.sessionId === "s-1")).toMatchObject({ decision: "queued" })
-    expect(decisions.find((d) => d.sessionId === "s-2")).toMatchObject({
+    expect(decisions.find((d) => d.sessionId === "s-plan")).toMatchObject({ decision: "queued" })
+    expect(decisions.find((d) => d.sessionId === "s-unknown")).toMatchObject({
       decision: "skipped",
       reason: "model is not idle-capable"
     })
@@ -401,24 +515,37 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
     await Effect.runPromise(
       Effect.gen(function* () {
         const service = yield* ContextCompaction
-        service.rememberRequest(makeIdleRequest(provider, "anthropic/claude-sonnet-4-6", "s-3"))
+        service.rememberRequest(
+          makeIdleRequest(provider, "gemini-4-neon", "s-under", {
+            prompt: 20_000,
+            cacheRead: 180_000
+          })
+        )
+        service.rememberRequest(
+          makeIdleRequest(provider, "gemini-4-neon", "s-over", {
+            prompt: 20_000,
+            cacheRead: 420_000
+          })
+        )
         yield* Effect.yieldNow
       }).pipe(
         Effect.provide(
           makeIdleLayer({
             provider,
-            modelId: "anthropic/claude-sonnet-4-6",
+            modelId: "gemini-4-neon",
+            hardLimit: 1_000_000,
             planLimits: undefined,
-            planMeters: () => true,
+            planMeters: () => false,
             onDiagnostic: record
           })
         )
       )
     )
-    expect(decisions.find((d) => d.sessionId === "s-3")).toMatchObject({
+    expect(decisions.find((d) => d.sessionId === "s-under")).toMatchObject({
       decision: "skipped",
-      reason: "model is not idle-capable"
+      reason: "under 40% of context window"
     })
+    expect(decisions.find((d) => d.sessionId === "s-over")).toMatchObject({ decision: "queued" })
   })
 
   const makeStepHarness = (nextReply: () => LoopChatCompactionResult) => {

@@ -378,8 +378,13 @@ export const makeContextCompactionStore = ({
               sessionRef: loaded.row.public_ref,
               sourceSessionRef: loaded.row.source_ref ?? undefined,
               runId: loaded.run?.run_id ?? null,
-              modelId: loaded.run?.model_id ?? loaded.row.chat_model,
-              reasoningEffort: loaded.run?.reasoning_effort ?? null,
+              runAssignment:
+                loaded.run !== null && loaded.run.model_id !== null
+                  ? {
+                      modelId: loaded.run.model_id,
+                      reasoningEffort: loaded.run.reasoning_effort
+                    }
+                  : null,
               messages,
               ownerWords,
               contextVersion: contextVersion(loaded.row),
