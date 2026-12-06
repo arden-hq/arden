@@ -1,6 +1,12 @@
 /**
- * @template {{ isEmpty: () => boolean, toPNG: () => Buffer }} [TImage=import("electron").NativeImage]
+ * @template {{
+ *   isEmpty: () => boolean,
+ *   toPNG: () => Buffer,
+ *   getSize?: () => { width: number, height: number },
+ *   toBitmap?: () => Buffer,
+ * }} [TImage=import("electron").NativeImage]
  * @typedef {{
+ *   availableFormats?: () => string[],
  *   readText: () => string,
  *   readHTML: () => string,
  *   readRTF: () => string,
@@ -11,17 +17,51 @@
  */
 
 /**
- * @template {{ isEmpty: () => boolean, toPNG: () => Buffer }} TImage
+ * @template {{
+ *   isEmpty: () => boolean,
+ *   toPNG: () => Buffer,
+ *   getSize?: () => { width: number, height: number },
+ *   toBitmap?: () => Buffer,
+ * }} TImage
+ * @param {TImage} image
+ */
+function imageSignature(image) {
+  if (typeof image.toBitmap === "function") {
+    const size = typeof image.getSize === "function" ? image.getSize() : null;
+    return {
+      width: size?.width ?? 0,
+      height: size?.height ?? 0,
+      bytes: image.toBitmap()
+    };
+  }
+  return {
+    width: 0,
+    height: 0,
+    bytes: image.toPNG()
+  };
+}
+
+/**
+ * @template {{
+ *   isEmpty: () => boolean,
+ *   toPNG: () => Buffer,
+ *   getSize?: () => { width: number, height: number },
+ *   toBitmap?: () => Buffer,
+ * }} TImage
  * @param {ClipboardLike<TImage>} clipboard
  */
 function readSnapshot(clipboard) {
+  const formats =
+    typeof clipboard.availableFormats === "function" ? clipboard.availableFormats() : null;
   const text = clipboard.readText();
   const html = clipboard.readHTML();
   const rtf = clipboard.readRTF();
-  const image = clipboard.readImage();
+  const mayHaveImage =
+    formats === null || formats.some((format) => format.toLowerCase().startsWith("image/"));
+  const image = mayHaveImage ? clipboard.readImage() : null;
   const hasImage = Boolean(image && !image.isEmpty());
-  const png = hasImage ? image.toPNG() : null;
-  return { text, html, rtf, image: hasImage ? image : null, png };
+  const sig = hasImage && image ? imageSignature(image) : null;
+  return { text, html, rtf, image: hasImage ? image : null, sig };
 }
 
 /**
@@ -31,13 +71,22 @@ function readSnapshot(clipboard) {
 function sameSnapshot(before, after) {
   if (before.text !== after.text || before.html !== after.html || before.rtf !== after.rtf)
     return false;
-  if (before.png === null && after.png === null) return true;
-  if (before.png === null || after.png === null) return false;
-  return before.png.equals(after.png);
+  if (before.sig === null && after.sig === null) return true;
+  if (before.sig === null || after.sig === null) return false;
+  return (
+    before.sig.width === after.sig.width &&
+    before.sig.height === after.sig.height &&
+    before.sig.bytes.equals(after.sig.bytes)
+  );
 }
 
 /**
- * @template {{ isEmpty: () => boolean, toPNG: () => Buffer }} TImage
+ * @template {{
+ *   isEmpty: () => boolean,
+ *   toPNG: () => Buffer,
+ *   getSize?: () => { width: number, height: number },
+ *   toBitmap?: () => Buffer,
+ * }} TImage
  * @param {ClipboardLike<TImage>} clipboard
  * @param {ReturnType<typeof readSnapshot<TImage>>} snapshot
  */
@@ -56,7 +105,12 @@ function restoreSnapshot(clipboard, snapshot) {
 }
 
 /**
- * @template {{ isEmpty: () => boolean, toPNG: () => Buffer }} [TImage=import("electron").NativeImage]
+ * @template {{
+ *   isEmpty: () => boolean,
+ *   toPNG: () => Buffer,
+ *   getSize?: () => { width: number, height: number },
+ *   toBitmap?: () => Buffer,
+ * }} [TImage=import("electron").NativeImage]
  * @param {ClipboardLike<TImage> | null | undefined} clipboard
  */
 function createClipboardGuard(clipboard) {

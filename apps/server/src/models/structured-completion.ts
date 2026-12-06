@@ -25,18 +25,26 @@ import { meteredModelCall } from "./call-usage.js"
 import { ModelCatalog } from "./catalog.js"
 import { withUntrustedDataRule } from "./instructions.js"
 import { ModelProviderService, type ModelRoute } from "./provider.js"
-import { outputLimitDelivery, sideCallEffort, sideCallOutputLimit } from "./side-call.js"
+import {
+  capReasoningEffort,
+  outputLimitDelivery,
+  sideCallEffort,
+  sideCallOutputLimit
+} from "./side-call.js"
 import { STRUCTURED_OUTPUT_DIALECTS } from "./structured-output.js"
 
 const RUN_MODEL_USAGE = { run: "run" } as const
-const STRUCTURED_ROLE = { helper: "helper" } as const
+const STRUCTURED_ROLE = { helper: "helper", background: "background" } as const
 
 interface RunModelUsage {
   readonly kind: typeof RUN_MODEL_USAGE.run
   readonly run: NonNullable<ServerToolRun["modelUsage"]>
 }
 
-export type StructuredCompletionRole = typeof STRUCTURED_ROLE.helper | { readonly chat: string }
+export type StructuredCompletionRole =
+  | typeof STRUCTURED_ROLE.helper
+  | typeof STRUCTURED_ROLE.background
+  | { readonly chat: string }
 
 export const STRUCTURED_COMPLETION_FAILURE = {
   unavailable: "unavailable",
@@ -68,6 +76,7 @@ export interface StructuredCompletionInput<S extends Schema.ConstraintDecoder<un
   readonly onResponse?: (response: CompletionResponse) => void
   readonly outputName: string
   readonly maxOutputTokens: number
+  readonly cacheScope?: string
   readonly signal?: AbortSignal
 }
 
@@ -88,6 +97,8 @@ export interface ToolCompletionInput<S extends Schema.ConstraintDecoder<unknown>
   "maxCharacters" | "usage"
 > {
   readonly usage: ModelCallUsage | RunModelUsage
+  readonly cacheScope?: string
+  readonly maxReasoningEffort?: "none" | "minimal" | "low"
   readonly result: {
     readonly schema: S
     readonly name: string
@@ -128,6 +139,7 @@ const streamOnce = async (
     readonly messages: ReadonlyArray<ChatMessage>
     readonly maxOutputTokens: number
     readonly responseFormat?: ResponseFormat
+    readonly cacheScope?: string
     readonly signal: AbortSignal
     readonly onText?: (delta: string) => void
     readonly onResponse: (response: CompletionResponse) => void
@@ -153,6 +165,7 @@ const streamOnce = async (
     deferredTools: [],
     toolChoice: ToolChoice.NONE,
     ...(options.responseFormat === undefined ? {} : { responseFormat: options.responseFormat }),
+    ...(options.cacheScope === undefined ? {} : { cacheScope: options.cacheScope }),
     signal: options.signal,
     renderInteraction: () => {
       throw new Error("Structured completion has no interactions")
@@ -225,9 +238,11 @@ export class StructuredCompletion extends Context.Service<
       const resolveAssignment = Effect.fn("StructuredCompletion.resolveAssignment")(function* (
         role: StructuredCompletionRole
       ): Effect.fn.Return<ResolvedAssignment, StructuredCompletionError> {
-        const label = role === STRUCTURED_ROLE.helper ? "Helper" : "Chat"
+        let label = "Chat"
+        if (role === STRUCTURED_ROLE.helper) label = "Helper"
+        else if (role === STRUCTURED_ROLE.background) label = "Background"
         const assignment = yield* (
-          role === STRUCTURED_ROLE.helper ? models.roleSelection(role) : models.selection(role.chat)
+          typeof role === "string" ? models.roleSelection(role) : models.selection(role.chat)
         ).pipe(
           Effect.mapError((cause) =>
             completionError("provider", `Could not select the ${label} model`, cause)
@@ -284,6 +299,7 @@ export class StructuredCompletion extends Context.Service<
                   messages,
                   maxOutputTokens: input.maxOutputTokens,
                   responseFormat,
+                  ...(input.cacheScope === undefined ? {} : { cacheScope: input.cacheScope }),
                   signal: combinedSignal(interrupted, input.signal),
                   onResponse: (response) => {
                     onResponse(response)
@@ -381,14 +397,22 @@ export class StructuredCompletion extends Context.Service<
             Schema.toJsonSchemaDocument(schema).schema
         })(undefined)
         const assigned = resolved.assignment.reasoningEffort ?? undefined
-        const reasoningEffort =
-          input.steps === undefined
-            ? sideCallEffort({
-                assigned,
-                declared: resolved.efforts,
-                delivery: outputLimitDelivery(resolved.capabilities)
-              })
-            : assigned
+        const resolveEffort = (): string | undefined => {
+          if (input.maxReasoningEffort !== undefined)
+            return capReasoningEffort({
+              assigned,
+              cap: input.maxReasoningEffort,
+              declared: resolved.efforts
+            })
+          if (input.steps === undefined)
+            return sideCallEffort({
+              assigned,
+              declared: resolved.efforts,
+              delivery: outputLimitDelivery(resolved.capabilities)
+            })
+          return assigned
+        }
+        const reasoningEffort = resolveEffort()
         const call = (
           onResponse: (response: CompletionResponse) => void | Promise<void>,
           projectModelRequest: AgentConfigInput["projectModelRequest"] = []
@@ -416,6 +440,7 @@ export class StructuredCompletion extends Context.Service<
                     outputCap: resolved.outputCap
                   }),
                   toolChoice: ToolChoice.REQUIRED,
+                  ...(input.cacheScope === undefined ? {} : { cacheScope: input.cacheScope }),
                   ...(reasoningEffort === undefined ? {} : { reasoningEffort })
                 },
                 { provider: resolved.route.provider, toolset, hooks: { onResponse } }

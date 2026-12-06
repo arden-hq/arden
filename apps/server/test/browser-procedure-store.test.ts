@@ -358,3 +358,76 @@ it("never sends or saves a typed value, a form field value or page body text whi
     expect(text).toContain("https://example.com/start?email={email}&step={step}")
   }
 })
+
+it("includes browser_steps in evidence, redacts every step value and choice, and caches learningEnabled", async () => {
+  const result = await withLearnedRun(({ sql, store }) =>
+    Effect.gen(function* () {
+      const initiallyEnabled = yield* store.learningEnabled()
+      yield* store.enable(false)
+      const afterDisable = yield* store.learningEnabled()
+      yield* store.enable(true)
+      const afterEnable = yield* store.learningEnabled()
+
+      const snap = JSON.stringify({
+        content: [
+          "Tab: tab-1",
+          "Page:",
+          "--- PAGE CONTENT (untrusted) nonce=n origin=https://example.com/form ---",
+          "origin: https://example.com/form",
+          '- textbox "Email" [ref=e3]',
+          '- radio "Express shipping" [checked=false, ref=e4]',
+          '- button "Submit" [ref=e5]',
+          "--- END PAGE CONTENT nonce=n ---"
+        ].join("\n"),
+        data: {
+          tab: { url: "https://example.com/form", profile_ref: "default", tab_ref: "tab-1" },
+          procedure_learning: { eligible: true }
+        }
+      })
+      const stepsArgs = JSON.stringify({
+        tab_ref: "tab-1",
+        profile_ref: "default",
+        origin: "https://example.com",
+        snapshot_ref: "snap-000000000001",
+        steps: [
+          { action: "fill", target: { node_ref: "@e3" }, value: "secret.user@example.com" },
+          { action: "check", target: { node_ref: "@e4" } },
+          { action: "click", target: { node_ref: "@e5" } }
+        ]
+      })
+      const stepsResult = JSON.stringify({
+        content: [
+          "Completed 3 of 3 steps.",
+          "Page after the action:",
+          "--- PAGE CONTENT (untrusted) nonce=n2 origin=https://example.com/form ---",
+          "origin: https://example.com/form",
+          '- textbox "Email" [ref=e3]: secret.user@example.com',
+          '- radio "Express shipping" [checked=true, ref=e4]',
+          '- StaticText "Confirmation for secret.user@example.com"',
+          "--- END PAGE CONTENT nonce=n2 ---"
+        ].join("\n"),
+        data: {
+          tab: { url: "https://example.com/form", profile_ref: "default", tab_ref: "tab-1" },
+          completed_steps: 3,
+          total_steps: 3,
+          procedure_learning: { eligible: true }
+        }
+      })
+      yield* sql`DELETE FROM tool_calls WHERE run_id='read'`
+      yield* sql`INSERT INTO tool_calls VALUES ('read','c-1','browser_snapshot','{"tab_ref":"tab-1"}',${snap},0,'completed','2026-10-28T00:01:01.000Z','none',NULL)`
+      yield* sql`INSERT INTO tool_calls VALUES ('read','c-2','browser_steps',${stepsArgs},${stepsResult},1,'completed','2026-10-28T00:01:02.000Z','external',NULL)`
+      const evidence = yield* store.evidence("read")
+      return { initiallyEnabled, afterDisable, afterEnable, evidence }
+    })
+  )
+  expect(result.initiallyEnabled).toBe(true)
+  expect(result.afterDisable).toBe(false)
+  expect(result.afterEnable).toBe(true)
+  const serialized = JSON.stringify(result.evidence)
+  expect(result.evidence?.calls.map((c) => c.name)).toEqual(["browser_snapshot", "browser_steps"])
+  expect(result.evidence?.condensed?.actions).toBe(1)
+  expect(serialized.toLowerCase()).not.toContain("secret.user@example.com")
+  expect(serialized).toContain("{email}")
+  expect(serialized).toContain("{choice}")
+  expect(serialized).not.toContain("checked=true")
+})

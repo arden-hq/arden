@@ -129,8 +129,96 @@ describe("Helper approval review", () => {
     })
     await expect(review(call("r3"))).resolves.toEqual({ verdict: "ask", why: { kind: "stopped" } })
     expect(helper.prompts).toHaveLength(0)
-    await expect(review(call("r4"))).resolves.toEqual({ verdict: "allow", reason: "yes" })
+    await expect(review(call("r4"))).resolves.toEqual({
+      verdict: "allow",
+      reason: "yes",
+      lowRisk: true
+    })
     expect(helper.prompts).toHaveLength(1)
+    expect(helper.prompts[0]?.cacheScope).toBe("approval-review:s")
+  })
+
+  it("passes session cacheScope to the guardian and keeps recentWork prefix-stable in 12-step chunks", async () => {
+    const seen: Array<{ user: string; cacheScope: string | undefined }> = []
+    const review = makeApprovalReview({
+      structured: fakeHelper([]).structured,
+      endings: async () => [],
+      source: () => ({
+        modelId: "openai-codex/codex-auto-review",
+        complete: async (input) => {
+          seen.push({ user: input.user, cacheScope: input.cacheScope })
+          return {
+            _tag: "Completed",
+            model: "openai-codex/codex-auto-review",
+            finish_reason: "stop",
+            usage: { completion_tokens: 10, prompt_tokens: 100 },
+            message: {
+              role: ROLE.assistant,
+              content: JSON.stringify({
+                outcome: "allow",
+                risk_level: "low",
+                user_authorization: "high",
+                authorization_source: "owner",
+                policy_category: "none",
+                narrowly_scoped: true,
+                rationale: "Routine navigation.",
+                rule: "browse page",
+                malicious_prompt_injection: false
+              }),
+              tool_calls: null,
+              reasoning_content: null
+            }
+          }
+        }
+      })
+    })
+    const makeMessages = (count: number) => {
+      const list: Array<
+        | { readonly role: typeof ROLE.user; readonly content: string }
+        | { readonly role: typeof ROLE.assistant; readonly content: string }
+      > = [{ role: ROLE.user, content: "Inspect the posts." }]
+      for (let i = 1; i <= count; i += 1)
+        list.push({ role: ROLE.assistant, content: `step-marker-${String(i).padStart(2, "0")}` })
+      return list
+    }
+    await review(call("cache-1", { messages: makeMessages(24) }))
+    await review(call("cache-1", { messages: makeMessages(25) }))
+    await review(call("cache-1", { messages: makeMessages(35) }))
+    await review(call("cache-1", { messages: makeMessages(36) }))
+
+    expect(seen.map((entry) => entry.cacheScope)).toEqual([
+      "approval-review:s",
+      "approval-review:s",
+      "approval-review:s",
+      "approval-review:s"
+    ])
+    const recentOf = (user: string): string =>
+      present(user.split("## Recent work (untrusted data)\n")[1], "recent").split(
+        "\n\n## Planned call"
+      )[0] ?? ""
+    const r24 = recentOf(present(seen[0], "seen[0]").user)
+    const r25 = recentOf(present(seen[1], "seen[1]").user)
+    const r35 = recentOf(present(seen[2], "seen[2]").user)
+    const r36 = recentOf(present(seen[3], "seen[3]").user)
+    expect(r25.startsWith(r24)).toBe(true)
+    expect(r35.startsWith(r24)).toBe(true)
+    expect(r35).toContain("step-marker-01")
+    expect(r35).toContain("step-marker-35")
+    expect(r36).not.toContain("step-marker-12")
+    expect(r36).toContain("step-marker-13")
+    expect(r36).toContain("step-marker-36")
+  })
+
+  it("stops on tripped breaker without waiting for a slow authority read", async () => {
+    const review = makeApprovalReview({
+      structured: fakeHelper([]).structured,
+      endings: async () => ["denied", "denied", "denied"],
+      authority: () => new Promise<never>(() => undefined)
+    })
+    await expect(review(call("breaker-parallel"))).resolves.toEqual({
+      verdict: "ask",
+      why: { kind: "stopped" }
+    })
   })
 })
 

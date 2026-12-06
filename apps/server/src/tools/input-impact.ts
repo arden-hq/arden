@@ -1,10 +1,12 @@
-import { CONTAINED, INERT, OUTWARD, type CallImpact } from "../execution/impact.js"
+import { CALL_IMPACT, CONTAINED, INERT, OUTWARD, type CallImpact } from "../execution/impact.js"
 import { NATIVE_ACTION, type NativeAction } from "../computer/contract.js"
 import { BROWSER_ACT_ACTION } from "../browser/service.js"
 import { keyChord } from "../computer/step.js"
-import type { ActParametersSchema } from "./browser-parameters.js"
+import type { ActParametersSchema, StepsParametersSchema } from "./browser-parameters.js"
 
-export const actImpact = (input: typeof ActParametersSchema.Type): CallImpact => {
+type ActLike = Pick<typeof ActParametersSchema.Type, "action" | "value" | "secret">
+
+export const actImpact = (input: ActLike): CallImpact => {
   if (input.secret !== undefined) return { kind: "locked", category: "passwords" }
   switch (input.action) {
     case BROWSER_ACT_ACTION.scroll:
@@ -24,6 +26,16 @@ export const actImpact = (input: typeof ActParametersSchema.Type): CallImpact =>
     case BROWSER_ACT_ACTION.select:
       return OUTWARD
   }
+}
+
+export const stepsImpact = (input: typeof StepsParametersSchema.Type): CallImpact => {
+  let highest: CallImpact = INERT
+  for (const step of input.steps) {
+    const impact = actImpact(step)
+    if (impact.kind === CALL_IMPACT.locked || impact.kind === CALL_IMPACT.outward) return impact
+    if (impact.kind === CALL_IMPACT.contained) highest = impact
+  }
+  return highest
 }
 
 export const nativeActImpact = (input: NativeAction): CallImpact => {

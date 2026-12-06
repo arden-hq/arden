@@ -73,6 +73,7 @@ const browserActSources = sameTools(
   ["tab_ref", "profile_ref", "origin", "snapshot_ref"],
   "browser_snapshot",
   "browser_act",
+  "browser_steps",
   "browser_upload",
   "browser_task"
 )
@@ -121,6 +122,7 @@ const INPUT_SOURCES: Readonly<Record<string, ReadonlyArray<ToolInputSource>>> = 
     "browser_screenshot"
   ),
   browser_act: browserActSources,
+  browser_steps: browserActSources,
   browser_upload: browserActSources,
   browser_permission: sameTools(["request_ref", "tab_ref"], "browser_tabs"),
   vault_use_key: inputs(["name", "vault_list"]),

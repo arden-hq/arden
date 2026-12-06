@@ -1,7 +1,7 @@
-import { Option, Schema } from "effect"
+import { Option, Predicate, Schema } from "effect"
 
-import { BROWSER_ACT_ACTION } from "../browser/service.js"
-import { atNodeRef } from "./browser-support.js"
+import { BROWSER_ACT_ACTION, BROWSER_DISPOSITION } from "../browser/service.js"
+import { atNodeRef, webUrl } from "./browser-support.js"
 import { opt } from "./tool-kit.js"
 
 const isAct = Schema.is(
@@ -13,6 +13,22 @@ const isAct = Schema.is(
     target: opt(Schema.Struct({ node_ref: opt(Schema.String) }))
   })
 )
+
+const isOpen = Schema.is(
+  Schema.Struct({
+    url: Schema.String,
+    disposition: opt(Schema.String)
+  })
+)
+
+const TYPING_ACTIONS: ReadonlySet<string> = new Set([
+  BROWSER_ACT_ACTION.fill,
+  BROWSER_ACT_ACTION.type,
+  BROWSER_ACT_ACTION.select
+])
+
+const stepCarriesInput = (step: unknown): boolean =>
+  isAct(step) && (TYPING_ACTIONS.has(step.action) || step.secret !== undefined)
 
 const CHOICE_ROLES: ReadonlySet<string> = new Set([
   "radio",
@@ -103,13 +119,49 @@ export const refusalOf = (
   task: {
     readonly tabRef: string
     readonly origin: string
+    readonly hasSensitiveInputs?: boolean
     readonly rule: ReturnType<typeof typingRule>
     readonly secrets: ReadonlyArray<string>
   },
   labelOf: (nodeRef: string) => string | undefined
 ): string | undefined => {
   if (input["tab_ref"] !== task.tabRef) return `This task works only in tab ${task.tabRef}.`
-  if ("origin" in input && input["origin"] !== task.origin)
+  const originLocked = task.hasSensitiveInputs === true
+  if (isOpen(input)) {
+    const parsed = webUrl(input.url)
+    if (parsed === undefined)
+      return "This task may only open HTTP or HTTPS web URLs; finish with blocked for local files."
+    if (input.disposition !== undefined && input.disposition !== BROWSER_DISPOSITION.current)
+      return `This task works only in tab ${task.tabRef}.`
+    if (originLocked && parsed.origin !== task.origin)
+      return `This task works only on ${task.origin}; finish with blocked if the goal needs another site.`
+    return undefined
+  }
+  if (Array.isArray(input["steps"])) {
+    const batchNeedsOrigin = originLocked || input["steps"].some(stepCarriesInput)
+    if (batchNeedsOrigin && "origin" in input && input["origin"] !== task.origin)
+      return `This task works only on ${task.origin}; finish with blocked if the goal needs another site.`
+    for (const step of input["steps"]) {
+      if (!Predicate.isObject(step) || Array.isArray(step))
+        return "Each step must be a valid browser action."
+      const refused = refusalOf(
+        {
+          tab_ref: input["tab_ref"],
+          ...("origin" in input ? { origin: input["origin"] } : {}),
+          ...step
+        },
+        task,
+        labelOf
+      )
+      if (refused !== undefined) return refused
+    }
+    return undefined
+  }
+  if (
+    (originLocked || stepCarriesInput(input)) &&
+    "origin" in input &&
+    input["origin"] !== task.origin
+  )
     return `This task works only on ${task.origin}; finish with blocked if the goal needs another site.`
   if (!isAct(input)) return undefined
   const picks = ["click", "dblclick", "check", "uncheck"].includes(input.action)

@@ -22,6 +22,7 @@ export class BrowserProcedureStore extends Context.Service<
   BrowserProcedureStore,
   {
     readonly list: () => Effect.Effect<BrowserProcedureList, BrowserProcedureStoreError>
+    readonly learningEnabled: () => Effect.Effect<boolean, BrowserProcedureStoreError>
     readonly get: (
       id: string
     ) => Effect.Effect<StoredProcedure | undefined, BrowserProcedureStoreError>

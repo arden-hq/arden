@@ -141,6 +141,12 @@ export const ruleDecision = (
   return RANK[auto] >= RANK[inherited] ? auto : inherited
 }
 
+const BROWSER_ACTION_SITE_TOOLS = new Set(["browser_act", "browser_steps"])
+export const CANONICAL_BROWSER_SITE_TOOL = "browser_act"
+
+export const canonicalSiteRuleTool = (tool: string): string =>
+  BROWSER_ACTION_SITE_TOOLS.has(tool) ? CANONICAL_BROWSER_SITE_TOOL : tool
+
 export const matchesTool =
   (call: {
     readonly tool: string
@@ -152,7 +158,10 @@ export const matchesTool =
       case PERMISSION_RULE_SUBJECT.tool:
         return subject.tool === call.tool
       case PERMISSION_RULE_SUBJECT.site:
-        return subject.tool === call.tool && subject.origin === call.site
+        return (
+          canonicalSiteRuleTool(subject.tool) === canonicalSiteRuleTool(call.tool) &&
+          subject.origin === call.site
+        )
       case PERMISSION_RULE_SUBJECT.connector:
         return call.server !== null && subject.server === call.server
       case PERMISSION_RULE_SUBJECT.command:

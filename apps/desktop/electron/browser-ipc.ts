@@ -219,8 +219,8 @@ export function createDesktopBrowser({
         retryable: true
       });
     }
-    manager.applyScope(request.scope);
     const output = await toolHost.execute(request, { signal: request.signal });
+    if (!manager.hasPendingPermissionRequests()) return output;
     return withPermissionRequests(output, agentManager(manager).listTabs(request.sessionId));
   }
 

@@ -47,6 +47,7 @@ class BrowserViewSync {
       if (samePlacement(prev, curr)) continue;
       this._placeTab(tab);
       this.syncStream(tab);
+      this.syncThrottling(tab);
       if (tab.sleeping && curr?.visible) {
         void this._wake(tab.id)?.catch(() => undefined);
       }
@@ -111,6 +112,7 @@ class BrowserViewSync {
     const free =
       !tab.loadedOnce ||
       tab.agentActive ||
+      this._placements.get(tab.id)?.agentWorking === true ||
       (this._presented && this._previewTab === tab.id) ||
       this._stillsTaking.get(tab.id)?.signal.aborted === false;
     contents.setBackgroundThrottling?.(!free);

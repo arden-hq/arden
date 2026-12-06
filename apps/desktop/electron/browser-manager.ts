@@ -790,6 +790,13 @@ export class BrowserManager {
     return tabs.map(publicTab);
   }
 
+  hasPendingPermissionRequests(): boolean {
+    for (const tab of this._tabs.values()) {
+      if (tab.permissionRequest !== null) return true;
+    }
+    return false;
+  }
+
   state(): ReturnType<InstanceType<typeof BrowserViewSync>["paneState"]> & {
     active_session_ref: string | null;
     tabs: Array<ReturnType<typeof publicTab>>;

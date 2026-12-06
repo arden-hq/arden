@@ -143,8 +143,18 @@ export const redactEvidenceCalls = (
     return args
   }
 
+  const redactArgs = (name: string, given: JsonObject): JsonObject => {
+    if (name === BROWSER_TOOL.act) return redactAct(given)
+    if (name === BROWSER_TOOL.steps && Array.isArray(given["steps"]))
+      return {
+        ...given,
+        steps: given["steps"].map((step) => (isJsonObject(step) ? redactAct(step) : step))
+      }
+    return given
+  }
+
   const located = calls.map((c) => {
-    const args = c.name === BROWSER_TOOL.act ? redactAct(c.args) : c.args
+    const args = redactArgs(c.name, c.args)
     const content = jsonText(c.result["content"])
     for (const line of content.split("\n")) {
       const node = parseSnapshotNode(line)

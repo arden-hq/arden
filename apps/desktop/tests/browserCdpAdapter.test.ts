@@ -262,6 +262,87 @@ describe("DirectCdpAdapter", () => {
     expect(page.guest.debugger.isAttached()).toBe(true);
     adapter.dispose();
   });
+
+  test("fill runs in one DOM.resolveNode and emits pointer HUD events", async () => {
+    const page = createFakePage();
+    const pointerEvents: unknown[] = [];
+    const tab = { id: "tab-1", ownership: "agent", viewScale: 1, guest: page.guest };
+    const adapter = new DirectCdpAdapter({
+      browserManager: {
+        requireTab: () => tab,
+        acquireAgentActivity: () => () => {},
+        reportAgentPointer: (_tabRef, event) => pointerEvents.push(event)
+      }
+    });
+    await adapter.execute("tab-1", "snapshot", ["-i", "-c"]);
+    page.calls.length = 0;
+    await adapter.execute("tab-1", "fill", ["@e2", "hello"]);
+    expect(page.calls.filter((call) => call.method === "DOM.resolveNode")).toHaveLength(1);
+    expect(pointerEvents.length).toBeGreaterThan(0);
+    expect(page.calls.some((call) => call.method === "Input.insertText")).toBe(true);
+    adapter.dispose();
+  });
+
+  test("keeps CDP session attached across normal domain errors and detaches on transport error", async () => {
+    const page = createFakePage();
+    const base = page.guest.debugger.sendCommand;
+    let mode: "ok" | "no_box" | "detached" | "transport" = "ok";
+    page.guest.debugger.sendCommand = async (method: string, params?: Record<string, unknown>) => {
+      if (mode === "no_box" && method === "Runtime.callFunctionOn") {
+        return { result: { value: { x: 0, y: 0, width: 0, height: 0 } } };
+      }
+      if (mode === "detached" && method === "DOM.resolveNode") {
+        throw new Error("Could not find node with given id");
+      }
+      if (mode === "transport" && method === "DOM.resolveNode") {
+        throw new Error("Target closed");
+      }
+      return base(method, params);
+    };
+    const tab = { id: "tab-1", ownership: "agent", viewScale: 1, guest: page.guest };
+    const adapter = new DirectCdpAdapter({
+      browserManager: { requireTab: () => tab, acquireAgentActivity: () => () => {} }
+    });
+    await adapter.execute("tab-1", "snapshot", ["-i", "-c"]);
+
+    mode = "no_box";
+    await expect(adapter.execute("tab-1", "click", ["@e1"])).rejects.toThrow("no visible bounding box");
+    expect(page.guest.debugger.isAttached()).toBe(true);
+
+    mode = "detached";
+    await expect(adapter.execute("tab-1", "fill", ["@e2", "x"])).rejects.toThrow("no longer attached");
+    expect(page.guest.debugger.isAttached()).toBe(true);
+
+    expect(await adapter.isAttached("tab-1", "@e2")).toBe(false);
+    expect(page.guest.debugger.isAttached()).toBe(true);
+
+    mode = "ok";
+    expect(await adapter.isAttached("tab-1", "@e2")).toBe(true);
+
+    await expect(
+      adapter.execute("tab-1", "wait", ["--text", "missing-text", "--timeout", "120"])
+    ).rejects.toThrow("Timed out waiting");
+    expect(page.guest.debugger.isAttached()).toBe(true);
+
+    mode = "transport";
+    await expect(adapter.execute("tab-1", "fill", ["@e2", "x"])).rejects.toThrow("Target closed");
+    expect(page.guest.debugger.isAttached()).toBe(false);
+    adapter.dispose();
+  });
+
+  test("in-memory screenshot returns base64 without writing to disk", async () => {
+    const page = createFakePage();
+    const tab = { id: "tab-1", ownership: "agent", viewScale: 1, guest: page.guest };
+    const adapter = new DirectCdpAdapter({
+      browserManager: { requireTab: () => tab, acquireAgentActivity: () => () => {} }
+    });
+    const shot = await adapter.execute("tab-1", "screenshot", []);
+    expect(shot).toEqual({
+      success: true,
+      data: { base64: Buffer.from("fake-png").toString("base64") }
+    });
+    adapter.dispose();
+  });
 });
 
 describe("createBrowserToolHost upload errors", () => {

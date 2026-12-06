@@ -41,6 +41,7 @@ import {
   type PermissionStoreOperation
 } from "../permissions/store.js"
 import { REVIEW_BREAKER, reviewEnding, type ReviewEnding } from "../../execution/review.js"
+import { CANONICAL_BROWSER_SITE_TOOL, canonicalSiteRuleTool } from "../../execution/rules.js"
 import { RUN_AUTHORITY_STATE, runAuthorityState, type RunAuthorityState } from "./run-context.js"
 import { RunCapabilitySchema } from "../../execution/policy.js"
 import { VAULT_USE_KEY_TOOL, VaultKeyApprovalDataSchema } from "../../credentials/vault-keys.js"
@@ -676,17 +677,36 @@ export const makePermissionStore = ({
             ? change.tool
             : null
         const origin = change.kind === PERMISSION_CHANGE.site ? change.origin : null
+        const browserSite =
+          change.kind === PERMISSION_CHANGE.site &&
+          canonicalSiteRuleTool(change.tool) === CANONICAL_BROWSER_SITE_TOOL
+            ? 1
+            : 0
         const [row] = yield* sql<{
           readonly approvals: number
+          readonly helper_low_risk_allows: number
           readonly offer: OfferHistory["offer"] | null
         }>`SELECT
             (SELECT COUNT(*) FROM pending_approvals AS approval
-              WHERE approval.session_id = run.session_id AND approval.tool_name = ${toolName}
+              WHERE approval.session_id = run.session_id
+                AND ((${browserSite} = 1 AND approval.tool_name IN ('browser_act', 'browser_steps'))
+                  OR (${browserSite} = 0 AND approval.tool_name = ${toolName}))
                 AND (${origin} IS NULL
                   OR (json_extract(approval.payload_json, '$.approval_data.origin') = ${origin}
                     AND json_extract(approval.payload_json, '$.approval_data.reviewer') IS NOT 'user'))
                 AND approval.delivery_mode = 'pause' AND approval.kind = 'tool_approval'
                 AND approval.status = 'approved') AS approvals,
+            CASE WHEN ${browserSite} = 1 THEN
+              (SELECT COUNT(*) FROM approval_reviews AS review
+                JOIN tool_calls AS call ON call.tool_call_id = review.tool_call_id
+                WHERE review.session_id = run.session_id
+                  AND review.tool_name IN ('browser_act', 'browser_steps')
+                  AND review.decision = 'allow'
+                  AND review.risk = 'low'
+                  AND review.policy_category = 'none'
+                  AND review.malicious_prompt_injection = 0
+                  AND json_extract(call.arguments_json, '$.origin') = ${origin})
+            ELSE 0 END AS helper_low_risk_allows,
             (SELECT CASE
                 WHEN json_extract(question.permission_offer_json, '$.decision') = 'no' THEN 'declined'
                 WHEN json_extract(question.permission_offer_json, '$.decision') IS NOT NULL THEN 'saved'
@@ -698,7 +718,11 @@ export const makePermissionStore = ({
                 AND json_extract(question.permission_offer_json, '$.change') = ${changeJson(change)}
               ORDER BY question.created_at DESC LIMIT 1) AS offer
           FROM chat_runs AS run WHERE run.run_id = ${runId}`
-        return { approvals: row?.approvals ?? 0, offer: row?.offer ?? "none" }
+        return {
+          approvals: row?.approvals ?? 0,
+          ...(browserSite === 1 ? { helperLowRiskAllows: row?.helper_low_risk_allows ?? 0 } : {}),
+          offer: row?.offer ?? "none"
+        }
       },
       Effect.mapError(permStorage("offers", "Could not read the chat's approvals"))
     )

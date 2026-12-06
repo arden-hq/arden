@@ -173,5 +173,6 @@ export const OFFER_HISTORY = {
 } as const
 export interface OfferHistory {
   readonly approvals: number
+  readonly helperLowRiskAllows?: number
   readonly offer: (typeof OFFER_HISTORY)[keyof typeof OFFER_HISTORY]
 }

@@ -1,4 +1,5 @@
 import { ASK_REASON, type AskReason, type CallFacts, type ToolFacts } from "../execution/decide.js"
+import { canonicalSiteRuleTool } from "../execution/rules.js"
 import { parseMcpSource } from "../mcp/naming.js"
 import { COMMAND_TOOL } from "../persistence/permissions/command-policy.js"
 import type { RuleSubject } from "../persistence/permissions/rules.js"
@@ -55,5 +56,5 @@ export const cardGrantSubject = (input: {
   if (name === COMMAND_TOOL || parseMcpSource(metadata.source) !== undefined) return undefined
   return input.site === undefined
     ? { kind: "tool", tool: name, server: null }
-    : { kind: "site", tool: name, origin: input.site }
+    : { kind: "site", tool: canonicalSiteRuleTool(name), origin: input.site }
 }

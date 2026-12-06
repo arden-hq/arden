@@ -1,7 +1,7 @@
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { isRecord } = require("./unknown.cjs");
+const { fieldOf, isRecord } = require("./unknown.cjs");
 
 const TARGET_WORLD = 7_311;
 const CONTEXT_MAX = 240;
@@ -59,7 +59,9 @@ function cropRect(box, viewport) {
 
 /**
  * @param {{
- *   nativeImage: Pick<typeof import("electron").nativeImage, "createFromPath">,
+ *   nativeImage: Pick<typeof import("electron").nativeImage, "createFromPath"> & {
+ *     createFromBuffer?: typeof import("electron").nativeImage.createFromBuffer
+ *   },
  *   adapter: { box: (tabRef: string, nodeRef: string, options: { signal?: AbortSignal }) => Promise<unknown>,
  *     execute: (tabRef: string, command: string, args: string[], options: { signal?: AbortSignal, timeoutMs?: number }) => Promise<unknown> }
  * }} deps
@@ -89,46 +91,57 @@ function createBrowserTargetReader({ nativeImage, adapter }) {
     return { context, crop: await capture({ tab, box, viewport, signal }).catch(() => null) };
   };
 
-  /** @param {{ tab: import("./browser-tab.cjs").BrowserTab, box: Box, viewport: Box, signal?: AbortSignal }} input */
-  async function capture({ tab, box, viewport, signal }) {
+  /** @param {{ tab: import("./browser-tab.cjs").BrowserTab, signal?: AbortSignal }} input */
+  async function loadScreenshot({ tab, signal }) {
+    if (typeof nativeImage.createFromBuffer === "function") {
+      const reply = await adapter.execute(tab.id, "screenshot", [], { signal, timeoutMs: 15_000 });
+      const base64 = fieldOf(fieldOf(reply, "data"), "base64");
+      if (typeof base64 === "string" && base64.length > 0) {
+        return nativeImage.createFromBuffer(Buffer.from(base64, "base64"));
+      }
+    }
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "arden-browser-target-"));
     try {
       const file = path.join(directory, "page.png");
       await adapter.execute(tab.id, "screenshot", [file], { signal, timeoutMs: 15_000 });
-      const shot = nativeImage.createFromPath(file);
-      const size = shot.getSize();
-      if (shot.isEmpty() || size.width === 0) return null;
-      const scale = size.width / viewport.width;
-      const rect = cropRect(box, viewport);
-      const cut = shot.crop({
-        x: Math.round(rect.x * scale),
-        y: Math.round(rect.y * scale),
-        width: Math.round(rect.width * scale),
-        height: Math.round(rect.height * scale)
-      });
-      const fit =
-        cut.getSize().width > CROP_MAX_WIDTH ? cut.resize({ width: CROP_MAX_WIDTH }) : cut;
-      const png = `data:image/png;base64,${fit.toPNG().toString("base64")}`;
-      const src =
-        png.length <= CROP_MAX_CHARS
-          ? png
-          : `data:image/jpeg;base64,${fit.toJPEG(80).toString("base64")}`;
-      if (src.length > CROP_MAX_CHARS) return null;
-      const { width, height } = fit.getSize();
-      return {
-        src,
-        width,
-        height,
-        ring: {
-          x: (box.x - rect.x) / rect.width,
-          y: (box.y - rect.y) / rect.height,
-          width: box.width / rect.width,
-          height: box.height / rect.height
-        }
-      };
+      return nativeImage.createFromPath(file);
     } finally {
       await fs.rm(directory, { recursive: true, force: true });
     }
+  }
+
+  /** @param {{ tab: import("./browser-tab.cjs").BrowserTab, box: Box, viewport: Box, signal?: AbortSignal }} input */
+  async function capture({ tab, box, viewport, signal }) {
+    const shot = await loadScreenshot({ tab, signal });
+    const size = shot.getSize();
+    if (shot.isEmpty() || size.width === 0) return null;
+    const scale = size.width / viewport.width;
+    const rect = cropRect(box, viewport);
+    const cut = shot.crop({
+      x: Math.round(rect.x * scale),
+      y: Math.round(rect.y * scale),
+      width: Math.round(rect.width * scale),
+      height: Math.round(rect.height * scale)
+    });
+    const fit = cut.getSize().width > CROP_MAX_WIDTH ? cut.resize({ width: CROP_MAX_WIDTH }) : cut;
+    const png = `data:image/png;base64,${fit.toPNG().toString("base64")}`;
+    const src =
+      png.length <= CROP_MAX_CHARS
+        ? png
+        : `data:image/jpeg;base64,${fit.toJPEG(80).toString("base64")}`;
+    if (src.length > CROP_MAX_CHARS) return null;
+    const { width, height } = fit.getSize();
+    return {
+      src,
+      width,
+      height,
+      ring: {
+        x: (box.x - rect.x) / rect.width,
+        y: (box.y - rect.y) / rect.height,
+        width: box.width / rect.width,
+        height: box.height / rect.height
+      }
+    };
   }
 }
 

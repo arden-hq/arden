@@ -311,3 +311,90 @@ test("resolveElementBox avoids double-scaling nested same-process iframes and ma
   expect(rotated?.width).toBeCloseTo(20, 6);
   expect(rotated?.height).toBeCloseTo(40, 6);
 });
+
+test("skips Target.getTargets without iframes, avoids OOPIF Runtime.evaluate probe, skips ignored iframes, preserves order, and emits ARIA states", async () => {
+  const noIframeCalls: string[] = [];
+  const plainDebugger = Object.assign(new EventEmitter(), {
+    isAttached: () => true,
+    attach: () => {},
+    detach: () => {},
+    sendCommand: async (method: string) => {
+      noIframeCalls.push(method);
+      if (method === "Target.getTargetInfo") return { targetInfo: { targetId: "T-plain" } };
+      if (method === EXTRA_CDP.getFullAXTree) {
+        return ax([
+          { nodeId: "1", role: "RootWebArea", name: "Form", childIds: ["2", "3", "4", "5", "6"] },
+          {
+            nodeId: "2",
+            role: "checkbox",
+            name: "Accept",
+            backendDOMNodeId: 10,
+            properties: [{ name: "checked", value: { type: "tristate", value: "true" } }]
+          },
+          {
+            nodeId: "3",
+            role: "button",
+            name: "Submit",
+            backendDOMNodeId: 11,
+            properties: [{ name: "disabled", value: { type: "boolean", value: true } }]
+          },
+          {
+            nodeId: "4",
+            role: "combobox",
+            name: "Country",
+            backendDOMNodeId: 12,
+            properties: [{ name: "expanded", value: { type: "boolean", value: true } }]
+          },
+          {
+            nodeId: "5",
+            role: "tab",
+            name: "Billing",
+            backendDOMNodeId: 13,
+            properties: [{ name: "selected", value: { type: "boolean", value: true } }]
+          },
+          {
+            nodeId: "6",
+            role: "Iframe",
+            ignored: true,
+            backendDOMNodeId: 99
+          }
+        ]);
+      }
+      return {};
+    }
+  });
+  const plainTab = {
+    id: "tab-plain",
+    ownership: "agent",
+    viewScale: 1,
+    guest: { isDestroyed: () => false, getURL: () => "https://plain.test/", debugger: plainDebugger }
+  };
+  const plainAdapter = new DirectCdpAdapter({
+    browserManager: { requireTab: () => plainTab, acquireAgentActivity: () => () => {} }
+  });
+  const snap = await plainAdapter.execute("tab-plain", "snapshot", ["-i"]);
+  expect(noIframeCalls).not.toContain(EXTRA_CDP.getTargets);
+  expect(noIframeCalls).not.toContain(EXTRA_CDP.describeNode);
+  const text = JSON.stringify(snap);
+  expect(text).toContain('checkbox \\"Accept\\" [checked] [ref=e1]');
+  expect(text).toContain('button \\"Submit\\" [disabled] [ref=e2]');
+  expect(text).toContain('combobox \\"Country\\" [expanded] [ref=e3]');
+  expect(text).toContain('tab \\"Billing\\" [selected] [ref=e4]');
+  plainAdapter.dispose();
+
+  const page = framedPage();
+  const framedTab = { id: "tab-framed", ownership: "agent", viewScale: 1, guest: page.guest };
+  const framedAdapter = new DirectCdpAdapter({
+    browserManager: { requireTab: () => framedTab, acquireAgentActivity: () => () => {} }
+  });
+  await framedAdapter.execute("tab-framed", "snapshot", ["-i"]);
+  page.calls.length = 0;
+  await framedAdapter.execute("tab-framed", "snapshot", ["-i"]);
+  expect(
+    page.calls.some(
+      (call) => call.method === "Runtime.evaluate" && call.params?.expression === "1"
+    )
+  ).toBe(false);
+  expect(page.live.attached).toBe(1);
+  framedAdapter.dispose();
+});

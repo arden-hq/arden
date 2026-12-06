@@ -382,6 +382,7 @@ export type OfferOutcome =
   | { readonly kind: typeof OFFER_OUTCOME.skipped }
 
 const APPROVALS_BEFORE_OFFER = 3
+const HELPER_LOW_RISK_ALLOWS_BEFORE_OFFER = 5
 
 const TOOL_PROMPT: Record<ToolApprovalDecision, (label: string) => string> = {
   approve: (label) => `${STANDING_DECISION_WORD.allow} ${label}?`,
@@ -660,9 +661,13 @@ export const makePermissionOffers = (services: {
     const choices = plan.choices.filter((_, index) => kept[index] === true)
     if (choices.length === 0) return refused("your_setting")
     const history = await runEffect(services.permissions.offerHistory(run.runId, plan.change))
+    const enoughEvidence =
+      history.approvals >= APPROVALS_BEFORE_OFFER ||
+      (plan.change.kind === PERMISSION_CHANGE.site &&
+        (history.helperLowRiskAllows ?? 0) >= HELPER_LOW_RISK_ALLOWS_BEFORE_OFFER)
     if (
       source.kind === OFFER_SOURCE.approvals &&
-      (history.approvals < APPROVALS_BEFORE_OFFER || history.offer !== OFFER_HISTORY.none)
+      (!enoughEvidence || history.offer !== OFFER_HISTORY.none)
     )
       return { kind: "skipped" }
     if (source.kind === OFFER_SOURCE.message && history.offer === OFFER_HISTORY.open)

@@ -1,6 +1,7 @@
-import { fieldOf } from "./unknown.cjs";
+import { fieldOf, isRecord } from "./unknown.cjs";
 import { sleep } from "./vendor/std.cjs";
 import {
+  CdpDomainError,
   elementTarget,
   evaluateInFrame,
   EXTRA_CDP,
@@ -11,6 +12,7 @@ import {
   scopedDebugger,
   tolerate,
   type CdpDebugger,
+  type ElementBox,
   type ElementTarget,
   type FrameNode,
   type FrameSessions
@@ -89,9 +91,27 @@ function isToken(value: unknown, expected: CdpInputToken): boolean {
   return value === expected;
 }
 
+function parseElementRect(value: unknown): ElementBox | null {
+  if (!isRecord(value)) return null;
+  const { x, y, width, height } = value;
+  if (
+    typeof x !== "number" ||
+    typeof y !== "number" ||
+    typeof width !== "number" ||
+    typeof height !== "number" ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return null;
+  }
+  return { x, y, width, height };
+}
+
 async function centerPoint(target: ElementTarget): Promise<{ x: number; y: number }> {
   const box = await resolveElementBox(target, { scroll: true });
-  if (!box) throw new Error("Element has no visible bounding box");
+  if (!box) throw new CdpDomainError("Element has no visible bounding box");
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
@@ -197,6 +217,34 @@ export async function dispatchElementAction(
   if (action === ACTION.fill || action === ACTION.type) {
     const text = values[0] ?? "";
     const objectId = await resolveObjectId(dom, backendNodeId);
+    const rectReply = await dom
+      .sendCommand("Runtime.callFunctionOn", {
+        objectId,
+        functionDeclaration: `function () {
+          if (typeof this.scrollIntoView === "function") {
+            this.scrollIntoView({ block: "center", inline: "center" });
+          }
+          if (typeof this.getBoundingClientRect !== "function") return null;
+          const r = this.getBoundingClientRect();
+          return { x: r.left, y: r.top, width: r.width, height: r.height };
+        }`,
+        returnByValue: true
+      })
+      .catch(tolerate(undefined));
+    const localBox = parseElementRect(fieldOf(fieldOf(rectReply, "result"), "value"));
+    let box = localBox;
+    if (localBox !== null && target.owners.length > 0) {
+      box = await resolveElementBox(target, { scroll: true }).catch(tolerate(null));
+    }
+    if (box !== null) {
+      await clickPoint(
+        input,
+        { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+        options.viewScale,
+        1,
+        options.onInput
+      ).catch(tolerate(undefined));
+    }
     await dom.sendCommand(EXTRA_CDP.focus, { backendNodeId }).catch(tolerate(undefined));
     if (action === ACTION.fill) {
       await dom.sendCommand("Runtime.callFunctionOn", {
@@ -248,7 +296,7 @@ export async function dispatchElementAction(
     });
     return { selected: [...values] };
   }
-  throw new Error(`Unsupported browser element action: ${String(action)}`);
+  throw new CdpDomainError(`Unsupported browser element action: ${String(action)}`);
 }
 
 export async function dispatchKeyPress(
@@ -514,5 +562,5 @@ export async function waitForCondition(
     }
     await sleep(100, signal);
   }
-  throw new Error(`Timed out waiting for ${flag ?? "element"} ${value}`);
+  throw new CdpDomainError(`Timed out waiting for ${flag ?? "element"} ${value}`);
 }

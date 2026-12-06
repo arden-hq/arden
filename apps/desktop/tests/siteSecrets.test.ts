@@ -126,4 +126,36 @@ describe("site secrets", () => {
     await expect(createSiteSecrets({ vault: tooMany }).list()).rejects.toThrow();
   });
 
+  test("caches parsed secrets in memory across reads and invalidates on save and remove", async () => {
+    let reads = 0;
+    let document: unknown = {
+      version: 1,
+      secrets: [{ origin: GITHUB, name: "password", value: "cached-pass" }]
+    };
+    const secrets = createSiteSecrets({
+      vault: {
+        readDocument: async () => {
+          reads += 1;
+          return document;
+        },
+        writeDocument: async (_target: unknown, value: unknown) => {
+          document = structuredClone(value);
+        }
+      }
+    });
+
+    expect(await secrets.values(GITHUB)).toEqual(["cached-pass"]);
+    expect(await secrets.names(GITHUB)).toEqual(["password"]);
+    expect(await secrets.resolve({ pageOrigin: GITHUB, name: "password" })).toBe("cached-pass");
+    expect(await secrets.list()).toHaveLength(1);
+    expect(reads).toBe(1);
+
+    await secrets.save({ origin: GITHUB, name: "otp", value: "999999" });
+    expect(await secrets.values(GITHUB)).toEqual(["cached-pass", "999999"]);
+    expect(reads).toBe(1);
+
+    expect(await secrets.remove({ origin: GITHUB, name: "otp" })).toBe(true);
+    expect(await secrets.values(GITHUB)).toEqual(["cached-pass"]);
+    expect(reads).toBe(1);
+  });
 });

@@ -5,8 +5,6 @@ import {
   type ToolResultOutput
 } from "@arden-hq/loop"
 import { APPROVAL_FIELD_LABEL } from "@arden-hq/protocol/chat"
-import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
-import { quoted } from "@arden-hq/std/count"
 import { IMAGE_MEDIA_TYPE } from "@arden-hq/std/message-vocabulary"
 import { Effect, Exit, Option, Schema } from "effect"
 import { stat } from "node:fs/promises"
@@ -16,7 +14,6 @@ import { ScreenshotCaptureSchema } from "../artifacts/conversation-model.js"
 import { ConversationArtifacts } from "../artifacts/conversation.js"
 import { BrowserProcedures } from "../browser/procedures/service.js"
 import {
-  BROWSER_ACT_ACTION,
   BROWSER_DISPOSITION,
   BROWSER_POINTER_ACTION,
   BROWSER_TOOL,
@@ -45,11 +42,24 @@ import {
   WaitParametersSchema
 } from "./browser-parameters.js"
 import {
+  actApprovalTitle,
+  approvalTarget,
+  decodeTargetSeen,
+  makeBrowserStepsTool,
+  mayNavigate,
+  targetLabel,
+  toBrowserTarget,
+  withheldTextNotice
+} from "./browser-steps.js"
+import {
+  afterSnapshotForAction,
+  afterSnapshotForRead,
   browserOutput,
   browserReadMeta,
   browserWriteMeta,
   claimObservedRevision,
   findBrowserTab,
+  learningOption,
   OriginSchema,
   originIssues,
   ProfileRefSchema,
@@ -76,7 +86,7 @@ import {
 } from "./tool-kit.js"
 import { toolFailure, toolFault, toolRefusal } from "./tool-failure.js"
 import { artifactHandle } from "../artifacts/artifact-handle.js"
-import { pointTarget, resolveRef, splitUiTarget, UI_TARGET, uiTargetData } from "./ui-target.js"
+import { pointTarget, splitUiTarget, UI_TARGET, uiTargetData } from "./ui-target.js"
 
 const ProcedurePageScope = Schema.Struct({
   origin: opt(Schema.String),
@@ -209,26 +219,6 @@ const isActionApproval = Schema.is(
     expected_revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
   })
 )
-const TargetSeenSchema = Schema.Struct({
-  context: Schema.NullOr(Schema.String),
-  crop: Schema.NullOr(
-    Schema.Struct({
-      src: Schema.String,
-      width: Schema.Number,
-      height: Schema.Number,
-      ring: opt(
-        Schema.Struct({
-          x: Schema.Number,
-          y: Schema.Number,
-          width: Schema.Number,
-          height: Schema.Number
-        })
-      )
-    })
-  )
-})
-type TargetSeen = typeof TargetSeenSchema.Type
-const decodeTargetSeen = Schema.decodeUnknownOption(TargetSeenSchema)
 
 const openedTab = (output: BrowserOutput): string | undefined =>
   Option.getOrUndefined(decodeOpenedTab(output.data))?.tab.tab_ref
@@ -278,88 +268,6 @@ const localPages = (paths: LocalPathServices) => {
     }
   }
 }
-
-const targetLabel = (
-  described: string | undefined
-): { readonly role: string; readonly name: string } | undefined => {
-  if (described === undefined) return undefined
-  const space = described.indexOf(" ")
-  const role = space < 0 ? described : described.slice(0, space)
-  const parsed = space < 0 ? undefined : parseJsonTextOrUndefined(described.slice(space + 1))
-  return { role, name: typeof parsed === "string" ? parsed.trim() : "" }
-}
-
-const SIMPLE_ACT_VERB: Readonly<Record<string, string>> = {
-  click: "Click",
-  dblclick: "Double-click",
-  hover: "Point at",
-  focus: "Focus",
-  select: "Choose in",
-  check: "Tick",
-  uncheck: "Untick"
-}
-
-const actApprovalTitle = (
-  input: ActInput,
-  label: { readonly role: string; readonly name: string } | undefined
-): string => {
-  const name = label?.name || input.target?.name || input.target?.value || ""
-  const unnamed = label === undefined ? "this" : `this ${label.role}`
-  const what = name.length > 0 ? quoted(name, 80) : unnamed
-  if (input.action === BROWSER_ACT_ACTION.fill || input.action === BROWSER_ACT_ACTION.type)
-    return name.length > 0 ? `Type into ${what}?` : "Type into this field?"
-  if (input.action === BROWSER_ACT_ACTION.press) return `Press ${input.value ?? "a key"}?`
-  if (input.action === BROWSER_ACT_ACTION.scroll) return `Scroll ${input.direction ?? "down"}?`
-  return `${SIMPLE_ACT_VERB[input.action] ?? input.action} ${what}?`
-}
-
-const withheldTextNotice = (input: ActInput) => {
-  if (input.action === BROWSER_ACT_ACTION.press) return undefined
-  const entries =
-    input.values !== undefined && input.values.length > 0
-      ? input.values.length
-      : Number(input.value !== undefined && input.value.length > 0)
-  if (entries === 0) return undefined
-  return {
-    label: "Text to enter",
-    text:
-      entries === 1
-        ? "Withheld: a typed value can be a password. Check the field in the browser tab before you allow this."
-        : `Withheld: ${entries} typed values, which can include passwords. Check the fields in the browser tab before you allow this.`
-  }
-}
-
-const approvalTarget = (
-  input: ActInput,
-  described: string | undefined,
-  seen: TargetSeen | undefined
-): { readonly ui_target?: JsonObject } => {
-  const target = input.target
-  if (target === undefined) return {}
-  if (target.node_ref === undefined)
-    return target.kind === undefined || target.value === undefined
-      ? {}
-      : uiTargetData({
-          kind: "selector",
-          by: target.kind,
-          value: target.value,
-          name: target.name ?? null
-        })
-  return uiTargetData(
-    resolveRef({
-      ref: target.node_ref,
-      label: described,
-      near: seen?.context ?? undefined,
-      why: "it is not in this run's latest interactive snapshot of this tab"
-    })
-  )
-}
-
-const mayNavigate = (input: ActInput): boolean =>
-  input.action === BROWSER_ACT_ACTION.click ||
-  input.action === BROWSER_ACT_ACTION.dblclick ||
-  input.action === BROWSER_ACT_ACTION.select ||
-  (input.action === BROWSER_ACT_ACTION.press && /enter$/iu.test(input.value ?? ""))
 
 const actElement = (
   input: ActInput,
@@ -415,7 +323,7 @@ export const browserTools = Effect.gen(function* () {
       summary: "Opens a page in Arden’s browser.",
       discovery: { group: "web_browser" },
       description:
-        "Open a URL in a new tab or navigate one exact tab in the shared browser. A local HTML file opens in a tab that stays in the file's folder; a file outside the Local folders asks the user first. New tabs use profile_ref (default default); current navigation requires tab_ref and keeps that tab's profile. Navigation invalidates prior snapshots; set read to get the page in this call instead of a browser_snapshot.",
+        "Open a URL in a new tab or navigate one exact tab in the shared browser. A local HTML file opens in a tab that stays in the file's folder; a file outside the Local folders asks the user first. New tabs use profile_ref (default default); current navigation requires tab_ref and keeps that tab's profile. Navigation invalidates prior snapshots; set read to interactive or text whenever you plan to inspect the page right away instead of following with browser_snapshot.",
       parameters: Schema.toStandardSchemaV1(OpenParametersSchema),
       metadata: OPEN_METADATA,
       approvalRequirement: (input, ctx) => local.requirement(input.url, ctx),
@@ -428,6 +336,11 @@ export const browserTools = Effect.gen(function* () {
         if (input.tab_ref !== undefined)
           ctx.run.browserObservations.forget(input.tab_ref, ctx.toolCallId)
         effects.unchanged()
+        const after = afterSnapshotForRead(ctx, {
+          tabRef: input.disposition === BROWSER_DISPOSITION.current ? input.tab_ref : undefined,
+          read: input.read
+        })
+        const learning = await learningOption(procedures)
         const opened = await runBrowserForRun(
           browser,
           ctx,
@@ -436,7 +349,9 @@ export const browserTools = Effect.gen(function* () {
             url,
             disposition: input.disposition ?? BROWSER_DISPOSITION.new,
             ...(input.tab_ref === undefined ? {} : { tabRef: input.tab_ref }),
-            profileRef: input.profile_ref ?? "default"
+            profileRef: input.profile_ref ?? "default",
+            ...(after === undefined ? {} : { after }),
+            ...learning
           },
           ctx.signal
         )
@@ -449,7 +364,8 @@ export const browserTools = Effect.gen(function* () {
             procedures,
             await withPageRead(browser, ctx, opened, {
               tabRef: input.disposition === BROWSER_DISPOSITION.current ? input.tab_ref : undefined,
-              read: input.read
+              read: input.read,
+              captureLearning: learning.captureLearning
             })
           )
         )
@@ -506,6 +422,7 @@ export const browserTools = Effect.gen(function* () {
         approval_preview: "Inspect this browser tab."
       }),
       execute: async (input, ctx) => {
+        const learning = await learningOption(procedures)
         const value = await readPage(
           browser,
           ctx,
@@ -516,7 +433,11 @@ export const browserTools = Effect.gen(function* () {
             depth: input.depth,
             maxChars: input.max_chars ?? (input.grep === undefined ? PAGE_TEXT_MAX_CHARS : 50_000)
           },
-          { remember: input.grep === undefined, grep: input.grep === undefined ? undefined : input }
+          {
+            remember: input.grep === undefined,
+            grep: input.grep === undefined ? undefined : input,
+            captureLearning: learning.captureLearning
+          }
         )
         ctx.run.codeMode.scriptFields(ctx.toolCallId, () => bodyFields(value.result))
         return browserOutput(await withBrowserProcedures(procedures, value))
@@ -554,7 +475,7 @@ export const browserTools = Effect.gen(function* () {
       summary: "Clicks, types and scrolls on a browser page.",
       discovery: { group: "web_browser" },
       description:
-        "Perform exactly one browser action authorized by the latest interactive snapshot of the same tab. To enter a password, fill with secret (a name from browser_ask_secret), never value. A saved card is typed only by vault_checkout, never with value. The tab's profile and origin must still match; once an approved action begins, its snapshot is consumed even if execution fails. It returns the page after the action as a fresh interactive snapshot, which authorizes the next browser_act; do not take another one. If the outcome is unknown, inspect before retrying.",
+        "Perform one browser action authorized by the latest interactive snapshot of the same tab. For two or more actions on the same page, prefer browser_steps instead. To enter a password, fill with secret (a name from browser_ask_secret), never value. A saved card is typed only by vault_checkout, never with value. The tab's profile and origin must still match; once an approved action begins, its snapshot is consumed even if execution fails. It returns the page after the action as a fresh interactive snapshot, which authorizes the next action; set snapshot to none only for a final action or right before browser_wait, never when you plan to inspect the page next. If the outcome is unknown, inspect before retrying.",
       parameters: Schema.toStandardSchemaV1(ActParametersSchema),
       impact: actImpact,
       site: (input) => input.origin,
@@ -569,30 +490,12 @@ export const browserTools = Effect.gen(function* () {
         const state = ctx.run.browserObservations
         const nodeRef = input.target?.node_ref
         const described = nodeRef === undefined ? undefined : state.describe(input.tab_ref, nodeRef)
-        const seen =
-          nodeRef === undefined
-            ? undefined
-            : await runBrowserForRun(
-                browser,
-                ctx,
-                { type: "target", tabRef: input.tab_ref, nodeRef },
-                ctx.signal
-              ).then(
-                (output) => Option.getOrUndefined(decodeTargetSeen(output.data)),
-                () => undefined
-              )
-        const crop = seen?.crop ?? undefined
-        const near = seen?.context ?? undefined
         return {
           presentation: approvalPresentation({
             title: actApprovalTitle(input, targetLabel(described)),
             subject: new URL(input.origin).host,
-            fields: [
-              crop === undefined && near !== undefined && ["On the page", near],
-              ["Saved secret", input.secret]
-            ],
-            body: withheldTextNotice(input),
-            image: crop
+            fields: [["Saved secret", input.secret]],
+            body: withheldTextNotice(input)
           }),
           data: {
             tab_ref: input.tab_ref,
@@ -605,6 +508,41 @@ export const browserTools = Effect.gen(function* () {
               input.snapshot_ref,
               ctx.toolCallId
             ),
+            ...approvalTarget(input, described, undefined)
+          }
+        }
+      },
+      enrichApprovalCard: async (input, ctx, prompt) => {
+        const nodeRef = input.target?.node_ref
+        if (nodeRef === undefined) return prompt
+        const seen = await runBrowserForRun(
+          browser,
+          ctx,
+          { type: "target", tabRef: input.tab_ref, nodeRef },
+          ctx.signal
+        ).then(
+          (output) => Option.getOrUndefined(decodeTargetSeen(output.data)),
+          () => undefined
+        )
+        if (seen === undefined) return prompt
+        const crop = seen.crop ?? undefined
+        const near = seen.context ?? undefined
+        const carded = splitUiTarget(prompt.data).target
+        const described = carded?.kind === UI_TARGET.element ? carded.label : undefined
+        return {
+          ...prompt,
+          presentation: approvalPresentation({
+            title: actApprovalTitle(input, targetLabel(described)),
+            subject: new URL(input.origin).host,
+            fields: [
+              crop === undefined && near !== undefined && ["On the page", near],
+              ["Saved secret", input.secret]
+            ],
+            body: withheldTextNotice(input),
+            image: crop
+          }),
+          data: {
+            ...prompt.data,
             ...approvalTarget(input, described, seen)
           }
         }
@@ -629,16 +567,14 @@ export const browserTools = Effect.gen(function* () {
                 ctx.toolCallId
               )
             : requireObservedRevision(approvedRevision)
-        const target =
-          input.target === undefined
-            ? undefined
-            : {
-                ...(input.target.node_ref === undefined ? {} : { nodeRef: input.target.node_ref }),
-                ...(input.target.kind === undefined ? {} : { kind: input.target.kind }),
-                ...(input.target.value === undefined ? {} : { value: input.target.value }),
-                ...(input.target.name === undefined ? {} : { name: input.target.name }),
-                exact: input.target.exact ?? false
-              }
+        const target = toBrowserTarget(input.target)
+        const navigates = mayNavigate(input)
+        const after = afterSnapshotForAction(ctx, {
+          tabRef: input.tab_ref,
+          after: input.snapshot,
+          navigates
+        })
+        const learning = await learningOption(procedures)
         const acted = await runBrowserForRun(
           browser,
           ctx,
@@ -654,7 +590,9 @@ export const browserTools = Effect.gen(function* () {
             ...(input.secret === undefined ? {} : { secret: input.secret }),
             ...(input.values === undefined ? {} : { values: input.values }),
             ...(input.direction === undefined ? {} : { direction: input.direction }),
-            ...(input.amount === undefined ? {} : { amount: input.amount })
+            ...(input.amount === undefined ? {} : { amount: input.amount }),
+            ...(after === undefined ? {} : { after }),
+            ...learning
           },
           ctx.signal,
           { effects, ...(element === undefined ? {} : { element }) }
@@ -663,11 +601,13 @@ export const browserTools = Effect.gen(function* () {
           await withPageAfter(browser, ctx, acted, {
             tabRef: input.tab_ref,
             after: input.snapshot,
-            navigates: mayNavigate(input)
+            navigates,
+            captureLearning: learning.captureLearning
           })
         )
       }
     }),
+    makeBrowserStepsTool(browser, procedures),
     defineServerTool({
       name: "browser_wait",
       summary: "Waits for a browser page to load, change, show something, or finish a download.",
@@ -695,6 +635,12 @@ export const browserTools = Effect.gen(function* () {
             `browser_wait needs a value for condition ${input.condition}`,
             "Wait needs a value"
           )
+        const after = afterSnapshotForRead(ctx, {
+          tabRef: input.tab_ref,
+          read: input.read,
+          keepView: true
+        })
+        const learning = await learningOption(procedures)
         ctx.run.browserObservations.forget(input.tab_ref, ctx.toolCallId)
         const waited = await runBrowserForRun(
           browser,
@@ -704,12 +650,18 @@ export const browserTools = Effect.gen(function* () {
             tabRef: input.tab_ref,
             condition: input.condition,
             value: input.value,
-            timeoutMs
+            timeoutMs,
+            ...(after === undefined ? {} : { after }),
+            ...learning
           },
           ctx.signal
         )
         return browserOutput(
-          await withPageRead(browser, ctx, waited, { tabRef: input.tab_ref, read: input.read })
+          await withPageRead(browser, ctx, waited, {
+            tabRef: input.tab_ref,
+            read: input.read,
+            captureLearning: learning.captureLearning
+          })
         )
       }
     })

@@ -44,7 +44,7 @@ const CURSOR_PAGE_SCRIPT = `(() => {
       if (width < 1 || height < 1) return;
       if (place) motion.place({ x, y });
       else motion.moveTo({ x, y }, { width, height });
-      if ((pointerType === "click" || pointerType === "down") && pointerSeq && pointerSeq !== lastRippleSeq) {
+      if ((pointerType === "press" || pointerType === "click" || pointerType === "down") && pointerSeq && pointerSeq !== lastRippleSeq) {
         lastRippleSeq = pointerSeq;
         ripple.style.left = x + "px";
         ripple.style.top = y + "px";

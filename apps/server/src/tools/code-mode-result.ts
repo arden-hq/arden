@@ -49,6 +49,8 @@ export const OUTPUT_SHAPES: Readonly<Record<string, string>> = {
     "{ text: string; json?: unknown; snapshot_ref?: string; tab?: { tab_ref: string; url: string; loading?: boolean }; [key: string]: unknown }",
   browser_act:
     "{ page?: { text: string; json?: unknown; snapshot_ref?: string; tab?: { tab_ref: string; url: string; loading?: boolean }; [key: string]: unknown }; [key: string]: unknown }",
+  browser_steps:
+    "{ completed_steps?: number; total_steps?: number; stopped_reason?: string; failed_step?: number; failed_error?: string; page?: { text: string; json?: unknown; snapshot_ref?: string; tab?: { tab_ref: string; url: string; loading?: boolean }; [key: string]: unknown }; [key: string]: unknown }",
   session_read:
     "{ messages?: Array<{ seq: number; role: string; text: string }>; has_more_after?: boolean; has_more_before?: boolean; items?: Array<{ cursor: number; tool_name: string; status: string; changes_state: boolean; payload: { text: string; total_chars: number }; continue_args: Record<string, unknown> | null }>; next_args?: Record<string, unknown> | null }",
   session_list:

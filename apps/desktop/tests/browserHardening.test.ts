@@ -89,6 +89,65 @@ describe("browser clipboard guard", () => {
     expect(clipboard.clears).toBe(1);
     expect(clipboard.state.text).toBe("");
   });
+
+  test("skips readImage when availableFormats has no image and compares images via toBitmap instead of toPNG", async () => {
+    let readImageCalls = 0;
+    let pngCalls = 0;
+    let bitmapCalls = 0;
+    let formats: string[] = ["text/plain"];
+    let currentText = "hello";
+    let currentBitmap: Buffer | null = null;
+    let currentSize = { width: 0, height: 0 };
+    let restoredImage: unknown = null;
+
+    const makeImage = (bitmap: Buffer | null, size: { width: number; height: number }) => ({
+      isEmpty: () => bitmap === null,
+      getSize: () => size,
+      toBitmap: () => {
+        bitmapCalls += 1;
+        return bitmap ?? Buffer.alloc(0);
+      },
+      toPNG: () => {
+        pngCalls += 1;
+        return Buffer.from("png");
+      }
+    });
+
+    const clipboard = {
+      availableFormats: () => formats,
+      readText: () => currentText,
+      readHTML: () => "",
+      readRTF: () => "",
+      readImage: () => {
+        readImageCalls += 1;
+        return makeImage(currentBitmap, currentSize);
+      },
+      write: (data: { text?: string; image?: unknown }) => {
+        currentText = data.text ?? "";
+        restoredImage = data.image ?? null;
+      },
+      clear: () => {
+        currentText = "";
+        currentBitmap = null;
+      }
+    };
+
+    const guard = createClipboardGuard(clipboard);
+    await guard.guard(async () => {});
+    expect(readImageCalls).toBe(0);
+    expect(pngCalls).toBe(0);
+
+    formats = ["image/png"];
+    currentBitmap = Buffer.from([1, 2, 3, 4]);
+    currentSize = { width: 2, height: 2 };
+    await guard.guard(async () => {
+      currentBitmap = Buffer.from([9, 9, 9, 9]);
+    });
+    expect(readImageCalls).toBe(2);
+    expect(bitmapCalls).toBe(2);
+    expect(pngCalls).toBe(0);
+    expect(restoredImage).not.toBeNull();
+  });
 });
 
 describe("browser loopback and SSRF guard", () => {

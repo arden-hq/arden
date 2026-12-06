@@ -520,3 +520,57 @@ it("a turn woken by an agent report cites the person's latest message, unless a 
     })
   )
 })
+
+it("counts helper low-risk browser allows across browser_act and browser_steps per origin and shares site rules", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const permissions = yield* PermissionStore
+      const sql = yield* SqlClient.SqlClient
+      const chat = yield* chatOnSpace({ text: "browse x.com threads" })
+      const seed = (
+        id: string,
+        toolName: string,
+        origin: string,
+        risk: string,
+        policyCategory: string,
+        injection: number
+      ) =>
+        Effect.gen(function* () {
+          const at = "2026-12-06T10:00:00.000Z"
+          yield* sql`INSERT INTO tool_calls (
+              run_id, session_id, tool_call_id, tool_name, arguments_json,
+              changes_state, status, result_json, started_at, ended_at
+            ) VALUES (
+              ${chat.runId}, ${chat.sessionId}, ${id}, ${toolName},
+              ${JSON.stringify({ origin, action: "click" })},
+              1, 'completed', '{}', ${at}, ${at}
+            )`
+          yield* sql`INSERT INTO approval_reviews (
+              run_id, tool_call_id, session_id, tool_name, reviewed_at, rung,
+              model_id, decision, decided_by, verdict, risk, user_authorization,
+              authorization_source, policy_category, narrowly_scoped,
+              malicious_prompt_injection, abbreviated, rationale
+            ) VALUES (
+              ${chat.runId}, ${id}, ${chat.sessionId}, ${toolName}, ${at}, 'default',
+              'openai-codex/codex-auto-review', 'allow', 'outcome', 'allow', ${risk},
+              'high', 'owner', ${policyCategory}, 1, ${injection}, 0, 'Routine.'
+            )`
+        })
+
+      yield* seed("c1", "browser_act", "https://x.com", "low", "none", 0)
+      yield* seed("c2", "browser_act", "https://x.com", "low", "none", 0)
+      yield* seed("c3", "browser_steps", "https://x.com", "low", "none", 0)
+      yield* seed("c4", "browser_act", "https://x.com", "medium", "none", 0)
+      yield* seed("c5", "browser_act", "https://x.com", "low", "external_send", 0)
+      yield* seed("c6", "browser_act", "https://x.com", "low", "none", 1)
+      yield* seed("c7", "browser_act", "https://other.com", "low", "none", 0)
+
+      const history = yield* permissions.offerHistory(chat.runId, {
+        kind: "site",
+        tool: "browser_act",
+        origin: "https://x.com"
+      })
+      expect(history).toEqual({ approvals: 0, helperLowRiskAllows: 3, offer: "none" })
+    })
+  )
+})

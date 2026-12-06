@@ -68,6 +68,7 @@ import { WorkflowHost } from "../workflows/host.js"
 import type { ScriptHost } from "../workflows/runtime/contract.js"
 import { makeApprovalGate } from "./approval-gate.js"
 import { isHostedToolDenied, makeToolApprovalPolicy, reachOf, toolRule } from "./approval-policy.js"
+import { canonicalSiteRuleTool } from "../execution/rules.js"
 import { approvalReviewAuthority } from "./approval-review-authority.js"
 import { makeApprovalReview } from "./approval-review.js"
 import { makeCodeModeHost } from "./code-mode-host.js"
@@ -86,7 +87,6 @@ import { compileWords, type CompiledWords } from "./rule-compile.js"
 import {
   makeBrowserObservationRegistry,
   makeObservationRegistry,
-  makeReviewPlans,
   type ServerRunContext
 } from "./run-context.js"
 import { namedCommandGrant } from "./shell-policy.js"
@@ -360,13 +360,9 @@ export class ServerToolRegistry extends Context.Service<
         }
       })
 
-      const observedState = (): Pick<
-        ServerRunContext,
-        "observations" | "browserObservations" | "reviewPlans"
-      > => ({
+      const observedState = (): Pick<ServerRunContext, "observations" | "browserObservations"> => ({
         observations: makeObservationRegistry(),
-        browserObservations: makeBrowserObservationRegistry(),
-        reviewPlans: makeReviewPlans()
+        browserObservations: makeBrowserObservationRegistry()
       })
 
       const bindTools = (
@@ -427,7 +423,8 @@ export class ServerToolRegistry extends Context.Service<
                 })
               ),
             offer: async ({ run: current, toolCallId, name, site }) => {
-              const tool = byName.get(name)
+              const targetName = site === undefined ? name : canonicalSiteRuleTool(name)
+              const tool = byName.get(targetName)
               if (tool === undefined) return
               await offers
                 .offer({
@@ -436,7 +433,7 @@ export class ServerToolRegistry extends Context.Service<
                   request:
                     site === undefined
                       ? { kind: "tool", tool: name, decision: "approve" }
-                      : { kind: "site", tool: name, origin: site },
+                      : { kind: "site", tool: targetName, origin: site },
                   tools: [tool],
                   source: { kind: "approvals" }
                 })

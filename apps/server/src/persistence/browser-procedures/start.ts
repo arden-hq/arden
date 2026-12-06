@@ -58,11 +58,18 @@ export const procedureStart = (
   if (first === undefined) return undefined
   const path = pathTemplate(first)
   const controls: Array<{ readonly role: string; readonly name: string }> = []
+  const pushTarget = (targetLabel: unknown): void => {
+    if (typeof targetLabel !== "string") return
+    const label = TARGET_LABEL.exec(targetLabel)
+    if (label?.[1] !== undefined && label[2] !== undefined && !PLACEHOLDER_SEGMENT.test(label[2]))
+      controls.push({ role: label[1], name: label[2].replaceAll('\\"', '"') })
+  }
   for (const call of calls) {
     if (call.name === BROWSER_TOOL.act) {
-      const label = TARGET_LABEL.exec(jsonText(call.args["target_label"]))
-      if (label?.[1] !== undefined && label[2] !== undefined && !PLACEHOLDER_SEGMENT.test(label[2]))
-        controls.push({ role: label[1], name: label[2].replaceAll('\\"', '"') })
+      pushTarget(call.args["target_label"])
+    } else if (call.name === BROWSER_TOOL.steps && Array.isArray(call.args["steps"])) {
+      for (const step of call.args["steps"])
+        if (isJsonObject(step)) pushTarget(step["target_label"])
     }
     const page = shownPage(call)
     if (page !== undefined && call.name !== BROWSER_TOOL.open && pathTemplate(page) !== path) break

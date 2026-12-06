@@ -5,9 +5,11 @@ import {
   buildSnapshot,
   captureScreenshotToFile,
   CdpAbortError,
+  CdpDomainError,
   inProcessRefs,
   elementTarget,
   resolveElementBox,
+  resolveObjectId,
   type CdpDebugger,
   type FrameSessions,
   type RefEntry
@@ -234,6 +236,27 @@ export class DirectCdpAdapter {
     });
   }
 
+  async isAttached(
+    tabRef: string,
+    nodeRef: string,
+    { signal }: { signal?: AbortSignal } = {}
+  ): Promise<boolean> {
+    if (!/^@e[1-9][0-9]*$/.test(nodeRef)) return false;
+    const tab = this.#browserManager.requireTab(tabRef);
+    const entry = this.#refs.get(tabRef)?.get(nodeRef);
+    if (!entry) return false;
+    const reply = await this.#withTab(tabRef, tab, signal, 5_000, async (session) => {
+      try {
+        await resolveObjectId(elementTarget(session.debuggerApi, entry).dom, entry.backendNodeId);
+        return { success: true };
+      } catch (error) {
+        if (error instanceof CdpAbortError) throw error;
+        return { success: false };
+      }
+    });
+    return reply.success === true;
+  }
+
   async execute(
     tabRef: string,
     command: string,
@@ -282,7 +305,7 @@ export class DirectCdpAdapter {
     const abort = (): void => controller.abort(signal?.reason);
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) abort();
-    const timeout = setTimeout(abort, Math.min(Math.max(timeoutMs, 100), 60_000));
+    const timeout = setTimeout(abort, Math.min(Math.max(timeoutMs, 100), 65_000));
     timeout.unref?.();
     this.#active.set(tabRef, controller);
     try {
@@ -298,9 +321,19 @@ export class DirectCdpAdapter {
         controller.signal
       );
     } catch (error) {
-      this.#sessions.get(tabRef)?.close();
-      this.#sessions.delete(tabRef);
-      this.#forgetOutOfProcessRefs(tabRef);
+      const keepSession =
+        error instanceof CdpDomainError &&
+        !controller.signal.aborted &&
+        tab.ownership === "agent" &&
+        tab.guest !== null &&
+        !tab.guest.isDestroyed() &&
+        !handedOver.has(tab.guest) &&
+        tab.guest.debugger.isAttached();
+      if (!keepSession) {
+        this.#sessions.get(tabRef)?.close();
+        this.#sessions.delete(tabRef);
+        this.#forgetOutOfProcessRefs(tabRef);
+      }
       throw new Error(cutText(errorText(error, "Browser CDP command failed"), 2_000));
     } finally {
       clearTimeout(timeout);

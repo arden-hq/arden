@@ -91,7 +91,7 @@ const TargetSchema = Schema.Struct({
 
 const ReadAfterSchema = Schema.Literals(["interactive", "text"]).annotate({
   description:
-    "Also read the page once it loads, in this call: interactive (authorizes the next browser_act) or text. Omit it to read nothing, for example when opening several tabs."
+    "Set this whenever you plan to inspect the page right away: interactive (authorizes the next browser_act or browser_steps) or text. Omit it only when opening several tabs before reading them."
 })
 
 export const OpenParametersSchema = Schema.Struct({
@@ -166,7 +166,7 @@ export const PageAfterSchema = Schema.Union([
   })
 ]).annotate({
   description:
-    "The interactive snapshot returned after the action; it authorizes the next action. Defaults to how this tab was last read; scope, depth and max_chars work as in browser_snapshot. none skips it, for a last step or before browser_wait."
+    "The interactive snapshot returned after the action; it authorizes the next action. Defaults to how this tab was last read; scope, depth, and max_chars work as in browser_snapshot. Set none only for a final action or right before browser_wait; never set none when you plan to inspect or act on the page next."
 })
 
 export const ScreenshotParametersSchema = Schema.Struct({
@@ -180,17 +180,7 @@ export const ScreenshotParametersSchema = Schema.Struct({
 
 const SEMANTIC_ACTIONS = new Set<string>(["click", "hover", "fill", "check"])
 
-export const ActParametersSchema = Schema.Struct({
-  tab_ref: TabRefSchema.annotate({
-    description: "Tab of the latest interactive snapshot, which authorizes this one action."
-  }),
-  profile_ref: ProfileRefSchema.annotate({
-    description: "Exact profile_ref for the snapshotted tab; it must still match at execution."
-  }),
-  origin: OriginSchema.annotate({
-    description:
-      "Exact current HTTP(S) origin, such as https://example.com, without a path. It must still match the tab at execution."
-  }),
+const stepFields = {
   action: Schema.Literals(Object.values(BROWSER_ACT_ACTION)).annotate({
     description:
       "One action to perform. press/scroll omit target; fill/type/press require value; select requires values."
@@ -206,13 +196,7 @@ export const ActParametersSchema = Schema.Struct({
   value: Schema.optionalKey(
     Schema.String.check(Schema.isMaxLength(20_000)).annotate({
       description:
-        "Text or key required for fill, type, and press (up to 20,000 characters). Never a password or a card number: use secret, or vault_checkout for a card."
-    })
-  ),
-  secret: Schema.optionalKey(
-    SiteSecretNameSchema.annotate({
-      description:
-        "Name of a secret saved for this site with browser_ask_secret; fill only, in place of value, with a node_ref target. Arden types it into the password field only while the tab is on the site it was saved for. You never see the value."
+        "Text or key required for fill, type, and press (up to 20,000 characters). Never a password or a card number: use secret in browser_act, or vault_checkout for a card."
     })
   ),
   values: optDesc(
@@ -230,60 +214,110 @@ export const ActParametersSchema = Schema.Struct({
     1,
     10_000,
     "Scroll distance in pixels (1-10,000), only for action=scroll. Defaults to 500."
+  )
+}
+
+const stepIssues = (input: {
+  readonly action: (typeof BROWSER_ACT_ACTION)[keyof typeof BROWSER_ACT_ACTION]
+  readonly target?: typeof TargetSchema.Type | undefined
+  readonly value?: string | undefined
+  readonly secret?: string | undefined
+  readonly values?: ReadonlyArray<string> | undefined
+  readonly direction?: "up" | "down" | "left" | "right" | undefined
+  readonly amount?: number | undefined
+}): Array<Schema.FilterIssue> => {
+  const issues: Array<Schema.FilterIssue> = []
+  const add = (cond: boolean, path: Array<string>, issue: string) => {
+    if (cond) issues.push({ path, issue })
+  }
+  const noTarget =
+    input.action === BROWSER_ACT_ACTION.press || input.action === BROWSER_ACT_ACTION.scroll
+  add(noTarget && input.target !== undefined, ["target"], `is not used for ${input.action}`)
+  add(!noTarget && input.target === undefined, ["target"], `is required for ${input.action}`)
+  add(
+    input.target?.node_ref === undefined &&
+      input.target !== undefined &&
+      !SEMANTIC_ACTIONS.has(input.action),
+    ["target"],
+    "this action requires a fresh node_ref"
+  )
+  if (input.secret !== undefined) {
+    add(input.action !== BROWSER_ACT_ACTION.fill, ["secret"], "is available only for fill")
+    add(input.value !== undefined, ["value"], "is not used with secret")
+    add(
+      input.target !== undefined && input.target.node_ref === undefined,
+      ["target"],
+      "a secret fills a fresh node_ref"
+    )
+  } else {
+    add(
+      ["fill", "type", "press"].includes(input.action) && input.value === undefined,
+      ["value"],
+      `is required for ${input.action}`
+    )
+  }
+  add(
+    input.action === BROWSER_ACT_ACTION.select && input.values === undefined,
+    ["values"],
+    "is required for select"
+  )
+  add(
+    input.action !== BROWSER_ACT_ACTION.select && input.values !== undefined,
+    ["values"],
+    "is available only for select"
+  )
+  add(
+    input.action !== BROWSER_ACT_ACTION.scroll &&
+      (input.direction !== undefined || input.amount !== undefined),
+    [],
+    "direction and amount are available only for scroll"
+  )
+  return issues
+}
+
+export const StepSchema = Schema.Struct(stepFields).check(Schema.makeFilter(stepIssues))
+export type StepInput = typeof StepSchema.Type
+
+export const ActParametersSchema = Schema.Struct({
+  tab_ref: TabRefSchema.annotate({
+    description: "Tab of the latest interactive snapshot, which authorizes this one action."
+  }),
+  profile_ref: ProfileRefSchema.annotate({
+    description: "Exact profile_ref for the snapshotted tab; it must still match at execution."
+  }),
+  origin: OriginSchema.annotate({
+    description:
+      "Exact current HTTP(S) origin, such as https://example.com, without a path. It must still match the tab at execution."
+  }),
+  ...stepFields,
+  secret: Schema.optionalKey(
+    SiteSecretNameSchema.annotate({
+      description:
+        "Name of a secret saved for this site with browser_ask_secret; fill only, in place of value, with a node_ref target. Arden types it into the password field only while the tab is on the site it was saved for. You never see the value."
+    })
   ),
   snapshot_ref: SnapshotRefSchema,
   snapshot: opt(PageAfterSchema)
-}).check(
-  Schema.makeFilter((input) => {
-    const issues = originIssues(input.origin)
-    const add = (cond: boolean, path: Array<string>, issue: string) => {
-      if (cond) issues.push({ path, issue })
-    }
-    const noTarget =
-      input.action === BROWSER_ACT_ACTION.press || input.action === BROWSER_ACT_ACTION.scroll
-    add(noTarget && input.target !== undefined, ["target"], `is not used for ${input.action}`)
-    add(!noTarget && input.target === undefined, ["target"], `is required for ${input.action}`)
-    add(
-      input.target?.node_ref === undefined &&
-        input.target !== undefined &&
-        !SEMANTIC_ACTIONS.has(input.action),
-      ["target"],
-      "this action requires a fresh node_ref"
-    )
-    if (input.secret !== undefined) {
-      add(input.action !== BROWSER_ACT_ACTION.fill, ["secret"], "is available only for fill")
-      add(input.value !== undefined, ["value"], "is not used with secret")
-      add(
-        input.target !== undefined && input.target.node_ref === undefined,
-        ["target"],
-        "a secret fills a fresh node_ref"
-      )
-    } else {
-      add(
-        ["fill", "type", "press"].includes(input.action) && input.value === undefined,
-        ["value"],
-        `is required for ${input.action}`
-      )
-    }
-    add(
-      input.action === BROWSER_ACT_ACTION.select && input.values === undefined,
-      ["values"],
-      "is required for select"
-    )
-    add(
-      input.action !== BROWSER_ACT_ACTION.select && input.values !== undefined,
-      ["values"],
-      "is available only for select"
-    )
-    add(
-      input.action !== BROWSER_ACT_ACTION.scroll &&
-        (input.direction !== undefined || input.amount !== undefined),
-      [],
-      "direction and amount are available only for scroll"
-    )
-    return issues
-  })
-)
+}).check(Schema.makeFilter((input) => [...originIssues(input.origin), ...stepIssues(input)]))
+
+export const StepsParametersSchema = Schema.Struct({
+  tab_ref: TabRefSchema.annotate({
+    description: "Tab of the latest interactive snapshot, which authorizes this batch of actions."
+  }),
+  profile_ref: ProfileRefSchema.annotate({
+    description: "Exact profile_ref for the snapshotted tab; it must still match at execution."
+  }),
+  origin: OriginSchema.annotate({
+    description:
+      "Exact current HTTP(S) origin, such as https://example.com, without a path. It must still match the tab at execution."
+  }),
+  steps: Schema.Array(StepSchema).check(Schema.isMinLength(1), Schema.isMaxLength(20)).annotate({
+    description:
+      "1-20 actions in order, all built from this snapshot: fill fields, tick boxes, then click a button. Never takes secret; use browser_act for a saved password."
+  }),
+  snapshot_ref: SnapshotRefSchema,
+  snapshot: opt(PageAfterSchema)
+}).check(Schema.makeFilter((input) => originIssues(input.origin)))
 
 export const WaitParametersSchema = Schema.Struct({
   tab_ref: TabRefSchema.annotate({

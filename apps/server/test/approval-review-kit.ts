@@ -20,12 +20,12 @@ export const fakeHelper = (
   answers: Array<Verdict | StructuredCompletionError | "hang">
 ): {
   readonly structured: StructuredCompletion["Service"]
-  readonly prompts: Array<{ system: string; user: string }>
+  readonly prompts: Array<{ system: string; user: string; cacheScope: string | undefined }>
 } => {
-  const prompts: Array<{ system: string; user: string }> = []
+  const prompts: Array<{ system: string; user: string; cacheScope: string | undefined }> = []
   const structured = partialService<StructuredCompletion["Service"]>("StructuredCompletion", {
     run: (input) => {
-      prompts.push({ system: input.system, user: input.user })
+      prompts.push({ system: input.system, user: input.user, cacheScope: input.cacheScope })
       const next = answers.shift()
       if (next === "hang")
         return Effect.promise(

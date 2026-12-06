@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import { fieldOf, isRecord } from "./unknown.cjs";
+import { errorText, fieldOf, isRecord } from "./unknown.cjs";
 
 export interface CdpDebugger {
   attach(protocolVersion?: string): void;
@@ -16,6 +16,10 @@ export interface CdpDebugger {
 
 export class CdpAbortError extends Error {
   override readonly name = "CdpAbortError";
+}
+
+export class CdpDomainError extends Error {
+  override readonly name = "CdpDomainError";
 }
 
 export function tolerate<T>(fallback: T): (error: unknown) => T {
@@ -85,6 +89,7 @@ interface AxNode {
   readonly role: string;
   readonly name: string;
   readonly value: string;
+  readonly states: readonly string[];
   readonly backendDOMNodeId: number | undefined;
   readonly childIds: readonly string[];
 }
@@ -180,19 +185,11 @@ async function outOfProcessFrames(root: CdpDebugger): Promise<ReadonlySet<string
   return ids;
 }
 
-async function frameSession(
+async function attachFrameSession(
   root: CdpDebugger,
   sessions: FrameSessions,
   frameId: string
 ): Promise<string> {
-  const known = sessions.get(frameId);
-  if (known !== undefined) {
-    const alive = await root
-      .sendCommand("Runtime.evaluate", { expression: "1", returnByValue: true }, known)
-      .then(() => true, tolerate(false));
-    if (alive) return known;
-    sessions.delete(frameId);
-  }
   const reply = await root.sendCommand(EXTRA_CDP.attachToTarget, {
     targetId: frameId,
     flatten: true
@@ -213,10 +210,48 @@ async function childFrameId(
   return typeof frameId === "string" ? frameId : undefined;
 }
 
+async function loadRemoteFrameDocument(
+  root: CdpDebugger,
+  sessions: FrameSessions,
+  getRemote: () => Promise<ReadonlySet<string>>,
+  frameId: string,
+  owners: readonly FrameOwner[],
+  frameDepth: number,
+  coverage: FrameCoverage
+): Promise<FrameDocument> {
+  const cached = sessions.get(frameId);
+  if (cached !== undefined) {
+    try {
+      return await loadFrameDocument(
+        root,
+        sessions,
+        getRemote,
+        { sessionId: cached, world: { kind: "main" }, owners },
+        {},
+        frameDepth,
+        coverage
+      );
+    } catch (error) {
+      if (error instanceof CdpAbortError) throw error;
+      if (sessions.get(frameId) === cached) sessions.delete(frameId);
+    }
+  }
+  const sessionId = await attachFrameSession(root, sessions, frameId);
+  return loadFrameDocument(
+    root,
+    sessions,
+    getRemote,
+    { sessionId, world: { kind: "main" }, owners },
+    {},
+    frameDepth,
+    coverage
+  );
+}
+
 async function loadFrameDocument(
   root: CdpDebugger,
   sessions: FrameSessions,
-  remote: ReadonlySet<string>,
+  getRemote: () => Promise<ReadonlySet<string>>,
   place: { sessionId: string | undefined; world: FrameWorld; owners: readonly FrameOwner[] },
   params: Record<string, unknown>,
   frameDepth: number,
@@ -225,8 +260,14 @@ async function loadFrameDocument(
   const session = scopedDebugger(root, place.sessionId);
   const nodes = parseAxNodes(await session.sendCommand(EXTRA_CDP.getFullAXTree, params));
   const children = new Map<string, FrameDocument>();
+  const eligible: Array<{
+    readonly node: AxNode;
+    readonly backendNodeId: number;
+    readonly owners: readonly FrameOwner[];
+  }> = [];
   for (const node of nodes) {
-    if (!FRAME_ROLES.has(node.role) || node.backendDOMNodeId === undefined) continue;
+    if (node.ignored || !FRAME_ROLES.has(node.role) || node.backendDOMNodeId === undefined)
+      continue;
     if (frameDepth + 1 > MAX_FRAME_DEPTH) {
       coverage.beyondDepth += 1;
       continue;
@@ -236,12 +277,31 @@ async function loadFrameDocument(
       continue;
     }
     coverage.attempts += 1;
-    const owners = [
-      ...place.owners,
-      { sessionId: place.sessionId, backendNodeId: node.backendDOMNodeId }
-    ];
-    try {
-      const frameId = await childFrameId(session, node.backendDOMNodeId);
+    eligible.push({
+      node,
+      backendNodeId: node.backendDOMNodeId,
+      owners: [
+        ...place.owners,
+        { sessionId: place.sessionId, backendNodeId: node.backendDOMNodeId }
+      ]
+    });
+  }
+  if (eligible.length > 0) {
+    const [remote, describedIds] = await Promise.all([
+      getRemote(),
+      Promise.all(
+        eligible.map((item) => childFrameId(session, item.backendNodeId).catch(tolerate(undefined)))
+      )
+    ]);
+    const targets: Array<{
+      readonly nodeId: string;
+      readonly frameId: string;
+      readonly owners: readonly FrameOwner[];
+    }> = [];
+    for (let i = 0; i < eligible.length; i += 1) {
+      const item = eligible[i];
+      const frameId = describedIds[i];
+      if (!item) continue;
       if (frameId === undefined) {
         coverage.inaccessible += 1;
         continue;
@@ -251,33 +311,44 @@ async function loadFrameDocument(
         continue;
       }
       coverage.visited.add(frameId);
-      const child = remote.has(frameId)
-        ? await loadFrameDocument(
-            root,
-            sessions,
-            remote,
-            {
-              sessionId: await frameSession(root, sessions, frameId),
-              world: { kind: "main" },
-              owners
-            },
-            {},
-            frameDepth + 1,
-            coverage
-          )
-        : await loadFrameDocument(
-            root,
-            sessions,
-            remote,
-            { sessionId: place.sessionId, world: { kind: "child", frameId }, owners },
-            { frameId },
-            frameDepth + 1,
-            coverage
-          );
-      children.set(node.nodeId, child);
-    } catch (error) {
-      if (error instanceof CdpAbortError) throw error;
-      coverage.inaccessible += 1;
+      targets.push({ nodeId: item.node.nodeId, frameId, owners: item.owners });
+    }
+    const loaded = await Promise.all(
+      targets.map(async (target) => {
+        try {
+          const doc = remote.has(target.frameId)
+            ? await loadRemoteFrameDocument(
+                root,
+                sessions,
+                getRemote,
+                target.frameId,
+                target.owners,
+                frameDepth + 1,
+                coverage
+              )
+            : await loadFrameDocument(
+                root,
+                sessions,
+                getRemote,
+                {
+                  sessionId: place.sessionId,
+                  world: { kind: "child", frameId: target.frameId },
+                  owners: target.owners
+                },
+                { frameId: target.frameId },
+                frameDepth + 1,
+                coverage
+              );
+          return { nodeId: target.nodeId, doc };
+        } catch (error) {
+          if (error instanceof CdpAbortError) throw error;
+          coverage.inaccessible += 1;
+          return undefined;
+        }
+      })
+    );
+    for (const entry of loaded) {
+      if (entry !== undefined) children.set(entry.nodeId, entry.doc);
     }
   }
   return {
@@ -303,11 +374,15 @@ export async function loadFrames(
     inaccessible: 0,
     visited: new Set()
   };
-  const remote = await outOfProcessFrames(root);
+  let remotePromise: Promise<ReadonlySet<string>> | undefined;
+  const getRemote = (): Promise<ReadonlySet<string>> => {
+    if (remotePromise === undefined) remotePromise = outOfProcessFrames(root);
+    return remotePromise;
+  };
   const top = await loadFrameDocument(
     root,
     sessions,
-    remote,
+    getRemote,
     { sessionId: undefined, world: { kind: "main" }, owners: [] },
     rootParams,
     0,
@@ -383,6 +458,27 @@ function axString(value: unknown): string {
   return typeof inner === "string" ? inner : "";
 }
 
+function parseAxStates(rawProperties: unknown): string[] {
+  if (!Array.isArray(rawProperties)) return [];
+  const states: string[] = [];
+  for (const prop of rawProperties) {
+    if (!isRecord(prop) || typeof prop.name !== "string") continue;
+    const val = fieldOf(prop.value, "value");
+    if (prop.name === "checked") {
+      if (val === true || val === "true") states.push("checked");
+      else if (val === "mixed") states.push("checked=mixed");
+    } else if (prop.name === "disabled" && val === true) {
+      states.push("disabled");
+    } else if (prop.name === "expanded") {
+      if (val === true) states.push("expanded");
+      else if (val === false) states.push("expanded=false");
+    } else if (prop.name === "selected" && val === true) {
+      states.push("selected");
+    }
+  }
+  return states;
+}
+
 function parseAxNodes(raw: unknown): AxNode[] {
   const list = fieldOf(raw, "nodes");
   if (!Array.isArray(list)) return [];
@@ -402,6 +498,7 @@ function parseAxNodes(raw: unknown): AxNode[] {
       role: axString(item.role),
       name: axString(item.name),
       value: axString(item.value),
+      states: parseAxStates(item.properties),
       backendDOMNodeId,
       childIds
     });
@@ -512,8 +609,9 @@ export async function buildSnapshot(
       const label = node.name ? ` ${JSON.stringify(node.name)}` : "";
       const val =
         node.value && node.value !== node.name ? ` value=${JSON.stringify(node.value)}` : "";
+      const stateTags = node.states.map((state) => ` [${state}]`).join("");
       if (!isRoleType(node.role, "RootWebArea") || node.name.length > 0) {
-        lines.push(`${indent}- ${node.role}${label}${val}${refTag}`);
+        lines.push(`${indent}- ${node.role}${label}${val}${stateTags}${refTag}`);
         nextLevel = level + 1;
       }
     }
@@ -531,9 +629,21 @@ export async function resolveObjectId(
   debuggerApi: CdpDebugger,
   backendNodeId: number
 ): Promise<string> {
-  const resolved = await debuggerApi.sendCommand("DOM.resolveNode", { backendNodeId });
+  let resolved: unknown;
+  try {
+    resolved = await debuggerApi.sendCommand("DOM.resolveNode", { backendNodeId });
+  } catch (error) {
+    if (error instanceof CdpAbortError) throw error;
+    const message = errorText(error, "");
+    if (/no node with given id|could not find node/iu.test(message)) {
+      throw new CdpDomainError("Element is no longer attached to the page");
+    }
+    throw error;
+  }
   const objectId = fieldOf(fieldOf(resolved, "object"), "objectId");
-  if (typeof objectId !== "string") throw new Error("Element is no longer attached to the page");
+  if (typeof objectId !== "string") {
+    throw new CdpDomainError("Element is no longer attached to the page");
+  }
   return objectId;
 }
 
@@ -776,17 +886,22 @@ export async function captureScreenshotToFile(
   refEntries: ReadonlyMap<string, RefEntry>,
   cleanup: CdpDebugger
 ): Promise<Record<string, unknown>> {
-  const filePath = args[0];
-  if (!filePath) throw new Error("Screenshot path is required");
+  const filePath = args.find((arg) => !arg.startsWith("--"));
   const annotated = hasScreenshotFlag(args, SCREENSHOT_FLAG.annotate);
   let overlayAdded = false;
   if (annotated && refEntries.size > 0) {
-    const badges: Array<{ label: string; box: ElementBox }> = [];
-    for (const [ref, entry] of refEntries) {
-      if (badges.length >= 120) break;
-      const box = await resolveElementBox(elementTarget(debuggerApi, entry)).catch(tolerate(null));
-      if (box) badges.push({ label: ref, box });
-    }
+    const entries = [...refEntries.entries()].slice(0, 120);
+    const resolved = await Promise.all(
+      entries.map(async ([ref, entry]) => {
+        const box = await resolveElementBox(elementTarget(debuggerApi, entry)).catch(
+          tolerate(null)
+        );
+        return box ? { label: ref, box } : null;
+      })
+    );
+    const badges = resolved.filter(
+      (item): item is { label: string; box: ElementBox } => item !== null
+    );
     if (badges.length > 0) {
       await debuggerApi
         .sendCommand("Runtime.evaluate", {
@@ -816,8 +931,11 @@ export async function captureScreenshotToFile(
     if (typeof base64 !== "string" || base64.length === 0) {
       throw new Error("Screenshot capture returned no image");
     }
-    await fs.writeFile(filePath, Buffer.from(base64, "base64"));
-    return { path: filePath };
+    if (filePath !== undefined) {
+      await fs.writeFile(filePath, Buffer.from(base64, "base64"));
+      return { path: filePath, base64 };
+    }
+    return { base64 };
   } finally {
     if (overlayAdded) {
       await cleanup

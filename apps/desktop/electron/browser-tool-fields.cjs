@@ -49,6 +49,62 @@ function boolean(value, name) {
   return value;
 }
 
+/** @param {unknown} value @param {string} name */
+function optionalBoolean(value, name) {
+  return value === undefined ? undefined : boolean(value, name);
+}
+
+const SNAPSHOT_MODE = Object.freeze({ interactive: "interactive", text: "text" });
+const SETTLE_MODE = Object.freeze({ none: "none", load: "load", auto: "auto" });
+const SETTLE_MODES = new Set(Object.values(SETTLE_MODE));
+
+/**
+ * @typedef {{
+ *   mode: "interactive" | "text",
+ *   scope?: string,
+ *   depth?: number,
+ *   maxChars: number,
+ *   settle?: "none" | "load" | "auto",
+ *   fallbackUnscoped?: boolean,
+ *   previousUrl?: string,
+ * }} AfterSnapshot
+ */
+
+/** @param {unknown} value @returns {AfterSnapshot | undefined} */
+function parseAfterSnapshot(value) {
+  if (value === undefined) return undefined;
+  const input = record(value);
+  if (!input) throw new BrowserToolHostError("invalid_browser_request", "Invalid after snapshot");
+  if (input.mode !== SNAPSHOT_MODE.interactive && input.mode !== SNAPSHOT_MODE.text) {
+    throw new BrowserToolHostError("invalid_browser_request", "Invalid browser snapshot mode");
+  }
+  const scope = optionalString(input.scope, "browser snapshot scope", { max: 1_000 });
+  const depth =
+    input.depth === undefined ? undefined : integer(input.depth, "browser snapshot depth", 0, 20);
+  if (input.mode === SNAPSHOT_MODE.text && (scope !== undefined || depth !== undefined)) {
+    throw new BrowserToolHostError(
+      "invalid_browser_request",
+      "Text snapshots do not accept scope or depth"
+    );
+  }
+  const maxChars = integer(input.maxChars, "browser output bound", 1_000, 50_000);
+  const settle = optionalString(input.settle, "browser settle mode", { max: 8 });
+  if (settle !== undefined && !isOneOf(SETTLE_MODES, settle)) {
+    throw new BrowserToolHostError("invalid_browser_request", "Invalid browser settle mode");
+  }
+  const fallbackUnscoped = optionalBoolean(input.fallbackUnscoped, "fallback unscoped flag");
+  const previousUrl = optionalString(input.previousUrl, "previous URL", { max: 4_096 });
+  return {
+    mode: input.mode,
+    ...(scope === undefined ? {} : { scope }),
+    ...(depth === undefined ? {} : { depth }),
+    maxChars,
+    ...(settle === undefined ? {} : { settle }),
+    ...(fallbackUnscoped === undefined ? {} : { fallbackUnscoped }),
+    ...(previousUrl === undefined ? {} : { previousUrl })
+  };
+}
+
 /** @param {unknown} value */
 function exactOrigin(value) {
   const input = string(value, "browser origin", { max: 2_048 });
@@ -66,11 +122,15 @@ module.exports = {
   PROFILE_REF,
   REQUEST_ID,
   SECRET_NAME,
+  SETTLE_MODE,
+  SNAPSHOT_MODE,
   TAB_REF,
   boolean,
   exactOrigin,
   integer,
+  optionalBoolean,
   optionalString,
+  parseAfterSnapshot,
   record,
   string
 };

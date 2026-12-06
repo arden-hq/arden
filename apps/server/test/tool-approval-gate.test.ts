@@ -1,9 +1,12 @@
+import { Schema } from "effect"
 import { PauseRequested, createToolset, type Interaction as LoopInteraction } from "@arden-hq/loop"
 import type { ChatApprovalMode, Interaction as ProtocolInteraction } from "@arden-hq/protocol/chat"
 import { describe, expect, it } from "vitest"
 import { defineGoogleTool } from "../src/tools/google-tool-grant.js"
 import { makeApprovalGate } from "../src/tools/approval-gate.js"
 import { defineServerTool } from "../src/tools/define.js"
+import { OUTWARD } from "../src/execution/impact.js"
+import { matchesTool } from "../src/execution/rules.js"
 import { gatePolicy } from "./kit.js"
 import { metadata, pathArgs, run, toolsetFor } from "./tool-approval-gate-kit.js"
 
@@ -45,36 +48,118 @@ describe("tool approval gate", () => {
     expect(reviewed).toEqual(["workspace"])
   })
 
-  it("reviews a batch's covered steps once and an uncovered call alone", async () => {
-    const { toolset, reviewed } = toolsetFor({
+  it("defers enrichApprovalCard until a user card is emitted, skipping it on helper allow and unattended refusal", async () => {
+    const runEnrichCase = async ({
+      mode,
+      verdict,
+      unattended = false
+    }: {
+      readonly mode: ChatApprovalMode
+      readonly verdict: () => Promise<
+        | { readonly verdict: "allow"; readonly reason: string }
+        | {
+            readonly verdict: "ask"
+            readonly why: { readonly kind: "judged"; readonly reason: string }
+          }
+      >
+      readonly unattended?: boolean
+    }) => {
+      let promptCalls = 0
+      let enrichCalls = 0
+      let revisionClaimed = 0
+      const tool = defineServerTool({
+        name: "browser_card_probe",
+        description: "Probe deferred card enrichment",
+        parameters: pathArgs,
+        impact: () => OUTWARD,
+        metadata: { ...metadata, default_approval: "ask", refuse_unattended: true },
+        approvalPrompt: async () => {
+          promptCalls += 1
+          revisionClaimed += 1
+          return {
+            preview: "Click Submit",
+            presentation: { title: "Click Submit?", fields: [] },
+            data: { expected_revision: revisionClaimed }
+          }
+        },
+        enrichApprovalCard: async (_input, _ctx, prompt) => {
+          enrichCalls += 1
+          return {
+            ...prompt,
+            presentation: {
+              title: "Click Submit?",
+              fields: [["On the page", "Checkout total $10"]]
+            }
+          }
+        },
+        execute: async (_input, ctx) => `rev:${String(ctx.approval?.data?.["expected_revision"])}`
+      })
+      const toolset = createToolset([tool], {
+        toJsonSchema: () => ({ type: "object" }),
+        approvalGate: makeApprovalGate({
+          review: async () => verdict(),
+          policy: gatePolicy(mode)
+        })
+      })(unattended ? { ...run, authority: { ...run.authority, unattended: true } } : run)
+      const outcome = await toolset
+        .execute({ name: "browser_card_probe", args: {}, toolCallId: `probe-${mode}` })
+        .then(
+          (result) => ({ kind: "ok" as const, content: result.content }),
+          (cause: unknown) =>
+            cause instanceof PauseRequested
+              ? { kind: "paused" as const, presentation: cause.presentation, data: cause.data }
+              : { kind: "refused" as const }
+        )
+      return { outcome, promptCalls, enrichCalls, revisionClaimed }
+    }
+
+    const allowed = await runEnrichCase({
       mode: "safe",
-      verdict: async () => ({
-        verdict: "allow",
-        reason: "The plan fits the task"
-      })
+      verdict: async () => ({ verdict: "allow", reason: "Safe click" })
     })
-    const plan = run.reviewPlans.open({
-      name: "browser_steps",
-      description: "Several actions on one page",
-      args: { steps: [] },
-      preview: "2 actions"
+    expect(allowed).toEqual({
+      outcome: { kind: "ok", content: "rev:1" },
+      promptCalls: 1,
+      enrichCalls: 0,
+      revisionClaimed: 1
     })
-    plan.cover("step-1")
-    plan.cover("step-2")
-    const run1 = (toolCallId: string) =>
-      toolset.execute({
-        name: "workspace",
-        args: { path: "/tmp/p" },
-        toolCallId
-      })
-    const ran = [await run1("step-1"), await run1("step-2"), await run1("alone")]
-    plan.close()
-    expect({
-      ran: ran.map((result) => result.content),
-      reviews: reviewed.length
-    }).toEqual({
-      ran: ["used:/tmp/p:safe:/tmp/p", "used:/tmp/p:safe:/tmp/p", "used:/tmp/p:safe:/tmp/p"],
-      reviews: 2
+
+    const asked = await runEnrichCase({
+      mode: "safe",
+      verdict: async () => ({ verdict: "ask", why: { kind: "judged", reason: "Needs check" } })
+    })
+    expect(asked).toMatchObject({
+      outcome: {
+        kind: "paused",
+        presentation: {
+          title: "Click Submit?",
+          fields: [["On the page", "Checkout total $10"]],
+          why: "Needs check"
+        },
+        data: { expected_revision: 1 }
+      },
+      promptCalls: 1,
+      enrichCalls: 1,
+      revisionClaimed: 1
+    })
+
+    const askMode = await runEnrichCase({
+      mode: "ask",
+      verdict: async () => ({ verdict: "allow", reason: "unused" })
+    })
+    expect(askMode.enrichCalls).toBe(1)
+    expect(askMode.revisionClaimed).toBe(1)
+
+    const unattendedRefused = await runEnrichCase({
+      mode: "safe",
+      unattended: true,
+      verdict: async () => ({ verdict: "ask", why: { kind: "judged", reason: "Needs user" } })
+    })
+    expect(unattendedRefused).toEqual({
+      outcome: { kind: "refused" },
+      promptCalls: 1,
+      enrichCalls: 0,
+      revisionClaimed: 1
     })
   })
 
@@ -375,5 +460,59 @@ describe("tool approval gate", () => {
       toolCallId: "9"
     })
     expect(result.data).toBeNull()
+  })
+
+  it("shares site rules across browser_act and browser_steps and offers site trust only after low-risk helper allows", async () => {
+    const rule = { kind: "site" as const, tool: "browser_act", origin: "https://x.com" }
+    expect(matchesTool({ tool: "browser_act", server: null, site: "https://x.com" })(rule)).toBe(
+      true
+    )
+    expect(matchesTool({ tool: "browser_steps", server: null, site: "https://x.com" })(rule)).toBe(
+      true
+    )
+    expect(matchesTool({ tool: "browser_upload", server: null, site: "https://x.com" })(rule)).toBe(
+      false
+    )
+
+    const offered: Array<{ readonly name: string; readonly site: string | undefined }> = []
+    const browserSiteTool = defineServerTool({
+      name: "browser_steps",
+      description: "Run browser steps.",
+      parameters: Schema.toStandardSchemaV1(Schema.Struct({ origin: Schema.String })),
+      site: (input) => input.origin,
+      metadata: { ...metadata, default_approval: "ask" },
+      execute: async () => "ran"
+    })
+    const make = (lowRisk: boolean) =>
+      createToolset([browserSiteTool], {
+        toJsonSchema: () => ({ type: "object" }),
+        approvalGate: makeApprovalGate({
+          review: async () => ({
+            verdict: "allow",
+            reason: "Routine.",
+            ...(lowRisk ? { lowRisk: true } : {})
+          }),
+          policy: {
+            ...gatePolicy("safe"),
+            offer: async ({ name, site }) => {
+              offered.push({ name, site })
+            }
+          }
+        })
+      })(run)
+
+    await make(false).execute({
+      name: "browser_steps",
+      args: { origin: "https://x.com" },
+      toolCallId: "site-med"
+    })
+    expect(offered).toEqual([])
+
+    await make(true).execute({
+      name: "browser_steps",
+      args: { origin: "https://x.com" },
+      toolCallId: "site-low"
+    })
+    expect(offered).toEqual([{ name: "browser_steps", site: "https://x.com" }])
   })
 })

@@ -8,17 +8,22 @@ const { parseCardCheckout } = require("./browser-card-fill.cjs");
 const {
   NODE_REF,
   REQUEST_ID,
+  SETTLE_MODE,
+  SNAPSHOT_MODE,
   TAB_REF,
   PROFILE_REF,
   boolean,
   exactOrigin,
   integer,
+  optionalBoolean,
   optionalString,
+  parseAfterSnapshot,
   record,
   string
 } = require("./browser-tool-fields.cjs");
 const {
   parseActOperation,
+  parseStepsOperation,
   parseUploadOperation,
   writeTarget
 } = require("./browser-tool-act-request.cjs");
@@ -32,6 +37,7 @@ const OPERATION_TYPE = Object.freeze({
   target: "target",
   pointer: "pointer",
   act: "act",
+  steps: "steps",
   upload: "upload",
   wait: "wait",
   permission: "permission",
@@ -41,7 +47,6 @@ const OPERATION_TYPE = Object.freeze({
 });
 const DAEMON_MESSAGE = Object.freeze({ request: "browser_request", cancel: "browser_cancel" });
 const DISPOSITION = Object.freeze({ current: "current", new: "new" });
-const SNAPSHOT_MODE = Object.freeze({ interactive: "interactive", text: "text" });
 const WAIT_CONDITION = Object.freeze({
   load: "load",
   url: "url",
@@ -52,24 +57,27 @@ const WAIT_CONDITION = Object.freeze({
 });
 const WAIT_CONDITIONS = new Set(Object.values(WAIT_CONDITION));
 
+/** @typedef {import("./browser-tool-fields.cjs").AfterSnapshot} AfterSnapshot */
 /** @typedef {import("./browser-tool-act-request.cjs").BrowserTarget} BrowserTarget */
 /** @typedef {import("./browser-tool-act-request.cjs").BrowserActOperation} BrowserActOperation */
+/** @typedef {import("./browser-tool-act-request.cjs").BrowserStepsOperation} BrowserStepsOperation */
 /** @typedef {import("./browser-tool-act-request.cjs").BrowserUploadOperation} BrowserUploadOperation */
 /** @template T @typedef {T extends ReadonlySet<infer M> ? M : never} MemberOf */
 /** @typedef {MemberOf<typeof WAIT_CONDITIONS>} WaitCondition */
 /**
  * @typedef {{ type: "tabs" }
- *   | { type: "open", url: string, disposition: "current", tabRef: string, profileRef: string }
- *   | { type: "open", url: string, disposition: "new", tabRef?: string, profileRef: string }
+ *   | { type: "open", url: string, disposition: "current", tabRef: string, profileRef: string, after?: AfterSnapshot, captureLearning?: boolean }
+ *   | { type: "open", url: string, disposition: "new", tabRef?: string, profileRef: string, after?: AfterSnapshot, captureLearning?: boolean }
  *   | { type: "close", tabRef: string }
- *   | { type: "snapshot", tabRef: string, mode: "interactive" | "text", scope?: string, depth?: number, maxChars: number }
+ *   | { type: "snapshot", tabRef: string, mode: "interactive" | "text", scope?: string, depth?: number, maxChars: number, captureLearning?: boolean }
  *   | { type: "screenshot", tabRef: string, annotated: boolean }
  *   | { type: "target", tabRef: string, nodeRef: string }
  *   | import("./browser-pointer.cjs").PointerOperation
  *   | BrowserActOperation
+ *   | BrowserStepsOperation
  *   | BrowserUploadOperation
- *   | { type: "wait", tabRef: string, condition: Exclude<WaitCondition, "download">, value: string, timeoutMs: number }
- *   | { type: "wait", tabRef: string, condition: "download", value?: undefined, timeoutMs: number }
+ *   | { type: "wait", tabRef: string, condition: Exclude<WaitCondition, "download">, value: string, timeoutMs: number, after?: AfterSnapshot, captureLearning?: boolean }
+ *   | { type: "wait", tabRef: string, condition: "download", value?: undefined, timeoutMs: number, captureLearning?: boolean }
  *   | { type: "site_secrets", origin: string }
  *   | { type: "card_frame", tabRef: string, shop: string, frame: string }
  *   | import("./browser-card-fill.cjs").CardCheckout
@@ -98,6 +106,8 @@ function parseOperation(value) {
       throw new BrowserToolHostError("invalid_browser_request", "Invalid browser disposition");
     }
     const tabRef = optionalString(input.tabRef, "browser tab ref", { max: 128, pattern: TAB_REF });
+    const after = parseAfterSnapshot(input.after);
+    const captureLearning = optionalBoolean(input.captureLearning, "capture learning flag");
     if (disposition === DISPOSITION.current) {
       if (tabRef === undefined) {
         throw new BrowserToolHostError(
@@ -113,7 +123,9 @@ function parseOperation(value) {
         profileRef: string(input.profileRef, "browser profile ref", {
           max: 64,
           pattern: PROFILE_REF
-        })
+        }),
+        ...(after === undefined ? {} : { after }),
+        ...(captureLearning === undefined ? {} : { captureLearning })
       };
     }
     return {
@@ -121,7 +133,12 @@ function parseOperation(value) {
       url: string(input.url, "browser URL", { max: 4_096 }),
       disposition,
       ...(tabRef === undefined ? {} : { tabRef }),
-      profileRef: string(input.profileRef, "browser profile ref", { max: 64, pattern: PROFILE_REF })
+      profileRef: string(input.profileRef, "browser profile ref", {
+        max: 64,
+        pattern: PROFILE_REF
+      }),
+      ...(after === undefined ? {} : { after }),
+      ...(captureLearning === undefined ? {} : { captureLearning })
     };
   }
   if (input.type === OPERATION_TYPE.close) {
@@ -143,13 +160,15 @@ function parseOperation(value) {
         "Text snapshots do not accept scope or depth"
       );
     }
+    const captureLearning = optionalBoolean(input.captureLearning, "capture learning flag");
     return {
       type: "snapshot",
       tabRef: string(input.tabRef, "browser tab ref", { max: 128, pattern: TAB_REF }),
       mode: input.mode,
       ...(scope === undefined ? {} : { scope }),
       ...(depth === undefined ? {} : { depth }),
-      maxChars: integer(input.maxChars, "browser output bound", 1_000, 50_000)
+      maxChars: integer(input.maxChars, "browser output bound", 1_000, 50_000),
+      ...(captureLearning === undefined ? {} : { captureLearning })
     };
   }
   if (input.type === OPERATION_TYPE.target)
@@ -162,6 +181,7 @@ function parseOperation(value) {
     };
   }
   if (input.type === OPERATION_TYPE.act) return parseActOperation(input);
+  if (input.type === OPERATION_TYPE.steps) return parseStepsOperation(input);
   if (input.type === OPERATION_TYPE.upload) return parseUploadOperation(input);
   if (input.type === OPERATION_TYPE.wait) {
     const condition = string(input.condition, "browser wait condition", { max: 16 });
@@ -170,14 +190,31 @@ function parseOperation(value) {
     }
     const tabRef = string(input.tabRef, "browser tab ref", { max: 128, pattern: TAB_REF });
     const timeoutMs = integer(input.timeoutMs, "browser wait timeout", 100, 60_000);
-    if (condition === WAIT_CONDITION.download)
-      return { type: "wait", tabRef, condition, timeoutMs };
+    const captureLearning = optionalBoolean(input.captureLearning, "capture learning flag");
+    if (condition === WAIT_CONDITION.download) {
+      if (input.after !== undefined) {
+        throw new BrowserToolHostError(
+          "invalid_browser_request",
+          "Download wait does not accept after snapshot"
+        );
+      }
+      return {
+        type: "wait",
+        tabRef,
+        condition,
+        timeoutMs,
+        ...(captureLearning === undefined ? {} : { captureLearning })
+      };
+    }
+    const after = parseAfterSnapshot(input.after);
     return {
       type: "wait",
       tabRef,
       condition,
       value: string(input.value, "browser wait value", { max: 4_096 }),
-      timeoutMs
+      timeoutMs,
+      ...(after === undefined ? {} : { after }),
+      ...(captureLearning === undefined ? {} : { captureLearning })
     };
   }
   if (input.type === OPERATION_TYPE.permission) return parsePermissionOperation(input);
@@ -227,6 +264,7 @@ function parseBrowserCancel(value) {
 module.exports = {
   DISPOSITION,
   OPERATION_TYPE,
+  SETTLE_MODE,
   SNAPSHOT_MODE,
   WAIT_CONDITION,
   parseBrowserCancel,

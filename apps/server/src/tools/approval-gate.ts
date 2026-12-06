@@ -16,7 +16,6 @@ import {
   APPROVAL_REVIEW_VERDICT,
   type ApprovalReview,
   type ApprovalReviewAsk,
-  type ApprovalReviewInput,
   type ApprovalReviewVerdict
 } from "./approval-review.js"
 import { TOOL_APPROVAL_OVERRIDE } from "@arden-hq/protocol/tools"
@@ -41,6 +40,7 @@ import type { RuleSubject } from "../persistence/permissions/rules.js"
 import { COMMAND_TOOL } from "../persistence/permissions/command-policy.js"
 import { withHelperRule } from "./shell-policy.js"
 import {
+  approvalCardEnricherOf,
   impactOf,
   shellCommandOf,
   siteOf,
@@ -173,51 +173,34 @@ export const makeApprovalGate =
                 definition.description
             }
           : await definition.approvalPrompt(input, ctx))
-      const reviewOf = (
-        call: Pick<ApprovalReviewInput, "name" | "description" | "args" | "category" | "prompt">
-      ) =>
-        services.review({
-          ...call,
-          run: ctx.run,
-          toolCallId: ctx.toolCallId,
-          rung: decision.reason,
-          changesState: definition.metadata.changes_state,
-          ownerRules: wordsRules(live.rules),
-          messages: ctx.messages,
-          signal: ctx.signal
-        })
-      const plan = ctx.run.reviewPlans.reviewOf(ctx.toolCallId)
       const review = decision.presentation.helper
-        ? await (
-            plan === undefined
-              ? reviewOf({
-                  name: definition.name,
-                  description: definition.description,
-                  args: input,
-                  category:
-                    impact.kind === CALL_IMPACT.outward
-                      ? impact.category
-                      : OUTWARD_CATEGORY.unknown,
-                  prompt
-                })
-              : plan((whole) =>
-                  reviewOf({
-                    name: whole.name,
-                    description: whole.description,
-                    args: whole.args,
-                    category: "unknown",
-                    prompt: { preview: whole.preview }
-                  })
-                )
-          ).catch((): ApprovalReviewVerdict => ({
-            verdict: APPROVAL_REVIEW_VERDICT.ask,
-            why: { kind: APPROVAL_REVIEW_ASK.failed }
-          }))
+        ? await services
+            .review({
+              name: definition.name,
+              description: definition.description,
+              args: input,
+              category:
+                impact.kind === CALL_IMPACT.outward ? impact.category : OUTWARD_CATEGORY.unknown,
+              prompt,
+              run: ctx.run,
+              toolCallId: ctx.toolCallId,
+              rung: decision.reason,
+              changesState: definition.metadata.changes_state,
+              ownerRules: wordsRules(live.rules),
+              messages: ctx.messages,
+              signal: ctx.signal
+            })
+            .catch((): ApprovalReviewVerdict => ({
+              verdict: APPROVAL_REVIEW_VERDICT.ask,
+              why: { kind: APPROVAL_REVIEW_ASK.failed }
+            }))
         : undefined
       if (review?.verdict !== APPROVAL_REVIEW_VERDICT.allow) {
         if (decision.presentation.delivery === ASK_DELIVERY.refuse) throw liveStateRefusal()
+        const enrich = required === undefined ? approvalCardEnricherOf(definition) : undefined
+        const cardPrompt = enrich === undefined ? prompt : await enrich(input, ctx, prompt)
         const note = cardNote(decision.reason, review?.why)
-        const noted = note === undefined ? prompt : withWhy(prompt, note)
+        const noted = note === undefined ? cardPrompt : withWhy(cardPrompt, note)
         const rule =
           review?.verdict === APPROVAL_REVIEW_VERDICT.ask &&
           review.why.kind === APPROVAL_REVIEW_ASK.judged
@@ -255,6 +238,13 @@ export const makeApprovalGate =
       }
       ctx.signal.throwIfAborted()
       const result = await execute({ ...ctx, approval: helperApproval(prompt) }).catch(refused)
+      if (site !== undefined && review.lowRisk === true)
+        await services.policy.offer({
+          run: ctx.run,
+          toolCallId: ctx.toolCallId,
+          name: definition.name,
+          site
+        })
       return withApprovalFact(result, { by: "helper", decision: "approved", reason: review.reason })
     }
     const result = await execute(ctx).catch(refused)

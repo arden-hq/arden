@@ -9,12 +9,15 @@ const {
   boolean,
   exactOrigin,
   integer,
+  optionalBoolean,
   optionalString,
+  parseAfterSnapshot,
   record,
   string
 } = require("./browser-tool-fields.cjs");
 
 const MAX_UPLOAD_FILES = 10;
+const MAX_BATCH_STEPS = 20;
 const ACTION = Object.freeze({
   click: "click",
   dblclick: "dblclick",
@@ -50,10 +53,21 @@ const DIRECTIONS = new Set(Object.values(DIRECTION));
  * @typedef {{ nodeRef: string, kind?: undefined, value?: undefined, name?: undefined, exact: boolean }
  *   | { nodeRef?: undefined, kind: TargetKind, value: string, name?: string, exact: boolean }} BrowserTarget
  */
+/** @typedef {import("./browser-tool-fields.cjs").AfterSnapshot} AfterSnapshot */
 /** @typedef {Exclude<BrowserActOperation, { secret: string }>} BrowserPageAction */
-/** @typedef {{ type: "upload", tabRef: string, profileRef: string, origin: string, expectedRevision: number, nodeRef: string, files: string[] }} BrowserUploadOperation */
+/** @typedef {{ type: "upload", tabRef: string, profileRef: string, origin: string, expectedRevision: number, nodeRef: string, files: string[], after?: AfterSnapshot }} BrowserUploadOperation */
 /**
- * @typedef {{ type: "act", tabRef: string, profileRef: string, origin: string, expectedRevision: number }
+ * @typedef {{ action: "press", value: string, target?: undefined, values?: undefined, direction?: undefined, amount?: undefined }
+ *   | { action: "scroll", direction?: ScrollDirection, amount?: number, target?: undefined, value?: string, values?: undefined }
+ *   | { action: "fill" | "type", target: BrowserTarget, value: string, values?: undefined, direction?: undefined, amount?: undefined }
+ *   | { action: "select", target: BrowserTarget, values: string[], value?: string, direction?: undefined, amount?: undefined }
+ *   | { action: "click" | "dblclick" | "hover" | "focus" | "check" | "uncheck", target: BrowserTarget, value?: string, values?: undefined, direction?: undefined, amount?: undefined }} BrowserStepItem
+ */
+/**
+ * @typedef {{ type: "steps", tabRef: string, profileRef: string, origin: string, expectedRevision: number, steps: BrowserStepItem[], after?: AfterSnapshot, captureLearning?: boolean }} BrowserStepsOperation
+ */
+/**
+ * @typedef {{ type: "act", tabRef: string, profileRef: string, origin: string, expectedRevision: number, after?: AfterSnapshot, captureLearning?: boolean }
  *   & ({ action: "press", value: string, target?: undefined, values?: undefined, secret?: undefined }
  *     | { action: "scroll", direction?: ScrollDirection, amount?: number, target?: undefined, value?: string, values?: undefined, secret?: undefined }
  *     | { action: "fill" | "type", target: BrowserTarget, value: string, values?: undefined, secret?: undefined }
@@ -109,17 +123,28 @@ function writeTarget(input) {
   };
 }
 
-/** @param {Record<string, unknown>} input @returns {BrowserActOperation} */
-function parseActOperation(input) {
+/**
+ * @param {Record<string, unknown>} input
+ * @param {{ allowSecret: boolean }} options
+ */
+function parseActionFields(input, { allowSecret }) {
   const action = string(input.action, "browser action", { max: 32 });
   if (!isOneOf(ACTIONS, action))
     throw new BrowserToolHostError("invalid_browser_request", "Invalid browser action");
   const target = input.target === undefined ? undefined : parseTarget(input.target);
   const valueText = optionalString(input.value, "browser action value", { min: 0, max: 20_000 });
-  const secret = optionalString(input.secret, "site secret name", {
-    max: 48,
-    pattern: SECRET_NAME
-  });
+  if (!allowSecret && input.secret !== undefined) {
+    throw new BrowserToolHostError(
+      "invalid_browser_request",
+      "Secrets are not allowed in batched browser steps"
+    );
+  }
+  const secret = allowSecret
+    ? optionalString(input.secret, "site secret name", {
+        max: 48,
+        pattern: SECRET_NAME
+      })
+    : undefined;
   if (
     secret !== undefined &&
     (action !== ACTION.fill ||
@@ -181,9 +206,7 @@ function parseActOperation(input) {
       "Scroll options require scroll action"
     );
   }
-  return /** @type {BrowserActOperation} */ ({
-    type: "act",
-    ...writeTarget(input),
+  return {
     action,
     ...(target === undefined ? {} : { target }),
     ...(valueText === undefined ? {} : { value: valueText }),
@@ -191,7 +214,43 @@ function parseActOperation(input) {
     ...(parsedValues === undefined ? {} : { values: parsedValues }),
     ...(direction === undefined ? {} : { direction }),
     ...(amount === undefined ? {} : { amount })
+  };
+}
+
+/** @param {Record<string, unknown>} input @returns {BrowserActOperation} */
+function parseActOperation(input) {
+  const fields = parseActionFields(input, { allowSecret: true });
+  const after = parseAfterSnapshot(input.after);
+  const captureLearning = optionalBoolean(input.captureLearning, "capture learning flag");
+  return /** @type {BrowserActOperation} */ ({
+    type: "act",
+    ...writeTarget(input),
+    ...fields,
+    ...(after === undefined ? {} : { after }),
+    ...(captureLearning === undefined ? {} : { captureLearning })
   });
+}
+
+/** @param {Record<string, unknown>} input @returns {BrowserStepsOperation} */
+function parseStepsOperation(input) {
+  const rawSteps = input.steps;
+  if (!Array.isArray(rawSteps) || rawSteps.length < 1 || rawSteps.length > MAX_BATCH_STEPS) {
+    throw new BrowserToolHostError("invalid_browser_request", "Invalid browser steps");
+  }
+  const steps = rawSteps.map((item) => {
+    const step = record(item);
+    if (!step) throw new BrowserToolHostError("invalid_browser_request", "Invalid browser step");
+    return /** @type {BrowserStepItem} */ (parseActionFields(step, { allowSecret: false }));
+  });
+  const after = parseAfterSnapshot(input.after);
+  const captureLearning = optionalBoolean(input.captureLearning, "capture learning flag");
+  return {
+    type: "steps",
+    ...writeTarget(input),
+    steps,
+    ...(after === undefined ? {} : { after }),
+    ...(captureLearning === undefined ? {} : { captureLearning })
+  };
 }
 
 /** @param {Record<string, unknown>} input @returns {BrowserUploadOperation} */
@@ -200,6 +259,7 @@ function parseUploadOperation(input) {
   if (!Array.isArray(files) || files.length < 1 || files.length > MAX_UPLOAD_FILES) {
     throw new BrowserToolHostError("invalid_browser_request", "Invalid files to upload");
   }
+  const after = parseAfterSnapshot(input.after);
   return {
     type: "upload",
     ...writeTarget(input),
@@ -210,7 +270,8 @@ function parseUploadOperation(input) {
         throw new BrowserToolHostError("invalid_browser_request", "Invalid file to upload");
       }
       return value;
-    })
+    }),
+    ...(after === undefined ? {} : { after })
   };
 }
 
@@ -218,6 +279,7 @@ module.exports = {
   ACTION,
   TARGET_KIND,
   parseActOperation,
+  parseStepsOperation,
   parseUploadOperation,
   writeTarget
 };

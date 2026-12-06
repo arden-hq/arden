@@ -3,6 +3,7 @@ const MAX_WIDTH = 640;
 const MAX_HEIGHT = 360;
 const QUALITY = 50;
 const MIN_FRAME_INTERVAL_MS = 100;
+const LOAD_SEED_DELAY_MS = 150;
 const KEEPALIVE = { format: "jpeg", quality: 10, maxWidth: 64, maxHeight: 36, everyNthFrame: 60 };
 
 const CAST_MODE = Object.freeze({ card: "card", keepalive: "keepalive", none: "none" });
@@ -69,6 +70,8 @@ function createScreencast({ onFrame }) {
     let pendingFrame = null;
     /** @type {ReturnType<typeof setTimeout> | null} */
     let deliverTimer = null;
+    /** @type {ReturnType<typeof setTimeout> | null} */
+    let loadSeedTimer = null;
 
     const ackNow = (/** @type {number} */ sessionId) => {
       if (!live || contents.isDestroyed() || !cdp.isAttached()) return;
@@ -108,6 +111,10 @@ function createScreencast({ onFrame }) {
       if (typeof params.sessionId === "number") ackNow(params.sessionId);
       if (mode === CAST_MODE.keepalive || typeof params.data !== "string") return;
       liveFrames += 1;
+      if (loadSeedTimer !== null) {
+        clearTimeout(loadSeedTimer);
+        loadSeedTimer = null;
+      }
       const frame = {
         tab_ref: tabRef,
         data: params.data,
@@ -153,7 +160,16 @@ function createScreencast({ onFrame }) {
         if (process.env["ARDEN_SCREENCAST_DEBUG"]) console.warn("[screencast seed]", error);
       }
     };
-    const onLoaded = () => void seed(false);
+    const onLoaded = () => {
+      if (loadSeedTimer !== null) clearTimeout(loadSeedTimer);
+      const framesAtLoad = liveFrames;
+      loadSeedTimer = setTimeout(() => {
+        loadSeedTimer = null;
+        if (!live || liveFrames > framesAtLoad) return;
+        void seed(false);
+      }, LOAD_SEED_DELAY_MS);
+      loadSeedTimer.unref?.();
+    };
     const onDetach = () => {
       if (live && !contents.isDestroyed()) queueMicrotask(() => void begin());
     };
@@ -169,6 +185,10 @@ function createScreencast({ onFrame }) {
         if (deliverTimer !== null) {
           clearTimeout(deliverTimer);
           deliverTimer = null;
+        }
+        if (loadSeedTimer !== null) {
+          clearTimeout(loadSeedTimer);
+          loadSeedTimer = null;
         }
         cdp.off("message", onMessage);
         cdp.off("detach", onDetach);

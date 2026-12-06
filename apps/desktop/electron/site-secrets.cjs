@@ -144,6 +144,8 @@ function createSiteSecrets({ vault }) {
     throw new TypeError("A credential vault is required");
   /** @type {Promise<unknown>} */
   let tail = Promise.resolve();
+  /** @type {SiteSecret[] | null} */
+  let cached = null;
 
   /** @template T @param {() => Promise<T>} operation @returns {Promise<T>} */
   function exclusive(operation) {
@@ -153,7 +155,17 @@ function createSiteSecrets({ vault }) {
   }
 
   async function read() {
-    return parseDocument(await vault.readDocument(TARGET));
+    if (cached !== null) return cached;
+    const parsed = parseDocument(await vault.readDocument(TARGET));
+    cached = parsed;
+    return parsed;
+  }
+
+  /** @param {SiteSecret[]} next */
+  async function write(next) {
+    cached = null;
+    await vault.writeDocument(TARGET, { version: FORMAT_VERSION, secrets: next });
+    cached = next;
   }
 
   /**
@@ -199,7 +211,7 @@ function createSiteSecrets({ vault }) {
         current === undefined
           ? [...kept, next]
           : secrets.map((secret) => (same(secret) ? next : secret));
-      await vault.writeDocument(TARGET, { version: FORMAT_VERSION, secrets: written });
+      await write(written);
       return "saved";
     });
   }
@@ -252,7 +264,7 @@ function createSiteSecrets({ vault }) {
       const secrets = await read();
       const kept = secrets.filter((secret) => !(secret.origin === origin && secret.name === name));
       if (kept.length === secrets.length) return false;
-      await vault.writeDocument(TARGET, { version: FORMAT_VERSION, secrets: kept });
+      await write(kept);
       return true;
     });
   }

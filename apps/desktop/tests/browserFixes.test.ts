@@ -287,6 +287,37 @@ describe("browser perf and residency invariants", () => {
     screencast.stop("t1");
   });
 
+  test("createScreencast defers did-stop-loading seed by 150ms and skips it if a live frame arrives", async () => {
+    let captures = 0;
+    const cdp = Object.assign(new EventEmitter(), {
+      isAttached: () => true,
+      attach: () => undefined,
+      sendCommand: async (method: string) => {
+        if (method === "Page.captureScreenshot") captures += 1;
+        return { cssLayoutViewport: { clientWidth: 1280, clientHeight: 720 }, data: "seed" };
+      }
+    });
+    const contents = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      debugger: cdp
+    });
+    const screencast = createScreencast({ onFrame: () => {} });
+    screencast.start("t1", contents, CAST_MODE.card);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const initialCaptures = captures;
+
+    contents.emit("did-stop-loading");
+    expect(captures).toBe(initialCaptures);
+    cdp.emit("message", {}, "Page.screencastFrame", { sessionId: 10, data: "live" });
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    expect(captures).toBe(initialCaptures);
+
+    contents.emit("did-stop-loading");
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    expect(captures).toBe(initialCaptures + 1);
+    screencast.stop("t1");
+  });
+
   test("BrowserViewSync keeps viewScale intact when hiding pane for freeze", () => {
     const tab = makeMainTab({
       id: "t1",

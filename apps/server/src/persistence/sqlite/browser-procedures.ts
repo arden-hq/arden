@@ -219,8 +219,8 @@ const BROWSER_PROCEDURE_ENQUEUE_SQL = `INSERT OR IGNORE INTO browser_procedure_j
     AND NOT EXISTS (SELECT 1 FROM browser_procedure_jobs j WHERE j.run_id = r.run_id)
     AND (NOT EXISTS (SELECT 1 FROM browser_procedure_invocations used WHERE used.run_id=r.run_id AND used.status='succeeded')
       OR EXISTS (SELECT 1 FROM tool_calls extra WHERE extra.run_id=r.run_id
-        AND extra.tool_name IN ('browser_open','browser_snapshot','browser_act','browser_wait')
-        AND (extra.tool_name='browser_act' OR extra.started_at>(SELECT MIN(used.created_at) FROM browser_procedure_invocations used WHERE used.run_id=r.run_id AND used.status='succeeded'))
+        AND extra.tool_name IN ('browser_open','browser_snapshot','browser_act','browser_steps','browser_wait')
+        AND (extra.tool_name IN ('browser_act','browser_steps') OR extra.started_at>(SELECT MIN(used.created_at) FROM browser_procedure_invocations used WHERE used.run_id=r.run_id AND used.status='succeeded'))
         AND NOT EXISTS (SELECT 1 FROM browser_procedure_invocations used WHERE used.run_id=r.run_id AND used.status='succeeded' AND extra.tool_call_id IN ${descendantCallsOfColumns("used.run_id", "used.tool_call_id")})))
   ORDER BY r.ended_at DESC`
 
@@ -231,9 +231,18 @@ const BROWSER_PROCEDURE_SETTLE_SQL = `DELETE FROM browser_procedure_candidates
 export const makeBrowserProcedureStore = (deps: WriterDeps): BrowserProcedureStore["Service"] => {
   const { writer } = deps
   const { sql, reader } = writer
-  const enabled = reader<{ readonly enabled: number }>`
-    SELECT enabled FROM browser_procedure_settings WHERE singleton = 1`.pipe(
-    Effect.map((rows) => rows[0]?.enabled === 1)
+  let cachedEnabled: boolean | undefined
+  const enabled = Effect.suspend(() =>
+    cachedEnabled !== undefined
+      ? Effect.succeed(cachedEnabled)
+      : reader<{ readonly enabled: number }>`
+          SELECT enabled FROM browser_procedure_settings WHERE singleton = 1`.pipe(
+          Effect.map((rows) => {
+            const value = rows[0]?.enabled === 1
+            cachedEnabled = value
+            return value
+          })
+        )
   )
   const mayHaveChanged = (runId: string, toolCallId: string) =>
     reader<{ readonly changed: number }>`SELECT EXISTS (
@@ -321,7 +330,7 @@ export const makeBrowserProcedureStore = (deps: WriterDeps): BrowserProcedureSto
         readonly policy_json: string
         readonly tool_call_id: string
       }>`SELECT p.origin,p.profile_ref,i.tab_ref,i.read_only,i.policy_json,i.tool_call_id,
-          (SELECT COUNT(*) FROM tool_calls t WHERE t.run_id=i.run_id AND t.tool_call_id IN ${descendantCalls(reader, reader`i.run_id`, reader`i.tool_call_id`)} AND t.tool_call_id<>${callId} AND t.tool_name IN ('browser_snapshot','browser_act','browser_wait','browser_open')) calls,
+          (SELECT COUNT(*) FROM tool_calls t WHERE t.run_id=i.run_id AND t.tool_call_id IN ${descendantCalls(reader, reader`i.run_id`, reader`i.tool_call_id`)} AND t.tool_call_id<>${callId} AND t.tool_name IN ('browser_snapshot','browser_act','browser_steps','browser_wait','browser_open')) calls,
           EXISTS(SELECT 1 FROM tool_calls completed WHERE completed.run_id=i.run_id AND completed.tool_call_id=${callId} AND completed.status='completed') replay
           FROM browser_procedure_invocations i JOIN browser_procedures p ON p.id=i.procedure_id
           WHERE i.run_id=${runId} AND (${callId}=i.tool_call_id OR ${callId} IN ${descendantCalls(reader, reader`i.run_id`, reader`i.tool_call_id`)})
@@ -350,7 +359,7 @@ export const makeBrowserProcedureStore = (deps: WriterDeps): BrowserProcedureSto
       reader<{ readonly acted: number }>`SELECT EXISTS (
         SELECT 1 FROM tool_calls AS call WHERE call.run_id=${runId}
           AND call.tool_call_id IN ${descendantCalls(reader, runId, toolCallId)}
-          AND call.tool_name='browser_act'
+          AND call.tool_name IN ('browser_act','browser_steps')
       ) acted`.pipe(
         Effect.map((r) => r[0]?.acted === 1),
         Effect.mapError(failure)
@@ -363,6 +372,7 @@ export const makeBrowserProcedureStore = (deps: WriterDeps): BrowserProcedureSto
           JOIN browser_procedure_revisions r ON r.procedure_id = p.id AND r.revision = p.revision WHERE p.id = ${id}`
       return row === undefined ? undefined : yield* decode(row)
     }, Effect.mapError(failure)),
+    learningEnabled: () => enabled.pipe(Effect.mapError(failure)),
     list: Effect.fn("BrowserProcedures.list")(function* () {
       const procedures =
         yield* reader<Row>`SELECT * FROM browser_procedures ORDER BY updated_at DESC LIMIT 500`
@@ -407,7 +417,15 @@ export const makeBrowserProcedureStore = (deps: WriterDeps): BrowserProcedureSto
             ? sql`UPDATE browser_procedure_settings SET enabled = ${value ? 1 : 0} WHERE singleton = 1`
             : sql`UPDATE browser_procedures SET enabled = ${value ? 1 : 0} WHERE id = ${id}`
         )
-        .pipe(Effect.asVoid, Effect.mapError(failure)),
+        .pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              if (id === undefined) cachedEnabled = value
+            })
+          ),
+          Effect.asVoid,
+          Effect.mapError(failure)
+        ),
     enqueue: Effect.fn("BrowserProcedures.enqueue")(function* () {
       const waiting = yield* reader`SELECT 1 FROM browser_procedure_candidates LIMIT 1`
       if (waiting.length === 0) return
@@ -444,7 +462,7 @@ export const makeBrowserProcedureStore = (deps: WriterDeps): BrowserProcedureSto
         readonly changes_state: number
         readonly change: CallChange
       }>`SELECT tool_call_id,tool_name,arguments_json,result_json,changes_state,${callChange(reader)} change FROM tool_calls AS call
-          WHERE run_id = ${runId} AND tool_name IN ('browser_open','browser_snapshot','browser_act','browser_wait')
+          WHERE run_id = ${runId} AND tool_name IN ('browser_open','browser_snapshot','browser_act','browser_steps','browser_wait')
             AND status = 'completed' AND result_json IS NOT NULL ORDER BY started_at,tool_call_id`
       const calls: Array<BrowserRunCall> = []
       for (const row of rows) {

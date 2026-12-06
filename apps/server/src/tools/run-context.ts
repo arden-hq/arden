@@ -3,8 +3,6 @@ import { Schema } from "effect"
 
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat"
 import type { ServerToolRun } from "../chat/runner-contract.js"
-import type { JsonObject } from "../persistence/json.js"
-import type { ApprovalReviewVerdict } from "./approval-review.js"
 import type { OfferOutcome, PermissionsView } from "./permission-offer.js"
 import type { OfferRequest } from "./permission-offer-facts.js"
 import type { CodeModeHost, ScriptHost } from "../workflows/runtime/contract.js"
@@ -98,10 +96,29 @@ export interface BrowserObservationRegistry {
   readonly latest: (tabRef: string) =>
     | {
         readonly ref: string
+        readonly revision: number
         readonly targets: Readonly<Record<string, string>>
         readonly url?: string | undefined
+        readonly text?: string | undefined
+        readonly data?: Readonly<Record<string, unknown>> | undefined
+        readonly scoped?: boolean | undefined
+        readonly truncated?: boolean | undefined
       }
     | undefined
+  readonly lastUrl: (tabRef: string) => string | undefined
+  readonly setText: (
+    tabRef: string,
+    snapshotRef: string,
+    text: string,
+    options?: {
+      readonly data?: Readonly<Record<string, unknown>>
+      readonly scoped?: boolean
+      readonly truncated?: boolean
+    }
+  ) => void
+  readonly ownerOf: (tabRef: string) => string | undefined
+  readonly rememberOwner: (tabRef: string, ownerSessionId: string) => void
+  readonly forgetOwner: (tabRef: string) => void
   readonly consume: (
     tabRef: string,
     snapshotRef: string,
@@ -113,29 +130,11 @@ export interface BrowserObservationRegistry {
   readonly lease: (tabRef: string, holderToolCallId: string) => (() => void) | undefined
   readonly mayUse: (tabRef: string, toolCallId: string | undefined) => boolean
   readonly nest: (toolCallId: string, parentToolCallId: string) => void
-  readonly carryOver: (
-    tabRef: string,
-    snapshotRef: string,
-    nodeRef: string | undefined
-  ) => string | undefined
   readonly opened: (tabRef: string) => void
   readonly openedHere: (tabRef: string) => boolean
 }
 
 const MAX_BROWSER_OBSERVATIONS = 64
-
-const sameElement = (
-  before: Readonly<Record<string, string>>,
-  after: Readonly<Record<string, string>>,
-  nodeRef: string | undefined
-): boolean => {
-  if (nodeRef === undefined)
-    return JSON.stringify(Object.entries(before)) === JSON.stringify(Object.entries(after))
-  const label = before[nodeRef]
-  const once = (targets: Readonly<Record<string, string>>) =>
-    Object.values(targets).filter((each) => each === label).length === 1
-  return label !== undefined && after[nodeRef] === label && once(before) && once(after)
-}
 
 const randomSnapshotRef = (): string => `snap-${randomBytes(6).toString("hex")}`
 
@@ -149,19 +148,15 @@ export const makeBrowserObservationRegistry = ({
       readonly revision: number
       readonly targets: Readonly<Record<string, string>>
       readonly url?: string | undefined
-      readonly carried?: ReadonlySet<string>
+      readonly text?: string | undefined
+      readonly data?: Readonly<Record<string, unknown>> | undefined
+      readonly scoped?: boolean | undefined
+      readonly truncated?: boolean | undefined
     }
   >()
-  const spent = new Map<
-    string,
-    {
-      readonly ref: string
-      readonly targets: Readonly<Record<string, string>>
-      readonly url?: string | undefined
-      readonly carried?: ReadonlySet<string>
-    }
-  >()
+  const lastUrls = new Map<string, string>()
   const views = new Map<string, BrowserPageView>()
+  const tabOwners = new Map<string, string>()
   const leases = new Map<string, string>()
   const openedTabs = new Map<string, true>()
   const parents = new Map<string, string>()
@@ -206,15 +201,23 @@ export const makeBrowserObservationRegistry = ({
       }
     },
     restore: ({ tabRef, snapshot, view }) => {
-      spent.delete(tabRef)
-      if (snapshot === null) snapshots.delete(tabRef)
-      else bounded(snapshots, tabRef, snapshot)
+      if (snapshot === null) {
+        snapshots.delete(tabRef)
+        lastUrls.delete(tabRef)
+      } else {
+        bounded(snapshots, tabRef, snapshot)
+        if (snapshot.url !== undefined && snapshot.url.length > 0)
+          bounded(lastUrls, tabRef, snapshot.url)
+        else lastUrls.delete(tabRef)
+      }
       if (view === null) views.delete(tabRef)
       else bounded(views, tabRef, view)
     },
     observe: (tabRef, revision, targets, url): string => {
       const ref = newRef()
       bounded(snapshots, tabRef, { ref, revision, targets, url })
+      if (url !== undefined && url.length > 0) bounded(lastUrls, tabRef, url)
+      else lastUrls.delete(tabRef)
       return ref
     },
     describe: (tabRef, nodeRef) => snapshots.get(tabRef)?.targets[nodeRef],
@@ -222,7 +225,33 @@ export const makeBrowserObservationRegistry = ({
       const latest = snapshots.get(tabRef)
       return latest === undefined
         ? undefined
-        : { ref: latest.ref, targets: latest.targets, url: latest.url }
+        : {
+            ref: latest.ref,
+            revision: latest.revision,
+            targets: latest.targets,
+            url: latest.url,
+            ...(latest.text === undefined ? {} : { text: latest.text }),
+            ...(latest.data === undefined ? {} : { data: latest.data }),
+            ...(latest.scoped === undefined ? {} : { scoped: latest.scoped }),
+            ...(latest.truncated === undefined ? {} : { truncated: latest.truncated })
+          }
+    },
+    lastUrl: (tabRef) => lastUrls.get(tabRef),
+    setText: (tabRef, snapshotRef, text, options = {}): void => {
+      const current = snapshots.get(tabRef)
+      if (current === undefined || current.ref !== snapshotRef) return
+      snapshots.set(tabRef, {
+        ...current,
+        text,
+        ...(options.data === undefined ? {} : { data: options.data }),
+        ...(options.scoped === undefined ? {} : { scoped: options.scoped }),
+        ...(options.truncated === undefined ? {} : { truncated: options.truncated })
+      })
+    },
+    ownerOf: (tabRef) => tabOwners.get(tabRef),
+    rememberOwner: (tabRef, ownerSessionId): void => bounded(tabOwners, tabRef, ownerSessionId),
+    forgetOwner: (tabRef): void => {
+      tabOwners.delete(tabRef)
     },
     consume: (tabRef, snapshotRef, toolCallId): BrowserSnapshotClaim => {
       if (!mayUse(tabRef, toolCallId)) return { kind: BROWSER_SNAPSHOT_CLAIM.leased }
@@ -230,7 +259,6 @@ export const makeBrowserObservationRegistry = ({
       if (latest === undefined) return { kind: BROWSER_SNAPSHOT_CLAIM.missing }
       if (latest.ref !== snapshotRef) return { kind: BROWSER_SNAPSHOT_CLAIM.other }
       snapshots.delete(tabRef)
-      bounded(spent, tabRef, latest)
       return { kind: BROWSER_SNAPSHOT_CLAIM.claimed, revision: latest.revision }
     },
     view: (tabRef) => views.get(tabRef),
@@ -249,21 +277,11 @@ export const makeBrowserObservationRegistry = ({
     nest: (toolCallId, parentToolCallId) => {
       parents.set(toolCallId, parentToolCallId)
     },
-    carryOver: (tabRef, snapshotRef, nodeRef) => {
-      const before = spent.get(tabRef)
-      const latest = snapshots.get(tabRef)
-      if (before === undefined || latest === undefined) return undefined
-      if (before.ref !== snapshotRef && before.carried?.has(snapshotRef) !== true) return undefined
-      if (before.url === undefined || before.url !== latest.url) return undefined
-      if (!sameElement(before.targets, latest.targets, nodeRef)) return undefined
-      bounded(snapshots, tabRef, {
-        ...latest,
-        carried: new Set([...(before.carried ?? []), before.ref, snapshotRef])
-      })
-      return latest.ref
-    },
     forget: (tabRef, toolCallId): void => {
-      if (mayUse(tabRef, toolCallId)) snapshots.delete(tabRef)
+      if (mayUse(tabRef, toolCallId)) {
+        snapshots.delete(tabRef)
+        lastUrls.delete(tabRef)
+      }
     },
     opened: (tabRef): void => bounded(openedTabs, tabRef, true),
     openedHere: (tabRef) => openedTabs.has(tabRef)
@@ -275,7 +293,6 @@ export interface ServerRunContext extends ServerToolRun {
   readonly observations: ObservationRegistry
   readonly browserObservations: BrowserObservationRegistry
   readonly mayUseBrowserTab: (tabRef: string, toolCallId: string | undefined) => Promise<boolean>
-  readonly reviewPlans: ReviewPlans
   readonly codeMode: CodeModeHost
   readonly scriptHost: ScriptHost
   readonly scriptHostFor: (run: ServerToolRun) => ScriptHost
@@ -284,44 +301,4 @@ export interface ServerRunContext extends ServerToolRun {
     readonly request: OfferRequest
   }) => Promise<OfferOutcome>
   readonly readPermissions: () => Promise<PermissionsView>
-}
-
-interface ReviewPlan {
-  readonly name: string
-  readonly description: string
-  readonly args: JsonObject
-  readonly preview: string
-}
-
-type SharedReview = (
-  review: (plan: ReviewPlan) => Promise<ApprovalReviewVerdict>
-) => Promise<ApprovalReviewVerdict>
-
-export interface ReviewPlans {
-  readonly open: (plan: ReviewPlan) => {
-    readonly cover: (toolCallId: string) => void
-    readonly close: () => void
-  }
-  readonly reviewOf: (toolCallId: string) => SharedReview | undefined
-}
-
-export const makeReviewPlans = (): ReviewPlans => {
-  const marks = new Map<string, SharedReview>()
-  return {
-    open: (plan) => {
-      let verdict: Promise<ApprovalReviewVerdict> | undefined
-      const shared: SharedReview = (review) => (verdict ??= review(plan))
-      const covered: Array<string> = []
-      return {
-        cover: (toolCallId) => {
-          covered.push(toolCallId)
-          marks.set(toolCallId, shared)
-        },
-        close: () => {
-          for (const toolCallId of covered) marks.delete(toolCallId)
-        }
-      }
-    },
-    reviewOf: (toolCallId) => marks.get(toolCallId)
-  }
 }

@@ -43,6 +43,7 @@ export const BROWSER_TOOL = {
   snapshot: "browser_snapshot",
   screenshot: "browser_screenshot",
   act: "browser_act",
+  steps: "browser_steps",
   wait: "browser_wait",
   procedureVerify: "browser_procedure_verify"
 } as const
@@ -78,6 +79,7 @@ export const BROWSER_OPERATION = {
   screenshot: "screenshot",
   target: "target",
   act: "act",
+  steps: "steps",
   upload: "upload",
   wait: "wait",
   permission: "permission",
@@ -85,6 +87,21 @@ export const BROWSER_OPERATION = {
   card_checkout: "card_checkout",
   card_frame: "card_frame"
 } as const
+export const BROWSER_AFTER_SETTLE = {
+  none: "none",
+  load: "load",
+  auto: "auto"
+} as const
+export const AfterSnapshotSchema = Schema.Struct({
+  mode: Schema.Literals(["interactive", "text"] as const),
+  scope: opt(bounded(1_000)),
+  depth: opt(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20 }))),
+  maxChars: Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 50_000 })),
+  settle: opt(Schema.Literals(Object.values(BROWSER_AFTER_SETTLE))),
+  fallbackUnscoped: opt(Schema.Boolean),
+  previousUrl: opt(bounded(4_096))
+})
+export type AfterSnapshot = typeof AfterSnapshotSchema.Type
 export const BROWSER_SNAPSHOT_MODE = { interactive: "interactive", text: "text" } as const
 export const BROWSER_WAIT_CONDITION = {
   load: "load",
@@ -124,6 +141,16 @@ const ActionScopeFields = {
   origin: OriginSchema,
   expectedRevision: RevisionSchema
 }
+const BrowserStepItemSchema = Schema.Struct({
+  action: Schema.Literals(Object.values(BROWSER_ACT_ACTION)),
+  target: opt(BrowserTargetSchema),
+  value: opt(Schema.String.check(Schema.isMaxLength(20_000))),
+  values: opt(Schema.Array(bounded(20_000)).check(Schema.isMinLength(1), Schema.isMaxLength(100))),
+  direction: opt(Schema.Literals(["up", "down", "left", "right"] as const)),
+  amount: opt(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 })))
+})
+export type BrowserStepItem = typeof BrowserStepItemSchema.Type
+
 const BrowserOperationSchema = Schema.Union([
   Schema.Struct({
     ...PointerFields,
@@ -142,7 +169,9 @@ const BrowserOperationSchema = Schema.Union([
     url: bounded(4_096),
     disposition: Schema.Literals(Object.values(BROWSER_DISPOSITION)),
     tabRef: opt(TabRefSchema),
-    profileRef: ProfileRefSchema
+    profileRef: ProfileRefSchema,
+    after: opt(AfterSnapshotSchema),
+    captureLearning: opt(Schema.Boolean)
   }),
   Schema.Struct({ type: Schema.Literal(BROWSER_OPERATION.close), tabRef: TabRefSchema }),
   Schema.Struct({
@@ -151,7 +180,8 @@ const BrowserOperationSchema = Schema.Union([
     mode: Schema.Literals(["interactive", "text"] as const),
     scope: opt(bounded(1_000)),
     depth: opt(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20 }))),
-    maxChars: Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 50_000 }))
+    maxChars: Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 50_000 })),
+    captureLearning: opt(Schema.Boolean)
   }),
   Schema.Struct({
     type: Schema.Literal(BROWSER_OPERATION.screenshot),
@@ -177,7 +207,16 @@ const BrowserOperationSchema = Schema.Union([
       )
     ),
     direction: opt(Schema.Literals(["up", "down", "left", "right"] as const)),
-    amount: opt(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 })))
+    amount: opt(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))),
+    after: opt(AfterSnapshotSchema),
+    captureLearning: opt(Schema.Boolean)
+  }),
+  Schema.Struct({
+    type: Schema.Literal(BROWSER_OPERATION.steps),
+    ...ActionScopeFields,
+    steps: Schema.Array(BrowserStepItemSchema).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
+    after: opt(AfterSnapshotSchema),
+    captureLearning: opt(Schema.Boolean)
   }),
   Schema.Struct({
     type: Schema.Literal(BROWSER_OPERATION.upload),
@@ -186,14 +225,17 @@ const BrowserOperationSchema = Schema.Union([
     files: Schema.Array(bounded(4_096, 2)).check(
       Schema.isMinLength(1),
       Schema.isMaxLength(MAX_UPLOAD_FILES)
-    )
+    ),
+    after: opt(AfterSnapshotSchema)
   }),
   Schema.Struct({
     type: Schema.Literal(BROWSER_OPERATION.wait),
     tabRef: TabRefSchema,
     condition: Schema.Literals(["load", "url", "text", "element", "time"] as const),
     value: bounded(4_096),
-    timeoutMs: WaitTimeoutSchema
+    timeoutMs: WaitTimeoutSchema,
+    after: opt(AfterSnapshotSchema),
+    captureLearning: opt(Schema.Boolean)
   }),
   Schema.Struct({
     type: Schema.Literal(BROWSER_OPERATION.permission),
@@ -233,6 +275,7 @@ type BrowserOperation = (typeof BrowserOperationSchema)["Type"]
 
 const PAGE_CHANGING_OPERATIONS: ReadonlySet<BrowserOperation["type"]> = new Set([
   BROWSER_OPERATION.act,
+  BROWSER_OPERATION.steps,
   BROWSER_OPERATION.upload,
   BROWSER_OPERATION.pointer
 ])

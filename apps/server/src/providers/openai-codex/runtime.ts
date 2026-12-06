@@ -332,12 +332,13 @@ const makeCodexApprovalReview = (options: OpenAiResponsesProviderOptions): Appro
     ...options,
     providerId: options.providerId ?? PROVIDER_ID,
     headers: { ...options.headers, "x-codex-guardian": "reviewer" },
-    omitMaxOutputTokens: true
+    omitMaxOutputTokens: true,
+    cacheScopeHeader: "session-id"
   })
   const modelId = "openai-codex/codex-auto-review"
   return {
     modelId,
-    complete: async ({ system, user, responseFormat, signal }) => {
+    complete: async ({ system, user, responseFormat, cacheScope, signal }) => {
       signal.throwIfAborted()
       for await (const item of await provider.stream({
         messages: [
@@ -346,6 +347,7 @@ const makeCodexApprovalReview = (options: OpenAiResponsesProviderOptions): Appro
         ],
         model: modelId,
         reasoningEffort: "low",
+        ...(cacheScope === undefined ? {} : { cacheScope }),
         tools: [],
         deferredTools: [],
         toolChoice: ToolChoice.NONE,

@@ -163,6 +163,7 @@ export class BrowserProcedures extends Context.Service<
   BrowserProcedures,
   {
     readonly spent: (runId: string, parentToolCallId: string) => Effect.Effect<number, unknown>
+    readonly learningEnabled: () => Effect.Effect<boolean, unknown>
     readonly learn: (runId: string, signal: AbortSignal) => Effect.Effect<void, unknown>
     readonly discover: (
       origin: string,
@@ -559,7 +560,14 @@ export class BrowserProcedures extends Context.Service<
         return (yield* store.scope(runId, invocation.toolCallId))?.calls ?? 0
       })
 
-      return BrowserProcedures.of({ learn, discover, detail, tryRun, spent })
+      return BrowserProcedures.of({
+        learn,
+        discover,
+        detail,
+        tryRun,
+        spent,
+        learningEnabled: () => store.learningEnabled()
+      })
     })
   )
 }

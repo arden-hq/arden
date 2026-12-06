@@ -1,72 +1,54 @@
-import { APPROVAL_FIELD_LABEL } from "@arden-hq/protocol/chat"
-import { countOf, formatBytes } from "@arden-hq/std/count"
-import { after, type Timer } from "@arden-hq/std/timer"
-import { ToolExecutionError, type ToolContext, type ToolResultOutput } from "@arden-hq/loop"
+import { countOf } from "@arden-hq/std/count"
+import { ToolExecutionError, type ToolResultOutput } from "@arden-hq/loop"
 import { Effect, Option, Predicate, Schema } from "effect"
-import { rmSync } from "node:fs"
-import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import path from "node:path"
 
+import { BrowserProcedures } from "../browser/procedures/service.js"
 import {
+  BROWSER_AFTER_SETTLE,
   BROWSER_DISPOSITION,
   BROWSER_ERROR_CODE,
   BROWSER_OPERATION,
   BROWSER_SNAPSHOT_MODE,
   BrowserClient,
   BrowserClientError,
-  MAX_UPLOAD_FILES,
-  ProfileRefSchema,
-  TabRefSchema,
+  type AfterSnapshot,
   type BrowserOutput,
   type BrowserRequest
 } from "../browser/service.js"
 import { sharedResourceSessions, type RunAuthority } from "../execution/authority.js"
 import type { CallEffects } from "../execution/tool-effect.js"
 import { learningMark, PAGE_TEXT_MAX_CHARS } from "../persistence/browser-procedures/model.js"
-import { isJsonObject, type JsonObject } from "../persistence/json.js"
-import { currentMillis } from "../runtime/clock.js"
+import { isJsonObject } from "../persistence/json.js"
 import { browserTarget, hostOf, pageLink, type BrowserElement } from "./action-targets.js"
 import {
   atNodeRef,
-  nodeRefSchema,
   OriginSchema,
   originIssues,
   PAGE_AFTER_NONE,
-  PageAfterSchema,
-  SnapshotRefSchema,
   webUrl
 } from "./browser-parameters.js"
 import { bodyFields } from "./code-mode-result.js"
-import {
-  defineServerTool,
-  type ServerApprovalPrompt,
-  type ServerToolMetadataInput
-} from "./define.js"
-import { grantData, offerFolderGrant } from "./folder-grant.js"
+import type { ServerToolMetadataInput } from "./define.js"
 import {
   BROWSER_SNAPSHOT_CLAIM,
   type BrowserObservationRegistry,
   type BrowserPageView,
   type ServerRunContext
 } from "./run-context.js"
-import {
-  createSharedFileAccess,
-  FileRefSchema,
-  PREPARED_FILE,
-  PreparedFileSchema,
-  preparedFilesApproval,
-  sharedFileServices,
-  type PreparedFile,
-  type ResolvedFile,
-  type SharedFileServices
-} from "./shared-files.js"
 import { selectText, type TextSelectOptions } from "./text-select.js"
-import { toolFault, toolRefusal } from "./tool-failure.js"
-import { approvalCard, opt, readToolMeta, runEffect, writeToolMeta } from "./tool-kit.js"
+import { toolFault } from "./tool-failure.js"
+import { opt, readToolMeta, writeToolMeta } from "./tool-kit.js"
 
 export { ProfileRefSchema, TabRefSchema } from "../browser/service.js"
 export { atNodeRef, OriginSchema, originIssues, webUrl }
+export {
+  browserUploadTools,
+  disposeRetainedUploadFolders,
+  stageUploadFiles,
+  UploadFileRefSchema,
+  UploadParametersSchema,
+  type StagedUploadFiles
+} from "./browser-upload.js"
 
 export const browserReadMeta = <T extends Partial<ServerToolMetadataInput>>(
   meta: T & Pick<ServerToolMetadataInput, "display_name">
@@ -103,7 +85,7 @@ export const tabInUse = (): ToolExecutionError =>
   )
 
 const STALE_PREVIEW = "Page changed"
-const OUTCOME_UNKNOWN_PREVIEW =
+export const OUTCOME_UNKNOWN_PREVIEW =
   "A step in the browser didn't confirm it finished — Arden checks the page before continuing"
 const isStaleRead = (cause: unknown): boolean =>
   cause instanceof ToolExecutionError && cause.preview === STALE_PREVIEW
@@ -194,20 +176,35 @@ const isPublicTab = Schema.is(PublicTabSchema)
 const decodeTabList = Schema.decodeUnknownOption(
   Schema.Struct({
     tabs: Schema.Array(
-      Schema.Struct({ tab_ref: Schema.String, profile_ref: Schema.String, url: Schema.String })
+      Schema.Struct({
+        tab_ref: Schema.String,
+        profile_ref: Schema.String,
+        url: Schema.String,
+        revision: Schema.Number
+      })
     )
   })
 )
+export interface ReportedTab {
+  readonly tab_ref?: string | undefined
+  readonly url?: string | undefined
+  readonly loading?: boolean | undefined
+  readonly profile_ref?: string | undefined
+  readonly revision?: number | undefined
+}
 const decodeReportedTab = Schema.decodeUnknownOption(
   Schema.Struct({
     tab: Schema.Struct({
       tab_ref: opt(Schema.String),
       url: opt(Schema.String),
-      loading: opt(Schema.Boolean)
+      loading: opt(Schema.Boolean),
+      profile_ref: opt(Schema.String),
+      revision: opt(Schema.Int)
     })
   })
 )
-const reportedTab = (data: unknown) => Option.getOrUndefined(decodeReportedTab(data))?.tab
+export const reportedTab = (data: unknown): ReportedTab | undefined =>
+  Option.getOrUndefined(decodeReportedTab(data))?.tab
 
 const decodedTabs = (output: BrowserOutput): ReadonlyArray<Record<string, unknown>> => {
   const value = output.data?.["tabs"]
@@ -236,7 +233,13 @@ export const findBrowserTab = async (
   tabRef: string,
   signal: AbortSignal
 ): Promise<
-  { readonly url: string; readonly origin: string; readonly profile: string } | undefined
+  | {
+      readonly url: string
+      readonly origin: string
+      readonly profile: string
+      readonly revision: number
+    }
+  | undefined
 > => {
   const tabs = await runBrowserForRun(browser, caller, { type: "tabs" }, signal)
   const tab = Option.getOrUndefined(decodeTabList(tabs.data))?.tabs.find(
@@ -245,7 +248,7 @@ export const findBrowserTab = async (
   const parsed = tab === undefined ? undefined : webUrl(tab.url)
   return tab === undefined || parsed === undefined
     ? undefined
-    : { url: tab.url, origin: parsed.origin, profile: tab.profile_ref }
+    : { url: tab.url, origin: parsed.origin, profile: tab.profile_ref, revision: tab.revision }
 }
 
 const operationTabRef = (operation: BrowserRequest["operation"]): string | undefined => {
@@ -264,12 +267,13 @@ const runBrowser = async (
   sessionId: string,
   operation: BrowserRequest["operation"],
   signal: AbortSignal,
+  observations: BrowserObservationRegistry,
   effects?: CallEffects,
   sharedSessionIds: ReadonlyArray<string> = []
 ): Promise<BrowserOutput> => {
-  const execute = (ownerSessionId: string) =>
+  const withEffects = <A>(effect: Effect.Effect<A, BrowserClientError>) =>
     Effect.runPromise(
-      browser.execute({ sessionId: ownerSessionId, operation }, signal).pipe(
+      effect.pipe(
         Effect.tap(() => Effect.sync(() => effects?.applied())),
         Effect.tapError((error) =>
           Effect.sync(() => (error.outcomeUnknown ? effects?.sent() : effects?.unchanged()))
@@ -278,15 +282,24 @@ const runBrowser = async (
       ),
       { signal }
     )
+  const execute = (ownerSessionId: string) =>
+    withEffects(browser.execute({ sessionId: ownerSessionId, operation }, signal))
   const owners = [...new Set([sessionId, ...sharedSessionIds])]
   if (operation.type === BROWSER_OPERATION.tabs) {
     const outputs = await Promise.all(owners.map(execute))
     const tabs = [
       ...new Map(
         outputs
-          .flatMap((out, i) =>
-            decodedTabs(out).filter((tab) => i === 0 || tab["session_ref"] === owners[i])
-          )
+          .flatMap((out, i) => {
+            const owner = owners[i]
+            return decodedTabs(out)
+              .filter((tab) => i === 0 || tab["session_ref"] === owner)
+              .map((tab) => {
+                if (typeof tab["tab_ref"] === "string" && owner !== undefined)
+                  observations.rememberOwner(tab["tab_ref"], owner)
+                return tab
+              })
+          })
           .map((tab) => [tab["tab_ref"], tab])
       ).values()
     ]
@@ -318,26 +331,47 @@ const runBrowser = async (
   }
   const tabRef = operationTabRef(operation)
   if (tabRef === undefined || owners.length === 1) return execute(sessionId)
-  for (const owner of owners) {
-    const out = await runEffect(
-      browser.execute({ sessionId: owner, operation: { type: "tabs" } }, signal),
-      signal
+  const findAndRun = Effect.gen(function* () {
+    for (const owner of owners) {
+      const out = yield* browser.execute({ sessionId: owner, operation: { type: "tabs" } }, signal)
+      if (
+        decodedTabs(out).some(
+          (tab) =>
+            tab["tab_ref"] === tabRef && (owner === owners[0] || tab["session_ref"] === owner)
+        )
+      ) {
+        observations.rememberOwner(tabRef, owner)
+        const result = yield* browser.execute({ sessionId: owner, operation }, signal)
+        if (operation.type === BROWSER_OPERATION.close) observations.forgetOwner(tabRef)
+        return result
+      }
+    }
+    return yield* Effect.fail(
+      new BrowserClientError({
+        code: "invalid_tab_ref",
+        message: "The tab does not belong to this browser or a granted shared Session",
+        retryable: false,
+        outcomeUnknown: false
+      })
     )
-    if (
-      decodedTabs(out).some(
-        (tab) => tab["tab_ref"] === tabRef && (owner === owners[0] || tab["session_ref"] === owner)
+  })
+  const cached = observations.ownerOf(tabRef)
+  if (cached !== undefined && owners.includes(cached)) {
+    return withEffects(
+      browser.execute({ sessionId: cached, operation }, signal).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            if (operation.type === BROWSER_OPERATION.close) observations.forgetOwner(tabRef)
+          })
+        ),
+        Effect.catchIf(
+          (error) => error.code === BROWSER_ERROR_CODE.invalidTabRef,
+          () => Effect.sync(() => observations.forgetOwner(tabRef)).pipe(Effect.andThen(findAndRun))
+        )
       )
     )
-      return execute(owner)
   }
-  throw toolFailure(
-    new BrowserClientError({
-      code: "invalid_tab_ref",
-      message: "The tab does not belong to this browser or a granted shared Session",
-      retryable: false,
-      outcomeUnknown: false
-    })
-  )
+  return withEffects(findAndRun)
 }
 
 export const runBrowserForRun = async (
@@ -356,10 +390,26 @@ export const runBrowserForRun = async (
   }
   const shared = sharedResourceSessions(run.authority, "browser").map((r) => r.session_id)
   if (write === undefined)
-    return runBrowser(browser, run.sessionId, operation, signal, undefined, shared)
+    return runBrowser(
+      browser,
+      run.sessionId,
+      operation,
+      signal,
+      run.browserObservations,
+      undefined,
+      shared
+    )
   const named = browserTarget(operation, write.element)
   if (named !== undefined) await write.effects.target(named)
-  const output = await runBrowser(browser, run.sessionId, operation, signal, write.effects, shared)
+  const output = await runBrowser(
+    browser,
+    run.sessionId,
+    operation,
+    signal,
+    run.browserObservations,
+    write.effects,
+    shared
+  )
   const rawUrl = reportedTab(output.data)?.url
   const page = rawUrl === undefined ? undefined : pageLink(rawUrl)
   if (named !== undefined && page !== undefined) {
@@ -457,11 +507,158 @@ const loaded = (browser: BrowserClient["Service"], ctx: ReadCtx, tabRef: string)
     ctx.signal
   ).catch(() => undefined)
 
+const EmbeddedAfterPageSchema = Schema.Struct({
+  result: Schema.String,
+  data: Schema.Record(Schema.String, Schema.Unknown)
+})
+const decodeEmbeddedAfterPage = Schema.decodeUnknownOption(EmbeddedAfterPageSchema)
+
+const stripAfterData = (
+  data: Readonly<Record<string, unknown>> | undefined
+): Readonly<Record<string, unknown>> | undefined => {
+  if (data === undefined) return undefined
+  const { after_page: _afterPage, page_error: _pageError, ...rest } = data
+  return rest
+}
+
+const withData = (
+  output: BrowserOutput,
+  data: Readonly<Record<string, unknown>> | undefined
+): BrowserOutput => {
+  const { data: _old, ...rest } = output
+  return data === undefined ? rest : { ...rest, data }
+}
+
+const mergedLearning = (
+  baseData: Readonly<Record<string, unknown>> | undefined,
+  pageData: Readonly<Record<string, unknown>> | undefined,
+  embedded: boolean
+) => {
+  if (embedded) {
+    const hasBase = baseData?.["procedure_learning"] !== undefined
+    const hasPage = pageData?.["procedure_learning"] !== undefined
+    if (hasBase && hasPage) return learningMark(baseData, pageData)
+    if (hasBase) return learningMark(baseData)
+  }
+  return learningMark(baseData, pageData)
+}
+
+export const learningOption = async (
+  procedures: BrowserProcedures["Service"] | undefined
+): Promise<{ readonly captureLearning?: false }> => {
+  if (procedures === undefined) return {}
+  const enabled = await Effect.runPromise(procedures.learningEnabled()).catch(() => true)
+  return enabled ? {} : { captureLearning: false }
+}
+
+const pagePayloadOf = (data: unknown): Readonly<Record<string, unknown>> | undefined => {
+  const read = Option.getOrUndefined(decodeReadPage(data))
+  const outer = asRecord(read?.snapshot)
+  const boundary = Option.getOrUndefined(decodeBoundary(outer?.["untrusted_content"]))
+  return boundary !== undefined ? asRecord(outer?.["data"]) : outer
+}
+
+const isPageTruncated = (data: unknown): boolean => {
+  const root = asRecord(data)
+  if (root?.["truncated"] === true) return true
+  const page = pagePayloadOf(data)
+  return page?.["truncated"] === true
+}
+
+const isPageScoped = (data: unknown, requestedScoped: boolean): boolean => {
+  if (requestedScoped) return true
+  const page = pagePayloadOf(data)
+  return typeof page?.["scope"] === "string" || typeof page?.["depth"] === "number"
+}
+
+export const afterSnapshotForAction = (
+  ctx: { readonly run: ServerRunContext },
+  {
+    tabRef,
+    after,
+    navigates
+  }: {
+    readonly tabRef: string
+    readonly after: PageAfterInput | undefined
+    readonly navigates: boolean
+  }
+): AfterSnapshot | undefined => {
+  if (after === PAGE_AFTER_NONE) return undefined
+  const view = ctx.run.browserObservations.view(tabRef)
+  const currentUrl =
+    ctx.run.browserObservations.latest(tabRef)?.url ?? ctx.run.browserObservations.lastUrl(tabRef)
+  const samePage = view?.url !== undefined && currentUrl !== undefined && currentUrl === view.url
+  const scope = after?.scope ?? (samePage ? view.scope : undefined)
+  const depth = after?.depth ?? (samePage ? view.depth : undefined)
+  const maxChars = after?.max_chars ?? view?.maxChars ?? PAGE_TEXT_MAX_CHARS
+  return {
+    mode: BROWSER_SNAPSHOT_MODE.interactive,
+    ...(scope === undefined
+      ? {}
+      : {
+          scope,
+          fallbackUnscoped: true,
+          ...(after?.scope === undefined && view?.url !== undefined && view.url.length > 0
+            ? { previousUrl: view.url }
+            : {})
+        }),
+    ...(depth === undefined ? {} : { depth }),
+    maxChars,
+    settle: navigates ? BROWSER_AFTER_SETTLE.auto : BROWSER_AFTER_SETTLE.none
+  }
+}
+
+export const afterSnapshotForRead = (
+  ctx: { readonly run: ServerRunContext },
+  {
+    tabRef,
+    read,
+    keepView = false
+  }: {
+    readonly tabRef: string | undefined
+    readonly read: "interactive" | "text" | undefined
+    readonly keepView?: boolean
+  }
+): AfterSnapshot | undefined => {
+  if (read === undefined) return undefined
+  if (read === BROWSER_SNAPSHOT_MODE.text) {
+    return {
+      mode: BROWSER_SNAPSHOT_MODE.text,
+      maxChars: PAGE_TEXT_MAX_CHARS,
+      settle: BROWSER_AFTER_SETTLE.load
+    }
+  }
+  const view = tabRef === undefined ? undefined : ctx.run.browserObservations.view(tabRef)
+  const currentUrl =
+    tabRef === undefined
+      ? undefined
+      : (ctx.run.browserObservations.latest(tabRef)?.url ??
+        ctx.run.browserObservations.lastUrl(tabRef))
+  const samePage =
+    keepView && view?.url !== undefined && currentUrl !== undefined && currentUrl === view.url
+  const scope = samePage ? view.scope : undefined
+  const depth = samePage ? view.depth : undefined
+  return {
+    mode: BROWSER_SNAPSHOT_MODE.interactive,
+    ...(scope === undefined
+      ? {}
+      : {
+          scope,
+          fallbackUnscoped: true,
+          ...(view?.url !== undefined && view.url.length > 0 ? { previousUrl: view.url } : {})
+        }),
+    ...(depth === undefined ? {} : { depth }),
+    maxChars: view?.maxChars ?? PAGE_TEXT_MAX_CHARS,
+    settle: BROWSER_AFTER_SETTLE.load
+  }
+}
+
 const attachPageResult = (
   ctx: ReadCtx,
   base: BrowserOutput,
   page: BrowserOutput,
-  heading: string
+  heading: string,
+  embedded = false
 ): BrowserOutput => {
   ctx.run.codeMode.scriptFields(ctx.toolCallId, () => ({
     page: { ...(isJsonObject(page.data) ? page.data : {}), ...bodyFields(page.result) }
@@ -469,8 +666,64 @@ const attachPageResult = (
   return {
     ...base,
     result: `${base.result}\n\n${heading}:\n${page.result}`,
-    data: { ...base.data, procedure_learning: learningMark(base.data, page.data) }
+    data: { ...base.data, procedure_learning: mergedLearning(base.data, page.data, embedded) }
   }
+}
+
+export const attachExistingPage = (
+  ctx: ReadCtx,
+  base: BrowserOutput,
+  page: BrowserOutput,
+  heading = "Page after the action"
+): BrowserOutput => attachPageResult(ctx, base, page, heading)
+
+const formatEmbeddedPage = (
+  ctx: ReadCtx,
+  output: BrowserOutput,
+  {
+    tabRef,
+    mode,
+    heading,
+    requestedScoped = false
+  }: {
+    readonly tabRef: string
+    readonly mode: "interactive" | "text"
+    readonly heading: string
+    readonly requestedScoped?: boolean
+  }
+): BrowserOutput | undefined => {
+  const embedded = Option.getOrUndefined(decodeEmbeddedAfterPage(output.data?.["after_page"]))
+  if (embedded === undefined) return undefined
+  const state = ctx.run.browserObservations
+  state.forget(tabRef, ctx.toolCallId)
+  const obs = output.observation
+  const pageUrl = reportedTab(embedded.data)?.url ?? reportedTab(output.data)?.url
+  const ref =
+    mode === BROWSER_SNAPSHOT_MODE.interactive && obs?.tabRef === tabRef
+      ? state.observe(tabRef, obs.revision, obs.targets, pageUrl)
+      : undefined
+  const pageOutput: BrowserOutput = {
+    result: embedded.result,
+    preview: output.preview,
+    data: embedded.data,
+    ...(obs === undefined ? {} : { observation: obs })
+  }
+  const words = pageWords(pageOutput, { tabRef, mode, snapshotRef: ref, grep: undefined })
+  const pageData = ref === undefined ? embedded.data : { ...embedded.data, snapshot_ref: ref }
+  if (ref !== undefined)
+    state.setText(tabRef, ref, words.text, {
+      data: pageData,
+      scoped: isPageScoped(embedded.data, requestedScoped),
+      truncated: isPageTruncated(embedded.data)
+    })
+  const cleanedBase = withData(output, stripAfterData(output.data))
+  return attachPageResult(
+    ctx,
+    cleanedBase,
+    { ...pageOutput, result: words.text, data: pageData },
+    heading,
+    true
+  )
 }
 
 export const readPage = async (
@@ -479,8 +732,13 @@ export const readPage = async (
   page: BrowserPageView & { readonly tabRef: string; readonly mode: "interactive" | "text" },
   {
     remember = false,
-    grep
-  }: { readonly remember?: boolean; readonly grep?: TextSelectOptions | undefined } = {}
+    grep,
+    captureLearning
+  }: {
+    readonly remember?: boolean
+    readonly grep?: TextSelectOptions | undefined
+    readonly captureLearning?: boolean | undefined
+  } = {}
 ): Promise<BrowserOutput> => {
   const state = ctx.run.browserObservations
   state.forget(page.tabRef, ctx.toolCallId)
@@ -494,7 +752,8 @@ export const readPage = async (
         mode: page.mode,
         ...(page.scope === undefined ? {} : { scope: page.scope }),
         ...(page.depth === undefined ? {} : { depth: page.depth }),
-        maxChars: page.maxChars
+        maxChars: page.maxChars,
+        ...(captureLearning === undefined ? {} : { captureLearning })
       },
       ctx.signal
     )
@@ -517,6 +776,13 @@ export const readPage = async (
       : { preview: `${value.preview}: ${countOf(words.matches, "matching line")}` })
   }
   if (ref === undefined || obs === undefined) return shown
+  const dataWithRef = { ...value.data, snapshot_ref: ref }
+  if (grep === undefined)
+    state.setText(page.tabRef, ref, words.text, {
+      data: dataWithRef,
+      scoped: isPageScoped(value.data, page.scope !== undefined || page.depth !== undefined),
+      truncated: isPageTruncated(value.data)
+    })
   if (remember)
     state.remember(page.tabRef, {
       url: reportedTab(value.data)?.url,
@@ -524,7 +790,7 @@ export const readPage = async (
       depth: page.depth,
       maxChars: page.maxChars
     })
-  return { ...shown, data: { ...value.data, snapshot_ref: ref } }
+  return { ...shown, data: dataWithRef }
 }
 
 export const withPageRead = async (
@@ -533,19 +799,43 @@ export const withPageRead = async (
   output: BrowserOutput,
   {
     tabRef: named,
-    read
-  }: { readonly tabRef: string | undefined; readonly read: "interactive" | "text" | undefined }
+    read,
+    captureLearning
+  }: {
+    readonly tabRef: string | undefined
+    readonly read: "interactive" | "text" | undefined
+    readonly captureLearning?: boolean | undefined
+  }
 ): Promise<BrowserOutput> => {
   const tabRef = named ?? reportedTab(output.data)?.tab_ref
   if (read === undefined || tabRef === undefined) return output
   if (read === BROWSER_SNAPSHOT_MODE.interactive)
-    return withPageAfter(browser, ctx, output, { tabRef, after: undefined, navigates: false })
+    return withPageAfter(browser, ctx, output, {
+      tabRef,
+      after: undefined,
+      navigates: false,
+      captureLearning
+    })
+  const embedded = formatEmbeddedPage(ctx, output, { tabRef, mode: "text", heading: "Page" })
+  if (embedded !== undefined) return embedded
+  if (typeof output.data?.["page_error"] === "string") {
+    ctx.run.browserObservations.forget(tabRef, ctx.toolCallId)
+    return {
+      ...withData(output, stripAfterData(output.data)),
+      result: `${output.result}\nThe page could not be read yet.`
+    }
+  }
   if (reportedTab(output.data)?.loading === true) await loaded(browser, ctx, tabRef)
-  const page = await readPage(browser, ctx, {
-    tabRef,
-    mode: "text",
-    maxChars: PAGE_TEXT_MAX_CHARS
-  }).catch((cause: unknown) => {
+  const page = await readPage(
+    browser,
+    ctx,
+    {
+      tabRef,
+      mode: "text",
+      maxChars: PAGE_TEXT_MAX_CHARS
+    },
+    { captureLearning }
+  ).catch((cause: unknown) => {
     if (ctx.signal.aborted) throw cause
     return undefined
   })
@@ -561,31 +851,52 @@ export const withPageAfter = async (
   {
     tabRef,
     after,
-    navigates
+    navigates,
+    captureLearning
   }: {
     readonly tabRef: string
     readonly after: PageAfterInput | undefined
     readonly navigates: boolean
+    readonly captureLearning?: boolean | undefined
   }
 ): Promise<BrowserOutput> => {
-  const look = (reason: string): BrowserOutput => ({
-    ...acted,
+  const look = (reason: string, data = acted.data): BrowserOutput => ({
+    ...withData(acted, data),
     result: `${acted.result}\n${reason}`
   })
   if (after === PAGE_AFTER_NONE)
     return look("Verification required: take a fresh interactive snapshot before another action.")
+  const embedded = formatEmbeddedPage(ctx, acted, {
+    tabRef,
+    mode: "interactive",
+    heading: "Page after the action",
+    requestedScoped: after?.scope !== undefined || after?.depth !== undefined
+  })
+  if (embedded !== undefined) return embedded
+  if (typeof acted.data?.["page_error"] === "string") {
+    ctx.run.browserObservations.forget(tabRef, ctx.toolCallId)
+    return look(
+      "The page could not be read. Take a fresh interactive snapshot before another action.",
+      stripAfterData(acted.data)
+    )
+  }
   const tab = reportedTab(acted.data)
   const view = ctx.run.browserObservations.view(tabRef)
   const samePage = view?.url !== undefined && view.url === tab?.url
   const scope = after?.scope ?? (samePage ? view.scope : undefined)
   const read = (scoped: string | undefined) =>
-    readPage(browser, ctx, {
-      tabRef,
-      mode: "interactive",
-      scope: scoped,
-      depth: after?.depth ?? (samePage ? view.depth : undefined),
-      maxChars: after?.max_chars ?? view?.maxChars ?? PAGE_TEXT_MAX_CHARS
-    })
+    readPage(
+      browser,
+      ctx,
+      {
+        tabRef,
+        mode: "interactive",
+        scope: scoped,
+        depth: after?.depth ?? (samePage ? view.depth : undefined),
+        maxChars: after?.max_chars ?? view?.maxChars ?? PAGE_TEXT_MAX_CHARS
+      },
+      { captureLearning }
+    )
   if (navigates)
     await runBrowserForRun(
       browser,
@@ -608,316 +919,3 @@ export const withPageAfter = async (
     ? look("The page could not be read. Take a fresh interactive snapshot before another action.")
     : attachPageResult(ctx, acted, page, "Page after the action")
 }
-
-const UploadParametersSchema = Schema.Struct({
-  tab_ref: TabRefSchema.annotate({
-    description: "Tab of the latest interactive snapshot, the one that shows the file field."
-  }),
-  profile_ref: ProfileRefSchema.annotate({
-    description: "Exact profile_ref for the snapshotted tab; it must still match at execution."
-  }),
-  origin: OriginSchema.annotate({
-    description: "Exact current HTTP(S) origin of the tab, such as https://example.com."
-  }),
-  node_ref: nodeRefSchema(
-    'The @eN ref of the file input field from that snapshot (usually shown with value="No file chosen" or a filename, not a companion Upload/Replace button).'
-  ),
-  files: Schema.Array(FileRefSchema)
-    .check(Schema.isMinLength(1), Schema.isMaxLength(MAX_UPLOAD_FILES))
-    .annotate({
-      description: `1-${MAX_UPLOAD_FILES} files to put in the field; each is a path, a saved file name, or an attachment number.`
-    }),
-  snapshot_ref: SnapshotRefSchema,
-  snapshot: opt(PageAfterSchema)
-}).check(Schema.makeFilter((input) => originIssues(input.origin)))
-
-const isUploadApproval = Schema.is(
-  Schema.Struct({
-    tab_ref: Schema.String,
-    profile_ref: Schema.String,
-    origin: Schema.String,
-    node_ref: Schema.String,
-    snapshot_ref: Schema.String,
-    expected_revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-    files: Schema.Array(PreparedFileSchema)
-  })
-)
-
-type UploadInput = typeof UploadParametersSchema.Type
-type UploadCtx = ToolContext<ServerRunContext>
-
-const uploadIntent = (input: UploadInput): JsonObject => ({
-  tab_ref: input.tab_ref,
-  profile_ref: input.profile_ref,
-  origin: input.origin,
-  node_ref: input.node_ref,
-  snapshot_ref: input.snapshot_ref
-})
-
-const resolveUploadRevision = (input: UploadInput, ctx: UploadCtx): number => {
-  if (ctx.approval === undefined)
-    return claimObservedRevision(
-      ctx.run.browserObservations,
-      input.tab_ref,
-      input.snapshot_ref,
-      ctx.toolCallId
-    )
-  const approved = ctx.approval.data
-  if (
-    !isUploadApproval(approved) ||
-    approved.tab_ref !== input.tab_ref ||
-    approved.profile_ref !== input.profile_ref ||
-    approved.origin !== input.origin ||
-    approved.node_ref !== input.node_ref ||
-    approved.snapshot_ref !== input.snapshot_ref
-  )
-    throw toolRefusal("This upload's card named another tab or site.", "Card mismatch")
-  return approved.expected_revision
-}
-
-export interface StagedUploadFiles {
-  readonly paths: ReadonlyArray<string>
-  readonly cleanup: () => Promise<void>
-  readonly retain: () => void
-}
-
-const STAGED_UPLOAD_PREFIX = "arden-upload-"
-const STAGED_UPLOAD_TTL_MS = 30 * 60 * 1_000
-const retainedUploadFolders = new Map<string, Timer>()
-let exitHookRegistered = false
-let staleSweepStarted = false
-
-const removeStagedFolderSync = (folder: string): void => {
-  try {
-    rmSync(folder, { recursive: true, force: true })
-  } catch {
-    return
-  }
-}
-
-const registerUploadExitCleanup = (): void => {
-  if (exitHookRegistered) return
-  exitHookRegistered = true
-  process.once("exit", () => {
-    for (const [folder, timer] of retainedUploadFolders) {
-      timer.cancel()
-      removeStagedFolderSync(folder)
-    }
-    retainedUploadFolders.clear()
-  })
-}
-
-const sweepStaleUploadFolders = async (rootDir: string, ttlMs: number): Promise<void> => {
-  try {
-    const entries = await readdir(rootDir, { withFileTypes: true })
-    const cutoff = currentMillis() - ttlMs
-    await Promise.all(
-      entries
-        .filter((entry) => entry.isDirectory() && entry.name.startsWith(STAGED_UPLOAD_PREFIX))
-        .map(async (entry) => {
-          const full = path.join(rootDir, entry.name)
-          if (retainedUploadFolders.has(full)) return
-          const info = await stat(full).catch(() => undefined)
-          if (info !== undefined && info.mtimeMs < cutoff) {
-            await rm(full, { recursive: true, force: true }).catch(() => undefined)
-          }
-        })
-    )
-  } catch {
-    return
-  }
-}
-
-export const disposeRetainedUploadFolders = async (): Promise<void> => {
-  const folders = [...retainedUploadFolders.keys()]
-  for (const timer of retainedUploadFolders.values()) timer.cancel()
-  retainedUploadFolders.clear()
-  await Promise.all(folders.map((folder) => rm(folder, { recursive: true, force: true })))
-}
-
-export const stageUploadFiles = async (
-  files: ReadonlyArray<ResolvedFile>,
-  options: { readonly rootDir?: string; readonly ttlMs?: number } = {}
-): Promise<StagedUploadFiles> => {
-  const rootDir = options.rootDir ?? tmpdir()
-  const ttlMs = options.ttlMs ?? STAGED_UPLOAD_TTL_MS
-  if (options.rootDir === undefined && !staleSweepStarted) {
-    staleSweepStarted = true
-    void sweepStaleUploadFolders(rootDir, ttlMs)
-  }
-  const folders: Array<string> = []
-  const cleanup = async (): Promise<void> => {
-    for (const folder of folders) {
-      const timer = retainedUploadFolders.get(folder)
-      if (timer !== undefined) {
-        timer.cancel()
-        retainedUploadFolders.delete(folder)
-      }
-    }
-    await Promise.all(folders.map((folder) => rm(folder, { recursive: true, force: true })))
-  }
-  const retain = (): void => {
-    registerUploadExitCleanup()
-    for (const folder of folders) {
-      if (retainedUploadFolders.has(folder)) continue
-      const timer = after(
-        ttlMs,
-        () => {
-          retainedUploadFolders.delete(folder)
-          void rm(folder, { recursive: true, force: true }).catch(() => undefined)
-        },
-        { unref: true }
-      )
-      retainedUploadFolders.set(folder, timer)
-    }
-  }
-  try {
-    const paths: Array<string> = []
-    for (const file of files) {
-      const folder = await mkdtemp(path.join(rootDir, STAGED_UPLOAD_PREFIX))
-      folders.push(folder)
-      const target = path.join(folder, file.filename)
-      await writeFile(target, file.bytes, { mode: 0o600 })
-      paths.push(target)
-    }
-    return { paths, cleanup, retain }
-  } catch (cause) {
-    await cleanup()
-    throw cause
-  }
-}
-
-export const browserUploadTools = Effect.gen(function* () {
-  const services: SharedFileServices & { readonly browser: BrowserClient["Service"] } = {
-    ...(yield* sharedFileServices),
-    browser: yield* BrowserClient
-  }
-  const files = createSharedFileAccess(services)
-  const prepareUpload = (input: UploadInput, ctx: UploadCtx) =>
-    files.prepare({ ctx, refs: input.files, key: ctx.toolCallId, allowOutside: true })
-
-  const uploadPrompt = async (
-    input: UploadInput,
-    ctx: UploadCtx,
-    prepared: ReadonlyArray<PreparedFile>
-  ): Promise<ServerApprovalPrompt> => {
-    const outside = prepared.filter((file) => file.kind === PREPARED_FILE.outside)
-    const grant =
-      outside.length === 0
-        ? undefined
-        : await offerFolderGrant(
-            services,
-            ctx,
-            outside.map((file) => file.path)
-          )
-    const site = new URL(input.origin).host
-    const hasOutside = outside.length > 0
-    const outsideNote =
-      prepared.length === 1
-        ? "This file is outside the folders Arden can use."
-        : "Some of these files are outside the folders Arden can use."
-    return approvalCard({
-      preview: `Upload ${prepared.map((file) => file.name).join(", ")} to ${site}`,
-      title: `Upload ${prepared.length === 1 ? "a file" : `${prepared.length} files`} to ${site}?`,
-      fields: [
-        ...prepared.flatMap((file) => [
-          ["File", `${file.name} · ${formatBytes(file.size)}`] as const,
-          file.kind === PREPARED_FILE.outside && (["Path", file.path] as const)
-        ]),
-        [APPROVAL_FIELD_LABEL.site, input.origin]
-      ],
-      approve_label: hasOutside ? "Upload once" : "Upload",
-      note: hasOutside ? outsideNote : undefined,
-      data: {
-        ...uploadIntent(input),
-        expected_revision: resolveUploadRevision(input, ctx),
-        files: prepared,
-        shared_files: preparedFilesApproval({
-          key: ctx.toolCallId,
-          refs: input.files,
-          files: prepared,
-          intent: uploadIntent(input)
-        }),
-        ...(hasOutside ? { reviewer: "user" } : {}),
-        ...(grant === undefined ? {} : grantData(grant))
-      }
-    })
-  }
-
-  return [
-    defineServerTool({
-      name: "browser_upload",
-      summary: "Uploads a file to a browser page.",
-      discovery: { group: "web_browser" },
-      description:
-        "Put one or more files into a file field on a page, authorized by the latest interactive snapshot of the same tab (like browser_act). Files can be images the user attached in this chat, files Arden made (saved file name or managed-output reference), or files on this Mac by path. An upload sends the file to the site: it follows the user's rules and approval mode like any other send, so use it only when the user wants that file on that site. A file outside the Local folders is fine to ask for: the user's card names its path and lets them upload it once or add its folder. Call the tool rather than asking the user to attach or move the file. Hidden files, keys and credentials, and Arden's own data are refused; tell the user the reason. Uploading fills the field only; submitting the form is a separate browser_act, built from the page this call returns.",
-      parameters: Schema.toStandardSchemaV1(UploadParametersSchema),
-      metadata: browserWriteMeta({
-        display_name: "Upload file",
-        approval_preview: "Upload a file to this site.",
-        default_approval: "ask",
-        refuse_unattended: true,
-        idempotent: false,
-        code_mode: false
-      }),
-      impact: () => ({ kind: "outward", category: "external_send" }),
-      site: (input) => input.origin,
-      approvalRequirement: async (input, ctx) => {
-        const prepared = await prepareUpload(input, ctx)
-        return prepared.some((file) => file.kind === PREPARED_FILE.outside)
-          ? uploadPrompt(input, ctx, prepared)
-          : undefined
-      },
-      approvalPrompt: async (input, ctx) =>
-        uploadPrompt(input, ctx, await prepareUpload(input, ctx)),
-      execute: async (input, ctx, effects) => {
-        const expectedRevision = resolveUploadRevision(input, ctx)
-        const approvedFiles = await files.forExecution({
-          ctx,
-          refs: input.files,
-          key: ctx.toolCallId,
-          intent: uploadIntent(input)
-        })
-        const staged = await stageUploadFiles(approvedFiles)
-        let keepStaged = false
-        try {
-          const uploaded = await runBrowserForRun(
-            services.browser,
-            ctx,
-            {
-              type: "upload",
-              tabRef: input.tab_ref,
-              profileRef: input.profile_ref,
-              origin: input.origin,
-              expectedRevision,
-              nodeRef: input.node_ref,
-              files: staged.paths
-            },
-            ctx.signal,
-            { effects }
-          )
-          keepStaged = true
-          staged.retain()
-          return browserOutput(
-            await withPageAfter(services.browser, ctx, uploaded, {
-              tabRef: input.tab_ref,
-              after: input.snapshot,
-              navigates: false
-            })
-          )
-        } catch (cause) {
-          if (
-            (cause instanceof BrowserClientError && cause.outcomeUnknown) ||
-            (cause instanceof ToolExecutionError && cause.preview === OUTCOME_UNKNOWN_PREVIEW)
-          ) {
-            keepStaged = true
-            staged.retain()
-          }
-          throw cause
-        } finally {
-          if (!keepStaged) await staged.cleanup()
-        }
-      }
-    })
-  ]
-})

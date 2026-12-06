@@ -131,6 +131,11 @@ export interface ServerToolDefinition<S extends StandardSchemaV1> extends Omit<
     input: StandardSchemaV1.InferOutput<S>,
     ctx: ToolContext<ServerRunContext>
   ) => ServerApprovalPrompt | Promise<ServerApprovalPrompt>
+  readonly enrichApprovalCard?: (
+    input: StandardSchemaV1.InferOutput<S>,
+    ctx: ToolContext<ServerRunContext>,
+    prompt: ToolApprovalPrompt
+  ) => ToolApprovalPrompt | Promise<ToolApprovalPrompt>
   readonly approvalRequirement?: (
     input: StandardSchemaV1.InferOutput<S>,
     ctx: ToolContext<ServerRunContext>
@@ -169,6 +174,17 @@ type SiteOf = (input: unknown) => string
 const SITES = new WeakMap<object, SiteOf>()
 
 export const siteOf = (definition: object): SiteOf | undefined => SITES.get(definition)
+
+type EnrichApprovalCardOf = (
+  input: unknown,
+  ctx: ToolContext<ServerRunContext>,
+  prompt: ToolApprovalPrompt
+) => ToolApprovalPrompt | Promise<ToolApprovalPrompt>
+
+const APPROVAL_CARD_ENRICHERS = new WeakMap<object, EnrichApprovalCardOf>()
+
+export const approvalCardEnricherOf = (definition: object): EnrichApprovalCardOf | undefined =>
+  APPROVAL_CARD_ENRICHERS.get(definition)
 
 export const summaryOf = (definition: object): string | undefined =>
   "summary" in definition && typeof definition.summary === "string" ? definition.summary : undefined
@@ -289,6 +305,8 @@ export const defineServerTool = <S extends StandardSchemaV1>(
     SHELL_COMMANDS.set(tool.definition, definition.shellCommand)
   if (definition.impact !== undefined) IMPACTS.set(tool.definition, definition.impact)
   if (definition.site !== undefined) SITES.set(tool.definition, definition.site)
+  if (definition.enrichApprovalCard !== undefined)
+    APPROVAL_CARD_ENRICHERS.set(tool.definition, definition.enrichApprovalCard)
   return {
     ...tool,
     ...(edits === undefined

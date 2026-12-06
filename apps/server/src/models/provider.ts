@@ -10,6 +10,7 @@ export interface ApprovalReviewSource {
     readonly system: string
     readonly user: string
     readonly responseFormat: ResponseFormat
+    readonly cacheScope?: string
     readonly signal: AbortSignal
   }) => Promise<CompletionResponse>
 }

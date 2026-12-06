@@ -17,14 +17,18 @@ const URL_LINE = /^\s*- \/url: /u
 const ECHO_SEG = /\\n|\n|\r/u
 const ECHO_KEY = /^(?:"[\p{L}_-]{1,40}"\s*:\s*"?|\p{L}[\p{L}_-]*:\s*)$/u
 const OMITTED = "steps_omitted"
-const ACTIONS: ReadonlySet<string> = new Set<BrowserToolName>([BROWSER_TOOL.act, BROWSER_TOOL.open])
+const ACTIONS: ReadonlySet<string> = new Set<BrowserToolName>([
+  BROWSER_TOOL.act,
+  BROWSER_TOOL.steps,
+  BROWSER_TOOL.open
+])
 const ROLES = new Set(
   "heading button link textbox searchbox combobox spinbutton checkbox radio switch slider listbox option menu menubar menuitem menuitemcheckbox menuitemradio tab tablist tabpanel dialog alertdialog form search navigation group LabelText".split(
     " "
   )
 )
 const TOOL_LINES =
-  "Opened |Tab: |Profile: |Origin: |origin: |Page:|Page after the action:|No browser tabs are open.|Verification required|The page could not be read".split(
+  "Opened |Completed |Stopped |Tab: |Profile: |Origin: |origin: |Page:|Page after the action:|No browser tabs are open.|Verification required|The page could not be read".split(
     "|"
   )
 

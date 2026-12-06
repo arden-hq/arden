@@ -1,4 +1,3 @@
-import { makeReviewPlans } from "../src/tools/run-context.js"
 import { DateTime, Effect, Predicate, Schema } from "effect"
 import {
   ruleOfSetting,
@@ -105,7 +104,6 @@ export const serverRunContext = (overrides: Partial<ServerRunContext> = {}): Ser
     observations: makeObservationRegistry(),
     browserObservations: makeBrowserObservationRegistry({ newRef: () => snapshotRef(++refs) }),
     mayUseBrowserTab: async () => true,
-    reviewPlans: makeReviewPlans(),
     codeMode: codeModeHost(),
     scriptHost: fakeScriptHost(),
     scriptHostFor: () => {

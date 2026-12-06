@@ -4,11 +4,18 @@ const { captureBrowserScreenshot } = require("./browser-capture.cjs");
 const { refuseHandedOver } = require("./browser-card-gate.cjs");
 const { createClipboardGuard } = require("./browser-clipboard-guard.cjs");
 const { downloadStartedNote, waitForDownload } = require("./browser-downloads.ts");
+const { createBrowserLearningCapture } = require("./browser-learning-capture.cjs");
 const { answerForAgent } = require("./browser-permissions.ts");
 const { createBrowserPointer } = require("./browser-pointer.cjs");
 const { wakeForTool } = require("./browser-residency.ts");
 const { parseScopeSnapshot } = require("./browser-scope.cjs");
 const { createSiteSecretTools } = require("./browser-secret-fill.cjs");
+const {
+  actionMayNavigate,
+  createAfterSnapshotAttacher,
+  makeAbortError,
+  watchNavigation
+} = require("./browser-settle.cjs");
 const { targetAnswerer } = require("./browser-target.cjs");
 const { resolveRoleByShownName, targetArgs, targetMiss } = require("./browser-targets.cjs");
 const { ACTION, TARGET_KIND } = require("./browser-tool-act-request.cjs");
@@ -17,6 +24,7 @@ const { record, string } = require("./browser-tool-fields.cjs");
 const {
   DISPOSITION,
   OPERATION_TYPE,
+  SETTLE_MODE,
   SNAPSHOT_MODE,
   WAIT_CONDITION,
   parseOperation
@@ -29,128 +37,21 @@ const {
   tabOrigin
 } = require("./browser-tool-session.cjs");
 const { htmlPagePath } = require("./browser-url-policy.cjs");
-const { fieldOf, isOneOf, isRecord } = require("./unknown.cjs");
+const { fieldOf } = require("./unknown.cjs");
 const { countOf, cutText } = require("./vendor/std.cjs");
-
-const LEARNING_OPERATIONS = new Set([
-  OPERATION_TYPE.open,
-  OPERATION_TYPE.snapshot,
-  OPERATION_TYPE.act,
-  OPERATION_TYPE.wait
-]);
-const LEARNING_WORLD = 7_312;
-const LEARNING_INSPECT = `(() => {
-  const credentials = new Set(["current-password", "new-password", "one-time-code"]);
-  const safe = root => {
-    for (const el of root.querySelectorAll("*")) {
-      if (el.localName === "input" && el.type === "password") return false;
-      const tokens = (el.getAttribute("autocomplete") || "").toLowerCase().split(/\\s+/);
-      if (tokens.some(t => credentials.has(t) || t.startsWith("cc-"))) return false;
-      if (el.shadowRoot && !safe(el.shadowRoot)) return false;
-    }
-    return true;
-  };
-  try { return safe(document); } catch { return null; }
-})()`;
-
-/** @param {{ requireTab: (tabRef: string) => import("./browser-tab.cjs").BrowserTab, hasSessionTab: (sessionId: string, tabRef: string) => boolean }} manager */
-function createBrowserLearningCapture(manager) {
-  /** @type {WeakSet<import("electron").WebContents>} */
-  const watched = new WeakSet();
-  /** @type {WeakSet<import("electron").WebContents>} */
-  const sensitive = new WeakSet();
-  /** @param {import("electron").WebContents} guest @returns {Promise<"safe" | "sensitive" | "unknown">} */
-  const lookAt = async (guest) => {
-    /** @type {ReturnType<typeof setTimeout> | undefined} */
-    let timer;
-    return Promise.race([
-      Promise.allSettled(
-        guest.mainFrame.framesInSubtree.map((frame) =>
-          frame === guest.mainFrame
-            ? guest.executeJavaScriptInIsolatedWorld(LEARNING_WORLD, [{ code: LEARNING_INSPECT }])
-            : frame.executeJavaScript(LEARNING_INSPECT)
-        )
-      ).then((settled) => {
-        const verdicts = settled.map((r) => (r.status === "fulfilled" ? r.value : undefined));
-        if (verdicts.some((v) => v === false)) return /** @type {const} */ ("sensitive");
-        return verdicts.every((v) => v === true)
-          ? /** @type {const} */ ("safe")
-          : /** @type {const} */ ("unknown");
-      }),
-      new Promise((resolve) => {
-        timer = setTimeout(() => resolve("unknown"), 500);
-      })
-    ]).finally(() => clearTimeout(timer));
-  };
-  /** @param {unknown} sessionId @param {unknown} tabRef @returns {Promise<"safe" | "sensitive" | "unknown">} */
-  const pageState = async (sessionId, tabRef) => {
-    if (typeof sessionId !== "string" || typeof tabRef !== "string") return "unknown";
-    try {
-      const tab = manager.requireTab(tabRef);
-      if (!manager.hasSessionTab(sessionId, tabRef) || !tab.guest || tab.guest.isDestroyed())
-        return "unknown";
-      const guest = tab.guest;
-      if (!watched.has(guest)) {
-        watched.add(guest);
-        guest.on("did-navigate", () => sensitive.delete(guest));
-      }
-      if (sensitive.has(guest)) return "sensitive";
-      let state = await lookAt(guest);
-      if (state === "unknown") {
-        if (guest.isLoading()) {
-          await new Promise((resolve) => {
-            const done = () => {
-              clearTimeout(timer);
-              guest.off("did-stop-loading", done);
-              resolve(undefined);
-            };
-            const timer = setTimeout(done, 1_500);
-            guest.once("did-stop-loading", done);
-          });
-        }
-        state = await lookAt(guest);
-      }
-      if (state === "sensitive") sensitive.add(guest);
-      return state;
-    } catch {
-      return "unknown";
-    }
-  };
-  /** @template {{ data?: Record<string, unknown> }} T @param {unknown} sessionId @param {Record<string, unknown> | null} operation @param {() => Promise<T>} run @returns {Promise<T>} */
-  const capture = async (sessionId, operation, run) => {
-    if (!operation || !isOneOf(LEARNING_OPERATIONS, String(operation.type))) return run();
-    const before =
-      operation.type === OPERATION_TYPE.open && operation.disposition === DISPOSITION.new
-        ? "safe"
-        : await pageState(sessionId, operation.tabRef);
-    const output = await run();
-    const tab = isRecord(output.data?.tab) ? output.data.tab : null;
-    const after = await pageState(sessionId, tab?.tab_ref ?? operation.tabRef);
-    const acts = operation.type === OPERATION_TYPE.act;
-    const secret = operation.secret !== undefined;
-    let procedure_learning;
-    if (secret || before === "sensitive" || after === "sensitive")
-      procedure_learning = { eligible: false };
-    else if (before === "safe" && after === "safe") procedure_learning = { eligible: true };
-    else if (acts && before !== "safe") procedure_learning = { eligible: false };
-    else procedure_learning = { eligible: false, withheld: true };
-    return { ...output, data: { ...output.data, procedure_learning } };
-  };
-  return { capture };
-}
 
 const SESSION_ID_MAX = 128;
 const MAX_RESULT_CHARS = 50_000;
 const MAX_PREVIEW_CHARS = 500;
 const SNAPSHOT_TIMEOUT_MS = 30_000;
 const ACT_TIMEOUT_MS = 30_000;
-const FOCUS_CLICK_TIMEOUT_MS = 10_000;
 const UPLOAD_TIMEOUT_MS = 60_000;
 const MISS_DETAIL_LIMIT = 600;
 /** @type {Set<string>} */
 const TAB_BOUND_OPERATIONS = new Set([
   OPERATION_TYPE.open,
   OPERATION_TYPE.act,
+  OPERATION_TYPE.steps,
   OPERATION_TYPE.pointer,
   OPERATION_TYPE.upload
 ]);
@@ -158,7 +59,9 @@ const TAB_BOUND_OPERATIONS = new Set([
 /**
  * @typedef {Pick<import("./browser-manager.ts").BrowserManager,
  *   "listTabs" | "requireTab" | "navigate" | "selectTab" | "createTab" | "openLocalPage" | "closeTab" | "acquireAgentActivity" | "reportAgentPointer" | "noteAgentUse" | "downloads" | "wake" | "applyScope" | "hasSessionTab" | "permissions">} BrowserToolManager
- * @typedef {Pick<InstanceType<typeof import("./browser-cdp-adapter.ts").DirectCdpAdapter>, "execute" | "release" | "endSession">} BrowserToolAdapter
+ * @typedef {Pick<InstanceType<typeof import("./browser-cdp-adapter.ts").DirectCdpAdapter>, "execute" | "release" | "endSession"> & {
+ *   isAttached?: (tabRef: string, nodeRef: string, options?: { signal?: AbortSignal }) => Promise<boolean>
+ * }} BrowserToolAdapter
  * @typedef {Pick<ReturnType<typeof import("./site-secrets.cjs").createSiteSecrets>, "names" | "resolve" | "values" | "list">} BrowserSiteSecrets
  * @typedef {Pick<ReturnType<typeof import("./vault-card-pay.cjs").createCardPayments>, "grantFor" | "resolveCard">} BrowserCardPayments
  */
@@ -273,6 +176,10 @@ function createBrowserToolHost({
   });
   const target = targetAnswerer({ manager, secrets, readTarget, requireSessionTab });
   const learning = createBrowserLearningCapture(manager);
+  const attachAfterSnapshot = createAfterSnapshotAttacher({
+    manager,
+    takeSnapshot: (sessionId, op, sig) => takeSnapshot(sessionId, op, sig)
+  });
 
   /** @param {string} sessionId */
   const listTabsOutput = (sessionId) => {
@@ -294,54 +201,70 @@ function createBrowserToolHost({
    * @param {number} startedAt
    */
   const openTab = async (sessionId, operation, signal, startedAt) => {
+    /** @type {(() => void) | null} */
+    let release = null;
     try {
-      const current =
-        operation.disposition === DISPOSITION.current
-          ? requireSessionTab(manager, sessionId, operation.tabRef)
-          : null;
-      let tab;
-      if (current) {
-        const release = manager.acquireAgentActivity(current.id, "Opening page");
-        try {
+      let baseOutput;
+      let openedTabRef;
+      try {
+        const current =
+          operation.disposition === DISPOSITION.current
+            ? requireSessionTab(manager, sessionId, operation.tabRef)
+            : null;
+        let tab;
+        if (current) {
+          release = manager.acquireAgentActivity(current.id, "Opening page");
           tab = await manager.navigate(current.id, operation.url, { signal });
           manager.selectTab(current.id);
-        } finally {
-          release();
+        } else if (/^file:/i.test(operation.url)) {
+          tab = await manager.openLocalPage(htmlPagePath(operation.url), {
+            sessionId,
+            signal,
+            agentAction: "Opening page"
+          });
+        } else {
+          tab = await manager.createTab({
+            profile_ref: operation.profileRef,
+            session_ref: sessionId,
+            url: operation.url,
+            select: true,
+            agentAction: "Opening page",
+            signal
+          });
         }
-      } else if (/^file:/i.test(operation.url)) {
-        tab = await manager.openLocalPage(htmlPagePath(operation.url), {
-          sessionId,
-          signal,
-          agentAction: "Opening page"
+        const download = manager.downloads?.startedSince(sessionId, startedAt);
+        openedTabRef = tab.tab_ref;
+        baseOutput = {
+          result: `Opened ${tab.url}\nTab: ${tab.tab_ref}\nTitle: ${tab.title}${download ? `\n${downloadStartedNote(download)}` : ""}`,
+          preview: `Opened ${tab.title}`,
+          data: download ? { tab, download } : { tab }
+        };
+      } catch (cause) {
+        const download = manager.downloads?.startedSince(sessionId, startedAt);
+        if (download) {
+          return {
+            result: downloadStartedNote(download),
+            preview: `Downloading ${download.filename}`,
+            data: { download }
+          };
+        }
+        throw hostError(cause, "browser_navigation_failed", "Browser navigation failed", {
+          retryable: true
         });
-      } else {
-        tab = await manager.createTab({
-          profile_ref: operation.profileRef,
-          session_ref: sessionId,
-          url: operation.url,
-          select: true,
-          agentAction: "Opening page",
+      }
+      if (operation.after !== undefined && openedTabRef) {
+        if (release === null) {
+          release = manager.acquireAgentActivity(openedTabRef, "Reading page");
+        }
+        return await attachAfterSnapshot(sessionId, openedTabRef, baseOutput, operation.after, {
+          settle: operation.after.settle ?? SETTLE_MODE.load,
+          isMutation: false,
           signal
         });
       }
-      const download = manager.downloads?.startedSince(sessionId, startedAt);
-      return {
-        result: `Opened ${tab.url}\nTab: ${tab.tab_ref}\nTitle: ${tab.title}${download ? `\n${downloadStartedNote(download)}` : ""}`,
-        preview: `Opened ${tab.title}`,
-        data: download ? { tab, download } : { tab }
-      };
-    } catch (cause) {
-      const download = manager.downloads?.startedSince(sessionId, startedAt);
-      if (download) {
-        return {
-          result: downloadStartedNote(download),
-          preview: `Downloading ${download.filename}`,
-          data: { download }
-        };
-      }
-      throw hostError(cause, "browser_navigation_failed", "Browser navigation failed", {
-        retryable: true
-      });
+      return baseOutput;
+    } finally {
+      release?.();
     }
   };
 
@@ -447,27 +370,49 @@ function createBrowserToolHost({
         signal
       );
     }
+    /** @type {(() => void) | null} */
+    let release = null;
     try {
-      const tab = requireSessionTab(manager, sessionId, operation.tabRef);
-      /** @type {Record<string, string | undefined>} */
-      const flags = {
-        [WAIT_CONDITION.text]: "--text",
-        [WAIT_CONDITION.url]: "--url",
-        [WAIT_CONDITION.load]: "--load"
-      };
-      const flag = flags[operation.condition];
-      const args = flag === undefined ? [operation.value] : [flag, operation.value];
-      args.push("--timeout", String(operation.timeoutMs));
-      const result = agentData(
-        await adapter.execute(tab.id, "wait", args, { signal, timeoutMs: operation.timeoutMs })
-      );
-      return {
-        result: renderAgentData(result),
-        preview: "Browser ready",
-        data: { tab_ref: tab.id, result }
-      };
-    } catch (cause) {
-      throw hostError(cause, "browser_wait_failed", "Browser wait failed", { retryable: true });
+      let tab;
+      let baseOutput;
+      try {
+        tab = requireSessionTab(manager, sessionId, operation.tabRef);
+        if (operation.after !== undefined) {
+          release = manager.acquireAgentActivity(tab.id, "Waiting for page");
+        }
+        /** @type {Record<string, string | undefined>} */
+        const flags = {
+          [WAIT_CONDITION.text]: "--text",
+          [WAIT_CONDITION.url]: "--url",
+          [WAIT_CONDITION.load]: "--load"
+        };
+        const flag = flags[operation.condition];
+        const args = flag === undefined ? [operation.value] : [flag, operation.value];
+        args.push("--timeout", String(operation.timeoutMs));
+        const result = agentData(
+          await adapter.execute(tab.id, "wait", args, {
+            signal,
+            timeoutMs: operation.timeoutMs + 2_000
+          })
+        );
+        baseOutput = {
+          result: renderAgentData(result),
+          preview: "Browser ready",
+          data: { tab_ref: tab.id, result }
+        };
+      } catch (cause) {
+        throw hostError(cause, "browser_wait_failed", "Browser wait failed", { retryable: true });
+      }
+      if (operation.after !== undefined) {
+        return await attachAfterSnapshot(sessionId, tab.id, baseOutput, operation.after, {
+          settle: operation.after.settle ?? SETTLE_MODE.none,
+          isMutation: false,
+          signal
+        });
+      }
+      return baseOutput;
+    } finally {
+      release?.();
     }
   };
 
@@ -502,92 +447,272 @@ function createBrowserToolHost({
   };
 
   /**
+   * @param {import("./browser-tab.cjs").BrowserTab} tab
+   * @param {import("./browser-tool-act-request.cjs").BrowserStepItem} step
+   * @param {AbortSignal | undefined} signal
+   */
+  const dispatchStep = async (tab, step, signal) => {
+    /** @param {import("./browser-tool-act-request.cjs").BrowserTarget | undefined} actTarget */
+    const dispatch = async (actTarget) => {
+      if (step.action === ACTION.press) {
+        return adapter.execute(tab.id, "press", [step.value], {
+          signal,
+          timeoutMs: ACT_TIMEOUT_MS
+        });
+      }
+      if (step.action === ACTION.scroll) {
+        return adapter.execute(
+          tab.id,
+          "scroll",
+          [step.direction ?? "down", String(step.amount ?? 500)],
+          { signal, timeoutMs: ACT_TIMEOUT_MS }
+        );
+      }
+      if (actTarget === undefined) throw new Error("Browser action has no target");
+      const selected = step.action === ACTION.select ? step.values : [];
+      const values =
+        step.action === ACTION.fill || step.action === ACTION.type ? [step.value] : selected;
+      const { command, args } = targetArgs(actTarget, step.action, values);
+      return adapter.execute(tab.id, command, args, { signal, timeoutMs: ACT_TIMEOUT_MS });
+    };
+    let reply = await dispatch(step.target);
+    if (targetMiss(reply) !== undefined && step.target?.kind === TARGET_KIND.role) {
+      const nodeRef = await resolveRoleByShownName(adapter, tab.id, step.target, signal);
+      if (nodeRef !== undefined) reply = await dispatch({ nodeRef, exact: true });
+    }
+    return reply;
+  };
+
+  /**
    * @param {string} sessionId
    * @param {import("./browser-tool-act-request.cjs").BrowserPageAction} operation
    * @param {AbortSignal | undefined} signal
    */
   const pageAction = async (sessionId, operation, signal) => {
-    let attempted = false;
+    /** @type {(() => void) | null} */
+    let release = null;
+    /** @type {ReturnType<typeof watchNavigation> | null} */
+    let watcher = null;
     try {
-      const tab = requireSessionTab(manager, sessionId, operation.tabRef);
-      requireGrant(
-        tab,
-        operation,
-        "The approved browser profile or origin no longer matches this tab; inspect it again"
-      );
-      requireRevision(
-        tab,
-        operation,
-        "The page changed since its interactive snapshot; take a fresh snapshot before acting"
-      );
-      await secrets.refuseTypedSecret(sessionId, tab, operation);
-      /** @param {import("./browser-tool-act-request.cjs").BrowserTarget | undefined} actTarget */
-      const dispatch = async (actTarget) => {
-        if (operation.action === ACTION.press) {
-          return adapter.execute(tab.id, "press", [operation.value], {
-            signal,
-            timeoutMs: ACT_TIMEOUT_MS
-          });
+      let tab;
+      let baseOutput;
+      let attempted = false;
+      try {
+        tab = requireSessionTab(manager, sessionId, operation.tabRef);
+        requireGrant(
+          tab,
+          operation,
+          "The approved browser profile or origin no longer matches this tab; inspect it again"
+        );
+        requireRevision(
+          tab,
+          operation,
+          "The page changed since its interactive snapshot; take a fresh snapshot before acting"
+        );
+        await secrets.refuseTypedSecret(sessionId, tab, operation);
+        if (operation.after !== undefined) {
+          release = manager.acquireAgentActivity(tab.id, `Browser ${operation.action}`);
+          watcher = watchNavigation(tab.guest);
         }
-        if (operation.action === ACTION.scroll) {
-          return adapter.execute(
-            tab.id,
-            "scroll",
-            [operation.direction ?? "down", String(operation.amount ?? 500)],
-            { signal, timeoutMs: ACT_TIMEOUT_MS }
+        tab.revision += 1;
+        attempted = true;
+        const reply = await dispatchStep(tab, operation, signal);
+        const miss = targetMiss(reply);
+        if (miss !== undefined) {
+          throw new BrowserToolHostError(
+            "browser_action_failed",
+            `Nothing on the page was changed: ${cutText(safeDetail(miss, "no element matched the target"), MISS_DETAIL_LIMIT)} Take a fresh interactive snapshot and target the element by its node_ref.`
           );
         }
-        if (actTarget === undefined) throw new Error("Browser action has no target");
-        if (
-          (operation.action === ACTION.fill || operation.action === ACTION.type) &&
-          actTarget.nodeRef
-        ) {
-          const click = targetArgs(actTarget, "click");
-          await adapter
-            .execute(tab.id, click.command, click.args, {
-              signal,
-              timeoutMs: FOCUS_CLICK_TIMEOUT_MS
-            })
-            .catch(() => undefined);
+        const result = agentData(reply);
+        baseOutput = {
+          result: `${renderAgentData(result)}\n\nTab: ${tab.id}`,
+          preview: `Browser ${operation.action}`,
+          data: { tab: shownTab(manager, sessionId, tab.id), result }
+        };
+      } catch (cause) {
+        if (cause instanceof BrowserToolHostError) throw cause;
+        if (attempted) {
+          throw new BrowserToolHostError(
+            "browser_action_outcome_unknown",
+            `The browser action was dispatched but its outcome is unknown (${cutText(safeDetail(cause, "no reply"), MISS_DETAIL_LIMIT)}). Take a fresh interactive snapshot; do not repeat it blindly.`,
+            { outcomeUnknown: true }
+          );
         }
-        const selected = operation.action === ACTION.select ? operation.values : [];
-        const values =
-          operation.action === ACTION.fill || operation.action === ACTION.type
-            ? [operation.value]
-            : selected;
-        const { command, args } = targetArgs(actTarget, operation.action, values);
-        return adapter.execute(tab.id, command, args, { signal, timeoutMs: ACT_TIMEOUT_MS });
+        throw hostError(cause, "browser_action_failed", "Browser action failed");
+      }
+      if (operation.after !== undefined) {
+        const settle =
+          operation.after.settle ??
+          (actionMayNavigate(operation) ? SETTLE_MODE.auto : SETTLE_MODE.none);
+        return await attachAfterSnapshot(sessionId, tab.id, baseOutput, operation.after, {
+          settle,
+          isMutation: true,
+          watcher,
+          signal
+        });
+      }
+      return baseOutput;
+    } finally {
+      watcher?.dispose();
+      release?.();
+    }
+  };
+
+  /**
+   * @param {string} sessionId
+   * @param {import("./browser-tool-act-request.cjs").BrowserStepsOperation} operation
+   * @param {AbortSignal | undefined} signal
+   */
+  const executeSteps = async (sessionId, operation, signal) => {
+    const tab = requireSessionTab(manager, sessionId, operation.tabRef);
+    requireGrant(
+      tab,
+      operation,
+      "The approved browser profile or origin no longer matches this tab; inspect it again"
+    );
+    requireRevision(
+      tab,
+      operation,
+      "The page changed since its interactive snapshot; take a fresh snapshot before acting"
+    );
+    for (const step of operation.steps) {
+      await secrets.refuseTypedSecret(sessionId, tab, step);
+    }
+    const release = manager.acquireAgentActivity(tab.id, "Running steps");
+    const watcher = watchNavigation(tab.guest);
+    const initialUrl = tab.guest && !tab.guest.isDestroyed() ? tab.guest.getURL() : "";
+    tab.revision += 1;
+    let completedSteps = 0;
+    let anyMayNavigate = false;
+    /** @type {"navigated" | "target_detached" | "step_failed" | undefined} */
+    let stoppedReason;
+    /** @type {number | undefined} */
+    let failedStep;
+    /** @type {string | undefined} */
+    let failedError;
+    try {
+      for (let i = 0; i < operation.steps.length; i += 1) {
+        const step = operation.steps[i];
+        if (signal?.aborted) {
+          throw hostError(makeAbortError(), "browser_cancelled", "Browser request was cancelled", {
+            retryable: true
+          });
+        }
+        const liveTab = requireSessionTab(manager, sessionId, operation.tabRef);
+        if (liveTab !== tab || tab.profileId !== operation.profileRef) {
+          throw new BrowserToolHostError(
+            "browser_grant_mismatch",
+            "The approved browser profile or origin no longer matches this tab; inspect it again"
+          );
+        }
+        if (i > 0) {
+          const currentUrl = tab.guest && !tab.guest.isDestroyed() ? tab.guest.getURL() : "";
+          if (currentUrl !== initialUrl || watcher.hasNavStarted()) {
+            stoppedReason = "navigated";
+            break;
+          }
+        }
+        if (tabOrigin(tab) !== operation.origin) {
+          throw new BrowserToolHostError(
+            "browser_grant_mismatch",
+            "The approved browser profile or origin no longer matches this tab; inspect it again"
+          );
+        }
+        await secrets.refuseTypedSecret(sessionId, tab, step);
+        if (
+          i > 0 &&
+          step.target?.nodeRef !== undefined &&
+          typeof adapter.isAttached === "function"
+        ) {
+          let attached = false;
+          try {
+            attached = await adapter.isAttached(tab.id, step.target.nodeRef, { signal });
+          } catch (cause) {
+            if (
+              signal?.aborted ||
+              fieldOf(cause, "name") === "AbortError" ||
+              tab.ownership !== "agent"
+            ) {
+              throw hostError(cause, "browser_cancelled", "Browser request was cancelled", {
+                retryable: true
+              });
+            }
+            attached = false;
+          }
+          if (!attached) {
+            stoppedReason = "target_detached";
+            break;
+          }
+        }
+        try {
+          if (actionMayNavigate(step)) anyMayNavigate = true;
+          const reply = await dispatchStep(tab, step, signal);
+          const miss = targetMiss(reply);
+          if (miss !== undefined) {
+            failedStep = i + 1;
+            failedError = cutText(
+              safeDetail(miss, "no element matched the target"),
+              MISS_DETAIL_LIMIT
+            );
+            stoppedReason = "step_failed";
+            break;
+          }
+          agentData(reply);
+          completedSteps += 1;
+        } catch (cause) {
+          if (
+            signal?.aborted ||
+            fieldOf(cause, "name") === "AbortError" ||
+            tab.ownership !== "agent"
+          ) {
+            throw hostError(cause, "browser_cancelled", "Browser request was cancelled", {
+              retryable: true
+            });
+          }
+          failedStep = i + 1;
+          failedError = cutText(safeDetail(cause, "Browser step failed"), MISS_DETAIL_LIMIT);
+          stoppedReason = "step_failed";
+          break;
+        }
+      }
+      const totalSteps = operation.steps.length;
+      const result =
+        stoppedReason === undefined
+          ? `Completed ${completedSteps} of ${totalSteps} steps.\n\nTab: ${tab.id}`
+          : `Stopped at step ${failedStep ?? completedSteps + 1} of ${totalSteps} (${stoppedReason}${failedError ? `: ${failedError}` : ""}). Completed ${completedSteps} steps.\n\nTab: ${tab.id}`;
+      const preview =
+        stoppedReason === undefined
+          ? `Completed ${completedSteps} steps`
+          : `Stopped after ${completedSteps}/${totalSteps} steps`;
+      const baseOutput = {
+        result,
+        preview,
+        data: {
+          tab: shownTab(manager, sessionId, tab.id),
+          completed_steps: completedSteps,
+          total_steps: totalSteps,
+          ...(stoppedReason === undefined ? {} : { stopped_reason: stoppedReason }),
+          ...(failedStep === undefined ? {} : { failed_step: failedStep }),
+          ...(failedError === undefined ? {} : { failed_error: failedError })
+        }
       };
-      tab.revision += 1;
-      attempted = true;
-      let reply = await dispatch(operation.target);
-      if (targetMiss(reply) !== undefined && operation.target?.kind === TARGET_KIND.role) {
-        const nodeRef = await resolveRoleByShownName(adapter, tab.id, operation.target, signal);
-        if (nodeRef !== undefined) reply = await dispatch({ nodeRef, exact: true });
+      if (operation.after !== undefined) {
+        const settle =
+          anyMayNavigate || watcher.hasNavStarted()
+            ? SETTLE_MODE.auto
+            : (operation.after.settle ?? SETTLE_MODE.none);
+        return await attachAfterSnapshot(sessionId, tab.id, baseOutput, operation.after, {
+          settle,
+          isMutation: true,
+          watcher,
+          signal
+        });
       }
-      const miss = targetMiss(reply);
-      if (miss !== undefined) {
-        throw new BrowserToolHostError(
-          "browser_action_failed",
-          `Nothing on the page was changed: ${cutText(safeDetail(miss, "no element matched the target"), MISS_DETAIL_LIMIT)} Take a fresh interactive snapshot and target the element by its node_ref.`
-        );
-      }
-      const result = agentData(reply);
-      return {
-        result: `${renderAgentData(result)}\n\nTab: ${tab.id}`,
-        preview: `Browser ${operation.action}`,
-        data: { tab: shownTab(manager, sessionId, tab.id), result }
-      };
-    } catch (cause) {
-      if (cause instanceof BrowserToolHostError) throw cause;
-      if (attempted) {
-        throw new BrowserToolHostError(
-          "browser_action_outcome_unknown",
-          `The browser action was dispatched but its outcome is unknown (${cutText(safeDetail(cause, "no reply"), MISS_DETAIL_LIMIT)}). Take a fresh interactive snapshot; do not repeat it blindly.`,
-          { outcomeUnknown: true }
-        );
-      }
-      throw hostError(cause, "browser_action_failed", "Browser action failed");
+      return baseOutput;
+    } finally {
+      watcher.dispose();
+      release();
     }
   };
 
@@ -597,71 +722,97 @@ function createBrowserToolHost({
    * @param {AbortSignal | undefined} signal
    */
   const uploadFiles = async (sessionId, operation, signal) => {
-    let attempted = false;
+    /** @type {(() => void) | null} */
+    let release = null;
+    /** @type {ReturnType<typeof watchNavigation> | null} */
+    let watcher = null;
     try {
-      const tab = requireSessionTab(manager, sessionId, operation.tabRef);
-      requireGrant(
-        tab,
-        operation,
-        "The approved browser profile or site no longer matches this tab, so nothing was uploaded. Take a fresh snapshot and ask again."
-      );
-      requireRevision(
-        tab,
-        operation,
-        "The page changed since its interactive snapshot, so nothing was uploaded. Take a fresh snapshot and ask again."
-      );
-      for (const file of operation.files) {
-        const info = await fs.stat(file).catch(() => null);
-        if (!info?.isFile()) {
+      let tab;
+      let baseOutput;
+      let attempted = false;
+      try {
+        tab = requireSessionTab(manager, sessionId, operation.tabRef);
+        requireGrant(
+          tab,
+          operation,
+          "The approved browser profile or site no longer matches this tab, so nothing was uploaded. Take a fresh snapshot and ask again."
+        );
+        requireRevision(
+          tab,
+          operation,
+          "The page changed since its interactive snapshot, so nothing was uploaded. Take a fresh snapshot and ask again."
+        );
+        for (const file of operation.files) {
+          const info = await fs.stat(file).catch(() => null);
+          if (!info?.isFile()) {
+            throw new BrowserToolHostError(
+              "browser_action_failed",
+              "A file to upload is no longer there, so nothing was uploaded."
+            );
+          }
+        }
+        if (operation.after !== undefined) {
+          release = manager.acquireAgentActivity(tab.id, "Uploading file");
+          watcher = watchNavigation(tab.guest);
+        }
+        tab.revision += 1;
+        attempted = true;
+        const reply = await adapter.execute(
+          tab.id,
+          "upload",
+          [operation.nodeRef, ...operation.files],
+          {
+            signal,
+            timeoutMs: UPLOAD_TIMEOUT_MS
+          }
+        );
+        const miss = targetMiss(reply);
+        if (miss !== undefined) {
           throw new BrowserToolHostError(
             "browser_action_failed",
-            "A file to upload is no longer there, so nothing was uploaded."
+            `Nothing was uploaded: ${cutText(safeDetail(miss, "no file input matched the target"), MISS_DETAIL_LIMIT)} Take a fresh interactive snapshot and target the file input ref.`
           );
         }
-      }
-      tab.revision += 1;
-      attempted = true;
-      const reply = await adapter.execute(
-        tab.id,
-        "upload",
-        [operation.nodeRef, ...operation.files],
-        {
-          signal,
-          timeoutMs: UPLOAD_TIMEOUT_MS
+        const result = agentData(reply);
+        const names = operation.files.map((file) => path.basename(file));
+        baseOutput = {
+          result: `Put ${names.join(", ")} into the file field. Nothing is submitted until the form is sent; some sites start uploading as soon as a file is chosen.\n\nTab: ${tab.id}`,
+          preview: names.length === 1 ? `Uploaded ${names[0]}` : `Uploaded ${names.length} files`,
+          data: { tab: shownTab(manager, sessionId, tab.id), files: names, result }
+        };
+      } catch (cause) {
+        if (cause instanceof BrowserToolHostError) throw cause;
+        if (attempted) {
+          throw new BrowserToolHostError(
+            "browser_action_outcome_unknown",
+            `The upload was started but Arden couldn't confirm it (${cutText(safeDetail(cause, "no reply"), MISS_DETAIL_LIMIT)}). Take a fresh interactive snapshot to see whether the file is in the field; do not repeat it blindly.`,
+            { outcomeUnknown: true }
+          );
         }
-      );
-      const miss = targetMiss(reply);
-      if (miss !== undefined) {
-        throw new BrowserToolHostError(
-          "browser_action_failed",
-          `Nothing was uploaded: ${cutText(safeDetail(miss, "no file input matched the target"), MISS_DETAIL_LIMIT)} Take a fresh interactive snapshot and target the file input ref.`
-        );
+        throw hostError(cause, "browser_action_failed", "The upload failed; nothing was uploaded.");
       }
-      const result = agentData(reply);
-      const names = operation.files.map((file) => path.basename(file));
-      return {
-        result: `Put ${names.join(", ")} into the file field. Nothing is submitted until the form is sent; some sites start uploading as soon as a file is chosen.\n\nTab: ${tab.id}`,
-        preview: names.length === 1 ? `Uploaded ${names[0]}` : `Uploaded ${names.length} files`,
-        data: { tab: shownTab(manager, sessionId, tab.id), files: names, result }
-      };
-    } catch (cause) {
-      if (cause instanceof BrowserToolHostError) throw cause;
-      if (attempted) {
-        throw new BrowserToolHostError(
-          "browser_action_outcome_unknown",
-          `The upload was started but Arden couldn't confirm it (${cutText(safeDetail(cause, "no reply"), MISS_DETAIL_LIMIT)}). Take a fresh interactive snapshot to see whether the file is in the field; do not repeat it blindly.`,
-          { outcomeUnknown: true }
-        );
+      if (operation.after !== undefined) {
+        return await attachAfterSnapshot(sessionId, tab.id, baseOutput, operation.after, {
+          settle: operation.after.settle ?? SETTLE_MODE.none,
+          isMutation: true,
+          watcher,
+          signal
+        });
       }
-      throw hostError(cause, "browser_action_failed", "The upload failed; nothing was uploaded.");
+      return baseOutput;
+    } finally {
+      watcher?.dispose();
+      release?.();
     }
   };
 
-  /** @param {unknown} rawRequest @param {{ signal?: AbortSignal }} [options] @returns {Promise<{ result: string, preview: string, data?: Record<string, unknown> }>} */
-  const run = async (rawRequest, { signal } = {}) => {
-    const raw = record(rawRequest);
-    const sessionId = string(raw?.sessionId, "browser session id", { max: SESSION_ID_MAX });
-    const operation = parseOperation(raw?.operation);
+  /**
+   * @param {string} sessionId
+   * @param {import("./browser-tool-operation.cjs").BrowserOperation} operation
+   * @param {AbortSignal | undefined} signal
+   * @returns {Promise<{ result: string, preview: string, data?: Record<string, unknown>, observation?: { tabRef: string, revision: number, targets: Record<string, string> } }>}
+   */
+  const run = async (sessionId, operation, signal) => {
     if (TAB_BOUND_OPERATIONS.has(operation.type)) {
       const tabRef = "tabRef" in operation ? operation.tabRef : undefined;
       if (tabRef !== undefined) requireSessionTab(manager, sessionId, tabRef);
@@ -671,6 +822,30 @@ function createBrowserToolHost({
     const waking = wakeForTool(manager, sessionId, operation);
     if (waking) await waking;
     if (operation.type === OPERATION_TYPE.tabs) return listTabsOutput(sessionId);
+    if (operation.type === OPERATION_TYPE.act && operation.secret !== undefined) {
+      if (operation.after !== undefined) {
+        const tab = requireSessionTab(manager, sessionId, operation.tabRef);
+        const release = manager.acquireAgentActivity(tab.id, "Filling field");
+        const watcher = watchNavigation(tab.guest);
+        try {
+          const baseOutput = await secrets.execute(sessionId, operation, signal);
+          if (baseOutput === undefined) {
+            throw new BrowserToolHostError("invalid_browser_request", "Unknown browser operation");
+          }
+          return await attachAfterSnapshot(sessionId, tab.id, baseOutput, operation.after, {
+            settle: operation.after.settle ?? SETTLE_MODE.none,
+            isMutation: true,
+            watcher,
+            signal
+          });
+        } finally {
+          watcher.dispose();
+          release();
+        }
+      }
+      const secretOutput = secrets.execute(sessionId, operation, signal);
+      if (secretOutput !== undefined) return secretOutput;
+    }
     const secretOutput = secrets.execute(sessionId, operation, signal);
     if (secretOutput !== undefined) return secretOutput;
     if (operation.type === OPERATION_TYPE.open)
@@ -685,6 +860,7 @@ function createBrowserToolHost({
       return pointerAction(sessionId, operation, signal);
     if (operation.type === OPERATION_TYPE.act && operation.secret === undefined)
       return pageAction(sessionId, operation, signal);
+    if (operation.type === OPERATION_TYPE.steps) return executeSteps(sessionId, operation, signal);
     if (operation.type === OPERATION_TYPE.upload) return uploadFiles(sessionId, operation, signal);
     if (operation.type === OPERATION_TYPE.wait) return waitOnTab(sessionId, operation, signal);
     throw new BrowserToolHostError("invalid_browser_request", "Unknown browser operation");
@@ -703,7 +879,7 @@ function createBrowserToolHost({
       if (raw?.scope !== undefined) manager.applyScope(parseScopeSnapshot(raw.scope));
       return answerForAgent(manager, { sessionId, operation });
     }
-    const tabRef = record(raw?.operation)?.tabRef;
+    const tabRef = "tabRef" in operation ? operation.tabRef : undefined;
     if (typeof tabRef === "string" && busyTabs.has(tabRef)) {
       throw new BrowserToolHostError(
         "browser_action_failed",
@@ -714,12 +890,13 @@ function createBrowserToolHost({
     if (typeof tabRef === "string") busyTabs.add(tabRef);
     const mutatesPage =
       operation.type === OPERATION_TYPE.act ||
+      operation.type === OPERATION_TYPE.steps ||
       operation.type === OPERATION_TYPE.pointer ||
       operation.type === OPERATION_TYPE.upload ||
       operation.type === OPERATION_TYPE.cardCheckout;
     const executeRun = () =>
-      learning.capture(raw?.sessionId, record(raw?.operation), () =>
-        secrets.redact(raw?.sessionId, tabRef, () => run(rawRequest, options))
+      learning.capture(sessionId, operation, () =>
+        secrets.redact(sessionId, tabRef, () => run(sessionId, operation, options?.signal))
       );
     try {
       if (raw?.scope !== undefined) manager.applyScope(parseScopeSnapshot(raw.scope));

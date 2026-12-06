@@ -1,0 +1,907 @@
+import { describe, expect, test } from "bun:test";
+import { EventEmitter } from "node:events";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { DirectCdpAdapter } from "../electron/browser-cdp-adapter.ts";
+import { newTabRecord } from "../electron/browser-tab.cjs";
+import { BrowserToolHostError } from "../electron/browser-tool-errors.cjs";
+import { createBrowserToolHost } from "../electron/browser-tool-host.cjs";
+import { parseOperation } from "../electron/browser-tool-operation.cjs";
+import { settlePage, watchNavigation } from "../electron/browser-settle.cjs";
+import { createSiteSecrets } from "../electron/site-secrets.cjs";
+import { fieldOf } from "../electron/unknown.cjs";
+
+function dataOf(output: unknown, key: string): unknown {
+  return fieldOf(fieldOf(output, "data"), key);
+}
+
+function obsOf(output: unknown): unknown {
+  return fieldOf(output, "observation");
+}
+
+function createTestHost(options: {
+  url?: string;
+  loading?: boolean;
+  inspect?: (code: string) => Promise<unknown>;
+  executeJavaScript?: (code: string) => Promise<unknown>;
+  adapterExecute?: (
+    tabRef: string,
+    command: string,
+    args: string[],
+    opts?: { signal?: AbortSignal }
+  ) => Promise<unknown>;
+  isAttached?: (tabRef: string, nodeRef: string) => Promise<boolean>;
+  savedSecrets?: Array<{ origin: string; name: string; value: string }>;
+  onTypedSecret?: (notice: { sessionId: string; origin: string }) => void;
+} = {}) {
+  let currentUrl = options.url ?? "https://app.example.com/form";
+  let loading = options.loading ?? false;
+  const inspectCalls: string[] = [];
+  const activityEvents: Array<{ kind: "acquire" | "release"; action?: unknown }> = [];
+  const adapterCalls: Array<{ command: string; args: string[] }> = [];
+  const emitter = new EventEmitter();
+  const framesInSubtree: unknown[] = [];
+  const guest = Object.assign(emitter, {
+    isDestroyed: () => false,
+    isLoading: () => loading,
+    getURL: () => currentUrl,
+    getTitle: () => "Example",
+    canGoBack: () => false,
+    canGoForward: () => false,
+    setIgnoreMenuShortcuts: () => {},
+    mainFrame: {
+      framesInSubtree
+    },
+    executeJavaScriptInIsolatedWorld: async (_world: number, scripts: Array<{ code: string }>) => {
+      const code = scripts[0]?.code ?? "";
+      inspectCalls.push(code);
+      if (options.inspect) return options.inspect(code);
+      return true;
+    },
+    executeJavaScript: async (code: string) => {
+      if (options.executeJavaScript) return options.executeJavaScript(code);
+      return "settled";
+    }
+  });
+  guest.mainFrame.framesInSubtree = [guest.mainFrame];
+
+  const tab = newTabRecord({
+    id: "tab-1",
+    profileId: "default",
+    sessionId: "sess-1",
+    openerTabId: null,
+    opener: undefined,
+    activeScope: { kind: "home" },
+    localRoot: null,
+    localPdf: false
+  });
+  tab.revision = 5;
+  Object.assign(tab, { guest });
+
+  let activeCount = 0;
+  let maxConcurrentHolds = 0;
+  let dropsToZero = 0;
+  const secretsStore =
+    options.savedSecrets === undefined
+      ? null
+      : createSiteSecrets({
+          vault: {
+            readDocument: async () => ({ version: 1, secrets: options.savedSecrets }),
+            writeDocument: async () => {}
+          }
+        });
+
+  const shownTab = () => ({
+    tab_ref: tab.id,
+    profile_ref: tab.profileId,
+    title: "Example",
+    url: currentUrl,
+    loading,
+    sleeping: false,
+    load_error: null,
+    can_go_back: false,
+    can_go_forward: false,
+    favicon_url: null,
+    selected: true,
+    ownership: tab.ownership,
+    revision: tab.revision,
+    session_ref: tab.sessionId,
+    agent_active: tab.agentActive,
+    agent_action: tab.agentAction,
+    agent_activity_sequence: 1,
+    agent_activity_at: 1000,
+    agent_released_at: 0,
+    agent_pointer: null,
+    permission_request: null
+  });
+
+  const unexpected = (name: string): never => {
+    throw new Error(`Unexpected call: ${name}`);
+  };
+
+  const host = createBrowserToolHost({
+    manager: {
+      requireTab: () => tab,
+      hasSessionTab: () => true,
+      listTabs: () => [shownTab()],
+      applyScope: () => {},
+      noteAgentUse: () => {},
+      closeTab: () => unexpected("closeTab"),
+      navigate: async (_id, url) => {
+        currentUrl = String(url);
+        return shownTab();
+      },
+      selectTab: () => shownTab(),
+      createTab: async (opts) => {
+        currentUrl = String(opts?.url ?? "");
+        return shownTab();
+      },
+      openLocalPage: () => unexpected("openLocalPage"),
+      acquireAgentActivity: (_tabRef, action) => {
+        activeCount += 1;
+        maxConcurrentHolds = Math.max(maxConcurrentHolds, activeCount);
+        tab.agentActive = true;
+        tab.agentAction = String(action ?? "Working");
+        activityEvents.push({ kind: "acquire", action });
+        let released = false;
+        return () => {
+          if (released) return;
+          released = true;
+          activeCount -= 1;
+          activityEvents.push({ kind: "release" });
+          if (activeCount === 0) {
+            tab.agentActive = false;
+            tab.agentAction = null;
+            dropsToZero += 1;
+          }
+        };
+      },
+      reportAgentPointer: () => {},
+      downloads: null,
+      wake: () => undefined,
+      permissions: {
+        answer: () => unexpected("permission"),
+        check: () => unexpected("permission check"),
+        request: () => unexpected("permission request"),
+        pageChanged: () => unexpected("permission page change"),
+        end: () => unexpected("permission end"),
+        forget: () => unexpected("forget permission")
+      }
+    },
+    adapter: {
+      execute: async (tabRef, command, rawArgs, opts) => {
+        const args = rawArgs ?? [];
+        adapterCalls.push({ command, args });
+        if (options.adapterExecute) return options.adapterExecute(tabRef, command, args, opts);
+        if (command === "snapshot") {
+          return {
+            success: true,
+            _boundary: { nonce: "untrusted-1", origin: new URL(currentUrl).origin },
+            data: {
+              snapshot: '- button "Submit" [ref=e1]',
+              refs: { e1: { role: "button", name: "Submit" } }
+            }
+          };
+        }
+        return { success: true, data: { ok: true } };
+      },
+      ...(options.isAttached === undefined ? {} : { isAttached: options.isAttached }),
+      release: () => {},
+      endSession: async () => {}
+    },
+    siteSecrets: () => secretsStore,
+    onTypedSecret: options.onTypedSecret ?? (() => {})
+  });
+
+  return {
+    host,
+    tab,
+    guest,
+    inspectCalls,
+    adapterCalls,
+    activityEvents,
+    setUrl: (next: string) => {
+      currentUrl = next;
+    },
+    setLoading: (next: boolean) => {
+      loading = next;
+    },
+    metrics: () => ({ activeCount, maxConcurrentHolds, dropsToZero })
+  };
+}
+
+describe("P0 learning.capture optimizations", () => {
+  test("captureLearning false skips LEARNING_INSPECT and omits procedure_learning", async () => {
+    const rig = createTestHost();
+    const out = await rig.host.execute({
+      sessionId: "sess-1",
+      operation: {
+        type: "snapshot",
+        tabRef: "tab-1",
+        mode: "interactive",
+        maxChars: 8_000,
+        captureLearning: false
+      }
+    });
+    expect(rig.inspectCalls).toHaveLength(0);
+    expect(dataOf(out, "procedure_learning")).toBeUndefined();
+  });
+
+  test("read-only snapshot runs LEARNING_INSPECT only once and fails closed", async () => {
+    const safeRig = createTestHost({ inspect: async () => true });
+    const safeOut = await safeRig.host.execute({
+      sessionId: "sess-1",
+      operation: {
+        type: "snapshot",
+        tabRef: "tab-1",
+        mode: "interactive",
+        maxChars: 8_000
+      }
+    });
+    expect(safeRig.inspectCalls).toHaveLength(1);
+    expect(dataOf(safeOut, "procedure_learning")).toEqual({ eligible: true });
+
+    const sensitiveRig = createTestHost({ inspect: async () => false });
+    const sensitiveOut = await sensitiveRig.host.execute({
+      sessionId: "sess-1",
+      operation: {
+        type: "snapshot",
+        tabRef: "tab-1",
+        mode: "interactive",
+        maxChars: 8_000
+      }
+    });
+    expect(sensitiveRig.inspectCalls).toHaveLength(1);
+    expect(dataOf(sensitiveOut, "procedure_learning")).toEqual({ eligible: false });
+  });
+
+  test("unknown lookAt fails closed without 1500ms did-stop-loading stall or second retry", async () => {
+    const rig = createTestHost({
+      loading: true,
+      inspect: () => new Promise(() => {})
+    });
+    const started = Date.now();
+    const out = await rig.host.execute({
+      sessionId: "sess-1",
+      operation: {
+        type: "snapshot",
+        tabRef: "tab-1",
+        mode: "interactive",
+        maxChars: 8_000
+      }
+    });
+    const elapsed = Date.now() - started;
+    expect(rig.inspectCalls).toHaveLength(1);
+    expect(elapsed).toBeLessThan(600);
+    expect(dataOf(out, "procedure_learning")).toEqual({ eligible: false, withheld: true });
+  });
+
+  test("LEARNING_INSPECT uses targeted selector + TreeWalker shadow walk", async () => {
+    const rig = createTestHost();
+    await rig.host.execute({
+      sessionId: "sess-1",
+      operation: {
+        type: "snapshot",
+        tabRef: "tab-1",
+        mode: "interactive",
+        maxChars: 8_000
+      }
+    });
+    const script = rig.inspectCalls[0] ?? "";
+    expect(script).toContain('input[type="password"],[autocomplete]');
+    expect(script).not.toContain('querySelectorAll("*")');
+    expect(script).toContain("createTreeWalker");
+    expect(script).toContain("shadowRoot");
+  });
+});
+
+describe("P0 single-IPC after snapshot, smart settle, and non-uncertain write invariant", () => {
+  test("act with after holds one activity lock and returns observation + after_page", async () => {
+    const rig = createTestHost();
+    const out = await rig.host.execute({
+      sessionId: "sess-1",
+      operation: {
+        type: "act",
+        tabRef: "tab-1",
+        profileRef: "default",
+        origin: "https://app.example.com",
+        expectedRevision: 5,
+        action: "click",
+        target: { nodeRef: "@e1", exact: true },
+        after: { mode: "interactive", maxChars: 8_000, settle: "auto" }
+      }
+    });
+    expect(rig.metrics().dropsToZero).toBe(1);
+    expect(rig.adapterCalls.map((c) => c.command)).toEqual(["click", "snapshot"]);
+    expect(obsOf(out)).toEqual({
+      tabRef: "tab-1",
+      revision: 6,
+      targets: { "@e1": 'button "Submit"' }
+    });
+    expect(dataOf(out, "after_page")).toMatchObject({
+      result: "Read browser tab tab-1.",
+      data: {
+        origin: "https://app.example.com",
+        snapshot: {
+          data: { snapshot: '- button "Submit" [ref=e1]' }
+        }
+      }
+    });
+  });
+
+  test("after fallbackUnscoped retries unscoped on scoped failure, empty result, or URL change", async () => {
+    let snapshotAttempts = 0;
+    const rig = createTestHost({
+      adapterExecute: async (_tabRef, command, args) => {
+        if (command === "snapshot") {
+          snapshotAttempts += 1;
+          if (args.includes("-s")) {
+            return {
+              success: true,
+              data: { snapshot: "", refs: {} }
+            };
+          }
+          return {
+            success: true,
+            data: {
+              snapshot: '- link "Home" [ref=e1]',
+              refs: { e1: { role: "link", name: "Home" } }
+            }
+          };
+        }
+        return { success: true, data: { clicked: true } };
+      }
+    });
+    const out = await rig.host.execute({
+      sessionId: "sess-1",
+      operation: {
+        type: "act",
+        tabRef: "tab-1",
+        profileRef: "default",
+        origin: "https://app.example.com",
+        expectedRevision: 5,
+        action: "click",
+        target: { nodeRef: "@e1", exact: true },
+        after: {
+          mode: "interactive",
+          scope: "#modal",
+          maxChars: 8_000,
+          settle: "none",
+          fallbackUnscoped: true
+        }
+      }
+    });
+    expect(snapshotAttempts).toBe(2);
+    expect(fieldOf(obsOf(out), "targets")).toEqual({ "@e1": 'link "Home"' });
+
+    const urlRig = createTestHost({
+      adapterExecute: async (_tabRef, command) => {
+        if (command === "click") {
+          urlRig.setUrl("https://app.example.com/done");
+          return { success: true, data: { clicked: true } };
+        }
+        return {
+          success: true,
+          data: {
+            snapshot: '- heading "Done"',
+            refs: {}
+          }
+        };
+      }
+    });
+    await urlRig.host.execute({
+      sessionId: "sess-1",
+      operation: {
+        type: "act",
+        tabRef: "tab-1",
+        profileRef: "default",
+        origin: "https://app.example.com",
+        expectedRevision: 5,
+        action: "click",
+        target: { nodeRef: "@e1", exact: true },
+        after: {
+          mode: "interactive",
+          scope: "#form",
+          maxChars: 8_000,
+          settle: "none",
+          fallbackUnscoped: true,
+          previousUrl: "https://app.example.com/form"
+        }
+      }
+    });
+    const snapCall = urlRig.adapterCalls.find((c) => c.command === "snapshot");
+    expect(snapCall?.args).not.toContain("-s");
+  });
+
+  test("after retries once on stale_browser_snapshot in the same IPC", async () => {
+    let snapshots = 0;
+    const rig = createTestHost({
+      adapterExecute: async (_tabRef, command) => {
+        if (command === "snapshot") {
+          snapshots += 1;
+          if (snapshots === 1) rig.tab.revision += 1;
+          return {
+            success: true,
+            data: {
+              snapshot: '- button "Ok" [ref=e1]',
+              refs: { e1: { role: "button", name: "Ok" } }
+            }
+          };
+        }
+        return { success: true, data: { clicked: true } };
+      }
+    });
+    const out = await rig.host.execute({
+      sessionId: "sess-1",
+      operation: {
+        type: "act",
+        tabRef: "tab-1",
+        profileRef: "default",
+        origin: "https://app.example.com",
+        expectedRevision: 5,
+        action: "click",
+        target: { nodeRef: "@e1", exact: true },
+        after: { mode: "interactive", maxChars: 8_000, settle: "none" }
+      }
+    });
+    expect(snapshots).toBe(2);
+    expect(fieldOf(obsOf(out), "revision")).toBe(7);
+    expect(dataOf(out, "page_error")).toBeUndefined();
+  });
+
+  test("trailing after snapshot failure never turns completed act or upload into outcomeUnknown", async () => {
+    const rig = createTestHost({
+      adapterExecute: async (_tabRef, command) => {
+        if (command === "snapshot") throw new Error("AXTree unavailable");
+        return { success: true, data: { clicked: true } };
+      }
+    });
+    const out = await rig.host.execute({
+      sessionId: "sess-1",
+      operation: {
+        type: "act",
+        tabRef: "tab-1",
+        profileRef: "default",
+        origin: "https://app.example.com",
+        expectedRevision: 5,
+        action: "click",
+        target: { nodeRef: "@e1", exact: true },
+        after: { mode: "interactive", maxChars: 8_000, settle: "none" }
+      }
+    });
+    expect(dataOf(out, "after_page")).toBeUndefined();
+    expect(String(dataOf(out, "page_error"))).toContain("AXTree unavailable");
+
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "arden-upload-after-"));
+    const file = path.join(dir, "doc.txt");
+    await fs.writeFile(file, "hello");
+    try {
+      const uploadRig = createTestHost({
+        adapterExecute: async (_tabRef, command) => {
+          if (command === "snapshot") throw new Error("snapshot crashed");
+          return { success: true, data: { uploaded: 1 } };
+        }
+      });
+      const uploadOut = await uploadRig.host.execute({
+        sessionId: "sess-1",
+        operation: {
+          type: "upload",
+          tabRef: "tab-1",
+          profileRef: "default",
+          origin: "https://app.example.com",
+          expectedRevision: 5,
+          nodeRef: "@e1",
+          files: [file],
+          after: { mode: "interactive", maxChars: 8_000, settle: "none" }
+        }
+      });
+      expect(String(dataOf(uploadOut, "page_error"))).toContain("snapshot crashed");
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("download wait rejects after snapshot at parse time", () => {
+    expect(() =>
+      parseOperation({
+        type: "wait",
+        tabRef: "tab-1",
+        condition: "download",
+        timeoutMs: 5_000,
+        after: { mode: "interactive", maxChars: 8_000 }
+      })
+    ).toThrow(BrowserToolHostError);
+  });
+
+  test("settlePage auto transitions immediately into dom-ready wait when navigation starts during probe", async () => {
+    const guest = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      isLoading: () => false,
+      executeJavaScript: () => new Promise(() => {})
+    });
+    const watcher = watchNavigation(guest);
+    let settled = false;
+    const waiting = settlePage(guest, {
+      settle: "auto",
+      isMutation: true,
+      watcher
+    }).then(() => {
+      settled = true;
+    });
+    await new Promise((r) => setTimeout(r, 15));
+    expect(settled).toBe(false);
+    guest.emit("did-start-navigation", { isSameDocument: false, isMainFrame: true });
+    await new Promise((r) => setTimeout(r, 15));
+    expect(settled).toBe(false);
+    guest.emit("dom-ready");
+    guest.emit("did-stop-loading");
+    await waiting;
+    expect(settled).toBe(true);
+    watcher.dispose();
+  });
+});
+
+describe("P0 compound steps operation", () => {
+  test("rejects secret in steps and enforces bounds at parse time", () => {
+    expect(() =>
+      parseOperation({
+        type: "steps",
+        tabRef: "tab-1",
+        profileRef: "default",
+        origin: "https://app.example.com",
+        expectedRevision: 1,
+        steps: [
+          {
+            action: "fill",
+            target: { nodeRef: "@e1", exact: true },
+            secret: "password"
+          }
+        ]
+      })
+    ).toThrow("Secrets are not allowed in batched browser steps");
+
+    expect(() =>
+      parseOperation({
+        type: "steps",
+        tabRef: "tab-1",
+        profileRef: "default",
+        origin: "https://app.example.com",
+        expectedRevision: 1,
+        steps: []
+      })
+    ).toThrow(BrowserToolHostError);
+  });
+
+  test("executes multi-step batch in one activity hold and captures after_page", async () => {
+    const rig = createTestHost({
+      isAttached: async () => true
+    });
+    const out = await rig.host.execute({
+      sessionId: "sess-1",
+      operation: {
+        type: "steps",
+        tabRef: "tab-1",
+        profileRef: "default",
+        origin: "https://app.example.com",
+        expectedRevision: 5,
+        steps: [
+          { action: "fill", target: { nodeRef: "@e1", exact: true }, value: "Ada" },
+          { action: "fill", target: { nodeRef: "@e2", exact: true }, value: "ada@example.com" },
+          { action: "click", target: { nodeRef: "@e3", exact: true } }
+        ],
+        after: { mode: "interactive", maxChars: 8_000, settle: "auto" }
+      }
+    });
+    expect(rig.metrics().dropsToZero).toBe(1);
+    expect(rig.adapterCalls.map((c) => c.command)).toEqual(["fill", "fill", "click", "snapshot"]);
+    expect(dataOf(out, "completed_steps")).toBe(3);
+    expect(dataOf(out, "total_steps")).toBe(3);
+    expect(dataOf(out, "stopped_reason")).toBeUndefined();
+    expect(fieldOf(obsOf(out), "revision")).toBe(6);
+    expect(dataOf(out, "after_page")).toBeDefined();
+  });
+
+  test("stops cleanly with stopped_reason navigated when URL changes mid-batch", async () => {
+    const rig = createTestHost({
+      isAttached: async () => true,
+      adapterExecute: async (_tabRef, command) => {
+        if (command === "click") {
+          rig.setUrl("https://other.example.org/checkout");
+          return { success: true, data: { clicked: true } };
+        }
+        if (command === "snapshot") {
+          return {
+            success: true,
+            data: { snapshot: '- button "Confirm" [ref=e1]', refs: { e1: { role: "button", name: "Confirm" } } }
+          };
+        }
+        return { success: true, data: { ok: true } };
+      }
+    });
+    const out = await rig.host.execute({
+      sessionId: "sess-1",
+      operation: {
+        type: "steps",
+        tabRef: "tab-1",
+        profileRef: "default",
+        origin: "https://app.example.com",
+        expectedRevision: 5,
+        steps: [
+          { action: "click", target: { nodeRef: "@e1", exact: true } },
+          { action: "fill", target: { nodeRef: "@e2", exact: true }, value: "stale" }
+        ],
+        after: { mode: "interactive", maxChars: 8_000 }
+      }
+    });
+    expect(rig.adapterCalls.map((c) => c.command)).toEqual(["click", "snapshot"]);
+    expect(dataOf(out, "completed_steps")).toBe(1);
+    expect(dataOf(out, "total_steps")).toBe(2);
+    expect(dataOf(out, "stopped_reason")).toBe("navigated");
+    expect(fieldOf(obsOf(out), "targets")).toEqual({ "@e1": 'button "Confirm"' });
+  });
+
+  test("stops cleanly with target_detached when nodeRef detaches before step i > 0", async () => {
+    const rig = createTestHost({
+      isAttached: async (_tabRef, nodeRef) => nodeRef !== "@e2"
+    });
+    const out = await rig.host.execute({
+      sessionId: "sess-1",
+      operation: {
+        type: "steps",
+        tabRef: "tab-1",
+        profileRef: "default",
+        origin: "https://app.example.com",
+        expectedRevision: 5,
+        steps: [
+          { action: "fill", target: { nodeRef: "@e1", exact: true }, value: "first" },
+          { action: "click", target: { nodeRef: "@e2", exact: true } }
+        ],
+        after: { mode: "interactive", maxChars: 8_000, settle: "none" }
+      }
+    });
+    expect(rig.adapterCalls.map((c) => c.command)).toEqual(["fill", "snapshot"]);
+    expect(dataOf(out, "completed_steps")).toBe(1);
+    expect(dataOf(out, "stopped_reason")).toBe("target_detached");
+    expect(dataOf(out, "after_page")).toBeDefined();
+  });
+
+  test("stops cleanly with step_failed on domain error and still captures after_page", async () => {
+    const rig = createTestHost({
+      isAttached: async () => true,
+      adapterExecute: async (_tabRef, command) => {
+        if (command === "click") return { success: false, error: "Unknown ref: @e2" };
+        if (command === "snapshot") {
+          return {
+            success: true,
+            data: { snapshot: '- button "Retry" [ref=e1]', refs: { e1: { role: "button", name: "Retry" } } }
+          };
+        }
+        return { success: true, data: { filled: true } };
+      }
+    });
+    const out = await rig.host.execute({
+      sessionId: "sess-1",
+      operation: {
+        type: "steps",
+        tabRef: "tab-1",
+        profileRef: "default",
+        origin: "https://app.example.com",
+        expectedRevision: 5,
+        steps: [
+          { action: "fill", target: { nodeRef: "@e1", exact: true }, value: "ok" },
+          { action: "click", target: { nodeRef: "@e2", exact: true } }
+        ],
+        after: { mode: "interactive", maxChars: 8_000, settle: "none" }
+      }
+    });
+    expect(dataOf(out, "completed_steps")).toBe(1);
+    expect(dataOf(out, "failed_step")).toBe(2);
+    expect(String(dataOf(out, "failed_error"))).toContain("Unknown ref: @e2");
+    expect(dataOf(out, "stopped_reason")).toBe("step_failed");
+    expect(dataOf(out, "after_page")).toBeDefined();
+  });
+
+  test("refuses typed vault secret on any step before bumping revision and aborts on user takeover", async () => {
+    const notices: Array<{ sessionId: string; origin: string }> = [];
+    const rig = createTestHost({
+      savedSecrets: [{ origin: "https://app.example.com", name: "password", value: "s3cr3t!" }],
+      onTypedSecret: (notice) => notices.push(notice),
+      isAttached: async () => true
+    });
+    await expect(
+      rig.host.execute({
+        sessionId: "sess-1",
+        operation: {
+          type: "steps",
+          tabRef: "tab-1",
+          profileRef: "default",
+          origin: "https://app.example.com",
+          expectedRevision: 5,
+          steps: [
+            { action: "fill", target: { nodeRef: "@e1", exact: true }, value: "ada" },
+            { action: "fill", target: { nodeRef: "@e2", exact: true }, value: "s3cr3t!" }
+          ]
+        }
+      })
+    ).rejects.toThrow("Arden did not type this text");
+    expect(notices).toEqual([{ sessionId: "sess-1", origin: "https://app.example.com" }]);
+    expect(rig.tab.revision).toBe(5);
+    expect(rig.adapterCalls).toHaveLength(0);
+
+    const takeoverRig = createTestHost({
+      isAttached: async () => true,
+      adapterExecute: async (_tabRef, command) => {
+        if (command === "fill") takeoverRig.tab.ownership = "user";
+        return { success: true, data: { filled: true } };
+      }
+    });
+    await expect(
+      takeoverRig.host.execute({
+        sessionId: "sess-1",
+        operation: {
+          type: "steps",
+          tabRef: "tab-1",
+          profileRef: "default",
+          origin: "https://app.example.com",
+          expectedRevision: 5,
+          steps: [
+            { action: "fill", target: { nodeRef: "@e1", exact: true }, value: "ada" },
+            { action: "click", target: { nodeRef: "@e2", exact: true } }
+          ]
+        }
+      })
+    ).rejects.toThrow("Browser control belongs to the user");
+  });
+
+  test("handles error and abort during adapter.isAttached cleanly inside steps", async () => {
+    const errorRig = createTestHost({
+      isAttached: async () => {
+        throw new Error("Node lookup timed out");
+      }
+    });
+    const out = await errorRig.host.execute({
+      sessionId: "sess-1",
+      operation: {
+        type: "steps",
+        tabRef: "tab-1",
+        profileRef: "default",
+        origin: "https://app.example.com",
+        expectedRevision: 5,
+        steps: [
+          { action: "fill", target: { nodeRef: "@e1", exact: true }, value: "ada" },
+          { action: "click", target: { nodeRef: "@e2", exact: true } }
+        ],
+        after: { mode: "interactive", maxChars: 8_000, settle: "none" }
+      }
+    });
+    expect(dataOf(out, "completed_steps")).toBe(1);
+    expect(dataOf(out, "stopped_reason")).toBe("target_detached");
+    expect(dataOf(out, "after_page")).toBeDefined();
+
+    const controller = new AbortController();
+    const abortRig = createTestHost({
+      isAttached: async () => {
+        controller.abort();
+        throw new Error("This operation was aborted");
+      }
+    });
+    let caught: unknown;
+    try {
+      await abortRig.host.execute(
+        {
+          sessionId: "sess-1",
+          operation: {
+            type: "steps",
+            tabRef: "tab-1",
+            profileRef: "default",
+            origin: "https://app.example.com",
+            expectedRevision: 5,
+            steps: [
+              { action: "fill", target: { nodeRef: "@e1", exact: true }, value: "ada" },
+              { action: "click", target: { nodeRef: "@e2", exact: true } }
+            ]
+          }
+        },
+        { signal: controller.signal }
+      );
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(BrowserToolHostError);
+    if (caught instanceof BrowserToolHostError) {
+      expect(caught.code).toBe("browser_cancelled");
+    }
+  });
+
+  test("waitOnTab timeout gives headroom so DirectCdpAdapter keeps CDP session attached", async () => {
+    let attached = false;
+    let detachCount = 0;
+    const debuggerApi = Object.assign(new EventEmitter(), {
+      isAttached: () => attached,
+      attach: () => {
+        attached = true;
+      },
+      detach: () => {
+        attached = false;
+        detachCount += 1;
+      },
+      sendCommand: async (method: string) => {
+        if (method === "Emulation.setFocusEmulationEnabled") return {};
+        if (method === "Target.getTargetInfo") return { targetInfo: { targetId: "T-wait" } };
+        if (method === "Runtime.evaluate") return { result: { value: false } };
+        return {};
+      }
+    });
+    const tab = newTabRecord({
+      id: "tab-wait",
+      profileId: "default",
+      sessionId: "sess-1",
+      openerTabId: null,
+      opener: undefined,
+      activeScope: { kind: "home" },
+      localRoot: null,
+      localPdf: false
+    });
+    Object.assign(tab, {
+      guest: {
+        isDestroyed: () => false,
+        getURL: () => "https://app.example.com/wait",
+        debugger: debuggerApi
+      }
+    });
+    const unexpected = (name: string): never => {
+      throw new Error(`Unexpected call: ${name}`);
+    };
+    const manager = {
+      requireTab: () => tab,
+      hasSessionTab: () => true,
+      listTabs: () => [],
+      applyScope: () => {},
+      noteAgentUse: () => {},
+      closeTab: () => unexpected("closeTab"),
+      navigate: () => unexpected("navigate"),
+      selectTab: () => unexpected("selectTab"),
+      createTab: () => unexpected("createTab"),
+      openLocalPage: () => unexpected("openLocalPage"),
+      acquireAgentActivity: () => () => {},
+      reportAgentPointer: () => {},
+      downloads: null,
+      wake: () => undefined,
+      permissions: {
+        answer: () => unexpected("permission"),
+        check: () => unexpected("permission check"),
+        request: () => unexpected("permission request"),
+        pageChanged: () => unexpected("permission page change"),
+        end: () => unexpected("permission end"),
+        forget: () => unexpected("forget permission")
+      }
+    };
+    const adapter = new DirectCdpAdapter({ browserManager: manager });
+    const host = createBrowserToolHost({ manager, adapter });
+    let caught: unknown;
+    try {
+      await host.execute({
+        sessionId: "sess-1",
+        operation: {
+          type: "wait",
+          tabRef: "tab-wait",
+          condition: "text",
+          value: "never-appears",
+          timeoutMs: 120,
+          captureLearning: false
+        }
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(BrowserToolHostError);
+    if (caught instanceof BrowserToolHostError) {
+      expect(caught.code).toBe("browser_wait_failed");
+      expect(caught.message).toContain("Timed out waiting");
+    }
+    expect(attached).toBe(true);
+    expect(detachCount).toBe(0);
+    adapter.dispose();
+  });
+});

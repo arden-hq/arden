@@ -160,6 +160,10 @@ export const browserTarget = (
       words = `${actWords(operation, element)}${onSite(operation.origin)}`
       host = hostOf(operation.origin)
       break
+    case BROWSER_OPERATION.steps:
+      words = `Ran ${operation.steps.length === 1 ? "1 step" : `${operation.steps.length} steps`}${onSite(operation.origin)}`
+      host = hostOf(operation.origin)
+      break
     case BROWSER_OPERATION.pointer:
       words = `${operation.action === BROWSER_POINTER_ACTION.click ? "Clicked" : "Dragged"}${onSite(operation.origin)}`
       host = hostOf(operation.origin)

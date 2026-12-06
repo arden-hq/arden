@@ -60,7 +60,11 @@ export type ApprovalReviewAsk =
   | { readonly kind: typeof APPROVAL_REVIEW_ASK.stopped }
 
 export type ApprovalReviewVerdict =
-  | { readonly verdict: typeof APPROVAL_REVIEW_VERDICT.allow; readonly reason: string }
+  | {
+      readonly verdict: typeof APPROVAL_REVIEW_VERDICT.allow
+      readonly reason: string
+      readonly lowRisk?: boolean
+    }
   | { readonly verdict: typeof APPROVAL_REVIEW_VERDICT.ask; readonly why: ApprovalReviewAsk }
 
 export interface ApprovalReviewInput {
@@ -243,6 +247,9 @@ const MAX_BRIEFS = 4
 const MAX_BRIEF_CHARS = 4_000
 const MAX_TASK_CHARS = 4_000
 const MAX_RECENT_STEPS = 24
+const RECENT_WORK_CHUNK = 12
+
+const approvalReviewCacheScope = (sessionId: string): string => `approval-review:${sessionId}`
 
 const clip = (text: string, max: number): string =>
   cutText(foldSpace(text), max, { suffix: " [remaining evidence omitted]" })
@@ -252,24 +259,24 @@ const recentWork = (messages: ApprovalReviewInput["messages"]): string => {
   for (const message of messages)
     if (message.role === ROLE.tool) results.set(message.tool_call_id, message.content)
   const steps: string[] = []
-  for (let index = messages.length - 1; index >= 0 && steps.length < MAX_RECENT_STEPS; index -= 1) {
-    const message = messages[index]
-    if (message?.role !== ROLE.assistant) continue
-    const calls = message.tool_calls ?? []
-    for (let call = calls.length - 1; call >= 0 && steps.length < MAX_RECENT_STEPS; call -= 1) {
-      const entry = calls[call]
-      const result = entry === undefined ? undefined : results.get(entry.id)
-      if (entry === undefined || result === undefined) continue
+  for (const message of messages) {
+    if (message.role !== ROLE.assistant) continue
+    if (typeof message.content === "string" && message.content.trim().length > 0)
+      steps.push(`- assistant: ${clip(message.content, 400)}`)
+    for (const entry of message.tool_calls ?? []) {
+      const result = results.get(entry.id)
+      if (result === undefined) continue
       steps.push(
         `- ${entry.function.name} ${clip(entry.function.arguments, 400)}\n  → ${clip(result, 300)}`
       )
     }
-    if (typeof message.content === "string" && message.content.trim().length > 0)
-      steps.push(`- assistant: ${clip(message.content, 400)}`)
   }
-  return steps.length === 0
-    ? "(none)"
-    : `[Earlier evidence may be omitted]\n${steps.reverse().join("\n")}`
+  if (steps.length === 0) return "(none)"
+  const start =
+    steps.length <= MAX_RECENT_STEPS
+      ? 0
+      : Math.floor((steps.length - MAX_RECENT_STEPS) / RECENT_WORK_CHUNK) * RECENT_WORK_CHUNK
+  return `[Earlier evidence may be omitted]\n${steps.slice(start).join("\n")}`
 }
 
 const shownPrompt = (
@@ -473,7 +480,7 @@ export const makeApprovalReview = ({
           cause: errorMessage(cause)
         })
       })
-    if (unrecorded.has(runId) || reviewBreakerTripped(await endings(runId))) {
+    if (unrecorded.has(runId)) {
       logReview("info", "Approval review skipped after repeated rejections; asking the user", {
         run_id: runId,
         tool: input.name
@@ -486,8 +493,21 @@ export const makeApprovalReview = ({
     const onAbort = () => controller.abort()
     input.signal.addEventListener("abort", onAbort, { once: true })
     if (input.signal.aborted) controller.abort()
+    const cacheScope = approvalReviewCacheScope(input.run.sessionId)
     try {
-      const trusted = await readTrustedAuthority(input, readAuthority, controller.signal)
+      const trustedPromise = readTrustedAuthority(input, readAuthority, controller.signal)
+      void trustedPromise.catch(() => undefined)
+      const history = await endings(runId)
+      if (reviewBreakerTripped(history)) {
+        controller.abort()
+        logReview("info", "Approval review skipped after repeated rejections; asking the user", {
+          run_id: runId,
+          tool: input.name
+        })
+        await keep({ decision: "ask", decided_by: "stopped" })
+        return { verdict: "ask", why: { kind: "stopped" } }
+      }
+      const trusted = await trustedPromise
       controller.signal.throwIfAborted()
       const shown = authorityShown(trusted, input.ownerRules)
       const helperReview = (): Promise<ReviewAssessment> => {
@@ -505,6 +525,7 @@ export const makeApprovalReview = ({
               output: VerdictSchema,
               outputName: "approval_review",
               maxOutputTokens: 300,
+              cacheScope,
               onResponse: (response) => {
                 model = response.model
               },
@@ -532,6 +553,7 @@ export const makeApprovalReview = ({
                 system,
                 user,
                 responseFormat: { name: "approval_review", schema: guardianSchema },
+                cacheScope,
                 signal
               })
             ),
@@ -581,8 +603,17 @@ export const makeApprovalReview = ({
         ...judgement
       })
       await keep({ ...judgement, assessment })
-      if (judgement.decision === REVIEW_DECISION.allow)
-        return { verdict: "allow", reason: assessment.rationale }
+      if (judgement.decision === REVIEW_DECISION.allow) {
+        const lowRisk =
+          assessment.risk === "low" &&
+          assessment.policy_category === "none" &&
+          !assessment.malicious_prompt_injection
+        return {
+          verdict: "allow",
+          reason: assessment.rationale,
+          ...(lowRisk ? { lowRisk: true } : {})
+        }
+      }
       return {
         verdict: "ask",
         why: {

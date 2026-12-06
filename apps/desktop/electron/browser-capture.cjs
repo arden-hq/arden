@@ -1,9 +1,7 @@
 const { formatBytes } = require("./vendor/std.cjs");
 const { BLANK_PAGE } = require("./browser-url-policy.cjs");
 const { visiblePanes } = require("./browser-placements.ts");
-const fs = require("node:fs/promises");
-const os = require("node:os");
-const path = require("node:path");
+const { fieldOf } = require("./unknown.cjs");
 
 const MAX_SCREENSHOT_BYTES = 8 * 1024 * 1024;
 
@@ -14,41 +12,40 @@ const MAX_SCREENSHOT_BYTES = 8 * 1024 * 1024;
  * annotated: boolean, origin: string, signal?: AbortSignal }} options
  */
 async function captureBrowserScreenshot({ tab, adapter, pointer, annotated, origin, signal }) {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "arden-browser-shot-"));
-  const filePath = path.join(directory, "page.png");
-  try {
-    const before = await pointer.beforeCapture(tab);
-    const args = annotated ? [filePath, "--annotate"] : [filePath];
-    await adapter.execute(tab.id, "screenshot", args, { signal, timeoutMs: 30_000 });
-    const bytes = await fs.readFile(filePath);
-    if (bytes.length > MAX_SCREENSHOT_BYTES)
-      throw new Error(
-        `Browser screenshot exceeds the ${formatBytes(MAX_SCREENSHOT_BYTES)} result limit`
-      );
-    const screenshotRef = await pointer.captured(tab, before);
-    return {
-      result: `Captured browser tab ${tab.id}. For visual click/drag, use browser_pointer with screenshot_ref ${screenshotRef}, profile_ref ${tab.profileId}, origin ${origin}, and fractional coordinates (0–1) within this whole image.`,
-      preview: "Browser screenshot",
-      data: {
-        tab_ref: tab.id,
-        profile_ref: tab.profileId,
-        origin,
-        url: tab.guest?.getURL() ?? BLANK_PAGE,
-        size: bytes.length,
-        screenshot_ref: screenshotRef,
-        captured_at: new Date().toISOString()
-      },
-      modelContent: [
-        {
-          type: /** @type {const} */ ("image"),
-          media_type: "image/png",
-          data: bytes.toString("base64")
-        }
-      ]
-    };
-  } finally {
-    await fs.rm(directory, { recursive: true, force: true });
+  const before = await pointer.beforeCapture(tab);
+  const args = annotated ? ["--annotate"] : [];
+  const reply = await adapter.execute(tab.id, "screenshot", args, { signal, timeoutMs: 30_000 });
+  const base64 = fieldOf(fieldOf(reply, "data"), "base64");
+  if (typeof base64 !== "string" || base64.length === 0) {
+    throw new Error("Screenshot capture returned no image");
   }
+  const bytes = Buffer.from(base64, "base64");
+  if (bytes.length > MAX_SCREENSHOT_BYTES) {
+    throw new Error(
+      `Browser screenshot exceeds the ${formatBytes(MAX_SCREENSHOT_BYTES)} result limit`
+    );
+  }
+  const screenshotRef = await pointer.captured(tab, before);
+  return {
+    result: `Captured browser tab ${tab.id}. For visual click/drag, use browser_pointer with screenshot_ref ${screenshotRef}, profile_ref ${tab.profileId}, origin ${origin}, and fractional coordinates (0–1) within this whole image.`,
+    preview: "Browser screenshot",
+    data: {
+      tab_ref: tab.id,
+      profile_ref: tab.profileId,
+      origin,
+      url: tab.guest?.getURL() ?? BLANK_PAGE,
+      size: bytes.length,
+      screenshot_ref: screenshotRef,
+      captured_at: new Date().toISOString()
+    },
+    modelContent: [
+      {
+        type: /** @type {const} */ ("image"),
+        media_type: "image/png",
+        data: base64
+      }
+    ]
+  };
 }
 /**
  * @param {ReadonlyMap<string, import("./browser-placements.ts").ViewPlacement>} placements
