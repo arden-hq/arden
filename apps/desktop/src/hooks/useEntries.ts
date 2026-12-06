@@ -1,4 +1,4 @@
-import { MODEL_SETTINGS_CHANGE, MODEL_TARGET } from "@arden-hq/protocol/models";
+import { MODEL_SETTINGS_CHANGE, MODEL_TARGET, REASONING_TARGET } from "@arden-hq/protocol/models";
 import { modelIdOf } from "@arden-hq/protocol/sessions";
 import { attempt } from "@arden-hq/std/attempt";
 import { requestTerminalToggle } from "@/stores/terminal-input";
@@ -29,6 +29,7 @@ import {
   RotateCw,
   Settings as SettingsIcon,
   Shield,
+  SlidersHorizontal,
   Sparkles,
   Stop,
   Sun,
@@ -55,7 +56,14 @@ import { compactSessionApi } from "@/api/core";
 import { formatRelativePast } from "@/lib/format/format";
 import { copyText } from "@/lib/desktop/clipboard";
 import { lastAssistantId } from "@/lib/menu/commandEntries/filter";
-import { buildProviderView, buildThemeView, modelLabel } from "@/lib/menu/commandEntries/views";
+import {
+  buildEffortView,
+  buildProviderView,
+  buildThemeView,
+  findModelOption,
+  modelLabel
+} from "@/lib/menu/commandEntries/views";
+import { modelName, reasoningEffortLabel } from "@/lib/models/modelNames";
 import { updateModelSettingsOptimistic } from "@/actions/server";
 import type { CommandEntry } from "@/lib/menu/commandEntries/types";
 import type { ThemeChoice } from "@/stores/pref-types";
@@ -84,6 +92,7 @@ export function useEntries(): CommandEntry[] {
   const { mode: approvalMode, lock: permissionLock } = chatPermission;
   const { setMode: setApprovalMode } = chatPermission;
   const defaultChatModel = serverConfig?.models.chat.modelId ?? undefined;
+  const reasoningByModel = serverConfig?.models.reasoningByModel;
   const sessionChatModel = useStore((s) => {
     const session = s.currentSessionId ? sessionById(s.sessions, s.currentSessionId) : undefined;
     return session === undefined ? undefined : (modelIdOf(session.chat_model) ?? undefined);
@@ -95,6 +104,24 @@ export function useEntries(): CommandEntry[] {
 
     if (serverModels && serverModels.providers.length > 0) {
       const providers = serverModels.providers;
+      const effortsByModel = reasoningByModel ?? {};
+      const applyModel = (model: string) =>
+        currentSessionId
+          ? setChatModel(currentSessionId, model)
+          : updateModelSettingsOptimistic([
+              {
+                kind: MODEL_SETTINGS_CHANGE.chatModel,
+                model: { kind: MODEL_TARGET.model, modelId: model }
+              }
+            ]);
+      const applyEffort = (model: string, effort: string) =>
+        updateModelSettingsOptimistic([
+          {
+            kind: MODEL_SETTINGS_CHANGE.modelReasoning,
+            modelId: model,
+            reasoning: { kind: REASONING_TARGET.effort, effort }
+          }
+        ]);
       entries.push({
         id: "suggested:model",
         section: "suggested",
@@ -102,18 +129,33 @@ export function useEntries(): CommandEntry[] {
         hint: currentChatModel ? modelLabel(providers, currentChatModel) : undefined,
         icon: Bot,
         children: () =>
-          buildProviderView(providers, currentChatModel, (model) =>
-            currentSessionId
-              ? setChatModel(currentSessionId, model)
-              : updateModelSettingsOptimistic([
-                  {
-                    kind: MODEL_SETTINGS_CHANGE.chatModel,
-                    model: { kind: MODEL_TARGET.model, modelId: model }
-                  }
-                ])
-          ),
+          buildProviderView(providers, currentChatModel, effortsByModel, applyModel, applyEffort),
         search: "model switch chat provider anthropic openai gpt claude gemini"
       });
+      const currentOption = currentChatModel
+        ? findModelOption(providers, currentChatModel)
+        : undefined;
+      if (currentOption !== undefined && currentOption.reasoningEfforts.length > 1) {
+        const currentEffort = effortsByModel[currentOption.id] ?? null;
+        entries.push({
+          id: "suggested:effort",
+          section: "suggested",
+          label: "Reasoning effort",
+          hint: currentEffort ? reasoningEffortLabel(currentEffort) : undefined,
+          icon: SlidersHorizontal,
+          children: () =>
+            buildEffortView({
+              model: currentOption.id,
+              modelTitle: modelName(currentOption),
+              efforts: currentOption.reasoningEfforts,
+              currentEffort,
+              isCurrentModel: true,
+              applyModel,
+              applyEffort
+            }),
+          search: "reasoning effort thinking low medium high max xhigh"
+        });
+      }
     }
 
     entries.push({
@@ -429,6 +471,7 @@ export function useEntries(): CommandEntry[] {
     running,
     hasAssistantReply,
     serverModels,
+    reasoningByModel,
     currentChatModel,
     approvalMode,
     permissionLock,

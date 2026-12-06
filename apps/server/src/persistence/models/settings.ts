@@ -64,8 +64,23 @@ export const emptySnapshot = (): ModelSettingsSnapshot => ({
   ...emptySettings()
 })
 
-const effortFor = (s: PersistedModelSettings, id: string | null): string | null =>
-  id === null ? null : (s.modelReasoningEfforts[id] ?? null)
+const DEFAULT_REASONING_EFFORT = "medium"
+
+const effortFor = (
+  s: PersistedModelSettings,
+  defaults: PersistedModelSettings,
+  id: string | null
+): string | null =>
+  id === null ? null : (s.modelReasoningEfforts[id] ?? defaults.modelReasoningEfforts[id] ?? null)
+
+const defaultEffortFor = (
+  model: ModelDefinition,
+  declared: string | undefined
+): string | undefined => {
+  if (declared !== undefined) return declared
+  if (model.reasoningEfforts.includes(DEFAULT_REASONING_EFFORT)) return DEFAULT_REASONING_EFFORT
+  return undefined
+}
 
 const fail = <A>(
   reason: SettingsFault["reason"],
@@ -112,7 +127,12 @@ export const makeSettingsRuntime = (host?: ModelHost): ModelSettingsRuntime => {
         ? emptySettings()
         : {
             chatModelId: host.defaults.chatModelId,
-            modelReasoningEfforts: { ...host.defaults.reasoningEfforts },
+            modelReasoningEfforts: Object.fromEntries(
+              [...models.values()].flatMap((model) => {
+                const effort = defaultEffortFor(model, host.defaults.reasoningEfforts[model.id])
+                return effort === undefined ? [] : [[model.id, effort] as const]
+              })
+            ),
             roleOverrides: roles((r) => ({ ...(host.defaults.roles[r] ?? assign()) }))
           }
   }
@@ -139,8 +159,9 @@ export const snapshot = (
   stored: PersistedModelSettings,
   defaults: PersistedModelSettings
 ): ModelSettingsSnapshot => {
-  const chat = assign(stored.chatModelId, effortFor(stored, stored.chatModelId))
-  const entries = Object.entries(stored.modelReasoningEfforts)
+  const effectiveEfforts = { ...defaults.modelReasoningEfforts, ...stored.modelReasoningEfforts }
+  const chat = assign(stored.chatModelId, effortFor(stored, defaults, stored.chatModelId))
+  const entries = Object.entries(effectiveEfforts)
   const sameChat =
     stored.chatModelId === defaults.chatModelId &&
     entries.length === Object.keys(defaults.modelReasoningEfforts).length &&
@@ -151,7 +172,7 @@ export const snapshot = (
       roles: roles((r) => {
         const ov = stored.roleOverrides[r]
         const mid = ov.modelId ?? chat.modelId
-        return assign(mid, ov.reasoningEffort ?? effortFor(stored, mid))
+        return assign(mid, ov.reasoningEffort ?? effortFor(stored, defaults, mid))
       })
     },
     atDefaults: {
@@ -163,7 +184,7 @@ export const snapshot = (
       )
     },
     chatModelId: stored.chatModelId,
-    modelReasoningEfforts: { ...stored.modelReasoningEfforts },
+    modelReasoningEfforts: effectiveEfforts,
     roleOverrides: roles((r) => ({ ...stored.roleOverrides[r] }))
   }
 }
@@ -236,7 +257,7 @@ export const selectModel = (
   runtime: ModelSettingsRuntime
 ): Result.Result<ModelAssignment, SettingsFault> => {
   const modelId = override ?? stored.chatModelId
-  return resolveAssign(assign(modelId, effortFor(stored, modelId)), runtime)
+  return resolveAssign(assign(modelId, effortFor(stored, runtime.defaults, modelId)), runtime)
 }
 
 export const selectRole = (

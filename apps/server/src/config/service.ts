@@ -8,7 +8,7 @@ import type { ServerOptions } from "./options.js"
 
 const DEFAULT_HOSTNAME = "127.0.0.1"
 const DEFAULT_PORT = 6877
-const DEFAULT_IDLE_COMPACTION_AFTER_MS = 5 * 60_000
+const DEFAULT_IDLE_COMPACTION_AFTER_MS = 4 * 60_000
 const DEFAULT_VERSION = "0.0.0-dev"
 const DEFAULT_MAX_RUN_STEPS = 200
 const IN_MEMORY_DATABASE = ":memory:"

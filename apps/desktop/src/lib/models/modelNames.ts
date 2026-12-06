@@ -32,3 +32,19 @@ export function prettyModelName(model: string): string {
   }
   return words.join(" ") || modelTail(model);
 }
+
+const REASONING_EFFORT_LABELS: Record<string, string> = {
+  none: "Off",
+  minimal: "Minimal",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra high",
+  max: "Max",
+  ultra: "Ultra"
+};
+
+export function reasoningEffortLabel(effort: string | null): string {
+  if (effort === null) return "Model default";
+  return REASONING_EFFORT_LABELS[effort] ?? `${effort.slice(0, 1).toUpperCase()}${effort.slice(1)}`;
+}

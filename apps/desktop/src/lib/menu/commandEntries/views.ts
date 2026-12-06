@@ -1,8 +1,21 @@
 import { countOf } from "@arden-hq/std/count";
 import type { ModelOption, ModelProvider } from "@arden-hq/protocol/models";
-import { Bot, Layers, Monitor, Moon, Sun, type ArdenIcon } from "@/components/icons";
+import {
+  Bot,
+  Layers,
+  Monitor,
+  Moon,
+  SlidersHorizontal,
+  Sun,
+  type ArdenIcon
+} from "@/components/icons";
 import type { ThemeChoice } from "@/stores";
-import { modelName, prettyModelName, providerName } from "@/lib/models/modelNames";
+import {
+  modelName,
+  prettyModelName,
+  providerName,
+  reasoningEffortLabel
+} from "@/lib/models/modelNames";
 import type { CommandView } from "@/lib/menu/commandEntries/types";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { showNotice } from "@/lib/toast/toast";
@@ -15,10 +28,72 @@ export function modelLabel(providers: ReadonlyArray<ModelProvider>, model: strin
   return prettyModelName(model);
 }
 
+export function findModelOption(
+  providers: ReadonlyArray<ModelProvider>,
+  model: string
+): ModelOption | undefined {
+  for (const provider of providers) {
+    const option = provider.models.find((candidate) => candidate.id === model);
+    if (option) return option;
+  }
+  return undefined;
+}
+
+export function buildEffortView(options: {
+  readonly model: string;
+  readonly modelTitle: string;
+  readonly efforts: ReadonlyArray<string>;
+  readonly currentEffort: string | null;
+  readonly isCurrentModel: boolean;
+  readonly applyModel: (model: string) => Promise<void>;
+  readonly applyEffort: (model: string, effort: string) => Promise<void>;
+}): CommandView {
+  return {
+    placeholder: `Choose effort for ${options.modelTitle}…`,
+    entries: options.efforts.map((effort) => {
+      const label = reasoningEffortLabel(effort);
+      return {
+        id: `effort:${options.model}:${effort}`,
+        section: "model" as const,
+        label,
+        hint: effort === options.currentEffort ? "current" : undefined,
+        icon: SlidersHorizontal,
+        run: async () => {
+          const switchModel = !options.isCurrentModel;
+          const changeEffort = effort !== options.currentEffort;
+          if (!switchModel && !changeEffort) return;
+          try {
+            if (switchModel) await options.applyModel(options.model);
+            if (changeEffort) await options.applyEffort(options.model, effort);
+          } catch (error) {
+            showNotice(
+              {
+                title: switchModel
+                  ? "Couldn’t switch the model"
+                  : "Couldn’t update reasoning effort",
+                detail: reportActionFailure(
+                  switchModel ? "switch chat model" : "update reasoning effort",
+                  error,
+                  { context: { model: options.model, effort } }
+                ),
+                status: { word: "failed", tone: "danger" }
+              },
+              switchModel ? "default-model-fail" : "reasoning-effort-fail"
+            );
+          }
+        },
+        search: `${effort.toLowerCase()} ${label.toLowerCase()} effort reasoning`
+      };
+    })
+  };
+}
+
 export function buildProviderView(
   providers: ReadonlyArray<ModelProvider>,
   currentModel: string | undefined,
-  applyModel: (model: string) => Promise<void>
+  reasoningByModel: Readonly<Record<string, string>>,
+  applyModel: (model: string) => Promise<void>,
+  applyEffort: (model: string, effort: string) => Promise<void>
 ): CommandView {
   return {
     placeholder: "Filter providers…",
@@ -29,7 +104,14 @@ export function buildProviderView(
       hint: `${countOf(provider.models.length, "model")}`,
       icon: Layers,
       children: () =>
-        buildModelView(providerName(provider), provider.models, currentModel, applyModel),
+        buildModelView(
+          providerName(provider),
+          provider.models,
+          currentModel,
+          reasoningByModel,
+          applyModel,
+          applyEffort
+        ),
       search: `${provider.id.toLowerCase()} ${providerName(provider).toLowerCase()} provider`
     }))
   };
@@ -39,20 +121,44 @@ function buildModelView(
   provider: string,
   models: ReadonlyArray<ModelOption>,
   currentModel: string | undefined,
-  applyModel: (model: string) => Promise<void>
+  reasoningByModel: Readonly<Record<string, string>>,
+  applyModel: (model: string) => Promise<void>,
+  applyEffort: (model: string, effort: string) => Promise<void>
 ): CommandView {
   return {
     placeholder: `Filter ${provider} models…`,
     entries: models.map((option) => {
       const model = option.id;
-      return {
+      const title = modelName(option);
+      const isCurrent = model === currentModel;
+      const currentEffort = reasoningByModel[model] ?? null;
+      const shared = {
         id: `model:${model}`,
         section: "model" as const,
-        label: modelName(option),
-        hint: model === currentModel ? "current" : undefined,
+        label: title,
+        hint: isCurrent ? "current" : undefined,
         icon: Bot,
+        search: `${model.toLowerCase()} ${title.toLowerCase()} model`
+      };
+      if (option.reasoningEfforts.length > 1) {
+        return {
+          ...shared,
+          children: () =>
+            buildEffortView({
+              model,
+              modelTitle: title,
+              efforts: option.reasoningEfforts,
+              currentEffort,
+              isCurrentModel: isCurrent,
+              applyModel,
+              applyEffort
+            })
+        };
+      }
+      return {
+        ...shared,
         run: async () => {
-          if (model === currentModel) return;
+          if (isCurrent) return;
           try {
             await applyModel(model);
           } catch (error) {
@@ -67,8 +173,7 @@ function buildModelView(
               "default-model-fail"
             );
           }
-        },
-        search: `${model.toLowerCase()} ${modelName(option).toLowerCase()} model`
+        }
       };
     })
   };

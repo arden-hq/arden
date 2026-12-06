@@ -16,6 +16,7 @@ import type { ModelCatalog, ModelProvider } from "@arden-hq/protocol/models";
 import { OverlayLayerScope, useOverlayLayer, type LayerHandle } from "@/lib/dom/overlayStack";
 import { serverModelsRemote } from "@/stores/server-lists";
 import { pickModelName } from "@/components/domain/modelPickerOptions";
+import { reasoningEffortLabel } from "@/lib/models/modelNames";
 import { CORNER } from "@/components/layout/corners";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { type BlockEdge } from "@/lib/dom/placement";
@@ -27,17 +28,6 @@ const PICKER_POSITIONING = {
 } as const;
 
 const PICKER_POPUP_MOTION = "model-picker__popup-motion";
-
-const REASONING_EFFORT_LABELS: Record<string, string> = {
-  none: "Off",
-  minimal: "Minimal",
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "Extra high",
-  max: "Max",
-  ultra: "Ultra"
-};
 
 function usePickerOverlay(
   open: boolean,
@@ -74,11 +64,6 @@ function useHeldSide(popup: HTMLDivElement | null): BlockEdge | undefined {
 function useModelName(): (model: string) => string {
   const catalog = serverModelsRemote.useValue();
   return useMemo(() => (model: string) => pickModelName(model, catalog), [catalog]);
-}
-
-function reasoningEffortLabel(effort: string | null): string {
-  if (effort === null) return "Model default";
-  return REASONING_EFFORT_LABELS[effort] ?? `${effort.slice(0, 1).toUpperCase()}${effort.slice(1)}`;
 }
 
 function ModelCatalog({
