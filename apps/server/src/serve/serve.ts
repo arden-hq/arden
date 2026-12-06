@@ -425,26 +425,12 @@ const applySettings = async ({
       }
     ]
   })()
-  const compaction = settings.compaction
-  const limits: IntelligenceSettingsPatch = [
-    ...subAgentLimits,
-    ...(compaction?.threshold === undefined
-      ? []
-      : [{ kind: INTELLIGENCE_SETTINGS_CHANGE.compactionThreshold, value: compaction.threshold }]),
-    ...(compaction?.keepRatio === undefined
-      ? []
-      : [{ kind: INTELLIGENCE_SETTINGS_CHANGE.compactionKeepRatio, value: compaction.keepRatio }]),
-    ...(compaction?.summaryMaxTokens === undefined
-      ? []
-      : [
-          {
-            kind: INTELLIGENCE_SETTINGS_CHANGE.summaryMaxTokens,
-            value: compaction.summaryMaxTokens
-          }
-        ])
-  ]
-  if (limits.length > 0)
-    await call("/settings/intelligence", "PATCH", intelligenceSettingsRequests.update(limits))
+  if (subAgentLimits.length > 0)
+    await call(
+      "/settings/intelligence",
+      "PATCH",
+      intelligenceSettingsRequests.update(subAgentLimits)
+    )
 
   if (settings.workspace !== undefined) {
     const allowed = await rule(PERMISSION_RULE_DECISION.allow, {

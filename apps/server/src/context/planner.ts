@@ -37,13 +37,22 @@ import { TIME_SINCE_LAST_MESSAGE_CONTEXT } from "./idle-gap.js"
 
 const HANDOFF_BYTES_PER_TOKEN = 3
 
-const DEFAULT_COMPACTION_KEEP_RATIO = 0.2
+export const COMPACTION_KEEP_RATIO = 0.2
 const MEDIA_BLOCK_PLACEHOLDER_BYTES = 16
 const MAX_PROMPT_HEADROOM_TOKENS = 2_000
 const HANDOFF_BYTES_PER_WORD = 6
+const MIN_SUMMARY_TARGET_TOKENS = 1_500
+const MAX_SUMMARY_TARGET_TOKENS = 3_000
+const SUMMARY_TARGET_WINDOW_SHARE = 0.01
 const OMITTED_HISTORY = "[oldest history omitted because it did not fit the summarizer context]"
 const OMITTED_MIDDLE = "[middle history omitted because it did not fit the summarizer context]"
 const FIT_HEAD_SHARE = 0.25
+
+export const defaultCompactionSummaryTargetTokens = (contextWindow: number): number =>
+  Math.min(
+    MAX_SUMMARY_TARGET_TOKENS,
+    Math.max(MIN_SUMMARY_TARGET_TOKENS, Math.floor(contextWindow * SUMMARY_TARGET_WINDOW_SHARE))
+  )
 
 export const COMPACTION_SUMMARY_FAILURE = {
   length: "length",
@@ -421,7 +430,7 @@ const closeToolUnits = (
 export const planCompaction = (
   messages: ReadonlyArray<StoredMessageEnvelope>,
   ownerWords: ReadonlySet<string>,
-  keepRatio = DEFAULT_COMPACTION_KEEP_RATIO,
+  keepRatio = COMPACTION_KEEP_RATIO,
   keepCallIds: ReadonlySet<string> = new Set()
 ): CompactionPlan | null => {
   if (!Number.isFinite(keepRatio) || keepRatio <= 0 || keepRatio > 1) {

@@ -37,21 +37,6 @@ function intelligenceSettingsPatch(
       kind: INTELLIGENCE_SETTINGS_CHANGE.maxConcurrentWorkers,
       value: edited.max_concurrent_workers
     });
-  if (edited.compaction_threshold !== undefined)
-    changes.push({
-      kind: INTELLIGENCE_SETTINGS_CHANGE.compactionThreshold,
-      value: edited.compaction_threshold
-    });
-  if (edited.compaction_keep_ratio !== undefined)
-    changes.push({
-      kind: INTELLIGENCE_SETTINGS_CHANGE.compactionKeepRatio,
-      value: edited.compaction_keep_ratio
-    });
-  if (edited.summary_max_tokens !== undefined)
-    changes.push({
-      kind: INTELLIGENCE_SETTINGS_CHANGE.summaryMaxTokens,
-      value: edited.summary_max_tokens
-    });
   return changes;
 }
 

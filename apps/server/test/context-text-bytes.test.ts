@@ -8,12 +8,13 @@ import {
   type ModelProviderRequest
 } from "@arden-hq/loop"
 import { CONTEXT_COMPACTION_STATUS } from "@arden-hq/protocol/context"
-import { DEFAULT_INTELLIGENCE_SETTINGS, DEFAULT_LIMIT_SETTINGS } from "@arden-hq/protocol/settings"
+import { DEFAULT_LIMIT_SETTINGS } from "@arden-hq/protocol/settings"
 import { Effect, Layer } from "effect"
 import { describe, expect, it } from "vitest"
 import { DATA_LOCATION, ServerConfig, type ServerConfigShape } from "../src/config/service.js"
 import { TIME_SINCE_LAST_MESSAGE_CONTEXT } from "../src/context/idle-gap.js"
 import {
+  defaultCompactionSummaryTargetTokens,
   estimateHistoryTokens,
   messageTextBytes,
   messagesTextBytes,
@@ -37,7 +38,7 @@ import {
 import { ChatEventStore } from "../src/persistence/events/store.js"
 import { makeSettingsRuntime } from "../src/persistence/models/settings.js"
 import { ModelStore } from "../src/persistence/models/store.js"
-import { IntelligenceSettingsStore, LimitSettingsStore } from "../src/persistence/settings/store.js"
+import { LimitSettingsStore } from "../src/persistence/settings/store.js"
 import type { StoredMessageEnvelope } from "../src/persistence/transcript/model.js"
 import { UsageStore } from "../src/persistence/usage/store.js"
 import { Diagnostics } from "../src/runtime/diagnostics.js"
@@ -186,12 +187,6 @@ const makeDepsLayer = (options: {
       ModelCatalog,
       partialService<ModelCatalog["Service"]>("ModelCatalog", {
         installed: () => makeSettingsRuntime(testHost(options.modelId))
-      })
-    ),
-    Layer.succeed(
-      IntelligenceSettingsStore,
-      partialService<IntelligenceSettingsStore["Service"]>("IntelligenceSettingsStore", {
-        settings: () => Effect.succeed(DEFAULT_INTELLIGENCE_SETTINGS)
       })
     ),
     Layer.succeed(
@@ -576,7 +571,7 @@ describe("I-06 Fix 4: messageTextBytes excludes opaque blobs across planning and
     }).toEqual({
       cacheScope: "tree-warm",
       reasoningEffort: "medium",
-      maxOutputTokens: DEFAULT_INTELLIGENCE_SETTINGS.summaryMaxTokens + 32_768
+      maxOutputTokens: defaultCompactionSummaryTargetTokens(1_000_000) + 32_768
     })
   })
 })

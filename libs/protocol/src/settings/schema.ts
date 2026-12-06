@@ -5,10 +5,7 @@ export const INTELLIGENCE_SETTINGS_CHANGE = {
   assistantName: "assistant_name",
   maxAgentDepth: "max_agent_depth",
   maxConcurrentAgents: "max_concurrent_agents",
-  maxConcurrentWorkers: "max_concurrent_workers",
-  compactionThreshold: "compaction_threshold",
-  compactionKeepRatio: "compaction_keep_ratio",
-  summaryMaxTokens: "summary_max_tokens"
+  maxConcurrentWorkers: "max_concurrent_workers"
 } as const
 
 const MaxAgentDepthSchema = Schema.Int.check(
@@ -23,18 +20,6 @@ const MaxConcurrentWorkersSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(1),
   Schema.isLessThanOrEqualTo(32)
 )
-const CompactionThresholdSchema = Schema.Number.check(
-  Schema.isGreaterThanOrEqualTo(0.1),
-  Schema.isLessThanOrEqualTo(1)
-)
-const CompactionKeepRatioSchema = Schema.Number.check(
-  Schema.isGreaterThan(0),
-  Schema.isLessThanOrEqualTo(1)
-)
-const SummaryMaxTokensSchema = Schema.Int.check(
-  Schema.isGreaterThanOrEqualTo(256),
-  Schema.isLessThanOrEqualTo(8_000)
-)
 const AssistantNameSchema = Schema.Trim.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(40),
@@ -45,20 +30,14 @@ export const IntelligenceSettingsSchema = Schema.Struct({
   assistantName: AssistantNameSchema,
   maxAgentDepth: MaxAgentDepthSchema,
   maxConcurrentAgents: MaxConcurrentAgentsSchema,
-  maxConcurrentWorkers: MaxConcurrentWorkersSchema,
-  compactionThreshold: CompactionThresholdSchema,
-  compactionKeepRatio: CompactionKeepRatioSchema,
-  summaryMaxTokens: SummaryMaxTokensSchema
+  maxConcurrentWorkers: MaxConcurrentWorkersSchema
 })
 
 export const IntelligenceSettingsWireSchema = Schema.Struct({
   assistant_name: AssistantNameSchema,
   max_agent_depth: MaxAgentDepthSchema,
   max_concurrent_agents: MaxConcurrentAgentsSchema,
-  max_concurrent_workers: MaxConcurrentWorkersSchema,
-  compaction_threshold: CompactionThresholdSchema,
-  compaction_keep_ratio: CompactionKeepRatioSchema,
-  summary_max_tokens: SummaryMaxTokensSchema
+  max_concurrent_workers: MaxConcurrentWorkersSchema
 })
 
 export type IntelligenceSettingsWire = typeof IntelligenceSettingsWireSchema.Type
@@ -79,18 +58,6 @@ const IntelligenceSettingsChangeSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(INTELLIGENCE_SETTINGS_CHANGE.maxConcurrentWorkers),
     value: MaxConcurrentWorkersSchema
-  }),
-  Schema.Struct({
-    kind: Schema.Literal(INTELLIGENCE_SETTINGS_CHANGE.compactionThreshold),
-    value: CompactionThresholdSchema
-  }),
-  Schema.Struct({
-    kind: Schema.Literal(INTELLIGENCE_SETTINGS_CHANGE.compactionKeepRatio),
-    value: CompactionKeepRatioSchema
-  }),
-  Schema.Struct({
-    kind: Schema.Literal(INTELLIGENCE_SETTINGS_CHANGE.summaryMaxTokens),
-    value: SummaryMaxTokensSchema
   })
 ])
 
@@ -115,12 +82,6 @@ const applyIntelligenceChange = (
       return { ...settings, maxConcurrentAgents: change.value }
     case INTELLIGENCE_SETTINGS_CHANGE.maxConcurrentWorkers:
       return { ...settings, maxConcurrentWorkers: change.value }
-    case INTELLIGENCE_SETTINGS_CHANGE.compactionThreshold:
-      return { ...settings, compactionThreshold: change.value }
-    case INTELLIGENCE_SETTINGS_CHANGE.compactionKeepRatio:
-      return { ...settings, compactionKeepRatio: change.value }
-    case INTELLIGENCE_SETTINGS_CHANGE.summaryMaxTokens:
-      return { ...settings, summaryMaxTokens: change.value }
   }
 }
 
@@ -133,10 +94,7 @@ export const DEFAULT_INTELLIGENCE_SETTINGS: IntelligenceSettings = Object.freeze
   assistantName: "Arden",
   maxAgentDepth: 3,
   maxConcurrentAgents: 4,
-  maxConcurrentWorkers: 4,
-  compactionThreshold: 0.8,
-  compactionKeepRatio: 0.2,
-  summaryMaxTokens: 1_500
+  maxConcurrentWorkers: 4
 })
 
 export const decodeIntelligenceSettingsPatchRequestEffect = (

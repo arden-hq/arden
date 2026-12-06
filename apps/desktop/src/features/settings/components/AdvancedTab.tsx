@@ -19,22 +19,15 @@ import { useAutosave } from "@/features/settings/lib/useAutosave";
 const ADVANCED_KEYS = [
   "max_agent_depth",
   "max_concurrent_agents",
-  "max_concurrent_workers",
-  "compaction_threshold",
-  "compaction_keep_ratio",
-  "summary_max_tokens"
+  "max_concurrent_workers"
 ] as const;
 const DEFAULT_ADVANCED_WIRE: IntelligenceSettingsWire = {
   assistant_name: DEFAULT_INTELLIGENCE_SETTINGS.assistantName,
   max_agent_depth: DEFAULT_INTELLIGENCE_SETTINGS.maxAgentDepth,
   max_concurrent_agents: DEFAULT_INTELLIGENCE_SETTINGS.maxConcurrentAgents,
-  max_concurrent_workers: DEFAULT_INTELLIGENCE_SETTINGS.maxConcurrentWorkers,
-  compaction_threshold: DEFAULT_INTELLIGENCE_SETTINGS.compactionThreshold,
-  compaction_keep_ratio: DEFAULT_INTELLIGENCE_SETTINGS.compactionKeepRatio,
-  summary_max_tokens: DEFAULT_INTELLIGENCE_SETTINGS.summaryMaxTokens
+  max_concurrent_workers: DEFAULT_INTELLIGENCE_SETTINGS.maxConcurrentWorkers
 };
 const SUB_AGENT_STOPS = ["Off", "One level", "Two levels"] as const;
-const toPercent = (fraction: number): number => Math.round(fraction * 100);
 
 export function AdvancedTab(): React.JSX.Element {
   const settings = useAutosave<IntelligenceSettingsWire>({
@@ -97,37 +90,6 @@ export function AdvancedTab(): React.JSX.Element {
             max={32}
             unit="count"
             onChange={(max_concurrent_workers) => settings.edit({ max_concurrent_workers })}
-          />
-        </SettingsRows>
-      </Section>
-      <Section label="Summarizing long chats">
-        <SettingsRows>
-          <SettingsSliderRow
-            title="Summarize when context is full"
-            value={draft === null ? null : toPercent(draft.compaction_threshold)}
-            min={10}
-            max={100}
-            step={5}
-            unit="percent"
-            onChange={(percent) => settings.edit({ compaction_threshold: percent / 100 })}
-          />
-          <SettingsSliderRow
-            title="Keep newest messages as written"
-            value={draft === null ? null : toPercent(draft.compaction_keep_ratio)}
-            min={5}
-            max={100}
-            step={5}
-            unit="percent"
-            onChange={(percent) => settings.edit({ compaction_keep_ratio: percent / 100 })}
-          />
-          <SettingsSliderRow
-            title="Summary length"
-            value={draft?.summary_max_tokens ?? null}
-            min={256}
-            max={8_000}
-            step={128}
-            unit={{ spelled: "tokens", one: "token" }}
-            onChange={(summary_max_tokens) => settings.edit({ summary_max_tokens })}
           />
         </SettingsRows>
       </Section>

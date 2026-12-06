@@ -103,10 +103,7 @@ const intelligenceResponse = (settings: IntelligenceSettings) => ({
   assistant_name: settings.assistantName,
   max_agent_depth: settings.maxAgentDepth,
   max_concurrent_agents: settings.maxConcurrentAgents,
-  max_concurrent_workers: settings.maxConcurrentWorkers,
-  compaction_threshold: settings.compactionThreshold,
-  compaction_keep_ratio: settings.compactionKeepRatio,
-  summary_max_tokens: settings.summaryMaxTokens
+  max_concurrent_workers: settings.maxConcurrentWorkers
 })
 
 const procedureId = { id: Schema.String }

@@ -341,7 +341,7 @@ export const sqliteStoresOnWriter = (
       }).pipe(
         Effect.mapError((cause) => initError("Could not construct model settings storage", cause))
       )
-      const models = makeModelStore({ writer, catalog, intelligence })
+      const models = makeModelStore({ writer, catalog })
       const journalRuntime = yield* makeJournalRuntime(sql, {
         initialize: false,
         subscriberCapacity: 4_096,

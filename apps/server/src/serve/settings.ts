@@ -85,19 +85,6 @@ const SettingsSchema = Schema.Struct({
     })
   ),
   approvalMode: Schema.optionalKey(Schema.Literals(APPROVAL_MODES)),
-  compaction: Schema.optionalKey(
-    Schema.Struct({
-      threshold: Schema.optionalKey(
-        Schema.Number.check(Schema.isGreaterThanOrEqualTo(0.1), Schema.isLessThanOrEqualTo(1))
-      ),
-      keepRatio: Schema.optionalKey(
-        Schema.Number.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(1))
-      ),
-      summaryMaxTokens: Schema.optionalKey(
-        Schema.Int.check(Schema.isGreaterThanOrEqualTo(256), Schema.isLessThanOrEqualTo(8_000))
-      )
-    })
-  ),
   workspace: Schema.optionalKey(absolute),
   userFacing: Schema.optionalKey(Schema.Boolean),
   memory: Schema.optionalKey(Schema.Boolean),

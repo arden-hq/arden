@@ -147,8 +147,7 @@ it("a configured server starts with its settings in place and publishes its acce
       skillRoots: [],
       idleCompactionAfterMs: 0,
       helperModel: "small-model",
-      approvalMode: "allow",
-      compaction: { threshold: 0.6, summaryMaxTokens: 2000 }
+      approvalMode: "allow"
     }),
     startServerWithLocalAccess,
     { SERVE_TEST_KEY: "not-a-real-key" }
@@ -188,9 +187,7 @@ it("a configured server starts with its settings in place and publishes its acce
 
     expect(await get("/settings/intelligence")).toMatchObject({
       max_agent_depth: 1,
-      max_concurrent_agents: 1,
-      compaction_threshold: 0.6,
-      summary_max_tokens: 2000
+      max_concurrent_agents: 1
     })
     const { automations } = Schema.decodeUnknownSync(
       Schema.Struct({ automations: Schema.Array(Schema.Struct({ enabled: Schema.Boolean })) })

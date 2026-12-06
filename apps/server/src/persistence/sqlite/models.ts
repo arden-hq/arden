@@ -5,7 +5,6 @@ import { Effect, Result, Schema } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { ModelCatalogError, type ModelCatalog } from "../../models/catalog.js"
 import { ModelStore, ModelStoreError, type ModelStoreOperation } from "../models/store.js"
-import type { IntelligenceSettingsStore } from "../settings/store.js"
 import {
   applyPatch,
   emptySnapshot,
@@ -167,11 +166,9 @@ export const readModelSelection = Effect.fn("SqliteModelStore.readSelection")(fu
 
 export const makeModelStore = ({
   writer,
-  catalog,
-  intelligence
+  catalog
 }: Pick<PersistenceDeps, "writer"> & {
   readonly catalog: ModelCatalog["Service"]
-  readonly intelligence: IntelligenceSettingsStore["Service"]
 }): ModelStore["Service"] => {
   const sql = writer.sql
   const currentRuntime = () =>
@@ -310,14 +307,11 @@ export const makeModelStore = ({
       const selected = runtime.models.get(modelId)
       if (selected === undefined)
         return yield* error("context_budget", "unavailable", `Model ${modelId} is not available`)
-      const controls = yield* intelligence
-        .settings()
-        .pipe(Effect.mapError(preserve("context_budget", "Could not read intelligence settings")))
       return {
         kind: CONTEXT_LIMIT.resolved,
         model: selected.id,
         hard_limit: selected.context.hardLimit,
-        compaction_trigger: Math.floor(selected.context.hardLimit * controls.compactionThreshold),
+        compaction_trigger: selected.context.compactionTrigger,
         input_tokens: valid.inputTokens,
         message_count: valid.messageCount
       }

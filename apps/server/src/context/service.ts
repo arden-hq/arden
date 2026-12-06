@@ -29,11 +29,7 @@ import {
 import { STORE_REASON } from "../persistence/errors.js"
 import { ChatEventStore, type ChatEventStoreError } from "../persistence/events/store.js"
 import { ModelStore, type ModelStoreError } from "../persistence/models/store.js"
-import {
-  IntelligenceSettingsStore,
-  LimitSettingsStore,
-  type IntelligenceSettingsStoreError
-} from "../persistence/settings/store.js"
+import { LimitSettingsStore } from "../persistence/settings/store.js"
 import {
   COMPACTION_KIND,
   type StoredMessageEnvelope,
@@ -44,8 +40,10 @@ import { currentMillis } from "../runtime/clock.js"
 import { Diagnostics } from "../runtime/diagnostics.js"
 import { operationalCauseText } from "../runtime/operational-events.js"
 import {
+  COMPACTION_KEEP_RATIO,
   compactionPromptHeadroom,
   compactionTargetTokens,
+  defaultCompactionSummaryTargetTokens,
   estimateHistoryTokens,
   handoffContent,
   messagesTextBytes,
@@ -97,11 +95,7 @@ const mapCompactionError = (
   operation: CompactionOperation,
   sessionId: string | undefined,
   runId: string | undefined,
-  cause:
-    | ContextCompactionStoreError
-    | ModelStoreError
-    | IntelligenceSettingsStoreError
-    | ChatEventStoreError
+  cause: ContextCompactionStoreError | ModelStoreError | ChatEventStoreError
 ): ContextCompactionError => {
   let reason: ContextCompactionError["reason"] = "storage"
   if (cause._tag === "ContextCompactionStoreError") {
@@ -171,11 +165,14 @@ export type IdleCompactionDecision =
     }
 
 const MIN_IDLE_INPUT_TOKENS = 64_000
+const MAX_IDLE_INPUT_TOKENS = 200_000
 const MIN_IDLE_WINDOW_SHARE = 0.4
 const IDLE_LATE_MS = 60_000
 
 const idleMinInputTokens = (hardLimit: number | undefined): number =>
-  hardLimit === undefined ? MIN_IDLE_INPUT_TOKENS : Math.floor(hardLimit * MIN_IDLE_WINDOW_SHARE)
+  hardLimit === undefined
+    ? MIN_IDLE_INPUT_TOKENS
+    : Math.min(MAX_IDLE_INPUT_TOKENS, Math.floor(hardLimit * MIN_IDLE_WINDOW_SHARE))
 
 const replayedAssistant = ({
   content,
@@ -291,7 +288,7 @@ export class IdleCompactionQueue {
     if (input.request.responseFormat !== undefined) return "structured output request"
     if (input.request.cacheScope === undefined) return "request has no cache scope"
     if ((input.response.usage.cache_read_tokens ?? 0) === 0) return "no cache read"
-    if (inputTokens < minTokens) return "under 40% of context window"
+    if (inputTokens < minTokens) return "below idle compaction threshold"
     return undefined
   }
 
@@ -382,7 +379,6 @@ export const makeIdleCompactor = Effect.fn("ContextCompaction.makeIdleCompactor"
     const models = yield* ModelStore
     const catalog = yield* ModelCatalog
     const store = yield* ContextCompactionStore
-    const intelligence = yield* IntelligenceSettingsStore
     const limits = yield* LimitSettingsStore
     const usage = yield* UsageStore
     const compact = Effect.fn("ContextCompaction.idle")(function* (
@@ -418,12 +414,7 @@ export const makeIdleCompactor = Effect.fn("ContextCompaction.makeIdleCompactor"
         })
         if (quota.kind !== QUOTA_DECISION.admit) return skip(`quota paused: ${quota.reason}`)
       }
-      const controls = yield* intelligence.settings()
-      const plan = planCompaction(
-        snapshot.messages,
-        snapshot.ownerWords,
-        controls.compactionKeepRatio
-      )
+      const plan = planCompaction(snapshot.messages, snapshot.ownerWords, COMPACTION_KEEP_RATIO)
       if (plan === null) return skip("nothing to compact")
       if (plan.sourceText.length === 0) return skip("no new conversation to compact")
       const cachedRequest = replayPrefix(candidate, {
@@ -453,14 +444,11 @@ export const makeIdleCompactor = Effect.fn("ContextCompaction.makeIdleCompactor"
         messageCount: snapshot.messages.length
       })
       if (candidate.inputTokens < idleMinInputTokens(budget.hard_limit))
-        return skip("under 40% of context window")
+        return skip("below idle compaction threshold")
       const modelDefinition = catalog.installed().models.get(modelId)
       const outputCap = modelDefinition?.context.outputCap
-      const targetTokens = compactionTargetTokens(
-        controls.summaryMaxTokens,
-        budget.hard_limit,
-        outputCap
-      )
+      const summaryTargetTokens = defaultCompactionSummaryTargetTokens(budget.hard_limit)
+      const targetTokens = compactionTargetTokens(summaryTargetTokens, budget.hard_limit, outputCap)
       const minWarmOutput = compactionMinimumWarmOutput({
         targetTokens,
         contextWindow: budget.hard_limit,
@@ -503,7 +491,7 @@ export const makeIdleCompactor = Effect.fn("ContextCompaction.makeIdleCompactor"
               sourceSessionRef: snapshot.sourceSessionRef,
               sourceText: plan.sourceText,
               contextWindow: budget.hard_limit,
-              summaryTargetTokens: controls.summaryMaxTokens,
+              summaryTargetTokens,
               outputCap,
               replacedBytes: messagesTextBytes(plan.source),
               rewriteOversized: false,
@@ -686,7 +674,6 @@ export class ContextCompaction extends Context.Service<
           idleMinInputTokens(catalog.installed().models.get(modelId)?.context.hardLimit),
         report
       })
-      const intelligence = yield* IntelligenceSettingsStore
       const events = yield* ChatEventStore
       const usage = yield* UsageStore
 
@@ -694,7 +681,6 @@ export class ContextCompaction extends Context.Service<
         operation: CompactionOperation,
         snapshot: ContextCompactionSnapshot,
         plan: CompactionPlan,
-        maxOutputTokens: number,
         signal?: AbortSignal
       ) {
         const route = modelProvider.current()
@@ -765,7 +751,7 @@ export class ContextCompaction extends Context.Service<
                   sourceText: plan.sourceText,
                   ...(plan.priorSummary === undefined ? {} : { priorSummary: plan.priorSummary }),
                   contextWindow: budget.hard_limit,
-                  summaryTargetTokens: maxOutputTokens,
+                  summaryTargetTokens: defaultCompactionSummaryTargetTokens(budget.hard_limit),
                   outputCap: modelDefinition?.context.outputCap,
                   replacedBytes: messagesTextBytes(plan.source),
                   ...(signal === undefined ? {} : { signal }),
@@ -826,18 +812,7 @@ export class ContextCompaction extends Context.Service<
         if (snapshot === null) {
           return { status: "no_session", message: "Nothing to compact in this chat yet." } as const
         }
-        const controls = yield* intelligence
-          .settings()
-          .pipe(
-            Effect.mapError((cause) =>
-              mapCompactionError("manual", snapshot.sessionId, undefined, cause)
-            )
-          )
-        const plan = planCompaction(
-          snapshot.messages,
-          snapshot.ownerWords,
-          controls.compactionKeepRatio
-        )
+        const plan = planCompaction(snapshot.messages, snapshot.ownerWords, COMPACTION_KEEP_RATIO)
         if (plan === null) {
           return {
             status: "nothing_to_compact",
@@ -845,7 +820,7 @@ export class ContextCompaction extends Context.Service<
             messageCount: snapshot.messages.length
           } as const
         }
-        const summary = yield* summarize("manual", snapshot, plan, controls.summaryMaxTokens)
+        const summary = yield* summarize("manual", snapshot, plan)
         const committed = yield* commit("manual", snapshot, plan, summary)
         return {
           status: "compacted",
@@ -899,17 +874,10 @@ export class ContextCompaction extends Context.Service<
                 mapCompactionError("automatic", undefined, undefined, cause)
               )
             ))
-        const controls = yield* intelligence
-          .settings()
-          .pipe(
-            Effect.mapError((cause) =>
-              mapCompactionError("automatic", input.sessionId, undefined, cause)
-            )
-          )
         const plan = planCompaction(
           snapshot.messages,
           snapshot.ownerWords,
-          controls.compactionKeepRatio,
+          COMPACTION_KEEP_RATIO,
           input.pendingCallIds
         )
         if (plan === null) return null
@@ -937,13 +905,7 @@ export class ContextCompaction extends Context.Service<
           )
 
         const compact = Effect.gen(function* () {
-          const summary = yield* summarize(
-            "automatic",
-            snapshot,
-            plan,
-            controls.summaryMaxTokens,
-            input.signal
-          )
+          const summary = yield* summarize("automatic", snapshot, plan, input.signal)
           return yield* commit("automatic", snapshot, plan, summary, compactionId)
         })
         const committed = yield* compact.pipe(

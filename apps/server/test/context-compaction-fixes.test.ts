@@ -7,7 +7,7 @@ import {
   type ModelProvider,
   type ModelProviderRequest
 } from "@arden-hq/loop"
-import { DEFAULT_INTELLIGENCE_SETTINGS, DEFAULT_LIMIT_SETTINGS } from "@arden-hq/protocol/settings"
+import { DEFAULT_LIMIT_SETTINGS } from "@arden-hq/protocol/settings"
 import { Effect, Layer } from "effect"
 import { describe, expect, it } from "vitest"
 import { DATA_LOCATION, ServerConfig, type ServerConfigShape } from "../src/config/service.js"
@@ -36,7 +36,7 @@ import { ContextCompactionStore } from "../src/persistence/compaction/store.js"
 import { ChatEventStore } from "../src/persistence/events/store.js"
 import { makeSettingsRuntime } from "../src/persistence/models/settings.js"
 import { ModelStore } from "../src/persistence/models/store.js"
-import { IntelligenceSettingsStore, LimitSettingsStore } from "../src/persistence/settings/store.js"
+import { LimitSettingsStore } from "../src/persistence/settings/store.js"
 import { UsageStore } from "../src/persistence/usage/store.js"
 import { PROMPTS } from "../src/prompts/catalog.js"
 import { Diagnostics } from "../src/runtime/diagnostics.js"
@@ -208,14 +208,6 @@ const makeIdleLayer = (options: {
         ModelCatalog,
         partialService<ModelCatalog["Service"]>("ModelCatalog", {
           installed: () => makeSettingsRuntime(testHost(options.modelId, options.hardLimit))
-        })
-      )
-    ),
-    Layer.provide(
-      Layer.succeed(
-        IntelligenceSettingsStore,
-        partialService<IntelligenceSettingsStore["Service"]>("IntelligenceSettingsStore", {
-          settings: () => Effect.succeed(DEFAULT_INTELLIGENCE_SETTINGS)
         })
       )
     ),
@@ -518,13 +510,13 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
         service.rememberRequest(
           makeIdleRequest(provider, "gemini-4-neon", "s-under", {
             prompt: 20_000,
-            cacheRead: 180_000
+            cacheRead: 160_000
           })
         )
         service.rememberRequest(
           makeIdleRequest(provider, "gemini-4-neon", "s-over", {
             prompt: 20_000,
-            cacheRead: 420_000
+            cacheRead: 200_000
           })
         )
         yield* Effect.yieldNow
@@ -543,7 +535,7 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
     )
     expect(decisions.find((d) => d.sessionId === "s-under")).toMatchObject({
       decision: "skipped",
-      reason: "under 40% of context window"
+      reason: "below idle compaction threshold"
     })
     expect(decisions.find((d) => d.sessionId === "s-over")).toMatchObject({ decision: "queued" })
   })

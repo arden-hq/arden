@@ -171,6 +171,29 @@ export const makeEmbeddingSettingsStore = Effect.fn("SqliteEmbeddingSettingsStor
 
 export const makeIntelligenceSettingsStore = Effect.fn("SqliteIntelligenceSettingsStore.make")(
   function* ({ writer }: Pick<PersistenceDeps, "writer">) {
+    yield* writer
+      .run(
+        writer.sql`UPDATE monitor_state
+          SET state = json_remove(state, '$.compactionThreshold', '$.compactionKeepRatio', '$.summaryMaxTokens')
+          WHERE namespace = 'intelligence_settings'
+            AND json_valid(state)
+            AND (
+              json_type(state, '$.compactionThreshold') IS NOT NULL
+              OR json_type(state, '$.compactionKeepRatio') IS NOT NULL
+              OR json_type(state, '$.summaryMaxTokens') IS NOT NULL
+            )`
+      )
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new IntelligenceSettingsStoreError({
+              operation: "settings",
+              reason: "storage",
+              message: "Could not retire legacy compaction settings",
+              cause
+            })
+        )
+      )
     const document = yield* makeSettingsDocument({
       writer,
       namespace: "intelligence_settings",
