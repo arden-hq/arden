@@ -564,6 +564,32 @@ it("counts helper low-risk browser allows across browser_act and browser_steps p
       yield* seed("c5", "browser_act", "https://x.com", "low", "external_send", 0)
       yield* seed("c6", "browser_act", "https://x.com", "low", "none", 1)
       yield* seed("c7", "browser_act", "https://other.com", "low", "none", 0)
+      const secondSession = yield* (yield* SessionStore).create({
+        name: "Second chat",
+        spaceId: chat.spaceId
+      })
+      const otherRun = yield* (yield* ChatWriteStore).start({
+        sessionId: secondSession.sessionId,
+        clientId: "said-2",
+        requestHash: "said-2",
+        assistantMessageId: "reply-2",
+        message: {
+          message_id: "said-2",
+          client_id: "said-2",
+          content: "another turn",
+          created_at: new Date().toISOString(),
+          role: ROLE.user
+        }
+      })
+      if (otherRun._tag !== "Started") return yield* Effect.die("Expected second run")
+      yield* sql`INSERT INTO tool_calls (
+          run_id, session_id, tool_call_id, tool_name, arguments_json,
+          changes_state, status, result_json, started_at, ended_at
+        ) VALUES (
+          ${otherRun.runId}, ${secondSession.sessionId}, 'c1', 'browser_act',
+          ${JSON.stringify({ origin: "https://x.com", action: "click" })},
+          1, 'completed', '{}', '2026-12-06T10:01:00.000Z', '2026-12-06T10:01:00.000Z'
+        )`
 
       const history = yield* permissions.offerHistory(chat.runId, {
         kind: "site",

@@ -262,6 +262,13 @@ const operationTabRef = (operation: BrowserRequest["operation"]): string | undef
   return operation.tabRef
 }
 
+const isOutcomeUnknownOutput = (value: unknown): boolean => {
+  if (!Predicate.isObject(value) || Array.isArray(value)) return false
+  const data = value["data"]
+  if (!Predicate.isObject(data) || Array.isArray(data)) return false
+  return data["outcome_unknown"] === true || data["stopped_reason"] === "outcome_unknown"
+}
+
 const runBrowser = async (
   browser: BrowserClient["Service"],
   sessionId: string,
@@ -274,7 +281,9 @@ const runBrowser = async (
   const withEffects = <A>(effect: Effect.Effect<A, BrowserClientError>) =>
     Effect.runPromise(
       effect.pipe(
-        Effect.tap(() => Effect.sync(() => effects?.applied())),
+        Effect.tap((value) =>
+          Effect.sync(() => (isOutcomeUnknownOutput(value) ? effects?.sent() : effects?.applied()))
+        ),
         Effect.tapError((error) =>
           Effect.sync(() => (error.outcomeUnknown ? effects?.sent() : effects?.unchanged()))
         ),
@@ -547,7 +556,9 @@ export const learningOption = async (
   procedures: BrowserProcedures["Service"] | undefined
 ): Promise<{ readonly captureLearning?: false }> => {
   if (procedures === undefined) return {}
-  const enabled = await Effect.runPromise(procedures.learningEnabled()).catch(() => true)
+  const enabled = await Promise.resolve()
+    .then(() => Effect.runPromise(procedures.learningEnabled()))
+    .catch(() => false)
   return enabled ? {} : { captureLearning: false }
 }
 

@@ -76,6 +76,30 @@ function createBrowserLearningCapture(manager) {
       return "unknown";
     }
   };
+  /** @param {unknown} sessionId @param {unknown} tabRef */
+  const tabIdentity = (sessionId, tabRef) => {
+    if (typeof sessionId !== "string" || typeof tabRef !== "string") return null;
+    try {
+      const tab = manager.requireTab(tabRef);
+      if (!manager.hasSessionTab(sessionId, tabRef) || !tab.guest || tab.guest.isDestroyed())
+        return null;
+      const guest = tab.guest;
+      if (!watched.has(guest)) {
+        watched.add(guest);
+        if (typeof guest.on === "function") {
+          guest.on("did-navigate", () => sensitive.delete(guest));
+        }
+      }
+      return {
+        guest,
+        url: typeof guest.getURL === "function" ? guest.getURL() : "",
+        revision: tab.revision,
+        wasSensitive: sensitive.has(guest)
+      };
+    } catch {
+      return null;
+    }
+  };
   /** @param {unknown} sessionId @param {Record<string, unknown>} operation */
   const beforeState = async (sessionId, operation) => {
     if (operation.type === OPERATION_TYPE.snapshot) return null;
@@ -87,11 +111,63 @@ function createBrowserLearningCapture(manager) {
   const capture = async (sessionId, operation, run) => {
     if (!operation || !isOneOf(LEARNING_OPERATIONS, String(operation.type))) return run();
     if (operation.captureLearning === false) return run();
-    const before = await beforeState(sessionId, operation);
-    const output = await run();
-    const tab = isRecord(output.data?.tab) ? output.data.tab : null;
-    const after = await pageState(sessionId, tab?.tab_ref ?? operation.tabRef);
-    const resolvedBefore = before ?? after;
+    const isSnapshot = operation.type === OPERATION_TYPE.snapshot;
+    const beforeSnap = isSnapshot ? tabIdentity(sessionId, operation.tabRef) : null;
+    let navigatedDuringSnapshot = false;
+    const onSnapshotNavigate = () => {
+      navigatedDuringSnapshot = true;
+    };
+    const trackedGuest =
+      beforeSnap !== null && typeof beforeSnap.guest.on === "function" ? beforeSnap.guest : null;
+    if (trackedGuest !== null) {
+      trackedGuest.on("did-navigate", onSnapshotNavigate);
+      trackedGuest.on("did-navigate-in-page", onSnapshotNavigate);
+    }
+    let output;
+    /** @type {"safe" | "sensitive" | "unknown" | null} */
+    let before;
+    /** @type {"safe" | "sensitive" | "unknown"} */
+    let after;
+    let afterSnap = null;
+    try {
+      before = await beforeState(sessionId, operation);
+      output = await run();
+      const tab = isRecord(output.data?.tab) ? output.data.tab : null;
+      const targetTabRef = tab?.tab_ref ?? operation.tabRef;
+      after = await pageState(sessionId, targetTabRef);
+      if (isSnapshot) afterSnap = tabIdentity(sessionId, targetTabRef);
+    } finally {
+      if (trackedGuest !== null) {
+        if (typeof trackedGuest.removeListener === "function") {
+          trackedGuest.removeListener("did-navigate", onSnapshotNavigate);
+          trackedGuest.removeListener("did-navigate-in-page", onSnapshotNavigate);
+        } else if (typeof trackedGuest.off === "function") {
+          trackedGuest.off("did-navigate", onSnapshotNavigate);
+          trackedGuest.off("did-navigate-in-page", onSnapshotNavigate);
+        }
+      }
+    }
+    /** @type {"safe" | "sensitive" | "unknown"} */
+    let resolvedBefore;
+    if (isSnapshot) {
+      if (beforeSnap === null) {
+        resolvedBefore = "unknown";
+      } else if (beforeSnap.wasSensitive) {
+        resolvedBefore = "sensitive";
+      } else if (
+        navigatedDuringSnapshot ||
+        afterSnap === null ||
+        afterSnap.guest !== beforeSnap.guest ||
+        afterSnap.url !== beforeSnap.url ||
+        afterSnap.revision !== beforeSnap.revision
+      ) {
+        resolvedBefore = "unknown";
+      } else {
+        resolvedBefore = after;
+      }
+    } else {
+      resolvedBefore = before ?? after;
+    }
     const acts = operation.type === OPERATION_TYPE.act || operation.type === OPERATION_TYPE.steps;
     const secret = operation.secret !== undefined;
     let procedure_learning;

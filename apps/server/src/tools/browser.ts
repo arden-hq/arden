@@ -283,6 +283,11 @@ const actElement = (
   )
 }
 
+const actCardTitle = (input: ActInput, described: string | undefined): string =>
+  input.username_target !== undefined && input.secret !== undefined
+    ? "Fill username and saved secret?"
+    : actApprovalTitle(input, targetLabel(described))
+
 const OPEN_METADATA = browserWriteMeta({
   display_name: "Open browser",
   approval_preview: "Open a browser page.",
@@ -475,7 +480,7 @@ export const browserTools = Effect.gen(function* () {
       summary: "Clicks, types and scrolls on a browser page.",
       discovery: { group: "web_browser" },
       description:
-        "Perform one browser action authorized by the latest interactive snapshot of the same tab. For two or more actions on the same page, prefer browser_steps instead. To enter a password, fill with secret (a name from browser_ask_secret), never value. A saved card is typed only by vault_checkout, never with value. The tab's profile and origin must still match; once an approved action begins, its snapshot is consumed even if execution fails. It returns the page after the action as a fresh interactive snapshot, which authorizes the next action; set snapshot to none only for a final action or right before browser_wait, never when you plan to inspect the page next. If the outcome is unknown, inspect before retrying.",
+        "Perform one browser action authorized by the latest interactive snapshot of the same tab. For two or more actions on the same page, prefer browser_steps instead. To enter a password, fill with secret (a name from browser_ask_secret), never value; when the page also shows the email or username field, pass username_target as well to fill both saved credentials atomically. A saved card is typed only by vault_checkout, never with value. The tab's profile and origin must still match; once an approved action begins, its snapshot is consumed even if execution fails. It returns the page after the action as a fresh interactive snapshot, which authorizes the next action; set snapshot to none only for a final action or right before browser_wait, never when you plan to inspect the page next. If the outcome is unknown, inspect before retrying.",
       parameters: Schema.toStandardSchemaV1(ActParametersSchema),
       impact: actImpact,
       site: (input) => input.origin,
@@ -490,11 +495,23 @@ export const browserTools = Effect.gen(function* () {
         const state = ctx.run.browserObservations
         const nodeRef = input.target?.node_ref
         const described = nodeRef === undefined ? undefined : state.describe(input.tab_ref, nodeRef)
+        const usernameNodeRef = input.username_target?.node_ref
+        const usernameDescribed =
+          usernameNodeRef === undefined ? undefined : state.describe(input.tab_ref, usernameNodeRef)
+        const usernameName = targetLabel(usernameDescribed)?.name || undefined
+        const passwordName =
+          input.username_target !== undefined
+            ? targetLabel(described)?.name || undefined
+            : undefined
         return {
           presentation: approvalPresentation({
-            title: actApprovalTitle(input, targetLabel(described)),
+            title: actCardTitle(input, described),
             subject: new URL(input.origin).host,
-            fields: [["Saved secret", input.secret]],
+            fields: [
+              ["Username field", usernameName],
+              ["Password field", passwordName],
+              ["Saved secret", input.secret]
+            ],
             body: withheldTextNotice(input)
           }),
           data: {
@@ -502,6 +519,7 @@ export const browserTools = Effect.gen(function* () {
             profile_ref: input.profile_ref,
             origin: input.origin,
             action: input.action,
+            ...(usernameName === undefined ? {} : { username_field: usernameName }),
             expected_revision: claimObservedRevision(
               state,
               input.tab_ref,
@@ -515,10 +533,18 @@ export const browserTools = Effect.gen(function* () {
       enrichApprovalCard: async (input, ctx, prompt) => {
         const nodeRef = input.target?.node_ref
         if (nodeRef === undefined) return prompt
+        const expectedRevision = isActionApproval(prompt.data)
+          ? prompt.data.expected_revision
+          : undefined
         const seen = await runBrowserForRun(
           browser,
           ctx,
-          { type: "target", tabRef: input.tab_ref, nodeRef },
+          {
+            type: "target",
+            tabRef: input.tab_ref,
+            nodeRef,
+            ...(expectedRevision === undefined ? {} : { expectedRevision })
+          },
           ctx.signal
         ).then(
           (output) => Option.getOrUndefined(decodeTargetSeen(output.data)),
@@ -529,13 +555,21 @@ export const browserTools = Effect.gen(function* () {
         const near = seen.context ?? undefined
         const carded = splitUiTarget(prompt.data).target
         const described = carded?.kind === UI_TARGET.element ? carded.label : undefined
+        const rawUsernameField = prompt.data?.["username_field"]
+        const usernameName = typeof rawUsernameField === "string" ? rawUsernameField : undefined
+        const passwordName =
+          input.username_target !== undefined
+            ? targetLabel(described)?.name || undefined
+            : undefined
         return {
           ...prompt,
           presentation: approvalPresentation({
-            title: actApprovalTitle(input, targetLabel(described)),
+            title: actCardTitle(input, described),
             subject: new URL(input.origin).host,
             fields: [
               crop === undefined && near !== undefined && ["On the page", near],
+              ["Username field", usernameName],
+              ["Password field", passwordName],
               ["Saved secret", input.secret]
             ],
             body: withheldTextNotice(input),
@@ -568,6 +602,7 @@ export const browserTools = Effect.gen(function* () {
               )
             : requireObservedRevision(approvedRevision)
         const target = toBrowserTarget(input.target)
+        const usernameTarget = toBrowserTarget(input.username_target)
         const navigates = mayNavigate(input)
         const after = afterSnapshotForAction(ctx, {
           tabRef: input.tab_ref,
@@ -586,6 +621,7 @@ export const browserTools = Effect.gen(function* () {
             expectedRevision,
             action: input.action,
             ...(target === undefined ? {} : { target }),
+            ...(usernameTarget === undefined ? {} : { usernameTarget }),
             ...(input.value === undefined ? {} : { value: input.value }),
             ...(input.secret === undefined ? {} : { secret: input.secret }),
             ...(input.values === undefined ? {} : { values: input.values }),

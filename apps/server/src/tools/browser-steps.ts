@@ -23,6 +23,7 @@ import {
   browserWriteMeta,
   claimObservedRevision,
   learningOption,
+  OUTCOME_UNKNOWN_PREVIEW,
   requireObservedRevision,
   runBrowserForRun,
   withPageAfter
@@ -53,7 +54,8 @@ const decodeStepsOutcome = Schema.decodeUnknownOption(
     total_steps: opt(Schema.Int),
     stopped_reason: opt(Schema.String),
     failed_step: opt(Schema.Int),
-    failed_error: opt(Schema.String)
+    failed_error: opt(Schema.String),
+    outcome_unknown: opt(Schema.Boolean)
   })
 )
 
@@ -176,22 +178,38 @@ const stepsSummaryOutput = (
   totalSteps: number
 ): { readonly output: BrowserOutput; readonly stopped: boolean } => {
   const outcome = Option.getOrUndefined(decodeStepsOutcome(output.data))
-  if (outcome?.stopped_reason === undefined) return { output, stopped: false }
-  const total = outcome.total_steps ?? totalSteps
+  const outcomeUnknown =
+    outcome?.stopped_reason === "outcome_unknown" || outcome?.outcome_unknown === true
+  if (outcome?.stopped_reason === undefined && !outcomeUnknown) return { output, stopped: false }
+  const total = outcome?.total_steps ?? totalSteps
+  const stepLabel = outcome?.failed_step === undefined ? "A step" : `Step ${outcome.failed_step}`
+  const unknownWarning = outcomeUnknown
+    ? `${stepLabel} was dispatched with an unknown outcome. Do not repeat it blindly: inspect the page first before deciding whether to continue.`
+    : undefined
   const parts = [
-    outcome.completed_steps === undefined
+    outcome?.completed_steps === undefined
       ? undefined
       : `Completed ${outcome.completed_steps} of ${total} steps.`,
-    `Stopped: ${outcome.stopped_reason}.`,
-    outcome.failed_step === undefined ? undefined : `Step ${outcome.failed_step} stopped.`,
-    outcome.failed_error === undefined ? undefined : outcome.failed_error
+    outcome?.stopped_reason === undefined ? undefined : `Stopped: ${outcome.stopped_reason}.`,
+    outcome?.failed_step === undefined ? undefined : `Step ${outcome.failed_step} stopped.`,
+    outcome?.failed_error === undefined ? undefined : outcome.failed_error,
+    unknownWarning
   ].filter((part): part is string => part !== undefined)
   const needsDetails =
-    !output.result.includes(outcome.stopped_reason) ||
-    (outcome.failed_error !== undefined && !output.result.includes(outcome.failed_error))
+    (unknownWarning !== undefined && !output.result.includes("Do not repeat it blindly")) ||
+    (outcome?.stopped_reason !== undefined && !output.result.includes(outcome.stopped_reason)) ||
+    (outcome?.failed_error !== undefined && !output.result.includes(outcome.failed_error))
+  const result = needsDetails ? `${output.result}\n${parts.join(" ")}` : output.result
   return {
     stopped: true,
-    output: needsDetails ? { ...output, result: `${output.result}\n${parts.join(" ")}` } : output
+    output: {
+      ...output,
+      result,
+      ...(outcomeUnknown ? { preview: OUTCOME_UNKNOWN_PREVIEW } : {}),
+      ...(outcomeUnknown
+        ? { data: { ...output.data, outcome_unknown: true, retryable: false } }
+        : {})
+    }
   }
 }
 
@@ -291,10 +309,18 @@ export const makeBrowserStepsTool = (
       const primary = primaryStepOf(input.steps)
       const nodeRef = primary?.target?.node_ref
       if (primary === undefined || nodeRef === undefined) return prompt
+      const expectedRevision = isStepsApproval(prompt.data)
+        ? prompt.data.expected_revision
+        : undefined
       const seen = await runBrowserForRun(
         browser,
         ctx,
-        { type: "target", tabRef: input.tab_ref, nodeRef },
+        {
+          type: "target",
+          tabRef: input.tab_ref,
+          nodeRef,
+          ...(expectedRevision === undefined ? {} : { expectedRevision })
+        },
         ctx.signal
       ).then(
         (output) => Option.getOrUndefined(decodeTargetSeen(output.data)),

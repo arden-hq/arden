@@ -4,9 +4,11 @@ import type { ChatApprovalMode, Interaction as ProtocolInteraction } from "@arde
 import { describe, expect, it } from "vitest"
 import { defineGoogleTool } from "../src/tools/google-tool-grant.js"
 import { makeApprovalGate } from "../src/tools/approval-gate.js"
+import { cardGrantSubject } from "../src/tools/approval-decision.js"
 import { defineServerTool } from "../src/tools/define.js"
 import { OUTWARD } from "../src/execution/impact.js"
 import { matchesTool } from "../src/execution/rules.js"
+import { toolGrantData, toolGrantSubject } from "../src/persistence/permissions/tool-grant.js"
 import { gatePolicy } from "./kit.js"
 import { metadata, pathArgs, run, toolsetFor } from "./tool-approval-gate-kit.js"
 
@@ -514,5 +516,109 @@ describe("tool approval gate", () => {
       toolCallId: "site-low"
     })
     expect(offered).toEqual([{ name: "browser_steps", site: "https://x.com" }])
+  })
+
+  it("resolves browser_steps site grants, keeps locked actions asking under site allow, and ignores offer failures", async () => {
+    const stepsTool = defineServerTool({
+      name: "browser_steps",
+      description: "Run browser steps.",
+      parameters: Schema.toStandardSchemaV1(Schema.Struct({ origin: Schema.String })),
+      site: (input) => input.origin,
+      metadata: { ...metadata, default_approval: "ask" },
+      execute: async () => "ran"
+    })
+    const cardSubject = cardGrantSubject({
+      reason: "default",
+      definition: stepsTool.definition,
+      site: "https://x.com"
+    })
+    expect(cardSubject).toEqual({ kind: "site", tool: "browser_act", origin: "https://x.com" })
+    expect(
+      cardSubject === undefined
+        ? undefined
+        : toolGrantSubject("browser_steps", toolGrantData(cardSubject))
+    ).toEqual({ kind: "site", tool: "browser_act", origin: "https://x.com" })
+    expect(
+      cardSubject === undefined
+        ? undefined
+        : toolGrantSubject("browser_upload", toolGrantData(cardSubject))
+    ).toBeUndefined()
+
+    const failingOfferToolset = createToolset([stepsTool], {
+      toJsonSchema: () => ({ type: "object" }),
+      approvalGate: makeApprovalGate({
+        review: async () => ({ verdict: "allow", reason: "Routine.", lowRisk: true }),
+        policy: {
+          ...gatePolicy("safe"),
+          offer: async () => {
+            throw new Error("sqlite busy")
+          }
+        }
+      })
+    })(run)
+    await expect(
+      failingOfferToolset.execute({
+        name: "browser_steps",
+        args: { origin: "https://x.com" },
+        toolCallId: "offer-err"
+      })
+    ).resolves.toMatchObject({ content: "ran" })
+
+    const lockedOffers: Array<string> = []
+    const lockedTool = defineServerTool({
+      name: "browser_act",
+      description: "Fill secret.",
+      parameters: Schema.toStandardSchemaV1(Schema.Struct({ origin: Schema.String })),
+      impact: () => ({ kind: "locked", category: "passwords" }),
+      site: (input) => input.origin,
+      metadata: { ...metadata, default_approval: "ask" },
+      execute: async () => "filled"
+    })
+    const siteAllowedPolicy = {
+      ...gatePolicy("safe"),
+      live: async () => ({
+        state: "active" as const,
+        mode: "safe" as const,
+        rules: {
+          own: undefined,
+          rules: [
+            {
+              id: "r1",
+              list: { kind: "global" as const },
+              subject: { kind: "site" as const, tool: "browser_act", origin: "https://x.com" },
+              decision: "allow" as const,
+              createdAt: "2026-12-06T00:00:00.000Z"
+            }
+          ]
+        }
+      }),
+      offer: async ({ name }: { readonly name: string }) => {
+        lockedOffers.push(name)
+      }
+    }
+    const lockedToolset = createToolset([lockedTool], {
+      toJsonSchema: () => ({ type: "object" }),
+      approvalGate: makeApprovalGate({
+        review: async () => ({ verdict: "allow", reason: "unused" }),
+        policy: siteAllowedPolicy
+      })
+    })(run)
+    await expect(
+      lockedToolset.execute({
+        name: "browser_act",
+        args: { origin: "https://x.com" },
+        toolCallId: "locked-ask"
+      })
+    ).rejects.toMatchObject({ reason: "approval" })
+
+    await expect(
+      lockedToolset.execute({
+        name: "browser_act",
+        args: { origin: "https://x.com" },
+        toolCallId: "locked-approved",
+        approval: { approved: true, feedback: null }
+      })
+    ).resolves.toMatchObject({ content: "filled" })
+    expect(lockedOffers).toEqual([])
   })
 })

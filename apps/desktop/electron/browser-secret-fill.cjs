@@ -1,6 +1,9 @@
 const { randomUUID } = require("node:crypto");
 const { BrowserToolHostError, safeDetail } = require("./browser-tool-errors.cjs");
+const { FIELD_KIND, topFrameId } = require("./browser-field-check.cjs");
+const { targetMiss } = require("./browser-targets.cjs");
 const { originMatches, redactSecrets } = require("./site-secrets.cjs");
+const { fieldOf, isRecord } = require("./unknown.cjs");
 const {
   afterHandover,
   clickPay,
@@ -32,6 +35,59 @@ const TYPING_AFTER_SECRET_REFUSED =
 
 const SCREENSHOT_REFUSED =
   "Arden typed a saved secret on this page, so it takes no screenshot of it until the page loads again. Use browser_snapshot instead.";
+
+const USERNAME_WORLD_NAME = "arden-username-check";
+
+const USERNAME_FIELD_CHECK = `(() => {
+  const AUTOCOMPLETE = new Set(["current-password", "new-password", "one-time-code"]);
+  let element = document.activeElement;
+  while (element && element.shadowRoot && element.shadowRoot.activeElement) {
+    element = element.shadowRoot.activeElement;
+  }
+  const origin = location.origin;
+  if (!element || !element.isConnected || element === document.body || element === document.documentElement) {
+    return { origin, field: "none" };
+  }
+  if (element.tagName === "IFRAME") return { origin, field: "frame" };
+  if (element.tagName !== "INPUT" || element.disabled || element.readOnly) {
+    return { origin, field: "other" };
+  }
+  const type = String(element.type || "").toLowerCase();
+  if (type === "password") return { origin, field: "input", password: true };
+  if (!["text", "email", "tel", "search", "url", ""].includes(type)) {
+    return { origin, field: "other" };
+  }
+  const tokens = String(element.getAttribute("autocomplete") || "").toLowerCase().split(/\\s+/).filter(Boolean);
+  if (tokens.some((token) => AUTOCOMPLETE.has(token) || token.startsWith("cc-"))) {
+    return { origin, field: "input", password: true };
+  }
+  try { element.select(); } catch {}
+  return { origin, field: "input", password: false };
+})()`;
+
+/**
+ * @param {import("./browser-field-check.cjs").Debugger} debuggerApi
+ * @param {string} frameId
+ * @returns {Promise<{ origin?: unknown, field?: unknown, password?: unknown } | null>}
+ */
+async function inspectUsernameFocus(debuggerApi, frameId) {
+  try {
+    const world = await debuggerApi.sendCommand("Page.createIsolatedWorld", {
+      frameId,
+      worldName: USERNAME_WORLD_NAME
+    });
+    const contextId = fieldOf(world, "executionContextId");
+    const read = await debuggerApi.sendCommand("Runtime.evaluate", {
+      expression: USERNAME_FIELD_CHECK,
+      contextId,
+      returnByValue: true
+    });
+    const value = fieldOf(fieldOf(read, "result"), "value");
+    return isRecord(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * @param {{
@@ -233,40 +289,141 @@ function createSiteSecretTools({
   };
 
   /**
+   * @param {{
+   *   tab: SecretTab,
+   *   origin: string,
+   *   userName: string,
+   *   nodeRef: string,
+   *   signal: AbortSignal | undefined,
+   * }} input
+   */
+  const fillUsername = async ({ tab, origin, userName, nodeRef, signal }) => {
+    const focused = await adapter
+      .execute(tab.id, "focus", [nodeRef], { signal, timeoutMs: 10_000 })
+      .catch(() => undefined);
+    const miss = targetMiss(focused);
+    if (miss !== undefined) {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        `Nothing was typed: ${safeDetail(miss, "no element matched the username target").slice(0, 600)} Take a fresh interactive snapshot.`
+      );
+    }
+    const contents = tab.guest;
+    const debuggerApi = contents && !contents.isDestroyed() ? contents.debugger : null;
+    if (!contents || !debuggerApi?.isAttached()) {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        "Arden's browser connection is not ready, so nothing was typed. Take a fresh snapshot and retry."
+      );
+    }
+    if (tab.ownership !== "agent") {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        "The user took control of this tab, so nothing was typed."
+      );
+    }
+    const startRevision = tab.revision;
+    const topFrame = await topFrameId(debuggerApi);
+    const facts = topFrame === undefined ? null : await inspectUsernameFocus(debuggerApi, topFrame);
+    if (!originMatches(origin, tabOrigin(tab)) || !originMatches(origin, facts?.origin)) {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        "The page is no longer on the site this secret was saved for, so nothing was typed. Take a fresh snapshot."
+      );
+    }
+    if (facts?.field !== FIELD_KIND.input || facts.password === true) {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        facts?.field === FIELD_KIND.frame
+          ? "The username field is inside an embedded frame, so Arden did not type the credentials. The user can sign in with Take control."
+          : "Arden types a saved username only into a non-password input field, so nothing was typed. Target the username or email field from a fresh snapshot."
+      );
+    }
+    if (contents.isDestroyed()) {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        "Arden's browser connection is not ready, so nothing was typed. Take a fresh snapshot and retry."
+      );
+    }
+    if (!originMatches(origin, tabOrigin(tab))) {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        "The page is no longer on the site this secret was saved for, so nothing was typed. Take a fresh snapshot."
+      );
+    }
+    if (tab.ownership !== "agent" || tab.revision !== startRevision) {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        "The user took control of this tab, so nothing was typed."
+      );
+    }
+    await debuggerApi.sendCommand("Input.insertText", { text: userName });
+  };
+
+  /**
    * @param {string} sessionId
-   * @param {{ tabRef: string, profileRef: string, origin: string, expectedRevision: number, secret: string, target: { nodeRef: string } }} operation
+   * @param {{ tabRef: string, profileRef: string, origin: string, expectedRevision: number, secret: string, target: { nodeRef: string }, usernameTarget?: { nodeRef: string, exact: boolean } }} operation
    * @param {AbortSignal | undefined} signal
    */
   const fill = async (sessionId, operation, signal) => {
     const { tab, origin } = checkedTab(sessionId, operation);
     const store = siteSecrets();
-    const value = store
-      ? await store.resolve({ pageOrigin: origin, name: operation.secret }).catch(() => undefined)
+    /** @type {{ value: string, userName?: string } | undefined} */
+    const entry = store
+      ? await (
+          typeof store.resolveEntry === "function"
+            ? store.resolveEntry({ pageOrigin: origin, name: operation.secret })
+            : store
+                .resolve({ pageOrigin: origin, name: operation.secret })
+                .then((value) => (value === undefined ? undefined : { value }))
+        ).catch(() => undefined)
       : undefined;
-    if (value === undefined) {
+    if (entry === undefined) {
       throw new BrowserToolHostError(
         "browser_action_failed",
         `No secret named ${operation.secret} is saved for ${origin}, so nothing was typed. Ask the user for it with browser_ask_secret.`
       );
     }
+    if (operation.usernameTarget !== undefined && entry.userName === undefined) {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        `No username is saved for secret ${operation.secret} on ${origin}, so nothing was typed.`
+      );
+    }
     tab.revision += 1;
+    if (operation.usernameTarget !== undefined && entry.userName !== undefined) {
+      await fillUsername({
+        tab,
+        origin,
+        userName: entry.userName,
+        nodeRef: operation.usernameTarget.nodeRef,
+        signal
+      });
+    }
     const token = tokenFor(tab);
     await typeSiteSecret({
       adapter,
       tab,
       origin,
       pageOrigin: () => tabOrigin(tab),
-      value,
+      value: entry.value,
       nodeRef: operation.target.nodeRef,
       signal,
       token,
-      onTyped: () => mark(tab, value, token)
+      onTyped: () => mark(tab, entry.value, token)
     });
     const current = manager.listTabs(sessionId).find((item) => item.tab_ref === tab.id);
+    const filledUsername = operation.usernameTarget !== undefined && entry.userName !== undefined;
     return {
-      result: `Typed the saved secret ${operation.secret} into the password field. Nothing was submitted.\n\nTab: ${tab.id}`,
+      result: filledUsername
+        ? `Typed the saved username and secret ${operation.secret} into the login fields. Nothing was submitted.\n\nTab: ${tab.id}`
+        : `Typed the saved secret ${operation.secret} into the password field. Nothing was submitted.\n\nTab: ${tab.id}`,
       preview: "Browser fill",
-      data: { tab: current, secret: operation.secret }
+      data: {
+        tab: current,
+        secret: operation.secret,
+        ...(filledUsername ? { filled_username: true } : {})
+      }
     };
   };
 

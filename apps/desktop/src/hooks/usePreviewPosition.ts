@@ -77,14 +77,14 @@ export function usePreviewPosition({
       { width, height, topOverflow, anchor }
     );
     positionRef.current = next;
-    setCurrentPosition(next);
+    setCurrentPosition((prev) => (prev.x === next.x && prev.y === next.y ? prev : next));
   }, [positionX, positionY, width, height, topOverflow, anchor]);
 
   useEventListener(window, "resize", () => {
     if (dragRef.current !== null) return;
-    const next = inside(positionRef.current, { width, height, topOverflow });
+    const next = inside(position ?? defaultPosition(size), size);
     positionRef.current = next;
-    setCurrentPosition(next);
+    setCurrentPosition((prev) => (prev.x === next.x && prev.y === next.y ? prev : next));
   });
 
   const finishPointer = useCallback(

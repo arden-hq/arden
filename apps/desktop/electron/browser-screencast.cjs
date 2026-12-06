@@ -1,8 +1,8 @@
-const EVERY_NTH_FRAME = 6;
-const MAX_WIDTH = 640;
-const MAX_HEIGHT = 360;
-const QUALITY = 50;
-const MIN_FRAME_INTERVAL_MS = 100;
+const EVERY_NTH_FRAME = 1;
+const MAX_WIDTH = 560;
+const MAX_HEIGHT = 420;
+const QUALITY = 60;
+const MIN_FRAME_INTERVAL_MS = 33;
 const LOAD_SEED_DELAY_MS = 150;
 const KEEPALIVE = { format: "jpeg", quality: 10, maxWidth: 64, maxHeight: 36, everyNthFrame: 60 };
 
@@ -173,9 +173,23 @@ function createScreencast({ onFrame }) {
     const onDetach = () => {
       if (live && !contents.isDestroyed()) queueMicrotask(() => void begin());
     };
+    /** @param {string} event @param {(...args: any[]) => void} listener */
+    const onContents = (event, listener) =>
+      /** @type {(event: string, listener: (...args: any[]) => void) => unknown} */ (
+        contents.on
+      ).call(contents, event, listener);
+    /** @param {string} event @param {(...args: any[]) => void} listener */
+    const offContents = (event, listener) =>
+      /** @type {(event: string, listener: (...args: any[]) => void) => unknown} */ (
+        contents.off
+      ).call(contents, event, listener);
     cdp.on("message", onMessage);
     cdp.on("detach", onDetach);
-    if (mode === CAST_MODE.card) contents.on("did-stop-loading", onLoaded);
+    if (mode === CAST_MODE.card) {
+      onContents("did-stop-loading", onLoaded);
+      onContents("did-navigate-in-page", onLoaded);
+      onContents("dom-ready", onLoaded);
+    }
     running.set(tabRef, {
       contents,
       mode,
@@ -192,7 +206,9 @@ function createScreencast({ onFrame }) {
         }
         cdp.off("message", onMessage);
         cdp.off("detach", onDetach);
-        contents.off("did-stop-loading", onLoaded);
+        offContents("did-stop-loading", onLoaded);
+        offContents("did-navigate-in-page", onLoaded);
+        offContents("dom-ready", onLoaded);
         if (!contents.isDestroyed() && cdp.isAttached()) {
           void cdp.sendCommand("Page.stopScreencast").catch(() => {});
         }

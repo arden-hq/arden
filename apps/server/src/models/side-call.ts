@@ -56,7 +56,9 @@ export const capReasoningEffort = ({
   const lower = EFFORT_ORDER.slice(0, Math.max(0, capIndex)).findLast((effort) =>
     declared.includes(effort)
   )
-  return lower ?? assigned
+  return (
+    lower ?? EFFORT_ORDER.find((effort) => declared.includes(effort)) ?? declared[0] ?? assigned
+  )
 }
 
 export const isLowerReasoningEffort = (

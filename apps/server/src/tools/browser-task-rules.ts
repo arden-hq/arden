@@ -10,7 +10,8 @@ const isAct = Schema.is(
     value: opt(Schema.String),
     values: opt(Schema.Array(Schema.String)),
     secret: opt(Schema.String),
-    target: opt(Schema.Struct({ node_ref: opt(Schema.String) }))
+    target: opt(Schema.Struct({ node_ref: opt(Schema.String) })),
+    username_target: opt(Schema.Struct({ node_ref: opt(Schema.String) }))
   })
 )
 
@@ -183,6 +184,13 @@ export const refusalOf = (
     return `The choice "${choice}" is not named in this task; finish with decide and name the question.`
   if (input.secret !== undefined && !task.secrets.includes(input.secret))
     return `The saved secret ${input.secret} is not one this task may fill.`
+  if (
+    input.username_target !== undefined &&
+    (input.secret === undefined ||
+      input.action !== BROWSER_ACT_ACTION.fill ||
+      input.username_target.node_ref === undefined)
+  )
+    return "Filling a saved username requires fill with secret and a fresh node_ref."
   if (
     (input.action === BROWSER_ACT_ACTION.fill || input.action === BROWSER_ACT_ACTION.type) &&
     input.value !== undefined &&

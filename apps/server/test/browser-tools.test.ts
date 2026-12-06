@@ -15,6 +15,7 @@ import {
 import { DATA_LOCATION } from "../src/config/service.js"
 import { CALL_IMPACT } from "../src/execution/impact.js"
 import { StructuredCompletion } from "../src/models/structured-completion.js"
+import { BrowserProcedureStoreError } from "../src/persistence/browser-procedures/store.js"
 import { PermissionRules } from "../src/persistence/permissions/rules.js"
 import { RunQueries } from "../src/persistence/runs/queries.js"
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
@@ -22,9 +23,15 @@ import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { TranscriptQueries } from "../src/persistence/transcript/queries.js"
 import { dataRootLayer } from "../src/runtime/data-root.js"
 import { makeApprovalGate } from "../src/tools/approval-gate.js"
-import { StepSchema, StepsParametersSchema } from "../src/tools/browser-parameters.js"
+import {
+  ActParametersSchema,
+  StepSchema,
+  StepsParametersSchema
+} from "../src/tools/browser-parameters.js"
 import {
   browserUploadTools,
+  learningOption,
+  OUTCOME_UNKNOWN_PREVIEW,
   UploadFileRefSchema,
   UploadParametersSchema
 } from "../src/tools/browser-support.js"
@@ -799,5 +806,214 @@ describe("browser tools single-IPC after and native browser_steps", () => {
     })
     expect(matched.is_error).toBe(false)
     expect(calls).toHaveLength(1)
+  })
+
+  it("binds deferred approval crops to expectedRevision, omits stale crops, and handles atomic username_target + outcome_unknown", async () => {
+    const scope = { tab_ref: "tab-1", profile_ref: "default", origin: "https://example.com" }
+    const base = { ...scope, snapshot_ref: "snap-000000000001" }
+    const invalidCreds = [
+      {
+        action: "fill",
+        target: { node_ref: "@e2" },
+        username_target: { node_ref: "@e1" },
+        value: "x"
+      },
+      {
+        action: "click",
+        target: { node_ref: "@e2" },
+        username_target: { node_ref: "@e1" },
+        secret: "login"
+      },
+      {
+        action: "fill",
+        target: { node_ref: "@e2" },
+        username_target: { kind: "label", value: "Email" },
+        secret: "login"
+      }
+    ]
+    for (const candidate of invalidCreds)
+      expect(Schema.is(ActParametersSchema)({ ...base, ...candidate })).toBe(false)
+    expect(
+      Schema.is(ActParametersSchema)({
+        ...base,
+        action: "fill",
+        target: { node_ref: "@e2" },
+        username_target: { node_ref: "@e1" },
+        secret: "login"
+      })
+    ).toBe(true)
+
+    const calls: Array<BrowserRequest["operation"]> = []
+    let failStale = false
+    const tools = await makeTools({
+      execute: (req) => {
+        calls.push(req.operation)
+        if (req.operation.type === BROWSER_OPERATION.target) {
+          if (failStale)
+            return Effect.fail(
+              new BrowserClientError({
+                code: "stale_browser_snapshot",
+                message: "Page revision moved",
+                retryable: true,
+                outcomeUnknown: false
+              })
+            )
+          return {
+            result: "Target",
+            preview: "Target",
+            data: {
+              context: "Submit",
+              crop: { src: "data:image/png;base64,AA==", width: 100, height: 40 }
+            }
+          }
+        }
+        if (req.operation.type === BROWSER_OPERATION.steps) {
+          return {
+            result: "Step 2 timed out after dispatch",
+            preview: "Stopped at step 2",
+            observation: { tabRef: "tab-1", revision: 31, targets: { "@e2": 'button "Submit"' } },
+            data: {
+              tab: { tab_ref: "tab-1", profile_ref: "default", url: "https://example.com/form" },
+              completed_steps: 1,
+              total_steps: 2,
+              stopped_reason: "outcome_unknown",
+              outcome_unknown: true,
+              failed_step: 2,
+              after_page: embeddedPage("https://example.com/form"),
+              procedure_learning: { eligible: true }
+            }
+          }
+        }
+        return {
+          result: "Filled credentials",
+          preview: "Filled",
+          observation: { tabRef: "tab-1", revision: 21, targets: { "@e3": 'button "Sign in"' } },
+          data: {
+            tab: { tab_ref: "tab-1", profile_ref: "default", url: "https://example.com/login" },
+            after_page: embeddedPage("https://example.com/login", '- button "Sign in" [ref=e3]'),
+            procedure_learning: { eligible: false }
+          }
+        }
+      }
+    })
+    const run = serverRunContext()
+    const askToolset = createToolset(tools, {
+      toJsonSchema: toolParametersJsonSchema,
+      approvalGate: makeApprovalGate({
+        review: async () => ({ verdict: "ask", why: { kind: "judged", reason: "Check first" } }),
+        policy: gatePolicy("ask")
+      })
+    })(run)
+    const snap1 = run.browserObservations.observe(
+      "tab-1",
+      14,
+      { "@e1": 'textbox "Email"', "@e2": 'textbox "Password"' },
+      "https://example.com/login"
+    )
+    const credArgs = {
+      ...scope,
+      action: "fill",
+      target: { node_ref: "@e2" },
+      username_target: { node_ref: "@e1" },
+      secret: "login",
+      snapshot_ref: snap1
+    }
+    const actPause = await askToolset
+      .execute({ name: "browser_act", args: credArgs, toolCallId: "act-crop-ok" })
+      .catch((cause: unknown) => cause)
+    expect(actPause).toBeInstanceOf(PauseRequested)
+    expect(calls[0]).toEqual({
+      type: "target",
+      tabRef: "tab-1",
+      nodeRef: "@e2",
+      expectedRevision: 14
+    })
+    if (actPause instanceof PauseRequested) {
+      expect(actPause.presentation?.title).toBe("Fill username and saved secret?")
+      expect(actPause.presentation?.fields).toEqual([
+        { label: "Username field", value: "Email" },
+        { label: "Password field", value: "Password" },
+        { label: "Saved secret", value: "login" }
+      ])
+    }
+    const approvedData = actPause instanceof PauseRequested ? actPause.data : undefined
+    const executed = await askToolset.execute({
+      name: "browser_act",
+      args: credArgs,
+      toolCallId: "act-cred-run",
+      approval: {
+        approved: true,
+        feedback: null,
+        ...(approvedData === undefined ? {} : { data: approvedData })
+      }
+    })
+    expect(executed.is_error).toBe(false)
+    expect(calls[1]).toMatchObject({
+      type: "act",
+      action: "fill",
+      secret: "login",
+      target: { nodeRef: "@e2", exact: false },
+      usernameTarget: { nodeRef: "@e1", exact: false }
+    })
+
+    failStale = true
+    const snap2 = run.browserObservations.observe(
+      "tab-1",
+      15,
+      { "@e1": 'textbox "Email"', "@e2": 'button "Submit"' },
+      "https://example.com/form"
+    )
+    const stalePause = await askToolset
+      .execute({
+        name: "browser_steps",
+        args: {
+          ...scope,
+          snapshot_ref: snap2,
+          steps: [{ action: "click", target: { node_ref: "@e2" } }]
+        },
+        toolCallId: "steps-crop-stale"
+      })
+      .catch((cause: unknown) => cause)
+    expect(stalePause).toBeInstanceOf(PauseRequested)
+    expect(calls[2]).toEqual({
+      type: "target",
+      tabRef: "tab-1",
+      nodeRef: "@e2",
+      expectedRevision: 15
+    })
+    if (stalePause instanceof PauseRequested) expect(stalePause.presentation?.image).toBeUndefined()
+
+    const snap3 = run.browserObservations.observe(
+      "tab-1",
+      30,
+      { "@e1": 'textbox "Email"', "@e2": 'button "Submit"' },
+      "https://example.com/form"
+    )
+    const unknownRes = await createToolset(tools, { toJsonSchema: toolParametersJsonSchema })(
+      run
+    ).execute({
+      name: "browser_steps",
+      args: {
+        ...scope,
+        snapshot_ref: snap3,
+        steps: [
+          { action: "fill", target: { node_ref: "@e1" }, value: "ada@example.com" },
+          { action: "click", target: { node_ref: "@e2" } }
+        ]
+      },
+      toolCallId: "steps-unknown"
+    })
+    expect(unknownRes.preview).toBe(OUTCOME_UNKNOWN_PREVIEW)
+    expect(unknownRes.content).toContain("Step 2 was dispatched with an unknown outcome")
+    expect(unknownRes.content).toContain("Do not repeat it blindly")
+    expect(unknownRes.data).toMatchObject({ outcome_unknown: true, retryable: false })
+
+    const failingProcedures = partialService<BrowserProcedures["Service"]>("BrowserProcedures", {
+      learningEnabled: () =>
+        Effect.fail(
+          new BrowserProcedureStoreError({ message: "db down", cause: new Error("db down") })
+        )
+    })
+    expect(await learningOption(failingProcedures)).toEqual({ captureLearning: false })
   })
 })

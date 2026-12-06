@@ -69,8 +69,14 @@ function framedPage() {
       }
       if (method === "DOM.resolveNode")
         return { object: { objectId: `${sessionId ?? "root"}-${String(params?.backendNodeId)}` } };
-      if (method === "Runtime.callFunctionOn")
-        return { result: { value: RECTS[String(params?.objectId)] ?? true } };
+      if (method === "Runtime.callFunctionOn") {
+        const fn = String(params?.functionDeclaration ?? "");
+        const rect = RECTS[String(params?.objectId)];
+        if (fn.includes("activeElement")) {
+          return { result: { value: { status: "focused", rect: rect ?? null } } };
+        }
+        return { result: { value: rect ?? true } };
+      }
       return {};
     }
   });
@@ -110,6 +116,7 @@ test("snapshots read every frame, and ref actions reach the frame the ref came f
   expect(
     page.calls.find((call) => call.method === "DOM.resolveNode")?.sessionId
   ).toBe("S-oop");
+  expect(page.calls.some((call) => call.method === "Input.dispatchMouseEvent")).toBe(false);
   expect(page.calls.find((call) => call.method === "Input.insertText")?.sessionId).toBe(
     undefined
   );

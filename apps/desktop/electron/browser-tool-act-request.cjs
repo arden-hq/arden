@@ -53,6 +53,7 @@ const DIRECTIONS = new Set(Object.values(DIRECTION));
  * @typedef {{ nodeRef: string, kind?: undefined, value?: undefined, name?: undefined, exact: boolean }
  *   | { nodeRef?: undefined, kind: TargetKind, value: string, name?: string, exact: boolean }} BrowserTarget
  */
+/** @typedef {{ nodeRef: string, exact: boolean }} UsernameTarget */
 /** @typedef {import("./browser-tool-fields.cjs").AfterSnapshot} AfterSnapshot */
 /** @typedef {Exclude<BrowserActOperation, { secret: string }>} BrowserPageAction */
 /** @typedef {{ type: "upload", tabRef: string, profileRef: string, origin: string, expectedRevision: number, nodeRef: string, files: string[], after?: AfterSnapshot }} BrowserUploadOperation */
@@ -68,12 +69,12 @@ const DIRECTIONS = new Set(Object.values(DIRECTION));
  */
 /**
  * @typedef {{ type: "act", tabRef: string, profileRef: string, origin: string, expectedRevision: number, after?: AfterSnapshot, captureLearning?: boolean }
- *   & ({ action: "press", value: string, target?: undefined, values?: undefined, secret?: undefined }
- *     | { action: "scroll", direction?: ScrollDirection, amount?: number, target?: undefined, value?: string, values?: undefined, secret?: undefined }
- *     | { action: "fill" | "type", target: BrowserTarget, value: string, values?: undefined, secret?: undefined }
- *     | { action: "fill", target: Extract<BrowserTarget, { nodeRef: string }>, secret: string, value?: undefined, values?: undefined }
- *     | { action: "select", target: BrowserTarget, values: string[], value?: string, secret?: undefined }
- *     | { action: "click" | "dblclick" | "hover" | "focus" | "check" | "uncheck", target: BrowserTarget, value?: string, values?: undefined, secret?: undefined })} BrowserActOperation
+ *   & ({ action: "press", value: string, target?: undefined, values?: undefined, secret?: undefined, usernameTarget?: undefined }
+ *     | { action: "scroll", direction?: ScrollDirection, amount?: number, target?: undefined, value?: string, values?: undefined, secret?: undefined, usernameTarget?: undefined }
+ *     | { action: "fill" | "type", target: BrowserTarget, value: string, values?: undefined, secret?: undefined, usernameTarget?: undefined }
+ *     | { action: "fill", target: Extract<BrowserTarget, { nodeRef: string }>, secret: string, usernameTarget?: UsernameTarget, value?: undefined, values?: undefined }
+ *     | { action: "select", target: BrowserTarget, values: string[], value?: string, secret?: undefined, usernameTarget?: undefined }
+ *     | { action: "click" | "dblclick" | "hover" | "focus" | "check" | "uncheck", target: BrowserTarget, value?: string, values?: undefined, secret?: undefined, usernameTarget?: undefined })} BrowserActOperation
  */
 
 /** @param {unknown} value @returns {BrowserTarget} */
@@ -106,6 +107,21 @@ function parseTarget(value) {
     ...(name === undefined ? {} : { name }),
     exact
   };
+}
+
+/** @param {unknown} value @returns {UsernameTarget} */
+function parseUsernameTarget(value) {
+  const input = record(value);
+  if (!input) throw new BrowserToolHostError("invalid_browser_request", "Invalid username target");
+  const nodeRef = string(input.nodeRef, "username node ref", { max: 32, pattern: NODE_REF });
+  if (input.kind !== undefined || input.value !== undefined || input.name !== undefined) {
+    throw new BrowserToolHostError(
+      "invalid_browser_request",
+      "Username target must specify a node ref"
+    );
+  }
+  const exact = optionalBoolean(input.exact, "username target exact flag") ?? true;
+  return { nodeRef, exact };
 }
 
 /** @param {Record<string, unknown>} input */
@@ -155,6 +171,20 @@ function parseActionFields(input, { allowSecret }) {
     throw new BrowserToolHostError(
       "invalid_browser_request",
       "A site secret fills one field by its node ref, with no value"
+    );
+  }
+  if (input.usernameTarget !== undefined && (secret === undefined || action !== ACTION.fill)) {
+    throw new BrowserToolHostError(
+      "invalid_browser_request",
+      "Username target requires a site secret fill action"
+    );
+  }
+  const usernameTarget =
+    input.usernameTarget === undefined ? undefined : parseUsernameTarget(input.usernameTarget);
+  if (usernameTarget !== undefined && usernameTarget.nodeRef === target?.nodeRef) {
+    throw new BrowserToolHostError(
+      "invalid_browser_request",
+      "Username target and secret target must be different fields"
     );
   }
   const values = input.values;
@@ -211,6 +241,7 @@ function parseActionFields(input, { allowSecret }) {
     ...(target === undefined ? {} : { target }),
     ...(valueText === undefined ? {} : { value: valueText }),
     ...(secret === undefined ? {} : { secret }),
+    ...(usernameTarget === undefined ? {} : { usernameTarget }),
     ...(parsedValues === undefined ? {} : { values: parsedValues }),
     ...(direction === undefined ? {} : { direction }),
     ...(amount === undefined ? {} : { amount })

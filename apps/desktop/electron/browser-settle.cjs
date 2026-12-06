@@ -1,5 +1,5 @@
 const { ACTION } = require("./browser-tool-act-request.cjs");
-const { BrowserToolHostError, hostError, safeDetail } = require("./browser-tool-errors.cjs");
+const { BrowserToolHostError, safeDetail } = require("./browser-tool-errors.cjs");
 const { SETTLE_MODE, record } = require("./browser-tool-fields.cjs");
 const { requireSessionTab } = require("./browser-tool-session.cjs");
 const { fieldOf } = require("./unknown.cjs");
@@ -10,6 +10,7 @@ const FLUSH_FRAME_TIMEOUT_MS = 100;
 const AUTO_PROBE_CAP_MS = 250;
 const IN_PAGE_NAV_CAP_MS = 150;
 const QUIET_WINDOW_MS = 50;
+const STEP_NAV_PROBE_MS = 40;
 
 const FLUSH_FRAME_SCRIPT = `new Promise((resolve) => {
   if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => resolve(true));
@@ -393,6 +394,30 @@ async function settlePage(guest, { settle, isMutation, watcher = null, signal })
   }
 }
 
+/**
+ * @param {SettleGuest | null | undefined} guest
+ * @param {ReturnType<typeof watchNavigation> | null | undefined} watcher
+ * @param {AbortSignal | undefined} signal
+ * @param {number} [timeoutMs]
+ */
+async function probeStepNavigation(guest, watcher, signal, timeoutMs = STEP_NAV_PROBE_MS) {
+  if (signal?.aborted) throw makeAbortError();
+  if (!isLiveGuest(guest)) return;
+  if (watcher?.hasNavStarted() || watcher?.hasInPageNav() || guest?.isLoading?.()) return;
+  /** @type {() => void} */
+  let unsubNav = () => {};
+  const navRace = watcher
+    ? new Promise((resolve) => {
+        unsubNav = watcher.onNavStart(() => resolve(undefined));
+      })
+    : new Promise(() => {});
+  try {
+    await Promise.race([navRace, evalScript(guest, FLUSH_FRAME_SCRIPT, timeoutMs, signal)]);
+  } finally {
+    unsubNav();
+  }
+}
+
 /** @param {{ action: string, value?: string }} step */
 function actionMayNavigate(step) {
   if (
@@ -524,7 +549,16 @@ function createAfterSnapshotAttacher({ manager, takeSnapshot }) {
       };
     } catch (cause) {
       if (signal?.aborted || fieldOf(cause, "name") === "AbortError") {
-        throw hostError(cause, "browser_cancelled", "Browser request was cancelled", {
+        if (isMutation) {
+          return {
+            ...baseOutput,
+            data: {
+              ...baseOutput.data,
+              page_error: safeDetail(cause, "After-action snapshot was cancelled")
+            }
+          };
+        }
+        throw new BrowserToolHostError("browser_cancelled", "Browser request was cancelled", {
           retryable: true
         });
       }
@@ -543,6 +577,7 @@ module.exports = {
   actionMayNavigate,
   createAfterSnapshotAttacher,
   makeAbortError,
+  probeStepNavigation,
   settlePage,
   watchNavigation
 };

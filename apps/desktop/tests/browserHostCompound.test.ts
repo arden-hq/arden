@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DirectCdpAdapter } from "../electron/browser-cdp-adapter.ts";
+import { CdpDomainError } from "../electron/browser-cdp-dom.ts";
 import { newTabRecord } from "../electron/browser-tab.cjs";
 import { BrowserToolHostError } from "../electron/browser-tool-errors.cjs";
 import { createBrowserToolHost } from "../electron/browser-tool-host.cjs";
@@ -18,6 +19,40 @@ function dataOf(output: unknown, key: string): unknown {
 
 function obsOf(output: unknown): unknown {
   return fieldOf(output, "observation");
+}
+
+const WRITE_BASE = {
+  tabRef: "tab-1",
+  profileRef: "default",
+  origin: "https://app.example.com",
+  expectedRevision: 5
+};
+
+function snapReq(extra: Record<string, unknown> = {}) {
+  return {
+    sessionId: "sess-1",
+    operation: { type: "snapshot", tabRef: "tab-1", mode: "interactive", maxChars: 8_000, ...extra }
+  };
+}
+
+function actReq(extra: Record<string, unknown> = {}) {
+  return {
+    sessionId: "sess-1",
+    operation: {
+      type: "act",
+      ...WRITE_BASE,
+      action: "click",
+      target: { nodeRef: "@e1", exact: true },
+      ...extra
+    }
+  };
+}
+
+function stepsReq(steps: unknown[], extra: Record<string, unknown> = {}) {
+  return {
+    sessionId: "sess-1",
+    operation: { type: "steps", ...WRITE_BASE, steps, ...extra }
+  };
 }
 
 function createTestHost(options: {
@@ -214,63 +249,27 @@ function createTestHost(options: {
 describe("P0 learning.capture optimizations", () => {
   test("captureLearning false skips LEARNING_INSPECT and omits procedure_learning", async () => {
     const rig = createTestHost();
-    const out = await rig.host.execute({
-      sessionId: "sess-1",
-      operation: {
-        type: "snapshot",
-        tabRef: "tab-1",
-        mode: "interactive",
-        maxChars: 8_000,
-        captureLearning: false
-      }
-    });
+    const out = await rig.host.execute(snapReq({ captureLearning: false }));
     expect(rig.inspectCalls).toHaveLength(0);
     expect(dataOf(out, "procedure_learning")).toBeUndefined();
   });
 
   test("read-only snapshot runs LEARNING_INSPECT only once and fails closed", async () => {
     const safeRig = createTestHost({ inspect: async () => true });
-    const safeOut = await safeRig.host.execute({
-      sessionId: "sess-1",
-      operation: {
-        type: "snapshot",
-        tabRef: "tab-1",
-        mode: "interactive",
-        maxChars: 8_000
-      }
-    });
+    const safeOut = await safeRig.host.execute(snapReq());
     expect(safeRig.inspectCalls).toHaveLength(1);
     expect(dataOf(safeOut, "procedure_learning")).toEqual({ eligible: true });
 
     const sensitiveRig = createTestHost({ inspect: async () => false });
-    const sensitiveOut = await sensitiveRig.host.execute({
-      sessionId: "sess-1",
-      operation: {
-        type: "snapshot",
-        tabRef: "tab-1",
-        mode: "interactive",
-        maxChars: 8_000
-      }
-    });
+    const sensitiveOut = await sensitiveRig.host.execute(snapReq());
     expect(sensitiveRig.inspectCalls).toHaveLength(1);
     expect(dataOf(sensitiveOut, "procedure_learning")).toEqual({ eligible: false });
   });
 
   test("unknown lookAt fails closed without 1500ms did-stop-loading stall or second retry", async () => {
-    const rig = createTestHost({
-      loading: true,
-      inspect: () => new Promise(() => {})
-    });
+    const rig = createTestHost({ loading: true, inspect: () => new Promise(() => {}) });
     const started = Date.now();
-    const out = await rig.host.execute({
-      sessionId: "sess-1",
-      operation: {
-        type: "snapshot",
-        tabRef: "tab-1",
-        mode: "interactive",
-        maxChars: 8_000
-      }
-    });
+    const out = await rig.host.execute(snapReq());
     const elapsed = Date.now() - started;
     expect(rig.inspectCalls).toHaveLength(1);
     expect(elapsed).toBeLessThan(600);
@@ -279,20 +278,53 @@ describe("P0 learning.capture optimizations", () => {
 
   test("LEARNING_INSPECT uses targeted selector + TreeWalker shadow walk", async () => {
     const rig = createTestHost();
-    await rig.host.execute({
-      sessionId: "sess-1",
-      operation: {
-        type: "snapshot",
-        tabRef: "tab-1",
-        mode: "interactive",
-        maxChars: 8_000
-      }
-    });
+    await rig.host.execute(snapReq());
     const script = rig.inspectCalls[0] ?? "";
     expect(script).toContain('input[type="password"],[autocomplete]');
     expect(script).not.toContain('querySelectorAll("*")');
     expect(script).toContain("createTreeWalker");
     expect(script).toContain("shadowRoot");
+  });
+
+  test("redirect during snapshot withholds procedure_learning and preserves prior sensitivity", async () => {
+    const redirectRig = createTestHost({
+      url: "https://bank.example/login",
+      inspect: async () => true,
+      adapterExecute: async (_tabRef, command) => {
+        if (command === "snapshot") {
+          redirectRig.setUrl("https://bank.example/home");
+          redirectRig.guest.emit("did-navigate");
+          return { success: true, data: { snapshot: '- textbox "Password" [ref=e1]', refs: {} } };
+        }
+        return { success: true, data: {} };
+      }
+    });
+    expect(dataOf(await redirectRig.host.execute(snapReq()), "procedure_learning")).toEqual({
+      eligible: false,
+      withheld: true
+    });
+
+    let inspectStep = 0;
+    const sensitiveRedirectRig = createTestHost({
+      url: "https://bank.example/login",
+      inspect: async () => {
+        inspectStep += 1;
+        return inspectStep > 1;
+      },
+      adapterExecute: async (_tabRef, command) => {
+        if (command === "snapshot" && inspectStep >= 1) {
+          sensitiveRedirectRig.setUrl("https://bank.example/home");
+          sensitiveRedirectRig.guest.emit("did-navigate");
+        }
+        return { success: true, data: { snapshot: '- button "Ok" [ref=e1]', refs: {} } };
+      }
+    });
+    expect(dataOf(await sensitiveRedirectRig.host.execute(snapReq()), "procedure_learning")).toEqual({
+      eligible: false
+    });
+    expect(dataOf(await sensitiveRedirectRig.host.execute(snapReq()), "procedure_learning")).toEqual({
+      eligible: false
+    });
   });
 });
 
@@ -502,6 +534,83 @@ describe("P0 single-IPC after snapshot, smart settle, and non-uncertain write in
     }
   });
 
+  test("aborting during trailing after snapshot preserves confirmed mutation instead of throwing retryable cancel", async () => {
+    const controller = new AbortController();
+    const mutRig = createTestHost({
+      adapterExecute: async (_tabRef, command) => {
+        if (command === "snapshot") {
+          controller.abort();
+          throw new Error("aborted");
+        }
+        return { success: true, data: { clicked: true } };
+      }
+    });
+    const out = await mutRig.host.execute(
+      actReq({ after: { mode: "interactive", maxChars: 8_000, settle: "none" } }),
+      { signal: controller.signal }
+    );
+    expect(dataOf(out, "after_page")).toBeUndefined();
+    expect(typeof dataOf(out, "page_error")).toBe("string");
+
+    const waitController = new AbortController();
+    const waitRig = createTestHost({
+      adapterExecute: async (_tabRef, command) => {
+        if (command === "snapshot") {
+          waitController.abort();
+          throw new Error("aborted");
+        }
+        return { success: true, data: { waitedMs: 100 } };
+      }
+    });
+    let waitCaught: unknown;
+    try {
+      await waitRig.host.execute(
+        {
+          sessionId: "sess-1",
+          operation: {
+            type: "wait",
+            tabRef: "tab-1",
+            condition: "time",
+            value: "100",
+            timeoutMs: 1_000,
+            after: { mode: "interactive", maxChars: 8_000, settle: "none" }
+          }
+        },
+        { signal: waitController.signal }
+      );
+    } catch (error) {
+      waitCaught = error;
+    }
+    expect(waitCaught).toBeInstanceOf(BrowserToolHostError);
+    if (waitCaught instanceof BrowserToolHostError) {
+      expect(waitCaught.code).toBe("browser_cancelled");
+      expect(waitCaught.retryable).toBe(true);
+    }
+  });
+
+  test("target operation validates optional expectedRevision against tab revision", async () => {
+    const rig = createTestHost();
+    let caught: unknown;
+    try {
+      await rig.host.execute({
+        sessionId: "sess-1",
+        operation: { type: "target", tabRef: "tab-1", nodeRef: "@e1", expectedRevision: 4 }
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(BrowserToolHostError);
+    if (caught instanceof BrowserToolHostError) {
+      expect(caught.code).toBe("stale_browser_snapshot");
+      expect(caught.retryable).toBe(true);
+    }
+    const ok = await rig.host.execute({
+      sessionId: "sess-1",
+      operation: { type: "target", tabRef: "tab-1", nodeRef: "@e1", expectedRevision: 5 }
+    });
+    expect(ok.result).toBe("Target read");
+  });
+
   test("download wait rejects after snapshot at parse time", () => {
     expect(() =>
       parseOperation({
@@ -574,25 +683,17 @@ describe("P0 compound steps operation", () => {
   });
 
   test("executes multi-step batch in one activity hold and captures after_page", async () => {
-    const rig = createTestHost({
-      isAttached: async () => true
-    });
-    const out = await rig.host.execute({
-      sessionId: "sess-1",
-      operation: {
-        type: "steps",
-        tabRef: "tab-1",
-        profileRef: "default",
-        origin: "https://app.example.com",
-        expectedRevision: 5,
-        steps: [
+    const rig = createTestHost({ isAttached: async () => true });
+    const out = await rig.host.execute(
+      stepsReq(
+        [
           { action: "fill", target: { nodeRef: "@e1", exact: true }, value: "Ada" },
           { action: "fill", target: { nodeRef: "@e2", exact: true }, value: "ada@example.com" },
           { action: "click", target: { nodeRef: "@e3", exact: true } }
         ],
-        after: { mode: "interactive", maxChars: 8_000, settle: "auto" }
-      }
-    });
+        { after: { mode: "interactive", maxChars: 8_000, settle: "auto" } }
+      )
+    );
     expect(rig.metrics().dropsToZero).toBe(1);
     expect(rig.adapterCalls.map((c) => c.command)).toEqual(["fill", "fill", "click", "snapshot"]);
     expect(dataOf(out, "completed_steps")).toBe(3);
@@ -619,21 +720,15 @@ describe("P0 compound steps operation", () => {
         return { success: true, data: { ok: true } };
       }
     });
-    const out = await rig.host.execute({
-      sessionId: "sess-1",
-      operation: {
-        type: "steps",
-        tabRef: "tab-1",
-        profileRef: "default",
-        origin: "https://app.example.com",
-        expectedRevision: 5,
-        steps: [
+    const out = await rig.host.execute(
+      stepsReq(
+        [
           { action: "click", target: { nodeRef: "@e1", exact: true } },
           { action: "fill", target: { nodeRef: "@e2", exact: true }, value: "stale" }
         ],
-        after: { mode: "interactive", maxChars: 8_000 }
-      }
-    });
+        { after: { mode: "interactive", maxChars: 8_000 } }
+      )
+    );
     expect(rig.adapterCalls.map((c) => c.command)).toEqual(["click", "snapshot"]);
     expect(dataOf(out, "completed_steps")).toBe(1);
     expect(dataOf(out, "total_steps")).toBe(2);
@@ -642,24 +737,16 @@ describe("P0 compound steps operation", () => {
   });
 
   test("stops cleanly with target_detached when nodeRef detaches before step i > 0", async () => {
-    const rig = createTestHost({
-      isAttached: async (_tabRef, nodeRef) => nodeRef !== "@e2"
-    });
-    const out = await rig.host.execute({
-      sessionId: "sess-1",
-      operation: {
-        type: "steps",
-        tabRef: "tab-1",
-        profileRef: "default",
-        origin: "https://app.example.com",
-        expectedRevision: 5,
-        steps: [
+    const rig = createTestHost({ isAttached: async (_tabRef, nodeRef) => nodeRef !== "@e2" });
+    const out = await rig.host.execute(
+      stepsReq(
+        [
           { action: "fill", target: { nodeRef: "@e1", exact: true }, value: "first" },
           { action: "click", target: { nodeRef: "@e2", exact: true } }
         ],
-        after: { mode: "interactive", maxChars: 8_000, settle: "none" }
-      }
-    });
+        { after: { mode: "interactive", maxChars: 8_000, settle: "none" } }
+      )
+    );
     expect(rig.adapterCalls.map((c) => c.command)).toEqual(["fill", "snapshot"]);
     expect(dataOf(out, "completed_steps")).toBe(1);
     expect(dataOf(out, "stopped_reason")).toBe("target_detached");
@@ -680,21 +767,15 @@ describe("P0 compound steps operation", () => {
         return { success: true, data: { filled: true } };
       }
     });
-    const out = await rig.host.execute({
-      sessionId: "sess-1",
-      operation: {
-        type: "steps",
-        tabRef: "tab-1",
-        profileRef: "default",
-        origin: "https://app.example.com",
-        expectedRevision: 5,
-        steps: [
+    const out = await rig.host.execute(
+      stepsReq(
+        [
           { action: "fill", target: { nodeRef: "@e1", exact: true }, value: "ok" },
           { action: "click", target: { nodeRef: "@e2", exact: true } }
         ],
-        after: { mode: "interactive", maxChars: 8_000, settle: "none" }
-      }
-    });
+        { after: { mode: "interactive", maxChars: 8_000, settle: "none" } }
+      )
+    );
     expect(dataOf(out, "completed_steps")).toBe(1);
     expect(dataOf(out, "failed_step")).toBe(2);
     expect(String(dataOf(out, "failed_error"))).toContain("Unknown ref: @e2");
@@ -710,20 +791,12 @@ describe("P0 compound steps operation", () => {
       isAttached: async () => true
     });
     await expect(
-      rig.host.execute({
-        sessionId: "sess-1",
-        operation: {
-          type: "steps",
-          tabRef: "tab-1",
-          profileRef: "default",
-          origin: "https://app.example.com",
-          expectedRevision: 5,
-          steps: [
-            { action: "fill", target: { nodeRef: "@e1", exact: true }, value: "ada" },
-            { action: "fill", target: { nodeRef: "@e2", exact: true }, value: "s3cr3t!" }
-          ]
-        }
-      })
+      rig.host.execute(
+        stepsReq([
+          { action: "fill", target: { nodeRef: "@e1", exact: true }, value: "ada" },
+          { action: "fill", target: { nodeRef: "@e2", exact: true }, value: "s3cr3t!" }
+        ])
+      )
     ).rejects.toThrow("Arden did not type this text");
     expect(notices).toEqual([{ sessionId: "sess-1", origin: "https://app.example.com" }]);
     expect(rig.tab.revision).toBe(5);
@@ -736,22 +809,16 @@ describe("P0 compound steps operation", () => {
         return { success: true, data: { filled: true } };
       }
     });
-    await expect(
-      takeoverRig.host.execute({
-        sessionId: "sess-1",
-        operation: {
-          type: "steps",
-          tabRef: "tab-1",
-          profileRef: "default",
-          origin: "https://app.example.com",
-          expectedRevision: 5,
-          steps: [
-            { action: "fill", target: { nodeRef: "@e1", exact: true }, value: "ada" },
-            { action: "click", target: { nodeRef: "@e2", exact: true } }
-          ]
-        }
-      })
-    ).rejects.toThrow("Browser control belongs to the user");
+    const partial = await takeoverRig.host.execute(
+      stepsReq([
+        { action: "fill", target: { nodeRef: "@e1", exact: true }, value: "ada" },
+        { action: "click", target: { nodeRef: "@e2", exact: true } }
+      ])
+    );
+    expect(dataOf(partial, "completed_steps")).toBe(1);
+    expect(dataOf(partial, "stopped_reason")).toBe("outcome_unknown");
+    expect(dataOf(partial, "outcome_unknown")).toBe(true);
+    expect(String(dataOf(partial, "failed_error"))).toContain("Browser control belongs to the user");
   });
 
   test("handles error and abort during adapter.isAttached cleanly inside steps", async () => {
@@ -760,21 +827,15 @@ describe("P0 compound steps operation", () => {
         throw new Error("Node lookup timed out");
       }
     });
-    const out = await errorRig.host.execute({
-      sessionId: "sess-1",
-      operation: {
-        type: "steps",
-        tabRef: "tab-1",
-        profileRef: "default",
-        origin: "https://app.example.com",
-        expectedRevision: 5,
-        steps: [
+    const out = await errorRig.host.execute(
+      stepsReq(
+        [
           { action: "fill", target: { nodeRef: "@e1", exact: true }, value: "ada" },
           { action: "click", target: { nodeRef: "@e2", exact: true } }
         ],
-        after: { mode: "interactive", maxChars: 8_000, settle: "none" }
-      }
-    });
+        { after: { mode: "interactive", maxChars: 8_000, settle: "none" } }
+      )
+    );
     expect(dataOf(out, "completed_steps")).toBe(1);
     expect(dataOf(out, "stopped_reason")).toBe("target_detached");
     expect(dataOf(out, "after_page")).toBeDefined();
@@ -786,24 +847,26 @@ describe("P0 compound steps operation", () => {
         throw new Error("This operation was aborted");
       }
     });
+    const abortedPartial = await abortRig.host.execute(
+      stepsReq([
+        { action: "fill", target: { nodeRef: "@e1", exact: true }, value: "ada" },
+        { action: "click", target: { nodeRef: "@e2", exact: true } }
+      ]),
+      { signal: controller.signal }
+    );
+    expect(dataOf(abortedPartial, "completed_steps")).toBe(1);
+    expect(dataOf(abortedPartial, "stopped_reason")).toBe("outcome_unknown");
+    expect(dataOf(abortedPartial, "outcome_unknown")).toBe(true);
+
+    const preController = new AbortController();
+    preController.abort();
     let caught: unknown;
     try {
-      await abortRig.host.execute(
-        {
-          sessionId: "sess-1",
-          operation: {
-            type: "steps",
-            tabRef: "tab-1",
-            profileRef: "default",
-            origin: "https://app.example.com",
-            expectedRevision: 5,
-            steps: [
-              { action: "fill", target: { nodeRef: "@e1", exact: true }, value: "ada" },
-              { action: "click", target: { nodeRef: "@e2", exact: true } }
-            ]
-          }
-        },
-        { signal: controller.signal }
+      await errorRig.host.execute(
+        stepsReq([{ action: "fill", target: { nodeRef: "@e1", exact: true }, value: "ada" }], {
+          expectedRevision: 6
+        }),
+        { signal: preController.signal }
       );
     } catch (error) {
       caught = error;
@@ -811,7 +874,82 @@ describe("P0 compound steps operation", () => {
     expect(caught).toBeInstanceOf(BrowserToolHostError);
     if (caught instanceof BrowserToolHostError) {
       expect(caught.code).toBe("browser_cancelled");
+      expect(caught.retryable).toBe(true);
     }
+  });
+
+  test("steps distinguishes CdpDomainError step_failed from post-dispatch outcome_unknown and probes deferred navigation", async () => {
+    const twoSteps = [
+      { action: "fill", target: { nodeRef: "@e1", exact: true }, value: "ada" },
+      { action: "click", target: { nodeRef: "@e2", exact: true } }
+    ];
+    const domainRig = createTestHost({
+      isAttached: async () => true,
+      adapterExecute: async (_tabRef, command) => {
+        if (command === "click") throw new CdpDomainError("Element has no visible bounding box");
+        return { success: true, data: { filled: true } };
+      }
+    });
+    const domainOut = await domainRig.host.execute(stepsReq(twoSteps));
+    expect(dataOf(domainOut, "completed_steps")).toBe(1);
+    expect(dataOf(domainOut, "stopped_reason")).toBe("step_failed");
+    expect(dataOf(domainOut, "outcome_unknown")).toBeUndefined();
+
+    const transportRig = createTestHost({
+      isAttached: async () => true,
+      adapterExecute: async (_tabRef, command) => {
+        if (command === "click") throw new Error("Target closed");
+        return { success: true, data: { filled: true } };
+      }
+    });
+    const unknownOut = await transportRig.host.execute(stepsReq(twoSteps));
+    expect(dataOf(unknownOut, "completed_steps")).toBe(1);
+    expect(dataOf(unknownOut, "stopped_reason")).toBe("outcome_unknown");
+    expect(dataOf(unknownOut, "outcome_unknown")).toBe(true);
+    expect(dataOf(unknownOut, "failed_step")).toBe(2);
+
+    const deferredNavRig = createTestHost({
+      isAttached: async () => true,
+      executeJavaScript: async () => {
+        deferredNavRig.guest.emit("did-navigate-in-page");
+        return true;
+      }
+    });
+    const navOut = await deferredNavRig.host.execute(
+      stepsReq([
+        { action: "click", target: { nodeRef: "@e1", exact: true } },
+        { action: "fill", target: { nodeRef: "@e2", exact: true }, value: "never-typed" }
+      ])
+    );
+    expect(deferredNavRig.adapterCalls.map((c) => c.command)).toEqual(["click"]);
+    expect(dataOf(navOut, "completed_steps")).toBe(1);
+    expect(dataOf(navOut, "stopped_reason")).toBe("navigated");
+  });
+
+  test("steps rechecks revision after async preflight before dispatching step 0", async () => {
+    const rig = createTestHost({
+      savedSecrets: [{ origin: "https://app.example.com", name: "password", value: "s3cr3t!" }]
+    });
+    const originalGetUrl = rig.guest.getURL;
+    let reads = 0;
+    rig.guest.getURL = () => {
+      reads += 1;
+      if (reads === 2) rig.tab.revision += 1;
+      return originalGetUrl();
+    };
+    let caught: unknown;
+    try {
+      await rig.host.execute(
+        stepsReq([{ action: "fill", target: { nodeRef: "@e1", exact: true }, value: "ada" }])
+      );
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(BrowserToolHostError);
+    if (caught instanceof BrowserToolHostError) {
+      expect(caught.code).toBe("stale_browser_snapshot");
+    }
+    expect(rig.adapterCalls).toHaveLength(0);
   });
 
   test("waitOnTab timeout gives headroom so DirectCdpAdapter keeps CDP session attached", async () => {

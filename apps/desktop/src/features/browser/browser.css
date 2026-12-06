@@ -279,9 +279,7 @@
   cursor: pointer;
   touch-action: none;
   user-select: none;
-  transition:
-    box-shadow var(--motion-snap) var(--smooth-out),
-    transform var(--motion-snap) var(--smooth-out);
+  transition: box-shadow var(--motion-snap) var(--smooth-out);
 }
 
 .browser-capsule:hover {
@@ -337,12 +335,10 @@
   background: var(--paper);
 }
 
-.browser-capsule__stage img {
+.browser-capsule__canvas {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: top center;
 }
 
 .browser-capsule__bar {
@@ -354,10 +350,33 @@
   height: 2.375rem;
   align-items: center;
   gap: var(--space-2);
-  padding-inline: var(--space-3);
+  padding-inline: var(--space-3) var(--space-2);
   background: color-mix(in oklab, var(--paper) 92%, transparent);
   backdrop-filter: blur(12px);
   border-bottom: var(--border-width) solid var(--line);
+  pointer-events: none;
+}
+
+.browser-capsule__actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  pointer-events: auto;
+}
+
+.browser-capsule__close {
+  opacity: 0;
+  transition:
+    opacity var(--motion-snap) var(--smooth-out),
+    background var(--motion-snap) var(--smooth-out),
+    color var(--motion-snap) var(--smooth-out),
+    transform var(--motion-snap) var(--smooth-out);
+}
+
+.browser-capsule:hover .browser-capsule__close,
+.browser-capsule:focus-within .browser-capsule__close {
+  opacity: 1;
 }
 
 .browser-capsule__title {
@@ -428,11 +447,18 @@
   width: 0.3125rem;
   height: 0.3125rem;
   flex: none;
+  padding: 0;
+  border: 0;
   border-radius: var(--r-pill);
   background: var(--line-strong);
+  cursor: pointer;
   transition:
     width var(--motion-snap) var(--smooth-out),
     background var(--motion-snap) var(--smooth-out);
+}
+
+.browser-capsule__page:hover {
+  background: var(--muted);
 }
 
 .browser-capsule__page[data-current="true"] {
@@ -535,6 +561,7 @@
   .browser-pane,
   .arden-resize-handle.browser-pane__resize-handle[data-edge],
   .browser-capsule,
+  .browser-capsule__close,
   .browser-capsule__page {
     transition: none;
   }

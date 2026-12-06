@@ -220,6 +220,7 @@ const stepFields = {
 const stepIssues = (input: {
   readonly action: (typeof BROWSER_ACT_ACTION)[keyof typeof BROWSER_ACT_ACTION]
   readonly target?: typeof TargetSchema.Type | undefined
+  readonly username_target?: typeof TargetSchema.Type | undefined
   readonly value?: string | undefined
   readonly secret?: string | undefined
   readonly values?: ReadonlyArray<string> | undefined
@@ -249,13 +250,24 @@ const stepIssues = (input: {
       ["target"],
       "a secret fills a fresh node_ref"
     )
+    add(
+      input.username_target !== undefined && input.username_target.node_ref === undefined,
+      ["username_target"],
+      "requires a fresh node_ref"
+    )
   } else {
+    add(input.username_target !== undefined, ["username_target"], "is available only with secret")
     add(
       ["fill", "type", "press"].includes(input.action) && input.value === undefined,
       ["value"],
       `is required for ${input.action}`
     )
   }
+  add(
+    input.username_target !== undefined && input.action !== BROWSER_ACT_ACTION.fill,
+    ["username_target"],
+    "is available only for fill"
+  )
   add(
     input.action === BROWSER_ACT_ACTION.select && input.values === undefined,
     ["values"],
@@ -290,10 +302,18 @@ export const ActParametersSchema = Schema.Struct({
       "Exact current HTTP(S) origin, such as https://example.com, without a path. It must still match the tab at execution."
   }),
   ...stepFields,
+  username_target: Schema.optionalKey(
+    TargetSchema.pipe(
+      Schema.annotateEncoded({
+        description:
+          "Optional email or username field target (fresh node_ref) for atomic sign-in when paired with secret on action=fill. Arden fills the Vault entry's saved username into username_target and its secret into target in one call."
+      })
+    )
+  ),
   secret: Schema.optionalKey(
     SiteSecretNameSchema.annotate({
       description:
-        "Name of a secret saved for this site with browser_ask_secret; fill only, in place of value, with a node_ref target. Arden types it into the password field only while the tab is on the site it was saved for. You never see the value."
+        "Name of a secret saved for this site with browser_ask_secret; fill only, in place of value, with a node_ref target. Pair with username_target when both email/username and password fields are on the page to fill both saved credentials atomically. Arden types it only while the tab is on the site it was saved for. You never see the value."
     })
   ),
   snapshot_ref: SnapshotRefSchema,

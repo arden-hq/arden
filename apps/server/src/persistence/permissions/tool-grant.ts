@@ -1,6 +1,7 @@
 import { PERMISSION_RULE_SUBJECT } from "@arden-hq/protocol/permissions"
 import { Option, Schema } from "effect"
 
+import { canonicalSiteRuleTool } from "../../execution/rules.js"
 import { RuleSubjectSchema, type RuleSubject } from "./rules.js"
 
 export const TOOL_GRANT = "tool_grant"
@@ -25,6 +26,7 @@ export const toolGrantSubject = (toolName: string, data: unknown): RuleSubject |
     (subject.kind === PERMISSION_RULE_SUBJECT.tool &&
       subject.server === null &&
       subject.tool === toolName) ||
-    (subject.kind === PERMISSION_RULE_SUBJECT.site && subject.tool === toolName)
+    (subject.kind === PERMISSION_RULE_SUBJECT.site &&
+      canonicalSiteRuleTool(subject.tool) === canonicalSiteRuleTool(toolName))
   return own ? subject : undefined
 }

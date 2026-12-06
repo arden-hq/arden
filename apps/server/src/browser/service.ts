@@ -191,13 +191,15 @@ const BrowserOperationSchema = Schema.Union([
   Schema.Struct({
     type: Schema.Literal(BROWSER_OPERATION.target),
     tabRef: TabRefSchema,
-    nodeRef: NodeRefSchema
+    nodeRef: NodeRefSchema,
+    expectedRevision: opt(RevisionSchema)
   }),
   Schema.Struct({
     type: Schema.Literal(BROWSER_OPERATION.act),
     ...ActionScopeFields,
     action: Schema.Literals(Object.values(BROWSER_ACT_ACTION)),
     target: opt(BrowserTargetSchema),
+    usernameTarget: opt(BrowserTargetSchema),
     value: opt(Schema.String.check(Schema.isMaxLength(20_000))),
     secret: opt(SiteSecretNameSchema),
     values: opt(

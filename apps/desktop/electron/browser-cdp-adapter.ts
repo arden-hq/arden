@@ -212,6 +212,7 @@ export class DirectCdpAdapter {
   readonly #browserManager: AdapterBrowserManager;
   readonly #sessions = new Map<string, DirectCdpSession>();
   readonly #refs = new Map<string, Map<string, RefEntry>>();
+  readonly #refReleases = new Map<string, number>();
   readonly #active = new Map<string, AbortController>();
 
   constructor({ browserManager }: { browserManager: AdapterBrowserManager }) {
@@ -243,18 +244,52 @@ export class DirectCdpAdapter {
   ): Promise<boolean> {
     if (!/^@e[1-9][0-9]*$/.test(nodeRef)) return false;
     const tab = this.#browserManager.requireTab(tabRef);
+    if (
+      tab.ownership !== "agent" ||
+      tab.guest === null ||
+      tab.guest.isDestroyed() ||
+      handedOver.has(tab.guest)
+    ) {
+      return false;
+    }
     const entry = this.#refs.get(tabRef)?.get(nodeRef);
     if (!entry) return false;
     const reply = await this.#withTab(tabRef, tab, signal, 5_000, async (session) => {
       try {
-        await resolveObjectId(elementTarget(session.debuggerApi, entry).dom, entry.backendNodeId);
-        return { success: true };
+        const dom = elementTarget(session.debuggerApi, entry).dom;
+        const objectId = await resolveObjectId(dom, entry.backendNodeId);
+        const checked = await dom.sendCommand("Runtime.callFunctionOn", {
+          objectId,
+          functionDeclaration: "function () { return Boolean(this.isConnected); }",
+          returnByValue: true
+        });
+        return { success: fieldOf(fieldOf(checked, "result"), "value") === true };
       } catch (error) {
         if (error instanceof CdpAbortError) throw error;
         return { success: false };
       }
     });
     return reply.success === true;
+  }
+
+  async withIsolatedRefs<T>(tabRef: string, run: () => Promise<T>): Promise<T> {
+    const releaseEpoch = this.#refReleases.get(tabRef) ?? 0;
+    const sessionBefore = this.#sessions.get(tabRef);
+    const saved = this.#refs.get(tabRef);
+    const backup = saved === undefined ? undefined : new Map(saved);
+    try {
+      return await run();
+    } finally {
+      if ((this.#refReleases.get(tabRef) ?? 0) === releaseEpoch) {
+        if (backup === undefined) {
+          this.#refs.delete(tabRef);
+        } else if (this.#sessions.get(tabRef) !== sessionBefore) {
+          this.#refs.set(tabRef, inProcessRefs(backup));
+        } else {
+          this.#refs.set(tabRef, backup);
+        }
+      }
+    }
   }
 
   async execute(
@@ -334,7 +369,9 @@ export class DirectCdpAdapter {
         this.#sessions.delete(tabRef);
         this.#forgetOutOfProcessRefs(tabRef);
       }
-      throw new Error(cutText(errorText(error, "Browser CDP command failed"), 2_000));
+      const message = cutText(errorText(error, "Browser CDP command failed"), 2_000);
+      if (error instanceof CdpDomainError) throw new CdpDomainError(message);
+      throw new Error(message);
     } finally {
       clearTimeout(timeout);
       signal?.removeEventListener("abort", abort);
@@ -458,6 +495,7 @@ export class DirectCdpAdapter {
     this.#sessions.get(tabRef)?.close();
     this.#sessions.delete(tabRef);
     this.#refs.delete(tabRef);
+    this.#refReleases.set(tabRef, (this.#refReleases.get(tabRef) ?? 0) + 1);
   }
 
   async endSession(tabRef: string): Promise<void> {

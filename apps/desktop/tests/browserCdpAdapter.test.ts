@@ -61,6 +61,13 @@ function createFakePage(
       }
       if (method === "Runtime.callFunctionOn") {
         const fn = String(params?.functionDeclaration ?? "");
+        if (fn.includes("activeElement")) {
+          return {
+            result: {
+              value: { status: "focused", rect: { x: 60, y: 184, width: 80, height: 32 } }
+            }
+          };
+        }
         if (fn.includes("getBoundingClientRect")) {
           return { result: { value: { x: 60, y: 184, width: 80, height: 32 } } };
         }
@@ -263,7 +270,7 @@ describe("DirectCdpAdapter", () => {
     adapter.dispose();
   });
 
-  test("fill runs in one DOM.resolveNode and emits pointer HUD events", async () => {
+  test("fill focuses directly without raw mouse clicks, runs in one DOM.resolveNode, and rejects unfocused or detached fields", async () => {
     const page = createFakePage();
     const pointerEvents: unknown[] = [];
     const tab = { id: "tab-1", ownership: "agent", viewScale: 1, guest: page.guest };
@@ -278,8 +285,133 @@ describe("DirectCdpAdapter", () => {
     page.calls.length = 0;
     await adapter.execute("tab-1", "fill", ["@e2", "hello"]);
     expect(page.calls.filter((call) => call.method === "DOM.resolveNode")).toHaveLength(1);
+    expect(page.calls.some((call) => call.method === "Input.dispatchMouseEvent")).toBe(false);
     expect(pointerEvents.length).toBeGreaterThan(0);
     expect(page.calls.some((call) => call.method === "Input.insertText")).toBe(true);
+
+    const base = page.guest.debugger.sendCommand;
+    let focusStatus: "unfocused" | "detached" = "unfocused";
+    page.guest.debugger.sendCommand = async (method: string, params?: Record<string, unknown>) => {
+      if (
+        method === "Runtime.callFunctionOn" &&
+        String(params?.functionDeclaration ?? "").includes("activeElement")
+      ) {
+        return { result: { value: focusStatus } };
+      }
+      return base(method, params);
+    };
+    page.calls.length = 0;
+    await expect(adapter.execute("tab-1", "fill", ["@e2", "secret"])).rejects.toThrow(
+      "could not be focused"
+    );
+    expect(page.calls.some((call) => call.method === "Input.insertText")).toBe(false);
+    expect(page.guest.debugger.isAttached()).toBe(true);
+
+    focusStatus = "detached";
+    await expect(adapter.execute("tab-1", "fill", ["@e2", "secret"])).rejects.toThrow(
+      "no longer attached"
+    );
+    expect(page.calls.some((call) => call.method === "Input.insertText")).toBe(false);
+    expect(page.guest.debugger.isAttached()).toBe(true);
+    adapter.dispose();
+  });
+
+  test("isAttached checks ownership without attaching debugger and verifies isConnected", async () => {
+    const page = createFakePage();
+    const base = page.guest.debugger.sendCommand;
+    let connected = true;
+    page.guest.debugger.sendCommand = async (method: string, params?: Record<string, unknown>) => {
+      if (
+        method === "Runtime.callFunctionOn" &&
+        String(params?.functionDeclaration ?? "").includes("isConnected")
+      ) {
+        return { result: { value: connected } };
+      }
+      return base(method, params);
+    };
+    const tab = { id: "tab-1", ownership: "agent", viewScale: 1, guest: page.guest };
+    const adapter = new DirectCdpAdapter({
+      browserManager: { requireTab: () => tab, acquireAgentActivity: () => () => {} }
+    });
+    await adapter.execute("tab-1", "snapshot", ["-i", "-c"]);
+
+    connected = false;
+    expect(await adapter.isAttached("tab-1", "@e2")).toBe(false);
+    connected = true;
+    expect(await adapter.isAttached("tab-1", "@e2")).toBe(true);
+
+    page.guest.debugger.detach();
+    page.calls.length = 0;
+    tab.ownership = "user";
+    expect(await adapter.isAttached("tab-1", "@e2")).toBe(false);
+    expect(page.guest.debugger.isAttached()).toBe(false);
+    expect(page.calls).toHaveLength(0);
+    adapter.dispose();
+  });
+
+  test("withIsolatedRefs restores active refs after internal fallback snapshots and find matches shown names", async () => {
+    const page = createFakePage();
+    const base = page.guest.debugger.sendCommand;
+    let axStep = 0;
+    page.guest.debugger.sendCommand = async (method: string, params?: Record<string, unknown>) => {
+      if (method === EXTRA_CDP.getFullAXTree) {
+        axStep += 1;
+        if (axStep === 2) {
+          return {
+            nodes: [
+              {
+                nodeId: "1",
+                ignored: false,
+                role: { value: "RootWebArea" },
+                name: { value: "Changed" },
+                childIds: ["2"]
+              },
+              {
+                nodeId: "2",
+                ignored: false,
+                role: { value: "button" },
+                name: { value: "Other" },
+                backendDOMNodeId: 999,
+                childIds: []
+              }
+            ]
+          };
+        }
+      }
+      return base(method, params);
+    };
+    const tab = { id: "tab-1", ownership: "agent", viewScale: 1, guest: page.guest };
+    const adapter = new DirectCdpAdapter({
+      browserManager: { requireTab: () => tab, acquireAgentActivity: () => () => {} }
+    });
+    await adapter.execute("tab-1", "snapshot", ["-i", "-c"]);
+
+    await adapter.withIsolatedRefs("tab-1", async () => {
+      await adapter.execute("tab-1", "snapshot", ["-i"]);
+      expect(await adapter.execute("tab-1", "click", ["@e2"])).toEqual({
+        success: false,
+        error: "Unknown ref: @e2"
+      });
+    });
+
+    page.calls.length = 0;
+    expect(await adapter.execute("tab-1", "fill", ["@e2", "kept@example.com"])).toEqual({
+      success: true,
+      data: { filled: true }
+    });
+    expect(
+      page.calls.find((call) => call.method === "DOM.resolveNode")?.params?.backendNodeId
+    ).toBe(102);
+
+    const foundByShownName = await adapter.execute("tab-1", "find", [
+      "role",
+      "button",
+      "click",
+      "--name",
+      "Sign  in",
+      "--exact"
+    ]);
+    expect(foundByShownName).toEqual({ success: true, data: { clicked: true } });
     adapter.dispose();
   });
 

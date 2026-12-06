@@ -239,22 +239,30 @@ export const makeApprovalGate =
       ctx.signal.throwIfAborted()
       const result = await execute({ ...ctx, approval: helperApproval(prompt) }).catch(refused)
       if (site !== undefined && review.lowRisk === true)
-        await services.policy.offer({
+        await services.policy
+          .offer({
+            run: ctx.run,
+            toolCallId: ctx.toolCallId,
+            name: definition.name,
+            site
+          })
+          .catch(() => undefined)
+      return withApprovalFact(result, { by: "helper", decision: "approved", reason: review.reason })
+    }
+    const result = await execute(ctx).catch(refused)
+    if (
+      decision.kind === VERDICT.allow &&
+      decision.by === ALLOW_BY.user &&
+      impact.kind !== CALL_IMPACT.locked
+    )
+      await services.policy
+        .offer({
           run: ctx.run,
           toolCallId: ctx.toolCallId,
           name: definition.name,
           site
         })
-      return withApprovalFact(result, { by: "helper", decision: "approved", reason: review.reason })
-    }
-    const result = await execute(ctx).catch(refused)
-    if (decision.kind === VERDICT.allow && decision.by === ALLOW_BY.user)
-      await services.policy.offer({
-        run: ctx.run,
-        toolCallId: ctx.toolCallId,
-        name: definition.name,
-        site
-      })
+        .catch(() => undefined)
     const wouldAsk =
       impact.kind !== CALL_IMPACT.inert &&
       (required !== undefined ||

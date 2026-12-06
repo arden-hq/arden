@@ -40,6 +40,16 @@ describe("site secrets", () => {
     expect(await secrets.resolve({ pageOrigin: `${GITHUB}/login`, name: "password" })).toBe(
       "hunter2"
     );
+    expect(await secrets.resolveEntry({ pageOrigin: `${GITHUB}/login`, name: "password" })).toEqual(
+      { value: "hunter2", userName: "alex" }
+    );
+    expect(
+      await secrets.resolveEntry({ pageOrigin: "https://other.example/login", name: "password" })
+    ).toBeUndefined();
+    await secrets.save({ origin: GITHUB, name: "otp", value: "123456" });
+    expect(await secrets.resolveEntry({ pageOrigin: GITHUB, name: "otp" })).toEqual({
+      value: "123456"
+    });
   });
 
   test("without a value, a change keeps the saved password, its time and its place", async () => {

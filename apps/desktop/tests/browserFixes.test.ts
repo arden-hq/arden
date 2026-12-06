@@ -259,10 +259,12 @@ describe("browser perf and residency invariants", () => {
   test("createScreencast acknowledges every burst frame immediately while throttling delivery", async () => {
     const acks: number[] = [];
     const delivered: string[] = [];
+    let startParams: Record<string, unknown> | undefined;
     const cdp = Object.assign(new EventEmitter(), {
       isAttached: () => true,
       attach: () => undefined,
       sendCommand: async (method: string, params?: Record<string, unknown>) => {
+        if (method === "Page.startScreencast") startParams = params;
         if (method === "Page.screencastFrameAck" && typeof params?.sessionId === "number") {
           acks.push(params.sessionId);
         }
@@ -277,17 +279,24 @@ describe("browser perf and residency invariants", () => {
       onFrame: (frame) => delivered.push(frame.data)
     });
     screencast.start("t1", contents, CAST_MODE.card);
+    expect(startParams).toEqual({
+      format: "jpeg",
+      quality: 60,
+      maxWidth: 560,
+      maxHeight: 420,
+      everyNthFrame: 1
+    });
     cdp.emit("message", {}, "Page.screencastFrame", { sessionId: 1, data: "f1" });
     cdp.emit("message", {}, "Page.screencastFrame", { sessionId: 2, data: "f2" });
     cdp.emit("message", {}, "Page.screencastFrame", { sessionId: 3, data: "f3" });
     expect(acks).toEqual([1, 2, 3]);
     expect(delivered).toEqual(["f1"]);
-    await new Promise((resolve) => setTimeout(resolve, 130));
+    await new Promise((resolve) => setTimeout(resolve, 55));
     expect(delivered).toEqual(["f1", "f3"]);
     screencast.stop("t1");
   });
 
-  test("createScreencast defers did-stop-loading seed by 150ms and skips it if a live frame arrives", async () => {
+  test("createScreencast defers load seeds on stop-loading, in-page nav, and dom-ready, skips on live frame, and cleans listeners", async () => {
     let captures = 0;
     const cdp = Object.assign(new EventEmitter(), {
       isAttached: () => true,
@@ -312,10 +321,18 @@ describe("browser perf and residency invariants", () => {
     await new Promise((resolve) => setTimeout(resolve, 180));
     expect(captures).toBe(initialCaptures);
 
-    contents.emit("did-stop-loading");
+    contents.emit("did-navigate-in-page");
     await new Promise((resolve) => setTimeout(resolve, 180));
     expect(captures).toBe(initialCaptures + 1);
+
+    contents.emit("dom-ready");
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    expect(captures).toBe(initialCaptures + 2);
+
     screencast.stop("t1");
+    expect(contents.listenerCount("did-stop-loading")).toBe(0);
+    expect(contents.listenerCount("did-navigate-in-page")).toBe(0);
+    expect(contents.listenerCount("dom-ready")).toBe(0);
   });
 
   test("BrowserViewSync keeps viewScale intact when hiding pane for freeze", () => {

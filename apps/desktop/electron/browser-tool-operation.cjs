@@ -71,7 +71,7 @@ const WAIT_CONDITIONS = new Set(Object.values(WAIT_CONDITION));
  *   | { type: "close", tabRef: string }
  *   | { type: "snapshot", tabRef: string, mode: "interactive" | "text", scope?: string, depth?: number, maxChars: number, captureLearning?: boolean }
  *   | { type: "screenshot", tabRef: string, annotated: boolean }
- *   | { type: "target", tabRef: string, nodeRef: string }
+ *   | { type: "target", tabRef: string, nodeRef: string, expectedRevision?: number }
  *   | import("./browser-pointer.cjs").PointerOperation
  *   | BrowserActOperation
  *   | BrowserStepsOperation
@@ -171,8 +171,17 @@ function parseOperation(value) {
       ...(captureLearning === undefined ? {} : { captureLearning })
     };
   }
-  if (input.type === OPERATION_TYPE.target)
-    return targetOperation(input, string, TAB_REF, NODE_REF);
+  if (input.type === OPERATION_TYPE.target) {
+    const parsed = targetOperation(input, string, TAB_REF, NODE_REF);
+    const expectedRevision =
+      input.expectedRevision === undefined
+        ? undefined
+        : integer(input.expectedRevision, "browser revision", 0, Number.MAX_SAFE_INTEGER);
+    return {
+      ...parsed,
+      ...(expectedRevision === undefined ? {} : { expectedRevision })
+    };
+  }
   if (input.type === OPERATION_TYPE.screenshot) {
     return {
       type: "screenshot",

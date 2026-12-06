@@ -230,15 +230,26 @@ function createSiteSecrets({ vault }) {
 
   /**
    * @param {{ pageOrigin: string, name: string }} input
-   * @returns {Promise<string | undefined>}
+   * @returns {Promise<{ value: string, userName?: string } | undefined>}
    */
-  function resolve({ pageOrigin, name }) {
+  function resolveEntry({ pageOrigin, name }) {
     return exclusive(async () => {
       const secret = (await read()).find(
         (candidate) => candidate.name === name && originMatches(candidate.origin, pageOrigin)
       );
-      return secret?.value;
+      if (secret === undefined) return undefined;
+      return secret.userName === undefined
+        ? { value: secret.value }
+        : { value: secret.value, userName: secret.userName };
     });
+  }
+
+  /**
+   * @param {{ pageOrigin: string, name: string }} input
+   * @returns {Promise<string | undefined>}
+   */
+  function resolve({ pageOrigin, name }) {
+    return resolveEntry({ pageOrigin, name }).then((entry) => entry?.value);
   }
 
   /**
@@ -295,7 +306,7 @@ function createSiteSecrets({ vault }) {
     );
   }
 
-  return Object.freeze({ save, names, resolve, values, list, remove, valueOf });
+  return Object.freeze({ save, names, resolve, resolveEntry, values, list, remove, valueOf });
 }
 
 /**

@@ -6,6 +6,7 @@ import { TOUCH_ANSWER } from "./brokerValues";
 import { FIRST_TAB_REF, PAGE_LOG_ENTRY, pay, gate, toolHost, bridgeModule, NUMBER, CODE, SHOP, STRIPE, VISA, cardsOn, fakeTab, field, PAY, onPage, inFrame, grantOf, paying, fillInto, UNTYPED, UNCONFIRMED, PAID, createSiteSecretTools, createSiteSecrets, memoryDocuments } from "./vaultCardRig";
 
 const { newTabRecord, publicTab } = await import("../electron/browser-tab.cjs");
+const { parseOperation } = await import("../electron/browser-tool-operation.cjs");
 
 const PAYMENT_SESSION_ID = "s1";
 const PAY_FRAME_ORIGIN = "https://pay.example";
@@ -390,6 +391,164 @@ describe("the password fill", () => {
     await expect(
       tools.refuseTypedSecret("s1", page.tab, { action: "press", value: "Enter" })
     ).resolves.toBeUndefined();
+  });
+
+  test("atomic usernameTarget + secret fills username then password and enforces parse and field guards", async () => {
+    const parsed = parseOperation({
+      type: "act",
+      tabRef: "tab-1",
+      profileRef: "default",
+      origin: SHOP,
+      expectedRevision: 0,
+      action: "fill",
+      target: { nodeRef: "@e2", exact: true },
+      secret: "password",
+      usernameTarget: { nodeRef: "@e1" }
+    });
+    expect(parsed).toMatchObject({
+      type: "act",
+      secret: "password",
+      usernameTarget: { nodeRef: "@e1", exact: true }
+    });
+
+    expect(() =>
+      parseOperation({
+        type: "act",
+        tabRef: "tab-1",
+        profileRef: "default",
+        origin: SHOP,
+        expectedRevision: 0,
+        action: "fill",
+        target: { nodeRef: "@e2", exact: true },
+        value: "plain",
+        usernameTarget: { nodeRef: "@e1" }
+      })
+    ).toThrow("Username target requires a site secret fill action");
+
+    expect(() =>
+      parseOperation({
+        type: "act",
+        tabRef: "tab-1",
+        profileRef: "default",
+        origin: SHOP,
+        expectedRevision: 0,
+        action: "click",
+        target: { nodeRef: "@e2", exact: true },
+        usernameTarget: { nodeRef: "@e1" }
+      })
+    ).toThrow("Username target requires a site secret fill action");
+
+    const page = fakeTab({
+      elements: {
+        "@e1": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: false }, node: 1 },
+        "@e2": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: true }, node: 2 }
+      }
+    });
+    const siteSecrets = createSiteSecrets({ vault: memoryDocuments() });
+    await siteSecrets.save({
+      origin: SHOP,
+      name: "password",
+      value: "correct-horse-battery",
+      userName: "alex@booking.example"
+    });
+    await siteSecrets.save({
+      origin: SHOP,
+      name: "noprefix",
+      value: "only-pass"
+    });
+    const tools = createSiteSecretTools({
+      manager: {
+        listTabs: () => [],
+        requireTab: () => page.tab,
+        selectTab: () => {
+          throw new Error("Unexpected selectTab");
+        }
+      },
+      adapter: page.adapter,
+      siteSecrets: () => siteSecrets,
+      requireTab: () => page.tab,
+      tabOrigin: () => SHOP,
+      onTypedSecret: () => {}
+    });
+
+    await expect(
+      tools.execute(
+        "s1",
+        {
+          type: "act",
+          tabRef: "tab-1",
+          profileRef: "default",
+          origin: SHOP,
+          expectedRevision: 0,
+          action: "fill",
+          target: { nodeRef: "@e2", exact: false },
+          usernameTarget: { nodeRef: "@e1", exact: true },
+          secret: "noprefix"
+        },
+        undefined
+      )
+    ).rejects.toThrow("No username is saved for secret noprefix");
+    expect(page.typed).toEqual([]);
+    expect(page.tab.revision).toBe(0);
+
+    const out = await tools.execute(
+      "s1",
+      {
+        type: "act",
+        tabRef: "tab-1",
+        profileRef: "default",
+        origin: SHOP,
+        expectedRevision: 0,
+        action: "fill",
+        target: { nodeRef: "@e2", exact: false },
+        usernameTarget: { nodeRef: "@e1", exact: true },
+        secret: "password"
+      },
+      undefined
+    );
+    expect(page.typed.map((entry) => entry.text)).toEqual([
+      "alex@booking.example",
+      "correct-horse-battery"
+    ]);
+    expect(out?.data).toMatchObject({ secret: "password", filled_username: true });
+    expect(tools.scrubPage(page.tab, "pw=correct-horse-battery")).toBe("pw=[saved secret]");
+
+    const badUserPage = fakeTab({
+      elements: {
+        "@e1": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: true }, node: 1 },
+        "@e2": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: true }, node: 2 }
+      }
+    });
+    const badTools = createSiteSecretTools({
+      manager: {
+        listTabs: () => [],
+        requireTab: () => badUserPage.tab,
+        selectTab: () => {}
+      },
+      adapter: badUserPage.adapter,
+      siteSecrets: () => siteSecrets,
+      requireTab: () => badUserPage.tab,
+      tabOrigin: () => SHOP,
+      onTypedSecret: () => {}
+    });
+    await expect(
+      badTools.execute(
+        "s1",
+        {
+          type: "act",
+          tabRef: "tab-1",
+          profileRef: "default",
+          origin: SHOP,
+          expectedRevision: 0,
+          action: "fill",
+          target: { nodeRef: "@e2", exact: false },
+          usernameTarget: { nodeRef: "@e1", exact: true },
+          secret: "password"
+        },
+        undefined
+      )
+    ).rejects.toThrow("non-password input field");
+    expect(badUserPage.typed).toEqual([]);
   });
 });
 

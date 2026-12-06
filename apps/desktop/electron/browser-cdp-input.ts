@@ -217,49 +217,59 @@ export async function dispatchElementAction(
   if (action === ACTION.fill || action === ACTION.type) {
     const text = values[0] ?? "";
     const objectId = await resolveObjectId(dom, backendNodeId);
-    const rectReply = await dom
-      .sendCommand("Runtime.callFunctionOn", {
-        objectId,
-        functionDeclaration: `function () {
-          if (typeof this.scrollIntoView === "function") {
-            this.scrollIntoView({ block: "center", inline: "center" });
-          }
-          if (typeof this.getBoundingClientRect !== "function") return null;
-          const r = this.getBoundingClientRect();
-          return { x: r.left, y: r.top, width: r.width, height: r.height };
-        }`,
-        returnByValue: true
-      })
-      .catch(tolerate(undefined));
-    const localBox = parseElementRect(fieldOf(fieldOf(rectReply, "result"), "value"));
-    let box = localBox;
-    if (localBox !== null && target.owners.length > 0) {
-      box = await resolveElementBox(target, { scroll: true }).catch(tolerate(null));
-    }
-    if (box !== null) {
-      await clickPoint(
-        input,
-        { x: box.x + box.width / 2, y: box.y + box.height / 2 },
-        options.viewScale,
-        1,
-        options.onInput
-      ).catch(tolerate(undefined));
-    }
     await dom.sendCommand(EXTRA_CDP.focus, { backendNodeId }).catch(tolerate(undefined));
-    if (action === ACTION.fill) {
-      await dom.sendCommand("Runtime.callFunctionOn", {
-        objectId,
-        functionDeclaration: `function () {
-          if (typeof this.focus === "function") this.focus();
+    const focusReply = await dom.sendCommand("Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration: `function (clear) {
+        if (!this.isConnected) return { status: "detached" };
+        if (typeof this.scrollIntoView === "function") {
+          this.scrollIntoView({ block: "center", inline: "center" });
+        }
+        if (typeof this.focus === "function") this.focus({ preventScroll: false });
+        const doc = this.ownerDocument || document;
+        const root = typeof this.getRootNode === "function" ? this.getRootNode() : null;
+        const isFocused = () => doc.activeElement === this || root?.activeElement === this;
+        if (!isFocused()) return { status: "unfocused" };
+        if (clear) {
           if ("value" in this) {
             const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this), "value");
             if (desc && typeof desc.set === "function") desc.set.call(this, "");
             else this.value = "";
             this.dispatchEvent(new Event("input", { bubbles: true }));
-          } else if (this.isContentEditable) this.textContent = "";
-        }`,
-        returnByValue: true
-      });
+          } else if (this.isContentEditable) {
+            this.textContent = "";
+          }
+          if (!this.isConnected) return { status: "detached" };
+          if (!isFocused()) return { status: "unfocused" };
+        }
+        const r =
+          typeof this.getBoundingClientRect === "function" ? this.getBoundingClientRect() : null;
+        return {
+          status: "focused",
+          rect: r ? { x: r.left, y: r.top, width: r.width, height: r.height } : null
+        };
+      }`,
+      arguments: [{ value: action === ACTION.fill }],
+      returnByValue: true
+    });
+    const rawFocus = fieldOf(fieldOf(focusReply, "result"), "value");
+    const status = typeof rawFocus === "string" ? rawFocus : fieldOf(rawFocus, "status");
+    if (status === "detached") {
+      throw new CdpDomainError("Element is no longer attached to the page");
+    }
+    if (status !== "focused") {
+      throw new CdpDomainError("Element could not be focused");
+    }
+    const box = target.owners.length === 0 ? parseElementRect(fieldOf(rawFocus, "rect")) : null;
+    if (box !== null) {
+      try {
+        options.onInput?.({
+          x: box.x + box.width / 2,
+          y: box.y + box.height / 2,
+          type: "move",
+          button: "none"
+        });
+      } catch {}
     }
     if (text.length > 0) await input.sendCommand("Input.insertText", { text });
     return { filled: true };
@@ -424,24 +434,37 @@ export async function findAndAct(
   const found: FrameNode[] = [];
   if (isToken(kind, TOKENS.role)) {
     const wantedRole = targetValue.toLowerCase();
-    for (const frame of frames) {
-      for (const node of frame.nodes) {
-        if (node.ignored || node.backendDOMNodeId === undefined) continue;
-        if (node.role.toLowerCase() !== wantedRole) continue;
-        if (
-          roleName !== undefined &&
-          (exact
-            ? node.name !== roleName
-            : !node.name.toLowerCase().includes(roleName.toLowerCase()))
-        )
-          continue;
-        found.push({
-          backendNodeId: node.backendDOMNodeId,
-          sessionId: frame.sessionId,
-          owners: frame.owners
-        });
+    const collect = (normalize: (name: string) => string): FrameNode[] => {
+      const hits: FrameNode[] = [];
+      const wantedName = roleName === undefined ? undefined : normalize(roleName);
+      for (const frame of frames) {
+        for (const node of frame.nodes) {
+          if (node.ignored || node.backendDOMNodeId === undefined) continue;
+          if (node.role.toLowerCase() !== wantedRole) continue;
+          if (wantedName !== undefined) {
+            const candidate = normalize(node.name);
+            if (
+              exact
+                ? candidate !== wantedName
+                : !candidate.toLowerCase().includes(wantedName.toLowerCase())
+            )
+              continue;
+          }
+          hits.push({
+            backendNodeId: node.backendDOMNodeId,
+            sessionId: frame.sessionId,
+            owners: frame.owners
+          });
+        }
       }
-    }
+      return hits;
+    };
+    const direct = collect((name) => name);
+    const hits =
+      direct.length === 0 && roleName !== undefined
+        ? collect((name) => name.replace(/\s+/gu, ""))
+        : direct;
+    found.push(...hits);
     if (found.length === 0)
       return { success: false, error: `No element found with role ${targetValue}` };
     if (found.length > 1) {

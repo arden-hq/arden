@@ -431,3 +431,53 @@ it("includes browser_steps in evidence, redacts every step value and choice, and
   expect(serialized).toContain("{choice}")
   expect(serialized).not.toContain("checked=true")
 })
+
+it("does not overwrite cached learningEnabled with a stale in-flight read after enable()", async () => {
+  const result = await Effect.runPromise(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* learningTables(sql, "race")
+      let releaseFirstRead: (() => void) | undefined
+      const firstReadStarted = new Promise<void>((resolve) => {
+        releaseFirstRead = resolve
+      })
+      let unblockFirstRead: (() => void) | undefined
+      const holdFirstRead = new Promise<void>((resolve) => {
+        unblockFirstRead = resolve
+      })
+      let intercepted = false
+      const reader = new Proxy(sql, {
+        apply: (target, thisArg, argArray) => {
+          const effect = Reflect.apply(target, thisArg, argArray)
+          const strings = argArray[0]
+          if (
+            !intercepted &&
+            Array.isArray(strings) &&
+            strings.join("").includes("SELECT enabled FROM browser_procedure_settings")
+          ) {
+            intercepted = true
+            return Effect.promise(async () => {
+              releaseFirstRead?.()
+              await holdFirstRead
+            }).pipe(Effect.andThen(effect))
+          }
+          return effect
+        }
+      })
+      const writer = makeWriter({ sql, reader, queue: yield* PersistenceWriteQueue })
+      const store = makeBrowserProcedureStore({ writer })
+      const staleRead = Effect.runPromise(store.learningEnabled())
+      yield* Effect.promise(() => firstReadStarted)
+      yield* store.enable(false)
+      unblockFirstRead?.()
+      const firstResult = yield* Effect.promise(() => staleRead)
+      const afterRace = yield* store.learningEnabled()
+      return { firstResult, afterRace }
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(SqliteClient.layer({ filename: ":memory:" }), PersistenceWriteQueue.layer)
+      )
+    )
+  )
+  expect(result.afterRace).toBe(false)
+})

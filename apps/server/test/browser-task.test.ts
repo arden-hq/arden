@@ -273,6 +273,15 @@ describe("browser_task overhaul", () => {
     expect(
       capReasoningEffort({ assigned: "medium", cap: "low", declared: ["medium", "high"] })
     ).toBe("medium")
+    expect(capReasoningEffort({ assigned: "high", cap: "low", declared: ["medium", "high"] })).toBe(
+      "medium"
+    )
+    expect(capReasoningEffort({ assigned: "high", cap: "low", declared: ["high", "medium"] })).toBe(
+      "medium"
+    )
+    expect(
+      capReasoningEffort({ assigned: undefined, cap: "low", declared: ["high", "medium"] })
+    ).toBe("medium")
     expect(capReasoningEffort({ assigned: undefined, cap: "low", declared: [] })).toBeUndefined()
   })
 
@@ -345,8 +354,7 @@ describe("browser_task overhaul", () => {
     expect(result.content).toContain('- button "Full page" [ref=e9]')
   })
 
-  it("opens a new tab from url on the Background model, allows read-only cross-origin browsing, and blocks file URLs or cross-origin sensitive input", async () => {
-    const ipcOps: Array<BrowserRequest["operation"]> = []
+  it("opens a new tab from url through codeMode.call, allows read-only cross-origin browsing, and blocks file URLs or cross-origin sensitive input", async () => {
     const nestedCalls: Array<{ readonly name: string; readonly args: Record<string, unknown> }> = []
     let seenRole: unknown
     let localFileRefusal = ""
@@ -355,42 +363,7 @@ describe("browser_task overhaul", () => {
 
     const tools = await makeTaskTool({
       browserExecute: (req) => {
-        ipcOps.push(req.operation)
-        if (req.operation.type === BROWSER_OPERATION.open) {
-          return {
-            result: `Opened ${req.operation.url}\nTab: tab-new\nTitle: Search`,
-            preview: "Opened Search",
-            observation: {
-              tabRef: "tab-new",
-              revision: 2,
-              targets: { "@e1": 'link "Docs"' }
-            },
-            data: {
-              tab: {
-                tab_ref: "tab-new",
-                profile_ref: "default",
-                url: req.operation.url,
-                revision: 2
-              },
-              after_page: {
-                result: "Snapshot",
-                data: {
-                  tab: {
-                    tab_ref: "tab-new",
-                    profile_ref: "default",
-                    url: req.operation.url,
-                    revision: 2
-                  },
-                  origin: "https://x.com",
-                  snapshot: { snapshot: '- link "Docs" [ref=e1]' },
-                  procedure_learning: { eligible: true }
-                }
-              },
-              procedure_learning: { eligible: true }
-            }
-          }
-        }
-        throw new Error(`Unexpected IPC: ${req.operation.type}`)
+        throw new Error(`Unexpected direct IPC: ${req.operation.type}`)
       },
       runTool: (input) =>
         Effect.promise(async () => {
@@ -460,6 +433,24 @@ describe("browser_task overhaul", () => {
       codeMode: {
         call: async (req) => {
           nestedCalls.push({ name: req.name, args: req.args })
+          if (req.name === "browser_open" && req.args["disposition"] === "new") {
+            const url = String(req.args["url"])
+            const ref = run.browserObservations.observe("tab-new", 2, { "@e1": 'link "Docs"' }, url)
+            const pageText = `- link "Docs" [ref=e1]\n\nTab: tab-new\nProfile: default\nOrigin: https://x.com\nSnapshot: ${ref}`
+            run.browserObservations.setText("tab-new", ref, pageText, {
+              data: { snapshot_ref: ref, procedure_learning: { eligible: true } },
+              scoped: false,
+              truncated: false
+            })
+            return {
+              content: `Opened ${url}\n\nPage after the action:\n${pageText}`,
+              preview: "Opened Search",
+              data: {
+                tab: { tab_ref: "tab-new", profile_ref: "default", url, revision: 2 },
+                procedure_learning: { eligible: true }
+              }
+            }
+          }
           return { content: "Opened docs guide.", preview: "Opened", data: null }
         },
         changesState: () => true,
@@ -478,12 +469,18 @@ describe("browser_task overhaul", () => {
       toolCallId: "task-url"
     })
     expect(seenRole).toBe("background")
-    expect(ipcOps).toHaveLength(1)
-    expect(ipcOps[0]?.type).toBe("open")
     expect(run.browserObservations.openedHere("tab-new")).toBe(true)
     expect(localFileRefusal).toContain("HTTP or HTTPS")
     expect(crossOriginOpenResult).toBe("Opened docs guide.")
     expect(nestedCalls).toEqual([
+      {
+        name: "browser_open",
+        args: {
+          url: "https://x.com/search?q=memory",
+          disposition: "new",
+          read: "interactive"
+        }
+      },
       {
         name: "browser_open",
         args: {
@@ -498,5 +495,198 @@ describe("browser_task overhaul", () => {
     expect(result.content).toContain("Tab: tab-new")
     const entry = toolset.entries().find((item) => item.meta.name === "browser_task")
     expect(entry?.meta.foreground_budget_ms).toBe(60_000)
+  })
+
+  it("blocks instantly on approval-required refusal with zero extra worker turn, enforces startup url approval, holds lease through trailing snapshot, and allows atomic username_target login", async () => {
+    let runToolCalled = 0
+    const blockedStartupTools = await makeTaskTool({
+      browserExecute: () => {
+        throw new Error("Unexpected direct IPC")
+      },
+      runTool: () => {
+        runToolCalled += 1
+        return Effect.succeed({ status: "done", report: "should not run" })
+      }
+    })
+    const startupRun = serverRunContext({
+      modelUsage: { admit: async () => undefined, record: async () => undefined },
+      codeMode: {
+        call: async () => {
+          throw new Error(
+            "browser_open requires approval. Make this call directly with the same arguments; the browser worker cannot safely replay its earlier actions."
+          )
+        },
+        changesState: () => true,
+        describe: () => undefined,
+        scriptFields: () => undefined
+      }
+    })
+    const startupBlocked = await createToolset(blockedStartupTools, {
+      toJsonSchema: toolParametersJsonSchema
+    })(startupRun).execute({
+      name: "browser_task",
+      args: { url: "https://restricted.example/admin", goal: "Open admin page" },
+      toolCallId: "task-startup-ask"
+    })
+    expect(runToolCalled).toBe(0)
+    expect(startupBlocked.content).toContain("Browser task blocked")
+    expect(startupBlocked.content).toContain("browser_open requires the user's approval")
+    expect(startupBlocked.data).toMatchObject({
+      status: "blocked",
+      blocked_call: {
+        name: "browser_open",
+        args: { url: "https://restricted.example/admin", disposition: "new", read: "interactive" }
+      }
+    })
+
+    let abortedImmediately = false
+    let leaseHeldDuringTrailingSnapshot = false
+    const credCalls: Array<Record<string, unknown>> = []
+    let runRef: ReturnType<typeof serverRunContext> | undefined
+    const instantTools = await makeTaskTool({
+      browserExecute: (req) => {
+        if (req.operation.type === BROWSER_OPERATION.tabs)
+          return tabResponse("https://example.com/login", 3)
+        leaseHeldDuringTrailingSnapshot =
+          runRef !== undefined && !runRef.browserObservations.mayUse("tab-1", "other-caller")
+        return {
+          result: "Snapshot",
+          preview: "Snapshot",
+          observation: {
+            tabRef: "tab-1",
+            revision: 4,
+            targets: { "@e1": 'textbox "Email"', "@e2": 'textbox "Password"' }
+          },
+          data: {
+            tab: { tab_ref: "tab-1", profile_ref: "default", url: "https://example.com/login" },
+            origin: "https://example.com",
+            snapshot: {
+              snapshot: '- textbox "Email" [ref=e1]\n- textbox "Password" [ref=e2]'
+            },
+            procedure_learning: { eligible: true }
+          }
+        }
+      },
+      runTool: (input) =>
+        Effect.promise(async () => {
+          const actTool = input.steps?.tools.find((t) => t.definition.name === "browser_act")
+          if (actTool === undefined) throw new Error("Expected browser_act")
+          const snapRef = /Snapshot: (snap-[0-9a-f]{12})/.exec(input.user)?.[1]
+          if (snapRef === undefined) throw new Error("Expected snapshot ref")
+          await actTool
+            .execute(
+              {
+                tab_ref: "tab-1",
+                profile_ref: "default",
+                origin: "https://example.com",
+                action: "fill",
+                target: { node_ref: "@e2" },
+                username_target: { node_ref: "@e1" },
+                secret: "login",
+                snapshot_ref: snapRef
+              },
+              {
+                toolCallId: "w-cred",
+                signal: input.signal ?? new AbortController().signal,
+                messages: [],
+                run: undefined
+              }
+            )
+            .catch(() => undefined)
+          abortedImmediately = input.signal?.aborted === true
+          return { status: "done", report: "ignored because blockedApproval fired" }
+        })
+    })
+    const instantRun = serverRunContext({
+      modelUsage: { admit: async () => undefined, record: async () => undefined },
+      codeMode: {
+        call: async (req) => {
+          credCalls.push(req.args)
+          instantRun.browserObservations.nest(req.toolCallId, req.parent.toolCallId)
+          instantRun.browserObservations.forget("tab-1", req.toolCallId)
+          throw new Error(
+            "browser_act requires approval. Make this call directly with the same arguments; the browser worker cannot safely replay its earlier actions."
+          )
+        },
+        changesState: () => true,
+        describe: () => undefined,
+        scriptFields: () => undefined
+      }
+    })
+    runRef = instantRun
+    const initialSnap = instantRun.browserObservations.observe(
+      "tab-1",
+      3,
+      { "@e1": 'textbox "Email"', "@e2": 'textbox "Password"' },
+      "https://example.com/login"
+    )
+    instantRun.browserObservations.setText(
+      "tab-1",
+      initialSnap,
+      `- textbox "Email" [ref=e1]\n- textbox "Password" [ref=e2]\n\nTab: tab-1\nProfile: default\nOrigin: https://example.com\nSnapshot: ${initialSnap}`,
+      {
+        data: { snapshot_ref: initialSnap, procedure_learning: { eligible: true } },
+        scoped: false,
+        truncated: false
+      }
+    )
+
+    const instantBlocked = await createToolset(instantTools, {
+      toJsonSchema: toolParametersJsonSchema
+    })(instantRun).execute({
+      name: "browser_task",
+      args: {
+        tab_ref: "tab-1",
+        goal: "Sign in with saved login",
+        secrets: ["login"]
+      },
+      toolCallId: "task-instant"
+    })
+    expect(credCalls).toHaveLength(1)
+    expect(credCalls[0]).toMatchObject({
+      action: "fill",
+      secret: "login",
+      target: { node_ref: "@e2" },
+      username_target: { node_ref: "@e1" }
+    })
+    expect(abortedImmediately).toBe(true)
+    expect(leaseHeldDuringTrailingSnapshot).toBe(true)
+    expect(instantRun.browserObservations.mayUse("tab-1", "other-caller")).toBe(true)
+    expect(instantBlocked.content).toContain("Browser task blocked")
+    expect(instantBlocked.content).toContain("browser_act requires the user's approval")
+    expect(instantBlocked.content).toContain("Snapshot: snap-")
+    expect(instantBlocked.data).toMatchObject({
+      status: "blocked",
+      blocked_call: {
+        name: "browser_act",
+        args: {
+          tab_ref: "tab-1",
+          action: "fill",
+          secret: "login",
+          target: { node_ref: "@e2" },
+          username_target: { node_ref: "@e1" }
+        }
+      }
+    })
+
+    const failingSetupTools = await makeTaskTool({
+      browserExecute: () => {
+        throw new Error("tab lookup boom")
+      },
+      runTool: () => Effect.succeed({ status: "done", report: "unused" })
+    })
+    const leakRun = serverRunContext({
+      modelUsage: { admit: async () => undefined, record: async () => undefined }
+    })
+    await expect(
+      createToolset(failingSetupTools, { toJsonSchema: toolParametersJsonSchema })(leakRun).execute(
+        {
+          name: "browser_task",
+          args: { tab_ref: "tab-1", goal: "Read page" },
+          toolCallId: "task-leak"
+        }
+      )
+    ).rejects.toThrow("tab lookup boom")
+    expect(leakRun.browserObservations.mayUse("tab-1", "other-caller")).toBe(true)
   })
 })

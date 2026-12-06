@@ -5,7 +5,6 @@ import { Effect, Predicate, Schema } from "effect"
 
 import { BrowserProcedures } from "../browser/procedures/service.js"
 import {
-  BROWSER_AFTER_SETTLE,
   BROWSER_DISPOSITION,
   BROWSER_SNAPSHOT_MODE,
   BROWSER_TOOL,
@@ -16,7 +15,7 @@ import {
   StructuredCompletion,
   StructuredCompletionError
 } from "../models/structured-completion.js"
-import type { JsonObject } from "../persistence/json.js"
+import { isJsonObject, type JsonObject } from "../persistence/json.js"
 import { BROWSER_TASK_TOOL, NESTED_CALL_MARKERS, NESTING } from "../persistence/tools/tool-roles.js"
 import { APPROVAL_CONTINUATION } from "../workflows/runtime/contract.js"
 import {
@@ -42,16 +41,14 @@ import {
   ProfileRefSchema,
   readPage,
   reportedTab,
-  runBrowserForRun,
   tabInUse,
   TabRefSchema,
   webUrl,
-  withPageAfter,
-  withPageRead
+  withPageAfter
 } from "./browser-support.js"
 import { refusalOf, typingRule } from "./browser-task-rules.js"
 import { defineServerTool } from "./define.js"
-import type { ServerRunContext } from "./run-context.js"
+import type { BrowserPageView, ServerRunContext } from "./run-context.js"
 import { toolRefusal } from "./tool-failure.js"
 import {
   jsonArguments,
@@ -71,7 +68,7 @@ const PAGE_BUDGET_CHARS = 120_000
 const DROPPED_PAGE =
   "[An earlier page, dropped to keep this context small. Act on the latest page.]"
 const WORKER_SYSTEM =
-  'You carry out one browser goal on one tab for the agent that called you, through browser_open, browser_steps, browser_act, browser_snapshot, and browser_wait, then call finish once. The initial message already includes the current interactive page and its Snapshot ref when available: act on it right away without calling browser_snapshot first. Each browser_open, browser_act, and browser_steps result ends with the page after it and its new Snapshot ref; act on that next. Use browser_open to navigate this tab to another web URL when the goal needs another page. Use browser_snapshot(mode: "interactive") only when no initial page was provided, or to recover if a step reports a stale snapshot, missing ref, or unknown outcome. Use browser_snapshot(mode: "text") when reading page text is needed to accomplish the goal. On a page with two or more actions (such as a form), use browser_steps: every field, every answer, then the button, in one call built from that page. Use browser_act for a single action or when filling a saved secret. When signing in or filling a form that has both non-secret fields (such as email or username) and a saved secret, ALWAYS fill every non-secret field first before calling browser_act with secret: once a saved secret is typed on a page, Arden blocks further text typing on that page until it navigates. Type only the values you were given, exactly; never invent a name, an answer, or any other value. When a field needs a value you do not have, finish with decide and name the field. Stay on the goal: do not submit, pay, send, delete, or accept anything the goal does not say to. Stop at the point the goal names. If a call is refused because it needs the user\'s approval, or the page asks for a person (a captcha, a sign-in, a code), call finish immediately with blocked and name that step in one sentence. If an action fails twice, finish with blocked. Do not repeat a failed action unchanged. If browser control belongs to the user (they took control), finish with blocked at once.'
+  'You carry out one browser goal on one tab for the agent that called you, through browser_open, browser_steps, browser_act, browser_snapshot, and browser_wait, then call finish once. The initial message already includes the current interactive page and its Snapshot ref when available: act on it right away without calling browser_snapshot first. Each browser_open, browser_act, and browser_steps result ends with the page after it and its new Snapshot ref; act on that next. Use browser_open to navigate this tab to another web URL when the goal needs another page. Use browser_snapshot(mode: "interactive") only when no initial page was provided, or to recover if a step reports a stale snapshot, missing ref, or unknown outcome. Use browser_snapshot(mode: "text") when reading page text is needed to accomplish the goal. On a page with two or more actions (such as a form), use browser_steps: every field, every answer, then the button, in one call built from that page. Use browser_act for a single action or when filling a saved secret. When signing in on a page that shows both the email or username field and the password field together, pass both target (the password field) and username_target (the email or username field) with secret in a single browser_act fill call to fill both saved credentials atomically. If there are other non-secret fields on the same page, ALWAYS fill them first before calling browser_act with secret: once a saved secret is typed on a page, Arden blocks further text typing on that page until it navigates. Type only the values you were given, exactly; never invent a name, an answer, or any other value. When a field needs a value you do not have, finish with decide and name the field. Stay on the goal: do not submit, pay, send, delete, or accept anything the goal does not say to. Stop at the point the goal names. If a call is refused because it needs the user\'s approval, or the page asks for a person (a captcha, a sign-in, a code), call finish immediately with blocked and name that step in one sentence. If an action fails twice, finish with blocked. Do not repeat a failed action unchanged. If browser control belongs to the user (they took control), finish with blocked at once.'
 
 const ParametersSchema = Schema.Struct({
   tab_ref: opt(
@@ -211,6 +208,23 @@ const makeTrail = (ctx: TaskCtx, title: string) => {
   }
 }
 
+type BlockedApprovalCall = {
+  readonly name: string
+  readonly args: JsonObject
+  readonly reason: string
+}
+
+const isApprovalRequiredRefusal = (cause: unknown): cause is Error =>
+  cause instanceof Error && cause.message.includes("requires approval. Make this call directly")
+
+const blockedCallArgs = (args: JsonObject): JsonObject => {
+  const { snapshot_ref: _staleRef, ...rest } = args
+  return rest
+}
+
+const formatApprovalBlockedReport = (blocked: BlockedApprovalCall): string =>
+  `${blocked.name} requires the user's approval. Make this call directly with the fresh Snapshot ref below.\nBlocked call: ${blocked.name}(${JSON.stringify(blockedCallArgs(blocked.args))})`
+
 type TaskState = {
   readonly tabRef: string
   readonly origin: string
@@ -220,6 +234,7 @@ type TaskState = {
   readonly mint: (name: string, args: Schema.Json) => string
   readonly trail: ReturnType<typeof makeTrail>
   readonly halt: (cause: PauseRequested) => void
+  readonly blockForApproval: (blocked: BlockedApprovalCall) => void
   readonly spend: (
     count: number
   ) => { readonly ok: true } | { readonly ok: false; readonly left: number }
@@ -308,6 +323,8 @@ const runNested = async (
       preview: cause instanceof Error ? cause.message.slice(0, PREVIEW_CHARS) : null
     })
     if (cause instanceof PauseRequested) task.halt(cause)
+    else if (isApprovalRequiredRefusal(cause))
+      task.blockForApproval({ name, args, reason: cause.message })
     throw cause
   }
 }
@@ -341,371 +358,459 @@ export const browserTaskTools = Effect.gen(function* () {
             "Worker unavailable"
           )
         const trail = makeTrail(ctx, `Browser task: ${input.goal.slice(0, 60)}`)
+        const mint = nestedCallIds(
+          ctx.toolCallId,
+          `${NESTED_CALL_MARKERS[BROWSER_TASK_TOOL]}${randomBytes(4).toString("hex")}-`
+        )
         const stop = new AbortController()
         let halted: PauseRequested | undefined
+        let blockedApproval: BlockedApprovalCall | undefined
         let refusedAdmission: { readonly cause: unknown } | undefined
         const signal = AbortSignal.any([ctx.signal, stop.signal])
         const state = ctx.run.browserObservations
         const learning = await learningOption(procedures)
-        let tabRef: string
-        let release: (() => void) | undefined
-        let tab:
+        const openAtStart = async (
+          openArgs: JsonObject
+        ): Promise<
           | {
-              readonly url: string
-              readonly origin: string
-              readonly profile: string
-              readonly revision: number
+              readonly ok: true
+              readonly content: string
+              readonly data: JsonObject | null
             }
-          | undefined
-        let openedPageText: string | undefined
-        if (input.tab_ref === undefined) {
-          const url = input.url
-          if (url === undefined)
-            throw toolRefusal("Provide either tab_ref or url for browser_task.", "Target missing")
-          const openedRaw = await runBrowserForRun(
-            browser,
-            ctx,
-            {
-              type: "open",
+          | { readonly ok: false; readonly blocked: BlockedApprovalCall }
+        > => {
+          const openCallId = mint(BROWSER_TOOL.open, openArgs)
+          const entry: ScriptProgressTool = {
+            phase_id: null,
+            tool_call_id: openCallId,
+            name: BROWSER_TOOL.open,
+            phase: null,
+            status: "running",
+            changes_state: ctx.run.codeMode.changesState(BROWSER_TOOL.open),
+            args: trimmedArgs(openArgs),
+            preview: null
+          }
+          trail.set(entry)
+          let facts = {}
+          try {
+            const result = await ctx.run.codeMode.call({
+              approvalContinuation: APPROVAL_CONTINUATION.caller,
+              parent: { toolCallId: ctx.toolCallId, nesting: { kind: NESTING.task } },
+              toolCallId: openCallId,
+              name: BROWSER_TOOL.open,
+              args: openArgs,
+              signal: ctx.signal,
+              detached: false,
+              messages: ctx.messages,
+              onSettled: (settled) => {
+                facts = settled
+              }
+            })
+            trail.set({ ...entry, ...facts, status: "completed", preview: resultPreview(result) })
+            const content =
+              Predicate.isObject(result) && typeof result.content === "string" ? result.content : ""
+            const data =
+              Predicate.isObject(result) && isJsonObject(result.data) ? result.data : null
+            return { ok: true, content, data }
+          } catch (cause) {
+            trail.set({
+              ...entry,
+              ...facts,
+              status: "failed",
+              preview: cause instanceof Error ? cause.message.slice(0, PREVIEW_CHARS) : null
+            })
+            if (isApprovalRequiredRefusal(cause))
+              return {
+                ok: false,
+                blocked: { name: BROWSER_TOOL.open, args: openArgs, reason: cause.message }
+              }
+            throw cause
+          }
+        }
+        let tabRef: string | undefined
+        let release: (() => void) | undefined
+        let callerView: BrowserPageView | undefined
+        let hasCallerView = false
+        try {
+          let tab:
+            | {
+                readonly url: string
+                readonly origin: string
+                readonly profile: string
+                readonly revision: number
+              }
+            | undefined
+          let openedPageText: string | undefined
+          if (input.tab_ref === undefined) {
+            const url = input.url
+            if (url === undefined)
+              throw toolRefusal("Provide either tab_ref or url for browser_task.", "Target missing")
+            const opened = await openAtStart({
               url,
               disposition: BROWSER_DISPOSITION.new,
-              profileRef: input.profile_ref ?? "default",
-              after: {
-                mode: BROWSER_SNAPSHOT_MODE.interactive,
-                maxChars: WORKER_PAGE_CHARS,
-                settle: BROWSER_AFTER_SETTLE.load
-              },
-              ...learning
-            },
-            ctx.signal
-          )
-          const openedInfo = reportedTab(openedRaw.data)
-          if (openedInfo?.tab_ref === undefined)
-            throw toolRefusal(
-              "Arden opened the page but could not identify the new tab. Call browser_tabs and retry.",
-              "Tab unknown"
-            )
-          tabRef = openedInfo.tab_ref
-          state.opened(tabRef)
-          release = state.lease(tabRef, ctx.toolCallId)
-          if (release === undefined) throw tabInUse()
-          const opened = await withPageRead(browser, ctx, openedRaw, {
-            tabRef,
-            read: BROWSER_SNAPSHOT_MODE.interactive,
-            captureLearning: learning.captureLearning
-          })
-          const finalTab = reportedTab(opened.data) ?? openedInfo
-          const finalUrl = finalTab.url ?? url
-          const origin = webUrl(finalUrl)?.origin ?? webUrl(url)?.origin
-          if (origin === undefined) {
-            release()
-            throw toolRefusal(
-              "Arden cannot tell which site this tab is on. Open the page first, then hand over the task.",
-              "Site unknown"
-            )
-          }
-          tab = {
-            url: finalUrl,
-            origin,
-            profile: finalTab.profile_ref ?? input.profile_ref ?? "default",
-            revision: finalTab.revision ?? 0
-          }
-          openedPageText = state.latest(tabRef)?.text ?? opened.result
-        } else {
-          tabRef = input.tab_ref
-          release = state.lease(tabRef, ctx.toolCallId)
-          if (release === undefined) throw tabInUse()
-          if (input.url !== undefined) {
-            const navigatedRaw = await runBrowserForRun(
-              browser,
-              ctx,
-              {
-                type: "open",
-                url: input.url,
-                disposition: BROWSER_DISPOSITION.current,
-                tabRef,
-                profileRef: input.profile_ref ?? "default",
-                after: {
-                  mode: BROWSER_SNAPSHOT_MODE.interactive,
-                  maxChars: WORKER_PAGE_CHARS,
-                  settle: BROWSER_AFTER_SETTLE.load
-                },
-                ...learning
-              },
-              ctx.signal
-            ).catch((cause: unknown) => {
-              release?.()
-              throw cause
+              ...(input.profile_ref === undefined ? {} : { profile_ref: input.profile_ref }),
+              read: BROWSER_SNAPSHOT_MODE.interactive
             })
-            const navigated = await withPageRead(browser, ctx, navigatedRaw, {
-              tabRef,
-              read: BROWSER_SNAPSHOT_MODE.interactive,
-              captureLearning: learning.captureLearning
-            }).catch((cause: unknown) => {
-              release?.()
-              throw cause
-            })
-            const finalTab = reportedTab(navigated.data)
-            const finalUrl = finalTab?.url ?? input.url
-            const origin = webUrl(finalUrl)?.origin ?? webUrl(input.url)?.origin
-            if (origin === undefined) {
-              release()
+            if (!opened.ok) {
+              const report = formatApprovalBlockedReport(opened.blocked)
+              return browserOutput({
+                result: `Browser task blocked after 0 browser calls.\n${report}`,
+                preview: "Browser task blocked",
+                data: {
+                  ...trail.data(),
+                  status: "blocked",
+                  blocked_call: {
+                    name: opened.blocked.name,
+                    args: blockedCallArgs(opened.blocked.args)
+                  }
+                }
+              })
+            }
+            const openedInfo = reportedTab(opened.data) ?? reportedTab(opened.data?.["page"])
+            if (openedInfo?.tab_ref === undefined)
+              throw toolRefusal(
+                "Arden opened the page but could not identify the new tab. Call browser_tabs and retry.",
+                "Tab unknown"
+              )
+            tabRef = openedInfo.tab_ref
+            state.opened(tabRef)
+            release = state.lease(tabRef, ctx.toolCallId)
+            if (release === undefined) throw tabInUse()
+            const finalUrl = openedInfo.url ?? url
+            const origin = webUrl(finalUrl)?.origin ?? webUrl(url)?.origin
+            if (origin === undefined)
               throw toolRefusal(
                 "Arden cannot tell which site this tab is on. Open the page first, then hand over the task.",
                 "Site unknown"
               )
-            }
+            const latestAfterOpen = state.latest(tabRef)
             tab = {
               url: finalUrl,
               origin,
-              profile: finalTab?.profile_ref ?? input.profile_ref ?? "default",
-              revision: finalTab?.revision ?? 0
+              profile: openedInfo.profile_ref ?? input.profile_ref ?? "default",
+              revision: openedInfo.revision ?? latestAfterOpen?.revision ?? 0
             }
-            openedPageText = state.latest(tabRef)?.text ?? navigated.result
+            openedPageText =
+              latestAfterOpen?.text ?? (opened.content.length > 0 ? opened.content : undefined)
           } else {
-            const found = await findBrowserTab(browser, ctx, tabRef, ctx.signal).catch(
-              (cause: unknown) => {
-                release?.()
-                throw cause
+            tabRef = input.tab_ref
+            release = state.lease(tabRef, ctx.toolCallId)
+            if (release === undefined) throw tabInUse()
+            if (input.url !== undefined) {
+              const navigated = await openAtStart({
+                url: input.url,
+                disposition: BROWSER_DISPOSITION.current,
+                tab_ref: tabRef,
+                read: BROWSER_SNAPSHOT_MODE.interactive
+              })
+              if (!navigated.ok) {
+                blockedApproval = navigated.blocked
+              } else {
+                const finalTab =
+                  reportedTab(navigated.data) ?? reportedTab(navigated.data?.["page"])
+                const finalUrl = finalTab?.url ?? input.url
+                const origin = webUrl(finalUrl)?.origin ?? webUrl(input.url)?.origin
+                if (origin === undefined)
+                  throw toolRefusal(
+                    "Arden cannot tell which site this tab is on. Open the page first, then hand over the task.",
+                    "Site unknown"
+                  )
+                const latestAfterNav = state.latest(tabRef)
+                tab = {
+                  url: finalUrl,
+                  origin,
+                  profile: finalTab?.profile_ref ?? input.profile_ref ?? "default",
+                  revision: finalTab?.revision ?? latestAfterNav?.revision ?? 0
+                }
+                openedPageText =
+                  latestAfterNav?.text ??
+                  (navigated.content.length > 0 ? navigated.content : undefined)
               }
-            )
-            if (found === undefined) {
-              release()
+            } else {
+              const found = await findBrowserTab(browser, ctx, tabRef, ctx.signal)
+              if (found === undefined)
+                throw toolRefusal(
+                  "Arden cannot tell which site this tab is on. Open the page first, then hand over the task.",
+                  "Site unknown"
+                )
+              tab = found
+            }
+          }
+          const activeTabRef = tabRef
+          callerView = state.view(activeTabRef)
+          hasCallerView = true
+          const maxSteps = input.max_steps ?? DEFAULT_STEPS
+          let ran = 0
+          let finished: typeof ResultSchema.Type
+          if (blockedApproval !== undefined) {
+            finished = {
+              status: "blocked",
+              report: formatApprovalBlockedReport(blockedApproval)
+            }
+          } else {
+            const activeTab = tab
+            if (activeTab === undefined)
               throw toolRefusal(
                 "Arden cannot tell which site this tab is on. Open the page first, then hand over the task.",
                 "Site unknown"
               )
-            }
-            tab = found
-          }
-        }
-        const activeTab = tab
-        const callerView = state.view(tabRef)
-        const brief = [
-          `Tab: ${tabRef}`,
-          `Goal: ${input.goal}`,
-          ...(input.done_when === undefined ? [] : [`Done when: ${input.done_when}`]),
-          input.values === undefined || input.values.trim() === ""
-            ? "Values: none given; type nothing."
-            : `Values (type only these):\n${input.values}`,
-          ...(input.secrets === undefined || input.secrets.length === 0
-            ? []
-            : [
-                `Saved secrets you may fill by name (fill with secret, never value): ${input.secrets.join(", ")}`
-              ])
-        ].join("\n")
-        const hasSensitiveInputs =
-          (input.values !== undefined && input.values.trim() !== "") ||
-          (input.secrets !== undefined && input.secrets.length > 0)
-        const maxSteps = input.max_steps ?? DEFAULT_STEPS
-        let ran = 0
-        const task: TaskState = {
-          spend: (count) => {
-            if (ran + count > maxSteps) return { ok: false, left: Math.max(0, maxSteps - ran) }
-            ran += count
-            return { ok: true }
-          },
-          tabRef,
-          origin: activeTab.origin,
-          hasSensitiveInputs,
-          rule: typingRule(brief, input.values ?? ""),
-          secrets: input.secrets ?? [],
-          mint: nestedCallIds(
-            ctx.toolCallId,
-            `${NESTED_CALL_MARKERS[BROWSER_TASK_TOOL]}${randomBytes(4).toString("hex")}-`
-          ),
-          trail,
-          signal,
-          halt: (cause) => {
-            halted ??= cause
-            stop.abort(cause)
-          }
-        }
-        const workerMeta = {
-          kind: "browser" as const,
-          action: "read" as const,
-          source: "_browser",
-          changes_state: false
-        }
-        const bound = (
-          name: string,
-          description: string,
-          schema: WorkerSchema
-        ): Tool<void | undefined> =>
-          createTool({
-            name,
-            description,
-            parameters: Schema.toStandardSchemaV1(schema),
-            metadata: workerMeta,
-            execute: async (given: { readonly tab_ref: string }) => ({
-              result: await runNested(ctx, task, name, given),
-              preview: name
-            })
-          })
-        const tools: Array<Tool<void | undefined>> = [
-          bound(
-            BROWSER_TOOL.open,
-            "Navigate this leased tab to an HTTP(S) URL and return its page (defaults to interactive with a fresh Snapshot ref, or set read: 'text' for reading only).",
-            WorkerOpenParametersSchema
-          ),
-          bound(
-            BROWSER_TOOL.steps,
-            "Run 1 to 20 actions in order on the current page in one call: fill fields, choose answers, then press the button, all built from the latest page and its Snapshot ref. Stops on navigation, detached target, or failure, and returns the fresh page and Snapshot ref.",
-            StepsParametersSchema
-          ),
-          bound(
-            BROWSER_TOOL.act,
-            "One action built from the latest page and its Snapshot ref; returns the page after it. Use for a single action or when filling a saved secret.",
-            ActParametersSchema
-          ),
-          bound(
-            BROWSER_TOOL.snapshot,
-            "Read the tab: interactive (refs and a Snapshot ref) when recovering from a stale or failed step or when no initial page was shown, or text when reading page text is needed for the goal.",
-            SnapshotParametersSchema
-          ),
-          bound(BROWSER_TOOL.wait, "Wait for one condition, then read again.", WaitParametersSchema)
-        ]
-        const finished = await (async () => {
-          const saved = await procedures.tryRun(
-            {
-              tab: tabRef,
-              url: activeTab.url,
+            const brief = [
+              `Tab: ${activeTabRef}`,
+              `Goal: ${input.goal}`,
+              ...(input.done_when === undefined ? [] : [`Done when: ${input.done_when}`]),
+              input.values === undefined || input.values.trim() === ""
+                ? "Values: none given; type nothing."
+                : `Values (type only these):\n${input.values}`,
+              ...(input.secrets === undefined || input.secrets.length === 0
+                ? []
+                : [
+                    `Saved secrets you may fill by name (fill with secret, never value): ${input.secrets.join(", ")}`
+                  ])
+            ].join("\n")
+            const hasSensitiveInputs =
+              (input.values !== undefined && input.values.trim() !== "") ||
+              (input.secrets !== undefined && input.secrets.length > 0)
+            const task: TaskState = {
+              spend: (count) => {
+                if (ran + count > maxSteps) return { ok: false, left: Math.max(0, maxSteps - ran) }
+                ran += count
+                return { ok: true }
+              },
+              tabRef: activeTabRef,
               origin: activeTab.origin,
-              profile: activeTab.profile,
-              goal: input.goal,
-              values: input.values ?? "",
+              hasSensitiveInputs,
+              rule: typingRule(brief, input.values ?? ""),
               secrets: input.secrets ?? [],
-              maxSteps,
-              lifecycle: "caller"
-            },
-            ctx
-          )
-          if (saved !== undefined) return { saved }
-          ran = await runEffect(procedures.spent(ctx.run.runId, ctx.toolCallId))
-          if (ran >= maxSteps)
-            return {
-              finished: {
-                status: "blocked" as const,
+              mint,
+              trail,
+              signal,
+              halt: (cause) => {
+                halted ??= cause
+                stop.abort(cause)
+              },
+              blockForApproval: (blocked) => {
+                blockedApproval ??= blocked
+                stop.abort(new Error(blocked.reason))
+              }
+            }
+            const workerMeta = {
+              kind: "browser" as const,
+              action: "read" as const,
+              source: "_browser",
+              changes_state: false
+            }
+            const bound = (
+              name: string,
+              description: string,
+              schema: WorkerSchema
+            ): Tool<void | undefined> =>
+              createTool({
+                name,
+                description,
+                parameters: Schema.toStandardSchemaV1(schema),
+                metadata: workerMeta,
+                execute: async (given: { readonly tab_ref: string }) => ({
+                  result: await runNested(ctx, task, name, given),
+                  preview: name
+                })
+              })
+            const tools: Array<Tool<void | undefined>> = [
+              bound(
+                BROWSER_TOOL.open,
+                "Navigate this leased tab to an HTTP(S) URL and return its page (defaults to interactive with a fresh Snapshot ref, or set read: 'text' for reading only).",
+                WorkerOpenParametersSchema
+              ),
+              bound(
+                BROWSER_TOOL.steps,
+                "Run 1 to 20 actions in order on the current page in one call: fill fields, choose answers, then press the button, all built from the latest page and its Snapshot ref. Stops on navigation, detached target, or failure, and returns the fresh page and Snapshot ref.",
+                StepsParametersSchema
+              ),
+              bound(
+                BROWSER_TOOL.act,
+                "One action built from the latest page and its Snapshot ref; returns the page after it. Use for a single action or when filling a saved secret (pair target and username_target with secret to fill both credentials atomically).",
+                ActParametersSchema
+              ),
+              bound(
+                BROWSER_TOOL.snapshot,
+                "Read the tab: interactive (refs and a Snapshot ref) when recovering from a stale or failed step or when no initial page was shown, or text when reading page text is needed for the goal.",
+                SnapshotParametersSchema
+              ),
+              bound(
+                BROWSER_TOOL.wait,
+                "Wait for one condition, then read again.",
+                WaitParametersSchema
+              )
+            ]
+            const saved = await procedures.tryRun(
+              {
+                tab: activeTabRef,
+                url: activeTab.url,
+                origin: activeTab.origin,
+                profile: activeTab.profile,
+                goal: input.goal,
+                values: input.values ?? "",
+                secrets: input.secrets ?? [],
+                maxSteps,
+                lifecycle: "caller"
+              },
+              ctx
+            )
+            if (saved !== undefined) return saved
+            ran += await runEffect(procedures.spent(ctx.run.runId, ctx.toolCallId))
+            if (ran >= maxSteps) {
+              finished = {
+                status: "blocked",
                 report:
                   "The saved steps used this task's browser-call budget. Inspect the current page before continuing."
               }
-            }
-          const existing = state.latest(tabRef)
-          let initialPageText = openedPageText
-          if (initialPageText === undefined) {
-            if (
-              existing?.text !== undefined &&
-              existing.url === activeTab.url &&
-              existing.revision === activeTab.revision &&
-              existing.scoped !== true &&
-              existing.text.length <= WORKER_PAGE_CHARS
-            ) {
-              initialPageText = existing.text
             } else {
-              initialPageText = (
-                await readPage(
-                  browser,
-                  ctx,
-                  {
-                    tabRef,
-                    mode: "interactive",
-                    maxChars: WORKER_PAGE_CHARS
-                  },
-                  { captureLearning: learning.captureLearning }
-                ).catch((cause: unknown) => {
-                  if (ctx.signal.aborted) throw cause
-                  return undefined
-                })
-              )?.result
+              const existing = state.latest(activeTabRef)
+              let initialPageText = openedPageText
+              if (initialPageText === undefined) {
+                if (
+                  existing?.text !== undefined &&
+                  existing.url === activeTab.url &&
+                  existing.revision === activeTab.revision &&
+                  existing.scoped !== true &&
+                  existing.text.length <= WORKER_PAGE_CHARS
+                ) {
+                  initialPageText = existing.text
+                } else {
+                  initialPageText = (
+                    await readPage(
+                      browser,
+                      ctx,
+                      {
+                        tabRef: activeTabRef,
+                        mode: "interactive",
+                        maxChars: WORKER_PAGE_CHARS
+                      },
+                      { captureLearning: learning.captureLearning }
+                    ).catch((cause: unknown) => {
+                      if (ctx.signal.aborted) throw cause
+                      return undefined
+                    })
+                  )?.result
+                }
+              }
+              const workerUser =
+                initialPageText === undefined
+                  ? brief
+                  : `${brief}\n\nCurrent page:\n${initialPageText}`
+              const remaining = Math.max(0, maxSteps - ran)
+              finished = await runEffect(
+                completion
+                  .runTool({
+                    role: "background",
+                    cacheScope: `browser-task:${ctx.run.sessionId}`,
+                    maxReasoningEffort: "low",
+                    usage: {
+                      kind: "run",
+                      run: {
+                        ...modelUsage,
+                        admit: (sampleId) =>
+                          modelUsage.admit(sampleId).catch((cause: unknown) => {
+                            refusedAdmission ??= { cause }
+                            throw cause
+                          })
+                      }
+                    },
+                    system: WORKER_SYSTEM,
+                    user: workerUser,
+                    maxOutputTokens: 4_000,
+                    signal,
+                    result: {
+                      schema: ResultSchema,
+                      name: "finish",
+                      displayName: "Browser task finished",
+                      description:
+                        "End the task once: done, blocked or decide, with a short report."
+                    },
+                    steps: {
+                      tools,
+                      maxIterations: remaining + 1,
+                      maxToolCalls: remaining + 1,
+                      projectModelRequest: [keepRecentPages()]
+                    }
+                  })
+                  .pipe(
+                    Effect.catchTag(
+                      "StructuredCompletionError",
+                      (error: StructuredCompletionError) => {
+                        if (
+                          error.reason === STRUCTURED_COMPLETION_FAILURE.invalid_output ||
+                          halted !== undefined ||
+                          blockedApproval !== undefined ||
+                          refusedAdmission !== undefined
+                        ) {
+                          const report =
+                            blockedApproval === undefined
+                              ? `The worker stopped after ${ran} browser calls without finishing.`
+                              : formatApprovalBlockedReport(blockedApproval)
+                          return Effect.succeed({ status: "blocked" as const, report })
+                        }
+                        return Effect.fail(
+                          toolRefusal(
+                            `${error.message}. Do the steps directly with browser_steps or browser_act.`,
+                            "Worker unavailable"
+                          )
+                        )
+                      }
+                    )
+                  ),
+                ctx.signal
+              )
             }
           }
-          const workerUser =
-            initialPageText === undefined ? brief : `${brief}\n\nCurrent page:\n${initialPageText}`
-          const worked = await runEffect(
-            completion
-              .runTool({
-                role: "background",
-                cacheScope: `browser-task:${ctx.run.sessionId}`,
-                maxReasoningEffort: "low",
-                usage: {
-                  kind: "run",
-                  run: {
-                    ...modelUsage,
-                    admit: (sampleId) =>
-                      modelUsage.admit(sampleId).catch((cause: unknown) => {
-                        refusedAdmission ??= { cause }
-                        throw cause
-                      })
-                  }
-                },
-                system: WORKER_SYSTEM,
-                user: workerUser,
-                maxOutputTokens: 4_000,
-                signal,
-                result: {
-                  schema: ResultSchema,
-                  name: "finish",
-                  displayName: "Browser task finished",
-                  description: "End the task once: done, blocked or decide, with a short report."
-                },
-                steps: {
-                  tools,
-                  maxIterations: maxSteps + 1,
-                  maxToolCalls: maxSteps + 1,
-                  projectModelRequest: [keepRecentPages()]
+          if (halted !== undefined) throw halted
+          if (refusedAdmission !== undefined) throw refusedAdmission.cause
+          const outcome =
+            blockedApproval === undefined
+              ? finished
+              : {
+                  status: "blocked" as const,
+                  report: formatApprovalBlockedReport(blockedApproval)
                 }
+          const base = {
+            result: `Browser task ${outcome.status} after ${ran} browser calls (Tab: ${activeTabRef}).\n${outcome.report}`,
+            preview: `Browser task ${outcome.status}`,
+            data: {
+              ...trail.data(),
+              status: outcome.status,
+              tab_ref: activeTabRef,
+              ...(blockedApproval === undefined
+                ? {}
+                : {
+                    blocked_call: {
+                      name: blockedApproval.name,
+                      args: blockedCallArgs(blockedApproval.args)
+                    }
+                  })
+            }
+          }
+          state.remember(activeTabRef, callerView)
+          const latest = state.latest(activeTabRef)
+          if (latest?.text !== undefined && latest.truncated !== true && latest.scoped !== true) {
+            return browserOutput(
+              attachExistingPage(ctx, base, {
+                result: latest.text,
+                preview: base.preview,
+                ...(latest.data === undefined ? {} : { data: latest.data })
               })
-              .pipe(
-                Effect.catchTag("StructuredCompletionError", (error: StructuredCompletionError) =>
-                  error.reason === STRUCTURED_COMPLETION_FAILURE.invalid_output ||
-                  halted !== undefined ||
-                  refusedAdmission !== undefined
-                    ? Effect.succeed({
-                        status: "blocked" as const,
-                        report: `The worker stopped after ${ran} browser calls without finishing.`
-                      })
-                    : Effect.fail(
-                        toolRefusal(
-                          `${error.message}. Do the steps directly with browser_steps or browser_act.`,
-                          "Worker unavailable"
-                        )
-                      )
-                )
-              ),
-            ctx.signal
-          )
-          return { finished: worked }
-        })().finally(() => {
-          release?.()
-          state.remember(tabRef, callerView)
-        })
-        if (halted !== undefined) throw halted
-        if (refusedAdmission !== undefined) throw refusedAdmission.cause
-        if ("saved" in finished) return finished.saved
-        const outcome = finished.finished
-        const base = {
-          result: `Browser task ${outcome.status} after ${ran} browser calls (Tab: ${tabRef}).\n${outcome.report}`,
-          preview: `Browser task ${outcome.status}`,
-          data: { ...trail.data(), status: outcome.status, tab_ref: tabRef }
-        }
-        const latest = state.latest(tabRef)
-        if (latest?.text !== undefined && latest.truncated !== true && latest.scoped !== true) {
+            )
+          }
           return browserOutput(
-            attachExistingPage(ctx, base, {
-              result: latest.text,
-              preview: base.preview,
-              ...(latest.data === undefined ? {} : { data: latest.data })
+            await withPageAfter(browser, ctx, base, {
+              tabRef: activeTabRef,
+              after: undefined,
+              navigates: false,
+              captureLearning: learning.captureLearning
             })
           )
+        } finally {
+          if (tabRef !== undefined && hasCallerView) state.remember(tabRef, callerView)
+          release?.()
         }
-        return browserOutput(
-          await withPageAfter(browser, ctx, base, {
-            tabRef,
-            after: undefined,
-            navigates: false,
-            captureLearning: learning.captureLearning
-          })
-        )
       }
     })
   ]

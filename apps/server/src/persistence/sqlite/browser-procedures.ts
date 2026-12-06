@@ -232,18 +232,19 @@ export const makeBrowserProcedureStore = (deps: WriterDeps): BrowserProcedureSto
   const { writer } = deps
   const { sql, reader } = writer
   let cachedEnabled: boolean | undefined
-  const enabled = Effect.suspend(() =>
-    cachedEnabled !== undefined
-      ? Effect.succeed(cachedEnabled)
-      : reader<{ readonly enabled: number }>`
-          SELECT enabled FROM browser_procedure_settings WHERE singleton = 1`.pipe(
-          Effect.map((rows) => {
-            const value = rows[0]?.enabled === 1
-            cachedEnabled = value
-            return value
-          })
-        )
-  )
+  let cacheVersion = 0
+  const enabled = Effect.suspend(() => {
+    if (cachedEnabled !== undefined) return Effect.succeed(cachedEnabled)
+    const version = cacheVersion
+    return reader<{ readonly enabled: number }>`
+      SELECT enabled FROM browser_procedure_settings WHERE singleton = 1`.pipe(
+      Effect.map((rows) => {
+        const value = rows[0]?.enabled === 1
+        if (cacheVersion === version) cachedEnabled = value
+        return value
+      })
+    )
+  })
   const mayHaveChanged = (runId: string, toolCallId: string) =>
     reader<{ readonly changed: number }>`SELECT EXISTS (
       SELECT 1 FROM tool_calls AS call WHERE call.run_id=${runId}
@@ -420,7 +421,10 @@ export const makeBrowserProcedureStore = (deps: WriterDeps): BrowserProcedureSto
         .pipe(
           Effect.tap(() =>
             Effect.sync(() => {
-              if (id === undefined) cachedEnabled = value
+              if (id === undefined) {
+                cacheVersion += 1
+                cachedEnabled = value
+              }
             })
           ),
           Effect.asVoid,
