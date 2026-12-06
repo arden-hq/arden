@@ -256,6 +256,9 @@ export async function dispatchElementAction(
       arguments: [{ value: action === ACTION.fill }],
       returnByValue: true
     });
+    if (fieldOf(focusReply, "exceptionDetails") !== undefined) {
+      throw new Error("Target script threw while focusing or clearing field");
+    }
     const rawFocus = fieldOf(fieldOf(focusReply, "result"), "value");
     const status = typeof rawFocus === "string" ? rawFocus : fieldOf(rawFocus, "status");
     if (status === "detached_after_clear") {

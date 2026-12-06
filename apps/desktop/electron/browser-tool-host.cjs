@@ -476,6 +476,11 @@ function createBrowserToolHost({
       const target = step.target;
       const resolveFallback = async () => {
         const nodeRef = await resolveRoleByShownName(adapter, tab.id, target, signal);
+        if (signal?.aborted) {
+          throw new BrowserToolHostError("browser_cancelled", "Browser request was cancelled", {
+            retryable: true
+          });
+        }
         if (nodeRef === undefined) return reply;
         if (
           tab.guest !== beforeGuest ||
@@ -694,6 +699,11 @@ function createBrowserToolHost({
           agentData(reply);
           completedSteps += 1;
         } catch (cause) {
+          if (cause instanceof BrowserToolHostError && cause.code === "browser_cancelled") {
+            if (completedSteps === 0) throw cause;
+            stopWith("cancelled", i + 1, cause);
+            break;
+          }
           if (
             cause instanceof BrowserToolHostError &&
             (cause.code === "browser_grant_mismatch" || cause.code === "stale_browser_snapshot")

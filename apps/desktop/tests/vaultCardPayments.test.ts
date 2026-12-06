@@ -649,19 +649,38 @@ describe("the password fill", () => {
     });
     expect(errorMessage(lostAfterTypeCaught).toLowerCase()).not.toContain("nothing was typed");
 
-    const badPwAfterUserPage = fakeTab({
+    const nonPwTargetPage = fakeTab({
       elements: {
         "@e1": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: false }, node: 1 },
         "@e2": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: false }, node: 2 }
       }
     });
+    await expect(makeTools(nonPwTargetPage).execute("s1", atomicOp, undefined)).rejects.toThrow(
+      "only into a password field"
+    );
+    expect(nonPwTargetPage.typed).toEqual([]);
+    expect(nonPwTargetPage.tab.revision).toBe(0);
+
+    const pwFailsAfterUserPage = fakeTab({
+      elements: {
+        "@e1": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: false }, node: 1 },
+        "@e2": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: true }, node: 2 }
+      }
+    });
     let partialCaught: unknown;
     try {
-      await makeTools(badPwAfterUserPage).execute("s1", atomicOp, undefined);
+      await makeTools(pwFailsAfterUserPage, {
+        execute: async (tabRef, command, args = [], opts) => {
+          if (command === "click" && args[0] === "@e2") {
+            return { success: false, error: "Element vanished" };
+          }
+          return pwFailsAfterUserPage.adapter.execute(tabRef, command, args, opts);
+        }
+      }).execute("s1", atomicOp, undefined);
     } catch (error) {
       partialCaught = error;
     }
-    expect(badPwAfterUserPage.typed.map((entry) => entry.text)).toEqual(["alex@booking.example"]);
+    expect(pwFailsAfterUserPage.typed.map((entry) => entry.text)).toEqual(["alex@booking.example"]);
     expect(partialCaught).toMatchObject({
       code: "browser_action_outcome_unknown",
       outcomeUnknown: true

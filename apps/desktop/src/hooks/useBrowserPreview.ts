@@ -195,14 +195,19 @@ export function useBrowserPreview({
   const decodeTimeoutRef = useLatest(decodeTimeoutMs);
   const canvasNodeRef = useRef<HTMLCanvasElement | null>(null);
   const latestFrameRef = useRef<DecodedPreviewFrame | null>(null);
+  const paintedTabRef = useRef<string | null>(null);
 
   const canvasRef = useCallback(
     (node: HTMLCanvasElement | null) => {
       canvasNodeRef.current = node;
-      if (node === null) return;
+      if (node === null) {
+        paintedTabRef.current = null;
+        return;
+      }
       const latest = latestFrameRef.current;
       if (latest === null || latest.tabRef !== currentTab.current?.tab_ref) {
         clearCanvas(node);
+        paintedTabRef.current = null;
         return;
       }
       drawCoverFrame({
@@ -211,6 +216,7 @@ export function useBrowserPreview({
         frameWidth: frameDimensions.current.width,
         frameHeight: frameDimensions.current.height
       });
+      paintedTabRef.current = latest.tabRef;
       if (isClosablePreviewImage(latest.image)) {
         replaceLatestFrame(latestFrameRef, null);
       }
@@ -223,10 +229,15 @@ export function useBrowserPreview({
   useAfterLayout(() => {
     const latest = latestFrameRef.current;
     const stale =
-      !enabled || revoked || tabRef === undefined || (latest !== null && latest.tabRef !== tabRef);
+      !enabled ||
+      revoked ||
+      tabRef === undefined ||
+      (latest !== null && latest.tabRef !== tabRef) ||
+      (paintedTabRef.current !== null && paintedTabRef.current !== tabRef);
     if (stale) {
       replaceLatestFrame(latestFrameRef, null);
       clearCanvas(canvasNodeRef.current);
+      paintedTabRef.current = null;
     } else if (latest !== null && canvasNodeRef.current !== null) {
       drawCoverFrame({
         canvas: canvasNodeRef.current,
@@ -234,6 +245,7 @@ export function useBrowserPreview({
         frameWidth,
         frameHeight
       });
+      paintedTabRef.current = latest.tabRef;
       if (isClosablePreviewImage(latest.image)) {
         replaceLatestFrame(latestFrameRef, null);
       }
@@ -298,6 +310,7 @@ export function useBrowserPreview({
                 frameWidth: frameDimensions.current.width,
                 frameHeight: frameDimensions.current.height
               });
+              paintedTabRef.current = tabRef;
               if (closable) {
                 closePreviewImage(image);
                 replaceLatestFrame(latestFrameRef, null);

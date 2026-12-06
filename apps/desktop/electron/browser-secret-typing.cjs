@@ -125,6 +125,11 @@ async function typeSiteSecret({
   if (tab.ownership !== "agent" || tab.revision !== startRevision) {
     throw new BrowserToolHostError("browser_action_failed", SECRET_REFUSALS.user);
   }
+  if (signal?.aborted) {
+    throw new BrowserToolHostError("browser_cancelled", "Browser request was cancelled", {
+      retryable: true
+    });
+  }
   let typed = false;
   try {
     await debuggerApi.sendCommand("Input.insertText", { text: value });

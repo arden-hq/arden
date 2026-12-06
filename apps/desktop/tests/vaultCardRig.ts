@@ -142,9 +142,21 @@ export function fakeTab(options: {
           if (!ownerFrames.has(ref)) lastSpot = ref;
           return { result: { value: { x: 5, y: 5, lands: !(options.covered ?? []).includes(ref) } } };
         }
+        if (declaration.includes("this.dispatchEvent")) {
+          const args = Array.isArray(params.arguments) ? params.arguments : [];
+          const first = args[0];
+          const val =
+            typeof first === "object" && first !== null && "value" in first
+              ? String(first.value ?? "")
+              : "";
+          typed.push({ text: val, session });
+          return { result: { value: "ok" } };
+        }
         if (declaration.includes("getComputedStyle")) return { result: { value: { x: 15, y: 15, lands: true } } };
         throw new Error(`unexpected function ${declaration.slice(0, 40)}`);
       }
+      case "Runtime.releaseObject":
+        return {};
       case "DOM.describeNode": {
         const ref = parse(params.objectId);
         const ownerFrame = ownerFrames.get(ref);

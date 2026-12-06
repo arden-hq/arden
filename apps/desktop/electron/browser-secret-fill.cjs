@@ -1,6 +1,12 @@
 const { randomUUID } = require("node:crypto");
 const { BrowserToolHostError, safeDetail } = require("./browser-tool-errors.cjs");
-const { FIELD_KIND, nodeOf, topFrameId, typedIntoChecked } = require("./browser-field-check.cjs");
+const {
+  FIELD_KIND,
+  checkFocus,
+  nodeOf,
+  topFrameId,
+  typedIntoChecked
+} = require("./browser-field-check.cjs");
 const { targetMiss } = require("./browser-targets.cjs");
 const { originMatches, redactSecrets } = require("./site-secrets.cjs");
 const { fieldOf, isRecord } = require("./unknown.cjs");
@@ -370,71 +376,98 @@ function createSiteSecretTools({
       topFrame === undefined
         ? { facts: null, element: undefined }
         : await inspectUsernameFocus(debuggerApi, topFrame);
-    const facts = focus.facts;
-    if (!originMatches(origin, tabOrigin(tab)) || !originMatches(origin, facts?.origin)) {
-      throw new BrowserToolHostError(
-        "browser_action_failed",
-        "The page is no longer on the site this secret was saved for, so nothing was typed. Take a fresh snapshot."
-      );
-    }
-    if (facts?.field !== FIELD_KIND.input || facts.password === true) {
-      throw new BrowserToolHostError(
-        "browser_action_failed",
-        facts?.field === FIELD_KIND.frame
-          ? "The username field is inside an embedded frame, so Arden did not type the credentials. The user can sign in with Take control."
-          : "Arden types a saved username only into a non-password input field, so nothing was typed. Target the username or email field from a fresh snapshot."
-      );
-    }
-    if (focus.element === undefined) {
-      throw new BrowserToolHostError(
-        "browser_action_failed",
-        "Arden could not verify the focused username field, so nothing was typed. Take a fresh interactive snapshot."
-      );
-    }
-    if (typeof expectedNode === "number") {
-      const actualNode = await nodeOf(debuggerApi, undefined, focus.element);
-      if (actualNode !== expectedNode) {
+    const releaseHandle = () => {
+      if (focus.element === undefined) return;
+      void debuggerApi
+        .sendCommand("Runtime.releaseObject", { objectId: focus.element })
+        .catch(() => {});
+    };
+    try {
+      const facts = focus.facts;
+      if (!originMatches(origin, tabOrigin(tab)) || !originMatches(origin, facts?.origin)) {
         throw new BrowserToolHostError(
           "browser_action_failed",
-          "Focus did not stay on the approved username field, so nothing was typed. Take a fresh interactive snapshot."
+          "The page is no longer on the site this secret was saved for, so nothing was typed. Take a fresh snapshot."
         );
       }
-    }
-    throwIfCancelled(signal);
-    if (contents.isDestroyed()) {
-      throw new BrowserToolHostError(
-        "browser_action_failed",
-        "Arden's browser connection is not ready, so nothing was typed. Take a fresh snapshot and retry."
-      );
-    }
-    if (!originMatches(origin, tabOrigin(tab))) {
-      throw new BrowserToolHostError(
-        "browser_action_failed",
-        "The page is no longer on the site this secret was saved for, so nothing was typed. Take a fresh snapshot."
-      );
-    }
-    if (tab.ownership !== "agent" || tab.revision !== startRevision) {
-      throw new BrowserToolHostError(
-        "browser_action_failed",
-        "The user took control of this tab, so nothing was typed."
-      );
-    }
-    onMutated();
-    let typed = false;
-    try {
-      await debuggerApi.sendCommand("Input.insertText", { text: userName });
-      typed = true;
-    } catch {}
-    const landed =
-      typed &&
-      originMatches(origin, tabOrigin(tab)) &&
-      (await typedIntoChecked(debuggerApi, undefined, focus.element, userName));
-    if (!landed) {
-      throw new BrowserToolHostError(
-        "browser_action_outcome_unknown",
-        "Arden already typed into the username field, so the page changed, but could not confirm the username landed in the approved field. Take a fresh interactive snapshot; do not repeat it blindly.",
-        { outcomeUnknown: true }
-      );
+      if (facts?.field !== FIELD_KIND.input || facts.password === true) {
+        throw new BrowserToolHostError(
+          "browser_action_failed",
+          facts?.field === FIELD_KIND.frame
+            ? "The username field is inside an embedded frame, so Arden did not type the credentials. The user can sign in with Take control."
+            : "Arden types a saved username only into a non-password input field, so nothing was typed. Target the username or email field from a fresh snapshot."
+        );
+      }
+      if (focus.element === undefined) {
+        throw new BrowserToolHostError(
+          "browser_action_failed",
+          "Arden could not verify the focused username field, so nothing was typed. Take a fresh interactive snapshot."
+        );
+      }
+      if (typeof expectedNode === "number") {
+        const actualNode = await nodeOf(debuggerApi, undefined, focus.element);
+        if (actualNode !== expectedNode) {
+          throw new BrowserToolHostError(
+            "browser_action_failed",
+            "Focus did not stay on the approved username field, so nothing was typed. Take a fresh interactive snapshot."
+          );
+        }
+      }
+      throwIfCancelled(signal);
+      if (contents.isDestroyed()) {
+        throw new BrowserToolHostError(
+          "browser_action_failed",
+          "Arden's browser connection is not ready, so nothing was typed. Take a fresh snapshot and retry."
+        );
+      }
+      if (!originMatches(origin, tabOrigin(tab))) {
+        throw new BrowserToolHostError(
+          "browser_action_failed",
+          "The page is no longer on the site this secret was saved for, so nothing was typed. Take a fresh snapshot."
+        );
+      }
+      if (tab.ownership !== "agent" || tab.revision !== startRevision) {
+        throw new BrowserToolHostError(
+          "browser_action_failed",
+          "The user took control of this tab, so nothing was typed."
+        );
+      }
+      onMutated();
+      let setStatus = "error";
+      try {
+        const setReply = await debuggerApi.sendCommand("Runtime.callFunctionOn", {
+          objectId: focus.element,
+          functionDeclaration: `function (val) {
+            if (!this.isConnected) return "detached";
+            if (this.localName !== "input" || this.type === "password") return "invalid";
+            const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this), "value");
+            if (desc && typeof desc.set === "function") desc.set.call(this, val);
+            else this.value = val;
+            this.dispatchEvent(new Event("input", { bubbles: true }));
+            this.dispatchEvent(new Event("change", { bubbles: true }));
+            return this.value === val ? "ok" : "mismatch";
+          }`,
+          arguments: [{ value: userName }],
+          returnByValue: true
+        });
+        if (fieldOf(setReply, "exceptionDetails") === undefined) {
+          const val = fieldOf(fieldOf(setReply, "result"), "value");
+          if (typeof val === "string") setStatus = val;
+        }
+      } catch {}
+      const landed =
+        setStatus === "ok" &&
+        originMatches(origin, tabOrigin(tab)) &&
+        (await typedIntoChecked(debuggerApi, undefined, focus.element, userName));
+      if (!landed) {
+        throw new BrowserToolHostError(
+          "browser_action_outcome_unknown",
+          "Arden already typed into the username field, so the page changed, but could not confirm the username landed in the approved field. Take a fresh interactive snapshot; do not repeat it blindly.",
+          { outcomeUnknown: true }
+        );
+      }
+    } finally {
+      releaseHandle();
     }
   };
 
@@ -485,6 +518,52 @@ function createSiteSecretTools({
       };
       await requireAttached(operation.usernameTarget.nodeRef, "username");
       await requireAttached(operation.target.nodeRef, "password");
+    }
+    if (operation.usernameTarget !== undefined) {
+      throwIfCancelled(signal);
+      const pwFocus = await adapter
+        .execute(tab.id, ACTION.focus, [operation.target.nodeRef], { signal, timeoutMs: 10_000 })
+        .catch(() => undefined);
+      throwIfCancelled(signal);
+      const pwMiss = targetMiss(pwFocus);
+      if (pwMiss !== undefined) {
+        throw new BrowserToolHostError(
+          "browser_action_failed",
+          `Nothing was typed: ${safeDetail(pwMiss, "no element matched the password target").slice(0, 600)} Take a fresh interactive snapshot.`
+        );
+      }
+      const pwContents = tab.guest;
+      const pwDebugger = pwContents && !pwContents.isDestroyed() ? pwContents.debugger : null;
+      if (!pwContents || !pwDebugger?.isAttached()) {
+        throw new BrowserToolHostError(
+          "browser_action_failed",
+          "Arden's browser connection is not ready, so nothing was typed. Take a fresh snapshot and retry."
+        );
+      }
+      const pwTopFrame = await topFrameId(pwDebugger);
+      const pwCheck =
+        pwTopFrame === undefined
+          ? { facts: null, element: undefined }
+          : await checkFocus(pwDebugger, pwTopFrame, undefined);
+      if (pwCheck.element !== undefined) {
+        void pwDebugger
+          .sendCommand("Runtime.releaseObject", { objectId: pwCheck.element })
+          .catch(() => {});
+      }
+      if (!originMatches(origin, tabOrigin(tab)) || !originMatches(origin, pwCheck.facts?.origin)) {
+        throw new BrowserToolHostError(
+          "browser_action_failed",
+          "The page is no longer on the site this secret was saved for, so nothing was typed. Take a fresh snapshot."
+        );
+      }
+      if (pwCheck.facts?.field !== FIELD_KIND.input || pwCheck.facts.password !== true) {
+        throw new BrowserToolHostError(
+          "browser_action_failed",
+          pwCheck.facts?.field === FIELD_KIND.frame
+            ? "The password field is inside an embedded frame, so Arden did not type the credentials. The user can sign in with Take control."
+            : "Arden types a saved secret only into a password field, so nothing was typed. Target the password field from a fresh snapshot."
+        );
+      }
     }
     throwIfCancelled(signal);
     checkedTab(sessionId, operation);

@@ -403,16 +403,18 @@ export const makeBrowserStepsTool = (
         { effects }
       )
       const summary = stepsSummaryOutput(stepped, input.steps.length)
-      return browserOutput(
-        await withPageAfter(browser, ctx, summary.output, {
-          tabRef: input.tab_ref,
-          after:
-            summary.stopped && summary.output.data?.["after_page"] !== undefined
-              ? undefined
-              : input.snapshot,
-          navigates,
-          captureLearning: learning.captureLearning
-        })
-      )
+      const withAfter = await withPageAfter(browser, ctx, summary.output, {
+        tabRef: input.tab_ref,
+        after:
+          summary.stopped && summary.output.data?.["after_page"] !== undefined
+            ? undefined
+            : input.snapshot,
+        navigates,
+        captureLearning: learning.captureLearning
+      }).catch((cause: unknown) => {
+        if (ctx.signal.aborted) return summary.output
+        throw cause
+      })
+      return browserOutput(withAfter)
     }
   })
