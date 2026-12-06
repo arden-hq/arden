@@ -13,10 +13,12 @@ import { useLatest } from "@/lib/react/useLatest";
 
 const PREVIEW_MARGIN = 12;
 const PREVIEW_TOP_INSET = 64;
+const PREVIEW_BOTTOM_INSET = 88;
 const DRAG_THRESHOLD = 4;
 
 export type PreviewPosition = { x: number; y: number };
-type Size = { width: number; height: number; topOverflow?: number };
+type PreviewAnchor = "top-right" | "bottom-right";
+type Size = { width: number; height: number; topOverflow?: number; anchor?: PreviewAnchor };
 
 export type UsePreviewPositionResult = {
   currentPosition: PreviewPosition;
@@ -37,15 +39,17 @@ export function usePreviewPosition({
   onPositionChange,
   width,
   height,
-  topOverflow = 0
+  topOverflow = 0,
+  anchor = "top-right"
 }: {
   position: PreviewPosition | null;
   onPositionChange: (position: PreviewPosition) => void;
   width: number;
   height: number;
   topOverflow?: number;
+  anchor?: PreviewAnchor;
 }): UsePreviewPositionResult {
-  const size = { width, height, topOverflow };
+  const size = { width, height, topOverflow, anchor };
   const [currentPosition, setCurrentPosition] = useState(() =>
     inside(position ?? defaultPosition(size), size)
   );
@@ -68,13 +72,13 @@ export function usePreviewPosition({
     if (dragRef.current !== null) return;
     const next = inside(
       positionX === undefined || positionY === undefined
-        ? defaultPosition({ width, height, topOverflow })
+        ? defaultPosition({ width, height, topOverflow, anchor })
         : { x: positionX, y: positionY },
-      { width, height, topOverflow }
+      { width, height, topOverflow, anchor }
     );
     positionRef.current = next;
     setCurrentPosition(next);
-  }, [positionX, positionY, width, height, topOverflow]);
+  }, [positionX, positionY, width, height, topOverflow, anchor]);
 
   useEventListener(window, "resize", () => {
     if (dragRef.current !== null) return;
@@ -200,8 +204,18 @@ export function usePreviewPosition({
 export type PreviewDragHandlers = ReturnType<typeof usePreviewPosition>["handlers"];
 
 function defaultPosition(size: Size): PreviewPosition {
+  const x = window.innerWidth - size.width - PREVIEW_MARGIN;
+  if (size.anchor === "bottom-right") {
+    return {
+      x,
+      y: Math.max(
+        PREVIEW_TOP_INSET + (size.topOverflow ?? 0),
+        window.innerHeight - size.height - PREVIEW_BOTTOM_INSET
+      )
+    };
+  }
   return {
-    x: window.innerWidth - size.width - PREVIEW_MARGIN,
+    x,
     y: PREVIEW_TOP_INSET + (size.topOverflow ?? 0)
   };
 }

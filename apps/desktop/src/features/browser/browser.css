@@ -269,41 +269,43 @@
 .browser-capsule {
   position: fixed;
   z-index: var(--z-panel-overlay-chrome);
-  display: flex;
-  width: max-content;
-  max-width: 18.25rem;
-  flex-direction: column;
-  gap: var(--space-1-5);
-  padding: var(--space-1) var(--space-1-5) var(--space-1) var(--space-3);
-  border-radius: var(--r-pill);
-  background: var(--aside-glass);
-  backdrop-filter: var(--aside-glass-blur);
-  box-shadow: var(--shadow-aside-glass);
+  overflow: hidden;
+  border-radius: calc(var(--r-stage) + var(--space-1));
+  background: var(--paper);
+  box-shadow:
+    var(--shadow-aside-glass),
+    0 0 0 var(--border-width) var(--line-strong);
   color: var(--ink);
-  cursor: grab;
+  cursor: pointer;
   touch-action: none;
   user-select: none;
-  transition: border-radius var(--motion-snap) var(--smooth-out);
+  transition:
+    box-shadow var(--motion-snap) var(--smooth-out),
+    transform var(--motion-snap) var(--smooth-out);
 }
 
-.browser-capsule[data-expanded="true"] {
-  width: 18.25rem;
-  padding: var(--space-1-5);
-  border-radius: var(--r-stage);
+.browser-capsule:hover {
+  box-shadow:
+    var(--shadow-5),
+    0 0 0 var(--border-width) color-mix(in oklab, var(--ink) 22%, transparent);
 }
 
-.browser-capsule[data-flip="up"] {
-  flex-direction: column-reverse;
+.browser-capsule[data-working="true"] {
+  box-shadow:
+    var(--shadow-aside-glass),
+    0 0 0 var(--border-width) color-mix(in oklab, var(--accent) 55%, transparent),
+    0 0 18px -2px color-mix(in oklab, var(--accent) 32%, transparent);
+}
+
+.browser-capsule[data-working="true"]:hover {
+  box-shadow:
+    var(--shadow-5),
+    0 0 0 var(--border-width) color-mix(in oklab, var(--accent) 72%, transparent),
+    0 0 22px -2px color-mix(in oklab, var(--accent) 42%, transparent);
 }
 
 .browser-capsule[data-dragging="true"] {
   cursor: grabbing;
-}
-
-.browser-capsule[data-owner="user"] {
-  box-shadow:
-    var(--shadow-aside-glass),
-    inset 0 0 0 var(--border-width) var(--line-strong);
 }
 
 .browser-capsule:focus-visible {
@@ -311,56 +313,28 @@
   box-shadow: var(--shadow-aside-glass), var(--focus-ring);
 }
 
-.browser-capsule__bar {
-  display: flex;
-  min-width: 0;
-  height: 1.875rem;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.browser-capsule__summary {
-  display: inline-flex;
-  min-width: 0;
-  flex: 1;
+.browser-capsule__card {
+  position: relative;
+  display: block;
+  width: 100%;
   height: 100%;
-  align-items: center;
-  gap: var(--space-2);
-  border-radius: var(--r-house);
-  color: var(--ink);
-  font: var(--type-control);
-  font-weight: var(--weight-regular);
+  border-radius: inherit;
+  color: inherit;
   text-align: start;
-  white-space: nowrap;
 }
 
-.browser-capsule__summary:focus-visible {
+.browser-capsule__card:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring-inset);
-}
-
-.browser-capsule__host {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.browser-capsule__count {
-  flex: none;
-  color: var(--muted);
-  font: var(--type-meta);
 }
 
 .browser-capsule__stage {
   position: relative;
   display: block;
   width: 100%;
-  height: 10.5rem;
+  height: 100%;
   overflow: hidden;
-  border-radius: var(--r-card);
   background: var(--paper);
-  box-shadow: inset 0 0 0 var(--border-width) var(--line);
 }
 
 .browser-capsule__stage img {
@@ -368,11 +342,38 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: top center;
 }
 
-.browser-capsule__stage:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring-inset);
+.browser-capsule__bar {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  height: 2.375rem;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-3);
+  background: color-mix(in oklab, var(--paper) 92%, transparent);
+  backdrop-filter: blur(12px);
+  border-bottom: var(--border-width) solid var(--line);
+}
+
+.browser-capsule__title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--ink);
+  font: var(--type-control);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browser-capsule__title--muted {
+  color: var(--muted);
+  font-weight: var(--weight-regular);
 }
 
 .browser-capsule__pending {
@@ -382,7 +383,7 @@
   flex-direction: column;
   justify-content: center;
   gap: var(--space-2);
-  padding: var(--space-5);
+  padding: calc(var(--space-6) + var(--space-4)) var(--space-5) var(--space-5);
   background: var(--panel-soft);
 }
 
@@ -406,55 +407,20 @@
   width: 64%;
 }
 
-.browser-capsule__foot {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: center;
-}
-
-.browser-capsule__sessions {
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.browser-capsule__task {
-  display: inline-flex;
-  min-width: 0;
-  flex: 1 1 0;
-  height: var(--control-size-xs);
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-1-5);
-  padding-inline: var(--space-2);
-  border-radius: var(--r-house);
-  color: var(--muted);
-  font: var(--type-meta);
-  white-space: nowrap;
-  transition:
-    background var(--motion-snap) var(--smooth-out),
-    color var(--motion-snap) var(--smooth-out);
-}
-
-.browser-capsule__task:hover {
-  color: var(--ink);
-}
-
-.browser-capsule__task[aria-pressed="true"] {
-  background: var(--state-selected-bg);
-  color: var(--ink);
-  font-weight: var(--weight-medium);
-}
-
 .browser-capsule__pages {
-  display: flex;
-  height: 1.25rem;
+  position: absolute;
+  left: 50%;
+  bottom: var(--space-2);
+  z-index: 2;
+  transform: translateX(-50%);
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 0.3125rem;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--r-pill);
+  background: color-mix(in oklab, var(--paper) 84%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: inset 0 0 0 var(--border-width) var(--line);
 }
 
 .browser-capsule__page {
@@ -469,11 +435,7 @@
     background var(--motion-snap) var(--smooth-out);
 }
 
-.browser-capsule__page:hover {
-  background: var(--muted);
-}
-
-.browser-capsule__page[aria-current="true"] {
+.browser-capsule__page[data-current="true"] {
   width: 0.875rem;
   background: var(--ink);
 }

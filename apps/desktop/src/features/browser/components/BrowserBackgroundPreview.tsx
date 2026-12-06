@@ -1,24 +1,20 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import clsx from "clsx";
 import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
-import { ArrowUpRight } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
-import { CloseButton } from "@/components/ui/CloseButton";
 import { AgentCursor } from "@/components/ui/AgentCursor";
-import { MotionMark } from "@/components/ui/MotionMark";
 import { SiteMark } from "@/components/ui/SiteMark";
 import { usePreviewPosition, type PreviewPosition } from "@/hooks/usePreviewPosition";
 import { useBrowserPreview } from "@/hooks/useBrowserPreview";
 import { useRunEngaged } from "@/hooks/useRunEngagement";
-import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 import { after } from "@/lib/dom/schedule";
-import { browserBridge } from "@/lib/desktop/bridge";
 import { siteHost } from "@/lib/browser/siteHost";
 import { EXIT_FAST, MOTION, POPOVER_ENTER_TRANSITION } from "@/lib/motion/tokens";
-import { PREVIEW_EXIT_DELAY_MS } from "@/lib/shell/previewCard";
-import { ICON } from "@/lib/theme/icons";
+import { PREVIEW_CARD, PREVIEW_EXIT_DELAY_MS } from "@/lib/shell/previewCard";
 import { useStore } from "@/stores";
 import { tabStatus } from "@/domain/browser/openPages";
-import { BrowserTabMark, HostLabel } from "@/components/domain/BrowserTabMenu";
+import { BrowserTabMark } from "@/components/domain/BrowserTabMenu";
 import {
   browserPreviewGroups,
   reconcilePreviewSelection,
@@ -26,17 +22,16 @@ import {
   EMPTY_PREVIEW_SELECTION
 } from "../lib/previewSelection";
 
-const EXPANDED_WIDTH = 292;
-const CAPSULE_HEIGHT = 38;
-const STAGE_HEIGHT = 168;
-const STAGE_WIDTH = EXPANDED_WIDTH - 12;
-const HOVER_OPEN_MS = 120;
-const HOVER_CLOSE_MS = 220;
-
-let dismissedEpisode: string | null = null;
-const NO_SESSIONS: readonly never[] = [];
+const CARD_WIDTH = PREVIEW_CARD.width;
+const CARD_HEIGHT = 210;
 
 export type BrowserPreviewPosition = PreviewPosition;
+
+function shortVerb(action: string | null | undefined): string | null {
+  if (!action) return null;
+  const word = action.trim().split(/\s+/)[0];
+  return word && word.length > 0 ? word : null;
+}
 
 function coverPoint({
   x,
@@ -72,9 +67,8 @@ export function BrowserBackgroundPreview({
   onOpen: (tabRef: string) => void;
 }): React.JSX.Element | null {
   const reducedMotion = useReducedMotionConfig();
-  const sessionTabs = tabs.some((page) => page.session_ref !== null);
-  const sessions = useStore((state) => (sessionTabs ? state.sessions : NO_SESSIONS));
-  const agents = useStore((state) => (sessionTabs ? state.backgroundAgents.rows : undefined));
+  const sessions = useStore((state) => state.sessions);
+  const agents = useStore((state) => state.backgroundAgents.rows);
   const running = useStore((state) => state.running);
   const currentRunId = useStore((state) => state.currentRunId);
   const engagedTabs = useRunEngaged("browser");
@@ -82,7 +76,7 @@ export function BrowserBackgroundPreview({
   const agentSessionIds = useMemo(
     () =>
       new Set(
-        Object.values(agents ?? {}).flatMap((agent) =>
+        Object.values(agents).flatMap((agent) =>
           agent.childSessionId ? [agent.childSessionId] : []
         )
       ),
@@ -103,48 +97,19 @@ export function BrowserBackgroundPreview({
   );
   const orderedGroups = reconciled.pages.flatMap((page) => {
     const group = groups.find((item) => item.id === page.ownerId);
-    if (group === undefined) return [];
-    const first = group.tabs.find((item) => item.tab_ref === page.order[0]);
-    return [{ ...group, name: group.name || first?.title || siteHost(first?.url ?? "") }];
+    return group === undefined ? [] : [group];
   });
 
   const [visible, setVisible] = useState(false);
   const [lingering, setLingering] = useState(false);
-  const [dismissed, setDismissed] = useState<string | null>(() => dismissedEpisode);
-  const [hovered, setHovered] = useState(false);
-  const [pinned, setPinned] = useState(false);
-  const capsuleRef = useRef<HTMLDivElement>(null);
-  const [measuredHeight, setMeasuredHeight] = useState(CAPSULE_HEIGHT);
-  const hoverTimer = useRef<(() => void) | null>(null);
 
-  const expanded = hovered || pinned;
-  const hasFooter = pages.length > 1 || orderedGroups.length > 1;
-  const estimatedExpandedHeight = CAPSULE_HEIGHT + STAGE_HEIGHT + 16 + (hasFooter ? 28 : 0);
   const { currentPosition, dragging, handlers } = usePreviewPosition({
     position,
     onPositionChange,
-    width: EXPANDED_WIDTH,
-    height: CAPSULE_HEIGHT
+    width: CARD_WIDTH,
+    height: CARD_HEIGHT,
+    anchor: "bottom-right"
   });
-  const flipUp =
-    expanded &&
-    currentPosition.y + Math.max(measuredHeight, estimatedExpandedHeight) + 12 > window.innerHeight;
-  const topPosition = flipUp
-    ? Math.max(
-        64,
-        currentPosition.y + CAPSULE_HEIGHT - Math.max(measuredHeight, estimatedExpandedHeight)
-      )
-    : currentPosition.y;
-
-  useResizeObserver(
-    capsuleRef,
-    () => {
-      const next = capsuleRef.current?.offsetHeight;
-      if (next && next > 0) setMeasuredHeight(next);
-    },
-    [expanded, hasFooter],
-    { enabled: visible && expanded }
-  );
 
   const episodeKey =
     currentRunId ??
@@ -164,7 +129,7 @@ export function BrowserBackgroundPreview({
   }, 0);
 
   useAfterLayout(() => {
-    if (episodeKey === null || dismissed === episodeKey) {
+    if (episodeKey === null) {
       setVisible(false);
       setLingering(false);
       return;
@@ -191,21 +156,13 @@ export function BrowserBackgroundPreview({
       setVisible(false);
       setLingering(false);
     });
-  }, [episodeKey, releasedAt, agentActive, postRunEngaged, dismissed]);
-
-  useAfterLayout(
-    () => () => {
-      hoverTimer.current?.();
-      hoverTimer.current = null;
-    },
-    []
-  );
+  }, [episodeKey, releasedAt, agentActive, postRunEngaged]);
 
   const showing = target !== undefined && visible;
   const { display, pointer } = useBrowserPreview({
     tab: target,
     tabs,
-    enabled: showing && expanded
+    enabled: showing
   });
   const tab = target;
   const frame =
@@ -216,217 +173,121 @@ export function BrowserBackgroundPreview({
   const open = tab !== undefined && visible && episodeKey !== null;
   const tabEngaged = tab !== undefined && liveEngaged?.has(tab.tab_ref) === true;
   const status = tab ? tabStatus(tab, tabEngaged) : undefined;
-  const working = status?.kind === "working";
+  const working = status?.kind === "working" && !lingering;
   const userControl = tab?.ownership === "user";
-  const pageIndex = tab
-    ? Math.max(1, pages.findIndex((item) => item.tab_ref === tab.tab_ref) + 1)
-    : 1;
-
-  const enterHover = () => {
-    hoverTimer.current?.();
-    hoverTimer.current = after(HOVER_OPEN_MS, () => setHovered(true));
-  };
-  const leaveHover = () => {
-    hoverTimer.current?.();
-    hoverTimer.current = after(HOVER_CLOSE_MS, () => setHovered(false));
-  };
-  const dismiss = () => {
-    dismissedEpisode = episodeKey;
-    setDismissed(episodeKey);
-    setVisible(false);
-    setPinned(false);
-    setHovered(false);
-  };
+  const hasTitle = Boolean(tab?.title && tab.title !== "New tab" && tab.title !== "about:blank");
+  const heading = hasTitle ? tab?.title : siteHost(tab?.url ?? "") || "Browser";
+  const multiSession = orderedGroups.length > 1;
+  const indicators = multiSession
+    ? orderedGroups.map((group) => ({
+        key: group.id,
+        current: group.id === selectedGroup?.id
+      }))
+    : pages.map((page) => ({
+        key: page.tab_ref,
+        current: page.tab_ref === tab?.tab_ref
+      }));
+  const showIndicators = indicators.length > 1;
+  const cursorVerb = shortVerb(tab?.agent_action);
 
   return (
     <AnimatePresence initial={false}>
       {open && tab && episodeKey ? (
         <motion.div
-          ref={capsuleRef}
           key="browser-capsule"
           className="browser-capsule"
           style={{
             left: currentPosition.x,
-            top: topPosition,
-            width: expanded ? EXPANDED_WIDTH : undefined
+            top: currentPosition.y,
+            width: CARD_WIDTH,
+            height: CARD_HEIGHT
           }}
-          data-expanded={expanded ? "true" : undefined}
-          data-flip={flipUp ? "up" : undefined}
+          data-working={working ? "true" : undefined}
           data-lingering={lingering ? "true" : undefined}
           data-dragging={dragging ? "true" : undefined}
           data-owner={tab.ownership}
           role="group"
           tabIndex={0}
-          aria-label="Background browser activity"
+          aria-label="Background browser preview"
           aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
           {...handlers}
-          onPointerEnter={enterHover}
-          onPointerLeave={leaveHover}
-          initial={{ opacity: 0, y: -4 }}
-          animate={{ opacity: lingering ? 0.55 : 1, y: 0 }}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: lingering ? 0.6 : 1, y: 0 }}
           exit={{
             opacity: 0,
             transition: reducedMotion ? { duration: MOTION.reduced } : EXIT_FAST
           }}
           transition={reducedMotion ? { duration: MOTION.reduced } : POPOVER_ENTER_TRANSITION}
         >
-          <div className="browser-capsule__bar">
-            <Button
-              variant="bare"
-              data-drag-surface="true"
-              className="browser-capsule__summary"
-              aria-label={tab.title || siteHost(tab.url)}
-              aria-expanded={expanded}
-              onClick={() => setPinned((was) => !was)}
-            >
-              {lingering ? (
+          <Button
+            variant="bare"
+            data-drag-surface="true"
+            className="browser-capsule__card"
+            aria-label="Open browser"
+            onClick={() => onOpen(tab.tab_ref)}
+          >
+            <span className="browser-capsule__stage">
+              {frame ? (
+                <img src={frame.src} alt="" draggable={false} />
+              ) : (
+                <span className="browser-capsule__pending" aria-hidden>
+                  <span className="browser-capsule__skeleton-title" />
+                  <span className="browser-capsule__skeleton-line" />
+                  <span className="browser-capsule__skeleton-line browser-capsule__skeleton-line--short" />
+                </span>
+              )}
+              {frame &&
+                pointer &&
+                working &&
+                (() => {
+                  const mapped = coverPoint({
+                    x: pointer.x,
+                    y: pointer.y,
+                    pageWidth: frame.pageWidth,
+                    pageHeight: frame.pageHeight,
+                    frameWidth: CARD_WIDTH,
+                    frameHeight: CARD_HEIGHT
+                  });
+                  return (
+                    <AgentCursor
+                      key={tab.tab_ref}
+                      x={mapped.x}
+                      y={mapped.y}
+                      frame={{ width: CARD_WIDTH, height: CARD_HEIGHT }}
+                      label={cursorVerb}
+                    />
+                  );
+                })()}
+            </span>
+
+            <span className="browser-capsule__bar">
+              {lingering || userControl ? (
                 <SiteMark url={tab.url} favicon={tab.favicon_url} />
               ) : (
                 <BrowserTabMark tab={tab} engaged={tabEngaged} />
               )}
-              <HostLabel
-                host={siteHost(tab.url) || tab.title || "Browser"}
-                working={working && !lingering}
-                className="browser-capsule__host"
-              />
-            </Button>
-            {pages.length > 1 && !userControl && (
-              <span className="browser-capsule__count tabular-nums">
-                {pageIndex}/{pages.length}
+              <span
+                className={clsx(
+                  "browser-capsule__title",
+                  !hasTitle && "browser-capsule__title--muted"
+                )}
+              >
+                {heading}
+              </span>
+            </span>
+
+            {showIndicators && (
+              <span className="browser-capsule__pages" aria-hidden>
+                {indicators.map((item) => (
+                  <span
+                    key={item.key}
+                    className="browser-capsule__page"
+                    data-current={item.current ? "true" : undefined}
+                  />
+                ))}
               </span>
             )}
-            {userControl && (
-              <Button
-                variant="primary"
-                size="2xs"
-                onClick={() => void browserBridge().setOwnership(tab.tab_ref, "agent")}
-              >
-                Resume
-              </Button>
-            )}
-            <Button
-              iconOnly
-              size="xs"
-              shape="circle"
-              iconTone="faint"
-              title="Open browser"
-              tooltipDisabled
-              onClick={() => onOpen(tab.tab_ref)}
-            >
-              <ArrowUpRight aria-hidden size={ICON.XS} />
-            </Button>
-            {expanded && (
-              <CloseButton
-                iconOnly
-                size="xs"
-                shape="circle"
-                iconTone="faint"
-                title="Hide preview"
-                tooltipDisabled
-                onClick={dismiss}
-              />
-            )}
-          </div>
-
-          {expanded && (
-            <>
-              <Button
-                variant="bare"
-                data-drag-surface="true"
-                className="browser-capsule__stage"
-                aria-label={`Open ${tab.title || siteHost(tab.url)}`}
-                onClick={() => onOpen(tab.tab_ref)}
-              >
-                {frame ? (
-                  <img src={frame.src} alt="" draggable={false} />
-                ) : (
-                  <span className="browser-capsule__pending" aria-hidden>
-                    <span className="browser-capsule__skeleton-title" />
-                    <span className="browser-capsule__skeleton-line" />
-                    <span className="browser-capsule__skeleton-line browser-capsule__skeleton-line--short" />
-                  </span>
-                )}
-                {frame &&
-                  pointer &&
-                  (() => {
-                    const mapped = coverPoint({
-                      x: pointer.x,
-                      y: pointer.y,
-                      pageWidth: frame.pageWidth,
-                      pageHeight: frame.pageHeight,
-                      frameWidth: STAGE_WIDTH,
-                      frameHeight: STAGE_HEIGHT
-                    });
-                    return (
-                      <AgentCursor
-                        key={tab.tab_ref}
-                        x={mapped.x}
-                        y={mapped.y}
-                        frame={{ width: STAGE_WIDTH, height: STAGE_HEIGHT }}
-                      />
-                    );
-                  })()}
-              </Button>
-
-              {hasFooter && (
-                <div className="browser-capsule__foot">
-                  {orderedGroups.length > 1 ? (
-                    <div
-                      className="browser-capsule__sessions"
-                      role="group"
-                      aria-label="Browser tasks"
-                    >
-                      {orderedGroups.map((group) => (
-                        <Button
-                          key={group.id}
-                          variant="bare"
-                          aria-pressed={group.id === selectedGroup?.id}
-                          className="browser-capsule__task"
-                          onClick={() =>
-                            setSelection({ ...reconciled, owner: { id: group.id, mode: "chosen" } })
-                          }
-                        >
-                          {group.lifecycle === "active" && (
-                            <MotionMark motion="relay" size={ICON.XS} />
-                          )}
-                          <span className="truncate">{group.name}</span>
-                        </Button>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="browser-capsule__pages" role="group" aria-label="Task pages">
-                      {pages.map((item) => {
-                        const page = item.title || siteHost(item.url);
-                        const active = tabStatus(item).kind === "working";
-                        return (
-                          <Button
-                            variant="bare"
-                            key={item.tab_ref}
-                            className="browser-capsule__page"
-                            aria-current={item.tab_ref === tab.tab_ref ? "true" : undefined}
-                            aria-label={active ? `${page}, Arden is using this tab` : page}
-                            onClick={() =>
-                              setSelection({
-                                owner:
-                                  selectedGroup === undefined
-                                    ? reconciled.owner
-                                    : { id: selectedGroup.id, mode: "chosen" },
-                                pages: reconciled.pages.map((entry) =>
-                                  entry.ownerId === selectedGroup?.id
-                                    ? { ...entry, selectedTabRef: item.tab_ref }
-                                    : entry
-                                )
-                              })
-                            }
-                          />
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-            </>
-          )}
+          </Button>
         </motion.div>
       ) : null}
     </AnimatePresence>
