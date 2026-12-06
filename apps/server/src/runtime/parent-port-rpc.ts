@@ -46,6 +46,7 @@ export interface ParentPortRpcOptions<T, E> {
   readonly timeoutMs: number
   readonly decode: (input: unknown) => ParentPortResponse<T, E> | undefined
   readonly cancelMessage?: string
+  readonly cancelGraceMs?: number
 }
 
 interface ParentPortCall<E> {
@@ -66,7 +67,8 @@ interface Pending<T, E> {
   readonly resolve: (value: T) => void
   readonly reject: (cause: unknown) => void
   readonly fail: (failure: ParentPortFailure<E>) => unknown
-  readonly timer: Timer
+  timer: Timer
+  cancelling: boolean
   readonly detach: () => void
 }
 
@@ -76,6 +78,10 @@ export const createParentPortRpc = <T, E>(
 ): ParentPortRpc<T, E> => {
   if (!Number.isFinite(options.timeoutMs) || options.timeoutMs < 1) {
     throw new TypeError(`The ${options.type} timeout must be positive`)
+  }
+  const cancelGraceMs = options.cancelGraceMs ?? 0
+  if (!Number.isFinite(cancelGraceMs) || cancelGraceMs < 0) {
+    throw new TypeError(`The ${options.type} cancel grace must be non-negative`)
   }
   const pending = new Map<string, Pending<T, E>>()
 
@@ -94,8 +100,27 @@ export const createParentPortRpc = <T, E>(
   }
 
   const cancel = (requestId: string, failure: ParentPortFailure<E>): void => {
-    if (!pending.has(requestId)) return
-    if (options.cancelMessage !== undefined) {
+    const request = pending.get(requestId)
+    if (request === undefined) return
+    const waitForReply =
+      failure.kind === PARENT_PORT_FAILURE.aborted &&
+      failure.dispatched &&
+      options.cancelMessage !== undefined &&
+      cancelGraceMs > 0
+    if (waitForReply) {
+      if (request.cancelling) return
+      request.cancelling = true
+      request.timer.cancel()
+      request.detach()
+      try {
+        port.postMessage({ type: options.cancelMessage, requestId })
+      } catch {}
+      if (!pending.has(requestId)) return
+      request.timer = after(cancelGraceMs, () => fail(requestId, failure), { unref: true })
+      return
+    }
+    if (!request.cancelling && options.cancelMessage !== undefined) {
+      request.cancelling = true
       try {
         port.postMessage({ type: options.cancelMessage, requestId })
       } catch {}
@@ -133,6 +158,7 @@ export const createParentPortRpc = <T, E>(
         reject,
         fail: call.fail,
         timer,
+        cancelling: false,
         detach: () => signal?.removeEventListener("abort", onAbort)
       })
       signal?.addEventListener("abort", onAbort, { once: true })

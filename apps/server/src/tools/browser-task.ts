@@ -33,6 +33,7 @@ import {
   WaitParametersSchema
 } from "./browser-parameters.js"
 import {
+  atNodeRef,
   attachExistingPage,
   browserOutput,
   browserReadMeta,
@@ -212,18 +213,76 @@ type BlockedApprovalCall = {
   readonly name: string
   readonly args: JsonObject
   readonly reason: string
+  readonly strippedRefs: boolean
 }
+
+type RefDescriber = (nodeRef: string) => string | undefined
 
 const isApprovalRequiredRefusal = (cause: unknown): cause is Error =>
   cause instanceof Error && cause.message.includes("requires approval. Make this call directly")
 
-const blockedCallArgs = (args: JsonObject): JsonObject => {
-  const { snapshot_ref: _staleRef, ...rest } = args
-  return rest
+const sanitizeTarget = (
+  value: JsonObject,
+  describe: RefDescriber | undefined
+): { readonly value: JsonObject | undefined; readonly stripped: boolean } => {
+  const rawNodeRef = value["node_ref"]
+  if (typeof rawNodeRef !== "string") return { value, stripped: false }
+  const { node_ref: _dropped, ...rest } = value
+  const description = describe?.(atNodeRef(rawNodeRef))
+  const sanitized: JsonObject = {
+    ...rest,
+    ...(description === undefined ? {} : { target_description: description })
+  }
+  return {
+    value: Object.keys(sanitized).length === 0 ? undefined : sanitized,
+    stripped: true
+  }
 }
 
-const formatApprovalBlockedReport = (blocked: BlockedApprovalCall): string =>
-  `${blocked.name} requires the user's approval. Make this call directly with the fresh Snapshot ref below.\nBlocked call: ${blocked.name}(${JSON.stringify(blockedCallArgs(blocked.args))})`
+const sanitizeBlockedArgs = (
+  args: JsonObject,
+  describe?: RefDescriber
+): { readonly args: JsonObject; readonly strippedRefs: boolean } => {
+  let strippedRefs = false
+  const out: Record<string, Schema.Json> = {}
+  for (const [key, value] of Object.entries(args)) {
+    if (key === "snapshot_ref") continue
+    if (key === "node_ref" && typeof value === "string") {
+      strippedRefs = true
+      const description = describe?.(atNodeRef(value))
+      if (description !== undefined) out["target_description"] = description
+      continue
+    }
+    if ((key === "target" || key === "username_target") && isJsonObject(value)) {
+      const sanitized = sanitizeTarget(value, describe)
+      if (sanitized.stripped) strippedRefs = true
+      if (sanitized.value !== undefined) out[key] = sanitized.value
+      continue
+    }
+    if (key === "steps" && Array.isArray(value)) {
+      out[key] = value.map((step) => {
+        if (!isJsonObject(step)) return step
+        const sanitized = sanitizeBlockedArgs(step, describe)
+        if (sanitized.strippedRefs) strippedRefs = true
+        return sanitized.args
+      })
+      continue
+    }
+    out[key] = value
+  }
+  return { args: out, strippedRefs }
+}
+
+const approvalBlockedInstruction = (blocked: BlockedApprovalCall, hasPage: boolean): string => {
+  if (!hasPage || blocked.name === BROWSER_TOOL.open)
+    return "Make this call directly to open the page."
+  if (blocked.strippedRefs)
+    return "Make this call directly with the fresh Snapshot ref below, remapping targets to fresh @eN refs from that page (stale @eN refs were omitted)."
+  return "Make this call directly with the fresh Snapshot ref below."
+}
+
+const formatApprovalBlockedReport = (blocked: BlockedApprovalCall, hasPage: boolean): string =>
+  `${blocked.name} requires the user's approval. ${approvalBlockedInstruction(blocked, hasPage)}\nBlocked call: ${blocked.name}(${JSON.stringify(blocked.args)})`
 
 type TaskState = {
   readonly tabRef: string
@@ -297,6 +356,7 @@ const runNested = async (
     throw toolRefusal(message, "No browser calls left")
   }
   task.trail.set(entry)
+  const snapshotTargets = ctx.run.browserObservations.latest(task.tabRef)?.targets
   let facts = {}
   try {
     const result = await ctx.run.codeMode.call({
@@ -323,8 +383,15 @@ const runNested = async (
       preview: cause instanceof Error ? cause.message.slice(0, PREVIEW_CHARS) : null
     })
     if (cause instanceof PauseRequested) task.halt(cause)
-    else if (isApprovalRequiredRefusal(cause))
-      task.blockForApproval({ name, args, reason: cause.message })
+    else if (isApprovalRequiredRefusal(cause)) {
+      const sanitized = sanitizeBlockedArgs(args, (nodeRef) => snapshotTargets?.[nodeRef])
+      task.blockForApproval({
+        name,
+        args: sanitized.args,
+        reason: cause.message,
+        strippedRefs: sanitized.strippedRefs
+      })
+    }
     throw cause
   }
 }
@@ -379,7 +446,7 @@ export const browserTaskTools = Effect.gen(function* () {
             }
           | { readonly ok: false; readonly blocked: BlockedApprovalCall }
         > => {
-          const openCallId = mint(BROWSER_TOOL.open, openArgs)
+          const openCallId = `${ctx.toolCallId}${NESTED_CALL_MARKERS[BROWSER_TASK_TOOL]}start-open`
           const entry: ScriptProgressTool = {
             phase_id: null,
             tool_call_id: openCallId,
@@ -419,11 +486,18 @@ export const browserTaskTools = Effect.gen(function* () {
               status: "failed",
               preview: cause instanceof Error ? cause.message.slice(0, PREVIEW_CHARS) : null
             })
-            if (isApprovalRequiredRefusal(cause))
+            if (isApprovalRequiredRefusal(cause)) {
+              const sanitized = sanitizeBlockedArgs(openArgs)
               return {
                 ok: false,
-                blocked: { name: BROWSER_TOOL.open, args: openArgs, reason: cause.message }
+                blocked: {
+                  name: BROWSER_TOOL.open,
+                  args: sanitized.args,
+                  reason: cause.message,
+                  strippedRefs: sanitized.strippedRefs
+                }
               }
+            }
             throw cause
           }
         }
@@ -452,7 +526,7 @@ export const browserTaskTools = Effect.gen(function* () {
               read: BROWSER_SNAPSHOT_MODE.interactive
             })
             if (!opened.ok) {
-              const report = formatApprovalBlockedReport(opened.blocked)
+              const report = formatApprovalBlockedReport(opened.blocked, false)
               return browserOutput({
                 result: `Browser task blocked after 0 browser calls.\n${report}`,
                 preview: "Browser task blocked",
@@ -461,7 +535,7 @@ export const browserTaskTools = Effect.gen(function* () {
                   status: "blocked",
                   blocked_call: {
                     name: opened.blocked.name,
-                    args: blockedCallArgs(opened.blocked.args)
+                    args: opened.blocked.args
                   }
                 }
               })
@@ -545,7 +619,7 @@ export const browserTaskTools = Effect.gen(function* () {
           if (blockedApproval !== undefined) {
             finished = {
               status: "blocked",
-              report: formatApprovalBlockedReport(blockedApproval)
+              report: formatApprovalBlockedReport(blockedApproval, true)
             }
           } else {
             const activeTab = tab
@@ -746,7 +820,7 @@ export const browserTaskTools = Effect.gen(function* () {
                           const report =
                             blockedApproval === undefined
                               ? `The worker stopped after ${ran} browser calls without finishing.`
-                              : formatApprovalBlockedReport(blockedApproval)
+                              : formatApprovalBlockedReport(blockedApproval, true)
                           return Effect.succeed({ status: "blocked" as const, report })
                         }
                         return Effect.fail(
@@ -769,7 +843,7 @@ export const browserTaskTools = Effect.gen(function* () {
               ? finished
               : {
                   status: "blocked" as const,
-                  report: formatApprovalBlockedReport(blockedApproval)
+                  report: formatApprovalBlockedReport(blockedApproval, true)
                 }
           const base = {
             result: `Browser task ${outcome.status} after ${ran} browser calls (Tab: ${activeTabRef}).\n${outcome.report}`,
@@ -783,7 +857,7 @@ export const browserTaskTools = Effect.gen(function* () {
                 : {
                     blocked_call: {
                       name: blockedApproval.name,
-                      args: blockedCallArgs(blockedApproval.args)
+                      args: blockedApproval.args
                     }
                   })
             }

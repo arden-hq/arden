@@ -1,4 +1,5 @@
 import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
+import { timerSlot } from "@/lib/dom/schedule";
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { useLatest } from "@/lib/react/useLatest";
 import { browserBridge } from "@/lib/desktop/bridge";
@@ -8,6 +9,7 @@ import { useAfterLayout } from "@/lib/react/observeLayout";
 import { PREVIEW_CARD } from "@/lib/shell/previewCard";
 
 const CURSOR_LINGER_MS = 2_000;
+const DECODE_TIMEOUT_MS = 2_000;
 
 export interface PreviewFrameSize {
   readonly pageWidth: number;
@@ -20,10 +22,12 @@ export interface PreviewPointer {
   readonly y: number;
 }
 
-export type PreviewImage = CanvasImageSource & {
-  readonly naturalWidth: number;
-  readonly naturalHeight: number;
-};
+export type PreviewImage =
+  | (CanvasImageSource & {
+      readonly naturalWidth: number;
+      readonly naturalHeight: number;
+    })
+  | ImageBitmap;
 
 export type DecodePreviewImage = (base64Jpeg: string) => Promise<PreviewImage>;
 
@@ -40,7 +44,51 @@ interface DisplayedPreviewMeta {
   readonly pageHeight: number;
 }
 
+function previewImageSize(image: PreviewImage): { width: number; height: number } {
+  if ("naturalWidth" in image) {
+    return { width: image.naturalWidth, height: image.naturalHeight };
+  }
+  return { width: image.width, height: image.height };
+}
+
+function isClosablePreviewImage(image: PreviewImage): image is ImageBitmap {
+  return "close" in image && typeof image.close === "function";
+}
+
+function closePreviewImage(image: PreviewImage): void {
+  if (isClosablePreviewImage(image)) {
+    image.close();
+  }
+}
+
+function replaceLatestFrame(
+  ref: { current: DecodedPreviewFrame | null },
+  next: DecodedPreviewFrame | null
+): void {
+  const previous = ref.current;
+  if (previous !== null && previous.image !== next?.image) {
+    closePreviewImage(previous.image);
+  }
+  ref.current = next;
+}
+
+function base64ToBlob(base64: string, type: string): Blob {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return new Blob([bytes], { type });
+}
+
 async function defaultDecodeImage(base64Jpeg: string): Promise<PreviewImage> {
+  if (
+    typeof createImageBitmap === "function" &&
+    typeof Blob === "function" &&
+    typeof atob === "function"
+  ) {
+    return createImageBitmap(base64ToBlob(base64Jpeg, "image/jpeg"));
+  }
   const image = new Image();
   image.src = `data:image/jpeg;base64,${base64Jpeg}`;
   await image.decode();
@@ -83,7 +131,8 @@ export function drawCoverFrame({
   frameHeight: number;
   dpr?: number;
 }): boolean {
-  if (frameWidth <= 0 || frameHeight <= 0 || image.naturalWidth <= 0 || image.naturalHeight <= 0) {
+  const size = previewImageSize(image);
+  if (frameWidth <= 0 || frameHeight <= 0 || size.width <= 0 || size.height <= 0) {
     return false;
   }
   const pixelWidth = Math.max(1, Math.round(frameWidth * dpr));
@@ -92,9 +141,9 @@ export function drawCoverFrame({
   if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
   const ctx = canvas.getContext("2d");
   if (ctx === null) return false;
-  const scale = Math.max(pixelWidth / image.naturalWidth, pixelHeight / image.naturalHeight);
-  const drawWidth = image.naturalWidth * scale;
-  const drawHeight = image.naturalHeight * scale;
+  const scale = Math.max(pixelWidth / size.width, pixelHeight / size.height);
+  const drawWidth = size.width * scale;
+  const drawHeight = size.height * scale;
   const offsetX = (pixelWidth - drawWidth) / 2;
   ctx.clearRect(0, 0, pixelWidth, pixelHeight);
   ctx.imageSmoothingEnabled = true;
@@ -115,7 +164,8 @@ export function useBrowserPreview({
   enabled,
   frameWidth = PREVIEW_CARD.width,
   frameHeight = PREVIEW_CARD.height,
-  decodeImage = defaultDecodeImage
+  decodeImage = defaultDecodeImage,
+  decodeTimeoutMs = DECODE_TIMEOUT_MS
 }: {
   tab: BrowserTab | undefined;
   tabs: readonly BrowserTab[];
@@ -123,6 +173,7 @@ export function useBrowserPreview({
   frameWidth?: number;
   frameHeight?: number;
   decodeImage?: DecodePreviewImage;
+  decodeTimeoutMs?: number;
 }): {
   canvasRef: (node: HTMLCanvasElement | null) => void;
   hasFrame: boolean;
@@ -141,6 +192,7 @@ export function useBrowserPreview({
   const currentTab = useLatest(tab);
   const frameDimensions = useLatest({ width: frameWidth, height: frameHeight });
   const decodeImageRef = useLatest(decodeImage);
+  const decodeTimeoutRef = useLatest(decodeTimeoutMs);
   const canvasNodeRef = useRef<HTMLCanvasElement | null>(null);
   const latestFrameRef = useRef<DecodedPreviewFrame | null>(null);
 
@@ -159,6 +211,9 @@ export function useBrowserPreview({
         frameWidth: frameDimensions.current.width,
         frameHeight: frameDimensions.current.height
       });
+      if (isClosablePreviewImage(latest.image)) {
+        replaceLatestFrame(latestFrameRef, null);
+      }
     },
     [currentTab, frameDimensions]
   );
@@ -170,7 +225,7 @@ export function useBrowserPreview({
     const stale =
       !enabled || revoked || tabRef === undefined || (latest !== null && latest.tabRef !== tabRef);
     if (stale) {
-      latestFrameRef.current = null;
+      replaceLatestFrame(latestFrameRef, null);
       clearCanvas(canvasNodeRef.current);
     } else if (latest !== null && canvasNodeRef.current !== null) {
       drawCoverFrame({
@@ -179,6 +234,9 @@ export function useBrowserPreview({
         frameWidth,
         frameHeight
       });
+      if (isClosablePreviewImage(latest.image)) {
+        replaceLatestFrame(latestFrameRef, null);
+      }
     }
     if (!enabled || revoked || tabRef === undefined) {
       setMeta((prev) => (prev === undefined ? prev : undefined));
@@ -198,6 +256,7 @@ export function useBrowserPreview({
     let disposed = false;
     let decoding = false;
     let pending: { data: string; width: number; height: number } | null = null;
+    const decodeTimeout = timerSlot();
     const decodeNext = () => {
       if (disposed || decoding || pending === null) return;
       const source = currentTab.current;
@@ -208,23 +267,54 @@ export function useBrowserPreview({
       const next = pending;
       pending = null;
       decoding = true;
+      let settled = false;
+      decodeTimeout.start(decodeTimeoutRef.current, () => {
+        if (settled) return;
+        settled = true;
+        decoding = false;
+        if (!disposed) decodeNext();
+      });
       void decodeImageRef.current(next.data).then(
         (image) => {
+          if (settled) {
+            closePreviewImage(image);
+            return;
+          }
+          settled = true;
+          decodeTimeout.cancel();
           decoding = false;
-          if (disposed || currentTab.current?.tab_ref !== tabRef) return;
-          if (image.naturalWidth > 0 && image.naturalHeight > 0) {
-            latestFrameRef.current = {
-              tabRef,
-              image,
-              pageWidth: next.width,
-              pageHeight: next.height
-            };
-            if (canvasNodeRef.current !== null) {
+          if (disposed || currentTab.current?.tab_ref !== tabRef) {
+            closePreviewImage(image);
+            return;
+          }
+          const size = previewImageSize(image);
+          if (size.width > 0 && size.height > 0) {
+            const canvas = canvasNodeRef.current;
+            const closable = isClosablePreviewImage(image);
+            if (canvas !== null) {
               drawCoverFrame({
-                canvas: canvasNodeRef.current,
+                canvas,
                 image,
                 frameWidth: frameDimensions.current.width,
                 frameHeight: frameDimensions.current.height
+              });
+              if (closable) {
+                closePreviewImage(image);
+                replaceLatestFrame(latestFrameRef, null);
+              } else {
+                replaceLatestFrame(latestFrameRef, {
+                  tabRef,
+                  image,
+                  pageWidth: next.width,
+                  pageHeight: next.height
+                });
+              }
+            } else {
+              replaceLatestFrame(latestFrameRef, {
+                tabRef,
+                image,
+                pageWidth: next.width,
+                pageHeight: next.height
               });
             }
             setMeta((prev) => {
@@ -239,12 +329,17 @@ export function useBrowserPreview({
               }
               return { tab: source, pageWidth: next.width, pageHeight: next.height };
             });
+          } else {
+            closePreviewImage(image);
           }
           decodeNext();
         },
         () => {
+          if (settled) return;
+          settled = true;
+          decodeTimeout.cancel();
           decoding = false;
-          decodeNext();
+          if (!disposed) decodeNext();
         }
       );
     };
@@ -272,6 +367,8 @@ export function useBrowserPreview({
     return () => {
       disposed = true;
       pending = null;
+      decodeTimeout.cancel();
+      replaceLatestFrame(latestFrameRef, null);
       stopFrames();
       stopPointer();
     };

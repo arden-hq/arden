@@ -125,10 +125,17 @@ function watchNavigation(guest) {
   let disposed = false;
   /** @type {Set<() => void>} */
   const navWaiters = new Set();
+  /** @type {Set<() => void>} */
+  const inPageWaiters = new Set();
 
   const notifyNav = () => {
     for (const waiter of navWaiters) waiter();
     navWaiters.clear();
+  };
+
+  const notifyInPage = () => {
+    for (const waiter of inPageWaiters) waiter();
+    inPageWaiters.clear();
   };
 
   /** @param {any} details @param {unknown} _url @param {unknown} legacyInPlace @param {unknown} legacyMainFrame */
@@ -156,6 +163,7 @@ function watchNavigation(guest) {
 
   const onInPageNav = () => {
     inPageNav = true;
+    notifyInPage();
   };
 
   const onDomReady = () => {
@@ -190,10 +198,20 @@ function watchNavigation(guest) {
       navWaiters.add(callback);
       return () => navWaiters.delete(callback);
     },
+    /** @param {() => void} callback */
+    onInPageNav: (callback) => {
+      if (inPageNav) {
+        callback();
+        return () => {};
+      }
+      inPageWaiters.add(callback);
+      return () => inPageWaiters.delete(callback);
+    },
     dispose: () => {
       if (disposed) return;
       disposed = true;
       navWaiters.clear();
+      inPageWaiters.clear();
       if (!attached) return;
       removeGuestListener(guest, "did-start-navigation", onStartNavigation);
       removeGuestListener(guest, "did-start-loading", onStartLoading);
@@ -403,19 +421,58 @@ async function settlePage(guest, { settle, isMutation, watcher = null, signal })
 async function probeStepNavigation(guest, watcher, signal, timeoutMs = STEP_NAV_PROBE_MS) {
   if (signal?.aborted) throw makeAbortError();
   if (!isLiveGuest(guest)) return;
-  if (watcher?.hasNavStarted() || watcher?.hasInPageNav() || guest?.isLoading?.()) return;
-  /** @type {() => void} */
-  let unsubNav = () => {};
-  const navRace = watcher
-    ? new Promise((resolve) => {
-        unsubNav = watcher.onNavStart(() => resolve(undefined));
-      })
-    : new Promise(() => {});
-  try {
-    await Promise.race([navRace, evalScript(guest, FLUSH_FRAME_SCRIPT, timeoutMs, signal)]);
-  } finally {
-    unsubNav();
+  if (
+    watcher?.hasNavStarted() ||
+    watcher?.hasLoadingStarted() ||
+    watcher?.hasInPageNav() ||
+    guest?.isLoading?.()
+  ) {
+    return;
   }
+  const initialUrl = typeof guest?.getURL === "function" ? guest.getURL() : "";
+  await new Promise((resolve, reject) => {
+    let finished = false;
+    /** @type {() => void} */
+    let unsubNav = () => {};
+    /** @type {() => void} */
+    let unsubInPage = () => {};
+    const cleanup = () => {
+      clearTimeout(timer);
+      clearInterval(poll);
+      unsubNav();
+      unsubInPage();
+      removeGuestListener(guest, "destroyed", onDone);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const onDone = () => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      resolve(undefined);
+    };
+    const onAbort = () => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      reject(makeAbortError());
+    };
+    const timer = setTimeout(onDone, timeoutMs);
+    timer.unref?.();
+    const poll = setInterval(() => {
+      if (
+        !isLiveGuest(guest) ||
+        guest?.isLoading?.() ||
+        (typeof guest?.getURL === "function" && guest.getURL() !== initialUrl)
+      ) {
+        onDone();
+      }
+    }, 10);
+    poll.unref?.();
+    unsubNav = watcher ? watcher.onNavStart(onDone) : () => {};
+    unsubInPage = watcher ? watcher.onInPageNav(onDone) : () => {};
+    addGuestListener(guest, "destroyed", onDone);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 /** @param {{ action: string, value?: string }} step */
@@ -423,6 +480,8 @@ function actionMayNavigate(step) {
   if (
     step.action === ACTION.click ||
     step.action === ACTION.dblclick ||
+    step.action === ACTION.check ||
+    step.action === ACTION.uncheck ||
     step.action === ACTION.select
   ) {
     return true;

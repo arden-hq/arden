@@ -8,6 +8,7 @@ import { EXTRA_CDP, inProcessRefs, type RefEntry } from "../electron/browser-cdp
 import { newTabRecord } from "../electron/browser-tab.cjs";
 import { BrowserToolHostError } from "../electron/browser-tool-errors.cjs";
 import { createBrowserToolHost } from "../electron/browser-tool-host.cjs";
+import { fieldOf } from "../electron/unknown.cjs";
 
 function createFakePage(
   onCall: (method: string, params: Record<string, unknown> | undefined) => void = () => {}
@@ -22,7 +23,7 @@ function createFakePage(
     detach: () => {
       attached = false;
     },
-    sendCommand: async (method: string, params?: Record<string, unknown>) => {
+    sendCommand: async (method: string, params?: Record<string, unknown>): Promise<unknown> => {
       calls.push({ method, params });
       onCall(method, params);
       if (method === "Emulation.setFocusEmulationEnabled") return {};
@@ -313,7 +314,137 @@ describe("DirectCdpAdapter", () => {
     );
     expect(page.calls.some((call) => call.method === "Input.insertText")).toBe(false);
     expect(page.guest.debugger.isAttached()).toBe(true);
+
+    let postClearStatus: "unfocused_after_clear" | "detached_after_clear" = "unfocused_after_clear";
+    page.guest.debugger.sendCommand = async (method: string, params?: Record<string, unknown>) => {
+      if (
+        method === "Runtime.callFunctionOn" &&
+        String(params?.functionDeclaration ?? "").includes("activeElement")
+      ) {
+        return { result: { value: { status: postClearStatus } } };
+      }
+      return base(method, params);
+    };
+    let lostCaught: unknown;
+    try {
+      await adapter.execute("tab-1", "fill", ["@e2", "secret"]);
+    } catch (error) {
+      lostCaught = error;
+    }
+    expect(lostCaught).toBeInstanceOf(Error);
+    if (lostCaught instanceof Error) {
+      expect(lostCaught.name).toBe("Error");
+      expect(lostCaught.message).toContain("lost focus after clearing value");
+    }
+    expect(page.calls.some((call) => call.method === "Input.insertText")).toBe(false);
+
+    postClearStatus = "detached_after_clear";
+    let detachedAfterClearCaught: unknown;
+    try {
+      await adapter.execute("tab-1", "fill", ["@e2", "secret"]);
+    } catch (error) {
+      detachedAfterClearCaught = error;
+    }
+    expect(detachedAfterClearCaught).toBeInstanceOf(Error);
+    if (detachedAfterClearCaught instanceof Error) {
+      expect(detachedAfterClearCaught.name).toBe("Error");
+      expect(detachedAfterClearCaught.message).toContain("detached after clearing value");
+    }
     adapter.dispose();
+  });
+
+  test("steps maps fill post-clear focus loss to outcome_unknown and pre-clear focus loss to step_failed", async () => {
+    const runWithStatus = async (status: "unfocused" | "unfocused_after_clear") => {
+      const page = createFakePage();
+      const base = page.guest.debugger.sendCommand;
+      let fills = 0;
+      page.guest.debugger.sendCommand = async (method: string, params?: Record<string, unknown>) => {
+        if (
+          method === "Runtime.callFunctionOn" &&
+          String(params?.functionDeclaration ?? "").includes("activeElement")
+        ) {
+          fills += 1;
+          if (fills === 2) return { result: { value: { status } } };
+        }
+        return base(method, params);
+      };
+      const tab = newTabRecord({
+        id: "tab-1",
+        profileId: "default",
+        sessionId: "sess-1",
+        openerTabId: null,
+        opener: undefined,
+        activeScope: { kind: "home" },
+        localRoot: null,
+        localPdf: false
+      });
+      tab.revision = 2;
+      Object.assign(tab, { guest: page.guest });
+      const unexpected = (name: string): never => {
+        throw new Error(`Unexpected ${name}`);
+      };
+      const manager = {
+        requireTab: () => tab,
+        hasSessionTab: () => true,
+        listTabs: () => [],
+        applyScope: () => {},
+        noteAgentUse: () => {},
+        closeTab: () => unexpected("closeTab"),
+        navigate: () => unexpected("navigate"),
+        selectTab: () => unexpected("selectTab"),
+        createTab: () => unexpected("createTab"),
+        openLocalPage: () => unexpected("openLocalPage"),
+        acquireAgentActivity: () => () => {},
+        reportAgentPointer: () => {},
+        downloads: null,
+        wake: () => undefined,
+        permissions: {
+          answer: () => unexpected("permission"),
+          check: () => unexpected("permission check"),
+          request: () => unexpected("permission request"),
+          pageChanged: () => unexpected("permission page change"),
+          end: () => unexpected("permission end"),
+          forget: () => unexpected("forget permission")
+        }
+      };
+      const adapter = new DirectCdpAdapter({ browserManager: manager });
+      const host = createBrowserToolHost({ manager, adapter });
+      await adapter.execute("tab-1", "snapshot", ["-i", "-c"]);
+      const out = await host.execute({
+        sessionId: "sess-1",
+        operation: {
+          type: "steps",
+          tabRef: "tab-1",
+          profileRef: "default",
+          origin: "https://example.com",
+          expectedRevision: 2,
+          captureLearning: false,
+          steps: [
+            { action: "fill", target: { nodeRef: "@e2", exact: true }, value: "first" },
+            { action: "fill", target: { nodeRef: "@e2", exact: true }, value: "second" }
+          ]
+        }
+      });
+      adapter.dispose();
+      return out.data;
+    };
+
+    const preClear = await runWithStatus("unfocused");
+    expect(preClear).toMatchObject({
+      completed_steps: 1,
+      stopped_reason: "step_failed",
+      failed_step: 2
+    });
+    expect(fieldOf(preClear, "outcome_unknown")).toBeUndefined();
+
+    const postClear = await runWithStatus("unfocused_after_clear");
+    expect(postClear).toMatchObject({
+      completed_steps: 1,
+      stopped_reason: "outcome_unknown",
+      outcome_unknown: true,
+      failed_step: 2
+    });
+    expect(String(fieldOf(postClear, "failed_error"))).toContain("lost focus after clearing value");
   });
 
   test("isAttached checks ownership without attaching debugger and verifies isConnected", async () => {

@@ -301,8 +301,12 @@ const makeBrowserAskSecretTool = (
           `Nothing was saved for ${input.name} on ${input.origin}. Ask again only if the user wants to sign in.`,
           "Nothing saved"
         )
+      const userHint =
+        held.userName === undefined
+          ? "No user name is saved with it."
+          : `Its user name is ${held.userName}; when both fields are on the same page, pass username_target alongside secret on browser_act action fill to fill both atomically (or type it into the user name field yourself on an earlier step).`
       return {
-        result: `Saved for ${input.origin} as ${input.name}. ${held.userName === undefined ? "No user name is saved with it." : `Its user name is ${held.userName}; type it into the user name field yourself if the form asks.`} Fill the password field with browser_act action fill, secret ${input.name}, and a fresh node_ref. You will not see the value.`,
+        result: `Saved for ${input.origin} as ${input.name}. ${userHint} Fill the password field with browser_act action fill, secret ${input.name}, and a fresh node_ref. You will not see the value.`,
         preview: `Secret ${input.name} saved`
       }
     }

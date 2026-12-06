@@ -550,6 +550,125 @@ describe("the password fill", () => {
     ).rejects.toThrow("non-password input field");
     expect(badUserPage.typed).toEqual([]);
   });
+
+  test("atomic usernameTarget preflights attachment and abort, binds exact focus node, and reports outcome_unknown after username write", async () => {
+    const siteSecrets = createSiteSecrets({ vault: memoryDocuments() });
+    await siteSecrets.save({
+      origin: SHOP,
+      name: "password",
+      value: "correct-horse-battery",
+      userName: "alex@booking.example"
+    });
+    const atomicOp = {
+      type: "act" as const,
+      tabRef: "tab-1",
+      profileRef: "default",
+      origin: SHOP,
+      expectedRevision: 0,
+      action: "fill" as const,
+      target: { nodeRef: "@e2", exact: false },
+      usernameTarget: { nodeRef: "@e1", exact: true },
+      secret: "password"
+    };
+    const makeTools = (
+      page: ReturnType<typeof fakeTab>,
+      adapterOverride: Partial<Parameters<typeof createSiteSecretTools>[0]["adapter"]> = {}
+    ) =>
+      createSiteSecretTools({
+        manager: { listTabs: () => [], requireTab: () => page.tab, selectTab: () => {} },
+        adapter: { ...page.adapter, ...adapterOverride },
+        siteSecrets: () => siteSecrets,
+        requireTab: () => page.tab,
+        tabOrigin: () => SHOP,
+        onTypedSecret: () => {}
+      });
+
+    const detachedPwPage = fakeTab({
+      elements: {
+        "@e1": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: false }, node: 1 },
+        "@e2": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: true }, node: 2 }
+      }
+    });
+    const detachedTools = makeTools(detachedPwPage, {
+      isAttached: async (_tabRef, nodeRef) => nodeRef === "@e1"
+    });
+    await expect(detachedTools.execute("s1", atomicOp, undefined)).rejects.toThrow(
+      "password field is no longer attached"
+    );
+    expect(detachedPwPage.typed).toEqual([]);
+    expect(detachedPwPage.tab.revision).toBe(0);
+
+    const abortedController = new AbortController();
+    abortedController.abort();
+    let abortCaught: unknown;
+    try {
+      await detachedTools.execute("s1", atomicOp, abortedController.signal);
+    } catch (error) {
+      abortCaught = error;
+    }
+    expect(abortCaught).toMatchObject({ code: "browser_cancelled" });
+    expect(detachedPwPage.tab.revision).toBe(0);
+
+    const stolenFocusPage = fakeTab({
+      elements: {
+        "@e1": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: false }, node: 1 },
+        "@e2": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: true }, node: 2 },
+        "@e3": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: false }, node: 3 }
+      }
+    });
+    const stolenFocusTools = makeTools(stolenFocusPage, {
+      execute: async (tabRef, command, args = [], opts) => {
+        if (command === "focus" && args[0] === "@e1") {
+          await stolenFocusPage.adapter.execute(tabRef, command, ["@e3"], opts);
+          return { success: true, data: { focused: true, backendNodeId: 1, topFrame: true } };
+        }
+        return stolenFocusPage.adapter.execute(tabRef, command, args, opts);
+      }
+    });
+    await expect(stolenFocusTools.execute("s1", atomicOp, undefined)).rejects.toThrow(
+      "Focus did not stay on the approved username field"
+    );
+    expect(stolenFocusPage.typed).toEqual([]);
+
+    const lostAfterTypePage = fakeTab({
+      steal: true,
+      elements: {
+        "@e1": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: false }, node: 1 },
+        "@e2": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: true }, node: 2 }
+      }
+    });
+    let lostAfterTypeCaught: unknown;
+    try {
+      await makeTools(lostAfterTypePage).execute("s1", atomicOp, undefined);
+    } catch (error) {
+      lostAfterTypeCaught = error;
+    }
+    expect(lostAfterTypeCaught).toMatchObject({
+      code: "browser_action_outcome_unknown",
+      outcomeUnknown: true
+    });
+    expect(errorMessage(lostAfterTypeCaught).toLowerCase()).not.toContain("nothing was typed");
+
+    const badPwAfterUserPage = fakeTab({
+      elements: {
+        "@e1": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: false }, node: 1 },
+        "@e2": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: false }, node: 2 }
+      }
+    });
+    let partialCaught: unknown;
+    try {
+      await makeTools(badPwAfterUserPage).execute("s1", atomicOp, undefined);
+    } catch (error) {
+      partialCaught = error;
+    }
+    expect(badPwAfterUserPage.typed.map((entry) => entry.text)).toEqual(["alex@booking.example"]);
+    expect(partialCaught).toMatchObject({
+      code: "browser_action_outcome_unknown",
+      outcomeUnknown: true
+    });
+    expect(errorMessage(partialCaught)).toContain("already typed the saved username");
+    expect(errorMessage(partialCaught).toLowerCase()).not.toContain("nothing was typed");
+  });
 });
 
 describe("a tab handed over to the owner", () => {

@@ -52,6 +52,10 @@ const GRANT_MISMATCH_MSG =
   "The approved browser profile or origin no longer matches this tab; inspect it again";
 const STALE_SNAPSHOT_MSG =
   "The page changed since its interactive snapshot; take a fresh snapshot before acting";
+const cancelError = () =>
+  new BrowserToolHostError("browser_cancelled", "Browser request was cancelled", {
+    retryable: true
+  });
 /** @type {Set<string>} */
 const TAB_BOUND_OPERATIONS = new Set([
   OPERATION_TYPE.open,
@@ -59,6 +63,14 @@ const TAB_BOUND_OPERATIONS = new Set([
   OPERATION_TYPE.steps,
   OPERATION_TYPE.pointer,
   OPERATION_TYPE.upload
+]);
+/** @type {Set<string>} */
+const MUTATING_OPERATIONS = new Set([
+  OPERATION_TYPE.act,
+  OPERATION_TYPE.steps,
+  OPERATION_TYPE.pointer,
+  OPERATION_TYPE.upload,
+  OPERATION_TYPE.cardCheckout
 ]);
 
 /**
@@ -200,12 +212,7 @@ function createBrowserToolHost({
     };
   };
 
-  /**
-   * @param {string} sessionId
-   * @param {Extract<import("./browser-tool-operation.cjs").BrowserOperation, { type: "open" }>} operation
-   * @param {AbortSignal | undefined} signal
-   * @param {number} startedAt
-   */
+  /** @param {string} sessionId @param {Extract<import("./browser-tool-operation.cjs").BrowserOperation, { type: "open" }>} operation @param {AbortSignal | undefined} signal @param {number} startedAt */
   const openTab = async (sessionId, operation, signal, startedAt) => {
     /** @type {(() => void) | null} */
     let release = null;
@@ -288,11 +295,7 @@ function createBrowserToolHost({
     };
   };
 
-  /**
-   * @param {string} sessionId
-   * @param {Extract<import("./browser-tool-operation.cjs").BrowserOperation, { type: "snapshot" }>} operation
-   * @param {AbortSignal | undefined} signal
-   */
+  /** @param {string} sessionId @param {Extract<import("./browser-tool-operation.cjs").BrowserOperation, { type: "snapshot" }>} operation @param {AbortSignal | undefined} signal */
   const takeSnapshot = async (sessionId, operation, signal) => {
     try {
       const tab = requireSessionTab(manager, sessionId, operation.tabRef);
@@ -331,22 +334,14 @@ function createBrowserToolHost({
           : {})
       };
     } catch (cause) {
-      if (signal?.aborted) {
-        throw new BrowserToolHostError("browser_cancelled", "Browser request was cancelled", {
-          retryable: true
-        });
-      }
+      if (signal?.aborted) throw cancelError();
       throw hostError(cause, "browser_snapshot_failed", "Browser snapshot failed", {
         retryable: true
       });
     }
   };
 
-  /**
-   * @param {string} sessionId
-   * @param {Extract<import("./browser-tool-operation.cjs").BrowserOperation, { type: "screenshot" }>} operation
-   * @param {AbortSignal | undefined} signal
-   */
+  /** @param {string} sessionId @param {Extract<import("./browser-tool-operation.cjs").BrowserOperation, { type: "screenshot" }>} operation @param {AbortSignal | undefined} signal */
   const takeScreenshot = async (sessionId, operation, signal) => {
     try {
       const tab = requireSessionTab(manager, sessionId, operation.tabRef);
@@ -366,11 +361,7 @@ function createBrowserToolHost({
     }
   };
 
-  /**
-   * @param {string} sessionId
-   * @param {Extract<import("./browser-tool-operation.cjs").BrowserOperation, { type: "wait" }>} operation
-   * @param {AbortSignal | undefined} signal
-   */
+  /** @param {string} sessionId @param {Extract<import("./browser-tool-operation.cjs").BrowserOperation, { type: "wait" }>} operation @param {AbortSignal | undefined} signal */
   const waitOnTab = async (sessionId, operation, signal) => {
     if (operation.condition === WAIT_CONDITION.download) {
       const tab = requireSessionTab(manager, sessionId, operation.tabRef);
@@ -427,11 +418,7 @@ function createBrowserToolHost({
     }
   };
 
-  /**
-   * @param {string} sessionId
-   * @param {Extract<import("./browser-tool-operation.cjs").BrowserOperation, { type: "pointer" }>} operation
-   * @param {AbortSignal | undefined} signal
-   */
+  /** @param {string} sessionId @param {Extract<import("./browser-tool-operation.cjs").BrowserOperation, { type: "pointer" }>} operation @param {AbortSignal | undefined} signal */
   const pointerAction = async (sessionId, operation, signal) => {
     const tab = requireSessionTab(manager, sessionId, operation.tabRef);
     requireGrant(tab, operation, "Browser profile or origin changed");
@@ -457,12 +444,10 @@ function createBrowserToolHost({
     }
   };
 
-  /**
-   * @param {import("./browser-tab.cjs").BrowserTab} tab
-   * @param {import("./browser-tool-act-request.cjs").BrowserStepItem} step
-   * @param {AbortSignal | undefined} signal
-   */
-  const dispatchStep = async (tab, step, signal) => {
+  /** @param {import("./browser-tab.cjs").BrowserTab} tab @param {import("./browser-tool-act-request.cjs").BrowserStepItem} step @param {AbortSignal | undefined} signal @param {string} expectedOrigin */
+  const dispatchStep = async (tab, step, signal, expectedOrigin) => {
+    const beforeGuest = tab.guest;
+    const expectedRevision = tab.revision;
     /** @param {import("./browser-tool-act-request.cjs").BrowserTarget | undefined} actTarget */
     const dispatch = async (actTarget) => {
       if (step.action === ACTION.press) {
@@ -491,7 +476,20 @@ function createBrowserToolHost({
       const target = step.target;
       const resolveFallback = async () => {
         const nodeRef = await resolveRoleByShownName(adapter, tab.id, target, signal);
-        return nodeRef === undefined ? reply : dispatch({ nodeRef, exact: true });
+        if (nodeRef === undefined) return reply;
+        if (
+          tab.guest !== beforeGuest ||
+          tab.ownership !== "agent" ||
+          tabOrigin(tab) !== expectedOrigin
+        ) {
+          throw new BrowserToolHostError("browser_grant_mismatch", GRANT_MISMATCH_MSG);
+        }
+        if (tab.revision !== expectedRevision) {
+          throw new BrowserToolHostError("stale_browser_snapshot", STALE_SNAPSHOT_MSG, {
+            retryable: true
+          });
+        }
+        return dispatch({ nodeRef, exact: true });
       };
       reply =
         typeof adapter.withIsolatedRefs === "function"
@@ -501,11 +499,7 @@ function createBrowserToolHost({
     return reply;
   };
 
-  /**
-   * @param {string} sessionId
-   * @param {{ tabRef: string, profileRef: string, origin: string, expectedRevision: number }} operation
-   * @param {import("./browser-tab.cjs").BrowserTab} [expectedTab]
-   */
+  /** @param {string} sessionId @param {{ tabRef: string, profileRef: string, origin: string, expectedRevision: number }} operation @param {import("./browser-tab.cjs").BrowserTab} [expectedTab] */
   const requireWritableTab = (sessionId, operation, expectedTab) => {
     const tab = requireSessionTab(manager, sessionId, operation.tabRef);
     if (expectedTab !== undefined && tab !== expectedTab) {
@@ -516,11 +510,7 @@ function createBrowserToolHost({
     return tab;
   };
 
-  /**
-   * @param {string} sessionId
-   * @param {import("./browser-tool-act-request.cjs").BrowserPageAction} operation
-   * @param {AbortSignal | undefined} signal
-   */
+  /** @param {string} sessionId @param {import("./browser-tool-act-request.cjs").BrowserPageAction} operation @param {AbortSignal | undefined} signal */
   const pageAction = async (sessionId, operation, signal) => {
     /** @type {(() => void) | null} */
     let release = null;
@@ -541,7 +531,7 @@ function createBrowserToolHost({
         }
         tab.revision += 1;
         attempted = true;
-        const reply = await dispatchStep(tab, operation, signal);
+        const reply = await dispatchStep(tab, operation, signal, operation.origin);
         const miss = targetMiss(reply);
         if (miss !== undefined) {
           throw new BrowserToolHostError(
@@ -584,21 +574,13 @@ function createBrowserToolHost({
     }
   };
 
-  /**
-   * @param {string} sessionId
-   * @param {import("./browser-tool-act-request.cjs").BrowserStepsOperation} operation
-   * @param {AbortSignal | undefined} signal
-   */
+  /** @param {string} sessionId @param {import("./browser-tool-act-request.cjs").BrowserStepsOperation} operation @param {AbortSignal | undefined} signal */
   const executeSteps = async (sessionId, operation, signal) => {
     const tab = requireWritableTab(sessionId, operation);
     for (const step of operation.steps) {
       await secrets.refuseTypedSecret(sessionId, tab, step);
     }
-    if (signal?.aborted) {
-      throw new BrowserToolHostError("browser_cancelled", "Browser request was cancelled", {
-        retryable: true
-      });
-    }
+    if (signal?.aborted) throw cancelError();
     requireWritableTab(sessionId, operation, tab);
     const release = manager.acquireAgentActivity(tab.id, "Running steps");
     const watcher = watchNavigation(tab.guest);
@@ -609,16 +591,16 @@ function createBrowserToolHost({
     let completedSteps = 0;
     let anyMayNavigate = false;
     let outcomeUnknown = false;
-    /** @type {"navigated" | "target_detached" | "step_failed" | "outcome_unknown" | undefined} */
+    /** @type {"navigated" | "target_detached" | "step_failed" | "cancelled" | "outcome_unknown" | undefined} */
     let stoppedReason;
     /** @type {number | undefined} */
     let failedStep;
     /** @type {string | undefined} */
     let failedError;
-    /** @param {number} stepNum @param {unknown} cause @param {string} fallback */
-    const stopUnknown = (stepNum, cause, fallback = "Browser step outcome is unknown") => {
-      stoppedReason = "outcome_unknown";
-      outcomeUnknown = true;
+    /** @param {"step_failed" | "cancelled" | "outcome_unknown"} reason @param {number} stepNum @param {unknown} cause @param {string} [fallback] */
+    const stopWith = (reason, stepNum, cause, fallback = "Browser step failed") => {
+      stoppedReason = reason;
+      outcomeUnknown = reason === "outcome_unknown";
       failedStep = stepNum;
       failedError = cutText(safeDetail(cause, fallback), MISS_DETAIL_LIMIT);
     };
@@ -630,12 +612,8 @@ function createBrowserToolHost({
     /** @param {number} index */
     const checkBeforeDispatch = (index) => {
       if (signal?.aborted) {
-        if (completedSteps === 0) {
-          throw new BrowserToolHostError("browser_cancelled", "Browser request was cancelled", {
-            retryable: true
-          });
-        }
-        stopUnknown(index + 1, "Browser request was cancelled");
+        if (completedSteps === 0) throw cancelError();
+        stopWith("cancelled", index + 1, "Browser request was cancelled");
         return false;
       }
       let liveTab;
@@ -643,14 +621,14 @@ function createBrowserToolHost({
         liveTab = requireSessionTab(manager, sessionId, operation.tabRef);
       } catch (cause) {
         if (completedSteps === 0) throw cause;
-        stopUnknown(index + 1, cause, "Browser control belongs to the user");
+        stopWith("step_failed", index + 1, cause, "Browser control belongs to the user");
         return false;
       }
       if (liveTab !== tab || tab.profileId !== operation.profileRef) {
         if (completedSteps === 0) {
           throw new BrowserToolHostError("browser_grant_mismatch", GRANT_MISMATCH_MSG);
         }
-        stopUnknown(index + 1, GRANT_MISMATCH_MSG);
+        stopWith("step_failed", index + 1, GRANT_MISMATCH_MSG);
         return false;
       }
       if (index === 0) {
@@ -673,62 +651,59 @@ function createBrowserToolHost({
     try {
       for (let i = 0; i < operation.steps.length; i += 1) {
         const step = operation.steps[i];
+        let stepDispatched = false;
         if (!checkBeforeDispatch(i)) break;
-        await secrets.refuseTypedSecret(sessionId, tab, step);
+        try {
+          await secrets.refuseTypedSecret(sessionId, tab, step);
+        } catch (cause) {
+          if (completedSteps === 0) throw cause;
+          stopWith("step_failed", i + 1, cause, "Browser step was refused");
+          break;
+        }
         if (
           i > 0 &&
           step.target?.nodeRef !== undefined &&
           typeof adapter.isAttached === "function"
         ) {
           let attached = false;
+          let aborted = false;
           try {
             attached = await adapter.isAttached(tab.id, step.target.nodeRef, { signal });
           } catch (cause) {
-            if (
-              signal?.aborted ||
-              fieldOf(cause, "name") === "AbortError" ||
-              tab.ownership !== "agent"
-            ) {
-              stopUnknown(
-                i + 1,
-                tab.ownership !== "agent"
-                  ? "Browser control belongs to the user"
-                  : "Browser request was cancelled"
-              );
-              break;
-            }
+            aborted = fieldOf(cause, "name") === "AbortError";
           }
           if (!attached) {
-            if (signal?.aborted || tab.ownership !== "agent") {
-              stopUnknown(
-                i + 1,
-                tab.ownership !== "agent"
-                  ? "Browser control belongs to the user"
-                  : "Browser request was cancelled"
-              );
-            } else {
-              stoppedReason = "target_detached";
-            }
+            if (signal?.aborted || aborted) {
+              stopWith("cancelled", i + 1, "Browser request was cancelled");
+            } else if (tab.ownership !== "agent") {
+              stopWith("step_failed", i + 1, "Browser control belongs to the user");
+            } else stoppedReason = "target_detached";
             break;
           }
         }
         if (!checkBeforeDispatch(i)) break;
         try {
           if (actionMayNavigate(step)) anyMayNavigate = true;
-          const reply = await dispatchStep(tab, step, signal);
+          stepDispatched = true;
+          const reply = await dispatchStep(tab, step, signal, operation.origin);
           const miss = targetMiss(reply);
           if (miss !== undefined) {
-            failedStep = i + 1;
-            failedError = cutText(
-              safeDetail(miss, "no element matched the target"),
-              MISS_DETAIL_LIMIT
-            );
-            stoppedReason = "step_failed";
+            stopWith("step_failed", i + 1, miss, "no element matched the target");
             break;
           }
           agentData(reply);
           completedSteps += 1;
         } catch (cause) {
+          if (
+            cause instanceof BrowserToolHostError &&
+            (cause.code === "browser_grant_mismatch" || cause.code === "stale_browser_snapshot")
+          ) {
+            if (completedSteps === 0) throw cause;
+            if (tab.ownership !== "agent") {
+              stopWith("step_failed", i + 1, "Browser control belongs to the user");
+            } else stoppedReason = "navigated";
+            break;
+          }
           const preDispatchDomainError =
             !signal?.aborted &&
             tab.ownership === "agent" &&
@@ -736,12 +711,11 @@ function createBrowserToolHost({
               (cause instanceof BrowserToolHostError &&
                 cause.code === "browser_action_failed" &&
                 !cause.outcomeUnknown));
-          if (preDispatchDomainError) {
-            failedStep = i + 1;
-            failedError = cutText(safeDetail(cause, "Browser step failed"), MISS_DETAIL_LIMIT);
-            stoppedReason = "step_failed";
+          if (!stepDispatched || preDispatchDomainError) {
+            stopWith(signal?.aborted ? "cancelled" : "step_failed", i + 1, cause);
           } else {
-            stopUnknown(
+            stopWith(
+              "outcome_unknown",
               i + 1,
               cause,
               tab.ownership !== "agent"
@@ -752,13 +726,17 @@ function createBrowserToolHost({
           break;
         }
         if (actionMayNavigate(step) && i + 1 < operation.steps.length) {
-          try {
-            await probeStepNavigation(tab.guest, watcher, signal);
-          } catch {
-            stopUnknown(i + 2, "Browser request was cancelled");
-            break;
+          const navAlready = () =>
+            hasNavigated() || tab.guest?.isLoading?.() || tabOrigin(tab) !== operation.origin;
+          if (!navAlready()) {
+            try {
+              await probeStepNavigation(tab.guest, watcher, signal);
+            } catch {
+              stopWith("cancelled", i + 2, "Browser request was cancelled");
+              break;
+            }
           }
-          if (hasNavigated() || tab.guest?.isLoading?.() || tabOrigin(tab) !== operation.origin) {
+          if (navAlready()) {
             stoppedReason = "navigated";
             break;
           }
@@ -805,11 +783,7 @@ function createBrowserToolHost({
     }
   };
 
-  /**
-   * @param {string} sessionId
-   * @param {Extract<import("./browser-tool-operation.cjs").BrowserOperation, { type: "upload" }>} operation
-   * @param {AbortSignal | undefined} signal
-   */
+  /** @param {string} sessionId @param {Extract<import("./browser-tool-operation.cjs").BrowserOperation, { type: "upload" }>} operation @param {AbortSignal | undefined} signal */
   const uploadFiles = async (sessionId, operation, signal) => {
     /** @type {(() => void) | null} */
     let release = null;
@@ -895,12 +869,7 @@ function createBrowserToolHost({
     }
   };
 
-  /**
-   * @param {string} sessionId
-   * @param {import("./browser-tool-operation.cjs").BrowserOperation} operation
-   * @param {AbortSignal | undefined} signal
-   * @returns {Promise<{ result: string, preview: string, data?: Record<string, unknown>, observation?: { tabRef: string, revision: number, targets: Record<string, string> } }>}
-   */
+  /** @param {string} sessionId @param {import("./browser-tool-operation.cjs").BrowserOperation} operation @param {AbortSignal | undefined} signal @returns {Promise<{ result: string, preview: string, data?: Record<string, unknown>, observation?: { tabRef: string, revision: number, targets: Record<string, string> } }>} */
   const run = async (sessionId, operation, signal) => {
     if (TAB_BOUND_OPERATIONS.has(operation.type)) {
       const tabRef = "tabRef" in operation ? operation.tabRef : undefined;
@@ -911,29 +880,29 @@ function createBrowserToolHost({
     const waking = wakeForTool(manager, sessionId, operation);
     if (waking) await waking;
     if (operation.type === OPERATION_TYPE.tabs) return listTabsOutput(sessionId);
-    if (operation.type === OPERATION_TYPE.act && operation.secret !== undefined) {
-      if (operation.after !== undefined) {
-        const tab = requireSessionTab(manager, sessionId, operation.tabRef);
-        const release = manager.acquireAgentActivity(tab.id, "Filling field");
-        const watcher = watchNavigation(tab.guest);
-        try {
-          const baseOutput = await secrets.execute(sessionId, operation, signal);
-          if (baseOutput === undefined) {
-            throw new BrowserToolHostError("invalid_browser_request", "Unknown browser operation");
-          }
-          return await attachAfterSnapshot(sessionId, tab.id, baseOutput, operation.after, {
-            settle: operation.after.settle ?? SETTLE_MODE.none,
-            isMutation: true,
-            watcher,
-            signal
-          });
-        } finally {
-          watcher.dispose();
-          release();
+    if (
+      operation.type === OPERATION_TYPE.act &&
+      operation.secret !== undefined &&
+      operation.after !== undefined
+    ) {
+      const tab = requireSessionTab(manager, sessionId, operation.tabRef);
+      const release = manager.acquireAgentActivity(tab.id, "Filling field");
+      const watcher = watchNavigation(tab.guest);
+      try {
+        const baseOutput = await secrets.execute(sessionId, operation, signal);
+        if (baseOutput === undefined) {
+          throw new BrowserToolHostError("invalid_browser_request", "Unknown browser operation");
         }
+        return await attachAfterSnapshot(sessionId, tab.id, baseOutput, operation.after, {
+          settle: operation.after.settle ?? SETTLE_MODE.none,
+          isMutation: true,
+          watcher,
+          signal
+        });
+      } finally {
+        watcher.dispose();
+        release();
       }
-      const secretOutput = secrets.execute(sessionId, operation, signal);
-      if (secretOutput !== undefined) return secretOutput;
     }
     const secretOutput = secrets.execute(sessionId, operation, signal);
     if (secretOutput !== undefined) return secretOutput;
@@ -943,15 +912,22 @@ function createBrowserToolHost({
     if (operation.type === OPERATION_TYPE.snapshot)
       return takeSnapshot(sessionId, operation, signal);
     if (operation.type === OPERATION_TYPE.target) {
-      if (operation.expectedRevision !== undefined) {
-        const tab = requireSessionTab(manager, sessionId, operation.tabRef);
-        requireRevision(
-          tab,
-          { expectedRevision: operation.expectedRevision },
-          "The page changed since its interactive snapshot; take a fresh snapshot before inspecting this target"
-        );
+      if (operation.expectedRevision === undefined) return target(sessionId, operation, signal);
+      const staleMsg =
+        "The page changed since its interactive snapshot; take a fresh snapshot before inspecting this target";
+      const tab = requireSessionTab(manager, sessionId, operation.tabRef);
+      const beforeGuest = tab.guest;
+      requireRevision(tab, { expectedRevision: operation.expectedRevision }, staleMsg);
+      const seen = await target(sessionId, operation, signal);
+      const current = requireSessionTab(manager, sessionId, operation.tabRef);
+      if (
+        current !== tab ||
+        current.guest !== beforeGuest ||
+        current.revision !== operation.expectedRevision
+      ) {
+        throw new BrowserToolHostError("stale_browser_snapshot", staleMsg, { retryable: true });
       }
-      return target(sessionId, operation, signal);
+      return seen;
     }
     if (operation.type === OPERATION_TYPE.screenshot)
       return takeScreenshot(sessionId, operation, signal);
@@ -987,12 +963,7 @@ function createBrowserToolHost({
       );
     }
     if (typeof tabRef === "string") busyTabs.add(tabRef);
-    const mutatesPage =
-      operation.type === OPERATION_TYPE.act ||
-      operation.type === OPERATION_TYPE.steps ||
-      operation.type === OPERATION_TYPE.pointer ||
-      operation.type === OPERATION_TYPE.upload ||
-      operation.type === OPERATION_TYPE.cardCheckout;
+    const mutatesPage = MUTATING_OPERATIONS.has(operation.type);
     const executeRun = () =>
       learning.capture(sessionId, operation, () =>
         secrets.redact(sessionId, tabRef, () => run(sessionId, operation, options?.signal))

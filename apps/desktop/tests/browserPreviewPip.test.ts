@@ -1,7 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { MotionGlobalConfig } from "motion/react";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { BrowserBackgroundPreview } from "@/features/browser/components/BrowserBackgroundPreview";
 import {
   coverPoint,
   drawCoverFrame,
@@ -10,6 +12,7 @@ import {
   type PreviewImage
 } from "@/hooks/useBrowserPreview";
 import { usePreviewPosition, type PreviewPosition } from "@/hooks/usePreviewPosition";
+import { useStore } from "@/stores";
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost" });
@@ -69,7 +72,10 @@ interface ClearCall {
   readonly height: number;
 }
 
-function attachRecordingContext(canvas: HTMLCanvasElement): {
+function attachRecordingContext(
+  canvas: HTMLCanvasElement,
+  options?: { readonly onDraw?: () => void }
+): {
   canvas: HTMLCanvasElement;
   draws: DrawCall[];
   clears: ClearCall[];
@@ -105,6 +111,7 @@ function attachRecordingContext(canvas: HTMLCanvasElement): {
       clears.push({ x, y, width, height });
     },
     drawImage: (image: CanvasImageSource, dx: number, dy: number, dw: number, dh: number) => {
+      options?.onDraw?.();
       draws.push({ image, dx, dy, dw, dh });
     }
   };
@@ -445,5 +452,414 @@ describe("useBrowserPreview realtime canvas delivery", () => {
     await act(async () => {
       root.unmount();
     });
+  });
+
+  test("resets decoding after timeout on stalled frame and closes late-resolving bitmaps", async () => {
+    let frameListener:
+      | ((frame: { tab_ref: string; data: string; width: number; height: number }) => void)
+      | undefined;
+    Reflect.set(window, "ardenDesktop", {
+      browser: {
+        setPreviewTab: () => {},
+        onPreviewFrame: (
+          callback: (frame: { tab_ref: string; data: string; width: number; height: number }) => void
+        ) => {
+          frameListener = callback;
+          return () => {
+            if (frameListener === callback) frameListener = undefined;
+          };
+        },
+        onPointer: () => () => {}
+      }
+    });
+
+    const decodedPayloads: string[] = [];
+    const deferred = new Map<string, (image: PreviewImage) => void>();
+    const decodeImage: DecodePreviewImage = (data) => {
+      decodedPayloads.push(data);
+      return new Promise<PreviewImage>((resolve) => {
+        deferred.set(data, resolve);
+      });
+    };
+
+    function Harness({ tab, tabs }: { tab: BrowserTab; tabs: readonly BrowserTab[] }) {
+      const preview = useBrowserPreview({
+        tab,
+        tabs,
+        enabled: true,
+        frameWidth: 320,
+        frameHeight: 210,
+        decodeImage,
+        decodeTimeoutMs: 25
+      });
+      return createElement("canvas", { ref: preview.canvasRef });
+    }
+
+    const tab1 = makeTab({ tab_ref: "t-stall" });
+    const host = document.createElement("div");
+    const root: Root = createRoot(host);
+
+    await act(async () => {
+      root.render(createElement(Harness, { tab: tab1, tabs: [tab1] }));
+    });
+    const canvas = host.querySelector("canvas");
+    if (canvas === null) throw new Error("expected preview canvas");
+    const recording = attachRecordingContext(canvas);
+
+    await act(async () => {
+      frameListener?.({ tab_ref: "t-stall", data: "stalled", width: 1280, height: 720 });
+      frameListener?.({ tab_ref: "t-stall", data: "fresh", width: 1280, height: 720 });
+    });
+    expect(decodedPayloads).toEqual(["stalled"]);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 45));
+    });
+    expect(decodedPayloads).toEqual(["stalled", "fresh"]);
+
+    let freshClosed = 0;
+    const freshBitmap: ImageBitmap = {
+      width: 640,
+      height: 360,
+      close: () => {
+        freshClosed += 1;
+      }
+    };
+    await act(async () => {
+      deferred.get("fresh")?.(freshBitmap);
+      await Promise.resolve();
+    });
+    expect(recording.draws).toHaveLength(1);
+    expect(recording.draws[0]?.image).toBe(freshBitmap);
+    expect(freshClosed).toBe(1);
+
+    let stalledClosed = 0;
+    const lateBitmap: ImageBitmap = {
+      width: 640,
+      height: 360,
+      close: () => {
+        stalledClosed += 1;
+      }
+    };
+    await act(async () => {
+      deferred.get("stalled")?.(lateBitmap);
+      await Promise.resolve();
+    });
+    expect(recording.draws).toHaveLength(1);
+    expect(stalledClosed).toBe(1);
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  test("decodes JPEG bytes via createImageBitmap when available and closes bitmap right after draw", async () => {
+    let frameListener:
+      | ((frame: { tab_ref: string; data: string; width: number; height: number }) => void)
+      | undefined;
+    Reflect.set(window, "ardenDesktop", {
+      browser: {
+        setPreviewTab: () => {},
+        onPreviewFrame: (
+          callback: (frame: { tab_ref: string; data: string; width: number; height: number }) => void
+        ) => {
+          frameListener = callback;
+          return () => {
+            if (frameListener === callback) frameListener = undefined;
+          };
+        },
+        onPointer: () => () => {}
+      }
+    });
+
+    const events: string[] = [];
+    const seenBlobs: Blob[] = [];
+    const originalCreateImageBitmap = Reflect.get(globalThis, "createImageBitmap");
+    Reflect.set(globalThis, "createImageBitmap", async (source: Blob): Promise<ImageBitmap> => {
+      seenBlobs.push(source);
+      return {
+        width: 640,
+        height: 360,
+        close: () => {
+          events.push("close");
+        }
+      };
+    });
+
+    function Harness({ tab, tabs }: { tab: BrowserTab; tabs: readonly BrowserTab[] }) {
+      const preview = useBrowserPreview({
+        tab,
+        tabs,
+        enabled: true,
+        frameWidth: 320,
+        frameHeight: 210
+      });
+      return createElement("canvas", { ref: preview.canvasRef });
+    }
+
+    const tab1 = makeTab({ tab_ref: "t-bitmap" });
+    const host = document.createElement("div");
+    const root: Root = createRoot(host);
+
+    try {
+      await act(async () => {
+        root.render(createElement(Harness, { tab: tab1, tabs: [tab1] }));
+      });
+      const canvas = host.querySelector("canvas");
+      if (canvas === null) throw new Error("expected preview canvas");
+      const recording = attachRecordingContext(canvas, {
+        onDraw: () => {
+          events.push("draw");
+        }
+      });
+
+      await act(async () => {
+        frameListener?.({
+          tab_ref: "t-bitmap",
+          data: btoa("jpeg-bytes"),
+          width: 1280,
+          height: 720
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(seenBlobs).toHaveLength(1);
+      expect(seenBlobs[0]?.type).toBe("image/jpeg");
+      expect(seenBlobs[0]?.size).toBe("jpeg-bytes".length);
+      expect(recording.draws).toHaveLength(1);
+      expect(events).toEqual(["draw", "close"]);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      if (originalCreateImageBitmap === undefined) {
+        Reflect.deleteProperty(globalThis, "createImageBitmap");
+      } else {
+        Reflect.set(globalThis, "createImageBitmap", originalCreateImageBitmap);
+      }
+    }
+  });
+});
+
+describe("BrowserBackgroundPreview dismissal and switcher", () => {
+  function installBrowserBridge(): void {
+    Reflect.set(window, "ardenDesktop", {
+      browser: {
+        setPreviewTab: () => {},
+        setOwnership: async () => {},
+        onPreviewFrame: () => () => {},
+        onPointer: () => () => {}
+      }
+    });
+  }
+
+  function renderPreview(root: Root, tabs: BrowserTab[]): void {
+    root.render(
+      createElement(BrowserBackgroundPreview, {
+        tabs,
+        position: null,
+        onPositionChange: () => {},
+        onOpen: () => {}
+      })
+    );
+  }
+
+  test("keeps dismissed preview hidden when run finishes into linger and reopens on new run or activity", async () => {
+    installBrowserBridge();
+    const initialStore = useStore.getState();
+    const previousSkip = MotionGlobalConfig.skipAnimations;
+    MotionGlobalConfig.skipAnimations = true;
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root: Root = createRoot(host);
+
+    try {
+      useStore.setState({
+        currentSessionId: "s-dismiss",
+        running: true,
+        currentRunId: "run-dismiss-1",
+        sessions: []
+      });
+
+      const now = Date.now();
+      const runningTab = makeTab({
+        tab_ref: "t-dismiss-1",
+        session_ref: "s-dismiss",
+        title: "Working Page",
+        agent_active: true,
+        agent_activity_sequence: 1,
+        agent_activity_at: now,
+        agent_released_at: 0
+      });
+
+      await act(async () => {
+        renderPreview(root, [runningTab]);
+      });
+      expect(host.querySelector(".browser-capsule") !== null).toBe(true);
+
+      const closeButton = host.querySelector<HTMLButtonElement>(".browser-capsule__close");
+      if (closeButton === null) throw new Error("expected preview close button");
+      await act(async () => {
+        closeButton.click();
+      });
+      expect(host.querySelector(".browser-capsule") !== null).toBe(false);
+
+      const nextActionSameRun = makeTab({
+        ...runningTab,
+        agent_activity_sequence: 2,
+        agent_activity_at: now + 50
+      });
+      await act(async () => {
+        renderPreview(root, [nextActionSameRun]);
+      });
+      expect(host.querySelector(".browser-capsule") !== null).toBe(false);
+
+      const lingeringTab = makeTab({
+        ...nextActionSameRun,
+        agent_active: false,
+        agent_released_at: Date.now()
+      });
+      await act(async () => {
+        useStore.setState({ running: false, currentRunId: null });
+        renderPreview(root, [lingeringTab]);
+      });
+      expect(host.querySelector(".browser-capsule") !== null).toBe(false);
+
+      const newRunTab = makeTab({
+        ...lingeringTab,
+        agent_active: true,
+        agent_released_at: 0
+      });
+      await act(async () => {
+        useStore.setState({ running: true, currentRunId: "run-dismiss-2" });
+        renderPreview(root, [newRunTab]);
+      });
+      expect(host.querySelector(".browser-capsule") !== null).toBe(true);
+
+      const closeSecond = host.querySelector<HTMLButtonElement>(".browser-capsule__close");
+      if (closeSecond === null) throw new Error("expected second preview close button");
+      await act(async () => {
+        closeSecond.click();
+      });
+      expect(host.querySelector(".browser-capsule") !== null).toBe(false);
+
+      await act(async () => {
+        useStore.setState({ running: false, currentRunId: null });
+        renderPreview(root, [
+          makeTab({ ...newRunTab, agent_active: false, agent_released_at: Date.now() })
+        ]);
+      });
+      expect(host.querySelector(".browser-capsule") !== null).toBe(false);
+
+      await act(async () => {
+        renderPreview(root, [
+          makeTab({
+            ...newRunTab,
+            agent_active: true,
+            agent_activity_sequence: 3,
+            agent_activity_at: Date.now(),
+            agent_released_at: 0
+          })
+        ]);
+      });
+      expect(host.querySelector(".browser-capsule") !== null).toBe(true);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      host.remove();
+      useStore.setState(initialStore, true);
+      if (previousSkip === undefined) {
+        Reflect.deleteProperty(MotionGlobalConfig, "skipAnimations");
+      } else {
+        MotionGlobalConfig.skipAnimations = previousSkip;
+      }
+    }
+  });
+
+  test("omits untouched groups from switcher so clicking any offered group keeps the card visible", async () => {
+    installBrowserBridge();
+    const initialStore = useStore.getState();
+    const previousSkip = MotionGlobalConfig.skipAnimations;
+    MotionGlobalConfig.skipAnimations = true;
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root: Root = createRoot(host);
+
+    try {
+      useStore.setState({
+        currentSessionId: "s-switch-1",
+        running: true,
+        currentRunId: "run-switch-1",
+        sessions: []
+      });
+
+      const now = Date.now();
+      const activeGroupTab = makeTab({
+        tab_ref: "t-switch-1",
+        session_ref: "s-switch-1",
+        title: "Active Task",
+        agent_active: true,
+        agent_activity_sequence: 1,
+        agent_activity_at: now
+      });
+      const untouchedGroupTab = makeTab({
+        tab_ref: "t-untouched",
+        session_ref: null,
+        title: "Untouched Tab",
+        ownership: "user",
+        agent_active: false,
+        agent_action: null,
+        agent_activity_sequence: 0,
+        agent_activity_at: 0,
+        agent_released_at: 0
+      });
+
+      await act(async () => {
+        renderPreview(root, [activeGroupTab, untouchedGroupTab]);
+      });
+      expect(host.querySelector(".browser-capsule") !== null).toBe(true);
+      expect(host.querySelector(".browser-capsule__title")?.textContent).toBe("Active Task");
+      expect(host.querySelector('[aria-label="Browser tasks"]') !== null).toBe(false);
+
+      const secondActiveGroupTab = makeTab({
+        tab_ref: "t-switch-2",
+        session_ref: "s-switch-2",
+        title: "Second Task",
+        agent_active: true,
+        agent_activity_sequence: 1,
+        agent_activity_at: now + 10
+      });
+      await act(async () => {
+        renderPreview(root, [activeGroupTab, untouchedGroupTab, secondActiveGroupTab]);
+      });
+
+      const switcher = host.querySelector('[aria-label="Browser tasks"]');
+      expect(switcher !== null).toBe(true);
+      const buttons = [...(switcher?.querySelectorAll("button") ?? [])];
+      expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+        "Active Task, active",
+        "Second Task, active"
+      ]);
+
+      await act(async () => {
+        buttons[1]?.click();
+      });
+      expect(host.querySelector(".browser-capsule") !== null).toBe(true);
+      expect(host.querySelector(".browser-capsule__title")?.textContent).toBe("Second Task");
+      expect(host.querySelector('[aria-label="Browser tasks"]') !== null).toBe(true);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      host.remove();
+      useStore.setState(initialStore, true);
+      if (previousSkip === undefined) {
+        Reflect.deleteProperty(MotionGlobalConfig, "skipAnimations");
+      } else {
+        MotionGlobalConfig.skipAnimations = previousSkip;
+      }
+    }
   });
 });

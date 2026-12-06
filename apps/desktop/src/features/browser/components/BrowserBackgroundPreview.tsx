@@ -27,7 +27,43 @@ import {
 const CARD_WIDTH = PREVIEW_CARD.width;
 const CARD_HEIGHT = 210;
 
-let dismissedEpisode: string | null = null;
+type DismissedPreview =
+  | { readonly kind: "run"; readonly runId: string; readonly activityKey: string | null }
+  | { readonly kind: "activity"; readonly activityKey: string };
+
+let dismissedEpisode: DismissedPreview | null = null;
+
+function dismissedPreviewFor(
+  currentRunId: string | null,
+  activityKey: string | null
+): DismissedPreview | null {
+  if (currentRunId !== null) return { kind: "run", runId: currentRunId, activityKey };
+  if (activityKey !== null) return { kind: "activity", activityKey };
+  return null;
+}
+
+function reconcileDismissedPreview(
+  dismissed: DismissedPreview | null,
+  currentRunId: string | null,
+  activityKey: string | null
+): DismissedPreview | null {
+  if (dismissed === null) return null;
+  switch (dismissed.kind) {
+    case "run":
+      if (currentRunId === dismissed.runId) {
+        return dismissed.activityKey === activityKey
+          ? dismissed
+          : { kind: "run", runId: dismissed.runId, activityKey };
+      }
+      if (currentRunId === null && activityKey !== null && activityKey === dismissed.activityKey) {
+        return { kind: "activity", activityKey };
+      }
+      return null;
+    case "activity":
+      if (currentRunId === null && activityKey === dismissed.activityKey) return dismissed;
+      return null;
+  }
+}
 
 export type BrowserPreviewPosition = PreviewPosition;
 
@@ -102,6 +138,11 @@ export function BrowserBackgroundPreview({
   const orderedGroups = reconciled.pages.flatMap((page) => {
     const group = groups.find((item) => item.id === page.ownerId);
     if (group === undefined) return [];
+    const groupTarget = previewTarget({
+      selection: { ...reconciled, owner: { id: group.id, mode: "chosen" } },
+      groups
+    });
+    if (groupTarget === undefined) return [];
     const first = group.tabs.find((item) => item.tab_ref === page.order[0]);
     return [
       { ...group, name: group.name || first?.title || siteHost(first?.url ?? "") || "Browser" }
@@ -110,7 +151,7 @@ export function BrowserBackgroundPreview({
 
   const [visible, setVisible] = useState(false);
   const [lingering, setLingering] = useState(false);
-  const [dismissed, setDismissed] = useState<string | null>(() => dismissedEpisode);
+  const [dismissed, setDismissed] = useState<DismissedPreview | null>(() => dismissedEpisode);
 
   const { currentPosition, dragging, handlers } = usePreviewPosition({
     position,
@@ -120,14 +161,14 @@ export function BrowserBackgroundPreview({
     anchor: "bottom-right"
   });
 
-  const episodeKey =
-    currentRunId ??
-    (tabs
+  const activityKey =
+    tabs
       .filter((page) => page.agent_activity_sequence > 0)
       .map((page) => `${page.tab_ref}:${page.agent_activity_sequence}`)
       .sort()
-      .join("|") ||
-      null);
+      .join("|") || null;
+  const episodeKey = currentRunId ?? activityKey;
+  const activeDismissed = reconcileDismissedPreview(dismissed, currentRunId, activityKey);
 
   const agentActive = groups.some((group) => group.lifecycle === "active");
   const postRunEngaged = !running && engagedTabs.size > 0;
@@ -138,11 +179,11 @@ export function BrowserBackgroundPreview({
   }, 0);
 
   useAfterLayout(() => {
-    if (dismissed !== null && dismissed !== episodeKey) {
-      dismissedEpisode = null;
-      setDismissed(null);
+    if (activeDismissed !== dismissed) {
+      dismissedEpisode = activeDismissed;
+      setDismissed(activeDismissed);
     }
-    if (episodeKey === null || dismissed === episodeKey) {
+    if (episodeKey === null || activeDismissed !== null) {
       setVisible(false);
       setLingering(false);
       return;
@@ -169,9 +210,9 @@ export function BrowserBackgroundPreview({
       setVisible(false);
       setLingering(false);
     });
-  }, [episodeKey, releasedAt, agentActive, postRunEngaged, dismissed]);
+  }, [episodeKey, releasedAt, agentActive, postRunEngaged, dismissed, activeDismissed]);
 
-  const showing = target !== undefined && visible;
+  const showing = target !== undefined && visible && activeDismissed === null;
   const { canvasRef, hasFrame, frameSize, pointer } = useBrowserPreview({
     tab: target,
     tabs,
@@ -181,7 +222,7 @@ export function BrowserBackgroundPreview({
   });
   const tab = target;
 
-  const open = tab !== undefined && visible && episodeKey !== null;
+  const open = tab !== undefined && visible && episodeKey !== null && activeDismissed === null;
   const tabEngaged = tab !== undefined && liveEngaged?.has(tab.tab_ref) === true;
   const status = tab ? tabStatus(tab, tabEngaged) : undefined;
   const working = status?.kind === "working" && !lingering;
@@ -223,8 +264,9 @@ export function BrowserBackgroundPreview({
   const cursorVerb = shortVerb(tab?.agent_action);
 
   const dismiss = () => {
-    dismissedEpisode = episodeKey;
-    setDismissed(episodeKey);
+    const nextDismissed = dismissedPreviewFor(currentRunId, activityKey);
+    dismissedEpisode = nextDismissed;
+    setDismissed(nextDismissed);
     setVisible(false);
     setLingering(false);
   };

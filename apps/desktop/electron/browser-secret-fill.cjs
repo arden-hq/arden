@@ -1,6 +1,6 @@
 const { randomUUID } = require("node:crypto");
 const { BrowserToolHostError, safeDetail } = require("./browser-tool-errors.cjs");
-const { FIELD_KIND, topFrameId } = require("./browser-field-check.cjs");
+const { FIELD_KIND, nodeOf, topFrameId, typedIntoChecked } = require("./browser-field-check.cjs");
 const { targetMiss } = require("./browser-targets.cjs");
 const { originMatches, redactSecrets } = require("./site-secrets.cjs");
 const { fieldOf, isRecord } = require("./unknown.cjs");
@@ -24,7 +24,7 @@ const { ACTION } = require("./browser-tool-act-request.cjs");
  * @typedef {import("./browser-secret-typing.cjs").SecretTypingPage & import("./leaving-page.cjs").LeavingPage & import("./vault-card-pay.cjs").PaymentPage} SecretPage
  * @typedef {import("./browser-card-fill.cjs").CardTab & Pick<import("./browser-tab.cjs").BrowserTab, "profileId" | "revision" | "openerTabId" | "cardShop"> & { guest: (SecretPage & Pick<import("electron").WebContents, "getURL">) | null }} SecretTab
  * @typedef {import("./browser-card-gate.cjs").SteeringManager & { selectTab(tabRef: string): void }} SecretManager
- * @typedef {Pick<import("./browser-tool-host.cjs").BrowserToolAdapter, "execute" | "endSession">} SecretAdapter
+ * @typedef {Pick<import("./browser-tool-host.cjs").BrowserToolAdapter, "execute" | "endSession" | "isAttached">} SecretAdapter
  */
 
 const TYPING_REFUSED =
@@ -65,10 +65,18 @@ const USERNAME_FIELD_CHECK = `(() => {
   return { origin, field: "input", password: false };
 })()`;
 
+const USERNAME_FOCUSED = `(() => {
+  let element = document.activeElement;
+  while (element && element.shadowRoot && element.shadowRoot.activeElement) {
+    element = element.shadowRoot.activeElement;
+  }
+  return element;
+})()`;
+
 /**
  * @param {import("./browser-field-check.cjs").Debugger} debuggerApi
  * @param {string} frameId
- * @returns {Promise<{ origin?: unknown, field?: unknown, password?: unknown } | null>}
+ * @returns {Promise<{ facts: { origin?: unknown, field?: unknown, password?: unknown } | null, element: string | undefined }>}
  */
 async function inspectUsernameFocus(debuggerApi, frameId) {
   try {
@@ -83,9 +91,25 @@ async function inspectUsernameFocus(debuggerApi, frameId) {
       returnByValue: true
     });
     const value = fieldOf(fieldOf(read, "result"), "value");
-    return isRecord(value) ? value : null;
+    const facts = isRecord(value) ? value : null;
+    const handle = await debuggerApi.sendCommand("Runtime.evaluate", {
+      expression: USERNAME_FOCUSED,
+      contextId,
+      returnByValue: false
+    });
+    const objectId = fieldOf(fieldOf(handle, "result"), "objectId");
+    return { facts, element: typeof objectId === "string" ? objectId : undefined };
   } catch {
-    return null;
+    return { facts: null, element: undefined };
+  }
+}
+
+/** @param {AbortSignal | undefined} signal */
+function throwIfCancelled(signal) {
+  if (signal?.aborted) {
+    throw new BrowserToolHostError("browser_cancelled", "Browser request was cancelled", {
+      retryable: true
+    });
   }
 }
 
@@ -295,12 +319,22 @@ function createSiteSecretTools({
    *   userName: string,
    *   nodeRef: string,
    *   signal: AbortSignal | undefined,
+   *   onMutated: () => void,
    * }} input
    */
-  const fillUsername = async ({ tab, origin, userName, nodeRef, signal }) => {
-    const focused = await adapter
-      .execute(tab.id, "focus", [nodeRef], { signal, timeoutMs: 10_000 })
-      .catch(() => undefined);
+  const fillUsername = async ({ tab, origin, userName, nodeRef, signal, onMutated }) => {
+    throwIfCancelled(signal);
+    let focused;
+    try {
+      focused = await adapter.execute(tab.id, "focus", [nodeRef], { signal, timeoutMs: 10_000 });
+    } catch (cause) {
+      throwIfCancelled(signal);
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        `Nothing was typed: ${safeDetail(cause, "no element matched the username target").slice(0, 600)} Take a fresh interactive snapshot.`
+      );
+    }
+    throwIfCancelled(signal);
     const miss = targetMiss(focused);
     if (miss !== undefined) {
       throw new BrowserToolHostError(
@@ -308,6 +342,14 @@ function createSiteSecretTools({
         `Nothing was typed: ${safeDetail(miss, "no element matched the username target").slice(0, 600)} Take a fresh interactive snapshot.`
       );
     }
+    const focusData = fieldOf(focused, "data");
+    if (fieldOf(focusData, "topFrame") === false) {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        "The username field is inside an embedded frame, so Arden did not type the credentials. The user can sign in with Take control."
+      );
+    }
+    const expectedNode = fieldOf(focusData, "backendNodeId");
     const contents = tab.guest;
     const debuggerApi = contents && !contents.isDestroyed() ? contents.debugger : null;
     if (!contents || !debuggerApi?.isAttached()) {
@@ -324,7 +366,11 @@ function createSiteSecretTools({
     }
     const startRevision = tab.revision;
     const topFrame = await topFrameId(debuggerApi);
-    const facts = topFrame === undefined ? null : await inspectUsernameFocus(debuggerApi, topFrame);
+    const focus =
+      topFrame === undefined
+        ? { facts: null, element: undefined }
+        : await inspectUsernameFocus(debuggerApi, topFrame);
+    const facts = focus.facts;
     if (!originMatches(origin, tabOrigin(tab)) || !originMatches(origin, facts?.origin)) {
       throw new BrowserToolHostError(
         "browser_action_failed",
@@ -339,6 +385,22 @@ function createSiteSecretTools({
           : "Arden types a saved username only into a non-password input field, so nothing was typed. Target the username or email field from a fresh snapshot."
       );
     }
+    if (focus.element === undefined) {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        "Arden could not verify the focused username field, so nothing was typed. Take a fresh interactive snapshot."
+      );
+    }
+    if (typeof expectedNode === "number") {
+      const actualNode = await nodeOf(debuggerApi, undefined, focus.element);
+      if (actualNode !== expectedNode) {
+        throw new BrowserToolHostError(
+          "browser_action_failed",
+          "Focus did not stay on the approved username field, so nothing was typed. Take a fresh interactive snapshot."
+        );
+      }
+    }
+    throwIfCancelled(signal);
     if (contents.isDestroyed()) {
       throw new BrowserToolHostError(
         "browser_action_failed",
@@ -357,7 +419,23 @@ function createSiteSecretTools({
         "The user took control of this tab, so nothing was typed."
       );
     }
-    await debuggerApi.sendCommand("Input.insertText", { text: userName });
+    onMutated();
+    let typed = false;
+    try {
+      await debuggerApi.sendCommand("Input.insertText", { text: userName });
+      typed = true;
+    } catch {}
+    const landed =
+      typed &&
+      originMatches(origin, tabOrigin(tab)) &&
+      (await typedIntoChecked(debuggerApi, undefined, focus.element, userName));
+    if (!landed) {
+      throw new BrowserToolHostError(
+        "browser_action_outcome_unknown",
+        "Arden already typed into the username field, so the page changed, but could not confirm the username landed in the approved field. Take a fresh interactive snapshot; do not repeat it blindly.",
+        { outcomeUnknown: true }
+      );
+    }
   };
 
   /**
@@ -366,6 +444,7 @@ function createSiteSecretTools({
    * @param {AbortSignal | undefined} signal
    */
   const fill = async (sessionId, operation, signal) => {
+    throwIfCancelled(signal);
     const { tab, origin } = checkedTab(sessionId, operation);
     const store = siteSecrets();
     /** @type {{ value: string, userName?: string } | undefined} */
@@ -378,6 +457,7 @@ function createSiteSecretTools({
                 .then((value) => (value === undefined ? undefined : { value }))
         ).catch(() => undefined)
       : undefined;
+    throwIfCancelled(signal);
     if (entry === undefined) {
       throw new BrowserToolHostError(
         "browser_action_failed",
@@ -390,28 +470,61 @@ function createSiteSecretTools({
         `No username is saved for secret ${operation.secret} on ${origin}, so nothing was typed.`
       );
     }
+    if (operation.usernameTarget !== undefined && typeof adapter.isAttached === "function") {
+      /** @param {string} ref @param {string} label */
+      const requireAttached = async (ref, label) => {
+        throwIfCancelled(signal);
+        const attached = await adapter.isAttached?.(tab.id, ref, { signal }).catch(() => false);
+        throwIfCancelled(signal);
+        if (!attached) {
+          throw new BrowserToolHostError(
+            "browser_action_failed",
+            `Nothing was typed: the ${label} field is no longer attached to the page. Take a fresh interactive snapshot.`
+          );
+        }
+      };
+      await requireAttached(operation.usernameTarget.nodeRef, "username");
+      await requireAttached(operation.target.nodeRef, "password");
+    }
+    throwIfCancelled(signal);
+    checkedTab(sessionId, operation);
     tab.revision += 1;
+    let usernameTyped = false;
     if (operation.usernameTarget !== undefined && entry.userName !== undefined) {
       await fillUsername({
         tab,
         origin,
         userName: entry.userName,
         nodeRef: operation.usernameTarget.nodeRef,
-        signal
+        signal,
+        onMutated: () => {
+          usernameTyped = true;
+        }
       });
     }
     const token = tokenFor(tab);
-    await typeSiteSecret({
-      adapter,
-      tab,
-      origin,
-      pageOrigin: () => tabOrigin(tab),
-      value: entry.value,
-      nodeRef: operation.target.nodeRef,
-      signal,
-      token,
-      onTyped: () => mark(tab, entry.value, token)
-    });
+    try {
+      await typeSiteSecret({
+        adapter,
+        tab,
+        origin,
+        pageOrigin: () => tabOrigin(tab),
+        value: entry.value,
+        nodeRef: operation.target.nodeRef,
+        signal,
+        token,
+        onTyped: () => mark(tab, entry.value, token)
+      });
+    } catch (cause) {
+      if (usernameTyped) {
+        throw new BrowserToolHostError(
+          "browser_action_outcome_unknown",
+          "Arden already typed the saved username into the page, so the page changed, but could not finish typing the saved secret into the password field. Take a fresh interactive snapshot; do not repeat it blindly.",
+          { outcomeUnknown: true }
+        );
+      }
+      throw cause;
+    }
     const current = manager.listTabs(sessionId).find((item) => item.tab_ref === tab.id);
     const filledUsername = operation.usernameTarget !== undefined && entry.userName !== undefined;
     return {

@@ -287,9 +287,9 @@ const runBrowser = async (
         Effect.tapError((error) =>
           Effect.sync(() => (error.outcomeUnknown ? effects?.sent() : effects?.unchanged()))
         ),
+        Effect.onInterrupt(() => Effect.sync(() => effects?.sent())),
         Effect.mapError(toolFailure)
-      ),
-      { signal }
+      )
     )
   const execute = (ownerSessionId: string) =>
     withEffects(browser.execute({ sessionId: ownerSessionId, operation }, signal))

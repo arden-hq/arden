@@ -194,7 +194,7 @@ export async function dispatchElementAction(
   }
   if (action === ACTION.focus) {
     await dom.sendCommand(EXTRA_CDP.focus, { backendNodeId });
-    return { focused: true };
+    return { focused: true, backendNodeId, topFrame: target.owners.length === 0 };
   }
   if (action === ACTION.hover) {
     const point = await centerPoint(target);
@@ -226,21 +226,25 @@ export async function dispatchElementAction(
           this.scrollIntoView({ block: "center", inline: "center" });
         }
         if (typeof this.focus === "function") this.focus({ preventScroll: false });
+        if (!this.isConnected) return { status: "detached" };
         const doc = this.ownerDocument || document;
         const root = typeof this.getRootNode === "function" ? this.getRootNode() : null;
         const isFocused = () => doc.activeElement === this || root?.activeElement === this;
         if (!isFocused()) return { status: "unfocused" };
         if (clear) {
+          let cleared = false;
           if ("value" in this) {
             const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this), "value");
             if (desc && typeof desc.set === "function") desc.set.call(this, "");
             else this.value = "";
             this.dispatchEvent(new Event("input", { bubbles: true }));
+            cleared = true;
           } else if (this.isContentEditable) {
             this.textContent = "";
+            cleared = true;
           }
-          if (!this.isConnected) return { status: "detached" };
-          if (!isFocused()) return { status: "unfocused" };
+          if (!this.isConnected) return { status: cleared ? "detached_after_clear" : "detached" };
+          if (!isFocused()) return { status: cleared ? "unfocused_after_clear" : "unfocused" };
         }
         const r =
           typeof this.getBoundingClientRect === "function" ? this.getBoundingClientRect() : null;
@@ -254,6 +258,12 @@ export async function dispatchElementAction(
     });
     const rawFocus = fieldOf(fieldOf(focusReply, "result"), "value");
     const status = typeof rawFocus === "string" ? rawFocus : fieldOf(rawFocus, "status");
+    if (status === "detached_after_clear") {
+      throw new Error("Target detached after clearing value");
+    }
+    if (status === "unfocused_after_clear") {
+      throw new Error("Target lost focus after clearing value");
+    }
     if (status === "detached") {
       throw new CdpDomainError("Element is no longer attached to the page");
     }

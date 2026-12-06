@@ -19,6 +19,7 @@ import {
 } from "./service.js"
 
 const DEFAULT_TIMEOUT_MS = 65_000
+const CANCEL_GRACE_MS = 250
 const BROWSER_PORT_MESSAGE = { request: "browser_request", response: "browser_response" } as const
 const RequestIdSchema = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))
 const ResponseHeader = {
@@ -61,7 +62,8 @@ export const createBrowserBrokerBridge = (
     type: BROWSER_PORT_MESSAGE.request,
     timeoutMs,
     decode: decodeBrowserResponse,
-    cancelMessage: "browser_cancel"
+    cancelMessage: "browser_cancel",
+    cancelGraceMs: CANCEL_GRACE_MS
   })
   return {
     request: (input: ScopedBrowserRequest, signal: AbortSignal): Promise<BrowserOutput> => {

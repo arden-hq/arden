@@ -9,7 +9,7 @@ import { newTabRecord } from "../electron/browser-tab.cjs";
 import { BrowserToolHostError } from "../electron/browser-tool-errors.cjs";
 import { createBrowserToolHost } from "../electron/browser-tool-host.cjs";
 import { parseOperation } from "../electron/browser-tool-operation.cjs";
-import { settlePage, watchNavigation } from "../electron/browser-settle.cjs";
+import { actionMayNavigate, settlePage, watchNavigation } from "../electron/browser-settle.cjs";
 import { createSiteSecrets } from "../electron/site-secrets.cjs";
 import { fieldOf } from "../electron/unknown.cjs";
 
@@ -67,6 +67,8 @@ function createTestHost(options: {
     opts?: { signal?: AbortSignal }
   ) => Promise<unknown>;
   isAttached?: (tabRef: string, nodeRef: string) => Promise<boolean>;
+  withIsolatedRefs?: <T>(tabRef: string, run: () => Promise<T>) => Promise<T>;
+  readTarget?: () => Promise<{ context: string | null; crop: null }>;
   savedSecrets?: Array<{ origin: string; name: string; value: string }>;
   onTypedSecret?: (notice: { sessionId: string; origin: string }) => void;
 } = {}) {
@@ -117,13 +119,17 @@ function createTestHost(options: {
   let activeCount = 0;
   let maxConcurrentHolds = 0;
   let dropsToZero = 0;
+  let vaultDoc: unknown =
+    options.savedSecrets === undefined ? null : { version: 1, secrets: options.savedSecrets };
   const secretsStore =
     options.savedSecrets === undefined
       ? null
       : createSiteSecrets({
           vault: {
-            readDocument: async () => ({ version: 1, secrets: options.savedSecrets }),
-            writeDocument: async () => {}
+            readDocument: async () => vaultDoc,
+            writeDocument: async (_target, next) => {
+              vaultDoc = structuredClone(next);
+            }
           }
         });
 
@@ -155,55 +161,57 @@ function createTestHost(options: {
     throw new Error(`Unexpected call: ${name}`);
   };
 
-  const host = createBrowserToolHost({
-    manager: {
-      requireTab: () => tab,
-      hasSessionTab: () => true,
-      listTabs: () => [shownTab()],
-      applyScope: () => {},
-      noteAgentUse: () => {},
-      closeTab: () => unexpected("closeTab"),
-      navigate: async (_id, url) => {
-        currentUrl = String(url);
-        return shownTab();
-      },
-      selectTab: () => shownTab(),
-      createTab: async (opts) => {
-        currentUrl = String(opts?.url ?? "");
-        return shownTab();
-      },
-      openLocalPage: () => unexpected("openLocalPage"),
-      acquireAgentActivity: (_tabRef, action) => {
-        activeCount += 1;
-        maxConcurrentHolds = Math.max(maxConcurrentHolds, activeCount);
-        tab.agentActive = true;
-        tab.agentAction = String(action ?? "Working");
-        activityEvents.push({ kind: "acquire", action });
-        let released = false;
-        return () => {
-          if (released) return;
-          released = true;
-          activeCount -= 1;
-          activityEvents.push({ kind: "release" });
-          if (activeCount === 0) {
-            tab.agentActive = false;
-            tab.agentAction = null;
-            dropsToZero += 1;
-          }
-        };
-      },
-      reportAgentPointer: () => {},
-      downloads: null,
-      wake: () => undefined,
-      permissions: {
-        answer: () => unexpected("permission"),
-        check: () => unexpected("permission check"),
-        request: () => unexpected("permission request"),
-        pageChanged: () => unexpected("permission page change"),
-        end: () => unexpected("permission end"),
-        forget: () => unexpected("forget permission")
-      }
+  const manager = {
+    requireTab: () => tab,
+    hasSessionTab: () => true,
+    listTabs: () => [shownTab()],
+    applyScope: () => {},
+    noteAgentUse: () => {},
+    closeTab: () => unexpected("closeTab"),
+    navigate: async (_id: string, url: string) => {
+      currentUrl = String(url);
+      return shownTab();
     },
+    selectTab: () => shownTab(),
+    createTab: async (opts?: { url?: string }) => {
+      currentUrl = String(opts?.url ?? "");
+      return shownTab();
+    },
+    openLocalPage: () => unexpected("openLocalPage"),
+    acquireAgentActivity: (_tabRef: string, action?: unknown) => {
+      activeCount += 1;
+      maxConcurrentHolds = Math.max(maxConcurrentHolds, activeCount);
+      tab.agentActive = true;
+      tab.agentAction = String(action ?? "Working");
+      activityEvents.push({ kind: "acquire", action });
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        activeCount -= 1;
+        activityEvents.push({ kind: "release" });
+        if (activeCount === 0) {
+          tab.agentActive = false;
+          tab.agentAction = null;
+          dropsToZero += 1;
+        }
+      };
+    },
+    reportAgentPointer: () => {},
+    downloads: null,
+    wake: () => undefined,
+    permissions: {
+      answer: () => unexpected("permission"),
+      check: () => unexpected("permission check"),
+      request: () => unexpected("permission request"),
+      pageChanged: () => unexpected("permission page change"),
+      end: () => unexpected("permission end"),
+      forget: () => unexpected("forget permission")
+    }
+  };
+
+  const host = createBrowserToolHost({
+    manager,
     adapter: {
       execute: async (tabRef, command, rawArgs, opts) => {
         const args = rawArgs ?? [];
@@ -222,15 +230,19 @@ function createTestHost(options: {
         return { success: true, data: { ok: true } };
       },
       ...(options.isAttached === undefined ? {} : { isAttached: options.isAttached }),
+      ...(options.withIsolatedRefs === undefined ? {} : { withIsolatedRefs: options.withIsolatedRefs }),
       release: () => {},
       endSession: async () => {}
     },
+    ...(options.readTarget === undefined ? {} : { readTarget: options.readTarget }),
     siteSecrets: () => secretsStore,
     onTypedSecret: options.onTypedSecret ?? (() => {})
   });
 
   return {
     host,
+    manager,
+    secretsStore,
     tab,
     guest,
     inspectCalls,
@@ -331,19 +343,9 @@ describe("P0 learning.capture optimizations", () => {
 describe("P0 single-IPC after snapshot, smart settle, and non-uncertain write invariant", () => {
   test("act with after holds one activity lock and returns observation + after_page", async () => {
     const rig = createTestHost();
-    const out = await rig.host.execute({
-      sessionId: "sess-1",
-      operation: {
-        type: "act",
-        tabRef: "tab-1",
-        profileRef: "default",
-        origin: "https://app.example.com",
-        expectedRevision: 5,
-        action: "click",
-        target: { nodeRef: "@e1", exact: true },
-        after: { mode: "interactive", maxChars: 8_000, settle: "auto" }
-      }
-    });
+    const out = await rig.host.execute(
+      actReq({ after: { mode: "interactive", maxChars: 8_000, settle: "auto" } })
+    );
     expect(rig.metrics().dropsToZero).toBe(1);
     expect(rig.adapterCalls.map((c) => c.command)).toEqual(["click", "snapshot"]);
     expect(obsOf(out)).toEqual({
@@ -355,9 +357,7 @@ describe("P0 single-IPC after snapshot, smart settle, and non-uncertain write in
       result: "Read browser tab tab-1.",
       data: {
         origin: "https://app.example.com",
-        snapshot: {
-          data: { snapshot: '- button "Submit" [ref=e1]' }
-        }
+        snapshot: { data: { snapshot: '- button "Submit" [ref=e1]' } }
       }
     });
   });
@@ -368,42 +368,20 @@ describe("P0 single-IPC after snapshot, smart settle, and non-uncertain write in
       adapterExecute: async (_tabRef, command, args) => {
         if (command === "snapshot") {
           snapshotAttempts += 1;
-          if (args.includes("-s")) {
-            return {
-              success: true,
-              data: { snapshot: "", refs: {} }
-            };
-          }
+          if (args.includes("-s")) return { success: true, data: { snapshot: "", refs: {} } };
           return {
             success: true,
-            data: {
-              snapshot: '- link "Home" [ref=e1]',
-              refs: { e1: { role: "link", name: "Home" } }
-            }
+            data: { snapshot: '- link "Home" [ref=e1]', refs: { e1: { role: "link", name: "Home" } } }
           };
         }
         return { success: true, data: { clicked: true } };
       }
     });
-    const out = await rig.host.execute({
-      sessionId: "sess-1",
-      operation: {
-        type: "act",
-        tabRef: "tab-1",
-        profileRef: "default",
-        origin: "https://app.example.com",
-        expectedRevision: 5,
-        action: "click",
-        target: { nodeRef: "@e1", exact: true },
-        after: {
-          mode: "interactive",
-          scope: "#modal",
-          maxChars: 8_000,
-          settle: "none",
-          fallbackUnscoped: true
-        }
-      }
-    });
+    const out = await rig.host.execute(
+      actReq({
+        after: { mode: "interactive", scope: "#modal", maxChars: 8_000, settle: "none", fallbackUnscoped: true }
+      })
+    );
     expect(snapshotAttempts).toBe(2);
     expect(fieldOf(obsOf(out), "targets")).toEqual({ "@e1": 'link "Home"' });
 
@@ -413,25 +391,11 @@ describe("P0 single-IPC after snapshot, smart settle, and non-uncertain write in
           urlRig.setUrl("https://app.example.com/done");
           return { success: true, data: { clicked: true } };
         }
-        return {
-          success: true,
-          data: {
-            snapshot: '- heading "Done"',
-            refs: {}
-          }
-        };
+        return { success: true, data: { snapshot: '- heading "Done"', refs: {} } };
       }
     });
-    await urlRig.host.execute({
-      sessionId: "sess-1",
-      operation: {
-        type: "act",
-        tabRef: "tab-1",
-        profileRef: "default",
-        origin: "https://app.example.com",
-        expectedRevision: 5,
-        action: "click",
-        target: { nodeRef: "@e1", exact: true },
+    await urlRig.host.execute(
+      actReq({
         after: {
           mode: "interactive",
           scope: "#form",
@@ -440,8 +404,8 @@ describe("P0 single-IPC after snapshot, smart settle, and non-uncertain write in
           fallbackUnscoped: true,
           previousUrl: "https://app.example.com/form"
         }
-      }
-    });
+      })
+    );
     const snapCall = urlRig.adapterCalls.find((c) => c.command === "snapshot");
     expect(snapCall?.args).not.toContain("-s");
   });
@@ -455,28 +419,15 @@ describe("P0 single-IPC after snapshot, smart settle, and non-uncertain write in
           if (snapshots === 1) rig.tab.revision += 1;
           return {
             success: true,
-            data: {
-              snapshot: '- button "Ok" [ref=e1]',
-              refs: { e1: { role: "button", name: "Ok" } }
-            }
+            data: { snapshot: '- button "Ok" [ref=e1]', refs: { e1: { role: "button", name: "Ok" } } }
           };
         }
         return { success: true, data: { clicked: true } };
       }
     });
-    const out = await rig.host.execute({
-      sessionId: "sess-1",
-      operation: {
-        type: "act",
-        tabRef: "tab-1",
-        profileRef: "default",
-        origin: "https://app.example.com",
-        expectedRevision: 5,
-        action: "click",
-        target: { nodeRef: "@e1", exact: true },
-        after: { mode: "interactive", maxChars: 8_000, settle: "none" }
-      }
-    });
+    const out = await rig.host.execute(
+      actReq({ after: { mode: "interactive", maxChars: 8_000, settle: "none" } })
+    );
     expect(snapshots).toBe(2);
     expect(fieldOf(obsOf(out), "revision")).toBe(7);
     expect(dataOf(out, "page_error")).toBeUndefined();
@@ -489,19 +440,9 @@ describe("P0 single-IPC after snapshot, smart settle, and non-uncertain write in
         return { success: true, data: { clicked: true } };
       }
     });
-    const out = await rig.host.execute({
-      sessionId: "sess-1",
-      operation: {
-        type: "act",
-        tabRef: "tab-1",
-        profileRef: "default",
-        origin: "https://app.example.com",
-        expectedRevision: 5,
-        action: "click",
-        target: { nodeRef: "@e1", exact: true },
-        after: { mode: "interactive", maxChars: 8_000, settle: "none" }
-      }
-    });
+    const out = await rig.host.execute(
+      actReq({ after: { mode: "interactive", maxChars: 8_000, settle: "none" } })
+    );
     expect(dataOf(out, "after_page")).toBeUndefined();
     expect(String(dataOf(out, "page_error"))).toContain("AXTree unavailable");
 
@@ -519,10 +460,7 @@ describe("P0 single-IPC after snapshot, smart settle, and non-uncertain write in
         sessionId: "sess-1",
         operation: {
           type: "upload",
-          tabRef: "tab-1",
-          profileRef: "default",
-          origin: "https://app.example.com",
-          expectedRevision: 5,
+          ...WRITE_BASE,
           nodeRef: "@e1",
           files: [file],
           after: { mode: "interactive", maxChars: 8_000, settle: "none" }
@@ -609,6 +547,32 @@ describe("P0 single-IPC after snapshot, smart settle, and non-uncertain write in
       operation: { type: "target", tabRef: "tab-1", nodeRef: "@e1", expectedRevision: 5 }
     });
     expect(ok.result).toBe("Target read");
+
+    const staleCaptureRig = createTestHost({
+      readTarget: async () => {
+        staleCaptureRig.tab.revision += 1;
+        return { context: "stale", crop: null };
+      }
+    });
+    await expect(
+      staleCaptureRig.host.execute({
+        sessionId: "sess-1",
+        operation: { type: "target", tabRef: "tab-1", nodeRef: "@e1", expectedRevision: 5 }
+      })
+    ).rejects.toMatchObject({ code: "stale_browser_snapshot", retryable: true });
+
+    const swappedGuestRig = createTestHost({
+      readTarget: async () => {
+        Object.assign(swappedGuestRig.tab, { guest: { ...swappedGuestRig.guest } });
+        return { context: "swapped", crop: null };
+      }
+    });
+    await expect(
+      swappedGuestRig.host.execute({
+        sessionId: "sess-1",
+        operation: { type: "target", tabRef: "tab-1", nodeRef: "@e1", expectedRevision: 5 }
+      })
+    ).rejects.toMatchObject({ code: "stale_browser_snapshot", retryable: true });
   });
 
   test("download wait rejects after snapshot at parse time", () => {
@@ -816,9 +780,36 @@ describe("P0 compound steps operation", () => {
       ])
     );
     expect(dataOf(partial, "completed_steps")).toBe(1);
-    expect(dataOf(partial, "stopped_reason")).toBe("outcome_unknown");
-    expect(dataOf(partial, "outcome_unknown")).toBe(true);
+    expect(dataOf(partial, "stopped_reason")).toBe("step_failed");
+    expect(dataOf(partial, "failed_step")).toBe(2);
+    expect(dataOf(partial, "outcome_unknown")).toBeUndefined();
     expect(String(dataOf(partial, "failed_error"))).toContain("Browser control belongs to the user");
+
+    const lateVaultRig = createTestHost({
+      savedSecrets: [{ origin: "https://app.example.com", name: "password", value: "s3cr3t!" }],
+      isAttached: async () => true,
+      adapterExecute: async (_tabRef, command) => {
+        if (command === "click") {
+          await lateVaultRig.secretsStore?.save({
+            origin: "https://app.example.com",
+            name: "late",
+            value: "later"
+          });
+        }
+        return { success: true, data: { ok: true } };
+      }
+    });
+    const lateVaultPartial = await lateVaultRig.host.execute(
+      stepsReq([
+        { action: "click", target: { nodeRef: "@e1", exact: true } },
+        { action: "fill", target: { nodeRef: "@e2", exact: true }, value: "later" }
+      ])
+    );
+    expect(dataOf(lateVaultPartial, "completed_steps")).toBe(1);
+    expect(dataOf(lateVaultPartial, "stopped_reason")).toBe("step_failed");
+    expect(dataOf(lateVaultPartial, "failed_step")).toBe(2);
+    expect(dataOf(lateVaultPartial, "outcome_unknown")).toBeUndefined();
+    expect(String(dataOf(lateVaultPartial, "failed_error"))).toContain("Arden did not type");
   });
 
   test("handles error and abort during adapter.isAttached cleanly inside steps", async () => {
@@ -855,8 +846,9 @@ describe("P0 compound steps operation", () => {
       { signal: controller.signal }
     );
     expect(dataOf(abortedPartial, "completed_steps")).toBe(1);
-    expect(dataOf(abortedPartial, "stopped_reason")).toBe("outcome_unknown");
-    expect(dataOf(abortedPartial, "outcome_unknown")).toBe(true);
+    expect(dataOf(abortedPartial, "stopped_reason")).toBe("cancelled");
+    expect(dataOf(abortedPartial, "failed_step")).toBe(2);
+    expect(dataOf(abortedPartial, "outcome_unknown")).toBeUndefined();
 
     const preController = new AbortController();
     preController.abort();
@@ -908,22 +900,68 @@ describe("P0 compound steps operation", () => {
     expect(dataOf(unknownOut, "outcome_unknown")).toBe(true);
     expect(dataOf(unknownOut, "failed_step")).toBe(2);
 
+    expect(actionMayNavigate({ action: "check" })).toBe(true);
+    expect(actionMayNavigate({ action: "uncheck" })).toBe(true);
     const deferredNavRig = createTestHost({
       isAttached: async () => true,
-      executeJavaScript: async () => {
-        deferredNavRig.guest.emit("did-navigate-in-page");
-        return true;
+      adapterExecute: async (_tabRef, command) => {
+        if (command === "check") {
+          setTimeout(() => deferredNavRig.guest.emit("did-navigate-in-page"), 15);
+        }
+        return { success: true, data: { ok: true } };
       }
     });
     const navOut = await deferredNavRig.host.execute(
       stepsReq([
-        { action: "click", target: { nodeRef: "@e1", exact: true } },
+        { action: "check", target: { nodeRef: "@e1", exact: true } },
         { action: "fill", target: { nodeRef: "@e2", exact: true }, value: "never-typed" }
       ])
     );
-    expect(deferredNavRig.adapterCalls.map((c) => c.command)).toEqual(["click"]);
+    expect(deferredNavRig.adapterCalls.map((c) => c.command)).toEqual(["check"]);
     expect(dataOf(navOut, "completed_steps")).toBe(1);
     expect(dataOf(navOut, "stopped_reason")).toBe("navigated");
+
+    const fallbackNavRig = createTestHost({
+      withIsolatedRefs: async (_tabRef, run) => run(),
+      adapterExecute: async (_tabRef, command) => {
+        if (command === "find") return { success: false, error: "No element found with role button" };
+        if (command === "snapshot") {
+          fallbackNavRig.setUrl("https://evil.example/phish");
+          return {
+            success: true,
+            data: { snapshot: '- button "Sign in" [ref=e1]', refs: { e1: { role: "button", name: "Sign in" } } }
+          };
+        }
+        return { success: true, data: { clicked: true } };
+      }
+    });
+    await expect(
+      fallbackNavRig.host.execute(
+        actReq({ target: { kind: "role", value: "button", name: "Sign in", exact: true } })
+      )
+    ).rejects.toMatchObject({ code: "browser_grant_mismatch" });
+    expect(fallbackNavRig.adapterCalls.map((c) => c.command)).toEqual(["find", "snapshot"]);
+
+    const fallbackRevRig = createTestHost({
+      withIsolatedRefs: async (_tabRef, run) => run(),
+      adapterExecute: async (_tabRef, command) => {
+        if (command === "find") return { success: false, error: "No element found with role button" };
+        if (command === "snapshot") {
+          fallbackRevRig.tab.revision += 1;
+          return {
+            success: true,
+            data: { snapshot: '- button "Sign in" [ref=e1]', refs: { e1: { role: "button", name: "Sign in" } } }
+          };
+        }
+        return { success: true, data: { clicked: true } };
+      }
+    });
+    await expect(
+      fallbackRevRig.host.execute(
+        actReq({ target: { kind: "role", value: "button", name: "Sign in", exact: true } })
+      )
+    ).rejects.toMatchObject({ code: "stale_browser_snapshot", retryable: true });
+    expect(fallbackRevRig.adapterCalls.map((c) => c.command)).toEqual(["find", "snapshot"]);
   });
 
   test("steps rechecks revision after async preflight before dispatching step 0", async () => {
@@ -971,73 +1009,23 @@ describe("P0 compound steps operation", () => {
         return {};
       }
     });
-    const tab = newTabRecord({
-      id: "tab-wait",
-      profileId: "default",
-      sessionId: "sess-1",
-      openerTabId: null,
-      opener: undefined,
-      activeScope: { kind: "home" },
-      localRoot: null,
-      localPdf: false
-    });
-    Object.assign(tab, {
-      guest: {
-        isDestroyed: () => false,
-        getURL: () => "https://app.example.com/wait",
-        debugger: debuggerApi
-      }
-    });
-    const unexpected = (name: string): never => {
-      throw new Error(`Unexpected call: ${name}`);
-    };
-    const manager = {
-      requireTab: () => tab,
-      hasSessionTab: () => true,
-      listTabs: () => [],
-      applyScope: () => {},
-      noteAgentUse: () => {},
-      closeTab: () => unexpected("closeTab"),
-      navigate: () => unexpected("navigate"),
-      selectTab: () => unexpected("selectTab"),
-      createTab: () => unexpected("createTab"),
-      openLocalPage: () => unexpected("openLocalPage"),
-      acquireAgentActivity: () => () => {},
-      reportAgentPointer: () => {},
-      downloads: null,
-      wake: () => undefined,
-      permissions: {
-        answer: () => unexpected("permission"),
-        check: () => unexpected("permission check"),
-        request: () => unexpected("permission request"),
-        pageChanged: () => unexpected("permission page change"),
-        end: () => unexpected("permission end"),
-        forget: () => unexpected("forget permission")
-      }
-    };
-    const adapter = new DirectCdpAdapter({ browserManager: manager });
-    const host = createBrowserToolHost({ manager, adapter });
-    let caught: unknown;
-    try {
-      await host.execute({
+    const rig = createTestHost({ url: "https://app.example.com/wait" });
+    Object.assign(rig.guest, { debugger: debuggerApi });
+    const adapter = new DirectCdpAdapter({ browserManager: rig.manager });
+    const host = createBrowserToolHost({ manager: rig.manager, adapter });
+    await expect(
+      host.execute({
         sessionId: "sess-1",
         operation: {
           type: "wait",
-          tabRef: "tab-wait",
+          tabRef: "tab-1",
           condition: "text",
           value: "never-appears",
           timeoutMs: 120,
           captureLearning: false
         }
-      });
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toBeInstanceOf(BrowserToolHostError);
-    if (caught instanceof BrowserToolHostError) {
-      expect(caught.code).toBe("browser_wait_failed");
-      expect(caught.message).toContain("Timed out waiting");
-    }
+      })
+    ).rejects.toMatchObject({ code: "browser_wait_failed" });
     expect(attached).toBe(true);
     expect(detachCount).toBe(0);
     adapter.dispose();
