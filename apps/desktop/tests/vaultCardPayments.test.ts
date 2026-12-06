@@ -661,6 +661,32 @@ describe("the password fill", () => {
     expect(nonPwTargetPage.typed).toEqual([]);
     expect(nonPwTargetPage.tab.revision).toBe(0);
 
+    for (const mode of ["redirected", "failed"] as const) {
+      const pwCheckPage = fakeTab({
+        elements: {
+          "@e1": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: false }, node: 1 },
+          "@e2": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: false }, node: 2 },
+          "@e3": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: true }, node: 3 }
+        }
+      });
+      await pwCheckPage.adapter.execute("tab-1", "focus", ["@e3"]);
+      const pwTools = makeTools(pwCheckPage, {
+        execute: async (tabRef, command, args = [], opts) => {
+          if (command === "focus" && args[0] === "@e2") {
+            if (mode === "failed") throw new Error("Element is not focusable");
+            await pwCheckPage.adapter.execute(tabRef, command, ["@e3"], opts);
+            return { success: true, data: { focused: true, backendNodeId: 2, topFrame: true } };
+          }
+          return pwCheckPage.adapter.execute(tabRef, command, args, opts);
+        }
+      });
+      await expect(pwTools.execute("s1", atomicOp, undefined)).rejects.toThrow(
+        mode === "failed" ? "could not be focused" : "approved password field"
+      );
+      expect(pwCheckPage.typed).toEqual([]);
+      expect(pwCheckPage.tab.revision).toBe(0);
+    }
+
     const pwFailsAfterUserPage = fakeTab({
       elements: {
         "@e1": { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "input", password: false }, node: 1 },

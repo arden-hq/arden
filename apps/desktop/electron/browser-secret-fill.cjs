@@ -526,12 +526,20 @@ function createSiteSecretTools({
         .catch(() => undefined);
       throwIfCancelled(signal);
       const pwMiss = targetMiss(pwFocus);
-      if (pwMiss !== undefined) {
+      if (pwFocus === undefined || pwMiss !== undefined) {
         throw new BrowserToolHostError(
           "browser_action_failed",
-          `Nothing was typed: ${safeDetail(pwMiss, "no element matched the password target").slice(0, 600)} Take a fresh interactive snapshot.`
+          `Nothing was typed: ${safeDetail(pwMiss, "the password field could not be focused").slice(0, 600)} Take a fresh interactive snapshot.`
         );
       }
+      const pwFocusData = fieldOf(pwFocus, "data");
+      if (fieldOf(pwFocusData, "topFrame") === false) {
+        throw new BrowserToolHostError(
+          "browser_action_failed",
+          "The password field is inside an embedded frame, so Arden did not type the credentials. The user can sign in with Take control."
+        );
+      }
+      const expectedPwNode = fieldOf(pwFocusData, "backendNodeId");
       const pwContents = tab.guest;
       const pwDebugger = pwContents && !pwContents.isDestroyed() ? pwContents.debugger : null;
       if (!pwContents || !pwDebugger?.isAttached()) {
@@ -545,24 +553,42 @@ function createSiteSecretTools({
         pwTopFrame === undefined
           ? { facts: null, element: undefined }
           : await checkFocus(pwDebugger, pwTopFrame, undefined);
-      if (pwCheck.element !== undefined) {
-        void pwDebugger
-          .sendCommand("Runtime.releaseObject", { objectId: pwCheck.element })
-          .catch(() => {});
-      }
-      if (!originMatches(origin, tabOrigin(tab)) || !originMatches(origin, pwCheck.facts?.origin)) {
-        throw new BrowserToolHostError(
-          "browser_action_failed",
-          "The page is no longer on the site this secret was saved for, so nothing was typed. Take a fresh snapshot."
-        );
-      }
-      if (pwCheck.facts?.field !== FIELD_KIND.input || pwCheck.facts.password !== true) {
-        throw new BrowserToolHostError(
-          "browser_action_failed",
-          pwCheck.facts?.field === FIELD_KIND.frame
-            ? "The password field is inside an embedded frame, so Arden did not type the credentials. The user can sign in with Take control."
-            : "Arden types a saved secret only into a password field, so nothing was typed. Target the password field from a fresh snapshot."
-        );
+      try {
+        if (
+          !originMatches(origin, tabOrigin(tab)) ||
+          !originMatches(origin, pwCheck.facts?.origin)
+        ) {
+          throw new BrowserToolHostError(
+            "browser_action_failed",
+            "The page is no longer on the site this secret was saved for, so nothing was typed. Take a fresh snapshot."
+          );
+        }
+        if (pwCheck.facts?.field !== FIELD_KIND.input || pwCheck.facts.password !== true) {
+          throw new BrowserToolHostError(
+            "browser_action_failed",
+            pwCheck.facts?.field === FIELD_KIND.frame
+              ? "The password field is inside an embedded frame, so Arden did not type the credentials. The user can sign in with Take control."
+              : "Arden types a saved secret only into a password field, so nothing was typed. Target the password field from a fresh snapshot."
+          );
+        }
+        if (typeof expectedPwNode === "number") {
+          const actualPwNode =
+            pwCheck.element === undefined
+              ? undefined
+              : await nodeOf(pwDebugger, undefined, pwCheck.element);
+          if (actualPwNode !== expectedPwNode) {
+            throw new BrowserToolHostError(
+              "browser_action_failed",
+              "Focus did not stay on the approved password field, so nothing was typed. Take a fresh interactive snapshot."
+            );
+          }
+        }
+      } finally {
+        if (pwCheck.element !== undefined) {
+          void pwDebugger
+            .sendCommand("Runtime.releaseObject", { objectId: pwCheck.element })
+            .catch(() => {});
+        }
       }
     }
     throwIfCancelled(signal);
