@@ -68,6 +68,7 @@ const ServerToolMetadataInputSchema = Schema.Struct({
   presentation: opt(Schema.Literals(["work", "conversation", "status"])),
   display: opt(ToolDisplaySchema),
   background: opt(Schema.Boolean),
+  foreground_budget_ms: opt(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))),
   detached: opt(Schema.Boolean),
   hosted: opt(Schema.Boolean),
   ends_turn: opt(

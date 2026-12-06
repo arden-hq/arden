@@ -49,6 +49,7 @@ export interface ToolApprovalPrompt<Presentation = unknown> {
 
 export interface LoopToolMetadata {
   readonly background?: boolean
+  readonly foreground_budget_ms?: number
   readonly detached?: boolean
   readonly hosted?: boolean
   readonly changes_state?: boolean
@@ -206,10 +207,22 @@ export const createTool = <
     throw new TypeError(
       `createTool(${definition.name}): hosted, turn-ending and detached tools cannot run in the background`
     )
+  if (
+    definition.metadata.foreground_budget_ms !== undefined &&
+    (typeof definition.metadata.foreground_budget_ms !== "number" ||
+      Number.isNaN(definition.metadata.foreground_budget_ms) ||
+      definition.metadata.foreground_budget_ms < 0)
+  )
+    throw new TypeError(
+      `createTool(${definition.name}): foreground_budget_ms must be a non-negative number`
+    )
   const erased = definition as unknown as ToolDefinition<StandardSchemaV1, RunCtx, HostMeta>
   const meta: ToolMeta = {
     name: definition.name,
     ...(definition.metadata.background === true ? { background: true } : {}),
+    ...(definition.metadata.foreground_budget_ms === undefined
+      ? {}
+      : { foreground_budget_ms: definition.metadata.foreground_budget_ms }),
     ...(definition.metadata.detached === true ? { detached: true } : {}),
     ...(definition.metadata.hosted === true ? { hosted: true } : {}),
     changes_state: definition.metadata.changes_state ?? false,

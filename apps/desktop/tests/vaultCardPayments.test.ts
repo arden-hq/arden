@@ -380,6 +380,17 @@ describe("the password fill", () => {
       snapshot: `${"x".repeat(990)}[saved secret]`
     });
   });
+
+  test("refuses typing more text after a saved password with an actionable lock message while allowing press", async () => {
+    const { page, tools, fill } = await passwordTools({ origin: SHOP, ancestors: [], field: "input", password: true });
+    await fill();
+    await expect(
+      tools.refuseTypedSecret("s1", page.tab, { action: "fill", value: "user@example.com" })
+    ).rejects.toThrow("Taking a fresh snapshot will not clear this lock");
+    await expect(
+      tools.refuseTypedSecret("s1", page.tab, { action: "press", value: "Enter" })
+    ).resolves.toBeUndefined();
+  });
 });
 
 describe("a tab handed over to the owner", () => {

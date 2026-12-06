@@ -27,6 +27,9 @@ const { ACTION } = require("./browser-tool-act-request.cjs");
 const TYPING_REFUSED =
   "Arden did not type this text, so nothing was changed. Take a fresh interactive snapshot, or ask the user to type it with Take control.";
 
+const TYPING_AFTER_SECRET_REFUSED =
+  "Arden already typed a saved secret on this page, so it will not type more text until the page navigates. Taking a fresh snapshot will not clear this lock: submit the form if ready, reload the page to fill non-secret fields (such as email or username) before the saved secret, or ask the user to finish with Take control.";
+
 const SCREENSHOT_REFUSED =
   "Arden typed a saved secret on this page, so it takes no screenshot of it until the page loads again. Use browser_snapshot instead.";
 
@@ -336,11 +339,11 @@ function createSiteSecretTools({
       if (operation.value !== undefined && operation.action !== ACTION.scroll)
         typed.push(operation.value);
       if (typed.length === 0) return;
-      if (
-        stopped.has(sessionId) ||
-        (operation.action !== ACTION.press && typedInto(tab).length > 0)
-      ) {
+      if (stopped.has(sessionId)) {
         throw new BrowserToolHostError("browser_action_failed", TYPING_REFUSED);
+      }
+      if (operation.action !== ACTION.press && typedInto(tab).length > 0) {
+        throw new BrowserToolHostError("browser_action_failed", TYPING_AFTER_SECRET_REFUSED);
       }
       const origin = tabOrigin(tab);
       const store = siteSecrets();

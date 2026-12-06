@@ -496,5 +496,7 @@ describe("browser_task overhaul", () => {
     ])
     expect(crossOriginFillRefusal).toContain("works only on https://x.com")
     expect(result.content).toContain("Tab: tab-new")
+    const entry = toolset.entries().find((item) => item.meta.name === "browser_task")
+    expect(entry?.meta.foreground_budget_ms).toBe(60_000)
   })
 })

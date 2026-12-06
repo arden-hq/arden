@@ -462,10 +462,10 @@ const executeOne = async (
     let stopped = false
     let expire = (): void => {}
     const expired = new Promise<"expired">((r) => (expire = () => r("expired")))
+    const budgetMs = Math.max(bg.afterMs, resolved.meta.foreground_budget_ms ?? bg.afterMs)
     const phase = (p: ToolPhase): void => {
       timer?.cancel()
-      if (!stopped && p !== "waiting" && Number.isFinite(bg.afterMs))
-        timer = after(bg.afterMs, expire)
+      if (!stopped && p !== "waiting" && Number.isFinite(budgetMs)) timer = after(budgetMs, expire)
     }
     let moved = (): void => {}
     const backgrounded = new Promise<void>((r) => (moved = r))

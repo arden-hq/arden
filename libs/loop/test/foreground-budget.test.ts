@@ -442,3 +442,21 @@ it("a pause whose host fails to hold its running background calls fails the run 
   finish.resolve()
   expect(longSignal?.aborted).toBe(true)
 })
+
+it("a tool with foreground_budget_ms stays in the foreground past the agent default budget", async () => {
+  const requests: Array<ReadonlyArray<ChatMessage>> = []
+  const result = await makeAgent(
+    { model: "test", foregroundBudgetMs: 1, maxIterations: 4 },
+    {
+      provider: scripted([callOf("patient")], requests),
+      toolset: toolsetOf([{ name: "patient", foreground_budget_ms: 5_000 }], async () => {
+        await new Promise((resolve) => setTimeout(resolve, 25))
+        return { content: "done inline", preview: "ok" }
+      })
+    }
+  ).run([{ role: ROLE.user, content: "Go" }])
+  expect(toolMessages(result.messages)).toEqual([
+    { id: "patient", content: "done inline", launch: undefined }
+  ])
+  expect(deliveries(result.messages)).toEqual([])
+})

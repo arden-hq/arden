@@ -24,6 +24,7 @@ The integrated browser needs Arden's desktop host. Start with `browser_tabs`; if
 ## Uploading and signing in
 
 - `browser_upload` and `browser_ask_secret` carry their own flow. If a site rejects a saved password, ask again with `replace=true`.
+- When signing in, fill non-secret fields (such as email or username) before filling a saved password with `secret`, then submit. After a saved secret is typed on a page, Arden blocks further text typing on that page until it navigates (only click or press works).
 
 ## Reading and visual evidence
 

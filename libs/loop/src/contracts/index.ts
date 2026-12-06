@@ -289,6 +289,7 @@ export interface ToolInputSource {
 }
 export interface ToolMeta {
   readonly background?: boolean
+  readonly foreground_budget_ms?: number
   readonly detached?: boolean
   readonly name: string
   readonly hosted?: boolean
