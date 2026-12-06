@@ -7,6 +7,9 @@ import {
 } from "@arden-hq/revisions/effect"
 import { Effect } from "effect"
 
+import type { SpaceStore } from "../persistence/spaces/store.js"
+import type { WikiPageReadStat, WikiReadStore } from "../persistence/wiki-reads/store.js"
+import { GLOBAL_WIKI_LOCATION_AUTHORITY } from "./authority.js"
 import { shownToRuns } from "./change.js"
 import {
   PAGE_KIND,
@@ -15,12 +18,16 @@ import {
   recordFolders,
   type RecordFolders
 } from "./collections.js"
+import { archivePage, commitWiki } from "./commit.js"
+import type { WikiCommitPoint } from "./commit-write-types.js"
 import { isContentStepOrigin } from "./content-steps.js"
 import { mapRev, wikiError, type WikiError } from "./errors.js"
+import { renderWikiHygieneBrief, scanWikiHygiene } from "./lint.js"
 import {
   WIKI_COMMIT_SOURCE,
   WIKI_ORIGIN_KIND,
   decodeWikiOrigin,
+  isOwnerOrigin,
   wikiOriginSource
 } from "./origin.js"
 import { pageWikiLinks } from "./page.js"
@@ -29,6 +36,7 @@ import {
   loadSnapshot,
   pageNameIndex,
   resolveWikiLinkTarget,
+  type PageTimes,
   type Snapshot
 } from "./snapshot.js"
 
@@ -37,8 +45,9 @@ const MAX_RANGE_COMMITS = 12
 const MAX_DIFF_BYTES = 16 * 1_024
 const MAX_BRIEF_BYTES = 96 * 1_024
 const MAX_RELATED_PAGES = 20
-const MAX_CURRENT_PAGE_BYTES = 256 * 1_024
-const MAX_CURRENT_WIKI_BYTES = 8 * 1_024 * 1_024
+const MAX_SWEEP_BATCH = 50
+const MAX_CURRENT_PAGE_BYTES = 2 * 1_024 * 1_024
+const MAX_CURRENT_WIKI_BYTES = 32 * 1_024 * 1_024
 const STORAGE_METADATA =
   /^([+-]?\s*(?:-\s*)?["']?(?:page_id|generated_from_revision)["']?\s*:\s*).*$/gimu
 
@@ -48,7 +57,11 @@ export const WIKI_MAINTENANCE_PREPARATION = {
   review: "review"
 } as const
 export type WikiMaintenancePreparation =
-  | { readonly kind: typeof WIKI_MAINTENANCE_PREPARATION.idle; readonly head: string | null }
+  | {
+      readonly kind: typeof WIKI_MAINTENANCE_PREPARATION.idle
+      readonly head: string | null
+      readonly hygieneFingerprint?: string | null
+    }
   | {
       readonly kind: typeof WIKI_MAINTENANCE_PREPARATION.advance
       readonly head: string
@@ -58,14 +71,24 @@ export type WikiMaintenancePreparation =
       readonly kind: typeof WIKI_MAINTENANCE_PREPARATION.review
       readonly sourceHead: string
       readonly markdown: string
+      readonly hygieneFingerprint?: string | null
     }
 export interface WikiMaintenancePrepareInput {
   readonly processedHead: string | null
+  readonly sweepRetention?: boolean
+  readonly includeHygiene?: boolean
+  readonly lastHygieneFingerprint?: string | null
+  readonly now?: Date
+}
+interface WikiRetentionSweepResult {
+  readonly archived: number
+  readonly head: string | null
 }
 export interface WikiMaintenanceMethods {
   readonly prepare: (
     input: WikiMaintenancePrepareInput
   ) => Effect.Effect<WikiMaintenancePreparation, WikiError>
+  readonly sweepRetention: (now?: Date) => Effect.Effect<WikiRetentionSweepResult, WikiError>
 }
 
 interface PageChange {
@@ -122,8 +145,24 @@ const candidatePageIds = (
   return [...[...changedIds].sort(), ...[...related].filter((id) => !changedIds.has(id)).sort()]
 }
 
+const isMaintenanceSystemCommit = (origin: string): boolean => {
+  const decoded = decodeWikiOrigin(origin)
+  return (
+    decoded.kind === WIKI_ORIGIN_KIND.system &&
+    (decoded.name === "wiki.retention" || decoded.name === "wiki.daily_retention_upgrade")
+  )
+}
+
 export const makeWikiMaintenanceMethods = (
-  repository: ManagedFileRepositoryShape
+  repository: ManagedFileRepositoryShape,
+  options: {
+    readonly commitPoint?: WikiCommitPoint | undefined
+    readonly wikiReads?: WikiReadStore["Service"] | undefined
+    readonly pageTimes?:
+      | ((head: string | null) => Effect.Effect<ReadonlyMap<string, PageTimes>, WikiError>)
+      | undefined
+    readonly spaces?: Pick<SpaceStore["Service"], "activeBindings"> | undefined
+  } = {}
 ): WikiMaintenanceMethods => {
   let historyCache:
     | {
@@ -151,8 +190,127 @@ export const makeWikiMaintenanceMethods = (
       )
   })
 
+  const loadReadTelemetry = (): Effect.Effect<{
+    readonly readStats: ReadonlyMap<string, WikiPageReadStat>
+    readonly telemetrySince: string | null
+  }> =>
+    options.wikiReads === undefined
+      ? Effect.succeed({ readStats: new Map(), telemetrySince: null })
+      : Effect.all({
+          readStats: options.wikiReads
+            .listAll()
+            .pipe(Effect.catchCause(() => Effect.succeed(new Map<string, WikiPageReadStat>()))),
+          telemetrySince: options.wikiReads
+            .recordingSince()
+            .pipe(Effect.catchCause(() => Effect.succeed(null)))
+        })
+
+  const touchedByOwner = (pageId: string): Effect.Effect<boolean> =>
+    repository.history({ resourceId: pageId, limit: 10 }).pipe(
+      Effect.map((commits) =>
+        commits.some((commit) => isOwnerOrigin(decodeWikiOrigin(commit.origin)))
+      ),
+      Effect.catchCause(() => Effect.succeed(true))
+    )
+
+  const loadLastChangedAt = (
+    head: string
+  ): Effect.Effect<ReadonlyMap<string, string> | undefined> =>
+    options.pageTimes === undefined
+      ? Effect.succeed(undefined)
+      : options.pageTimes(head).pipe(
+          Effect.map((times) => {
+            const changed = new Map<string, string>()
+            for (const [pageId, entry] of times) {
+              if (entry.updatedAt !== null) changed.set(pageId, entry.updatedAt)
+            }
+            return changed
+          }),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not load Wiki page timestamps for hygiene scan", cause).pipe(
+              Effect.as(undefined)
+            )
+          )
+        )
+
+  const loadSpacePageIds = (): Effect.Effect<ReadonlySet<string>, WikiError> =>
+    options.spaces === undefined
+      ? Effect.succeed(new Set<string>())
+      : options.spaces.activeBindings().pipe(
+          Effect.map(
+            (rows): ReadonlySet<string> =>
+              new Set(rows.map((row) => row.page_id).filter((id): id is string => id !== null))
+          ),
+          Effect.mapError((cause) =>
+            wikiError("list", "storage", "Could not load Space page bindings", { cause })
+          )
+        )
+
+  const sweepRetention = Effect.fn("WikiMaintenance.sweepRetention")(function* (now?: Date) {
+    const baseHead = yield* mapRev(repository.currentRevision, "list")
+    if (baseHead === null || options.commitPoint === undefined)
+      return { archived: 0, head: baseHead }
+    const snapshot = yield* loadSnapshot(repository, "list", undefined, {
+      at: baseHead,
+      maxPageBytes: MAX_CURRENT_PAGE_BYTES,
+      maxTotalBytes: MAX_CURRENT_WIKI_BYTES,
+      pageLimitMessage: "Wiki Maintenance current page exceeds the scan limit",
+      totalLimitMessage: "Wiki Maintenance current Memory exceeds the scan limit"
+    })
+    const spacePageIds = yield* loadSpacePageIds()
+    const lastChangedAt = yield* loadLastChangedAt(baseHead)
+    const report = scanWikiHygiene(snapshot, {
+      ...(now === undefined ? {} : { now }),
+      ...(lastChangedAt === undefined ? {} : { lastChangedAt }),
+      spacePageIds
+    })
+    const activeById = new Map(
+      activeRunPages(snapshot.pages).map((r) => [r.page.pageId, r] as const)
+    )
+    const candidateTargets = [
+      ...report.intradayDuplicates.map((d) => d.pageId),
+      ...report.retentionExpired.map((e) => e.pageId)
+    ]
+      .filter((id, index, all) => all.indexOf(id) === index && !spacePageIds.has(id))
+      .flatMap((id) => {
+        const rec = activeById.get(id)
+        return rec === undefined ? [] : [rec.resource]
+      })
+    const targets: Array<(typeof candidateTargets)[number]> = []
+    for (const resource of candidateTargets) {
+      if (targets.length >= MAX_SWEEP_BATCH) break
+      if (yield* touchedByOwner(resource.resourceId)) continue
+      targets.push(resource)
+    }
+    if (targets.length === 0) return { archived: 0, head: baseHead }
+    const committed = yield* commitWiki(
+      options.commitPoint,
+      {
+        actor: "system:wiki_retention",
+        origin: { kind: "system", name: "wiki.retention" },
+        authority: GLOBAL_WIKI_LOCATION_AUTHORITY,
+        reason: `Archive ${targets.length} duplicate or retention-expired record page(s)`,
+        expectedRevision: baseHead
+      },
+      targets.map((resource) => archivePage(resource))
+    ).pipe(
+      Effect.mapError((cause) =>
+        wikiError("archive", "conflict", "Could not archive retention-expired pages", { cause })
+      )
+    )
+    historyCache = undefined
+    snapshotCache = undefined
+    return { archived: targets.length, head: committed.commit.commitId }
+  })
+
   return {
+    sweepRetention,
     prepare: Effect.fn("WikiMaintenance.prepare")(function* (input: WikiMaintenancePrepareInput) {
+      if (input.sweepRetention === true) {
+        yield* sweepRetention(input.now).pipe(
+          Effect.catchCause((cause) => Effect.logWarning("Wiki retention sweep skipped", cause))
+        )
+      }
       const baseHead = yield* mapRev(repository.currentRevision, "list")
       if (baseHead === null) return { kind: "idle", head: null } as const
       if (historyCache?.head !== baseHead) historyCache = undefined
@@ -178,7 +336,49 @@ export const makeWikiMaintenanceMethods = (
       }
       const sourceIds = ids.slice(-MAX_RANGE_COMMITS)
       const sourceHead = sourceIds[0]
-      if (sourceHead === undefined) return { kind: "idle", head: baseHead } as const
+      if (sourceHead === undefined) {
+        if (input.includeHygiene !== true) return { kind: "idle", head: baseHead } as const
+        const snapshot = yield* loadSnapshot(repository, "list", undefined, {
+          at: baseHead,
+          maxPageBytes: MAX_CURRENT_PAGE_BYTES,
+          maxTotalBytes: MAX_CURRENT_WIKI_BYTES,
+          pageLimitMessage: "Wiki Maintenance current page exceeds the scan limit",
+          totalLimitMessage: "Wiki Maintenance current Memory exceeds the scan limit"
+        })
+        const { readStats, telemetrySince } = yield* loadReadTelemetry()
+        const lastChangedAt = yield* loadLastChangedAt(baseHead)
+        const spacePageIds = yield* loadSpacePageIds().pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not load Space page bindings for hygiene scan", cause).pipe(
+              Effect.as(new Set<string>())
+            )
+          )
+        )
+        const hygiene = scanWikiHygiene(snapshot, {
+          readStats,
+          telemetrySince,
+          ...(input.now === undefined ? {} : { now: input.now }),
+          ...(lastChangedAt === undefined ? {} : { lastChangedAt }),
+          spacePageIds
+        })
+        if (hygiene.actionableFingerprint === null)
+          return { kind: "idle", head: baseHead, hygieneFingerprint: null } as const
+        if (hygiene.actionableFingerprint === input.lastHygieneFingerprint)
+          return { kind: "idle", head: baseHead } as const
+        const brief = renderWikiHygieneBrief(hygiene)
+        if (brief === undefined)
+          return { kind: "idle", head: baseHead, hygieneFingerprint: null } as const
+        return {
+          kind: "review",
+          sourceHead: baseHead,
+          hygieneFingerprint: hygiene.actionableFingerprint,
+          markdown: [
+            "## Scheduled whole-wiki hygiene pass",
+            `Pinned Wiki state for this pass: ${baseHead}`,
+            brief
+          ].join("\n\n")
+        } as const
+      }
       const sources = yield* Effect.forEach(
         sourceIds,
         (id) => mapRev(repository.inspectCommit(id), "list"),
@@ -187,6 +387,7 @@ export const makeWikiMaintenanceMethods = (
       const candidates = sources.filter(
         (s) =>
           decodeWikiOrigin(s.origin).kind !== WIKI_ORIGIN_KIND.upkeep &&
+          !isMaintenanceSystemCommit(s.origin) &&
           !isContentStepOrigin(s.origin) &&
           s.changes.some(changesPage)
       )
@@ -291,8 +492,41 @@ export const makeWikiMaintenanceMethods = (
             : [])
         ].join("\n")
       )
+      let hygieneFingerprint: string | null | undefined
+      if (input.includeHygiene === true && sourceHead === baseHead) {
+        const { readStats, telemetrySince } = yield* loadReadTelemetry()
+        const lastChangedAt = yield* loadLastChangedAt(baseHead)
+        const spacePageIds = yield* loadSpacePageIds().pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not load Space page bindings for hygiene scan", cause).pipe(
+              Effect.as(new Set<string>())
+            )
+          )
+        )
+        const hygiene = scanWikiHygiene(snapshot, {
+          readStats,
+          telemetrySince,
+          ...(input.now === undefined ? {} : { now: input.now }),
+          ...(lastChangedAt === undefined ? {} : { lastChangedAt }),
+          spacePageIds
+        })
+        if (hygiene.actionableFingerprint === null) {
+          hygieneFingerprint = null
+        } else if (hygiene.actionableFingerprint !== input.lastHygieneFingerprint) {
+          const hygieneBrief = renderWikiHygieneBrief(hygiene)
+          if (hygieneBrief !== undefined) {
+            sections.push(hygieneBrief)
+            hygieneFingerprint = hygiene.actionableFingerprint
+          }
+        }
+      }
       yield* assertHeadUnchanged(baseHead)
-      return { kind: "review", sourceHead, markdown: sections.join("\n\n") } as const
+      return {
+        kind: "review",
+        sourceHead,
+        markdown: sections.join("\n\n"),
+        ...(hygieneFingerprint === undefined ? {} : { hygieneFingerprint })
+      } as const
     })
   }
 }

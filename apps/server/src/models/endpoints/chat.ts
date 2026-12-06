@@ -61,13 +61,12 @@ const SERVICE_GROUP_NAME: Record<ChatEndpointService, string | undefined> = {
 const SERVICE_CAPABILITIES: Record<ChatEndpointService, ReadonlyArray<ProviderCapability>> = {
   openai: [
     PROVIDER_CAPABILITY.chat,
-    PROVIDER_CAPABILITY.embeddings,
     PROVIDER_CAPABILITY.dictation,
     PROVIDER_CAPABILITY.liveTranscription
   ],
   anthropic: [PROVIDER_CAPABILITY.chat],
-  gemini: [PROVIDER_CAPABILITY.chat, PROVIDER_CAPABILITY.embeddings],
-  openrouter: [PROVIDER_CAPABILITY.chat, PROVIDER_CAPABILITY.embeddings],
+  gemini: [PROVIDER_CAPABILITY.chat],
+  openrouter: [PROVIDER_CAPABILITY.chat],
   "llama.cpp": [PROVIDER_CAPABILITY.chat],
   custom: [PROVIDER_CAPABILITY.chat]
 }

@@ -1,4 +1,3 @@
-import { retryingFetch } from "@arden-hq/loop/provider-kit"
 import { join } from "node:path"
 import { ComputerService } from "../computer/service.js"
 import { WorkerStatus } from "../automations/worker-status.js"
@@ -10,12 +9,8 @@ import { HttpRouter, type Etag, type HttpPlatform, type HttpServer } from "effec
 import { createServer } from "node:http"
 import { BrowserClient } from "../browser/service.js"
 import { VaultKeys } from "../credentials/vault-keys.js"
-import { embeddingModelsLayer } from "../embedding/models.js"
-import { LOCAL_EMBEDDING_MODELS } from "../local-models/catalog.js"
 import { llamaServerLayer } from "../local-models/llama-server.js"
-import { localEmbeddingSource } from "../local-models/local-embedding-model.js"
-import { installedPresetModels, isInstalled, localModelsLayer } from "../local-models/service.js"
-import { wikiEmbeddingIndexLayer } from "../embedding/wiki-index.js"
+import { installedPresetModels, localModelsLayer } from "../local-models/service.js"
 import type { ServerConfigShape } from "../config/service.js"
 import { ServerConfig } from "../config/service.js"
 import { ChatEventStream } from "../chat/events.js"
@@ -136,11 +131,6 @@ const composeServer = (
     root: modelsRoot,
     models: () => installedPresetModels(modelsRoot)
   })
-  const embeddingModels = Layer.unwrap(
-    Effect.forEach(LOCAL_EMBEDDING_MODELS, (manifest) =>
-      localEmbeddingSource(manifest, () => isInstalled(modelsRoot, manifest))
-    ).pipe(Effect.map(embeddingModelsLayer))
-  ).pipe(Layer.provide(llama))
   const providerSwitch = ModelProviderSwitch.layer({
     route: hostRoute,
     host: options.modelHost ?? EMPTY_MODEL_HOST_SOURCE,
@@ -148,23 +138,10 @@ const composeServer = (
   }).pipe(Layer.provide(modelProvider), Layer.provide(storage))
   const modelEndpoints = ModelEndpoints.layer({
     vault: options.credentialVault,
-    fetch: retryingFetch(globalThis.fetch),
     chatFetch: globalThis.fetch,
     modelListChanged: options.onModelListChange ?? (() => undefined)
-  }).pipe(
-    Layer.provideMerge(embeddingModels),
-    Layer.provide(providerSwitch),
-    Layer.provide(storage)
-  )
-  const embeddings = wikiEmbeddingIndexLayer.pipe(
-    Layer.provide(modelEndpoints),
-    Layer.provide(storage),
-    Layer.provide(wiki)
-  )
-  const localModels = localModelsLayer({ root: modelsRoot }).pipe(
-    Layer.provide(llama),
-    Layer.provide(embeddings)
-  )
+  }).pipe(Layer.provide(providerSwitch), Layer.provide(storage))
+  const localModels = localModelsLayer({ root: modelsRoot }).pipe(Layer.provide(llama))
   const artifacts = ConversationArtifacts.layer(root.conversations)
   const mcp = mcpConnectionsLayer(options.credentialVault).pipe(Layer.provide(storage))
   const google = googleConnectionsLayer({
@@ -213,8 +190,7 @@ const composeServer = (
       Layer.provide(google),
       Layer.provide(mcp),
       Layer.provide(skills),
-      Layer.provide(wiki),
-      Layer.provide(embeddings)
+      Layer.provide(wiki)
     )
     .pipe(
       Layer.provide(workflows),
@@ -244,7 +220,6 @@ const composeServer = (
     wiki,
     skills,
     rulesMove,
-    embeddings,
     localModels,
     llama,
     workflows,

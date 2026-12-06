@@ -77,6 +77,7 @@ const CHECK_IN_MAX_POSTS = 2
 const TIDY_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "session_read",
   "session_search_transcripts",
+  "wiki_archive_page",
   "wiki_merge_page"
 ])
 
@@ -662,12 +663,12 @@ export const memoryCaptureHandler: SystemAutomationHandler<"memory_capture"> = {
     prompt: PROMPTS.memoryCapture,
     handler: "memory_capture",
     triggers: [
-      { type: "idle", idle_minutes: 10 },
-      { type: "count", every_n: 10 },
+      { type: "idle", idle_minutes: 45 },
+      { type: "count", every_n: 25 },
       { type: "time", schedule: { kind: "daily", at: "02:30", days: "daily" } }
     ],
     enabled: true,
-    cooldownMinutes: 5,
+    cooldownMinutes: 30,
     toolScope: "memory_capture",
     contextMode: "fresh",
     chatSession: true,
@@ -690,45 +691,84 @@ const makeWikiMaintenanceRunner = (
   services: ItemLoopServices & {
     readonly wiki: Pick<Wiki["Service"], "prepareMaintenance">
     readonly position: ReaderPosition<string | null>
+    readonly hygienePosition: ReaderPosition<string | null>
   }
 ): AutomationRunner => {
-  const moveOn = (data: HandlerItemDataOf<"wiki">) =>
+  const advanceHead = (data: HandlerItemDataOf<"wiki">) =>
     services.position.advance({ expected: data.processedHead, next: data.sourceHead })
-  return runItemLoop(services, {
-    label: "Wiki Maintenance",
-    kind: "wiki",
-    next: Effect.fn("WikiMaintenance.next")(function* () {
-      const processedHead = yield* services.position.read()
-      const prepared = yield* services.wiki.prepareMaintenance({ processedHead })
-      if (prepared.kind === WIKI_MAINTENANCE_PREPARATION.idle) return "idle" as const
-      if (prepared.kind === WIKI_MAINTENANCE_PREPARATION.advance) {
-        yield* services.position.advance({ expected: processedHead, next: prepared.sourceHead })
-        return "advance" as const
+  const commitItem = Effect.fn("WikiMaintenance.commit")(function* (
+    data: HandlerItemDataOf<"wiki">
+  ) {
+    yield* advanceHead(data)
+    if (data.hygieneFingerprint !== undefined) {
+      const current = yield* services.hygienePosition.start(null)
+      if (current !== data.hygieneFingerprint) {
+        yield* services.hygienePosition.advance({
+          expected: current,
+          next: data.hygieneFingerprint
+        })
       }
-      return {
-        kind: "wiki" as const,
-        processedHead,
-        sourceHead: prepared.sourceHead,
-        markdown: prepared.markdown
-      }
-    }),
-    commit: moveOn,
-    skip: (data) =>
-      moveOn(data).pipe(Effect.as(`the Wiki changes up to ${data.sourceHead.slice(0, 12)}`)),
-    summary: (item) =>
-      item === undefined
-        ? "wiki maintenance: idle"
-        : `wiki maintenance: reviewed ${item.reviewed}, skipped ${item.skipped}`,
-    cancelled: "Wiki maintenance cancelled",
-    incomplete: "Wiki Maintenance review incomplete"
+    }
   })
+  return (job) => {
+    let sweepDone = false
+    let hygieneReviewed = false
+    return runItemLoop(services, {
+      label: "Wiki Maintenance",
+      kind: "wiki",
+      next: Effect.fn("WikiMaintenance.next")(function* () {
+        const processedHead = yield* services.position.read()
+        const lastHygieneFingerprint = yield* services.hygienePosition.start(null)
+        const prepared = yield* services.wiki.prepareMaintenance({
+          processedHead,
+          sweepRetention: !sweepDone,
+          includeHygiene: !hygieneReviewed,
+          lastHygieneFingerprint
+        })
+        sweepDone = true
+        if (prepared.kind === WIKI_MAINTENANCE_PREPARATION.idle) {
+          if (prepared.hygieneFingerprint === null && lastHygieneFingerprint !== null) {
+            yield* services.hygienePosition.advance({
+              expected: lastHygieneFingerprint,
+              next: null
+            })
+          }
+          return "idle" as const
+        }
+        if (prepared.kind === WIKI_MAINTENANCE_PREPARATION.advance) {
+          yield* services.position.advance({ expected: processedHead, next: prepared.sourceHead })
+          return "advance" as const
+        }
+        if (prepared.hygieneFingerprint !== undefined) hygieneReviewed = true
+        return {
+          kind: "wiki" as const,
+          processedHead,
+          sourceHead: prepared.sourceHead,
+          markdown: prepared.markdown,
+          ...(prepared.hygieneFingerprint === undefined
+            ? {}
+            : { hygieneFingerprint: prepared.hygieneFingerprint })
+        }
+      }),
+      commit: commitItem,
+      skip: (data) =>
+        advanceHead(data).pipe(Effect.as(`the Wiki changes up to ${data.sourceHead.slice(0, 12)}`)),
+      summary: (item) =>
+        item === undefined
+          ? "wiki maintenance: idle"
+          : `wiki maintenance: reviewed ${item.reviewed}, skipped ${item.skipped}`,
+      cancelled: "Wiki maintenance cancelled",
+      incomplete: "Wiki Maintenance review incomplete"
+    })(job)
+  }
 }
 
 export const wikiMaintenanceHandler: SystemAutomationHandler<"wiki_maintenance"> = {
   spec: {
     automationId: WIKI_MAINTENANCE_AUTOMATION_ID,
     name: "Wiki Maintenance",
-    description: "Reconcile cross-page Wiki consistency after each Wiki commit.",
+    description:
+      "Reconcile cross-page Wiki consistency, compact duplicate records, and resolve whole-wiki hygiene issues.",
     prompt: PROMPTS.wikiMaintenance,
     handler: "wiki_maintenance",
     triggers: [
@@ -737,10 +777,11 @@ export const wikiMaintenanceHandler: SystemAutomationHandler<"wiki_maintenance">
         event_type: "wiki.changed",
         run_only_if: { kind: "any_event" },
         condition: { kind: "none" }
-      }
+      },
+      { type: "time", schedule: { kind: "daily", at: "03:30", days: "daily" } }
     ],
     enabled: true,
-    cooldownMinutes: null,
+    cooldownMinutes: 360,
     toolScope: "memory_capture",
     contextMode: "fresh",
     chatSession: true,
@@ -754,6 +795,7 @@ export const wikiMaintenanceHandler: SystemAutomationHandler<"wiki_maintenance">
     makeWikiMaintenanceRunner({
       wiki: services.wiki,
       position: services.positions.maintenance,
+      hygienePosition: services.positions.maintenanceHygiene,
       handlerItems: services.handlerItems,
       runItem: services.runItem
     })

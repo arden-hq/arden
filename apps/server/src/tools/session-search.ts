@@ -1,5 +1,6 @@
 import { countOf } from "@arden-hq/std/count"
-import { DateTime, Effect, Schema, SchemaTransformation } from "effect"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { Effect, Schema, SchemaTransformation } from "effect"
 import { CHAT_BROWSE_SCOPE } from "../execution/decide.js"
 import { STORE_REASON } from "../persistence/errors.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
@@ -9,21 +10,27 @@ import {
   TranscriptQueries,
   type TranscriptSearchFailure
 } from "../persistence/transcript/queries.js"
+import { chatRefOf } from "../sessions/chat-href.js"
 import { chatSummaryText } from "./chat-summary.js"
 import { defineServerTool, type ServerTool } from "./define.js"
 import {
   BrowseScopeSchema,
   permittedBrowseScope,
+  resolveDateRange,
   seesEveryChat,
   spaceLabel
 } from "./session-browse-scope.js"
 import { toolFailure } from "./tool-failure.js"
-import { defaultInt, opt, readToolMeta, runEffect, runTool } from "./tool-kit.js"
+import { defaultInt, opt, optDesc, readToolMeta, runEffect, runTool } from "./tool-kit.js"
+
+const DEFAULT_SEARCH_ROLES = [ROLE.user, ROLE.assistant, ROLE.interaction] as const
+const SearchRoleSchema = Schema.Literals(["user", "assistant", "interaction", "tool"] as const)
 
 const ParametersSchema = Schema.Struct({
   query: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(500))
     .annotate({
-      description: "FTS5 query. Bare words are AND-ed; quote exact phrases. Maximum 500 characters."
+      description:
+        "Search query over past chat transcripts and titles. Bare words are AND-ed; quote exact phrases; supports OR and trailing * prefix. Maximum 500 characters."
     })
     .pipe(
       Schema.decodeTo(
@@ -39,13 +46,30 @@ const ParametersSchema = Schema.Struct({
   offset: defaultInt("Number of ranked results to skip. Defaults to 0.", 0, { min: 0 }),
   session_ref: opt(
     Schema.NonEmptyString.annotate({
-      description: "Search only this exact session_ref, on any Space, archived or not."
+      description:
+        "Search only this exact session_ref (or arden:session/<ref> citation), on any Space, archived or not."
     })
   ),
   within_days: opt(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3_650 })).annotate({
       description: "Only search messages from the last N days. Omit for all time."
     })
+  ),
+  after: optDesc(
+    Schema.NonEmptyString,
+    "Only search messages on or after this ISO date or timestamp (e.g. 2026-11-01 or 2026-11-01T00:00:00Z)."
+  ),
+  before: optDesc(
+    Schema.NonEmptyString,
+    "Only search messages on or before this ISO date or timestamp (e.g. 2026-11-30 or 2026-11-30T23:59:59Z)."
+  ),
+  roles: optDesc(
+    Schema.Array(SearchRoleSchema).check(Schema.isMinLength(1), Schema.isUnique()),
+    "Restrict to these message roles. Defaults to user, assistant, and interaction (excluding verbose tool dumps unless tool is requested)."
+  ),
+  include_archived: optDesc(
+    Schema.Boolean,
+    "Include archived chats when searching across chats. Defaults to false."
   ),
   scope: opt(BrowseScopeSchema)
 })
@@ -74,6 +98,10 @@ const nextSearchCall = (input: typeof ParametersSchema.Type, offset: number): st
       ? []
       : [`session_ref=${JSON.stringify(input.session_ref)}`]),
     ...(input.within_days === undefined ? [] : [`within_days=${input.within_days}`]),
+    ...(input.after === undefined ? [] : [`after=${JSON.stringify(input.after)}`]),
+    ...(input.before === undefined ? [] : [`before=${JSON.stringify(input.before)}`]),
+    ...(input.roles === undefined ? [] : [`roles=${JSON.stringify(input.roles)}`]),
+    ...(input.include_archived === true ? ["include_archived=true"] : []),
     ...(input.scope === undefined ? [] : [`scope=${JSON.stringify(input.scope)}`]),
     `limit=${input.limit}`,
     `offset=${offset}`
@@ -91,9 +119,9 @@ const makeSessionSearchTool = ({
   defineServerTool({
     name: "session_search_transcripts",
     summary: "Searches your past chats.",
-    discovery: { group: "sessions" },
+    discovery: "always_loaded",
     description:
-      "Full-text search across unarchived chat transcripts, one result per chat: its best-matching message and how many of its messages match, chats ranked by relevance. With session_ref it lists that chat's matching messages instead, archived or not. Old and manually created chats are included. Transcript hits are dated historical evidence, not current mutable state. Inside a Space, hits stay within that Space unless scope is all_spaces, which only the user's own chats and their Automations may use; each hit then names its Space. Optionally restrict by session_ref or recent days. Each hit includes session_ref and sequence. Use session_read with around_seq=<sequence> to inspect a hit. Read-only.",
+      "Full-text search across past chat transcripts and chat titles, one result per chat: its best-matching message and how many of its messages match, chats ranked by relevance. With session_ref (or arden:session/<ref>) it lists that chat's matching messages instead, archived or not. Old and manually created chats are included; pass include_archived=true to include archived chats across chats. Transcript hits are dated historical evidence, not current mutable state. Inside a Space, hits stay within that Space unless scope is all_spaces, which only the user's own chats and their Automations may use; each hit then names its Space. Optionally restrict by session_ref, within_days, after/before ISO dates, or roles (defaults to user, assistant, and interaction). Each hit includes session_ref and sequence. Use session_read with around_seq=<sequence> to inspect a hit. Read-only.",
     parameters: Schema.toStandardSchemaV1(ParametersSchema),
     metadata: readToolMeta({
       display_name: "Search Transcripts",
@@ -103,10 +131,17 @@ const makeSessionSearchTool = ({
       background: true
     }),
     execute: async (input, ctx) => {
+      const normalizedRef =
+        input.session_ref === undefined ? undefined : chatRefOf(input.session_ref)
+      const range = resolveDateRange({
+        after: input.after,
+        before: input.before,
+        withinDays: input.within_days
+      })
       const allSpaces = permittedBrowseScope(input.scope, ctx.run) === CHAT_BROWSE_SCOPE.allSpaces
       const spansSpaces =
         allSpaces ||
-        (input.session_ref === undefined &&
+        (normalizedRef === undefined &&
           (await runEffect(
             queries.loadHistoryHeader(ctx.run.sessionId).pipe(
               Effect.map((header) => header !== null && seesEveryChat(header, ctx.run)),
@@ -114,10 +149,6 @@ const makeSessionSearchTool = ({
             ),
             ctx.signal
           )))
-      const since =
-        input.within_days === undefined
-          ? undefined
-          : DateTime.formatIso(DateTime.subtract(DateTime.nowUnsafe(), { days: input.within_days }))
       const page = await runTool(
         transcript.search({
           requestingSessionId: ctx.run.sessionId,
@@ -125,8 +156,12 @@ const makeSessionSearchTool = ({
           query: input.query,
           limit: input.limit,
           offset: input.offset,
-          ...(input.session_ref === undefined ? {} : { sessionRef: input.session_ref }),
-          ...(since === undefined ? {} : { since })
+          ...(normalizedRef === undefined ? {} : { sessionRef: normalizedRef }),
+          ...(range.after === undefined ? {} : { since: range.after }),
+          ...(range.before === undefined ? {} : { before: range.before }),
+          roles: input.roles ?? [...DEFAULT_SEARCH_ROLES],
+          ...(input.include_archived === true ? { includeArchived: true } : {}),
+          includeTitles: true
         }),
         ctx.signal,
         searchFailure
@@ -136,14 +171,26 @@ const makeSessionSearchTool = ({
         session_name: hit.sessionName,
         space: spansSpaces ? spaceLabel(hit.spaceName) : undefined,
         sequence: hit.sequence,
-        role: hit.role,
+        role: hit.author ?? hit.role,
         created_at: hit.createdAt,
         snippet: hit.snippet,
         match_count: hit.matchCount
       }))
+      const titleMatches = (page.titleMatches ?? []).map((entry) => ({
+        session_id: entry.sessionId,
+        session_ref: entry.sessionRef,
+        session_name: entry.sessionName,
+        space: spansSpaces ? spaceLabel(entry.spaceName) : undefined,
+        last_activity: entry.lastActivity
+      }))
       const found = await runEffect(
         summaries
-          .chats([...new Set(page.hits.map((hit) => hit.sessionId))])
+          .chats([
+            ...new Set([
+              ...page.hits.map((hit) => hit.sessionId),
+              ...titleMatches.map((entry) => entry.session_id)
+            ])
+          ])
           .pipe(Effect.orElseSucceed((): ReadonlyMap<string, ChatSummary> => new Map())),
         ctx.signal
       )
@@ -153,30 +200,49 @@ const makeSessionSearchTool = ({
       )
       const chats =
         summaryLines.length === 0 ? "" : `\n\nWhat these chats covered:\n${summaryLines.join("\n")}`
-      const listing =
-        hits
-          .map(
-            (hit) =>
-              `- ${hit.session_ref} #${hit.sequence} · ${hit.session_name ?? "(untitled)"}${hit.space === undefined ? "" : ` · ${hit.space}`}${scoped ? "" : ` · ${hit.match_count} matching`} · ${hit.created_at} · [${hit.role}] ${hit.snippet}`
-          )
-          .join("\n") + chats
+      const hitBlock = hits
+        .map(
+          (hit) =>
+            `- ${hit.session_ref} #${hit.sequence} · ${hit.session_name ?? "(untitled)"}${hit.space === undefined ? "" : ` · ${hit.space}`}${scoped ? "" : ` · ${hit.match_count} matching`} · ${hit.created_at} · [${hit.role}] ${hit.snippet}`
+        )
+        .join("\n")
+      const titleBlock =
+        titleMatches.length === 0
+          ? ""
+          : `${hitBlock.length > 0 ? "\n\n" : ""}Matching chat titles (open with session_read):\n${titleMatches
+              .map(
+                (entry) =>
+                  `- ${entry.session_ref} · ${entry.session_name}${entry.space === undefined ? "" : ` · ${entry.space}`} · last active ${entry.last_activity}`
+              )
+              .join("\n")}`
+      const listing = hitBlock + titleBlock + chats
+      const totalMatches = hits.length + titleMatches.length
       const base =
-        hits.length === 0
+        totalMatches === 0
           ? `No readable matches for ${JSON.stringify(input.query)}.`
           : `Historical transcript evidence — verify mutable current state in its owning record.\n${listing}${page.hasMore ? `\n\nMore results: ${nextSearchCall(input, input.offset + input.limit)}` : ""}`
-      const source_refs = hits.slice(0, 50).map((hit) => ({
-        provider: "arden" as const,
-        kind: "message" as const,
-        ref: `${hit.session_ref}:${hit.sequence}`,
-        title: `${hit.session_ref} message ${hit.sequence}`,
-        within: hit.session_ref,
-        use: "found" as const
-      }))
+      const source_refs = [
+        ...hits.slice(0, 50).map((hit) => ({
+          provider: "arden" as const,
+          kind: "message" as const,
+          ref: `${hit.session_ref}:${hit.sequence}`,
+          title: `${hit.session_ref} message ${hit.sequence}`,
+          within: hit.session_ref,
+          use: "found" as const
+        })),
+        ...titleMatches.map((entry) => ({
+          provider: "arden" as const,
+          kind: "session" as const,
+          ref: entry.session_ref,
+          title: entry.session_name,
+          use: "found" as const
+        }))
+      ]
       return {
         result: page.indexing
           ? `${base}\n\nThe search index is still being built: older messages may be missing.`
           : base,
-        preview: `${countOf(hits.length, "hit")}`,
+        preview: `${countOf(totalMatches, "hit")}`,
         data: { source_refs },
         host: { source_refs }
       }

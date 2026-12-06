@@ -266,10 +266,16 @@ export const makeTranscriptQueries = ({
         )
       )
       const excluded = query.excludeRoles
-      const roleFilter =
+      const included = query.includeRoles
+      const excludeClause =
         excluded === undefined || excluded.length === 0
           ? sql``
           : sql`AND m.role NOT IN ${sql.in(excluded)}`
+      const includeClause =
+        included === undefined || included.length === 0
+          ? sql``
+          : sql`AND m.role IN ${sql.in(included)}`
+      const roleFilter = sql`${excludeClause} ${includeClause}`
       const rows: ReadonlyArray<TranscriptRow> = yield* TranscriptPageQuerySchema.match(query, {
         Latest: (q) =>
           sql<TranscriptRow>`SELECT ${selectCols} FROM session_messages AS m
@@ -286,11 +292,19 @@ export const makeTranscriptQueries = ({
           sql<TranscriptRow>`SELECT ${selectCols} FROM session_messages AS m
             WHERE m.session_id = ${q.sessionId} AND m.seq > ${q.sequence} ${roleFilter}
             ORDER BY m.seq ASC LIMIT ${q.limit}`,
-        Around: (q) =>
-          sql<TranscriptRow>`SELECT ${selectCols} FROM session_messages AS m
-            WHERE m.session_id = ${q.sessionId}
-              AND m.seq >= ${Math.max(0, q.sequence - Math.floor(q.limit / 2))} ${roleFilter}
-            ORDER BY m.seq ASC LIMIT ${q.limit}`
+        Around: Effect.fn("SqliteTranscriptQueries.pageAround")(function* (q) {
+          const [counts] = yield* sql<{ readonly count: number }>`
+            SELECT COUNT(*) AS count FROM session_messages AS m
+            WHERE m.session_id = ${q.sessionId} ${roleFilter}`
+          const [beforeCounts] = yield* sql<{ readonly count: number }>`
+            SELECT COUNT(*) AS count FROM session_messages AS m
+            WHERE m.session_id = ${q.sessionId} AND m.seq <= ${q.sequence} ${roleFilter}`
+          const centered = Math.max(0, (beforeCounts?.count ?? 0) - Math.floor(q.limit / 2) - 1)
+          const offset = Math.min(centered, Math.max(0, (counts?.count ?? 0) - q.limit))
+          return yield* sql<TranscriptRow>`SELECT ${selectCols} FROM session_messages AS m
+            WHERE m.session_id = ${q.sessionId} ${roleFilter}
+            ORDER BY m.seq ASC LIMIT ${q.limit} OFFSET ${offset}`
+        })
       })
       return yield* buildPage(
         decodeRows,

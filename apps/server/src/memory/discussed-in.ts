@@ -6,14 +6,7 @@ import type { SessionHistoryHeader } from "../persistence/sessions/model.js"
 import type { SessionQueries } from "../persistence/sessions/queries.js"
 import type { Wiki } from "../wiki/service.js"
 
-export interface DiscussedChat {
-  readonly name: string
-  readonly publicRef: string
-  readonly savedAt: string | undefined
-  readonly otherSpace: string | undefined
-}
-
-export const citedChatRefs = (body: string): ReadonlyArray<string> => [
+const citedChatRefs = (body: string): ReadonlyArray<string> => [
   ...new Set(body.match(/\b[a-z0-9][a-z0-9-]*~[a-z0-9]{5,8}\b/gu) ?? [])
 ]
 
@@ -37,7 +30,6 @@ const pageSources = Effect.fn("Memory.pageSources")(function* (
   return sources
 })
 
-const CHATS_PER_PAGE = 3
 const PAGE_VIEW_CHATS = 12
 const PARENT_HOPS = 3
 
@@ -72,51 +64,6 @@ const spaceNames = (
     return names.get(spaceId)
   })
 }
-
-export const discussedIn = Effect.fn("Memory.discussedIn")(function* (input: {
-  readonly wiki: Pick<Wiki["Service"], "pageChats">
-  readonly sessions: Sessions
-  readonly spaceName: (spaceId: string) => Effect.Effect<string | undefined, SpaceStoreError>
-  readonly sessionId: string
-  readonly cited: ReadonlyMap<string, ReadonlyArray<string>>
-}) {
-  const current = yield* input.sessions.loadHistoryHeader(input.sessionId)
-  if (current === null) return new Map<string, ReadonlyArray<DiscussedChat>>()
-  const pageChats = yield* input.wiki.pageChats([...input.cited.keys()])
-  const userChat = userChats(input.sessions)
-  const spaceName = spaceNames(input.spaceName)
-  const discussed = new Map<string, ReadonlyArray<DiscussedChat>>()
-  for (const pageId of input.cited.keys()) {
-    const named: DiscussedChat[] = []
-    const sources = yield* pageSources(
-      input.sessions,
-      pageChats.get(pageId) ?? [],
-      input.cited.get(pageId) ?? []
-    )
-    for (const saved of sources) {
-      if (named.length === CHATS_PER_PAGE) break
-      const chat = yield* userChat(saved.sessionId)
-      if (
-        chat === null ||
-        chat.sessionId === current.sessionId ||
-        named.some((known) => known.publicRef === chat.publicRef)
-      ) {
-        continue
-      }
-      named.push({
-        name: chat.name ?? "Untitled chat",
-        publicRef: chat.publicRef,
-        savedAt: saved.savedAt,
-        otherSpace:
-          chat.spaceId === null || chat.spaceId === current.spaceId
-            ? undefined
-            : yield* spaceName(chat.spaceId)
-      })
-    }
-    if (named.length > 0) discussed.set(pageId, named)
-  }
-  return discussed
-})
 
 export const pageCameFrom = Effect.fn("Memory.pageCameFrom")(function* (input: {
   readonly wiki: Pick<Wiki["Service"], "pageChats">

@@ -22,7 +22,9 @@ import {
   evidenceText
 } from "../persistence/transcript/content.js"
 import {
+  MESSAGE_AUTHOR,
   isWrittenByPerson,
+  messageAuthor,
   type TranscriptMessageRecord,
   type TranscriptPageQuery
 } from "../persistence/transcript/model.js"
@@ -30,7 +32,7 @@ import {
   TranscriptQueries,
   type TranscriptQueryFailure
 } from "../persistence/transcript/queries.js"
-import { chatHref } from "../sessions/chat-href.js"
+import { chatHref, parseChatRef } from "../sessions/chat-href.js"
 import { appliedReceipt, chatTarget } from "./call-receipt.js"
 import { chatSummaryText } from "./chat-summary.js"
 import { defineServerTool, type ServerTool } from "./define.js"
@@ -40,6 +42,7 @@ import { observedKey, type ServerRunContext } from "./run-context.js"
 import {
   BrowseScopeSchema,
   permittedBrowseScope,
+  resolveDateRange,
   runSessionQuery,
   runSessionStore,
   seesEveryChat,
@@ -77,14 +80,20 @@ interface SourceRef extends Partial<SourcePassage> {
 }
 
 const MAX_CONTENT_CHARS = 4_000
+const DEFAULT_CONTENT_CHARS = 1_000
 const MAX_ACTIONS_LIMIT = 50
 const MAX_SINGLE_CONTENT_CHARS = 20_000
 const optNatural = (description: string) => optDesc(Schema.Natural, description)
 
+const compactTimestamp = (createdAt: DateTime.Utc): string => {
+  const iso = DateTime.formatIso(createdAt)
+  return `${iso.slice(0, 10)} ${iso.slice(11, 16)}Z`
+}
+
 const ReadParametersSchema = Schema.Struct({
   session_ref: Schema.NonEmptyString.check(Schema.isMaxLength(200)).annotate({
     description:
-      "Exact session_ref from session_list, session_search_transcripts, or one the user or Memory named."
+      "Exact session_ref (or arden:session/<ref> citation) from session_list, session_search_transcripts, or one the user or Memory named."
   }),
   view: optDesc(
     Schema.Literals(["transcript", "actions"]),
@@ -99,15 +108,15 @@ const ReadParametersSchema = Schema.Struct({
     { min: 1, max: 200 }
   ),
   content_chars: defaultInt(
-    `Maximum characters per message, from 50 to ${MAX_CONTENT_CHARS}, or up to ${MAX_SINGLE_CONTENT_CHARS} when limit is 1; larger values are clamped to ${MAX_CONTENT_CHARS} otherwise. Defaults to 400.`,
-    400,
+    `Maximum characters per message, from 50 to ${MAX_CONTENT_CHARS}, or up to ${MAX_SINGLE_CONTENT_CHARS} when limit is 1; larger values are clamped to ${MAX_CONTENT_CHARS} otherwise. Defaults to ${DEFAULT_CONTENT_CHARS}.`,
+    DEFAULT_CONTENT_CHARS,
     { min: 50, max: MAX_SINGLE_CONTENT_CHARS }
   ),
   role_filter: optDesc(
     Schema.Array(
       Schema.Literals(["system", "user", "interaction", "assistant", "tool"] as const)
     ).check(Schema.isUnique()),
-    "Transcript view only; not used with view=actions. Return only these message roles from the selected page. Omit to include every role."
+    "Transcript view only; not used with view=actions. Filter to these message roles before paging. Omit to include every role."
   ),
   after_seq: optNatural(
     "Transcript view only; not used with view=actions. Return the next page after this message sequence. Cannot be combined with another cursor."
@@ -193,6 +202,12 @@ const statusLabel = (session: SessionListEntry): string => {
 }
 
 const rowRole = (record: TranscriptMessageRecord): string => {
+  if (record.role === ROLE.user) {
+    const author = messageAuthor(record.envelope)
+    if (author === MESSAGE_AUTHOR.agent) return "agent-message"
+    if (author === MESSAGE_AUTHOR.copy) return "forked-user"
+    return record.role
+  }
   if (record.role !== ROLE.tool) return record.role
   const { name, tool_name } = record.envelope
   if (Predicate.isString(name)) return `${record.role}(${name})`
@@ -218,8 +233,11 @@ const formatMessage = (
   const end = Math.min(full.length, start + view.contentChars)
   const body = full.slice(start, end)
   const role = eventRowText(record.envelope) === undefined ? rowRole(record) : "event"
+  const stamp = compactTimestamp(record.createdAt)
   const line =
-    body.length === 0 ? `#${record.sequence} [${role}]` : `#${record.sequence} [${role}] ${body}`
+    body.length === 0
+      ? `#${record.sequence} ${stamp} [${role}]`
+      : `#${record.sequence} ${stamp} [${role}] ${body}`
   if (end >= full.length) return line
   return `${line}\n[truncated: shown ${start === 0 ? "" : `${start}-`}${end} of ${full.length} chars; continue with ${view.continueRead(record.sequence, end)}]`
 }
@@ -232,7 +250,12 @@ const readSource = (
   requestingSessionId: string
 ): SourceRef => {
   const written = records.flatMap((record) => {
-    if (!isWrittenByPerson(record.envelope) && record.role !== ROLE.assistant) return []
+    const author = messageAuthor(record.envelope)
+    const humanWritten =
+      isWrittenByPerson(record.envelope) &&
+      author !== MESSAGE_AUTHOR.agent &&
+      author !== MESSAGE_AUTHOR.copy
+    if (!humanWritten && record.role !== ROLE.assistant) return []
     const quoted = passage(compactAnswerBlocks(authoredText(record.envelope.content)))
     return quoted !== undefined && quoted.length >= 40 ? [{ record, text: quoted }] : []
   })
@@ -316,9 +339,9 @@ const makeSessionTools = (services: SessionToolServices): ReadonlyArray<ServerTo
   defineServerTool({
     name: "session_list",
     summary: "Looks at your chats.",
-    discovery: { group: "sessions" },
+    discovery: "always_loaded",
     description:
-      "List unarchived chats, newest first. Old and manually created chats are included. Inside a Space, results stay within that Space unless scope is all_spaces; each line then names its Space. Use session_ref with session_read.",
+      "List unarchived chats, newest first. Old and manually created chats are included. Filter by within_days or after/before ISO dates. Inside a Space, results stay within that Space unless scope is all_spaces; each line then names its Space. Use session_ref with session_read.",
     parameters: params({
       limit: defaultInt("Maximum sessions to return, from 1 to 100. Defaults to 20.", 20, {
         min: 1,
@@ -330,6 +353,18 @@ const makeSessionTools = (services: SessionToolServices): ReadonlyArray<ServerTo
         1,
         365
       ),
+      after: optDesc(
+        Schema.NonEmptyString,
+        "Only include sessions active on or after this ISO date or timestamp (e.g. 2026-11-01)."
+      ),
+      before: optDesc(
+        Schema.NonEmptyString,
+        "Only include sessions active on or before this ISO date or timestamp (e.g. 2026-11-30)."
+      ),
+      include_archived: optDesc(
+        Schema.Boolean,
+        "Include archived chats when listing sessions. Defaults to false."
+      ),
       scope: opt(BrowseScopeSchema)
     }),
     metadata: readToolMeta({
@@ -339,29 +374,29 @@ const makeSessionTools = (services: SessionToolServices): ReadonlyArray<ServerTo
       permissions: ["session"]
     }),
     execute: async (input, ctx) => {
+      const range = resolveDateRange({
+        after: input.after,
+        before: input.before,
+        withinDays: input.within_days
+      })
       const own = await currentScope(services.queries, ctx.run, ctx.signal)
       const scope: SessionListQuery =
         permittedBrowseScope(input.scope, ctx.run) === CHAT_BROWSE_SCOPE.allSpaces
           ? { scope: "all" }
           : own.browse
       const page = await runSessionStore(
-        services.store.list({ ...scope, limit: input.limit + 1, offset: input.offset }),
+        services.store.list({
+          ...scope,
+          ...(range.after === undefined ? {} : { after: range.after }),
+          ...(range.before === undefined ? {} : { before: range.before }),
+          ...(input.include_archived === true ? { includeArchived: true } : {}),
+          limit: input.limit + 1,
+          offset: input.offset
+        }),
         ctx.signal
       )
-      const cutoff =
-        input.within_days === undefined
-          ? undefined
-          : DateTime.toEpochMillis(
-              DateTime.subtract(DateTime.nowUnsafe(), { days: input.within_days })
-            )
-      const visible =
-        cutoff === undefined
-          ? page
-          : page.filter(
-              (s) => DateTime.toEpochMillis(DateTime.makeUnsafe(s.lastActivity)) >= cutoff
-            )
-      const sessions = visible.slice(0, input.limit)
-      const hasMore = visible.length > input.limit
+      const sessions = page.slice(0, input.limit)
+      const hasMore = page.length > input.limit
       const nextOffset = input.offset + sessions.length
       const source_refs = sessions.map((s): SourceRef => ({
         ...sessionSource(s.publicRef, s.name),
@@ -412,9 +447,9 @@ const makeSessionTools = (services: SessionToolServices): ReadonlyArray<ServerTo
   defineServerTool({
     name: "session_read",
     summary: "Reads a chat.",
-    discovery: { group: "sessions" },
+    discovery: "always_loaded",
     description:
-      "Read a bounded page of one chat by exact session_ref, on any Space or none, archived or not. Transcript messages are dated evidence. Inspect the owning current record before stating mutable status. Use one sequence cursor to page or center on a transcript-search hit. Use view actions for recorded tool calls with arguments and results, newest first; page with next_args. An applied action does not by itself prove the requested outcome is complete.",
+      "Read a bounded page of one chat by exact session_ref (or arden:session/<ref> citation), on any Space or none, archived or not. Transcript messages are dated evidence. Inspect the owning current record before stating mutable status. Use one sequence cursor to page or center on a transcript-search hit. Use view actions for recorded tool calls with arguments and results, newest first; page with next_args. An applied action does not by itself prove the requested outcome is complete.",
     parameters: Schema.toStandardSchemaV1(ReadParametersSchema),
     metadata: readToolMeta({
       display: [{ fact: "row", value: "chat_read" }],
@@ -426,8 +461,10 @@ const makeSessionTools = (services: SessionToolServices): ReadonlyArray<ServerTo
       permissions: ["session"]
     }),
     execute: async (requested, ctx) => {
+      const parsedRef = parseChatRef(requested.session_ref)
       const input = {
         ...requested,
+        session_ref: parsedRef.ref,
         limit:
           requested.view === "actions"
             ? Math.min(requested.limit, MAX_ACTIONS_LIMIT)
@@ -486,11 +523,43 @@ const makeSessionTools = (services: SessionToolServices): ReadonlyArray<ServerTo
         },
         host: { source_refs }
       })
+      let effectiveInput = input
+      if (
+        parsedRef.turnId !== undefined &&
+        input.after_seq === undefined &&
+        input.before_seq === undefined &&
+        input.around_seq === undefined
+      ) {
+        const turnSeq = await runEffect(
+          services.transcript
+            .resolveReference(session.sessionId, parsedRef.turnId)
+            .pipe(
+              Effect.mapError((error: TranscriptQueryFailure) =>
+                toolFailure(
+                  error,
+                  error.reason === STORE_REASON.corrupt
+                    ? "Transcript data is corrupt"
+                    : "Transcript unavailable"
+                )
+              )
+            ),
+          ctx.signal
+        )
+        if (turnSeq === null)
+          throw toolRefusal(
+            `Turn '${parsedRef.turnId}' was not found in chat '${input.session_ref}'. Call session_read with session_ref='${input.session_ref}' or use session_search_transcripts to locate the right message.`,
+            "Turn not found"
+          )
+        effectiveInput = { ...input, around_seq: turnSeq }
+      }
       const page = await runEffect(
         services.transcript
           .page({
-            ...pageQuery(session.sessionId, input),
-            excludeRoles: [ROLE.developer, ROLE.handoff]
+            ...pageQuery(session.sessionId, effectiveInput),
+            excludeRoles: [ROLE.developer, ROLE.handoff],
+            ...(effectiveInput.role_filter === undefined
+              ? {}
+              : { includeRoles: effectiveInput.role_filter })
           })
           .pipe(
             Effect.mapError((error: TranscriptQueryFailure) =>
@@ -504,15 +573,17 @@ const makeSessionTools = (services: SessionToolServices): ReadonlyArray<ServerTo
           ),
         ctx.signal
       )
-      const roles = input.role_filter === undefined ? undefined : new Set(input.role_filter)
       const records = page.records.filter(
-        (r) =>
-          r.role !== ROLE.developer &&
-          r.role !== ROLE.handoff &&
-          (roles === undefined || roles.has(r.role))
+        (r) => r.role !== ROLE.developer && r.role !== ROLE.handoff
       )
       const source_refs: Array<SourceRef> = [
-        readSource(input.session_ref, session, records, input.around_seq, ctx.run.sessionId),
+        readSource(
+          effectiveInput.session_ref,
+          session,
+          records,
+          effectiveInput.around_seq,
+          ctx.run.sessionId
+        ),
         ...records.map((r) => ({
           provider: "arden" as const,
           kind: "message" as const,

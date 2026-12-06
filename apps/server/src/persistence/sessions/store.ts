@@ -52,6 +52,8 @@ export interface SessionListQuery {
   readonly sessionIds?: ReadonlyArray<string>
   readonly sessionRef?: string
   readonly includeArchived?: boolean
+  readonly after?: string
+  readonly before?: string
 }
 
 export interface StoredSession {

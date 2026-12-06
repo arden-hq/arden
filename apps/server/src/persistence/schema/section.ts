@@ -22,7 +22,3 @@ type StorageDomain =
 export interface OperationalSchemaSection extends SchemaSection {
   readonly storageDomain: StorageDomain
 }
-
-export interface VersionedSchemaSection extends SchemaSection {
-  readonly version: number
-}

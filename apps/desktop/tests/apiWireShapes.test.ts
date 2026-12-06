@@ -35,15 +35,19 @@ afterAll(async () => {
 });
 
 const { getServerModels } = await import("@/api/settings");
-const { getModelEndpointsApi, saveModelEndpointApi } = await import("@/api/modelEndpoints");
+const { getModelEndpointsApi } = await import("@/api/modelEndpoints");
 
-const searchEndpointWire = {
-  kind: "search",
-  base_url: "http://127.0.0.1:9000/v1",
-  format: "openai-embeddings",
-  model: "embed",
-  input: "text",
+const chatEndpointWire = {
+  kind: "chat",
+  id: "openai-1",
+  service: "openai",
+  base_url: "https://api.openai.com/v1",
+  host: "api.openai.com",
+  group: "OpenAI",
+  capabilities: ["chat", "dictation", "live_transcription"],
   auth: { kind: "bearer" },
+  models: [{ id: "gpt-5", context_window: 128_000, image_input: true }],
+  skipped: [],
   health: { state: "works" }
 } as const;
 
@@ -61,26 +65,10 @@ test("the model catalog reaches the app as providers, from the server's groups",
 
 test("model endpoints reach the app with camel-case fields", async () => {
   replies.set("/model-endpoints", {
-    search: { state: "saved", endpoint: searchEndpointWire },
-    chat: []
+    chat: [chatEndpointWire]
   });
   const endpoints = await getModelEndpointsApi();
-  expect(endpoints.search.state === "saved" && endpoints.search.endpoint.baseUrl).toBe(
-    searchEndpointWire.base_url
-  );
-});
-
-test("a saved search endpoint reaches the app with camel-case fields", async () => {
-  replies.set("/model-endpoints/search", { result: "saved", endpoint: searchEndpointWire });
-  const saved = await saveModelEndpointApi("search", {
-    source: "custom",
-    baseUrl: searchEndpointWire.base_url,
-    format: "openai-embeddings",
-    model: "embed",
-    input: "text",
-    auth: { kind: "keep" }
-  });
-  expect(saved.result === "saved" && saved.endpoint.baseUrl).toBe(searchEndpointWire.base_url);
+  expect(endpoints.chat[0]?.baseUrl).toBe(chatEndpointWire.base_url);
 });
 
 const sourceFiles = (directory: string): string[] =>

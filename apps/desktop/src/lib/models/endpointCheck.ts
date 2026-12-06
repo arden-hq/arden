@@ -18,7 +18,7 @@ export const missingWords = (parts: ReadonlyArray<string>): CheckWords =>
   hintWords(`Add ${listWords(parts)} to check.`);
 export const hostOf = (url: string): string => url.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
 
-export const sameOrigin = (left: string, right: string): boolean =>
+const sameOrigin = (left: string, right: string): boolean =>
   URL.parse(left)?.origin === URL.parse(right)?.origin;
 
 interface KeySource {

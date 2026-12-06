@@ -11,7 +11,6 @@ import { join } from "node:path"
 import type { ToolContext } from "@arden-hq/loop"
 import { DateTime } from "effect"
 
-import { WikiEmbeddingIndex } from "../../src/embedding/wiki-index.js"
 import type { ChatRunRecord } from "../../src/persistence/runs/model.js"
 import { RunQueries } from "../../src/persistence/runs/queries.js"
 import { SessionQueries } from "../../src/persistence/sessions/queries.js"
@@ -174,10 +173,6 @@ export const wikiToolsOver = (
           get: () => Effect.succeed({ ...runRecord, metadata }),
           cause: () => Effect.succeed({ automationId: undefined, wakeDepth: 0 })
         })
-      ),
-      Effect.provideService(
-        WikiEmbeddingIndex,
-        partialService<WikiEmbeddingIndex["Service"]>("WikiEmbeddingIndex", {})
       ),
       Effect.provideService(
         SessionQueries,

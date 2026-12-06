@@ -1,4 +1,5 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { existsSync } from "node:fs"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -9,7 +10,6 @@ import { expect, it } from "vitest"
 import { baselineStatements } from "../src/persistence/migrations/0173_baseline.js"
 import { LATEST_SCHEMA_VERSION, migrations } from "../src/persistence/migrations/index.js"
 import { pendingMigrationSteps, planMigrations } from "../src/persistence/migrations/runner.js"
-import { searchSchemaSection } from "../src/persistence/schema/search.js"
 import { Persistence } from "../src/persistence/service.js"
 import { migrateAtStartup } from "../src/persistence/sqlite/schema-init.js"
 import { TranscriptQueries } from "../src/persistence/transcript/queries.js"
@@ -73,6 +73,31 @@ const buildPreBranchDatabase = (filename: string): void => {
       VALUES ('2026-11-12', 'chat', 'chat', 120, 2), ('2026-11-12', 'chat', 'compaction', 30, 1)`)
     database.exec(`INSERT INTO home_presence (client_id, sequence, last_seen_at, lease_until)
       VALUES ('client-1', 4, '${AT}', '${AT}')`)
+    database
+      .prepare(`INSERT INTO monitor_state (namespace, state, updated_at) VALUES (?, ?, ?)`)
+      .run(
+        "model_endpoint_settings",
+        JSON.stringify({
+          search: {
+            baseUrl: "http://127.0.0.1:9000/v1",
+            format: "openai-embeddings",
+            model: "embed",
+            input: "text",
+            auth: { kind: "bearer" },
+            dimensions: 384,
+            health: { state: "works" }
+          },
+          chat: []
+        }),
+        AT
+      )
+    database
+      .prepare(`INSERT INTO monitor_state (namespace, state, updated_at) VALUES (?, ?, ?)`)
+      .run(
+        "embedding_settings",
+        JSON.stringify({ modelId: null, keepIndex: false, paused: false }),
+        AT
+      )
   } finally {
     database.close()
   }
@@ -82,7 +107,24 @@ const buildPreBranchSearchFile = (filename: string): void => {
   const database = new DatabaseSync(":memory:")
   try {
     database.exec(`ATTACH DATABASE '${filename.replaceAll("'", "''")}' AS search`)
-    for (const statement of searchSchemaSection.statements) database.exec(statement)
+    database.exec(`CREATE TABLE search.wiki_embedding_indexes (
+      index_version TEXT PRIMARY KEY,
+      model_id TEXT NOT NULL,
+      dimensions INTEGER NOT NULL,
+      role TEXT NOT NULL UNIQUE,
+      started_at TEXT NOT NULL)`)
+    database.exec(`CREATE TABLE search.wiki_embedding_pages (
+      index_version TEXT NOT NULL,
+      page_id TEXT NOT NULL,
+      page_version TEXT NOT NULL,
+      PRIMARY KEY (index_version, page_id))`)
+    database.exec(`CREATE TABLE search.wiki_embedding_chunks (
+      index_version TEXT NOT NULL,
+      page_id TEXT NOT NULL,
+      chunk_index INTEGER NOT NULL,
+      chunk_text TEXT NOT NULL,
+      embedding BLOB NOT NULL,
+      PRIMARY KEY (index_version, page_id, chunk_index))`)
     database.exec(`CREATE VIRTUAL TABLE search.session_messages_fts USING fts5(
       search_text, tokenize='unicode61 remove_diacritics 2', content='', contentless_delete=1)`)
     database.exec(`CREATE TABLE search.transcript_cursor (
@@ -155,8 +197,9 @@ it("opens a database and search file written before the simplification without l
     expect(found.disk).toEqual([["m2", 1]])
     expect(found.stale).toEqual([])
 
+    expect(existsSync(searchFilename)).toBe(false)
+
     const migrated = new DatabaseSync(filename, { readOnly: true })
-    const index = new DatabaseSync(searchFilename, { readOnly: true })
     try {
       expect(migrated.prepare("PRAGMA user_version").get()).toEqual({
         user_version: LATEST_SCHEMA_VERSION
@@ -174,21 +217,18 @@ it("opens a database and search file written before the simplification without l
       expect(migrated.prepare("SELECT client_id, sequence FROM owner_presence").all()).toEqual([
         { client_id: "client-1", sequence: 4 }
       ])
-      expect(index.prepare("PRAGMA user_version").get()).toEqual({
-        user_version: searchSchemaSection.version
-      })
       expect(
-        index
-          .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
-          .all()
-          .map((row) => row.name)
-      ).toEqual(["wiki_embedding_chunks", "wiki_embedding_indexes", "wiki_embedding_pages"])
-      expect(index.prepare("SELECT chunk_text FROM wiki_embedding_chunks").all()).toEqual([
-        { chunk_text: "chunk text" }
-      ])
+        migrated
+          .prepare("SELECT state FROM monitor_state WHERE namespace = 'model_endpoint_settings'")
+          .get()
+      ).toEqual({ state: JSON.stringify({ chat: [] }) })
+      expect(
+        migrated
+          .prepare("SELECT state FROM monitor_state WHERE namespace = 'embedding_settings'")
+          .get()
+      ).toBeUndefined()
     } finally {
       migrated.close()
-      index.close()
     }
   } finally {
     await rm(directory, { recursive: true, force: true })

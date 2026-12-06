@@ -1,14 +1,18 @@
 import { Effect } from "effect"
-import { expect, it } from "vitest"
-import { prepareMemorySources, recallCandidates } from "../src/memory/retrieval.js"
-import { DAILY_SUMMARY_AUTOMATION_ID } from "../src/persistence/automations/model.js"
-import { GLOBAL_WIKI_LOCATION_AUTHORITY } from "../src/wiki/authority.js"
-import { automationOrigin } from "../src/wiki/origin.js"
+import { describe, expect, it } from "vitest"
+import {
+  presentedRuntimeState,
+  runtimeUpdate,
+  textSection,
+  type RuntimeContext
+} from "../src/context/runtime-update.js"
+import { prepareMemorySources } from "../src/memory/retrieval.js"
+import { buildMemoryIndex } from "../src/wiki/memory-index.js"
 import { formatWikiPage, parseWikiPage } from "../src/wiki/page.js"
-import { ownerEdit, withWikiRepository } from "./fixtures/wiki-repository.js"
 import { runPage } from "./kit.js"
 
 const HASH = "0".repeat(64)
+
 const page = (path: string, title: string, body: string) => {
   const pageId = `id:${path}`
   const text = formatWikiPage({
@@ -25,218 +29,177 @@ const page = (path: string, title: string, body: string) => {
     page: Effect.runSync(parseWikiPage(text, pageId))
   })
 }
+
 const bytes = (value: string): number => new TextEncoder().encode(value).byteLength
 
-it("recall fits its room in bytes, cuts a long page, and records each block's bytes", () => {
-  const room = 7_000
-  const pages = [
-    page("projects/garden.md", "Garden", "The garden seeds are ordered."),
-    page(
-      "projects/kitchen.md",
-      "Kitchen",
-      "The kitchen garden plan, café, crème brûlée.\n".repeat(2_000)
-    )
-  ]
-  const recall = prepareMemorySources({
-    pages,
-    recall: recallCandidates({
-      pages,
-      query: "garden seeds kitchen plan",
-      sent: new Map()
-    }),
-    lastChanged: new Map()
+describe("frozen Core Memory and code-generated Memory Index", () => {
+  it("renders Core Memory without volatile timestamps and excludes standing pages from Memory Index", () => {
+    const pages = [
+      page("me.md", "Profile", "Timezone: UTC+4. Prefers concise answers."),
+      page("clients/acme.md", "Acme Renewal", "Enterprise plan."),
+      page("runbooks/failover.md", "Postgres Failover", "Run pg_rewind.")
+    ]
+    const sources = prepareMemorySources(pages)
+    const standing = sources.standing(28_000)
+    const index = sources.index(4_500)
+
+    expect(standing.text).toContain("## Core Memory")
+    expect(standing.text).toContain("Timezone: UTC+4")
+    expect(standing.text).not.toContain("Last changed:")
+    expect(index.text).toContain("## Memory Index")
+    expect(index.text).toContain("clients/acme.md")
+    expect(index.text).toContain("runbooks/failover.md")
+    expect(index.text).not.toContain("- me.md")
+    expect(bytes(index.text ?? "")).toBeLessThanOrEqual(4_500)
   })
-    .render(new Map())
-    .recall?.(room)
-  const text = recall?.text ?? ""
-  const sources = recall?.sources ?? []
-  expect(bytes(text)).toBeLessThanOrEqual(room)
-  expect(sources).toMatchObject([
-    { page_id: "id:projects/kitchen.md", outcome: "cut", reason: "recall_allowance" },
-    { page_id: "id:projects/garden.md", outcome: "whole" }
-  ])
-  expect(sources[1]).not.toHaveProperty("reason")
-  const blocks = text.split(/\n\n(?=### )/u).slice(1)
-  expect(blocks.map((block) => bytes(block.replace(/\n*$/u, "")))).toEqual(
-    sources.map((source) => source.bytes)
-  )
-})
 
-it("recall stays within its room when an earlier block is short and a later page is long", () => {
-  const room = 7_000
-  const pages = [
-    page("projects/garden.md", "Garden", "The garden seeds are ordered. ".repeat(80)),
-    page("projects/kitchen.md", "Kitchen", "The kitchen plan, café, crème brûlée.\n".repeat(2_000))
-  ]
-  const recall = prepareMemorySources({
-    pages,
-    recall: recallCandidates({
-      pages,
-      query: "garden seeds ordered kitchen",
-      sent: new Map()
-    }),
-    lastChanged: new Map()
+  it("handles 5-page, 50-page flat, and 5,000-page synthetic wikis within budget without hardcoded folders", () => {
+    const small = Array.from({ length: 5 }, (_, i) =>
+      page(`notes/note-${i}.md`, `Note ${i}`, "Body")
+    )
+    const flat50 = Array.from({ length: 50 }, (_, i) =>
+      page(`doc-${String(i).padStart(2, "0")}.md`, `Topic ${i}`, "Body")
+    )
+    const huge5000 = Array.from({ length: 5_000 }, (_, i) => {
+      const group = `dept-${String(i % 25).padStart(2, "0")}`
+      const dated = i % 5 === 0
+      const name = dated
+        ? `2026-01-${String((i % 28) + 1).padStart(2, "0")}-${i}.md`
+        : `item-${i}.md`
+      return page(`${group}/${name}`, `Item ${i}`, "Body")
+    })
+
+    for (const [label, corpus] of [
+      ["small", small],
+      ["flat50", flat50],
+      ["huge5000", huge5000]
+    ] as const) {
+      const built = buildMemoryIndex(corpus, { maxBytes: 4_500 })
+      expect(built.bytes, label).toBeLessThanOrEqual(4_500)
+      expect(built.text.length, label).toBeGreaterThan(0)
+    }
+
+    const flatBuilt = buildMemoryIndex(flat50, { maxBytes: 4_500 })
+    expect(flatBuilt.listed).toBe(50)
+    expect(flatBuilt.unlisted).toBe(0)
+
+    const hugeBuilt = buildMemoryIndex(huge5000, { maxBytes: 4_500 })
+    expect(hugeBuilt.folded.length).toBe(25)
+    expect(hugeBuilt.text).toContain("dept-24/")
   })
-    .render(new Map())
-    .recall?.(room)
-  expect(recall?.sources).toHaveLength(2)
-  expect(bytes(recall?.text ?? "")).toBeLessThanOrEqual(room)
-})
 
-it("recall of a page the run holds in part offers only the text past what it holds", () => {
-  const head = "Seeds are ordered for the garden.\n".repeat(10)
-  const space = page(
-    "spaces/garden.md",
-    "Garden",
-    `${head}The greenhouse key is under the blue pot.`
-  )
-  const held = space.page.content.length - space.page.body.length + head.length
-  const recallOf = (query: string) =>
-    prepareMemorySources({
-      pages: [space],
-      recall: recallCandidates({
-        pages: [space],
-        query,
-        sent: new Map([[space.page.pageId, held]])
-      }),
-      lastChanged: new Map()
+  it("freezes epoch sections across turns even when wiki content mutates and refreshes cleanly after compaction", () => {
+    const turn1Context: RuntimeContext = {
+      sections: [
+        ...textSection("Core Memory", "## Core Memory\n\nVersion 1.", "epoch"),
+        ...textSection("Memory Index", "## Memory Index\n\n- clients/a.md", "epoch")
+      ],
+      endNote: undefined
+    }
+    const first = runtimeUpdate({ presented: undefined, current: turn1Context, endNoteDue: true })
+    expect(first?.kind).toBe("full")
+    expect(first?.text).toContain("Version 1.")
+
+    const history = [{ update: first?.kind, state: first?.state }]
+    const presented = presentedRuntimeState(history)
+
+    const turn2Context: RuntimeContext = {
+      sections: [
+        ...textSection("Core Memory", "## Core Memory\n\nVersion 2 (edited mid-session).", "epoch"),
+        ...textSection("Memory Index", "## Memory Index\n\n- clients/a.md\n- clients/b.md", "epoch")
+      ],
+      endNote: undefined
+    }
+    const second = runtimeUpdate({ presented, current: turn2Context, endNoteDue: false })
+    expect(second).toBeUndefined()
+
+    const afterCompaction = runtimeUpdate({
+      presented: presentedRuntimeState([]),
+      current: turn2Context,
+      endNoteDue: true
     })
-      .render(new Map())
-      .recall?.(7_000).text ?? ""
-  expect(recallOf("where is the greenhouse key")).toContain("under the blue pot")
-  expect(recallOf("where is the greenhouse key")).not.toContain("Seeds are ordered")
-  expect(recallOf("which seeds were ordered for my garden")).toBe("")
-})
+    expect(afterCompaction?.kind).toBe("full")
+    expect(afterCompaction?.text).toContain("Version 2 (edited mid-session).")
+    expect(afterCompaction?.text).toContain("clients/b.md")
+  })
 
-const REPORT_CONTRACT = `## Purpose
-Automation-generated reports.
-## Producers
-Scheduled report Automation.
-## Consumers
-Questions about recorded activity.
-## Boundaries
-Derived evidence only.
-## Retention
-Keep dated reports.
-## Records
-YYYY-MM-DD.md
-`
-
-it("recall displays producer and source provenance headers for daily, sources, and imported pages", async () => {
-  await withWikiRepository(async ({ wiki, save }) => {
-    await save({
-      pageId: "projects-apollo",
-      path: "projects/apollo.md",
-      body: "Apollo launch checklist confirmed by owner.\n",
-      origin: ownerEdit
+  it("emits newly appearing epoch sections on pre-upgrade or empty-turn-1 sessions once and freezes them thereafter", () => {
+    const preUpgradeHistory = [
+      {
+        update: "full" as const,
+        state: {
+          sections: { "Core Memory": "legacy-digest-123" },
+          turn: {}
+        }
+      }
+    ]
+    const preUpgradePresented = presentedRuntimeState(preUpgradeHistory)
+    const upgradedTurn: RuntimeContext = {
+      sections: [
+        ...textSection("Core Memory", "## Core Memory\n\nUpdated body.", "epoch"),
+        ...textSection("Memory Index", "## Memory Index\n\n- clients/a.md", "epoch")
+      ],
+      endNote: undefined
+    }
+    const firstUpgraded = runtimeUpdate({
+      presented: preUpgradePresented,
+      current: upgradedTurn,
+      endNoteDue: false
     })
-    await save({
-      pageId: "imported-apollo",
-      path: "imported/apollo-vendor.md",
-      body: "Imported vendor memo about Apollo launch pricing.\n",
-      origin: ownerEdit
+    expect(firstUpgraded?.kind).toBe("delta")
+    expect(firstUpgraded?.text).toContain("clients/a.md")
+    expect(firstUpgraded?.text).not.toContain("Updated body.")
+    expect(firstUpgraded?.text).not.toContain("No longer applies.")
+
+    const afterUpgradePresented = presentedRuntimeState([
+      ...preUpgradeHistory,
+      { update: firstUpgraded?.kind, state: firstUpgraded?.state }
+    ])
+    const secondUpgraded = runtimeUpdate({
+      presented: afterUpgradePresented,
+      current: {
+        sections: [],
+        endNote: undefined
+      },
+      endNoteDue: false
     })
-    await Effect.runPromise(
-      wiki.createDirectory({
-        path: "daily",
-        body: REPORT_CONTRACT,
-        authority: GLOBAL_WIKI_LOCATION_AUTHORITY,
-        producerAutomationId: DAILY_SUMMARY_AUTOMATION_ID,
-        commit: {
-          actor: "Automation",
-          origin: automationOrigin(DAILY_SUMMARY_AUTOMATION_ID),
-          reason: "create daily directory"
-        }
-      })
-    )
-    await Effect.runPromise(
-      wiki.publishReport({
-        path: "daily/2026-11-11.md",
-        title: "Daily note 2026-11-11",
-        body: "Summary of Apollo launch email traffic.",
-        period: {
-          start: "2026-11-11T00:00:00.000Z",
-          end: "2026-11-12T00:00:00.000Z"
-        },
-        sources: ["gmail:apollo-1"],
-        producerAutomationId: DAILY_SUMMARY_AUTOMATION_ID,
-        runId: "run-daily-1",
-        expectedVersion: undefined
-      })
-    )
-    await Effect.runPromise(
-      wiki.createDirectory({
-        path: "sources",
-        body: REPORT_CONTRACT,
-        authority: GLOBAL_WIKI_LOCATION_AUTHORITY,
-        commit: {
-          actor: "User",
-          origin: ownerEdit,
-          reason: "create sources directory"
-        }
-      })
-    )
-    await Effect.runPromise(
-      wiki.createDirectory({
-        path: "sources/briefs",
-        body: REPORT_CONTRACT,
-        authority: GLOBAL_WIKI_LOCATION_AUTHORITY,
-        producerAutomationId: "auto-briefs",
-        commit: {
-          actor: "Automation",
-          origin: automationOrigin("auto-briefs"),
-          reason: "create sources/briefs directory"
-        }
-      })
-    )
-    await Effect.runPromise(
-      wiki.publishReport({
-        path: "sources/briefs/2026-11-11.md",
-        title: "Apollo Brief",
-        body: "Automated digest covering Apollo launch blockers.",
-        period: {
-          start: "2026-11-11T00:00:00.000Z",
-          end: "2026-11-12T00:00:00.000Z"
-        },
-        sources: ["https://github.com/org/apollo/issues/7"],
-        producerAutomationId: "auto-briefs",
-        runId: "run-brief-1",
-        expectedVersion: undefined
-      })
-    )
+    expect(secondUpgraded).toBeUndefined()
 
-    const snapshot = await Effect.runPromise(wiki.snapshot())
-    const renderFor = (query: string) =>
-      prepareMemorySources({
-        pages: snapshot.pages,
-        recall: recallCandidates({ pages: snapshot.pages, query, sent: new Map() }),
-        lastChanged: new Map()
-      })
-        .render(new Map())
-        .recall?.(7_000).text ?? ""
-
-    const dailyRecall = renderFor("Apollo launch email traffic summary")
-    expect(dailyRecall).not.toContain("The following user-owned Memory pages")
-    expect(dailyRecall).toContain(
-      `Source: automation report (daily/, producer: ${DAILY_SUMMARY_AUTOMATION_ID}; derived from recorded activity and external sources, not user-authored Memory)`
+    const nestedCollision = ["a", "b", "c", "d"].map((team) =>
+      page(`teams/${team}/plan.md`, "Plan", "Plan body")
     )
-    expect(dailyRecall).toContain(
-      "Observation period: 2026-11-11T00:00:00.000Z to 2026-11-12T00:00:00.000Z"
-    )
-    expect(dailyRecall).toContain("Sources: gmail:apollo-1")
+    const regrouped = buildMemoryIndex(nestedCollision, { maxBytes: 80 })
+    expect(regrouped.text).toContain("a/plan.md")
+    expect(regrouped.text).toContain("d/plan.md")
+  })
 
-    const sourcesRecall = renderFor("Automated digest covering Apollo launch blockers")
-    expect(sourcesRecall).toContain(
-      "Source: automation report (sources/briefs/, producer: auto-briefs; derived from recorded activity and external sources, not user-authored Memory)"
-    )
-    expect(sourcesRecall).toContain("Sources: https://github.com/org/apollo/issues/7")
-
-    const importedRecall = renderFor("Imported vendor memo Apollo launch pricing")
-    expect(importedRecall).toContain(
-      "Source: imported page (external reference, not user-authored Memory)"
-    )
-
-    const knowledgeRecall = renderFor("Apollo launch checklist confirmed by owner")
-    expect(knowledgeRecall).toContain("Source: user-owned Memory page")
+  it("shows one newest entry per calendar day across the folder's last 7 days when folding dated folders", () => {
+    const entries = [
+      page("daily/2026-11-20.md", "Nov 20", "Old"),
+      page("daily/2026-11-25.md", "Nov 25", "Old"),
+      page("daily/2026-11-28.md", "Nov 28", "Day 1"),
+      page("daily/2026-11-29.md", "Nov 29", "Day 2"),
+      page("daily/2026-11-30.md", "Nov 30", "Day 3"),
+      page("daily/2026-12-01.md", "Dec 1", "Day 4"),
+      page("daily/2026-12-02-01.md", "Dec 2 AM", "Morning"),
+      page("daily/2026-12-02-02.md", "Dec 2 PM", "Evening"),
+      page("daily/2026-12-03.md", "Dec 3", "Day 6"),
+      page("daily/2026-12-04.md", "Dec 4", "Day 7"),
+      page("daily/2026-12-05-01.md", "Dec 5 #1", "First"),
+      page("daily/2026-12-05-02.md", "Dec 5 #2", "Second"),
+      page("daily/2026-12-05-03.md", "Dec 5 #3", "Third")
+    ]
+    const built = buildMemoryIndex(entries, { maxBytes: 4_500 })
+    expect(built.text).toContain("2026-12-05-03.md")
+    expect(built.text).not.toContain("2026-12-05-01.md")
+    expect(built.text).not.toContain("2026-12-05-02.md")
+    expect(built.text).toContain("2026-12-04.md")
+    expect(built.text).toContain("2026-12-03.md")
+    expect(built.text).toContain("2026-12-02-02.md")
+    expect(built.text).not.toContain("2026-12-02-01.md")
+    expect(built.text).toContain("2026-12-01.md")
+    expect(built.text).toContain("2026-11-30.md")
+    expect(built.text).toContain("2026-11-29.md")
+    expect(built.text).not.toContain("2026-11-28.md")
   })
 })

@@ -177,12 +177,15 @@ export const toolAvailableInScopes = (input: {
   )
 }
 
+const STRICT_UNATTENDED_SCOPES: ReadonlySet<ToolScopeKey> = new Set(["prep", "memory_capture"])
+
 export const toolRunsUnattended = (
   tool: ServerTool,
   scopes: ReadonlyArray<ToolScopeKey>
 ): boolean => {
   const scope = tool.meta.unattended_scope
   return (
-    scope !== undefined && (scopes.includes(scope) || (scope !== "prep" && scopes.includes("all")))
+    scope !== undefined &&
+    (scopes.includes(scope) || (!STRICT_UNATTENDED_SCOPES.has(scope) && scopes.includes("all")))
   )
 }

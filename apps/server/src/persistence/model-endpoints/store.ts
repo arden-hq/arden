@@ -19,22 +19,6 @@ const EndpointHealthSchema = Schema.Union([
 
 export type EndpointHealth = typeof EndpointHealthSchema.Type
 
-const StoredEndpointSchema = Schema.Struct({
-  baseUrl: Text(2_048),
-  format: Schema.Literals(["openai-embeddings", "gemini-embeddings"] as const),
-  model: Text(512),
-  input: Schema.Literals(["text", "text+image"] as const),
-  auth: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal("bearer") }),
-    Schema.Struct({ kind: Schema.Literal("header"), name: Text(128) }),
-    Schema.Struct({ kind: Schema.Literal("provider"), providerId: Text(64) })
-  ]),
-  dimensions: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
-  health: EndpointHealthSchema
-})
-
-export type StoredEndpoint = typeof StoredEndpointSchema.Type
-
 const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0))
 
 const COMPAT_FIELDS = {
@@ -122,21 +106,18 @@ const StoredChatEndpointsSchema = Schema.Array(StoredChatEndpointSchema).check(
 )
 
 export const ModelEndpointSettingsSchema = Schema.Struct({
-  search: Schema.NullOr(StoredEndpointSchema),
   chat: StoredChatEndpointsSchema
 })
 
 export type ModelEndpointSettings = typeof ModelEndpointSettingsSchema.Type
 
 export const ModelEndpointSettingsPatchSchema = Schema.Struct({
-  search: Schema.optionalKey(Schema.NullOr(StoredEndpointSchema)),
   chat: Schema.optionalKey(StoredChatEndpointsSchema)
 })
 
 export type ModelEndpointSettingsPatch = typeof ModelEndpointSettingsPatchSchema.Type
 
 export const DEFAULT_MODEL_ENDPOINT_SETTINGS: ModelEndpointSettings = {
-  search: null,
   chat: []
 }
 

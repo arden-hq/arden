@@ -23,7 +23,6 @@ import { engineOrderedJson, sameJson } from "@arden-hq/std/json"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { clipLine } from "@arden-hq/std/text"
 import { type Cause, Effect } from "effect"
-import { WikiEmbeddingIndex } from "../embedding/wiki-index.js"
 import type { GoogleConnectionError } from "../google/errors.js"
 import type { GoogleConnections } from "../google/service.js"
 import { McpEvents, type McpEventSubscription } from "../mcp/events/subscriptions.js"
@@ -64,7 +63,6 @@ export type AutomationEventProducerServices =
   | GoogleConnections
   | McpEvents
   | Wiki
-  | WikiEmbeddingIndex
 
 type ProducerPoll<R> = Effect.Effect<unknown, Cause.YieldableError, R>
 
@@ -408,17 +406,11 @@ const logAndContinue = <A, E, R>(
 
 const pollMemoryChanges = Effect.fn("Wiki.pollChanges")(function* () {
   const wiki = yield* Wiki
-  const index = yield* WikiEmbeddingIndex
   yield* logAndContinue(
     wiki.checkOutsideEdits(),
     "Memory changes made outside Arden were not checked"
   )
-  const publishExit = yield* Effect.exit(wiki.publishChanges())
-  yield* logAndContinue(
-    wiki.snapshot().pipe(Effect.flatMap(index.schedule)),
-    "The search index was not told about Memory changes"
-  )
-  return yield* publishExit
+  return yield* wiki.publishChanges()
 })
 
 const MAX_MCP_DATA_BYTES = 32 * 1_024

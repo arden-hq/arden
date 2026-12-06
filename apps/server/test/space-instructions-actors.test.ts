@@ -52,7 +52,7 @@ const makeServices = (memoryCalls: Array<string>) =>
             text: `## Core Memory\n\n${SECRET_CORE_FACT}`,
             sources: [{ kind: "core", page_id: "me", version: "v1", bytes: 48, outcome: "whole" }]
           }),
-          recall: () => ({ text: "## Memory recall\n\nRecalled owner note.", sources: [] })
+          index: () => ({ text: "## Memory Index\n\n- projects/owner.md", sources: [] })
         })
     }
     return {

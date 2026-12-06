@@ -12,11 +12,13 @@ import {
   coreNeedsCondensing,
   corePageBudget
 } from "../memory/core-memory.js"
+import { ACTOR } from "../execution/authority.js"
 import { AutomationCatalog } from "../persistence/automations/catalog.js"
 import { AutomationId } from "../persistence/automations/model.js"
 import { RunQueries } from "../persistence/runs/queries.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { SpaceStore } from "../persistence/spaces/store.js"
+import { WikiReadStore } from "../persistence/wiki-reads/store.js"
 import { WorkStore } from "../persistence/work/store.js"
 import { GLOBAL_WIKI_LOCATION_AUTHORITY } from "../wiki/authority.js"
 import {
@@ -174,11 +176,13 @@ const makeWikiTools = ({
   sessions,
   spaces,
   work,
-  automations
+  automations,
+  wikiReads
 }: WikiProseLookups & {
   readonly wiki: Wiki["Service"]
   readonly runs: Pick<RunQueries["Service"], "get" | "cause">
   readonly automations?: Pick<AutomationCatalog["Service"], "get" | "list"> | undefined
+  readonly wikiReads?: WikiReadStore["Service"] | undefined
 }): ReadonlyArray<ServerTool> => [
   defineServerTool({
     name: "wiki_list_pages",
@@ -285,6 +289,12 @@ const makeWikiTools = ({
     execute: async (input, ctx) => {
       const snapshot = await loadSnapshot(wiki, ctx.signal)
       const record = requirePage(snapshot, input.path, readablePage)
+      if (wikiReads !== undefined && ctx.run.authority.actor.kind === ACTOR.person) {
+        await runEffect(
+          wikiReads.recordRead(record.page.pageId).pipe(Effect.catchCause(() => Effect.void)),
+          ctx.signal
+        )
+      }
       if (snapshot.head !== null) ctx.run.observations.observeHead(snapshot.head)
       ctx.run.observations.observe(record.page.pageId, record.resource.versionId)
       const { content, text, totalLines, truncated } = boundedBody(
@@ -390,7 +400,7 @@ const makeWikiTools = ({
     discovery: { group: "wiki_upkeep" },
     description:
       "Create a new wiki page at an exact relative POSIX .md path inside an existing wiki directory. " +
-      `Read the root and target directory README, search for an existing owner, and supply useful content. Do not create empty placeholders. Fails if the path or page name already exists, unless that page already has exactly this title and body; then nothing changes. ${STANDING_LIMIT_NOTE}`,
+      `Read the root and target directory README, search for an existing owner, and supply useful content. Keep knowledge pages concise (target ${WIKI_PAGE_BUDGET_CHARS} chars; hard cap 28,000 chars). Do not create empty placeholders. Fails if the path or page name already exists, unless that page already has exactly this title and body; then nothing changes. ${STANDING_LIMIT_NOTE}`,
     parameters: params({
       path: strField(
         "Relative POSIX .md path inside an existing wiki directory, or a root profile page named in the tool description.",
@@ -585,13 +595,15 @@ export const wikiTools = Effect.gen(function* () {
   const spaces = Option.getOrUndefined(yield* Effect.serviceOption(SpaceStore))
   const work = Option.getOrUndefined(yield* Effect.serviceOption(WorkStore))
   const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationCatalog))
+  const wikiReads = Option.getOrUndefined(yield* Effect.serviceOption(WikiReadStore))
   return makeWikiTools({
     wiki: yield* Wiki,
     runs: yield* RunQueries,
     sessions,
     spaces,
     work,
-    automations
+    automations,
+    wikiReads
   })
 })
 
@@ -792,6 +804,18 @@ export const wikiReportTools = Effect.gen(function* () {
         automation_ref: optDesc(
           Schema.NonEmptyString,
           "Optional exact automation_ref from automation_create or automation_list to bind this directory for managed wiki_publish_report outputs."
+        ),
+        retention_days: optDesc(
+          Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3_650 })),
+          "Optional explicit frontmatter retention window in days for automation-published dated records in this folder."
+        ),
+        max_pages: optDesc(
+          Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 })),
+          "Optional explicit frontmatter maximum count of automation-published dated records to keep in this folder."
+        ),
+        dedup_per_day: optDesc(
+          Schema.Boolean,
+          "Optional explicit opt-in to recoverably compact strictly superseded same-day automation snapshots in this folder."
         )
       }),
       metadata: wikiWriteMeta({
@@ -803,6 +827,12 @@ export const wikiReportTools = Effect.gen(function* () {
         destructive: false
       }),
       execute: async (input, ctx, effects) => {
+        const retentionMeta: Record<string, unknown> = {
+          ...(input.retention_days === undefined ? {} : { retention_days: input.retention_days }),
+          ...(input.max_pages === undefined ? {} : { max_pages: input.max_pages }),
+          ...(input.dedup_per_day === undefined ? {} : { dedup_per_day: input.dedup_per_day })
+        }
+        const metadata = Object.keys(retentionMeta).length > 0 ? retentionMeta : undefined
         if (input.automation_ref !== undefined) {
           if (
             (await readWikiRun(runs, { ...ctx.run, signal: ctx.signal })).context.origin.kind !==
@@ -825,6 +855,7 @@ export const wikiReportTools = Effect.gen(function* () {
               path: input.path,
               body: input.body,
               producerAutomationId: automation.task_id,
+              ...(metadata === undefined ? {} : { metadata }),
               authority: GLOBAL_WIKI_LOCATION_AUTHORITY,
               commit: {
                 actor: "Agent",
@@ -855,6 +886,7 @@ export const wikiReportTools = Effect.gen(function* () {
           wiki.createDirectory({
             path: input.path,
             body: input.body,
+            ...(metadata === undefined ? {} : { metadata }),
             authority: identity.authority,
             commit: {
               actor: identity.actor,

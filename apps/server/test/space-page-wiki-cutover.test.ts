@@ -6,7 +6,6 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, it } from "vitest"
 import { automationWikiChangeSinkLayer } from "../src/automations/wiki-change-sink.js"
-import { WikiEmbeddingIndex } from "../src/embedding/wiki-index.js"
 import { ACTOR, MEMORY_AUTHORITY } from "../src/execution/authority.js"
 import { RunQueries } from "../src/persistence/runs/queries.js"
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
@@ -53,14 +52,7 @@ it("removes space_page_* wrappers while keeping wiki_* tools in space, all and w
     Effect.gen(function* () {
       const spaces = yield* spaceTools
       const wiki = yield* wikiTools
-      const wikiOps = yield* wikiOperationTools.pipe(
-        Effect.provideService(
-          WikiEmbeddingIndex,
-          partialService<WikiEmbeddingIndex["Service"]>("WikiEmbeddingIndex", {
-            search: () => Effect.succeed([])
-          })
-        )
-      )
+      const wikiOps = yield* wikiOperationTools
       const spaceNames = spaces.map((tool) => tool.definition.name)
       expect(spaceNames).toEqual([
         "space_list",
@@ -135,17 +127,7 @@ it("space-scoped wiki_* tools read, patch and edit the Space's page_id and refus
           })},
           'assistant-alpha')`
 
-      const tools = [
-        ...(yield* wikiTools),
-        ...(yield* wikiOperationTools.pipe(
-          Effect.provideService(
-            WikiEmbeddingIndex,
-            partialService<WikiEmbeddingIndex["Service"]>("WikiEmbeddingIndex", {
-              search: () => Effect.succeed([])
-            })
-          )
-        ))
-      ]
+      const tools = [...(yield* wikiTools), ...(yield* wikiOperationTools)]
       const authority = runAuthority({
         actor: { kind: ACTOR.taskWorker, item_id: "task-1", space_id: alpha.space_id },
         owns: {

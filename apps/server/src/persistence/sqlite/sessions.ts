@@ -73,6 +73,8 @@ const sessionListOptionsSchema = Schema.Struct({
   ),
   sessionRef: Schema.optionalKey(Schema.NonEmptyString),
   includeArchived: Schema.optionalKey(Schema.Boolean),
+  after: Schema.optionalKey(Schema.NonEmptyString),
+  before: Schema.optionalKey(Schema.NonEmptyString),
   sessionIds: Schema.optionalKey(
     Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(SESSION_IDS_PER_LIST))
   )
@@ -325,6 +327,8 @@ const makeSessionListing = ({
         ${input.parentSessionIds?.length ? reader`AND s.parent_session_id IN ${reader.in(input.parentSessionIds)}` : reader``}
         ${input.sessionIds?.length ? reader`AND s.session_id IN ${reader.in(input.sessionIds)}` : reader``}
         ${input.sessionRef === undefined ? reader`` : reader`AND s.public_ref = ${input.sessionRef}`}
+        ${input.after === undefined ? reader`` : reader`AND julianday(s.last_activity) >= julianday(${input.after})`}
+        ${input.before === undefined ? reader`` : reader`AND julianday(s.last_activity) <= julianday(${input.before})`}
         ${
           input.cursor === undefined
             ? reader``

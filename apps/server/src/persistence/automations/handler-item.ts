@@ -28,7 +28,8 @@ export const HandlerItemInputSchema = Schema.Struct({
       kind: Schema.Literal(HANDLER_ITEM_KIND.wiki),
       processedHead: Schema.NullOr(Schema.NonEmptyString),
       sourceHead: Schema.NonEmptyString,
-      markdown: Schema.NonEmptyString
+      markdown: Schema.NonEmptyString,
+      hygieneFingerprint: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString))
     }).annotate({ parseOptions: { onExcessProperty: "error" } })
   ])
 })

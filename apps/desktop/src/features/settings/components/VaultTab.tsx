@@ -23,7 +23,6 @@ import { addressesShown } from "@/domain/vault/vaultKeys";
 import { contactSub } from "@/domain/vault/vaultContacts";
 import { SettingsDataRow, SettingsError, SettingsSkeleton } from "./SettingsPage";
 import { DIALOG_MODE } from "@/features/settings/lib/dialogMode";
-import { savedEndpointOf } from "@/lib/models/endpointForm";
 
 export function VaultTab(): React.JSX.Element {
   return (
@@ -171,15 +170,9 @@ interface ModelServerKey {
 
 const readModelServerKeys = async (): Promise<ModelServerKey[]> => {
   const endpoints = await getModelEndpointsApi();
-  const search = savedEndpointOf(endpoints.search);
-  const own =
-    search === null || search.auth.kind === "provider"
-      ? []
-      : [{ id: search.kind, title: siteLabel(search.baseUrl) }];
-  const chat = endpoints.chat
+  return endpoints.chat
     .filter((server) => server.auth.kind === "bearer")
     .map((server) => ({ id: `chat:${server.id}`, title: server.group }));
-  return [...chat, ...own];
 };
 
 function KeysSection() {

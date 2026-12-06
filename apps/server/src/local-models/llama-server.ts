@@ -17,7 +17,7 @@ export interface PresetModel {
   readonly directory: string
 }
 
-export const renderModelsPreset = (models: ReadonlyArray<PresetModel>): string =>
+const renderModelsPreset = (models: ReadonlyArray<PresetModel>): string =>
   [
     "version = 1",
     "",

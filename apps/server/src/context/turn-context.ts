@@ -31,7 +31,7 @@ import type { ChatRunnerMessage } from "../chat/runner-contract.js"
 import { ACTOR, type Actor, type RunAuthority } from "../execution/authority.js"
 import { PATH, refusalPath, skipsCards, type Path } from "../execution/decide.js"
 import { corePageBudget, STANDING_FACTS_PAGES } from "../memory/core-memory.js"
-import { recallQuery, type MemorySources, type RenderedMemory } from "../memory/retrieval.js"
+import type { MemorySources, RenderedMemory } from "../memory/retrieval.js"
 import type { Memory, MemoryTurn } from "../memory/service.js"
 import type { AnswerBlockStore } from "../persistence/answer-blocks/store.js"
 import type { TaskWorkerSnapshot } from "../persistence/automations/job-prompt.js"
@@ -69,6 +69,8 @@ import { writeIdentity } from "../tools/wiki-identity.js"
 import { GLOBAL_WIKI_LOCATION_AUTHORITY, resolveWikiWriteBoundary } from "../wiki/authority.js"
 import type { Wiki } from "../wiki/service.js"
 import {
+  isRuntimeContextSource,
+  presentedRuntimeState,
   RUNTIME_SECTION,
   SECTION_LIFETIME,
   textSection,
@@ -127,11 +129,19 @@ interface TurnContextInput {
   readonly signal: AbortSignal
 }
 
+const isMemoryAutomation = (actor: Actor): boolean =>
+  actor.kind === ACTOR.automation &&
+  (actor.handler === SYSTEM_HANDLER.memoryCapture ||
+    actor.handler === SYSTEM_HANDLER.wikiMaintenance)
+
 const memoryReaderOf = (actor: Actor): RunMemoryReader | undefined => {
   if (actor.kind === ACTOR.person) return "owner"
   if (
     actor.kind === ACTOR.automation &&
-    (actor.handler === SYSTEM_HANDLER.events || actor.handler === SYSTEM_HANDLER.checkIn)
+    (actor.handler === SYSTEM_HANDLER.events ||
+      actor.handler === SYSTEM_HANDLER.checkIn ||
+      actor.handler === SYSTEM_HANDLER.memoryCapture ||
+      actor.handler === SYSTEM_HANDLER.wikiMaintenance)
   )
     return "worker"
   return undefined
@@ -144,6 +154,8 @@ const standingPageLimitChars = Math.max(
     return limit
   })
 )
+
+const MEMORY_INDEX_MAX_BYTES = 4_500
 
 const MEMORY_BUDGET = {
   kind: MEMORY_BUDGET_STATE.recorded,
@@ -195,6 +207,15 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
 ) {
   const memoryEnabled = services.memoryEnabled !== false
   const reader = memoryReaderOf(authority.actor)
+  const memoryAutomation = isMemoryAutomation(authority.actor)
+  const presented = presentedRuntimeState(
+    input.messages.flatMap((message) =>
+      message.role === ROLE.developer && isRuntimeContextSource(message.arden_context_source)
+        ? [{ update: message.arden_context_update, state: message.arden_context_state }]
+        : []
+    )
+  )
+  const frozenEpochSections: ReadonlySet<string> = new Set(presented?.epoch ?? [])
   const { space, memoryContext } =
     reader === undefined
       ? { space: undefined, memoryContext: undefined }
@@ -202,9 +223,10 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
           sessionId: input.sessionId,
           runId: input.runId,
           reader,
-          spaceId: origin.header?.spaceId ?? undefined,
-          query: latestHumanText(input.messages)?.trim() ?? "",
-          memory: memoryEnabled ? memory : undefined
+          spaceId: memoryAutomation ? undefined : (origin.header?.spaceId ?? undefined),
+          memory: memoryEnabled ? memory : undefined,
+          frozenEpochSections,
+          includeIndex: reader === "owner" || memoryAutomation
         })
   const warnUndefined = (label: string) =>
     Effect.catchCause((cause: unknown) =>
@@ -409,7 +431,6 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
       ...(memoryContext?.space ?? []),
       ...textSection("Space instructions", context.spaceInstructions),
       ...textSection("Asked on this Space", context.spaceAsks),
-      ...(memoryContext?.recall ?? []),
       ...textSection("Answer block values", context.answerBlocks, "turn"),
       ...textSection(
         "Starting context",
@@ -433,8 +454,9 @@ export const prefetchTurnMemory = Effect.fn("Context.prefetchTurnMemory")(functi
     readonly runId: string
     readonly reader: RunMemoryReader
     readonly spaceId: string | undefined
-    readonly query: string
     readonly memory: MemoryTurn | undefined
+    readonly frozenEpochSections?: ReadonlySet<string>
+    readonly includeIndex?: boolean
   }
 ) {
   const space = yield* spaceConversationContextSnapshot({
@@ -445,53 +467,35 @@ export const prefetchTurnMemory = Effect.fn("Context.prefetchTurnMemory")(functi
     work: services.work
   })
   const spaceMemory = space === undefined ? undefined : { view: space.view, page: space.page }
-  const preparedSpace =
-    input.memory === undefined || spaceMemory?.page === undefined
-      ? undefined
-      : { ...spaceMemory, rendered: renderSpaceContext(spaceMemory.view, SPACE_ROOM) }
+  const frozen = input.frozenEpochSections ?? new Set<string>()
+  const needCore = !frozen.has("Core Memory")
+  const wantsIndex = input.includeIndex ?? input.reader === "owner"
+  const needIndex = wantsIndex && !frozen.has("Memory Index")
   const sources =
-    input.memory === undefined
+    input.memory === undefined || (!needCore && !needIndex)
       ? undefined
-      : yield* input.memory
-          .sources({
-            sessionId: input.sessionId,
-            ...(input.reader === "owner"
-              ? {
-                  recall: {
-                    query: input.query,
-                    ...(preparedSpace?.page === undefined
-                      ? {}
-                      : {
-                          sent: {
-                            pageId: preparedSpace.page.pageId,
-                            chars: preparedSpace.rendered.page?.sent ?? 0
-                          }
-                        })
-                  }
-                }
-              : {})
-          })
-          .pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Memory sources failed", {
-                sessionId: input.sessionId,
-                runId: input.runId,
-                cause
-              }).pipe(Effect.as(undefined))
-            )
+      : yield* input.memory.sources().pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Memory sources failed", {
+              sessionId: input.sessionId,
+              runId: input.runId,
+              cause
+            }).pipe(Effect.as(undefined))
           )
+        )
   const memoryContext = assembleMemoryContext({
     reader: input.reader,
     sources,
+    includeCore: needCore,
+    includeIndex: needIndex,
     space:
       spaceMemory === undefined
         ? undefined
-        : (preparedSpace ?? {
+        : {
             ...spaceMemory,
             rendered: renderSpaceContext(spaceMemory.view, SPACE_ROOM)
-          }),
-    revision: input.memory?.revision ?? null,
-    query: input.query
+          },
+    revision: input.memory?.revision ?? null
   })
   yield* Effect.logInfo("Memory block composed", {
     sessionId: input.sessionId,
@@ -520,12 +524,15 @@ export const prefetchTurnMemory = Effect.fn("Context.prefetchTurnMemory")(functi
 const assembleMemoryContext = ({
   reader,
   sources,
+  includeCore,
+  includeIndex,
   space,
-  revision,
-  query
+  revision
 }: {
   readonly reader: RunMemoryReader
   readonly sources: MemorySources | undefined
+  readonly includeCore: boolean
+  readonly includeIndex: boolean
   readonly space:
     | {
         readonly view: SpaceView
@@ -534,16 +541,18 @@ const assembleMemoryContext = ({
       }
     | undefined
   readonly revision: string | null
-  readonly query: string
 }): {
   readonly core: ReadonlyArray<RuntimeSection>
   readonly space: ReadonlyArray<RuntimeSection>
-  readonly recall: ReadonlyArray<RuntimeSection>
   readonly record: RunMemoryComposition
 } => {
-  const standing = sources?.standing(MEMORY_BUDGET.standing_page) ?? EMPTY_MEMORY
+  const standing = includeCore
+    ? (sources?.standing(MEMORY_BUDGET.standing_page) ?? EMPTY_MEMORY)
+    : EMPTY_MEMORY
+  const index = includeIndex
+    ? (sources?.index(MEMORY_INDEX_MAX_BYTES) ?? EMPTY_MEMORY)
+    : EMPTY_MEMORY
   const list = space?.page?.list(MEMORY_BUDGET.space_page_list)
-  const recall = reader === "owner" ? sources?.recall?.(MEMORY_BUDGET.recall) : undefined
   const spaceSource: ReadonlyArray<RunMemorySource> =
     space === undefined
       ? []
@@ -567,7 +576,10 @@ const assembleMemoryContext = ({
           }
         ]
   return {
-    core: textSection("Core Memory", standing.text),
+    core: [
+      ...textSection("Core Memory", standing.text, "epoch"),
+      ...textSection("Memory Index", index.text, "epoch")
+    ],
     space:
       space === undefined
         ? []
@@ -580,24 +592,15 @@ const assembleMemoryContext = ({
             },
             ...textSection("Space pages", list?.text)
           ],
-    recall: textSection("Memory recall", recall?.text, "turn"),
     record: {
       reader,
       revision:
         revision === null
           ? { kind: MEMORY_REVISION.unread }
           : { kind: MEMORY_REVISION.read, revision },
-      recall:
-        recall === undefined
-          ? { kind: MEMORY_RECALL.none }
-          : { kind: MEMORY_RECALL.searched, query: recallQuery(query) },
+      recall: { kind: MEMORY_RECALL.none },
       budget: MEMORY_BUDGET,
-      sources: [
-        ...standing.sources,
-        ...spaceSource,
-        ...(list?.sources ?? []),
-        ...(recall?.sources ?? [])
-      ]
+      sources: [...standing.sources, ...index.sources, ...spaceSource, ...(list?.sources ?? [])]
     }
   }
 }

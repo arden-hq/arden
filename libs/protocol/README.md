@@ -20,7 +20,7 @@ Each domain folder in `src/` has the same shape:
 - `<domain>Decoders` decodes a response. A bad response throws `ProtocolError`.
 - `schema.ts` holds the Effect schemas. `index.ts` holds the plain decoders, routes and types.
 
-Domains are `chat`, `sessions`, `runs`, `models`, `config`, `context`, `permissions`, `tools`, `skills`, `wiki`, `spaces`, `automations`, `inbox`, `google`, `mcp`, `storage`, `health`, `notifications`, `mobile`, `relay`, `local-models`, `embeddings` and more. Read `src/<domain>/index.ts` for the exact exports.
+Domains are `chat`, `sessions`, `runs`, `models`, `config`, `context`, `permissions`, `tools`, `skills`, `wiki`, `spaces`, `automations`, `inbox`, `google`, `mcp`, `storage`, `health`, `notifications`, `mobile`, `relay`, `local-models` and more. Read `src/<domain>/index.ts` for the exact exports.
 
 ## Example
 

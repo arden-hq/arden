@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { Effect } from "effect"
 import { checkChatEndpoint, providerCapabilities } from "../src/models/endpoints/chat.js"
-import { checkGeminiEmbeddingEndpoint } from "../src/embedding/gemini.js"
 import {
   makeOpenAiApiTranscription,
   OPENAI_API_BASE_URL
@@ -35,15 +34,10 @@ const jsonResponse = (body: unknown, status = 200): Response =>
 
 describe("unified providers", () => {
   it("declares exact capabilities per service", () => {
-    expect(providerCapabilities("openai")).toEqual([
-      "chat",
-      "embeddings",
-      "dictation",
-      "live_transcription"
-    ])
+    expect(providerCapabilities("openai")).toEqual(["chat", "dictation", "live_transcription"])
     expect(providerCapabilities("anthropic")).toEqual(["chat"])
-    expect(providerCapabilities("gemini")).toEqual(["chat", "embeddings"])
-    expect(providerCapabilities("openrouter")).toEqual(["chat", "embeddings"])
+    expect(providerCapabilities("gemini")).toEqual(["chat"])
+    expect(providerCapabilities("openrouter")).toEqual(["chat"])
     expect(providerCapabilities("llama.cpp")).toEqual(["chat"])
     expect(providerCapabilities("custom")).toEqual(["chat"])
   })
@@ -231,7 +225,7 @@ describe("unified providers", () => {
     })
   })
 
-  it("auto-discovers and verifies Gemini chat and native embeddings", async () => {
+  it("auto-discovers and verifies Gemini chat", async () => {
     const fetch: typeof globalThis.fetch = async (input, init) => {
       const url = String(input)
       const headers = new Headers(init?.headers)
@@ -404,16 +398,6 @@ describe("unified providers", () => {
     expect(customUrls).toEqual([
       "https://gemini-proxy.example/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse"
     ])
-
-    const dims = await Effect.runPromise(
-      checkGeminiEmbeddingEndpoint({
-        baseUrl: GEMINI_BASE_URL,
-        model: "gemini-embedding-2",
-        apiKey: "AIza-test",
-        fetch
-      })
-    )
-    expect(dims).toBe(2)
   })
 
   it("transcribes dictation through OpenAI API", async () => {

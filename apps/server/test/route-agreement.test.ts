@@ -9,7 +9,6 @@ import { contextRoutes } from "@arden-hq/protocol/context"
 import { spaceRoutes } from "@arden-hq/protocol/spaces"
 import { spaceContinuityRoutes } from "@arden-hq/protocol/spaces/continuity"
 import { workRoutes } from "@arden-hq/protocol/spaces/work"
-import { embeddingRoutes } from "@arden-hq/protocol/embeddings"
 import { googleRoutes } from "@arden-hq/protocol/google"
 import { healthRoutes } from "@arden-hq/protocol/health"
 import { inboxRoutes } from "@arden-hq/protocol/inbox"
@@ -141,17 +140,13 @@ const tables: Readonly<Record<string, RouteTable>> = {
     comment: () => workRoutes.comment(itemId),
     attachmentUpload: () => workRoutes.attachmentUpload(itemId)
   }),
-  embeddingRoutes: table(embeddingRoutes, {}),
   googleRoutes: table(googleRoutes, {
     oauth: () => googleRoutes.oauth("gmail"),
     disconnect: () => googleRoutes.disconnect("gmail", "account-1"),
     grant: () => googleRoutes.grant("account-1", "gmail_drafts")
   }),
   healthRoutes: table(healthRoutes, {}),
-  modelEndpointRoutes: table(modelEndpointRoutes, {
-    endpoint: () => modelEndpointRoutes.endpoint("search"),
-    check: () => modelEndpointRoutes.check("search")
-  }),
+  modelEndpointRoutes: table(modelEndpointRoutes, {}),
   inboxRoutes: table(inboxRoutes, {}),
   localModelsRoutes: table(localModelsRoutes, {
     install: () => localModelsRoutes.install("model-1"),

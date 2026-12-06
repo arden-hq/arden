@@ -6,23 +6,15 @@ import {
   ChatEndpointDraftRequestSchema,
   ChatEndpointIdSchema,
   ChatEndpointSaveResponseSchema,
-  MODEL_ENDPOINT_AUTH,
-  MODEL_ENDPOINT_SOURCE,
-  ModelEndpointDraftRequestSchema,
-  ModelEndpointSaveResponseSchema,
   ModelEndpointsResponseSchema,
   mapChatEndpointCheck,
   mapChatEndpointSave,
-  mapModelEndpointSave,
   mapModelEndpoints,
-  type ChatEndpointDraft,
-  type ModelEndpointDraft,
-  type ModelEndpointKind
+  type ChatEndpointDraft
 } from "./schema.js"
 
 export * from "./schema.js"
 
-const encodeDraftWire = strictEncoderFor(ModelEndpointDraftRequestSchema, "Invalid model endpoint")
 const encodeChatDraftWire = strictEncoderFor(ChatEndpointDraftRequestSchema, "Invalid model server")
 
 export const modelEndpointDecoders = {
@@ -30,11 +22,6 @@ export const modelEndpointDecoders = {
     ModelEndpointsResponseSchema,
     mapModelEndpoints,
     "Invalid model endpoints"
-  ),
-  save: projectedDecoderFor(
-    ModelEndpointSaveResponseSchema,
-    mapModelEndpointSave,
-    "Invalid model endpoint save result"
   ),
   chatSave: projectedDecoderFor(
     ChatEndpointSaveResponseSchema,
@@ -49,26 +36,6 @@ export const modelEndpointDecoders = {
 } as const
 
 export const modelEndpointRequests = {
-  draft: (draft: ModelEndpointDraft): string =>
-    encodeDraftWire(
-      draft.source === MODEL_ENDPOINT_SOURCE.provider
-        ? {
-            source: draft.source,
-            provider_id: draft.providerId,
-            model: draft.model
-          }
-        : {
-            source: draft.source,
-            base_url: draft.baseUrl,
-            format: draft.format,
-            model: draft.model,
-            input: draft.input,
-            auth:
-              draft.auth.kind === MODEL_ENDPOINT_AUTH.bearer
-                ? { kind: MODEL_ENDPOINT_AUTH.bearer, api_key: draft.auth.apiKey }
-                : draft.auth
-          }
-    ),
   chatDraft: (draft: ChatEndpointDraft): string =>
     encodeChatDraftWire(
       draft.service === CHAT_ENDPOINT_SERVICE.llamaCpp
@@ -100,8 +67,6 @@ const chatServerPath = routeFor(
 
 export const modelEndpointRoutes = {
   list: "/model-endpoints",
-  endpoint: (kind: ModelEndpointKind) => `/model-endpoints/${kind}`,
-  check: (kind: ModelEndpointKind) => `/model-endpoints/${kind}/check`,
   chatServers: "/model-endpoints/chat",
   chatServer: chatServerPath,
   chatCheck: "/model-endpoints/chat/check",

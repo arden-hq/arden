@@ -1,4 +1,7 @@
-import { SQLITE_MEMORY_FILENAME } from "./deps.js"
+import { stat, unlink } from "node:fs/promises"
+import { dirname, join, resolve } from "node:path"
+import { DatabaseSync } from "node:sqlite"
+import { SQLITE_MEMORY_FILENAME, SQLITE_SEARCH_FILENAME } from "./deps.js"
 import { OwnerPresenceStore } from "../presence/store.js"
 import { makeOwnerPresenceStore } from "./owner-update.js"
 import { Context, Effect, Layer } from "effect"
@@ -72,8 +75,9 @@ import { AutomationTriggers } from "../automations/triggers.js"
 import { AutomationQueue } from "../automations/queue.js"
 import { makeAutomationStores } from "./automations.js"
 import { MemoryCaptureStore } from "../memory/store.js"
-import { WikiEmbeddingStore } from "../memory/embedding-store.js"
-import { makeMemoryCaptureStore, makeWikiEmbeddingStore } from "./memory.js"
+import { makeMemoryCaptureStore } from "./memory.js"
+import { WikiReadStore } from "../wiki-reads/store.js"
+import { makeWikiReadStore } from "./wiki-reads.js"
 import { McpStore } from "../mcp/store.js"
 import { makeMcpStore } from "./mcp.js"
 import { PermissionStore } from "../permissions/store.js"
@@ -89,13 +93,8 @@ import { makeStoragePolicyStore, makeStorageSessionStore } from "./storage.js"
 import { StorageSessionStore } from "../storage/session-store.js"
 import { compactExpiredAgentSessions } from "./agent-retention.js"
 import { trimJournals } from "./journal-retention.js"
+import { IntelligenceSettingsStore, LimitSettingsStore } from "../settings/store.js"
 import {
-  EmbeddingSettingsStore,
-  IntelligenceSettingsStore,
-  LimitSettingsStore
-} from "../settings/store.js"
-import {
-  makeEmbeddingSettingsStore,
   makeIntelligenceSettingsStore,
   makeLimitSettingsStore,
   makeModelEndpointStore
@@ -120,7 +119,6 @@ import { makeWriter, READER_CONNECTIONS, type PersistenceDeps } from "./deps.js"
 import { installCapture } from "./tells/capture.js"
 import { makeTellAtCommit } from "./tells/tell.js"
 import type { UnitOfWork } from "../unit-of-work.js"
-import { initializeSearchIndex } from "./search.js"
 import { sqliteWriterLayer } from "./writer-client.js"
 import { makeSqliteThreadClient } from "@arden-hq/sqlite-thread"
 import { ManagedOutputLifecycleStore } from "../managed-output/lifecycle-store.js"
@@ -162,7 +160,6 @@ interface BuiltStores {
   readonly catalog: ModelCatalog["Service"]
   readonly intelligence: IntelligenceSettingsStore["Service"]
   readonly limits: LimitSettingsStore["Service"]
-  readonly embeddingSettings: EmbeddingSettingsStore["Service"]
   readonly modelEndpoints: ModelEndpointStore["Service"]
   readonly models: ModelStore["Service"]
   readonly storagePolicy: StoragePolicyStore["Service"]
@@ -191,8 +188,6 @@ const persistencePorts = (built: BuiltStores) => {
           Effect.andThen(trimJournals({ ...deps, policy: storagePolicy })),
           Effect.asVoid
         ),
-        fillSearchIndex: Effect.void,
-        keepSearchIndexCurrent: Effect.void,
         snapshot: deps.writer.snapshot,
         consistentRead: writes.runInteractive,
         drain: writes.flush
@@ -244,7 +239,7 @@ const persistencePorts = (built: BuiltStores) => {
     Context.make(ContextCompactionStore, makeContextCompactionStore(deps)),
     Context.make(ReaderPositions, makeReaderPositions(deps)),
     Context.make(MemoryCaptureStore, makeMemoryCaptureStore(deps)),
-    Context.make(WikiEmbeddingStore, makeWikiEmbeddingStore(deps)),
+    Context.make(WikiReadStore, makeWikiReadStore(deps)),
     Context.make(McpStore, makeMcpStore(deps)),
     Context.make(PermissionStore, makePermissionStore(deps)),
     Context.make(PermissionRules, makePermissionRules(deps)),
@@ -253,7 +248,6 @@ const persistencePorts = (built: BuiltStores) => {
     Context.make(StorageSessionStore, makeStorageSessionStore(deps, built.filename)),
     Context.make(IntelligenceSettingsStore, intelligence),
     Context.make(LimitSettingsStore, built.limits),
-    Context.make(EmbeddingSettingsStore, built.embeddingSettings),
     Context.make(ModelEndpointStore, built.modelEndpoints),
     Context.make(UsageStore, built.usage),
     Context.make(RelayStore, built.relay),
@@ -271,6 +265,78 @@ const persistencePorts = (built: BuiltStores) => {
 export type SqlitePersistence =
   ReturnType<typeof persistencePorts> extends Context.Context<infer Ports> ? Ports : never
 
+const LEGACY_SEARCH_SIGNATURE_TABLES: ReadonlySet<string> = new Set([
+  "wiki_embedding_indexes",
+  "wiki_embedding_pages",
+  "wiki_embedding_chunks",
+  "transcript_cursor",
+  "transcript_rebuild",
+  "wiki_search_chunks",
+  "wiki_chunks",
+  "wiki_fts"
+])
+
+const KNOWN_LEGACY_SEARCH_TABLES: ReadonlySet<string> = new Set([
+  ...LEGACY_SEARCH_SIGNATURE_TABLES,
+  "search_meta",
+  "wiki_fts_data",
+  "wiki_fts_idx",
+  "wiki_fts_content",
+  "wiki_fts_docsize",
+  "wiki_fts_config",
+  "session_messages_fts",
+  "session_messages_fts_data",
+  "session_messages_fts_idx",
+  "session_messages_fts_content",
+  "session_messages_fts_docsize",
+  "session_messages_fts_config",
+  "embedding_models",
+  "search_migrations",
+  "effect_sql_migrations",
+  "_migrations"
+])
+
+const isRetiredLegacySearchDb = (candidatePath: string): boolean => {
+  try {
+    const db = new DatabaseSync(candidatePath, { readOnly: true })
+    try {
+      const rows = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()
+      const names = rows
+        .flatMap((row) => (typeof row.name === "string" ? [row.name] : []))
+        .filter((name) => !name.startsWith("sqlite_"))
+      if (names.length === 0) return false
+      const hasSignature = names.some((name) => LEGACY_SEARCH_SIGNATURE_TABLES.has(name))
+      return hasSignature && names.every((name) => KNOWN_LEGACY_SEARCH_TABLES.has(name))
+    } finally {
+      db.close()
+    }
+  } catch {
+    return false
+  }
+}
+
+const sameFileIdentity = async (left: string, right: string): Promise<boolean> => {
+  if (resolve(left) === resolve(right)) return true
+  const [a, b] = await Promise.all([
+    stat(left).catch(() => undefined),
+    stat(right).catch(() => undefined)
+  ])
+  return a !== undefined && b !== undefined && a.dev === b.dev && a.ino === b.ino
+}
+
+const overlapsActiveDatabase = async (
+  candidates: ReadonlyArray<string>,
+  primaryFilename: string
+): Promise<boolean> => {
+  const activeFiles = ["", "-wal", "-shm"].map((suffix) => `${primaryFilename}${suffix}`)
+  for (const candidate of candidates) {
+    for (const active of activeFiles) {
+      if (await sameFileIdentity(candidate, active)) return true
+    }
+  }
+  return false
+}
+
 export const sqliteStoresOnWriter = (
   options: SqlitePersistenceOptions
 ): Layer.Layer<
@@ -286,10 +352,39 @@ export const sqliteStoresOnWriter = (
       const chatRules = yield* ChatRules
       const diagnostics = yield* Diagnostics
       yield* initializeSchema(sql)
-      yield* initializeSearchIndex(sql, options.filename).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.mapError((cause) => initError("Could not initialize the search database", cause))
-      )
+      if (options.filename !== SQLITE_MEMORY_FILENAME) {
+        const searchFile = join(dirname(options.filename), SQLITE_SEARCH_FILENAME)
+        const targets = ["", "-wal", "-shm"].map((suffix) => `${searchFile}${suffix}`)
+        const shouldRemove = yield* Effect.promise(async () => {
+          if (await overlapsActiveDatabase(targets, options.filename)) return false
+          return isRetiredLegacySearchDb(searchFile)
+        })
+        if (shouldRemove) {
+          yield* Effect.forEach(
+            targets,
+            (file) =>
+              Effect.tryPromise({
+                try: () => unlink(file),
+                catch: (cause) => cause
+              }).pipe(
+                Effect.catch((cause) => {
+                  if (
+                    typeof cause === "object" &&
+                    cause !== null &&
+                    "code" in cause &&
+                    cause.code === "ENOENT"
+                  )
+                    return Effect.void
+                  return Effect.logWarning("Could not remove retired search database file", {
+                    file,
+                    cause
+                  })
+                })
+              ),
+            { discard: true }
+          )
+        }
+      }
       const record = options.record
       if (record !== undefined) yield* recordDataVersion(record.storage, record.version)
       yield* installCapture(sql).pipe(
@@ -324,11 +419,6 @@ export const sqliteStoresOnWriter = (
       const intelligence = yield* makeIntelligenceSettingsStore({ writer }).pipe(
         Effect.mapError((cause) =>
           initError("Could not construct intelligence settings storage", cause)
-        )
-      )
-      const embeddingSettings = yield* makeEmbeddingSettingsStore({ writer }).pipe(
-        Effect.mapError((cause) =>
-          initError("Could not construct embedding settings storage", cause)
         )
       )
       const modelEndpoints = yield* makeModelEndpointStore({ writer }).pipe(
@@ -377,7 +467,6 @@ export const sqliteStoresOnWriter = (
         catalog,
         intelligence,
         limits,
-        embeddingSettings,
         modelEndpoints,
         models,
         storagePolicy,

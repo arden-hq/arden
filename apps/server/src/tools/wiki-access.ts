@@ -4,6 +4,7 @@ import { Array as Arr, Effect, Schema } from "effect"
 
 import type { CallEffects } from "../execution/tool-effect.js"
 import { boundary, VERDICT, type Target } from "../execution/decide.js"
+import { KNOWLEDGE_PAGE_SOFT_CHARS } from "../memory/core-memory.js"
 import type { RunQueries } from "../persistence/runs/queries.js"
 import type { SessionQueries } from "../persistence/sessions/queries.js"
 import type { WikiLocationAuthority } from "../wiki/authority.js"
@@ -28,7 +29,7 @@ import { writeIdentity, type WikiWriteIdentity } from "./wiki-identity.js"
 import { pageReceipt, pagesReceipt } from "./wiki-records.js"
 
 export const MAX_WIKI_CONTENT_CHARS = 40_000
-export const WIKI_PAGE_BUDGET_CHARS = 32_000
+export const WIKI_PAGE_BUDGET_CHARS = KNOWLEDGE_PAGE_SOFT_CHARS
 
 export const WikiPathSchema = Schema.NonEmptyString.check(Schema.isMaxLength(4_096)).annotate({
   description: "Exact relative POSIX .md path of the wiki page, such as 'projects/dex.md'."

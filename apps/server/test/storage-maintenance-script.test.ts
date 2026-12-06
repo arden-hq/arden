@@ -6,7 +6,6 @@ import { DatabaseSync } from "node:sqlite"
 import { afterEach, describe, expect, it } from "vitest"
 
 import { databaseSchema } from "../src/persistence/schema/database.js"
-import { searchSchemaSection } from "../src/persistence/schema/search.js"
 
 const script = join(import.meta.dirname, "..", "scripts", "storage-maintenance.mjs")
 const roots: string[] = []
@@ -21,9 +20,6 @@ const dataRoot = (): string => {
   const database = new DatabaseSync(join(root, "arden.db"))
   try {
     for (const statement of databaseSchema.statements) database.exec(statement)
-    database.prepare("ATTACH DATABASE ? AS search").run(join(root, "search.sqlite"))
-    for (const statement of searchSchemaSection.statements) database.exec(statement)
-    database.exec(`PRAGMA search.user_version = ${String(searchSchemaSection.version)}`)
   } finally {
     database.close()
   }
@@ -42,8 +38,7 @@ describe("storage maintenance script", () => {
         messages: 0,
         indexed: 0,
         schemaObjects: expect.any(Number)
-      },
-      search: { version: searchSchemaSection.version }
+      }
     }
     for (const command of [
       ["storage", "check"],

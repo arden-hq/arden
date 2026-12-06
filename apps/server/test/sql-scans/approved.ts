@@ -32,5 +32,11 @@ export const APPROVED_SCANS: ReadonlyArray<ApprovedScan> = [
     table: "run_sidecars",
     reason:
       "Counts the old Memory Capture marks the capture backlog backfill has left, for the Storage page. Asked only while that backfill is unfinished."
+  },
+  {
+    id: "4b35e3850da5",
+    table: "sessions",
+    reason:
+      "Bounded newest-first session_list with include_archived=true walks idx_sessions_activity in reverse and stops after LIMIT."
   }
 ]

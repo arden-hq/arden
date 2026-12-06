@@ -3,12 +3,7 @@ import { createTool, createToolset, type ToolResult } from "@arden-hq/loop"
 import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import type { ServerToolRun } from "../src/chat/runner-contract.js"
-import {
-  GRANITE_GGUF_ID,
-  LOCAL_EMBEDDING_MODELS,
-  LOCAL_MODEL_CATALOG
-} from "../src/local-models/catalog.js"
-import { renderModelsPreset } from "../src/local-models/llama-server.js"
+import { LOCAL_MODEL_CATALOG } from "../src/local-models/catalog.js"
 import type { ModelCatalog } from "../src/models/catalog.js"
 import {
   StructuredCompletionError,
@@ -34,16 +29,8 @@ import { withTempDatabase } from "./fixtures/temp-database.js"
 import { CHAT_WRITE_START, ChatWriteStore } from "../src/persistence/chat/store.js"
 
 describe("I-13c safety facts", () => {
-  it("keeps Granite 97M local embedding catalog and LlamaServer preset intact", () => {
-    expect(LOCAL_MODEL_CATALOG.map((model) => model.id)).toEqual([GRANITE_GGUF_ID])
-    expect(LOCAL_EMBEDDING_MODELS.map((model) => model.id)).toEqual([GRANITE_GGUF_ID])
-    const manifest = LOCAL_EMBEDDING_MODELS[0]
-    expect(manifest).toBeDefined()
-    if (manifest === undefined) return
-    const preset = renderModelsPreset([{ manifest, directory: "/tmp/models/granite" }])
-    expect(preset).toContain(`[${GRANITE_GGUF_ID}]`)
-    expect(preset).toContain("embeddings = true")
-    expect(preset).toContain("pooling = cls")
+  it("removes bundled Granite local embedding model from the catalog", () => {
+    expect(LOCAL_MODEL_CATALOG).toEqual([])
   })
 
   it("routes screenshots via StructuredCompletion helper role", async () => {

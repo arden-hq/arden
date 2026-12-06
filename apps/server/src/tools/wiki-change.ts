@@ -53,6 +53,7 @@ const renderWikiChange = (change: WikiChangeRead): string => {
   const lines = [
     "# Memory change",
     `Saved ${change.timestamp} by ${CHANGE_SOURCES[change.source]}. Reason: ${change.reason.replace(/\s+/gu, " ").trim()}`,
+    "This is a saved revision diff, not a page's current text. Use wiki_read_page(path=...) to read a page's current body.",
     "",
     `## Pages (${change.pages.length})`,
     ...listed.map((page) =>

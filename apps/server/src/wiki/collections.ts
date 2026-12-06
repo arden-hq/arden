@@ -1,11 +1,11 @@
 import { PATH_SEGMENT, RESOURCE_STATE } from "@arden-hq/revisions/effect"
 import { WIKI_PAGE_LIFECYCLE, WIKI_REPORT_FIELDS } from "@arden-hq/protocol/wiki"
 import { byteLength, clipLine } from "@arden-hq/std/text"
-import { parseCalendarDay } from "@arden-hq/std/time"
 import type { Nodes } from "mdast"
 import { fromMarkdown } from "mdast-util-from-markdown"
 import { posix } from "node:path"
 
+import { extractCalendarDay } from "./dated.js"
 import { isReadme, normal, wikiPageSummary, type ParsedWikiPage } from "./page.js"
 import { activeRunPages, type PageRecord, type RunPage } from "./snapshot.js"
 
@@ -107,11 +107,7 @@ export const recordFolders = (pages: ReadonlyArray<PageRecord>): RecordFolders =
   return folders
 }
 
-const DAY_PREFIX = /^(\d{4}-\d{2}-\d{2})(?:$|[^\d])/u
-const dayOfName = (path: string): string | undefined => {
-  const day = DAY_PREFIX.exec(posix.basename(path, posix.extname(path)))?.[1]
-  return day !== undefined && parseCalendarDay(day) !== undefined ? day : undefined
-}
+const dayOfName = (path: string): string | undefined => extractCalendarDay(path, "leading")
 
 export const pageKind = (folders: RecordFolders, path: string): PageKind => {
   const own = folders.get(normal(posix.dirname(path)))

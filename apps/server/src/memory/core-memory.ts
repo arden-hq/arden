@@ -35,6 +35,9 @@ export const createRefusal = (
 
 const STANDING_PAGE_LIMIT_CHARS = 9_000
 
+export const KNOWLEDGE_PAGE_SOFT_CHARS = 16_000
+export const KNOWLEDGE_PAGE_HARD_CHARS = 28_000
+
 const CONDENSE_BEFORE_FULL_AT_SHARE = 0.9
 const CONDENSE_TO_SHARE_LEAVING_HEADROOM = 0.8
 
@@ -92,6 +95,15 @@ export const pageLimitRefusal = (
         `(${over.chars - target} less) so later updates fit. Trimming a few words will not do it. ` +
         `${CORE_CONDENSE_ADVICE} Then retry with the new fact included.`
 }
+
+export const knowledgePageLimitRefusal = (
+  path: string,
+  chars: number,
+  limit = KNOWLEDGE_PAGE_HARD_CHARS
+): string =>
+  `${path} would have ${chars} characters; knowledge pages are capped at ${limit} characters ` +
+  `(soft target ${KNOWLEDGE_PAGE_SOFT_CHARS}). Nothing was saved. Condense repetition or split ` +
+  `a distinct subject into its own page with a link, then retry.`
 
 export const crowdedCorePages = (
   pages: ReadonlyArray<{

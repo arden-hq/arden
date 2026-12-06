@@ -100,6 +100,8 @@ const INPUT_SOURCES: Readonly<Record<string, ReadonlyArray<ToolInputSource>>> = 
   workflow_get: inputs(["workflow_ref", "code_mode"]),
   workflow_retry: sameTools(["workflow_ref", "expected_version"], "workflow_get"),
   workflow_cancel: inputs(["workflow_ref", "workflow_get"]),
+  session_read: inputs(["session_ref", "session_list", "session_search_transcripts"]),
+  session_search_transcripts: sessionRefSources,
   session_send_message: sessionRefSources,
   session_rename: sessionRefSources,
   forward_message: sessionRefSources,

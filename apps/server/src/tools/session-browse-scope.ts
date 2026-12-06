@@ -1,7 +1,8 @@
 import { quoted } from "@arden-hq/std/count"
+import { machineTimeZone, parseCalendarDay } from "@arden-hq/std/time"
 import { ToolExecutionError } from "@arden-hq/loop"
 import { SPACE_KIND } from "@arden-hq/protocol/spaces"
-import { Effect, Schema } from "effect"
+import { DateTime, Effect, Option, Schema } from "effect"
 import { boundary, CHAT_BROWSE_SCOPE, VERDICT } from "../execution/decide.js"
 import { recordApplied, type CallEffects } from "../execution/tool-effect.js"
 import { STORE_REASON } from "../persistence/errors.js"
@@ -110,6 +111,67 @@ export const seesEveryChat = (
   (header.spaceKind === SPACE_KIND.main &&
     boundary(run.authority, { kind: "chat_browse", scope: CHAT_BROWSE_SCOPE.allSpaces }).kind ===
       VERDICT.allow)
+
+const ISO_DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/u
+const ISO_TIMESTAMP_FORMAT =
+  /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})$/u
+
+const parseDateBound = (
+  raw: string,
+  bound: "after" | "before",
+  timezone: string = machineTimeZone()
+): string | undefined => {
+  const trimmed = raw.trim()
+  if (ISO_DATE_ONLY.test(trimmed)) {
+    if (parseCalendarDay(trimmed) === undefined) return undefined
+    const zoned = DateTime.makeZoned(
+      `${trimmed}T${bound === "after" ? "00:00:00.000" : "23:59:59.999"}`,
+      { timeZone: timezone, adjustForTimeZone: true }
+    )
+    return Option.isSome(zoned) ? DateTime.formatIso(DateTime.toUtc(zoned.value)) : undefined
+  }
+  if (!ISO_TIMESTAMP_FORMAT.test(trimmed)) return undefined
+  if (parseCalendarDay(trimmed.slice(0, 10)) === undefined) return undefined
+  const parsed = DateTime.make(trimmed)
+  return Option.isSome(parsed) ? DateTime.formatIso(parsed.value) : undefined
+}
+
+export const resolveDateRange = (input: {
+  readonly after?: string | undefined
+  readonly before?: string | undefined
+  readonly withinDays?: number | undefined
+}): { readonly after?: string; readonly before?: string } => {
+  const afterIso = input.after === undefined ? undefined : parseDateBound(input.after, "after")
+  if (input.after !== undefined && afterIso === undefined)
+    throw toolRefusal("Provide a valid ISO date or timestamp for after.", "Invalid after date")
+  const beforeIso = input.before === undefined ? undefined : parseDateBound(input.before, "before")
+  if (input.before !== undefined && beforeIso === undefined)
+    throw toolRefusal("Provide a valid ISO date or timestamp for before.", "Invalid before date")
+  const withinIso =
+    input.withinDays === undefined
+      ? undefined
+      : DateTime.formatIso(DateTime.subtract(DateTime.nowUnsafe(), { days: input.withinDays }))
+  let after = withinIso
+  if (afterIso !== undefined) {
+    if (after === undefined) after = afterIso
+    else if (
+      DateTime.toEpochMillis(DateTime.makeUnsafe(afterIso)) >
+      DateTime.toEpochMillis(DateTime.makeUnsafe(after))
+    )
+      after = afterIso
+  }
+  if (
+    after !== undefined &&
+    beforeIso !== undefined &&
+    DateTime.toEpochMillis(DateTime.makeUnsafe(after)) >
+      DateTime.toEpochMillis(DateTime.makeUnsafe(beforeIso))
+  )
+    throw toolRefusal("The after date must be on or before the before date.", "Invalid date range")
+  return {
+    ...(after === undefined ? {} : { after }),
+    ...(beforeIso === undefined ? {} : { before: beforeIso })
+  }
+}
 
 export const unknownSession = (sessionRef: string): ToolExecutionError =>
   toolRefusal(

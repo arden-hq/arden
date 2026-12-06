@@ -5,12 +5,13 @@ import {
   type ManagedFileRepositoryOptions
 } from "@arden-hq/revisions/effect"
 import { WIKI_PAGE_LIFECYCLE } from "@arden-hq/protocol/wiki"
-import { Context, Effect, Layer, Scope } from "effect"
+import { Context, Effect, Layer, Option, Scope } from "effect"
 import { randomUUID } from "node:crypto"
 import { readdir } from "node:fs/promises"
 import { posix, resolve } from "node:path"
 
 import { SpaceStore } from "../persistence/spaces/store.js"
+import { WikiReadStore } from "../persistence/wiki-reads/store.js"
 import { PROMPTS } from "../prompts/catalog.js"
 import { Diagnostics } from "../runtime/diagnostics.js"
 import { ServerLifecycle } from "../runtime/lifecycle.js"
@@ -222,6 +223,13 @@ const make = Effect.fn("Wiki.make")(function* (
   const imports = makeWikiImportMethods(changes)
   const contentSteps = makeWikiContentStepMethods(repository, changes)
   const forgetting = makeWikiForgetMethods(changes)
+  const wikiReads = Option.getOrUndefined(yield* Effect.serviceOption(WikiReadStore))
+  const maintenance = makeWikiMaintenanceMethods(repository, {
+    commitPoint: point,
+    wikiReads,
+    pageTimes: listing.pageTimes,
+    spaces
+  })
 
   yield* diagnostics.startupPhase("wiki_ready")
   return Wiki.of({
@@ -233,7 +241,7 @@ const make = Effect.fn("Wiki.make")(function* (
     createRulesPage: notifyAfter((body: string) => createRulesPage(point, body)),
     checkOutsideEdits: outsideEdits.check,
     outsideEditState: outsideEdits.state,
-    prepareMaintenance: makeWikiMaintenanceMethods(repository).prepare,
+    prepareMaintenance: maintenance.prepare,
     create: notifyAfter(mutations.create),
     createDirectory: notifyAfter(mutations.createDirectory),
     ensureSpacePage: notifyAfter(mutations.ensureSpacePage),

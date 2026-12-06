@@ -15,7 +15,7 @@ import {
 
 export const RUNTIME_SECTION = { text: "text", space: "space", direction: "direction" } as const
 
-export const SECTION_LIFETIME = { state: "state", turn: "turn" } as const
+export const SECTION_LIFETIME = { state: "state", epoch: "epoch", turn: "turn" } as const
 
 export const isRuntimeContextSource = (source: unknown): source is "runtime" => source === "runtime"
 
@@ -58,6 +58,7 @@ export interface RuntimeContext {
 const RuntimeStateSchema = Schema.Struct({
   sections: Schema.Record(Schema.String, Schema.String),
   turn: Schema.Record(Schema.String, Schema.String),
+  epoch: Schema.optionalKey(Schema.Array(Schema.String)),
   space: Schema.optionalKey(Schema.Struct({ key: Schema.String, facts: SpaceFactsSchema })),
   direction: Schema.optionalKey(TaskDirectionReceiptSchema)
 })
@@ -83,7 +84,7 @@ export const runtimeUpdate = ({
   readonly current: RuntimeContext
   readonly endNoteDue: boolean
 }): RuntimeUpdate | undefined => {
-  const state = runtimeState(current)
+  const state = runtimeState(current, presented)
   if (presented === undefined) {
     if (current.sections.length === 0 && current.endNote === undefined) return undefined
     return {
@@ -141,6 +142,7 @@ const sectionChanges = (
   presented: RuntimeState,
   current: RuntimeContext
 ): ReadonlyArray<string> => {
+  const frozenKeys = new Set(presented.epoch ?? [])
   const present = new Set(current.sections.map((section) => section.key))
   const changed = current.sections.flatMap((section) => {
     if (section.kind === RUNTIME_SECTION.direction)
@@ -152,6 +154,11 @@ const sectionChanges = (
         (text) => text !== undefined
       )
     }
+    if (section.lifetime === SECTION_LIFETIME.epoch) {
+      if (frozenKeys.has(section.key) || presented.sections[section.key] !== undefined) return []
+      return [section.text]
+    }
+    if (frozenKeys.has(section.key)) return []
     const before =
       section.lifetime === SECTION_LIFETIME.state
         ? presented.sections[section.key]
@@ -162,23 +169,42 @@ const sectionChanges = (
     ...Object.keys(presented.sections),
     ...(presented.space === undefined ? [] : [presented.space.key])
   ]
-    .filter((key) => !present.has(key))
+    .filter((key) => !present.has(key) && !frozenKeys.has(key))
     .map((key) => `## ${key}\n\nNo longer applies.`)
   return [...changed, ...removed]
 }
 
-const runtimeState = (context: RuntimeContext): RuntimeState => {
+const runtimeState = (
+  context: RuntimeContext,
+  presented: RuntimeState | undefined
+): RuntimeState => {
   const space = context.sections.find((section) => section.kind === RUNTIME_SECTION.space)
   const direction = context.sections.find((section) => section.kind === RUNTIME_SECTION.direction)
+  const epochSet = new Set<string>(presented?.epoch ?? [])
+  for (const section of context.sections) {
+    if (section.kind === RUNTIME_SECTION.text && section.lifetime === SECTION_LIFETIME.epoch)
+      epochSet.add(section.key)
+  }
+  const epochKeys = [...epochSet]
+  const sectionEntries = new Map<string, string>()
+  if (presented !== undefined) {
+    for (const key of epochKeys) {
+      const prior = presented.sections[key]
+      if (prior !== undefined) sectionEntries.set(key, prior)
+    }
+  }
+  for (const section of context.sections) {
+    if (section.kind === RUNTIME_SECTION.direction) {
+      sectionEntries.set(section.key, digest(section.text))
+    } else if (section.kind === RUNTIME_SECTION.text) {
+      if (section.lifetime === SECTION_LIFETIME.state && !epochSet.has(section.key))
+        sectionEntries.set(section.key, digest(section.text))
+      else if (section.lifetime === SECTION_LIFETIME.epoch && !sectionEntries.has(section.key))
+        sectionEntries.set(section.key, digest(section.text))
+    }
+  }
   return {
-    sections: Object.fromEntries(
-      context.sections.flatMap((section) =>
-        (section.kind === RUNTIME_SECTION.text && section.lifetime === SECTION_LIFETIME.state) ||
-        section.kind === RUNTIME_SECTION.direction
-          ? [[section.key, digest(section.text)]]
-          : []
-      )
-    ),
+    sections: Object.fromEntries(sectionEntries),
     turn: Object.fromEntries(
       context.sections.flatMap((section) =>
         section.kind === RUNTIME_SECTION.text && section.lifetime === SECTION_LIFETIME.turn
@@ -186,6 +212,7 @@ const runtimeState = (context: RuntimeContext): RuntimeState => {
           : []
       )
     ),
+    ...(epochKeys.length === 0 ? {} : { epoch: epochKeys }),
     ...(space === undefined ? {} : { space: { key: space.key, facts: spaceFacts(space.space) } }),
     ...(direction === undefined ? {} : { direction: direction.receipt })
   }

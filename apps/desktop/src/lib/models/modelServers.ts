@@ -19,7 +19,6 @@ import {
   unreachableWords,
   type CheckWords
 } from "@/lib/models/endpointCheck";
-import { ENDPOINT_PRESETS } from "@/lib/models/endpointForm";
 
 export const SERVER_SERVICES: ReadonlyArray<ChatEndpointService> = [
   "openai",
@@ -33,7 +32,7 @@ export const SERVER_SERVICE_LABEL: Record<ChatEndpointService, string> = {
   openai: "OpenAI",
   anthropic: "Anthropic",
   gemini: "Gemini",
-  openrouter: ENDPOINT_PRESETS.openrouter.label,
+  openrouter: "OpenRouter",
   "llama.cpp": "llama.cpp",
   custom: "Custom"
 };
@@ -43,7 +42,7 @@ const SERVICE_ADDRESS: Record<ChatEndpointService, string> = {
   openai: "https://api.openai.com/v1",
   anthropic: "https://api.anthropic.com/v1",
   gemini: "https://generativelanguage.googleapis.com/v1beta",
-  openrouter: ENDPOINT_PRESETS.openrouter.url,
+  openrouter: "https://openrouter.ai/api/v1",
   "llama.cpp": LLAMA_CPP_ADDRESS,
   custom: ""
 };

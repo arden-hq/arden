@@ -10,28 +10,22 @@ import {
 import { countOf } from "@arden-hq/std/count"
 import { Effect, Option, Schema } from "effect"
 
-import { WikiEmbeddingIndex, type SemanticMemoryMatch } from "../embedding/wiki-index.js"
+import { ACTOR } from "../execution/authority.js"
 import { readChangeCall } from "../lib/memory-link.js"
 import { STANDING_LIMIT_NOTE } from "../memory/core-memory.js"
-import { searchTerms } from "../memory/lexical-score.js"
-import { rankMemoryPages } from "../memory/retrieval.js"
 import { AutomationCatalog } from "../persistence/automations/catalog.js"
 import { RunQueries } from "../persistence/runs/queries.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { SpaceStore } from "../persistence/spaces/store.js"
+import { WikiReadStore } from "../persistence/wiki-reads/store.js"
 import { WorkStore } from "../persistence/work/store.js"
 import { WIKI_LINE_ORIGIN } from "../wiki/change.js"
 import { decodeWikiOrigin, wikiOriginChat, wikiOriginSource } from "../wiki/origin.js"
 import { loadPageAges } from "../wiki/page-age.js"
 import { formatWikiPage } from "../wiki/page.js"
+import { searchWikiPages } from "../wiki/search.js"
 import { Wiki } from "../wiki/service.js"
-import {
-  activeRunPages,
-  pageLifecycle,
-  type PageRecord,
-  type RunPage,
-  type Snapshot
-} from "../wiki/snapshot.js"
+import { pageLifecycle, type PageRecord, type Snapshot } from "../wiki/snapshot.js"
 import { boundedDiff } from "./bounded-diff.js"
 import { chatLinkOf } from "./call-receipt.js"
 import { defineServerTool, type ServerTool } from "./define.js"
@@ -44,7 +38,6 @@ import {
   optTrim,
   params,
   runEffect,
-  runTool,
   strField,
   trimField
 } from "./tool-kit.js"
@@ -75,66 +68,8 @@ import {
   writtenPageData
 } from "./wiki-records.js"
 
-const MAX_SNIPPET_CHARS = 280
-
 const cleanActorLabel = (actor: string): string =>
   /^Automation\s+\S+$/u.test(actor) ? "Automation" : actor
-
-const snippetWindow = (text: string, at: number): string => {
-  if (text.length <= MAX_SNIPPET_CHARS) return text
-  const start = Math.max(0, at < 0 ? 0 : at - Math.floor(MAX_SNIPPET_CHARS / 3))
-  const end = Math.min(text.length, start + MAX_SNIPPET_CHARS)
-  return `${start === 0 ? "" : "…"}${text.slice(start, end)}${end === text.length ? "" : "…"}`
-}
-
-const searchSnippet = (body: string, query: string, terms: ReadonlySet<string>): string => {
-  const collapsed = body.trim().split(/\s+/).join(" ")
-  const text = collapsed.toLowerCase()
-  const phraseAt = text.indexOf(query)
-  if (phraseAt >= 0) return snippetWindow(collapsed, phraseAt)
-  const wordAt = [...terms]
-    .map((term) => text.indexOf(term))
-    .filter((at) => at >= 0)
-    .reduce((first, at) => Math.min(first, at), Number.POSITIVE_INFINITY)
-  return snippetWindow(collapsed, Number.isFinite(wordAt) ? wordAt : 0)
-}
-
-const phraseTier = (record: RunPage, query: string): number | undefined => {
-  const fields = [
-    record.resource.path.toLowerCase(),
-    record.page.title.toLowerCase(),
-    ...record.page.aliases.map((alias) => alias.toLowerCase())
-  ]
-  if (fields.includes(query)) return 0
-  if (fields.some((field) => field.includes(query))) return 1
-  return record.page.body.toLowerCase().includes(query) ? 2 : undefined
-}
-
-export const searchPages = (
-  pages: ReadonlyArray<RunPage>,
-  text: string,
-  limit: number,
-  semanticMatches: ReadonlyArray<SemanticMemoryMatch> = []
-): ReadonlyArray<{ readonly record: RunPage; readonly snippet: string }> => {
-  const query = text.toLowerCase().trim()
-  const terms = searchTerms(query)
-  const phraseMatches = pages
-    .flatMap((record) => {
-      const tier = phraseTier(record, query)
-      return tier === undefined ? [] : [{ record, tier }]
-    })
-    .sort((a, b) => a.tier - b.tier || a.record.resource.path.localeCompare(b.record.resource.path))
-    .map(({ record }) => record.page.pageId)
-  return rankMemoryPages({ pages, queryTerms: terms, semanticMatches, phraseMatches })
-    .slice(0, limit)
-    .map(({ record, excerpt }) => ({
-      record,
-      snippet:
-        excerpt === undefined
-          ? searchSnippet(record.page.body, query, terms)
-          : snippetWindow(excerpt.trim().split(/\s+/).join(" "), 0)
-    }))
-}
 
 const patchedBody = (
   record: PageRecord,
@@ -278,28 +213,33 @@ const lineOriginOutput = async (
 const makeWikiOperationTools = ({
   wiki,
   runs,
-  embeddings,
   sessions,
   spaces,
   work,
-  automations
+  automations,
+  wikiReads
 }: Omit<WikiProseLookups, "sessions"> & {
   readonly wiki: Wiki["Service"]
   readonly runs: Pick<RunQueries["Service"], "get" | "cause">
-  readonly embeddings: Pick<WikiEmbeddingIndex["Service"], "search">
   readonly sessions: Sessions
+  readonly wikiReads?: WikiReadStore["Service"] | undefined
 }): ReadonlyArray<ServerTool> => [
   defineServerTool({
     name: "wiki_search",
     summary: "Searches memory.",
     discovery: "always_loaded",
     description:
-      "Search Memory pages. Write what you are looking for in a few words; pages are found by their words and by their meaning, best match first, and the query does not have to appear as an exact phrase. Each result says how long ago the page last changed. Read a result before changing it.",
+      "Search Memory pages by keywords, quoted phrases, paths, or simple regex (such as `foo|bar`). Optional `directory` scopes the search to one folder. Best matches come first with line-numbered snippets (`L42: ...`) and relative page age. Read a result before changing it.",
     parameters: params({
       query: trimField(
-        "What to look for: a few words, a name, a path, or an exact phrase.",
+        "What to look for: keywords, a name, a path, a quoted phrase, or a simple regex pattern.",
         1,
         512
+      ),
+      directory: optTrim(
+        "Optional relative directory prefix to narrow the search, such as 'projects' or 'people/'.",
+        1,
+        4_096
       ),
       limit: defaultInt("Maximum matches to return, from 1 to 20. Defaults to 8.", 8, {
         min: 1,
@@ -309,17 +249,24 @@ const makeWikiOperationTools = ({
     metadata: wikiReadMeta("Search Wiki", "Search Memory pages."),
     execute: async (input, ctx) => {
       const snapshot = await loadSnapshot(wiki, ctx.signal)
-      const semantic = await runTool(
-        embeddings.search(snapshot, input.query).pipe(Effect.catchCause(() => Effect.succeed([]))),
-        ctx.signal,
-        "Search failed"
-      )
-      const matches = searchPages(
-        activeRunPages(snapshot.pages),
-        input.query,
-        input.limit,
-        semantic
-      )
+      const matches = searchWikiPages(snapshot, input.query, {
+        limit: input.limit,
+        ...(input.directory === undefined ? {} : { directory: input.directory })
+      })
+      if (
+        wikiReads !== undefined &&
+        ctx.run.authority.actor.kind === ACTOR.person &&
+        matches.length > 0
+      ) {
+        await runEffect(
+          Effect.forEach(
+            matches.slice(0, 3),
+            ({ record }) => wikiReads.recordRead(record.page.pageId),
+            { discard: true }
+          ).pipe(Effect.catchCause(() => Effect.void)),
+          ctx.signal
+        )
+      }
       const ages = await runEffect(loadPageAges(wiki, snapshot.head), ctx.signal)
       const changed = (record: PageRecord): string => {
         const ago = ages.ago(record.page.pageId)
@@ -344,7 +291,12 @@ const makeWikiOperationTools = ({
                 .join("\n")}`,
         preview: `${countOf(matches.length, "Wiki match")}`,
         host: { source_refs },
-        data: { source_refs, query: input.query, entries }
+        data: {
+          source_refs,
+          query: input.query,
+          ...(input.directory === undefined ? {} : { directory: input.directory }),
+          entries
+        }
       }
     }
   }),
@@ -719,6 +671,8 @@ const makeWikiOperationTools = ({
       display_name: "Archive Wiki Page",
       approval_preview: "Archive one Memory page.",
       default_approval: "ask",
+      scopes: ["memory_capture"],
+      unattended_scope: "memory_capture",
       destructive: false
     }),
     execute: async (input, ctx, effects) => {
@@ -882,10 +836,10 @@ export const wikiOperationTools = Effect.gen(function* () {
   return makeWikiOperationTools({
     wiki: yield* Wiki,
     runs: yield* RunQueries,
-    embeddings: yield* WikiEmbeddingIndex,
     sessions: yield* SessionQueries,
     spaces: Option.getOrUndefined(yield* Effect.serviceOption(SpaceStore)),
     work: Option.getOrUndefined(yield* Effect.serviceOption(WorkStore)),
-    automations: Option.getOrUndefined(yield* Effect.serviceOption(AutomationCatalog))
+    automations: Option.getOrUndefined(yield* Effect.serviceOption(AutomationCatalog)),
+    wikiReads: Option.getOrUndefined(yield* Effect.serviceOption(WikiReadStore))
   })
 })

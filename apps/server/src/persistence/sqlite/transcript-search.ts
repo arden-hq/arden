@@ -14,11 +14,20 @@ import { splitAttachedFiles, stripCitationMarkers } from "@arden-hq/protocol/cha
 import { STORE_REASON } from "../errors.js"
 import { StoredAgentResultSchema, wireSenderOf } from "../transcript/interaction.js"
 import {
+  MESSAGE_AUTHOR,
   StoredMessageEnvelopeSchema,
   type TranscriptSearchInput,
   TranscriptSearchInputSchema,
-  TranscriptSearchPageSchema
+  TranscriptSearchPageSchema,
+  messageAuthor
 } from "../transcript/model.js"
+import {
+  type CompiledTranscriptQuery,
+  compileTranscriptFtsQuery,
+  coverageScore,
+  escapeFtsPhrase,
+  matchesSymbolTokens
+} from "../transcript/search-query.js"
 import { agentResultPresentation } from "./agent-result-presentation.js"
 import { decodeJson } from "./json.js"
 import {
@@ -34,6 +43,9 @@ const SNIPPET_OPEN = "\u0002"
 const SNIPPET_CLOSE = "\u0003"
 const LEAD_CHARS = 24
 const MAX_CHARS = 160
+const TRANSCRIPT_SNIPPET_CHARS = 300
+const MAX_BRACKETED_SNIPPET_CHARS = 780
+const PREFIX_PAGINATION_LIMIT = 450
 const MARKS = new RegExp(`[${SNIPPET_OPEN}${SNIPPET_CLOSE}]`, "gu")
 const CODE = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)/u
 const MARKDOWN_IMAGE = /!\[[^\]\n]*\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)/gu
@@ -49,7 +61,7 @@ interface FindSnippet {
   readonly ranges: ReadonlyArray<readonly [start: number, end: number]>
 }
 
-const findSnippet = (marked: string): FindSnippet => {
+const findSnippet = (marked: string, maxChars = MAX_CHARS): FindSnippet => {
   const flat = marked
     .replace(/```[\w-]*/gu, " ")
     .replace(/\s+/gu, " ")
@@ -70,15 +82,20 @@ const findSnippet = (marked: string): FindSnippet => {
     const space = text.indexOf(" ", first - LEAD_CHARS)
     start = space >= 0 && space < first ? space + 1 : first - LEAD_CHARS
   }
-  const end = Math.min(text.length, Math.max(start + MAX_CHARS, ranges[0]?.[1] ?? 0))
+  const end = Math.min(text.length, start + maxChars)
+  const body = text.slice(start, end).trimEnd()
   const lead = start > 0 ? "…" : ""
   const tail = end < text.length ? "…" : ""
   const shift = lead.length - start
+  const maxRangeEnd = lead.length + body.length
   return {
-    text: `${lead}${text.slice(start, end).trimEnd()}${tail}`,
-    ranges: ranges
-      .filter(([from, to]) => from >= start && to <= end)
-      .map(([from, to]) => [from + shift, to + shift] as const)
+    text: `${lead}${body}${tail}`,
+    ranges: ranges.flatMap(([from, to]) => {
+      if (from < start || from >= end) return []
+      const shiftedStart = from + shift
+      const shiftedEnd = Math.min(to + shift, maxRangeEnd)
+      return shiftedEnd > shiftedStart ? [[shiftedStart, shiftedEnd] as const] : []
+    })
   }
 }
 
@@ -187,7 +204,34 @@ const bracketed = ({ text, ranges }: FindSnippet): string => {
     out += `${text.slice(at, start)}[${text.slice(start, end)}]`
     at = end
   }
-  return out + text.slice(at)
+  const full = out + text.slice(at)
+  return full.length <= MAX_BRACKETED_SNIPPET_CHARS
+    ? full
+    : `${full.slice(0, MAX_BRACKETED_SNIPPET_CHARS - 1).trimEnd()}…`
+}
+
+const markTranscriptSnippet = (
+  text: string,
+  match: string,
+  symbolTokens: ReadonlyArray<string>
+): string => {
+  if (symbolTokens.length === 0) return markFtsQueryWords(text, match)
+  const lower = text.toLowerCase()
+  const ranges: Array<readonly [number, number]> = []
+  for (const token of symbolTokens) {
+    let at = 0
+    while (at < lower.length) {
+      const idx = lower.indexOf(token, at)
+      if (idx < 0) break
+      ranges.push([idx, idx + token.length])
+      at = idx + token.length
+    }
+  }
+  if (ranges.length === 0) return markFtsQueryWords(text, match)
+  return markRanges(
+    text,
+    ranges.toSorted((a, b) => a[0] - b[0] || b[1] - a[1])
+  )
 }
 
 const ftsQueryForWords = (text: string, prefixLast = false) => {
@@ -195,7 +239,7 @@ const ftsQueryForWords = (text: string, prefixLast = false) => {
   if (words.length === 0) return undefined
   return words
     .map((word, index) => {
-      const quoted = `"${word.replaceAll('"', '""')}"`
+      const quoted = escapeFtsPhrase(word)
       return prefixLast && index === words.length - 1 ? `${quoted}*` : quoted
     })
     .join(" ")
@@ -280,6 +324,8 @@ interface SearchRow {
   readonly role: string
   readonly created_at: string
   readonly search_text: string | null
+  readonly message_json: string
+  readonly parent_session_ref: string | null
   readonly match_count: number
 }
 
@@ -347,13 +393,70 @@ const rankedRows = (
     )
     SELECT s.session_id, s.public_ref, s.name AS session_name,
            (SELECT name FROM spaces WHERE space_id = s.space_id) AS space_name,
-           m.message_id, m.seq, m.role, m.created_at, m.search_text, page.match_count
+           m.message_id, m.seq, m.role, m.created_at, m.search_text, m.message_json,
+           (SELECT public_ref FROM sessions WHERE session_id = s.parent_session_id) AS parent_session_ref,
+           page.match_count
     FROM page
     JOIN session_messages AS m ON m.message_rowid = page.rid
     JOIN sessions AS s ON s.session_id = m.session_id
     ORDER BY page.weight ASC, julianday(page.created_at) DESC, page.rid DESC`.pipe(
     Effect.mapError(mapFtsError)
   )
+
+const titleMatchesQuery = (
+  title: string,
+  rawQuery: string,
+  compiled: CompiledTranscriptQuery
+): boolean => {
+  if (wordStartRanges(title, rawQuery) !== undefined) return true
+  if (compiled.symbolTokens.length > 0 && !matchesSymbolTokens(title, compiled.symbolTokens))
+    return false
+  if (compiled.coverageTerms.length === 0) return false
+  return coverageScore(title, compiled.coverageTerms) === compiled.coverageTerms.length
+}
+
+interface ClassifiedSearchRow extends SearchRow {
+  readonly author?: string
+}
+
+const filterSearchRows = Effect.fn("SqliteTranscriptQueries.filterSearchRows")(function* (
+  searchSql: SqlClient.SqlClient,
+  rows: ReadonlyArray<SearchRow>,
+  options: { readonly allowAgentAsUser: boolean }
+) {
+  const kept: Array<ClassifiedSearchRow> = []
+  for (const row of rows) {
+    if (row.role === ROLE.interaction) {
+      if (yield* isInternalSearchMessage(searchSql, row)) continue
+      kept.push(row)
+      continue
+    }
+    if (row.role === ROLE.user) {
+      const envelope = yield* decodeJson(StoredMessageEnvelopeSchema, row.message_json).pipe(
+        Effect.mapError(
+          (cause) =>
+            new TranscriptDataCorruptionError({
+              sessionId: row.session_id,
+              message: "Could not classify a search result",
+              cause
+            })
+        )
+      )
+      const author = messageAuthor(envelope)
+      if (author === MESSAGE_AUTHOR.agent) {
+        if (!options.allowAgentAsUser) continue
+        kept.push({ ...row, author: "agent-message" })
+        continue
+      }
+      if (author === MESSAGE_AUTHOR.copy) {
+        kept.push({ ...row, author: "forked-user" })
+        continue
+      }
+    }
+    kept.push(row)
+  }
+  return kept
+})
 
 const searchIn = Effect.fn("SqliteTranscriptQueries.search")(
   function* (searchSql: SqlClient.SqlClient, input: TranscriptSearchInput) {
@@ -374,39 +477,170 @@ const searchIn = Effect.fn("SqliteTranscriptQueries.search")(
         return yield* searchError("not_found", "Transcript search target was not found")
     }
 
-    const clauses: Array<Statement.Fragment> = []
-    if (targetSessionId !== undefined) clauses.push(searchSql`m.session_id = ${targetSessionId}`)
+    const sessionClauses: Array<Statement.Fragment> = []
+    if (targetSessionId !== undefined)
+      sessionClauses.push(searchSql`s.session_id = ${targetSessionId}`)
     else {
-      clauses.push(searchSql`s.archived_at IS NULL`)
+      if (query.includeArchived !== true) sessionClauses.push(searchSql`s.archived_at IS NULL`)
       if (scope.space_id !== null && query.allSpaces !== true)
-        clauses.push(searchSql`s.space_id = ${scope.space_id}`)
-      clauses.push(searchSql`NOT (s.session_type = 'chat' AND s.parent_session_id IS NOT NULL
+        sessionClauses.push(searchSql`s.space_id = ${scope.space_id}`)
+      sessionClauses.push(searchSql`NOT (s.session_type = 'chat' AND s.parent_session_id IS NOT NULL
         AND json_type(s.metadata, '$.fork_origin') IS NOT NULL)`)
     }
-    if (query.since !== undefined)
-      clauses.push(searchSql`julianday(m.created_at) >= julianday(${query.since})`)
 
-    const ranked = (match: string) =>
+    const messageClauses: Array<Statement.Fragment> = []
+    if (query.since !== undefined)
+      messageClauses.push(searchSql`julianday(m.created_at) >= julianday(${query.since})`)
+    if (query.before !== undefined)
+      messageClauses.push(searchSql`julianday(m.created_at) <= julianday(${query.before})`)
+    if (query.roles !== undefined && query.roles.length > 0)
+      messageClauses.push(searchSql`m.role IN ${searchSql.in(query.roles)}`)
+
+    const compiled = compileTranscriptFtsQuery(query.query)
+    if (compiled.fts === undefined) return { hits: [], hasMore: false, indexing: false }
+
+    const symbolClauses = compiled.symbolTokens.map(
+      (token) => searchSql`instr(lower(COALESCE(m.search_text, '')), ${token}) > 0`
+    )
+    const allowAgentAsUser = query.roles === undefined || query.roles.includes(ROLE.interaction)
+    const visibilityClauses: Array<Statement.Fragment> = [
+      searchSql`NOT (m.role = ${ROLE.interaction}
+        AND json_extract(m.message_json, '$.forwarded_from') IS NULL
+        AND (json_extract(m.message_json, '$.communication') IS NOT NULL
+          OR json_extract(m.message_json, '$.update') IS NOT NULL
+          OR json_extract(m.message_json, '$.agent_result') IS NOT NULL))`
+    ]
+    if (!allowAgentAsUser) {
+      visibilityClauses.push(
+        searchSql`NOT (m.role = ${ROLE.user} AND json_extract(m.message_json, '$.sent_from') IS NOT NULL)`
+      )
+    }
+    const clauses = [...sessionClauses, ...messageClauses, ...visibilityClauses, ...symbolClauses]
+
+    const runQuery = (match: string, limit: number, offset: number) =>
       rankedRows(searchSql, {
         grouped: targetSessionId === undefined,
         clauses: [searchSql`session_messages_fts MATCH ${match}`, ...clauses],
-        limit: query.limit,
-        offset: query.offset
-      })
-    const { rows, match } = yield* ranked(query.query).pipe(
-      Effect.map((rows) => ({ rows, match: query.query })),
-      Effect.catchIf(
-        (error) => error.reason === STORE_REASON.invalid,
-        (error) => {
-          const words = ftsQueryForWords(query.query)
-          return words === undefined
-            ? Effect.fail(error)
-            : ranked(words).pipe(Effect.map((rows) => ({ rows, match: words })))
-        }
+        limit,
+        offset
+      }).pipe(
+        Effect.catchIf(
+          (error) => error.reason === STORE_REASON.invalid,
+          () => {
+            const fallback = ftsQueryForWords(query.query)
+            return fallback === undefined
+              ? Effect.succeed<ReadonlyArray<SearchRow>>([])
+              : rankedRows(searchSql, {
+                  grouped: targetSessionId === undefined,
+                  clauses: [searchSql`session_messages_fts MATCH ${fallback}`, ...clauses],
+                  limit,
+                  offset
+                })
+          }
+        )
       )
-    )
+
+    const paginateInMemory = query.offset + query.limit <= PREFIX_PAGINATION_LIMIT
+    const fetchLimit = paginateInMemory
+      ? Math.min(Math.max((query.offset + query.limit) * 2 + 20, 60), 500)
+      : query.limit + 10
+    const fetchOffset = paginateInMemory ? 0 : query.offset
+
+    let usedMatch = compiled.fts
+    const rawPrimary = yield* runQuery(compiled.fts, fetchLimit, fetchOffset)
+    let filtered = yield* filterSearchRows(searchSql, rawPrimary, { allowAgentAsUser })
+
+    const canFallback = paginateInMemory || query.offset === 0
+    if (canFallback && filtered.length === 0 && compiled.stemmedFts !== undefined) {
+      usedMatch = compiled.stemmedFts
+      const rawStemmed = yield* runQuery(compiled.stemmedFts, fetchLimit, 0)
+      filtered = yield* filterSearchRows(searchSql, rawStemmed, { allowAgentAsUser })
+    }
+
+    let slicedRows: ReadonlyArray<ClassifiedSearchRow>
+    if (canFallback && filtered.length === 0 && compiled.relaxedFts !== undefined) {
+      usedMatch = compiled.relaxedFts
+      const relaxedLimit = Math.min(Math.max((query.offset + query.limit) * 4, 120), 500)
+      const rawRelaxed = yield* runQuery(compiled.relaxedFts, relaxedLimit, 0)
+      const keptRelaxed = yield* filterSearchRows(searchSql, rawRelaxed, { allowAgentAsUser })
+      const minMatches = Math.ceil(compiled.coverageTerms.length * 0.6)
+      const scored = keptRelaxed
+        .map((row, index) => ({
+          row,
+          index,
+          matched: coverageScore(row.search_text, compiled.coverageTerms)
+        }))
+        .filter((entry) => entry.matched >= minMatches)
+        .toSorted((a, b) => b.matched - a.matched || a.index - b.index)
+        .map((entry) => entry.row)
+      slicedRows = scored.slice(query.offset, query.offset + query.limit + 1)
+    } else if (paginateInMemory) {
+      slicedRows = filtered.slice(query.offset, query.offset + query.limit + 1)
+    } else {
+      slicedRows = filtered.slice(0, query.limit + 1)
+    }
+
+    const pageHits = slicedRows.slice(0, query.limit)
+    const hasMore = slicedRows.length > query.limit
+
+    let titleMatches:
+      | ReadonlyArray<{
+          readonly sessionId: string
+          readonly sessionRef: string
+          readonly sessionName: string
+          readonly spaceName?: string
+          readonly lastActivity: string
+        }>
+      | undefined
+    if (
+      query.includeTitles === true &&
+      targetSessionId === undefined &&
+      query.offset === 0 &&
+      !compiled.hasBooleanOp
+    ) {
+      const seenSessions = new Set(pageHits.map((row) => row.session_id))
+      const titleClauses: Array<Statement.Fragment> = [
+        ...sessionClauses,
+        searchSql`s.name IS NOT NULL`
+      ]
+      if (messageClauses.length > 0) {
+        titleClauses.push(
+          searchSql`EXISTS (SELECT 1 FROM session_messages AS m WHERE m.session_id = s.session_id AND ${searchSql.and(messageClauses)})`
+        )
+      }
+      const namedSessions = yield* searchSql<{
+        readonly session_id: string
+        readonly public_ref: string
+        readonly name: string
+        readonly space_name: string | null
+        readonly last_activity: string
+      }>`SELECT s.session_id, s.public_ref, s.name,
+            (SELECT name FROM spaces WHERE space_id = s.space_id) AS space_name,
+            s.last_activity
+         FROM sessions AS s
+         WHERE ${searchSql.and(titleClauses)}
+         ORDER BY julianday(s.last_activity) DESC, s.session_id DESC
+         LIMIT 500`.pipe(
+        Effect.mapError((cause) => searchError("storage", "Could not search chat titles", cause))
+      )
+      const matched = namedSessions
+        .filter(
+          (row) =>
+            !seenSessions.has(row.session_id) && titleMatchesQuery(row.name, query.query, compiled)
+        )
+        .slice(0, 5)
+        .map((row) => ({
+          sessionId: row.session_id,
+          sessionRef: row.public_ref,
+          sessionName: row.name,
+          ...(row.space_name === null ? {} : { spaceName: row.space_name }),
+          lastActivity: row.last_activity
+        }))
+      if (matched.length > 0) titleMatches = matched
+    }
+
     return yield* Schema.decodeUnknownEffect(TranscriptSearchPageSchema)({
-      hits: rows.slice(0, query.limit).map((row) => ({
+      hits: pageHits.map((row) => ({
         sessionId: row.session_id,
         sessionRef: row.public_ref,
         sessionName: row.session_name,
@@ -414,13 +648,22 @@ const searchIn = Effect.fn("SqliteTranscriptQueries.search")(
         messageId: row.message_id,
         sequence: row.seq,
         role: row.role,
+        ...(row.author === undefined ? {} : { author: row.author }),
         createdAt: row.created_at,
         snippet: bracketed(
-          findSnippet(markFtsQueryWords(stripCitationMarkers(row.search_text ?? ""), match))
+          findSnippet(
+            markTranscriptSnippet(
+              stripCitationMarkers(row.search_text ?? ""),
+              usedMatch,
+              compiled.symbolTokens
+            ),
+            TRANSCRIPT_SNIPPET_CHARS
+          )
         ),
         matchCount: row.match_count
       })),
-      hasMore: rows.length > query.limit,
+      ...(titleMatches === undefined ? {} : { titleMatches }),
+      hasMore,
       indexing: false
     }).pipe(
       Effect.mapError(

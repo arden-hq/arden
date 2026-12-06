@@ -277,5 +277,6 @@ export const tableTells = {
   session_membership_changes: { silent: history },
   permission_changes: { silent: history },
   question_decisions: { silent: history },
-  tool_approval_decisions: { silent: history }
+  tool_approval_decisions: { silent: history },
+  wiki_page_reads: { silent: internal }
 } as const satisfies Record<SchemaTable, TableTell>

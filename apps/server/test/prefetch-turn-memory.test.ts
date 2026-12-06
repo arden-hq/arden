@@ -7,7 +7,6 @@ import {
   prefetchTurnMemory,
   type TurnContextServices
 } from "../src/context/turn-context.js"
-import { WikiEmbeddingIndex } from "../src/embedding/wiki-index.js"
 import { ACTOR } from "../src/execution/authority.js"
 import { MemoryError } from "../src/memory/capture-batches.js"
 import type { MemorySources } from "../src/memory/retrieval.js"
@@ -39,15 +38,15 @@ const SOURCES: MemorySources = {
     text: "## Core Memory",
     sources: [{ kind: "core", page_id: "me", version: "v1", bytes: 20, outcome: "whole" }]
   }),
-  recall: () => ({
-    text: "## Memory context",
+  index: () => ({
+    text: "## Memory Index\n\n- projects/garden.md — Garden",
     sources: [
       {
-        kind: "recalled",
-        role: "knowledge",
-        page_id: "garden",
-        version: "v1",
-        bytes: 30,
+        kind: "index",
+        root: "",
+        listed: 1,
+        folded: [],
+        bytes: 48,
         outcome: "whole"
       }
     ]
@@ -96,7 +95,6 @@ const run = async (sources: MemoryTurn["sources"] | undefined, reader: RunMemory
         runId: "run-1",
         reader,
         spaceId: undefined,
-        query: "garden?",
         memory
       }
     )
@@ -104,18 +102,20 @@ const run = async (sources: MemoryTurn["sources"] | undefined, reader: RunMemory
   return { prefetched, records }
 }
 
-it("an owner is sent and recorded core and recall; a worker gets no recall", async () => {
+it("an owner receives epoch-pinned Core Memory and Memory Index; a worker receives only Core Memory", async () => {
   const owner = await run(() => Effect.succeed(SOURCES), "owner")
   expect(owner.records).toHaveLength(1)
-  expect(owner.records[0]?.sources.map((source) => source.kind)).toEqual(["core", "recalled"])
-  let workerRequestedRecall: boolean | undefined
-  const worker = await run((input) => {
-    workerRequestedRecall = input.recall !== undefined
-    return Effect.succeed(SOURCES)
-  }, "worker")
-  expect(workerRequestedRecall).toBe(false)
-  expect(worker.prefetched.memoryContext.core).toHaveLength(1)
-  expect(worker.prefetched.memoryContext.recall).toEqual([])
+  expect(owner.records[0]?.sources.map((source) => source.kind)).toEqual(["core", "index"])
+  expect(owner.records[0]?.recall).toEqual({ kind: "none" })
+  expect(owner.prefetched.memoryContext.core.map((section) => section.key)).toEqual([
+    "Core Memory",
+    "Memory Index"
+  ])
+
+  const worker = await run(() => Effect.succeed(SOURCES), "worker")
+  expect(worker.prefetched.memoryContext.core.map((section) => section.key)).toEqual([
+    "Core Memory"
+  ])
   expect(worker.records).toHaveLength(1)
   expect(worker.records[0]).toMatchObject({ reader: "worker", recall: { kind: "none" } })
 })
@@ -153,21 +153,7 @@ it("Events runs receive Core Memory without recall, non-Events automations do no
           Effect.gen(function* () {
             const service = yield* Memory
             return service
-          }).pipe(
-            Effect.provide(
-              Memory.layer().pipe(
-                Layer.provide(Layer.succeed(Wiki, wiki)),
-                Layer.provide(
-                  Layer.succeed(
-                    WikiEmbeddingIndex,
-                    partialService<WikiEmbeddingIndex["Service"]>("WikiEmbeddingIndex", {
-                      search: () => Effect.succeed([])
-                    })
-                  )
-                )
-              )
-            )
-          )
+          }).pipe(Effect.provide(Memory.layer().pipe(Layer.provide(Layer.succeed(Wiki, wiki)))))
         )
 
         yield* sql`INSERT INTO spaces (space_id, space_ref, name, name_key, instructions, instructions_source, inference_policy, created_at, updated_at)

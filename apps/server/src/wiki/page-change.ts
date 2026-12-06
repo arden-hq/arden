@@ -321,6 +321,7 @@ export interface WikiMutationMethods {
       readonly path: string
       readonly body: string
       readonly producerAutomationId?: string
+      readonly metadata?: Readonly<Record<string, unknown>>
     }
   ) => Effect.Effect<
     { readonly page: WikiPage; readonly changed: boolean; readonly adopted: boolean },
@@ -529,10 +530,12 @@ export const makeWikiMutationMethods = (
           const content = formatActivePage({
             pageId,
             title: directoryTitle(directory),
-            metadata:
-              producerAutomationId === undefined
+            metadata: {
+              ...input.metadata,
+              ...(producerAutomationId === undefined
                 ? {}
-                : { [WIKI_REPORT_FIELDS.automationId]: producerAutomationId },
+                : { [WIKI_REPORT_FIELDS.automationId]: producerAutomationId })
+            },
             body: contract
           })
           yield* parseValidPage("create", content, pageId)

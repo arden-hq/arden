@@ -1,7 +1,3 @@
-import {
-  EmbeddingIndexStatusSchema,
-  EmbeddingModelChoiceRequestSchema
-} from "@arden-hq/protocol/effect/embeddings"
 import { LocalModelsStatusSchema } from "@arden-hq/protocol/effect/local-models"
 import {
   chatEndpointCheckResponse,
@@ -11,13 +7,7 @@ import {
   ChatEndpointSaveResponseSchema,
   chatEndpointSaveResponse,
   decodeChatEndpointDraftEffect,
-  decodeModelEndpointDraftEffect,
-  ModelEndpointCheckResponseSchema,
-  ModelEndpointDraftRequestSchema,
-  ModelEndpointKindSchema,
-  ModelEndpointSaveResponseSchema,
   ModelEndpointsResponseSchema,
-  modelEndpointSaveResponse,
   modelEndpointsResponse
 } from "@arden-hq/protocol/effect/model-endpoints"
 import {
@@ -29,20 +19,8 @@ import {
   TranscribeResponseSchema,
   type ModelSettingsResponseSchema
 } from "@arden-hq/protocol/effect/models"
-import { isEmbeddingSearchStopped } from "@arden-hq/protocol/embeddings"
-import {
-  MODEL_ENDPOINT_KIND,
-  MODEL_ENDPOINT_RESULT,
-  SEARCH_ENDPOINT_MODEL_ID
-} from "@arden-hq/protocol/model-endpoints"
 import type { ModelCatalog as CatalogListing } from "@arden-hq/protocol/models"
 import { Effect, Schema } from "effect"
-import {
-  CONTROL_REJECTION,
-  EMBEDDING_CONTROL,
-  type EmbeddingControl
-} from "../../embedding/index-plan.js"
-import { WikiEmbeddingIndex } from "../../embedding/wiki-index.js"
 import { LocalModels } from "../../local-models/service.js"
 import { ModelCatalog } from "../../models/catalog.js"
 import { ModelEndpoints, type ModelEndpointsError } from "../../models/endpoints/service.js"
@@ -122,7 +100,6 @@ const endpointFailed = (error: ModelEndpointsError) => {
 }
 
 const localModelParams = { id: Schema.NonEmptyString }
-const endpointKindParams = { kind: ModelEndpointKindSchema }
 const chatEndpointParams = { id: ChatEndpointIdSchema }
 
 export const modelRoutes = defineRoutes(
@@ -130,44 +107,7 @@ export const modelRoutes = defineRoutes(
     const catalog = yield* ModelCatalog
     const provider = yield* ModelProviderService
     const localModels = yield* LocalModels
-    const embeddings = yield* WikiEmbeddingIndex
     const endpoints = yield* ModelEndpoints
-
-    const controlEmbeddings = (request: EmbeddingControl) =>
-      embeddings
-        .control(request)
-        .pipe(
-          Effect.catchTag("EmbeddingControlRejected", (rejected) =>
-            Effect.fail(
-              rejected.reason === CONTROL_REJECTION.unknownModel ? unprocessable() : conflict()
-            )
-          )
-        )
-
-    const searchUsesEndpoint = embeddings.status().pipe(
-      Effect.map(
-        (status) =>
-          !isEmbeddingSearchStopped(status) && status.model_id === SEARCH_ENDPOINT_MODEL_ID
-      ),
-      Effect.orElseSucceed(() => false)
-    )
-
-    const followSearchChange = Effect.fn("ModelRoutes.followSearchChange")(function* (
-      control: typeof EMBEDDING_CONTROL.resume | typeof EMBEDDING_CONTROL.off
-    ) {
-      if (!(yield* searchUsesEndpoint)) return
-      yield* embeddings
-        .control(
-          control === EMBEDDING_CONTROL.off
-            ? { kind: EMBEDDING_CONTROL.off, keepIndex: false }
-            : { kind: EMBEDDING_CONTROL.resume }
-        )
-        .pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Wiki search did not follow the endpoint change", cause)
-          )
-        )
-    })
 
     const withChatDraft = <A>(
       payload: typeof ChatEndpointDraftRequestSchema.Type,
@@ -180,27 +120,12 @@ export const modelRoutes = defineRoutes(
         Effect.flatMap((draft) => run(draft).pipe(Effect.catch(endpointFailed)))
       )
 
-    const withEndpointDraft = <A>(
-      payload: typeof ModelEndpointDraftRequestSchema.Type,
-      run: (
-        draft: Effect.Success<ReturnType<typeof decodeModelEndpointDraftEffect>>
-      ) => Effect.Effect<A, ModelEndpointsError>
-    ) =>
-      decodeModelEndpointDraftEffect(payload).pipe(
-        Effect.mapError(() => unprocessable()),
-        Effect.flatMap((draft) => run(draft).pipe(Effect.catch(endpointFailed)))
-      )
-
     return {
       catalog,
       provider,
       localModels,
-      embeddings,
       endpoints,
-      controlEmbeddings,
-      followSearchChange,
-      withChatDraft,
-      withEndpointDraft
+      withChatDraft
     }
   }),
   (r) => [
@@ -264,34 +189,6 @@ export const modelRoutes = defineRoutes(
           })
         )
     ),
-    r.get("/embeddings/status", { success: EmbeddingIndexStatusSchema }, (_req, { embeddings }) =>
-      embeddings.status()
-    ),
-    r.put(
-      "/embeddings/model",
-      { success: EmbeddingIndexStatusSchema, payload: EmbeddingModelChoiceRequestSchema },
-      ({ payload }, { controlEmbeddings }) =>
-        controlEmbeddings(
-          "keep_index" in payload
-            ? { kind: EMBEDDING_CONTROL.off, keepIndex: payload.keep_index }
-            : { kind: EMBEDDING_CONTROL.choose, modelId: payload.model_id }
-        )
-    ),
-    r.post(
-      "/embeddings/pause",
-      { success: EmbeddingIndexStatusSchema },
-      (_req, { controlEmbeddings }) => controlEmbeddings({ kind: EMBEDDING_CONTROL.pause })
-    ),
-    r.post(
-      "/embeddings/resume",
-      { success: EmbeddingIndexStatusSchema },
-      (_req, { controlEmbeddings }) => controlEmbeddings({ kind: EMBEDDING_CONTROL.resume })
-    ),
-    r.post(
-      "/embeddings/cancel",
-      { success: EmbeddingIndexStatusSchema },
-      (_req, { controlEmbeddings }) => controlEmbeddings({ kind: EMBEDDING_CONTROL.cancel })
-    ),
     r.get("/model-endpoints", { success: ModelEndpointsResponseSchema }, (_req, { endpoints }) =>
       endpoints.list().pipe(Effect.map(modelEndpointsResponse), Effect.catch(endpointFailed))
     ),
@@ -342,47 +239,6 @@ export const modelRoutes = defineRoutes(
         withChatDraft(payload, (draft) => endpoints.checkChat({ draft, editing: params.id })).pipe(
           Effect.map(chatEndpointCheckResponse)
         )
-    ),
-    r.put(
-      "/model-endpoints/:kind",
-      {
-        success: ModelEndpointSaveResponseSchema,
-        params: endpointKindParams,
-        payload: ModelEndpointDraftRequestSchema
-      },
-      ({ params, payload }, { endpoints, followSearchChange, withEndpointDraft }) =>
-        withEndpointDraft(payload, (draft) => endpoints.save(params.kind, draft)).pipe(
-          Effect.tap((result) =>
-            result.result === MODEL_ENDPOINT_RESULT.saved &&
-            params.kind === MODEL_ENDPOINT_KIND.search
-              ? followSearchChange(EMBEDDING_CONTROL.resume)
-              : Effect.void
-          ),
-          Effect.map(modelEndpointSaveResponse)
-        )
-    ),
-    r.delete(
-      "/model-endpoints/:kind",
-      { success: ModelEndpointsResponseSchema, params: endpointKindParams },
-      ({ params }, { endpoints, followSearchChange }) =>
-        (params.kind === MODEL_ENDPOINT_KIND.search
-          ? followSearchChange(EMBEDDING_CONTROL.off)
-          : Effect.void
-        ).pipe(
-          Effect.andThen(endpoints.remove(params.kind)),
-          Effect.map(modelEndpointsResponse),
-          Effect.catch(endpointFailed)
-        )
-    ),
-    r.post(
-      "/model-endpoints/:kind/check",
-      {
-        success: ModelEndpointCheckResponseSchema,
-        params: endpointKindParams,
-        payload: ModelEndpointDraftRequestSchema
-      },
-      ({ params, payload }, { endpoints, withEndpointDraft }) =>
-        withEndpointDraft(payload, (draft) => endpoints.check(params.kind, draft))
     )
   ]
 )

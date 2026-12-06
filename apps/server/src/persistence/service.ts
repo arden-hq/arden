@@ -19,8 +19,6 @@ export class Persistence extends Context.Service<
   {
     readonly recoverAfterRestart: Effect.Effect<void, StorageStartupError>
     readonly retentionTick: Effect.Effect<void, StorageStartupError>
-    readonly fillSearchIndex: Effect.Effect<void>
-    readonly keepSearchIndexCurrent: Effect.Effect<void>
     readonly snapshot: <A, E>(read: Effect.Effect<A, E>) => Effect.Effect<A, E | SqlError.SqlError>
     readonly consistentRead: <A, E>(read: Effect.Effect<A, E>) => Effect.Effect<A, E>
     readonly drain: Effect.Effect<void>

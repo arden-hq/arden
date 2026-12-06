@@ -55,37 +55,3 @@ export class LimitSettingsStore extends Context.Service<
     ) => Effect.Effect<void, LimitSettingsStoreError>
   }
 >()("@arden-hq/server/persistence/settings/LimitSettingsStore") {}
-
-export const EmbeddingSettingsSchema = Schema.Struct({
-  modelId: Schema.NullOr(Schema.NonEmptyString),
-  keepIndex: Schema.Boolean,
-  paused: Schema.Boolean
-})
-
-export type EmbeddingSettings = typeof EmbeddingSettingsSchema.Type
-
-export const EmbeddingSettingsPatchSchema = Schema.Struct({
-  modelId: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)),
-  keepIndex: Schema.optionalKey(Schema.Boolean),
-  paused: Schema.optionalKey(Schema.Boolean)
-})
-
-export class EmbeddingSettingsStoreError extends Schema.TaggedError<EmbeddingSettingsStoreError>()(
-  "EmbeddingSettingsStoreError",
-  {
-    ...storeErrorFields({
-      operations: ["settings", "update_settings"],
-      reasons: ["invalid", "storage"]
-    })
-  }
-) {}
-
-export class EmbeddingSettingsStore extends Context.Service<
-  EmbeddingSettingsStore,
-  {
-    readonly settings: () => Effect.Effect<EmbeddingSettings, EmbeddingSettingsStoreError>
-    readonly updateSettings: (
-      patch: typeof EmbeddingSettingsPatchSchema.Type
-    ) => Effect.Effect<EmbeddingSettings, EmbeddingSettingsStoreError>
-  }
->()("@arden-hq/server/persistence/settings/EmbeddingSettingsStore") {}

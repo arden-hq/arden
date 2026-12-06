@@ -94,7 +94,6 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
     "/storage": ["/storage"],
     "/settings/intelligence": ["/settings/intelligence"],
     "/settings/limits": ["/settings/limits"],
-    "/embeddings/status": ["/embeddings/status"],
     "/local-models": ["/local-models"],
     "/model-endpoints": ["/model-endpoints"],
     "/session/history": chats.map(
@@ -339,9 +338,6 @@ interface Timing {
 const planOf = (databasePath: string, sql: string): ReadonlyArray<string> => {
   const database = new DatabaseSync(databasePath, { readOnly: true })
   try {
-    database
-      .prepare("ATTACH DATABASE ? AS search")
-      .run(join(dirname(databasePath), "search.sqlite"))
     const steps = database
       .prepare(`EXPLAIN QUERY PLAN ${sql}`)
       .all()

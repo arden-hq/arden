@@ -39,6 +39,12 @@ const READERS = {
     field: "processedHead",
     value: Commit
   },
+  maintenanceHygiene: {
+    name: "Wiki Maintenance Hygiene",
+    namespace: "wiki_maintenance_hygiene",
+    field: "fingerprint",
+    value: Commit
+  },
   dailySummary: {
     name: "Daily Summary",
     namespace: automationPositionNamespace(DAILY_SUMMARY_AUTOMATION_ID),
@@ -155,10 +161,12 @@ export const makeReaderPositions = ({
   readonly writer: Writer
 }): {
   readonly maintenance: ReaderPosition<string | null>
+  readonly maintenanceHygiene: ReaderPosition<string | null>
   readonly dailySummary: ReaderPosition<string>
 } =>
   ReaderPositions.of({
     maintenance: readerPosition("maintenance").on(writer),
+    maintenanceHygiene: readerPosition("maintenanceHygiene").on(writer),
     dailySummary: readerPosition("dailySummary").on(writer)
   })
 

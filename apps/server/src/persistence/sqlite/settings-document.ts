@@ -21,7 +21,6 @@ import {
   ModelEndpointStore,
   ModelEndpointStoreError
 } from "../model-endpoints/store.js"
-import { GRANITE_GGUF_ID } from "../../local-models/catalog.js"
 import { UnitOfWork } from "../unit-of-work.js"
 import { WorkStoreError } from "../work/store.js"
 import { activeRunStatusList } from "./status-sets.js"
@@ -33,11 +32,6 @@ import {
   type QuotaPauseReason
 } from "../../models/plan-limits.js"
 import {
-  type EmbeddingSettings,
-  EmbeddingSettingsPatchSchema,
-  EmbeddingSettingsSchema,
-  EmbeddingSettingsStore,
-  EmbeddingSettingsStoreError,
   IntelligenceSettingsStore,
   IntelligenceSettingsStoreError,
   LimitSettingsStore,
@@ -146,28 +140,6 @@ export const makeSettingsDocument = Effect.fn("SqliteSettingsDocument.make")(fun
     updateInTransaction
   }
 })
-
-const BUNDLED_GRANITE_ID = "ibm-granite/granite-embedding-97m-multilingual-r2"
-const currentEmbeddingSettings = (settings: EmbeddingSettings): EmbeddingSettings =>
-  settings.modelId === BUNDLED_GRANITE_ID ? { ...settings, modelId: GRANITE_GGUF_ID } : settings
-
-export const makeEmbeddingSettingsStore = Effect.fn("SqliteEmbeddingSettingsStore.make")(
-  function* ({ writer }: Pick<PersistenceDeps, "writer">) {
-    const document = yield* makeSettingsDocument({
-      writer,
-      namespace: "embedding_settings",
-      label: "embedding settings",
-      schema: EmbeddingSettingsSchema,
-      patchSchema: EmbeddingSettingsPatchSchema,
-      defaults: { modelId: null, keepIndex: false, paused: false },
-      error: EmbeddingSettingsStoreError
-    })
-    return EmbeddingSettingsStore.of({
-      settings: () => document.read().pipe(Effect.map(currentEmbeddingSettings)),
-      updateSettings: (patch) => document.update(patch).pipe(Effect.map(currentEmbeddingSettings))
-    })
-  }
-)
 
 export const makeIntelligenceSettingsStore = Effect.fn("SqliteIntelligenceSettingsStore.make")(
   function* ({ writer }: Pick<PersistenceDeps, "writer">) {

@@ -32,7 +32,7 @@ A finished detached-agent Session keeps its full trace for 24 hours. Then the se
 ## Storage
 
 - `arden.db` holds all product state.
-- Wiki Markdown lives under `memory/wiki`. `@arden-hq/revisions` keeps its history. Wiki embeddings live in SQLite and rebuild from the current revision.
+- Wiki Markdown lives under `memory/wiki`. `@arden-hq/revisions` keeps its history. Wiki search scans active Markdown pages directly in memory.
 - Local Skills live under `skills`.
 - A database change is a numbered migration in `src/persistence/migrations/`. See `AGENTS.md`. Heavy row rewrites are backfills, not migrations.
 - `scripts/storage-maintenance.mjs` checks storage and rebuilds the search index. Stop the server first. Pass `--data-root <path> --confirm-stopped`.

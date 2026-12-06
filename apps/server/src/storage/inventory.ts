@@ -79,8 +79,7 @@ const ROOT_ENTRIES: Record<string, Extract<RootEntry, { readonly kind: "known" }
   [SQLITE_SEARCH_FILENAME]: {
     kind: "known",
     bucket: "housekeeping",
-    lifecycle:
-      "Derived transcript and Wiki search. Rebuilt from operational records and Wiki revisions."
+    lifecycle: "Retired derived search file. Removed automatically on startup."
   },
   research: {
     kind: "known",

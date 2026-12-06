@@ -1,6 +1,7 @@
 import type { ToolApprovalDecision } from "@arden-hq/loop"
 import { Effect } from "effect"
-import { authorityScopes, type RunAuthority } from "../execution/authority.js"
+import { ACTOR, authorityScopes, type RunAuthority } from "../execution/authority.js"
+import { SYSTEM_HANDLER } from "../persistence/automations/model.js"
 import type { CallFacts } from "../execution/decide.js"
 import { PERMISSION_RULE_DECISION, type ApprovalMode } from "@arden-hq/protocol/permissions"
 import type { ToolScopeKey, RunCapability } from "../execution/policy.js"
@@ -67,10 +68,17 @@ export const reachOf = (input: {
       holder: { kind: "run", actor: authority.actor },
       shellByRules: jobHoldsShell(authority, live.rules)
     }),
-    unattended_scope: toolRunsUnattended(
-      tool,
-      live.currentScope === undefined ? authority.reach.capabilities : [live.currentScope]
-    )
+    unattended_scope:
+      tool.definition.name === "wiki_archive_page" &&
+      !(
+        authority.actor.kind === ACTOR.automation &&
+        authority.actor.handler === SYSTEM_HANDLER.wikiMaintenance
+      )
+        ? false
+        : toolRunsUnattended(
+            tool,
+            live.currentScope === undefined ? authority.reach.capabilities : [live.currentScope]
+          )
   }
 }
 

@@ -4,25 +4,13 @@ import {
   modelEndpointRoutes,
   type ChatEndpointDraft,
   type ChatEndpointSaveResult,
-  type ModelEndpointDraft,
-  type ModelEndpointKind,
-  type ModelEndpoints,
-  type ModelEndpointSaveResult
+  type ModelEndpoints
 } from "@arden-hq/protocol/model-endpoints";
 
 import { apiDecoded } from "@/api/core";
 
 export const getModelEndpointsApi = (): Promise<ModelEndpoints> =>
   apiDecoded(modelEndpointRoutes.list, modelEndpointDecoders.endpoints);
-
-export const saveModelEndpointApi = (
-  kind: ModelEndpointKind,
-  draft: ModelEndpointDraft
-): Promise<ModelEndpointSaveResult> =>
-  apiDecoded(modelEndpointRoutes.endpoint(kind), modelEndpointDecoders.save, {
-    method: "PUT",
-    body: modelEndpointRequests.draft(draft)
-  });
 
 const SERVER_CHECK_TIMEOUT_MS = 90_000;
 

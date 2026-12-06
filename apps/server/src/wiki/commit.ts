@@ -14,8 +14,10 @@ import { Effect, Option } from "effect"
 import { posix } from "node:path"
 
 import {
+  KNOWLEDGE_PAGE_HARD_CHARS,
   corePageBudget,
   createRefusal,
+  knowledgePageLimitRefusal,
   overPageLimit,
   pageLimitRefusal
 } from "../memory/core-memory.js"
@@ -426,21 +428,34 @@ const COMMIT_RULES: ReadonlyArray<CommitRule> = [
   },
   {
     binds: (origin) => !isOutsideEdit(origin),
-    check: Effect.fn("Wiki.refuseGrowthOverLimit")(function* ({ origin }, w) {
+    check: Effect.fn("Wiki.refuseGrowthOverLimit")(function* ({ origin, folders }, w) {
       const path = w.path.after
-      if (path === undefined || corePageBudget({ path, pageId: w.resourceId }) === undefined) return
-      const overAt = (at: string, page: Option.Option<ParsedWikiPage>) =>
-        Option.isNone(page)
-          ? undefined
-          : overPageLimit({ path: at, pageId: w.resourceId, body: page.value.body })
-      const over = overAt(path, w.given === undefined ? yield* w.pageBefore : w.page)
-      if (over === undefined) return
-      const was =
-        w.before?.state === RESOURCE_STATE.active
-          ? overAt(w.before.path, yield* w.pageBefore)
-          : undefined
-      if (was === undefined || over.chars > was.chars)
-        return yield* ruleError("size", pageLimitRefusal(isOwnerOrigin(origin), path, over))
+      if (path === undefined) return
+      const coreBudget = corePageBudget({ path, pageId: w.resourceId })
+      if (coreBudget !== undefined) {
+        const overAt = (at: string, page: Option.Option<ParsedWikiPage>) =>
+          Option.isNone(page)
+            ? undefined
+            : overPageLimit({ path: at, pageId: w.resourceId, body: page.value.body })
+        const over = overAt(path, w.given === undefined ? yield* w.pageBefore : w.page)
+        if (over === undefined) return
+        const was =
+          w.before?.state === RESOURCE_STATE.active
+            ? overAt(w.before.path, yield* w.pageBefore)
+            : undefined
+        if (was === undefined || over.chars > was.chars)
+          return yield* ruleError("size", pageLimitRefusal(isOwnerOrigin(origin), path, over))
+        return
+      }
+      if (isCodeOwnedPage(path)) return
+      if (pageKind(yield* folders, path).kind !== PAGE_KIND.knowledge) return
+      const nextPage = w.given === undefined ? yield* w.pageBefore : w.page
+      if (Option.isNone(nextPage) || nextPage.value.body.length <= KNOWLEDGE_PAGE_HARD_CHARS) return
+      const prevPage =
+        w.before?.state === RESOURCE_STATE.active ? yield* w.pageBefore : Option.none()
+      const prevChars = Option.isSome(prevPage) ? prevPage.value.body.length : 0
+      if (prevChars <= KNOWLEDGE_PAGE_HARD_CHARS || nextPage.value.body.length > prevChars)
+        return yield* ruleError("size", knowledgePageLimitRefusal(path, nextPage.value.body.length))
     })
   },
   {

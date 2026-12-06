@@ -283,7 +283,8 @@ export type TranscriptPage = (typeof TranscriptPageSchema)["Type"]
 const pageBase = {
   sessionId: NE,
   limit: S.Int.check(S.isBetween({ minimum: 1, maximum: 250 })),
-  excludeRoles: Opt(S.Array(MessageRoleSchema).check(S.isUnique()))
+  excludeRoles: Opt(S.Array(MessageRoleSchema).check(S.isUnique())),
+  includeRoles: Opt(S.Array(MessageRoleSchema).check(S.isUnique()))
 } as const
 export const TranscriptPageQuerySchema = S.Union([
   S.Struct({ _tag: S.Literal("Latest"), ...pageBase }),
@@ -316,7 +317,11 @@ export const TranscriptSearchInputSchema = S.Struct({
   limit: S.Int.check(S.isBetween({ minimum: 1, maximum: 100 })),
   offset: S.Natural,
   sessionRef: Opt(NE),
-  since: Opt(StoredTimestampSchema)
+  since: Opt(StoredTimestampSchema),
+  before: Opt(StoredTimestampSchema),
+  roles: Opt(S.Array(MessageRoleSchema).check(S.isUnique())),
+  includeArchived: Opt(S.Boolean),
+  includeTitles: Opt(S.Boolean)
 })
 export type TranscriptSearchInput = (typeof TranscriptSearchInputSchema)["Type"]
 
@@ -330,10 +335,22 @@ export const TranscriptSearchPageSchema = S.Struct({
       messageId: NE,
       sequence: S.Natural,
       role: MessageRoleSchema,
+      author: Opt(S.String),
       createdAt: StoredTimestampSchema,
       snippet: S.String.check(S.isMaxLength(800)),
       matchCount: S.Int.check(S.isGreaterThanOrEqualTo(1))
     })
+  ),
+  titleMatches: Opt(
+    S.Array(
+      S.Struct({
+        sessionId: NE,
+        sessionRef: NE,
+        sessionName: NE,
+        spaceName: Opt(S.String),
+        lastActivity: StoredTimestampSchema
+      })
+    )
   ),
   hasMore: S.Boolean,
   indexing: S.Boolean

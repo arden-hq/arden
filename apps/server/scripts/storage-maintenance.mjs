@@ -4,7 +4,6 @@ import { isAbsolute, resolve, join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { DatabaseSync } from "node:sqlite"
 import { databaseSchema } from "../dist/persistence/schema/database.js"
-import { searchSchemaSection } from "../dist/persistence/schema/search.js"
 import { errorMessage } from "@arden-hq/std/errors"
 
 const usage = `Usage:
@@ -45,13 +44,9 @@ const pathsFor = (dataRoot) => {
     throw new Error("--data-root must be a real directory without symlinked ancestors")
   }
   const operational = join(dataRoot, "arden.db")
-  const search = join(dataRoot, "search.sqlite")
   requireFile(operational)
-  requireFile(search, true)
-  for (const filename of [operational, search]) {
-    for (const suffix of ["-wal", "-shm"]) requireFile(filename + suffix, true)
-  }
-  return { operational, search }
+  for (const suffix of ["-wal", "-shm"]) requireFile(operational + suffix, true)
+  return { operational }
 }
 
 const assertNoWalBytes = (filenames) => {
@@ -109,25 +104,8 @@ const checkOperational = (database) => {
   return { messages, indexed, schemaObjects: live.length }
 }
 
-const checkDerived = (database) => {
-  const version = database.prepare("PRAGMA search.user_version").get()?.user_version
-  if (version !== searchSchemaSection.version)
-    throw new Error("Derived search schema version is not current")
-  if (database.prepare("PRAGMA search.integrity_check").get()?.integrity_check !== "ok") {
-    throw new Error("Derived search SQLite integrity check failed")
-  }
-  return { version }
-}
-
 const storageFileState = (paths) =>
-  [
-    paths.operational,
-    `${paths.operational}-wal`,
-    `${paths.operational}-shm`,
-    paths.search,
-    `${paths.search}-wal`,
-    `${paths.search}-shm`
-  ].map((filename) => {
+  [paths.operational, `${paths.operational}-wal`, `${paths.operational}-shm`].map((filename) => {
     if (!existsSync(filename)) return [filename, null]
     const file = lstatSync(filename, { bigint: true })
     return [filename, [file.dev, file.ino, file.size, file.mtimeNs, file.ctimeNs].map(String)]
@@ -136,25 +114,22 @@ const storageFileState = (paths) =>
 const checkStorage = (dataRoot, confirmStopped) => {
   if (!confirmStopped) throw new Error("storage check requires --confirm-stopped")
   const paths = pathsFor(dataRoot)
-  assertNoWalBytes([paths.operational, paths.search])
+  assertNoWalBytes([paths.operational])
   assertNoOpenHandles(paths)
   const before = storageFileState(paths)
   const operational = openImmutable(paths.operational)
   let result
   try {
     const transcript = checkOperational(operational)
-    if (existsSync(paths.search))
-      operational.prepare("ATTACH DATABASE ? AS search").run(immutableUri(paths.search))
     result = {
       status: "ok",
-      operational: transcript,
-      search: existsSync(paths.search) ? checkDerived(operational) : null
+      operational: transcript
     }
   } finally {
     operational.close()
   }
   assertNoOpenHandles(paths)
-  assertNoWalBytes([paths.operational, paths.search])
+  assertNoWalBytes([paths.operational])
   if (JSON.stringify(before) !== JSON.stringify(storageFileState(paths))) {
     throw new Error("Storage files changed during read-only check")
   }
@@ -167,10 +142,7 @@ const assertNoOpenHandles = (paths) => {
   for (const filename of [
     paths.operational,
     `${paths.operational}-wal`,
-    `${paths.operational}-shm`,
-    paths.search,
-    `${paths.search}-wal`,
-    `${paths.search}-shm`
+    `${paths.operational}-shm`
   ]) {
     if (!existsSync(filename)) continue
     const result = spawnSync(lsof, ["-F", "p", filename], { encoding: "utf8" })

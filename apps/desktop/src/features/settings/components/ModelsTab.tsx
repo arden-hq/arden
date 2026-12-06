@@ -37,9 +37,8 @@ import {
   CheckLine,
   KeyField,
   ModelRow,
-  ModelSourceSections,
   ModelStatus
-} from "@/features/settings/components/models/SearchModelSection";
+} from "@/features/settings/components/models/ModelControls";
 import {
   RestoreDefaultsButton,
   SettingsEmpty,
@@ -133,7 +132,6 @@ export function ModelsTab(): React.JSX.Element {
         onEdit={(server) => openDialog({ kind: "edit", server })}
       />
       <ModelDefaults />
-      <ModelSourceSections endpoints={endpoints} />
       <VoiceSection
         liveAudioProvider={liveAudioProvider}
         onConnectOpenAi={() => openDialog({ kind: "add", initialService: "openai" })}

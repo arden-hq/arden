@@ -1,17 +1,14 @@
 import {
   LOCAL_MODEL_INSTALL_REASON,
   LOCAL_MODEL_INSTALL_STATE,
-  LOCAL_MODEL_KIND,
   type LocalModelInfo,
   type LocalModelInstall,
   type LocalModelInstallReason,
   type LocalModelsStatus
 } from "@arden-hq/protocol/local-models"
-import { embeddingSearchUsesModel, isEmbeddingSearchStopped } from "@arden-hq/protocol/embeddings"
 import { Context, Effect, FiberMap, Layer, Schema } from "effect"
-import { mkdir, readFile, rm, stat, statfs, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rm, rmdir, stat, statfs, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { WikiEmbeddingIndex } from "../embedding/wiki-index.js"
 import { DOWNLOAD_REASON, DownloadError, downloadFile } from "../lib/download.js"
 import { LOCAL_MODEL_CATALOG, type ModelManifest } from "./catalog.js"
 import { LlamaServer, type PresetModel } from "./llama-server.js"
@@ -44,6 +41,11 @@ export class LocalModels extends Context.Service<
 
 const DISK_HEADROOM_BYTES = 1024 * 1024 * 1024
 const INSTALLED_MARKER = "installed.json"
+const RETIRED_LOCAL_MODEL_DIRS = [
+  "granite-embedding-97m-multilingual-r2-q8",
+  "ibm-granite/granite-embedding-97m-multilingual-r2"
+] as const
+const RETIRED_EMPTY_PARENT_DIRS = ["ibm-granite"] as const
 
 type Live =
   | { readonly state: "downloading"; readonly received_bytes: number; readonly total_bytes: number }
@@ -167,12 +169,11 @@ const freeBytesAt = (directory: string) =>
 
 export const localModelsLayer = (options: {
   readonly root: string
-}): Layer.Layer<LocalModels, never, LlamaServer | WikiEmbeddingIndex> =>
+}): Layer.Layer<LocalModels, never, LlamaServer> =>
   Layer.effect(
     LocalModels,
     Effect.gen(function* () {
       const llama = yield* LlamaServer
-      const embeddings = yield* WikiEmbeddingIndex
       const downloads = yield* FiberMap.make<string>()
       const live = new Map<string, Live>()
       const installed = new Set<string>()
@@ -212,6 +213,21 @@ export const localModelsLayer = (options: {
             })
           )
         )
+      yield* Effect.forEach(
+        RETIRED_LOCAL_MODEL_DIRS,
+        (dir) =>
+          Effect.promise(() =>
+            rm(path.join(options.root, dir), { recursive: true, force: true }).catch(
+              () => undefined
+            )
+          ),
+        { discard: true }
+      )
+      yield* Effect.forEach(
+        RETIRED_EMPTY_PARENT_DIRS,
+        (dir) => Effect.promise(() => rmdir(path.join(options.root, dir)).catch(() => undefined)),
+        { discard: true }
+      )
       yield* Effect.forEach(LOCAL_MODEL_CATALOG, refreshInstalled, { discard: true })
 
       const installOf = Effect.fn("LocalModels.installOf")(function* (manifest: ModelManifest) {
@@ -257,26 +273,11 @@ export const localModelsLayer = (options: {
         }
       })
 
-      const adoptForSearch = (manifest: ModelManifest) =>
-        manifest.kind !== LOCAL_MODEL_KIND.embedding
-          ? Effect.void
-          : embeddings.status().pipe(
-              Effect.flatMap((search) =>
-                isEmbeddingSearchStopped(search)
-                  ? embeddings.control({ kind: "choose", modelId: manifest.id })
-                  : Effect.void
-              ),
-              Effect.catchCause((cause) =>
-                Effect.logWarning("Could not switch search to the downloaded model", cause)
-              )
-            )
-
       const markInstalled = Effect.fn("LocalModels.installed")(function* (manifest: ModelManifest) {
         live.delete(manifest.id)
         yield* refreshInstalled(manifest)
         yield* writeResume((ids) => ids.delete(manifest.id))
         yield* llama.restart()
-        yield* adoptForSearch(manifest)
       })
 
       const failed = Effect.fn("LocalModels.failed")(function* (
@@ -367,9 +368,6 @@ export const localModelsLayer = (options: {
 
       const remove = Effect.fn("LocalModels.remove")(function* (id: string) {
         yield* find(id)
-        const search = yield* embeddings.status().pipe(Effect.orElseSucceed(() => undefined))
-        if (search !== undefined && embeddingSearchUsesModel(search, id))
-          return yield* new LocalModelInUse({ id })
         yield* FiberMap.remove(downloads, id)
         yield* writeResume((ids) => ids.delete(id))
         live.delete(id)
@@ -417,7 +415,7 @@ export const installedPresetModels = (root: string): Effect.Effect<ReadonlyArray
     )
   )
 
-export const isInstalled = (root: string, manifest: ModelManifest): Effect.Effect<boolean> =>
+const isInstalled = (root: string, manifest: ModelManifest): Effect.Effect<boolean> =>
   installedState(manifest, root).pipe(
     Effect.map((state) => state === LOCAL_MODEL_INSTALL_STATE.installed)
   )
