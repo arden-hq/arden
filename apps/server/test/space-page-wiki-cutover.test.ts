@@ -243,3 +243,26 @@ it("space-scoped wiki_* tools read, patch and edit the Space's page_id and refus
     })
   )
 })
+
+it("records the Space ref instead of raw space_id UUID in wiki attach commit reasons", async () => {
+  await withSpaceWiki(() =>
+    Effect.gen(function* () {
+      const spaces = yield* SpaceStore
+      const wiki = yield* Wiki
+      const space = yield* createSpaceWithPage(
+        { spaces, wiki },
+        { name: "Customer Escalations", instructions: { kind: "unwritten" } }
+      )
+      if (space.page_id === null) {
+        throw new Error("Expected Space to have an attached Wiki page")
+      }
+      const history = yield* wiki.history(space.page_id, { limit: 5 })
+      expect(history.commits.length).toBeGreaterThan(0)
+      const reasons = history.commits.map((commit) => commit.reason)
+      expect(reasons).toContain(`attach Memory page to Space ${space.space_ref}`)
+      for (const reason of reasons) {
+        expect(reason).not.toContain(space.space_id)
+      }
+    })
+  )
+})

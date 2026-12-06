@@ -56,12 +56,12 @@ export type SpaceRestore = {
 
 const storageError = (message: string) => (cause: unknown) =>
   wikiError("create", "storage", message, { cause })
-const spacePageWriter = (spaceId: string, operation: "create" | "restore"): WikiChangeWriter => ({
+const spacePageWriter = (spaceRef: string, operation: "create" | "restore"): WikiChangeWriter => ({
   operation,
   actor: "user:space",
   origin: { kind: "space_page" },
   authority: GLOBAL_WIKI_LOCATION_AUTHORITY,
-  reason: `attach Memory page to Space ${spaceId}`
+  reason: `attach Memory page to Space ${spaceRef}`
 })
 
 export const ensureWikiSpacePage = Effect.fn("Wiki.ensureSpacePage")(function* (
@@ -74,7 +74,7 @@ export const ensureWikiSpacePage = Effect.fn("Wiki.ensureSpacePage")(function* (
     .pipe(Effect.mapError(storageError("Could not read the Space")))
   if (space === null) return undefined
   const { value: plan } = yield* changes.change(
-    spacePageWriter(space.space_id, "create"),
+    spacePageWriter(space.space_ref, "create"),
     Effect.fn("Wiki.planSpacePage")(function* (current): Effect.fn.Return<
       WikiPlan<{
         readonly kind: (typeof SPACE_PAGE_PLAN)[keyof typeof SPACE_PAGE_PLAN]
@@ -123,7 +123,7 @@ export const restoreWikiSpace = Effect.fn("Wiki.restoreSpace")(function* (
   const space = yield* spaces.get(spaceId, true)
   if (space === null || space.archived_at === null) return null
   const bindings = yield* activeSpaceBindings(spaces)
-  const plan = yield* changes.preview(spacePageWriter(spaceId, "restore"), (current) =>
+  const plan = yield* changes.preview(spacePageWriter(space.space_ref, "restore"), (current) =>
     Effect.succeed({ writes: [], value: planSpacePage(current.pages, space, bindings) })
   )
   if (plan.kind !== SPACE_PAGE_PLAN.create) {
