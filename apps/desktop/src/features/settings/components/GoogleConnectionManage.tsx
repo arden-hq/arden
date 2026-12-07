@@ -10,6 +10,7 @@ import { SettingsRows } from "@/components/layout/SettingsRows";
 import { Button } from "@/components/ui/Button";
 import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import { TabPanels } from "@/components/ui/TabPanels";
+import { ConnectionEventsSection } from "@/features/settings/components/ConnectionEventsSection";
 import {
   SettingsDataRow,
   SettingsError,
@@ -18,6 +19,7 @@ import {
   SettingsSubPage
 } from "@/features/settings/components/SettingsPage";
 import { ToolsSection } from "@/features/settings/components/ToolsTab";
+import { googleSignalConnectionId } from "@/features/settings/lib/connectionEvents";
 import {
   accountsForGoogleService,
   GOOGLE_SERVICE_META,
@@ -61,6 +63,13 @@ export function GoogleConnectionManage({
   const meta = GOOGLE_SERVICE_META[service];
   const bound = accountsForGoogleService(accounts, service);
   const showSetup = !oauthConfigured || settingUpClient;
+  const signalConnectionId = googleSignalConnectionId(service);
+  const allAccountsLapsed =
+    bound.length > 0 &&
+    bound.every(
+      (account) =>
+        account.authorizations.find((auth) => auth.service === service)?.status !== "ready"
+    );
 
   const authorize = (target = service) =>
     void run(async () => {
@@ -231,6 +240,13 @@ export function GoogleConnectionManage({
             </SettingsRows>
           </Stack>
         </Section>
+      )}
+      {!clientSettings && bound.length > 0 && signalConnectionId !== undefined && (
+        <ConnectionEventsSection
+          connectionId={signalConnectionId}
+          connectionTitle={meta.label}
+          authLapsed={allAccountsLapsed}
+        />
       )}
       {oauthConfigured && (
         <Section label={clientSettings ? "Client settings" : "Google sign-in"}>

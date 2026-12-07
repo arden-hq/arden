@@ -19,7 +19,11 @@ const GROUPS: readonly TriggerMenuGroup[] = [
     label: "Calendar",
     events: ["event_approaching", "event_ended", "calendar.changed"]
   },
-  { id: "inbox", label: "Mail and GitHub", events: ["email.received", "github.received"] },
+  {
+    id: "inbox",
+    label: "Messages and notifications",
+    events: ["email.received", "github.received", "linear.received", "imessage.received"]
+  },
   {
     id: "work",
     label: "Work",

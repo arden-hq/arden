@@ -5,6 +5,7 @@ import {
   type McpPreset,
   type McpServer
 } from "@arden-hq/protocol/mcp";
+import { SIGNAL_CONNECTION_ID } from "@arden-hq/protocol/signals";
 import { useState, type FormEvent, type JSX, type ReactNode } from "react";
 import { connectGitHub, disconnectGitHub, removeMcpServer, setGitHubReadOnly } from "@/api/mcp";
 import { CardBlock, Section, Stack } from "@/components/layout/Layout";
@@ -12,6 +13,7 @@ import { SettingsRows } from "@/components/layout/SettingsRows";
 import { Button } from "@/components/ui/Button";
 import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import { Input } from "@/components/ui/Input";
+import { ConnectionEventsSection } from "@/features/settings/components/ConnectionEventsSection";
 import {
   ConnectionEnabledRow,
   ConnectionStatus,
@@ -27,6 +29,7 @@ import {
   SettingsSwitchRow
 } from "@/features/settings/components/SettingsPage";
 import { ToolsSection } from "@/features/settings/components/ToolsTab";
+import { presetSignalConnectionId } from "@/features/settings/lib/connectionEvents";
 import {
   connectedGitHub,
   connectionFailure,
@@ -132,6 +135,7 @@ export function McpPresetManage({
   const { busy, error, run } = useMutationState();
   const server = servers[0];
   const connected = server !== undefined;
+  const signalConnectionId = presetSignalConnectionId(preset.id);
 
   const account = (signIn: ReactNode) => (
     <PresetAccountSection
@@ -188,6 +192,14 @@ export function McpPresetManage({
             Sign in
           </Button>
         )
+      )}
+      {connected && signalConnectionId !== undefined && (
+        <ConnectionEventsSection
+          connectionId={signalConnectionId}
+          connectionTitle={preset.title}
+          authLapsed={servers.some(mcpServerNeedsSignIn)}
+          connectionDisabled={servers.every((c) => !c.enabled)}
+        />
       )}
       {connected && <ToolsSection sources={servers.map((c) => mcpToolSource(c.name))} />}
       {connected && <EventsSection server={server.name} />}
@@ -293,6 +305,14 @@ export function GitHubManage({
           />
         )}
       </McpClientSetup>
+      {connected && (
+        <ConnectionEventsSection
+          connectionId={SIGNAL_CONNECTION_ID.github}
+          connectionTitle={preset.title}
+          authLapsed={servers.some(mcpServerNeedsSignIn)}
+          connectionDisabled={servers.every((s) => !s.enabled)}
+        />
+      )}
       {connected && <ToolsSection sources={servers.map((s) => mcpToolSource(s.name))} />}
     </Stack>
   );

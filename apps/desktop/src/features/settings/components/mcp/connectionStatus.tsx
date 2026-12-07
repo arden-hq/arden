@@ -67,12 +67,14 @@ export function ConnectionActions({
 }
 
 export function ConnectionStatus({
-  servers
+  servers,
+  hideAbsent = false
 }: {
   servers: ReadonlyArray<McpServer>;
+  hideAbsent?: boolean;
 }): JSX.Element | null {
   const state = mcpServersState(servers);
-  if (state === "absent") return <SettingsStatus word="Not connected" />;
+  if (state === "absent") return hideAbsent ? null : <SettingsStatus word="Not connected" />;
   if (state === "off") return <SettingsStatus word="Off" />;
   if (state === "needs_auth") return <SettingsStatus word={MCP_NEEDS_SIGN_IN_WORD} tone="warn" />;
   if (state === "failed")

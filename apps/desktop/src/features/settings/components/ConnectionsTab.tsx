@@ -17,6 +17,7 @@ import { SettingsRows } from "@/components/layout/SettingsRows";
 import { Button } from "@/components/ui/Button";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { TabPanels } from "@/components/ui/TabPanels";
+import { createTabs } from "@/components/ui/Tabs";
 import { Toolbar } from "@/components/ui/Toolbar";
 import { GoogleConnectionManage } from "@/features/settings/components/GoogleConnectionManage";
 import { GoogleServiceRow } from "@/features/settings/components/GoogleServiceCard";
@@ -35,6 +36,16 @@ import {
 } from "@/features/settings/components/SettingsPage";
 import { GOOGLE_SERVICE_META, GOOGLE_SERVICES } from "@/actions/googleSetup";
 import { isCustomServer, isServerOfPreset, serverDetailText } from "@/actions/mcpSetup";
+import { SIGNALS_QUERY_KEY } from "@/features/settings/lib/connectionEvents";
+import {
+  CATALOG_CATEGORY_ALL,
+  availableCategoryTabs,
+  filterAvailablePresets,
+  resolveCategoryFilter,
+  shouldShowCategoryTabs,
+  splitPresetsByConnection,
+  type CatalogCategoryFilter
+} from "@/features/settings/lib/connectionsCatalog";
 import { useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/data/queryClient";
 import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
@@ -60,6 +71,8 @@ interface Connections {
   github: GitHubConnectionState;
 }
 
+const { Tabs: CategoryTabs, Tab: CategoryTab } = createTabs<CatalogCategoryFilter>();
+
 const matches = (needle: string, parts: ReadonlyArray<string | undefined>) =>
   parts.join(" ").toLowerCase().includes(needle);
 
@@ -71,6 +84,7 @@ async function readConnections(): Promise<Connections> {
     getGitHubConnection()
   ]);
   void invalidateEventCatalog();
+  void queryClient.invalidateQueries({ queryKey: SIGNALS_QUERY_KEY });
   mcpServersRemote.set([...servers]);
   await resumePausedConnections().catch((error: unknown) =>
     console.warn("[arden] paused connections not resumed", error)
@@ -101,6 +115,8 @@ export function ConnectionsTab(): React.JSX.Element {
   const refresh = () => read.refetch();
   const [view, setView] = useState<View>({ kind: "list" });
   const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<CatalogCategoryFilter>(CATALOG_CATEGORY_ALL);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const refreshWhenVisible = useLatest(() => {
     if (!isWindowPresented()) return;
@@ -120,7 +136,21 @@ export function ConnectionsTab(): React.JSX.Element {
   const visibleGoogle = GOOGLE_SERVICES.filter((s) =>
     matches(needle, [s, GOOGLE_SERVICE_META[s].label, GOOGLE_SERVICE_META[s].subtitle])
   );
+  const { connected: allConnectedPresets } = splitPresetsByConnection(presets, servers, github);
   const visiblePresets = presets.filter((p) => matches(needle, [p.id, p.title, p.description]));
+  const { connected: connectedPresets, available: availablePresets } = splitPresetsByConnection(
+    visiblePresets,
+    servers,
+    github
+  );
+  const categoryTabs = availableCategoryTabs(availablePresets);
+  const effectiveCategory = resolveCategoryFilter(category, categoryTabs);
+  const showCategoryTabs = shouldShowCategoryTabs(availablePresets, categoryTabs, needle);
+  const filteredAvailablePresets = filterAvailablePresets(
+    availablePresets,
+    effectiveCategory,
+    needle
+  );
   const visibleCustom = servers
     .filter(isCustomServer)
     .filter((s) =>
@@ -131,6 +161,7 @@ export function ConnectionsTab(): React.JSX.Element {
       ])
     );
   const visibleCount = visibleGoogle.length + visiblePresets.length + visibleCustom.length;
+  const hasConnectedPresets = allConnectedPresets.length > 0;
   const back = () => setView({ kind: "list" });
   const changed = async () => {
     await refresh();
@@ -138,6 +169,37 @@ export function ConnectionsTab(): React.JSX.Element {
   const backAfterRefresh = async () => {
     await refresh();
     back();
+  };
+
+  const renderPresetRow = (
+    preset: McpPreset,
+    options: { readonly hideAbsentStatus?: boolean } = {}
+  ): ReactNode => {
+    const presetServers = servers.filter((s) => isServerOfPreset(s, preset.id));
+    const onManage = () => setView({ kind: "preset", id: preset.id });
+    if (preset.auth.type === "token") {
+      return (
+        <GitHubRow
+          key={preset.id}
+          preset={preset}
+          servers={presetServers}
+          github={github}
+          hideAbsentStatus={options.hideAbsentStatus ?? false}
+          onChanged={changed}
+          onManage={onManage}
+        />
+      );
+    }
+    return (
+      <McpPresetRow
+        key={preset.id}
+        preset={preset}
+        servers={presetServers}
+        hideAbsentStatus={options.hideAbsentStatus ?? false}
+        onChanged={changed}
+        onManage={onManage}
+      />
+    );
   };
 
   const renderList = (): ReactNode => {
@@ -219,32 +281,40 @@ export function ConnectionsTab(): React.JSX.Element {
             </SettingsRows>
           </Section>
         )}
-        {visiblePresets.length > 0 && (
-          <Section label="Services" meta={`${visiblePresets.length}`}>
-            <SettingsRows>
-              {visiblePresets.map((preset) => {
-                const presetServers = servers.filter((s) => isServerOfPreset(s, preset.id));
-                const onManage = () => setView({ kind: "preset", id: preset.id });
-                return preset.auth.type === "token" ? (
-                  <GitHubRow
-                    key={preset.id}
-                    preset={preset}
-                    servers={presetServers}
-                    github={github}
-                    onChanged={changed}
-                    onManage={onManage}
-                  />
-                ) : (
-                  <McpPresetRow
-                    key={preset.id}
-                    preset={preset}
-                    servers={presetServers}
-                    onChanged={changed}
-                    onManage={onManage}
-                  />
-                );
-              })}
-            </SettingsRows>
+        {connectedPresets.length > 0 && (
+          <Section label="Services" meta={`${connectedPresets.length}`}>
+            <SettingsRows>{connectedPresets.map((preset) => renderPresetRow(preset))}</SettingsRows>
+          </Section>
+        )}
+        {availablePresets.length > 0 && (
+          <Section
+            label={hasConnectedPresets ? "More services" : "Services"}
+            meta={`${availablePresets.length}`}
+            fold={
+              hasConnectedPresets
+                ? { open: needle !== "" || moreOpen, onOpenChange: setMoreOpen }
+                : undefined
+            }
+          >
+            <Stack gap="md">
+              {showCategoryTabs && (
+                <CategoryTabs
+                  variant="pill"
+                  label="Service categories"
+                  value={effectiveCategory}
+                  onChange={setCategory}
+                >
+                  {categoryTabs.map((tab) => (
+                    <CategoryTab key={tab.id} value={tab.id} label={tab.label} count={tab.count} />
+                  ))}
+                </CategoryTabs>
+              )}
+              <SettingsRows>
+                {filteredAvailablePresets.map((preset) =>
+                  renderPresetRow(preset, { hideAbsentStatus: true })
+                )}
+              </SettingsRows>
+            </Stack>
           </Section>
         )}
         {visibleCustom.length > 0 && (

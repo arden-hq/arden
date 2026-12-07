@@ -12,12 +12,12 @@ import {
   noticeTier,
   notifyOwner
 } from "@arden-hq/protocol/notifications";
-import { triggerChoicesForScope } from "@/domain/automation/triggerMenuGroups";
+import { triggerChoicesForScope, triggerMenuGroups } from "@/domain/automation/triggerMenuGroups";
 
 const ALL_EVENTS: readonly AutomationEventType[] = Object.values(AUTOMATION_EVENT_TYPE);
 
 describe("triggerChoicesForScope", () => {
-  test("item_events scope restricts Events trigger picker to proactive email, github, and calendar events", () => {
+  test("item_events scope restricts Events trigger picker to proactive signal and calendar events", () => {
     const scoped = triggerChoicesForScope(ALL_EVENTS, SYSTEM_TRIGGER_SCOPE.item_events);
     expect(scoped).toEqual({
       includeTimeAndActivity: false,
@@ -25,7 +25,9 @@ describe("triggerChoicesForScope", () => {
         AUTOMATION_EVENT_TYPE.event_approaching,
         AUTOMATION_EVENT_TYPE.calendar_changed,
         AUTOMATION_EVENT_TYPE.email_received,
-        AUTOMATION_EVENT_TYPE.github_received
+        AUTOMATION_EVENT_TYPE.github_received,
+        AUTOMATION_EVENT_TYPE.linear_received,
+        AUTOMATION_EVENT_TYPE.imessage_received
       ],
       internal: [],
       includeMcpEvents: false
@@ -35,6 +37,30 @@ describe("triggerChoicesForScope", () => {
       offered: [...PROACTIVE_EVENTS],
       internal: [],
       includeMcpEvents: false
+    });
+  });
+
+  test("triggerMenuGroups places all inbound item notifications together", () => {
+    const grouped = triggerMenuGroups([
+      AUTOMATION_EVENT_TYPE.email_received,
+      AUTOMATION_EVENT_TYPE.github_received,
+      AUTOMATION_EVENT_TYPE.linear_received,
+      AUTOMATION_EVENT_TYPE.imessage_received
+    ]);
+    expect(grouped).toEqual({
+      groups: [
+        {
+          id: "inbox",
+          label: "Messages and notifications",
+          events: [
+            AUTOMATION_EVENT_TYPE.email_received,
+            AUTOMATION_EVENT_TYPE.github_received,
+            AUTOMATION_EVENT_TYPE.linear_received,
+            AUTOMATION_EVENT_TYPE.imessage_received
+          ]
+        }
+      ],
+      flat: []
     });
   });
 

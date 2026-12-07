@@ -1,5 +1,6 @@
 import type { AutomationEventType, AutomationTrigger } from "@arden-hq/protocol/automations";
 import {
+  Bell,
   Bot,
   Brain,
   Calendar,
@@ -26,6 +27,8 @@ export const AUTOMATION_EVENT_ICONS: Record<AutomationEventType, ArdenIcon> = {
   "chat.quiet": MessageCircle,
   "email.received": Mail,
   "github.received": GitPullRequest,
+  "linear.received": Bell,
+  "imessage.received": MessageCircle,
   "task.changed": CheckList,
   "automation.run_ended": Bot,
   "automation.system_run_ended": Settings,

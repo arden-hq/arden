@@ -120,6 +120,8 @@ const EVENT_PREDICATE: Record<AutomationEventType, string> = {
   "calendar.changed": "changed",
   "email.received": "arrived",
   "github.received": "arrived",
+  "linear.received": "arrived",
+  "imessage.received": "arrived",
   "task.changed": "changed",
   "automation.run_ended": "ended",
   "automation.system_run_ended": "ended",

@@ -45,11 +45,13 @@ const PRESET_BRANDS: Record<McpPresetId, BrandSlug> = {
 export function McpPresetRow({
   preset,
   servers,
+  hideAbsentStatus = false,
   onChanged,
   onManage
 }: {
   preset: McpPreset;
   servers: ReadonlyArray<McpServer>;
+  hideAbsentStatus?: boolean;
   onChanged: () => Promise<void>;
   onManage: () => void;
 }): JSX.Element {
@@ -79,7 +81,7 @@ export function McpPresetRow({
       lead={<BrandMark slug={PRESET_BRANDS[preset.id]} label={preset.title} size={ICON.XL} />}
       title={preset.title}
       sub={error ?? connectionSummary(servers, preset.description)}
-      cell={<ConnectionStatus servers={servers} />}
+      cell={<ConnectionStatus servers={servers} hideAbsent={hideAbsentStatus} />}
       end={
         <ConnectionActions
           title={preset.title}
@@ -96,12 +98,14 @@ export function GitHubRow({
   preset,
   servers,
   github,
+  hideAbsentStatus = false,
   onChanged,
   onManage
 }: {
   preset: McpPreset;
   servers: ReadonlyArray<McpServer>;
   github: GitHubConnectionState | undefined;
+  hideAbsentStatus?: boolean;
   onChanged: () => Promise<void>;
   onManage: () => void;
 }): JSX.Element {
@@ -129,15 +133,17 @@ export function GitHubRow({
         )
     };
 
+  let statusCell: JSX.Element | undefined;
+  if (connected) statusCell = <ConnectionStatus servers={servers} />;
+  else if (!hideAbsentStatus) statusCell = <SettingsStatus word="Not connected" />;
+
   return (
     <SettingsDataRow
       columns="connection"
       lead={<BrandMark slug="github" label={preset.title} size={ICON.XL} />}
       title={preset.title}
       sub={error ?? (connected ? connectionSummary(servers, line) : preset.description)}
-      cell={
-        connected ? <ConnectionStatus servers={servers} /> : <SettingsStatus word="Not connected" />
-      }
+      cell={statusCell}
       end={
         <ConnectionActions
           title={preset.title}
