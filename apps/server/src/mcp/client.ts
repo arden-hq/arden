@@ -2,11 +2,11 @@ import { after, type Timer } from "@arden-hq/std/timer"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js"
 import { CallToolResultSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js"
-import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv"
 
 import type { McpToolBinding } from "./catalog.js"
 import type { McpChannel } from "./channel.js"
 import { mcpError, McpTimeoutError } from "./errors.js"
+import { SafeMcpJsonSchemaValidator } from "./schema-validator.js"
 import type { McpOwnedTransport } from "./transport.js"
 
 const CALL_TIMEOUT_MS = 60_000
@@ -61,7 +61,7 @@ const promiseWithTimeout = async <A>(
 export const makeMcpClient = (): Client =>
   new Client(
     { name: "arden", version: "0.1.0" },
-    { capabilities: {}, jsonSchemaValidator: new AjvJsonSchemaValidator() }
+    { capabilities: {}, jsonSchemaValidator: new SafeMcpJsonSchemaValidator() }
   )
 
 export const connectMcpClient = (

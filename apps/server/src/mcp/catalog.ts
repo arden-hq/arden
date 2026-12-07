@@ -4,10 +4,10 @@ import { engineOrderedJson } from "@arden-hq/std/json"
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js"
 import type { JsonSchemaValidator } from "@modelcontextprotocol/sdk/validation"
-import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv"
 
 import { currentMillis } from "../runtime/clock.js"
 import { mcpToolName } from "./naming.js"
+import { SafeMcpJsonSchemaValidator } from "./schema-validator.js"
 
 const LIST_TIMEOUT_MS = 30_000
 const MAX_LIST_PAGES = 100
@@ -72,7 +72,7 @@ export const listMcpTools = async (
   options: McpToolCatalogOptions
 ): Promise<ReadonlyArray<McpToolBinding>> => {
   const deadline = currentMillis() + LIST_TIMEOUT_MS
-  const validator = new AjvJsonSchemaValidator()
+  const validator = new SafeMcpJsonSchemaValidator()
   const seenCursors = new Set<string>()
   const seenNames = new Set<string>()
   const seenFullNames = new Set<string>()
