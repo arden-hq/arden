@@ -14,5 +14,8 @@
     <true/>
     <key>com.apple.security.personal-information.addressbook</key>
     <true/>
+    <!-- AppleEvents (Automation) for Apple Notes and Apple Messages writes in arden-apple (native/AppleApps.swift). -->
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
   </dict>
 </plist>

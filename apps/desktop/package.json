@@ -182,6 +182,7 @@
         "NSCalendarsFullAccessUsageDescription": "Arden reads and changes your calendar events when you ask it to.",
         "NSRemindersFullAccessUsageDescription": "Arden reads and changes your reminders when you ask it to.",
         "NSContactsUsageDescription": "Arden looks up your contacts when you ask it to.",
+        "NSAppleEventsUsageDescription": "Arden reads and updates your Apple Notes and sends Messages when you ask it to.",
         "ArdenBackgroundLaunch": 1
       }
     },

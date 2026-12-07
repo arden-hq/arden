@@ -133,7 +133,11 @@ async function verifyLooseSignatures(app) {
     ["-d", "--entitlements", "-", "--xml", path.join(resources, "native", "arden-apple")],
     { encoding: "utf8" }
   ).stdout;
-  for (const key of ["personal-information.calendars", "personal-information.addressbook"]) {
+  for (const key of [
+    "personal-information.calendars",
+    "personal-information.addressbook",
+    "automation.apple-events"
+  ]) {
     if (!entitlements.includes(`com.apple.security.${key}`))
       throw new Error(`arden-apple is signed without the ${key} entitlement`);
   }

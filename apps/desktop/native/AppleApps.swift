@@ -1,9 +1,12 @@
+import ApplicationServices
+import Compression
 import Contacts
 import EventKit
 import Foundation
+import SQLite3
 
-// arden-apple: the Calendar, Reminders and Contacts apps on this Mac, for Arden's engine.
-// The engine's mac_* tools run it with an argument list and read the JSON it prints on stdout.
+// arden-apple: Calendar, Reminders, Contacts, Notes and Messages on this Mac, for Arden's engine.
+// The engine's mac_* tools run it with an argument list or over MCP stdio and read JSON output.
 // A fault prints {"error", "message"} on stderr and exits 1; the message says what to do next.
 // macOS asks the owner for each app on first use, and names the app that started the engine:
 // Arden, whose permission text is in package.json (`extendInfo`). A terminal that starts the
@@ -12,9 +15,10 @@ import Foundation
 let VERSION = "1"
 
 let USAGE = """
-arden-apple \(VERSION): Calendar, Reminders and Contacts on this Mac, as JSON.
+arden-apple \(VERSION): Calendar, Reminders, Contacts, Notes and Messages on this Mac, as JSON.
 
   arden-apple status
+  arden-apple mcp [--modes SPEC]
   arden-apple calendar list
   arden-apple calendar events [--from WHEN] [--to WHEN] [--calendar ID]... [--query TEXT] [--limit N]
   arden-apple calendar get ID
@@ -32,9 +36,23 @@ arden-apple \(VERSION): Calendar, Reminders and Contacts on this Mac, as JSON.
   arden-apple reminders delete ID
   arden-apple contacts search QUERY [--limit N]
   arden-apple contacts get ID
+  arden-apple notes folders
+  arden-apple notes list [--folder ID] [--query TEXT] [--limit N]
+  arden-apple notes get ID
+  arden-apple notes create --title TEXT --body TEXT [--folder ID] [--format plain|html]
+  arden-apple notes append ID --body TEXT [--format plain|html]
+  arden-apple notes update ID [--title TEXT] --body TEXT [--format plain|html]
+  arden-apple messages chats [--query TEXT] [--limit N]
+  arden-apple messages read CHAT_ID [--before WHEN] [--limit N]
+  arden-apple messages search QUERY [--chat CHAT_ID] [--from WHEN] [--to WHEN] [--limit N]
+  arden-apple messages since --rowid N [--limit N] [--include-self]
+  arden-apple messages since --head
+  arden-apple messages send --to RECIPIENT --body TEXT [--service imessage|sms]
+  arden-apple messages send --chat CHAT_ID --body TEXT
 
 WHEN is 2026-11-18 (a day), 2026-11-18T09:30 (this Mac's time zone) or 2026-11-18T09:30:00+01:00.
 RULE is daily, weekly, monthly or yearly. LEVEL is none, low, medium or high.
+SPEC is a JSON object or comma-separated pairs (calendar=act,reminders=act,contacts=read,notes=off,messages=off).
 An empty value clears a field on update: --location "" or --due "".
 """
 
@@ -57,7 +75,7 @@ struct Arguments {
   var options: [String: [String]] = [:]
   var flags: Set<String> = []
 
-  static let switches: Set<String> = ["all-day", "completed", "undo"]
+  static let switches: Set<String> = ["all-day", "completed", "undo", "head", "include-self"]
 
   init(_ tokens: [String]) throws {
     var index = 0
@@ -850,25 +868,2377 @@ func runContacts(_ verb: String, _ arguments: Arguments) throws -> Any {
   }
 }
 
+// MARK: App Modes
+
+enum AppMode: String {
+  case off
+  case read
+  case act
+}
+
+let APP_DISPLAY_NAME: [String: String] = [
+  "calendar": "Calendar",
+  "reminders": "Reminders",
+  "contacts": "Contacts",
+  "notes": "Notes",
+  "messages": "Messages"
+]
+
+let DEFAULT_APP_MODES: [String: AppMode] = [
+  "calendar": .act,
+  "reminders": .act,
+  "contacts": .read,
+  "notes": .off,
+  "messages": .off
+]
+
+func normalizeAppMode(app: String, mode: AppMode) -> AppMode {
+  // Contacts is strictly read-only.
+  if app == "contacts" && mode == .act { return .read }
+  return mode
+}
+
+func allowsOperation(app: String, readOnly: Bool, modes: [String: AppMode]) -> Bool {
+  let mode = modes[app] ?? .off
+  switch mode {
+  case .off: return false
+  case .read: return readOnly
+  case .act: return true
+  }
+}
+
+func isReadOnlyCommand(app: String, verb: String) -> Bool {
+  switch app {
+  case "calendar": return ["list", "events", "get"].contains(verb)
+  case "reminders": return ["lists", "list", "get"].contains(verb)
+  case "contacts": return true
+  case "notes": return ["folders", "list", "get"].contains(verb)
+  case "messages": return ["chats", "read", "search", "since"].contains(verb)
+  default: return false
+  }
+}
+
+func enforceMode(app: String, readOnly: Bool, modes: [String: AppMode]?) throws {
+  guard let modes = modes else { return }
+  guard allowsOperation(app: app, readOnly: readOnly, modes: modes) else {
+    let mode = modes[app] ?? .off
+    let name = APP_DISPLAY_NAME[app] ?? app
+    throw Failure(
+      code: "disabled",
+      message: "Apple \(name) is set to \(mode.rawValue) in Settings > Connections."
+    )
+  }
+}
+
+func modesDictionary(_ modes: [String: AppMode]) -> [String: String] {
+  var result: [String: String] = [:]
+  for (app, mode) in modes {
+    result[app] = mode.rawValue
+  }
+  return result
+}
+
+func applyModesUpdate(_ raw: [String: Any], onto base: [String: AppMode]) throws -> [String: AppMode] {
+  var updated = base
+  for (key, value) in raw {
+    let app = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard APP_DISPLAY_NAME[app] != nil else {
+      throw Failure(code: "usage", message: "Unknown app \"\(key)\" in modes.")
+    }
+    guard let modeText = value as? String,
+      let parsed = AppMode(rawValue: modeText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    else {
+      throw Failure(
+        code: "usage",
+        message: "Mode for \(app) must be off, read or act."
+      )
+    }
+    updated[app] = normalizeAppMode(app: app, mode: parsed)
+  }
+  return updated
+}
+
+func parseModesSpec(_ raw: String) throws -> [String: AppMode] {
+  let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+  guard !trimmed.isEmpty else {
+    throw Failure(code: "usage", message: "--modes cannot be empty.")
+  }
+  if trimmed.hasPrefix("{") {
+    guard let data = trimmed.data(using: .utf8),
+      let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    else {
+      throw Failure(
+        code: "usage",
+        message: "--modes JSON must be an object mapping app names to off, read or act."
+      )
+    }
+    return try applyModesUpdate(object, onto: DEFAULT_APP_MODES)
+  }
+  var parsed: [String: Any] = [:]
+  for entry in trimmed.split(separator: ",", omittingEmptySubsequences: true) {
+    let parts = entry.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+    guard parts.count == 2 else {
+      throw Failure(
+        code: "usage",
+        message: "--modes expects JSON or comma-separated app=mode pairs (for example notes=read,messages=off)."
+      )
+    }
+    parsed[String(parts[0])] = String(parts[1])
+  }
+  return try applyModesUpdate(parsed, onto: DEFAULT_APP_MODES)
+}
+
+func extractModesArg(_ tokens: [String]) throws -> ([String: AppMode]?, [String]) {
+  var modes: [String: AppMode]? = nil
+  var rest: [String] = []
+  var index = 0
+  while index < tokens.count {
+    let token = tokens[index]
+    if token == "--modes" {
+      guard index + 1 < tokens.count else {
+        throw Failure(code: "usage", message: "--modes needs a value.")
+      }
+      modes = try parseModesSpec(tokens[index + 1])
+      index += 2
+      continue
+    }
+    if token.hasPrefix("--modes=") {
+      let spec = String(token.dropFirst("--modes=".count))
+      modes = try parseModesSpec(spec)
+      index += 1
+      continue
+    }
+    rest.append(token)
+    if token.hasPrefix("--"), token.count > 2, !token.contains("=") {
+      let name = String(token.dropFirst(2))
+      if !Arguments.switches.contains(name), index + 1 < tokens.count {
+        rest.append(tokens[index + 1])
+        index += 2
+        continue
+      }
+    }
+    index += 1
+  }
+  return (modes, rest)
+}
+
+// MARK: FDA & Automation Status Probes
+
+func messagesDbPath() -> String {
+  "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Messages/chat.db"
+}
+
+func notesDbPath() -> String {
+  "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite"
+}
+
+func probeReadablePath(_ path: String) -> String {
+  let fd = open(path, O_RDONLY)
+  if fd >= 0 {
+    close(fd)
+    return "granted"
+  }
+  switch errno {
+  case EPERM, EACCES: return "denied"
+  case ENOENT: return "not_found"
+  default: return "unknown"
+  }
+}
+
+func probeAutomation(_ bundleId: String) -> String {
+  let target = NSAppleEventDescriptor(bundleIdentifier: bundleId)
+  guard let aeDesc = target.aeDesc else { return "unknown" }
+  let status = AEDeterminePermissionToAutomateTarget(
+    aeDesc,
+    AEEventClass(typeWildCard),
+    AEEventID(typeWildCard),
+    false
+  )
+  switch status {
+  case OSStatus(noErr): return "granted"
+  case OSStatus(-1744): return "not_asked"
+  case OSStatus(-1743): return "denied"
+  case OSStatus(-600): return "app_not_running"
+  default: return "unknown"
+  }
+}
+
+func buildStatusPayload() -> [String: Any] {
+  let notesRead = probeReadablePath(notesDbPath())
+  let messagesRead = probeReadablePath(messagesDbPath())
+  let fda: String
+  if notesRead == "granted" || messagesRead == "granted" {
+    fda = "granted"
+  } else if notesRead == "denied" || messagesRead == "denied" {
+    fda = "denied"
+  } else {
+    fda = "unknown"
+  }
+  return [
+    "calendar": accessWord(.calendar),
+    "reminders": accessWord(.reminders),
+    "contacts": accessWord(.contacts),
+    "full_disk_access": fda,
+    "notes": [
+      "read_sqlite": notesRead,
+      "automation": probeAutomation("com.apple.Notes")
+    ],
+    "messages": [
+      "read_sqlite": messagesRead,
+      "automation": probeAutomation("com.apple.MobileSMS")
+    ]
+  ]
+}
+
+// MARK: Read-Only SQLite Helpers
+
+let SQLITE_TRANSIENT_DESTRUCTOR = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+func openReadOnlySQLite(path: String, appLabel: String) throws -> OpaquePointer {
+  let fd = open(path, O_RDONLY)
+  if fd < 0 {
+    let err = errno
+    if err == EPERM || err == EACCES {
+      throw Failure(
+        code: "full_disk_access_required",
+        message:
+          "Full Disk Access is required to read \(appLabel). Turn it on in System Settings > Privacy & Security > Full Disk Access > Arden."
+      )
+    }
+    if err == ENOENT {
+      throw Failure(
+        code: "not_found",
+        message: "\(appLabel) database was not found on this Mac. Open \(appLabel) once first."
+      )
+    }
+    throw Failure(
+      code: "failed",
+      message: "Could not open \(appLabel) database: \(String(cString: strerror(err)))."
+    )
+  }
+  close(fd)
+
+  let uri = URL(fileURLWithPath: path).absoluteString + "?mode=ro"
+  var db: OpaquePointer? = nil
+  let rc = sqlite3_open_v2(uri, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil)
+  guard rc == SQLITE_OK, let handle = db else {
+    let errText = db.map { String(cString: sqlite3_errmsg($0)) } ?? "sqlite error \(rc)"
+    if let handle = db { sqlite3_close_v2(handle) }
+    if rc == SQLITE_PERM || rc == SQLITE_AUTH {
+      throw Failure(
+        code: "full_disk_access_required",
+        message:
+          "Full Disk Access is required to read \(appLabel). Turn it on in System Settings > Privacy & Security > Full Disk Access > Arden."
+      )
+    }
+    throw Failure(code: "failed", message: "Could not open \(appLabel) database: \(errText).")
+  }
+  sqlite3_busy_timeout(handle, 2000)
+  sqlite3_exec(handle, "PRAGMA query_only = ON;", nil, nil, nil)
+  return handle
+}
+
+func prepareStmt(_ db: OpaquePointer, _ sql: String) throws -> OpaquePointer {
+  var stmt: OpaquePointer? = nil
+  guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let prepared = stmt else {
+    throw Failure(code: "failed", message: "SQLite query failed: \(String(cString: sqlite3_errmsg(db))).")
+  }
+  return prepared
+}
+
+func bindText(_ stmt: OpaquePointer, _ index: Int32, _ value: String) {
+  _ = value.withCString { cstr in
+    sqlite3_bind_text(stmt, index, cstr, -1, SQLITE_TRANSIENT_DESTRUCTOR)
+  }
+}
+
+func bindInt64(_ stmt: OpaquePointer, _ index: Int32, _ value: Int64) {
+  sqlite3_bind_int64(stmt, index, value)
+}
+
+func bindDouble(_ stmt: OpaquePointer, _ index: Int32, _ value: Double) {
+  sqlite3_bind_double(stmt, index, value)
+}
+
+func colText(_ stmt: OpaquePointer, _ col: Int32) -> String? {
+  guard sqlite3_column_type(stmt, col) != SQLITE_NULL,
+    let ptr = sqlite3_column_text(stmt, col)
+  else { return nil }
+  return String(cString: ptr)
+}
+
+func colInt64(_ stmt: OpaquePointer, _ col: Int32) -> Int64? {
+  guard sqlite3_column_type(stmt, col) != SQLITE_NULL else { return nil }
+  return sqlite3_column_int64(stmt, col)
+}
+
+func colDouble(_ stmt: OpaquePointer, _ col: Int32) -> Double? {
+  guard sqlite3_column_type(stmt, col) != SQLITE_NULL else { return nil }
+  return sqlite3_column_double(stmt, col)
+}
+
+func colBlob(_ stmt: OpaquePointer, _ col: Int32) -> Data? {
+  guard sqlite3_column_type(stmt, col) == SQLITE_BLOB else { return nil }
+  let count = Int(sqlite3_column_bytes(stmt, col))
+  guard count > 0, let ptr = sqlite3_column_blob(stmt, col) else { return nil }
+  return Data(bytes: ptr, count: count)
+}
+
+func tableColumns(_ db: OpaquePointer, table: String) -> Set<String> {
+  var columns: Set<String> = []
+  guard let stmt = try? prepareStmt(db, "PRAGMA table_info(\(table));") else { return columns }
+  defer { sqlite3_finalize(stmt) }
+  while sqlite3_step(stmt) == SQLITE_ROW {
+    if let name = colText(stmt, 1) {
+      columns.insert(name)
+    }
+  }
+  return columns
+}
+
+// MARK: Injection-Safe AppleEvents Helper
+
+func fourCharCode(_ text: String) -> FourCharCode {
+  var code: FourCharCode = 0
+  for byte in text.utf8.prefix(4) {
+    code = (code << 8) | FourCharCode(byte)
+  }
+  return code
+}
+
+func runAppleScriptSubroutine(
+  source: String,
+  handler: String = "arden_run",
+  args: [String],
+  appName: String,
+  bundleId: String,
+  notFoundMessage: String,
+  retryOnNotRunning: Bool = true
+) throws -> NSAppleEventDescriptor {
+  guard let script = NSAppleScript(source: source) else {
+    throw Failure(code: "failed", message: "Could not initialize AppleScript for \(appName).")
+  }
+  var compileError: NSDictionary? = nil
+  guard script.compileAndReturnError(&compileError) else {
+    let detail = (compileError?[NSAppleScript.errorMessage] as? String) ?? "unknown compile error"
+    throw Failure(code: "failed", message: "Could not compile \(appName) script: \(detail).")
+  }
+
+  let event = NSAppleEventDescriptor(
+    eventClass: AEEventClass(fourCharCode("ascr")),
+    eventID: AEEventID(fourCharCode("psbr")),
+    targetDescriptor: NSAppleEventDescriptor.null(),
+    returnID: AEReturnID(kAutoGenerateReturnID),
+    transactionID: AETransactionID(kAnyTransactionID)
+  )
+  event.setParam(
+    NSAppleEventDescriptor(string: handler.lowercased()),
+    forKeyword: AEKeyword(fourCharCode("snam"))
+  )
+  let paramList = NSAppleEventDescriptor.list()
+  for (idx, value) in args.enumerated() {
+    paramList.insert(NSAppleEventDescriptor(string: value), at: idx + 1)
+  }
+  event.setParam(paramList, forKeyword: AEKeyword(fourCharCode("----")))
+
+  var execError: NSDictionary? = nil
+  let result = script.executeAppleEvent(event, error: &execError)
+  guard let err = execError else { return result }
+
+  let number = (err[NSAppleScript.errorNumber] as? Int) ?? 0
+  let brief = (err[NSAppleScript.errorMessage] as? String)
+    ?? (err[NSAppleScript.errorBriefMessage] as? String)
+    ?? "AppleEvents error \(number)"
+
+  if number == -600 && retryOnNotRunning {
+    let launcher = NSAppleScript(source: "tell application id \"\(bundleId)\" to launch")
+    var launchErr: NSDictionary? = nil
+    _ = launcher?.executeAndReturnError(&launchErr)
+    Thread.sleep(forTimeInterval: 0.4)
+    return try runAppleScriptSubroutine(
+      source: source,
+      handler: handler,
+      args: args,
+      appName: appName,
+      bundleId: bundleId,
+      notFoundMessage: notFoundMessage,
+      retryOnNotRunning: false
+    )
+  }
+
+  switch number {
+  case -1743:
+    throw Failure(
+      code: "automation_denied",
+      message:
+        "Arden is not allowed to control \(appName). Turn it on in System Settings > Privacy & Security > Automation > Arden."
+    )
+  case -1744:
+    throw Failure(
+      code: "automation_not_asked",
+      message:
+        "macOS did not grant \(appName) Automation permission. Run this from Arden and allow \(appName) when prompted."
+    )
+  case -1728, -1719:
+    throw Failure(code: "not_found", message: notFoundMessage)
+  case -10001:
+    throw Failure(code: "locked", message: "This note is locked and cannot be edited.")
+  case -600:
+    throw Failure(
+      code: "unavailable",
+      message: "\(appName) is not running or could not be reached."
+    )
+  default:
+    throw Failure(code: "failed", message: "\(appName) failed: \(brief)")
+  }
+}
+
+// MARK: Pure-Swift Gzip + Protobuf Note Decoder
+
+func gunzip(_ data: Data) -> Data? {
+  guard data.count >= 18 else { return nil }
+  let bytes = [UInt8](data)
+  guard bytes[0] == 0x1f, bytes[1] == 0x8b, bytes[2] == 0x08 else { return nil }
+  let flags = bytes[3]
+  var pos = 10
+  let trailerStart = bytes.count - 8
+
+  if (flags & 0x04) != 0 {
+    guard pos + 2 <= trailerStart else { return nil }
+    let xlen = Int(bytes[pos]) | (Int(bytes[pos + 1]) << 8)
+    pos += 2 + xlen
+    guard pos <= trailerStart else { return nil }
+  }
+  if (flags & 0x08) != 0 {
+    while pos < trailerStart && bytes[pos] != 0 { pos += 1 }
+    guard pos < trailerStart else { return nil }
+    pos += 1
+  }
+  if (flags & 0x10) != 0 {
+    while pos < trailerStart && bytes[pos] != 0 { pos += 1 }
+    guard pos < trailerStart else { return nil }
+    pos += 1
+  }
+  if (flags & 0x02) != 0 {
+    pos += 2
+    guard pos <= trailerStart else { return nil }
+  }
+  guard pos <= trailerStart else { return nil }
+
+  let deflateSlice = Data(bytes[pos..<trailerStart])
+  let maxOutputBytes = 16 * 1024 * 1024
+  let chunkSize = 65_536
+
+  return deflateSlice.withUnsafeBytes { rawSrc -> Data? in
+    guard let srcBase = rawSrc.bindMemory(to: UInt8.self).baseAddress else { return nil }
+    let streamPtr = UnsafeMutablePointer<compression_stream>.allocate(capacity: 1)
+    defer { streamPtr.deallocate() }
+    guard compression_stream_init(streamPtr, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else {
+      return nil
+    }
+    defer { compression_stream_destroy(streamPtr) }
+
+    streamPtr.pointee.src_ptr = srcBase
+    streamPtr.pointee.src_size = deflateSlice.count
+
+    var output = Data()
+    var buffer = [UInt8](repeating: 0, count: chunkSize)
+    while true {
+      let status: compression_status = buffer.withUnsafeMutableBufferPointer { dstBuf in
+        streamPtr.pointee.dst_ptr = dstBuf.baseAddress!
+        streamPtr.pointee.dst_size = chunkSize
+        return compression_stream_process(streamPtr, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
+      }
+      let produced = chunkSize - streamPtr.pointee.dst_size
+      if produced > 0 {
+        if output.count + produced > maxOutputBytes { return nil }
+        output.append(contentsOf: buffer[0..<produced])
+      }
+      switch status {
+      case COMPRESSION_STATUS_OK:
+        if produced == 0 && streamPtr.pointee.src_size == 0 { return output }
+      case COMPRESSION_STATUS_END:
+        return output
+      default:
+        return nil
+      }
+    }
+  }
+}
+
+struct ProtoWireReader {
+  let bytes: [UInt8]
+  var pos: Int = 0
+
+  init(_ data: Data) {
+    self.bytes = [UInt8](data)
+  }
+
+  mutating func readVarint() -> UInt64? {
+    var result: UInt64 = 0
+    var shift: UInt64 = 0
+    while pos < bytes.count && shift < 64 {
+      let byte = bytes[pos]
+      pos += 1
+      result |= UInt64(byte & 0x7f) << shift
+      if (byte & 0x80) == 0 { return result }
+      shift += 7
+    }
+    return nil
+  }
+
+  mutating func nextLengthDelimitedField(targetField: UInt64) -> Data? {
+    while pos < bytes.count {
+      guard let tag = readVarint() else { return nil }
+      let fieldNumber = tag >> 3
+      let wireType = tag & 0x07
+      switch wireType {
+      case 0:
+        guard readVarint() != nil else { return nil }
+      case 1:
+        guard pos + 8 <= bytes.count else { return nil }
+        pos += 8
+      case 2:
+        guard let len = readVarint(), len <= UInt64(bytes.count - pos) else { return nil }
+        let start = pos
+        pos += Int(len)
+        if fieldNumber == targetField {
+          return Data(bytes[start..<pos])
+        }
+      case 5:
+        guard pos + 4 <= bytes.count else { return nil }
+        pos += 4
+      default:
+        return nil
+      }
+    }
+    return nil
+  }
+}
+
+func extractNoteProtoText(_ proto: Data) -> String? {
+  var root = ProtoWireReader(proto)
+  guard let documentData = root.nextLengthDelimitedField(targetField: 2) else { return nil }
+  var doc = ProtoWireReader(documentData)
+  guard let noteData = doc.nextLengthDelimitedField(targetField: 3) else { return nil }
+  var note = ProtoWireReader(noteData)
+  guard let textData = note.nextLengthDelimitedField(targetField: 2) else { return nil }
+  return String(data: textData, encoding: .utf8)
+}
+
+func decodeNoteBody(_ blob: Data) -> String? {
+  if blob.count >= 2 && blob[0] == 0x1f && blob[1] == 0x8b {
+    guard let unzipped = gunzip(blob) else { return nil }
+    return extractNoteProtoText(unzipped)
+  }
+  return extractNoteProtoText(blob)
+}
+
+func truncateUtf8(_ text: String, maxBytes: Int) -> (String, Bool) {
+  let utf8 = text.utf8
+  guard utf8.count > maxBytes else { return (text, false) }
+  var end = text.startIndex
+  var total = 0
+  for ch in text {
+    let size = ch.utf8.count
+    if total + size > maxBytes { break }
+    total += size
+    end = text.index(after: end)
+  }
+  return (String(text[..<end]), true)
+}
+
+// MARK: Pure-Swift typedstream Decoder (Messages attributedBody)
+
+func decodeTypedstreamText(_ data: Data) -> String? {
+  guard data.count >= 16 else { return nil }
+  let bytes = [UInt8](data)
+  let magic: [UInt8] = [0x04, 0x0b] + Array("streamtyped".utf8)
+  guard bytes.count >= magic.count else { return nil }
+  for i in 0..<magic.count where bytes[i] != magic[i] { return nil }
+
+  func findSubsequence(_ needle: [UInt8], from start: Int) -> Int? {
+    guard !needle.isEmpty, start + needle.count <= bytes.count else { return nil }
+    let limit = bytes.count - needle.count
+    for i in start...limit {
+      var ok = true
+      for j in 0..<needle.count {
+        if bytes[i + j] != needle[j] {
+          ok = false
+          break
+        }
+      }
+      if ok { return i }
+    }
+    return nil
+  }
+
+  let nsStringNeedle = Array("NSString".utf8)
+  let nsMutableStringNeedle = Array("NSMutableString".utf8)
+  let markerEnd: Int
+  if let idx = findSubsequence(nsStringNeedle, from: magic.count) {
+    markerEnd = idx + nsStringNeedle.count
+  } else if let idx = findSubsequence(nsMutableStringNeedle, from: magic.count) {
+    markerEnd = idx + nsMutableStringNeedle.count
+  } else {
+    return nil
+  }
+
+  guard let tagIdx = findSubsequence([0x01, 0x2b], from: markerEnd) else { return nil }
+  var pos = tagIdx + 2
+  guard pos < bytes.count else { return nil }
+
+  let first = bytes[pos]
+  pos += 1
+  let length: Int
+  if first < 0x80 {
+    length = Int(first)
+  } else if first == 0x80 {
+    return nil
+  } else if first == 0x81 {
+    guard pos + 2 <= bytes.count else { return nil }
+    length = Int(bytes[pos]) | (Int(bytes[pos + 1]) << 8)
+    pos += 2
+  } else if first == 0x82 {
+    guard pos + 4 <= bytes.count else { return nil }
+    let val =
+      UInt32(bytes[pos])
+      | (UInt32(bytes[pos + 1]) << 8)
+      | (UInt32(bytes[pos + 2]) << 16)
+      | (UInt32(bytes[pos + 3]) << 24)
+    length = Int(val)
+    pos += 4
+  } else if first == 0x83 {
+    guard pos + 4 <= bytes.count else { return nil }
+    let raw =
+      UInt32(bytes[pos])
+      | (UInt32(bytes[pos + 1]) << 8)
+      | (UInt32(bytes[pos + 2]) << 16)
+      | (UInt32(bytes[pos + 3]) << 24)
+    let signed = Int32(bitPattern: raw)
+    guard signed >= 0 else { return nil }
+    length = Int(signed)
+    pos += 4
+  } else if first == 0x84 {
+    guard pos + 8 <= bytes.count else { return nil }
+    var val: UInt64 = 0
+    for i in 0..<8 {
+      val |= UInt64(bytes[pos + i]) << UInt64(i * 8)
+    }
+    pos += 8
+    guard val <= UInt64(bytes.count - pos) else { return nil }
+    length = Int(val)
+  } else {
+    return nil
+  }
+
+  guard length >= 0, pos + length <= bytes.count else { return nil }
+  let slice = Data(bytes[pos..<(pos + length)])
+  guard let decoded = String(data: slice, encoding: .utf8) else { return nil }
+  let cleaned = decoded.replacingOccurrences(of: "\u{FFFC}", with: "")
+  if cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+    return nil
+  }
+  return cleaned
+}
+
+// MARK: Notes
+
+func escapeHtml(_ text: String) -> String {
+  text
+    .replacingOccurrences(of: "&", with: "&amp;")
+    .replacingOccurrences(of: "<", with: "&lt;")
+    .replacingOccurrences(of: ">", with: "&gt;")
+    .replacingOccurrences(of: "\"", with: "&quot;")
+    .replacingOccurrences(of: "'", with: "&#39;")
+}
+
+func plainTextToHtml(_ text: String) -> String {
+  let normalized = text
+    .replacingOccurrences(of: "\r\n", with: "\n")
+    .replacingOccurrences(of: "\r", with: "\n")
+  let lines = normalized.components(separatedBy: "\n")
+  return lines.map { line in
+    line.isEmpty ? "<div><br></div>" : "<div>\(escapeHtml(line))</div>"
+  }.joined()
+}
+
+func stripHtmlToPlainText(_ html: String) -> String {
+  var text = html
+  let breaks = [
+    #"(?i)<br\s*/?>"#,
+    #"(?i)</(div|p|h[1-6]|li|tr)>"#
+  ]
+  for pattern in breaks {
+    text = text.replacingOccurrences(of: pattern, with: "\n", options: .regularExpression)
+  }
+  text = text.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
+  let entities: [(String, String)] = [
+    ("&nbsp;", " "),
+    ("&amp;", "&"),
+    ("&lt;", "<"),
+    ("&gt;", ">"),
+    ("&quot;", "\""),
+    ("&#39;", "'"),
+    ("&apos;", "'")
+  ]
+  for (from, to) in entities {
+    text = text.replacingOccurrences(of: from, with: to)
+  }
+  while text.contains("\n\n\n") {
+    text = text.replacingOccurrences(of: "\n\n\n", with: "\n\n")
+  }
+  return text.trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+func notesFormat(_ arguments: Arguments) throws -> String {
+  let fmt = arguments.value("format") ?? "plain"
+  guard fmt == "plain" || fmt == "html" else {
+    throw Failure(code: "usage", message: "--format is plain or html.")
+  }
+  return fmt
+}
+
+struct NoteStoreSchema {
+  let storeUUID: String
+  let noteEnt: Int64
+  let folderEnt: Int64
+  let accountEnt: Int64?
+  let createCol: String?
+  let modCol: String?
+  let accountCol: String?
+  let folderCol: String?
+  let titleCol: String
+  let folderTitleCol: String
+  let accountNameCol: String?
+  let hasSnippet: Bool
+  let hasLocked: Bool
+  let hasDeleted: Bool
+  let hasFolderType: Bool
+  let hasNoteDataFk: Bool
+  let hasIdentifier: Bool
+  let hasNoteDataTable: Bool
+
+  static func inspect(_ db: OpaquePointer) throws -> NoteStoreSchema {
+    var storeUUID = "local"
+    if let stmt = try? prepareStmt(db, "SELECT Z_UUID FROM Z_METADATA LIMIT 1;") {
+      defer { sqlite3_finalize(stmt) }
+      if sqlite3_step(stmt) == SQLITE_ROW, let uuid = colText(stmt, 0), !uuid.isEmpty {
+        storeUUID = uuid
+      }
+    }
+
+    var entByName: [String: Int64] = [:]
+    let entStmt = try prepareStmt(
+      db,
+      "SELECT Z_NAME, Z_ENT FROM Z_PRIMARYKEY WHERE Z_NAME IN ('ICNote', 'ICFolder', 'ICAccount');"
+    )
+    defer { sqlite3_finalize(entStmt) }
+    while sqlite3_step(entStmt) == SQLITE_ROW {
+      if let name = colText(entStmt, 0), let ent = colInt64(entStmt, 1) {
+        entByName[name] = ent
+      }
+    }
+    guard let noteEnt = entByName["ICNote"], let folderEnt = entByName["ICFolder"] else {
+      throw Failure(code: "failed", message: "Unsupported Apple Notes database schema.")
+    }
+
+    let cols = tableColumns(db, table: "ZICCLOUDSYNCINGOBJECT")
+    let pick: ([String]) -> String? = { candidates in candidates.first { cols.contains($0) } }
+    let noteDataCols = tableColumns(db, table: "ZICNOTEDATA")
+
+    return NoteStoreSchema(
+      storeUUID: storeUUID,
+      noteEnt: noteEnt,
+      folderEnt: folderEnt,
+      accountEnt: entByName["ICAccount"],
+      createCol: pick(["ZCREATIONDATE3", "ZCREATIONDATE1", "ZCREATIONDATE"]),
+      modCol: pick(["ZMODIFICATIONDATE1", "ZMODIFICATIONDATE"]),
+      accountCol: pick(["ZACCOUNT4", "ZACCOUNT3", "ZACCOUNT2", "ZACCOUNT"]),
+      folderCol: pick(["ZFOLDER", "ZFOLDER1"]),
+      titleCol: pick(["ZTITLE1", "ZTITLE"]) ?? "ZTITLE1",
+      folderTitleCol: pick(["ZTITLE2", "ZTITLE1", "ZTITLE"]) ?? "ZTITLE2",
+      accountNameCol: pick(["ZNAME", "ZTITLE2", "ZTITLE1", "ZTITLE"]),
+      hasSnippet: cols.contains("ZSNIPPET"),
+      hasLocked: cols.contains("ZISPASSWORDPROTECTED"),
+      hasDeleted: cols.contains("ZMARKEDFORDELETION"),
+      hasFolderType: cols.contains("ZFOLDERTYPE"),
+      hasNoteDataFk: cols.contains("ZNOTEDATA"),
+      hasIdentifier: cols.contains("ZIDENTIFIER"),
+      hasNoteDataTable: noteDataCols.contains("ZDATA")
+    )
+  }
+
+  func noteRef(_ pk: Int64) -> String { "x-coredata://\(storeUUID)/ICNote/p\(pk)" }
+  func folderRef(_ pk: Int64) -> String { "x-coredata://\(storeUUID)/ICFolder/p\(pk)" }
+}
+
+func parseCoreDataPK(_ ref: String, entity: String) -> Int64? {
+  let marker = "/\(entity)/p"
+  if let range = ref.range(of: marker) {
+    let tail = String(ref[range.upperBound...])
+    if let pk = Int64(tail) { return pk }
+  }
+  if ref.hasPrefix("p"), let pk = Int64(ref.dropFirst()) { return pk }
+  if let pk = Int64(ref) { return pk }
+  return nil
+}
+
+func coreDataStamp(_ seconds: Double?) -> String? {
+  guard let seconds = seconds, seconds != 0 else { return nil }
+  return stamp(Date(timeIntervalSinceReferenceDate: seconds))
+}
+
+func notesFoldersSQLite() throws -> [[String: Any]] {
+  let db = try openReadOnlySQLite(path: notesDbPath(), appLabel: "Apple Notes")
+  defer { sqlite3_close_v2(db) }
+  let schema = try NoteStoreSchema.inspect(db)
+
+  let deletedFolderFilter = schema.hasDeleted ? "AND COALESCE(f.ZMARKEDFORDELETION, 0) = 0" : ""
+  let folderTypeFilter = schema.hasFolderType ? "AND COALESCE(f.ZFOLDERTYPE, 0) != 1" : ""
+  let deletedNoteFilter = schema.hasDeleted ? "AND COALESCE(n.ZMARKEDFORDELETION, 0) = 0" : ""
+  let accountJoin: String
+  let accountExpr: String
+  if let accountCol = schema.accountCol, let accountNameCol = schema.accountNameCol {
+    accountJoin = "LEFT JOIN ZICCLOUDSYNCINGOBJECT a ON a.Z_PK = f.\(accountCol)"
+    accountExpr = "a.\(accountNameCol)"
+  } else {
+    accountJoin = ""
+    accountExpr = "NULL"
+  }
+  let countExpr: String
+  if let folderCol = schema.folderCol {
+    countExpr =
+      "(SELECT COUNT(*) FROM ZICCLOUDSYNCINGOBJECT n WHERE n.Z_ENT = ?1 AND n.\(folderCol) = f.Z_PK \(deletedNoteFilter))"
+  } else {
+    countExpr = "0"
+  }
+
+  let sql = """
+    SELECT f.Z_PK, f.\(schema.folderTitleCol), \(accountExpr), \(countExpr)
+    FROM ZICCLOUDSYNCINGOBJECT f
+    \(accountJoin)
+    WHERE f.Z_ENT = ?2
+      \(deletedFolderFilter)
+      \(folderTypeFilter)
+    ORDER BY COALESCE(\(accountExpr), '') ASC, COALESCE(f.\(schema.folderTitleCol), '') ASC;
+    """
+  let stmt = try prepareStmt(db, sql)
+  defer { sqlite3_finalize(stmt) }
+  bindInt64(stmt, 1, schema.noteEnt)
+  bindInt64(stmt, 2, schema.folderEnt)
+
+  var folders: [[String: Any]] = []
+  while sqlite3_step(stmt) == SQLITE_ROW {
+    guard let pk = colInt64(stmt, 0) else { continue }
+    let name = colText(stmt, 1) ?? ""
+    if name.isEmpty { continue }
+    var record: [String: Any] = [
+      "id": schema.folderRef(pk),
+      "name": name,
+      "note_count": Int(colInt64(stmt, 3) ?? 0)
+    ]
+    put(&record, "account", colText(stmt, 2))
+    folders.append(record)
+  }
+  return folders
+}
+
+func resolveFolderPK(_ db: OpaquePointer, schema: NoteStoreSchema, ref: String) throws -> Int64 {
+  if let pk = parseCoreDataPK(ref, entity: "ICFolder") {
+    let stmt = try prepareStmt(
+      db, "SELECT Z_PK FROM ZICCLOUDSYNCINGOBJECT WHERE Z_ENT = ?1 AND Z_PK = ?2 LIMIT 1;")
+    defer { sqlite3_finalize(stmt) }
+    bindInt64(stmt, 1, schema.folderEnt)
+    bindInt64(stmt, 2, pk)
+    if sqlite3_step(stmt) == SQLITE_ROW { return pk }
+  }
+  if schema.hasIdentifier {
+    let stmt = try prepareStmt(
+      db, "SELECT Z_PK FROM ZICCLOUDSYNCINGOBJECT WHERE Z_ENT = ?1 AND ZIDENTIFIER = ?2 LIMIT 1;")
+    defer { sqlite3_finalize(stmt) }
+    bindInt64(stmt, 1, schema.folderEnt)
+    bindText(stmt, 2, ref)
+    if sqlite3_step(stmt) == SQLITE_ROW, let pk = colInt64(stmt, 0) { return pk }
+  }
+  throw Failure(
+    code: "not_found",
+    message: "No notes folder has this id. Check `arden-apple notes folders` and use the id it returns."
+  )
+}
+
+func notesListSQLite(_ arguments: Arguments) throws -> [String: Any] {
+  let db = try openReadOnlySQLite(path: notesDbPath(), appLabel: "Apple Notes")
+  defer { sqlite3_close_v2(db) }
+  let schema = try NoteStoreSchema.inspect(db)
+  let limit = try arguments.limit(default: 30, most: 200)
+  let query = arguments.value("query")
+
+  var folderFilterPk: Int64? = nil
+  if let folderId = arguments.value("folder"), !folderId.isEmpty {
+    folderFilterPk = try resolveFolderPK(db, schema: schema, ref: folderId)
+  }
+
+  let createExpr = schema.createCol.map { "n.\($0)" } ?? "NULL"
+  let modExpr = schema.modCol.map { "n.\($0)" } ?? "NULL"
+  let snippetExpr = schema.hasSnippet ? "n.ZSNIPPET" : "NULL"
+  let lockedExpr = schema.hasLocked ? "COALESCE(n.ZISPASSWORDPROTECTED, 0)" : "0"
+  let deletedNoteFilter = schema.hasDeleted ? "AND COALESCE(n.ZMARKEDFORDELETION, 0) = 0" : ""
+
+  let folderJoin: String
+  let folderNameExpr: String
+  let folderPkExpr: String
+  let folderTypeFilter: String
+  if let folderCol = schema.folderCol {
+    folderJoin = "LEFT JOIN ZICCLOUDSYNCINGOBJECT f ON f.Z_PK = n.\(folderCol)"
+    folderNameExpr = "f.\(schema.folderTitleCol)"
+    folderPkExpr = "f.Z_PK"
+    folderTypeFilter = schema.hasFolderType ? "AND COALESCE(f.ZFOLDERTYPE, 0) != 1" : ""
+  } else {
+    folderJoin = ""
+    folderNameExpr = "NULL"
+    folderPkExpr = "NULL"
+    folderTypeFilter = ""
+  }
+
+  let accountJoin: String
+  let accountExpr: String
+  if let accountCol = schema.accountCol, let accountNameCol = schema.accountNameCol {
+    let fkExpr = schema.folderCol != nil ? "COALESCE(f.\(accountCol), n.\(accountCol))" : "n.\(accountCol)"
+    accountJoin = "LEFT JOIN ZICCLOUDSYNCINGOBJECT a ON a.Z_PK = \(fkExpr)"
+    accountExpr = "a.\(accountNameCol)"
+  } else {
+    accountJoin = ""
+    accountExpr = "NULL"
+  }
+
+  let dataJoin: String
+  let dataExpr: String
+  if schema.hasNoteDataTable {
+    if schema.hasNoteDataFk {
+      dataJoin = "LEFT JOIN ZICNOTEDATA nd ON nd.Z_PK = n.ZNOTEDATA"
+    } else {
+      dataJoin = "LEFT JOIN ZICNOTEDATA nd ON nd.ZNOTE = n.Z_PK"
+    }
+    dataExpr = "nd.ZDATA"
+  } else {
+    dataJoin = ""
+    dataExpr = "NULL"
+  }
+
+  let folderWhere = (folderFilterPk != nil && schema.folderCol != nil) ? "AND n.\(schema.folderCol!) = ?2" : ""
+  let orderExpr = "COALESCE(\(modExpr), \(createExpr), 0) DESC, n.Z_PK DESC"
+
+  let sql = """
+    SELECT
+      n.Z_PK,
+      n.\(schema.titleCol),
+      \(snippetExpr),
+      \(folderPkExpr),
+      \(folderNameExpr),
+      \(accountExpr),
+      \(createExpr),
+      \(modExpr),
+      \(lockedExpr),
+      \(dataExpr)
+    FROM ZICCLOUDSYNCINGOBJECT n
+    \(folderJoin)
+    \(accountJoin)
+    \(dataJoin)
+    WHERE n.Z_ENT = ?1
+      \(deletedNoteFilter)
+      \(folderTypeFilter)
+      \(folderWhere)
+    ORDER BY \(orderExpr);
+    """
+  let stmt = try prepareStmt(db, sql)
+  defer { sqlite3_finalize(stmt) }
+  bindInt64(stmt, 1, schema.noteEnt)
+  if let folderPk = folderFilterPk, schema.folderCol != nil {
+    bindInt64(stmt, 2, folderPk)
+  }
+
+  var results: [[String: Any]] = []
+  var hasMore = false
+  let hasQuery = query != nil && !query!.isEmpty
+
+  while sqlite3_step(stmt) == SQLITE_ROW {
+    guard let pk = colInt64(stmt, 0) else { continue }
+    let title = colText(stmt, 1) ?? ""
+    let snippet = colText(stmt, 2)
+    let folderPk = colInt64(stmt, 3)
+    let folderName = colText(stmt, 4)
+    let accountName = colText(stmt, 5)
+    let created = colDouble(stmt, 6)
+    let modified = colDouble(stmt, 7)
+    let locked = (colInt64(stmt, 8) ?? 0) != 0
+    let dataBlob = locked ? nil : colBlob(stmt, 9)
+
+    // Skip empty CoreData stub rows.
+    if title.isEmpty && (snippet ?? "").isEmpty && dataBlob == nil && !locked { continue }
+
+    var resolvedSnippet = locked ? nil : snippet
+    if hasQuery {
+      if locked {
+        guard matches(query, [title]) else { continue }
+      } else if !matches(query, [title, snippet]) {
+        guard let blob = dataBlob, let decoded = decodeNoteBody(blob), matches(query, [decoded]) else {
+          continue
+        }
+        if (resolvedSnippet ?? "").isEmpty {
+          resolvedSnippet = String(decoded.prefix(160))
+        }
+      }
+    }
+
+    if results.count >= limit {
+      hasMore = true
+      break
+    }
+
+    var record: [String: Any] = [
+      "id": schema.noteRef(pk),
+      "title": title,
+      "locked": locked
+    ]
+    if !locked {
+      put(&record, "snippet", resolvedSnippet)
+    }
+    put(&record, "folder", folderName)
+    if let fpk = folderPk { record["folder_id"] = schema.folderRef(fpk) }
+    put(&record, "account", accountName)
+    put(&record, "created_at", coreDataStamp(created))
+    put(&record, "modified_at", coreDataStamp(modified))
+    results.append(record)
+  }
+
+  return ["notes": results, "more": hasMore, "source": "sqlite"]
+}
+
+func notesGetSQLite(_ noteRef: String) throws -> [String: Any] {
+  let db = try openReadOnlySQLite(path: notesDbPath(), appLabel: "Apple Notes")
+  defer { sqlite3_close_v2(db) }
+  let schema = try NoteStoreSchema.inspect(db)
+
+  let createExpr = schema.createCol.map { "n.\($0)" } ?? "NULL"
+  let modExpr = schema.modCol.map { "n.\($0)" } ?? "NULL"
+  let lockedExpr = schema.hasLocked ? "COALESCE(n.ZISPASSWORDPROTECTED, 0)" : "0"
+  let deletedNoteFilter = schema.hasDeleted ? "AND COALESCE(n.ZMARKEDFORDELETION, 0) = 0" : ""
+
+  let folderJoin: String
+  let folderNameExpr: String
+  let folderPkExpr: String
+  if let folderCol = schema.folderCol {
+    folderJoin = "LEFT JOIN ZICCLOUDSYNCINGOBJECT f ON f.Z_PK = n.\(folderCol)"
+    folderNameExpr = "f.\(schema.folderTitleCol)"
+    folderPkExpr = "f.Z_PK"
+  } else {
+    folderJoin = ""
+    folderNameExpr = "NULL"
+    folderPkExpr = "NULL"
+  }
+
+  let accountJoin: String
+  let accountExpr: String
+  if let accountCol = schema.accountCol, let accountNameCol = schema.accountNameCol {
+    let fkExpr = schema.folderCol != nil ? "COALESCE(f.\(accountCol), n.\(accountCol))" : "n.\(accountCol)"
+    accountJoin = "LEFT JOIN ZICCLOUDSYNCINGOBJECT a ON a.Z_PK = \(fkExpr)"
+    accountExpr = "a.\(accountNameCol)"
+  } else {
+    accountJoin = ""
+    accountExpr = "NULL"
+  }
+
+  let dataJoin: String
+  let dataExpr: String
+  if schema.hasNoteDataTable {
+    if schema.hasNoteDataFk {
+      dataJoin = "LEFT JOIN ZICNOTEDATA nd ON nd.Z_PK = n.ZNOTEDATA"
+    } else {
+      dataJoin = "LEFT JOIN ZICNOTEDATA nd ON nd.ZNOTE = n.Z_PK"
+    }
+    dataExpr = "nd.ZDATA"
+  } else {
+    dataJoin = ""
+    dataExpr = "NULL"
+  }
+
+  let lookupClause: String
+  let pkMatch = parseCoreDataPK(noteRef, entity: "ICNote")
+  if pkMatch != nil {
+    lookupClause = "n.Z_PK = ?2"
+  } else if schema.hasIdentifier {
+    lookupClause = "n.ZIDENTIFIER = ?2"
+  } else {
+    throw Failure(
+      code: "not_found",
+      message: "No note has this id. Search again with `arden-apple notes list` and use the id it returns."
+    )
+  }
+
+  let sql = """
+    SELECT
+      n.Z_PK,
+      n.\(schema.titleCol),
+      \(folderPkExpr),
+      \(folderNameExpr),
+      \(accountExpr),
+      \(createExpr),
+      \(modExpr),
+      \(lockedExpr),
+      \(dataExpr)
+    FROM ZICCLOUDSYNCINGOBJECT n
+    \(folderJoin)
+    \(accountJoin)
+    \(dataJoin)
+    WHERE n.Z_ENT = ?1
+      AND \(lookupClause)
+      \(deletedNoteFilter)
+    LIMIT 1;
+    """
+  let stmt = try prepareStmt(db, sql)
+  defer { sqlite3_finalize(stmt) }
+  bindInt64(stmt, 1, schema.noteEnt)
+  if let pk = pkMatch {
+    bindInt64(stmt, 2, pk)
+  } else {
+    bindText(stmt, 2, noteRef)
+  }
+
+  guard sqlite3_step(stmt) == SQLITE_ROW, let pk = colInt64(stmt, 0) else {
+    throw Failure(
+      code: "not_found",
+      message: "No note has this id. Search again with `arden-apple notes list` and use the id it returns."
+    )
+  }
+
+  let title = colText(stmt, 1) ?? ""
+  let folderPk = colInt64(stmt, 2)
+  let folderName = colText(stmt, 3)
+  let accountName = colText(stmt, 4)
+  let created = colDouble(stmt, 5)
+  let modified = colDouble(stmt, 6)
+  let locked = (colInt64(stmt, 7) ?? 0) != 0
+
+  var record: [String: Any] = [
+    "id": schema.noteRef(pk),
+    "title": title,
+    "locked": locked,
+    "source": "sqlite"
+  ]
+  put(&record, "folder", folderName)
+  if let fpk = folderPk { record["folder_id"] = schema.folderRef(fpk) }
+  put(&record, "account", accountName)
+  put(&record, "created_at", coreDataStamp(created))
+  put(&record, "modified_at", coreDataStamp(modified))
+
+  if !locked, let blob = colBlob(stmt, 8), let body = decodeNoteBody(blob) {
+    let (capped, truncated) = truncateUtf8(body, maxBytes: 512 * 1024)
+    record["body"] = capped
+    if truncated { record["truncated"] = true }
+  }
+  return record
+}
+
+func notesAccessFailure() -> Failure {
+  Failure(
+    code: "full_disk_access_required",
+    message:
+      "Full Disk Access or Notes Automation permission is required to read Apple Notes. Turn on Full Disk Access in System Settings > Privacy & Security > Full Disk Access > Arden, or allow Notes in System Settings > Privacy & Security > Automation > Arden."
+  )
+}
+
+func notesFoldersAppleEvents() throws -> [[String: Any]] {
+  let source = """
+    on arden_run()
+      tell application id "com.apple.Notes"
+        set outList to {}
+        repeat with acc in accounts
+          set accName to name of acc
+          repeat with f in folders of acc
+            set fName to name of f
+            if fName is not "Recently Deleted" then
+              set end of outList to {id of f, fName, accName, (count of notes of f) as text}
+            end if
+          end repeat
+        end repeat
+        return outList
+      end tell
+    end arden_run
+    """
+  let result = try runAppleScriptSubroutine(
+    source: source,
+    args: [],
+    appName: "Notes",
+    bundleId: "com.apple.Notes",
+    notFoundMessage: "Could not read Apple Notes folders."
+  )
+  var folders: [[String: Any]] = []
+  if result.numberOfItems > 0 {
+    for i in 1...result.numberOfItems {
+      guard let row = result.atIndex(i), row.numberOfItems >= 4 else { continue }
+      var record: [String: Any] = [
+        "id": row.atIndex(1)?.stringValue ?? "",
+        "name": row.atIndex(2)?.stringValue ?? "",
+        "note_count": Int(row.atIndex(4)?.stringValue ?? "0") ?? 0
+      ]
+      put(&record, "account", row.atIndex(3)?.stringValue)
+      folders.append(record)
+    }
+  }
+  return folders
+}
+
+func notesListAppleEvents(_ arguments: Arguments) throws -> [String: Any] {
+  let limit = try arguments.limit(default: 30, most: 200)
+  let folderId = arguments.value("folder") ?? ""
+  let query = arguments.value("query")
+  let source = """
+    on arden_run(folderId)
+      tell application id "com.apple.Notes"
+        set outList to {}
+        if folderId is not "" then
+          set targetFolder to folder id folderId
+          set fName to name of targetFolder
+          repeat with n in notes of targetFolder
+            set isLocked to "0"
+            try
+              if password protected of n then set isLocked to "1"
+            end try
+            set bodyVal to ""
+            if isLocked is "0" then
+              try
+                set bodyVal to plaintext of n
+              on error
+                set bodyVal to body of n
+              end try
+            end if
+            set end of outList to {id of n, name of n, fName, folderId, creation date of n, modification date of n, isLocked, bodyVal}
+          end repeat
+        else
+          repeat with f in folders
+            set fName to name of f
+            if fName is not "Recently Deleted" then
+              set fId to id of f
+              repeat with n in notes of f
+                set isLocked to "0"
+                try
+                  if password protected of n then set isLocked to "1"
+                end try
+                set bodyVal to ""
+                if isLocked is "0" then
+                  try
+                    set bodyVal to plaintext of n
+                  on error
+                    set bodyVal to body of n
+                  end try
+                end if
+                set end of outList to {id of n, name of n, fName, fId, creation date of n, modification date of n, isLocked, bodyVal}
+              end repeat
+            end if
+          end repeat
+        end if
+        return outList
+      end tell
+    end arden_run
+    """
+  let result = try runAppleScriptSubroutine(
+    source: source,
+    args: [folderId],
+    appName: "Notes",
+    bundleId: "com.apple.Notes",
+    notFoundMessage: "No notes folder has this id. Check `arden-apple notes folders` and use the id it returns."
+  )
+  struct Row {
+    let modDate: Date
+    let record: [String: Any]
+  }
+  var matched: [Row] = []
+  if result.numberOfItems > 0 {
+    for i in 1...result.numberOfItems {
+      guard let item = result.atIndex(i), item.numberOfItems >= 8 else { continue }
+      let id = item.atIndex(1)?.stringValue ?? ""
+      let title = item.atIndex(2)?.stringValue ?? ""
+      let fName = item.atIndex(3)?.stringValue ?? ""
+      let fId = item.atIndex(4)?.stringValue ?? ""
+      let created = item.atIndex(5)?.dateValue
+      let modified = item.atIndex(6)?.dateValue
+      let locked = (item.atIndex(7)?.stringValue ?? "0") == "1"
+      let rawBody = locked ? "" : (item.atIndex(8)?.stringValue ?? "")
+      let plain = rawBody.contains("<") ? stripHtmlToPlainText(rawBody) : rawBody
+      if !matches(query, [title, locked ? nil : plain]) { continue }
+      var rec: [String: Any] = ["id": id, "title": title, "locked": locked]
+      if !locked {
+        let snippet = String(plain.prefix(160))
+        put(&rec, "snippet", snippet)
+      }
+      put(&rec, "folder", fName)
+      put(&rec, "folder_id", fId)
+      put(&rec, "created_at", created.map(stamp))
+      put(&rec, "modified_at", modified.map(stamp))
+      matched.append(Row(modDate: modified ?? created ?? .distantPast, record: rec))
+    }
+  }
+  matched.sort { $0.modDate > $1.modDate }
+  return [
+    "notes": matched.prefix(limit).map(\.record),
+    "more": matched.count > limit,
+    "source": "apple_events"
+  ]
+}
+
+func notesGetAppleEvents(_ noteRef: String) throws -> [String: Any] {
+  let source = """
+    on arden_run(noteId)
+      tell application id "com.apple.Notes"
+        set n to note id noteId
+        set fName to ""
+        set fId to ""
+        try
+          set c to container of n
+          set fName to name of c
+          set fId to id of c
+        end try
+        set isLocked to "0"
+        try
+          if password protected of n then set isLocked to "1"
+        end try
+        set bodyVal to ""
+        if isLocked is "0" then
+          set bodyVal to body of n
+        end if
+        return {id of n, name of n, fName, fId, creation date of n, modification date of n, isLocked, bodyVal}
+      end tell
+    end arden_run
+    """
+  let result = try runAppleScriptSubroutine(
+    source: source,
+    args: [noteRef],
+    appName: "Notes",
+    bundleId: "com.apple.Notes",
+    notFoundMessage: "No note has this id. Search again with `arden-apple notes list` and use the id it returns."
+  )
+  let id = result.atIndex(1)?.stringValue ?? noteRef
+  let title = result.atIndex(2)?.stringValue ?? ""
+  let fName = result.atIndex(3)?.stringValue
+  let fId = result.atIndex(4)?.stringValue
+  let created = result.atIndex(5)?.dateValue
+  let modified = result.atIndex(6)?.dateValue
+  let locked = (result.atIndex(7)?.stringValue ?? "0") == "1"
+
+  var record: [String: Any] = [
+    "id": id,
+    "title": title,
+    "locked": locked,
+    "source": "apple_events"
+  ]
+  put(&record, "folder", fName)
+  put(&record, "folder_id", fId)
+  put(&record, "created_at", created.map(stamp))
+  put(&record, "modified_at", modified.map(stamp))
+  if !locked {
+    let rawHtml = result.atIndex(8)?.stringValue ?? ""
+    let plain = stripHtmlToPlainText(rawHtml)
+    let (capped, truncated) = truncateUtf8(plain, maxBytes: 512 * 1024)
+    record["body"] = capped
+    if truncated { record["truncated"] = true }
+  }
+  return record
+}
+
+func noteWriteRecord(from result: NSAppleEventDescriptor) -> [String: Any] {
+  var record: [String: Any] = [
+    "id": result.atIndex(1)?.stringValue ?? "",
+    "title": result.atIndex(2)?.stringValue ?? ""
+  ]
+  put(&record, "folder", result.atIndex(3)?.stringValue)
+  put(&record, "created_at", result.atIndex(4)?.dateValue.map(stamp))
+  put(&record, "modified_at", result.atIndex(5)?.dateValue.map(stamp))
+  return record
+}
+
+func notesCreateAppleEvents(_ arguments: Arguments) throws -> [String: Any] {
+  let title = try arguments.required("title")
+  let body = try arguments.required("body")
+  let format = try notesFormat(arguments)
+  let folderId = arguments.value("folder") ?? ""
+  let bodyHtml = format == "html" ? body : plainTextToHtml(body)
+  let fullHtml = "<h1>\(escapeHtml(title))</h1>\(bodyHtml)"
+
+  let source = """
+    on arden_run(folderId, htmlBody)
+      tell application id "com.apple.Notes"
+        if folderId is "" then
+          try
+            set targetFolder to default folder of default account
+          on error
+            set targetFolder to folder 1 of default account
+          end try
+        else
+          set targetFolder to folder id folderId
+        end if
+        set newNote to make new note at targetFolder with properties {body: htmlBody}
+        set fName to ""
+        try
+          set fName to name of container of newNote
+        end try
+        return {id of newNote, name of newNote, fName, creation date of newNote, modification date of newNote}
+      end tell
+    end arden_run
+    """
+  let result = try runAppleScriptSubroutine(
+    source: source,
+    args: [folderId, fullHtml],
+    appName: "Notes",
+    bundleId: "com.apple.Notes",
+    notFoundMessage: "No notes folder has this id. Check `arden-apple notes folders` and use the id it returns."
+  )
+  return noteWriteRecord(from: result)
+}
+
+func notesAppendAppleEvents(_ arguments: Arguments) throws -> [String: Any] {
+  let noteRef = try arguments.subject("note id")
+  let body = try arguments.required("body")
+  let format = try notesFormat(arguments)
+  let appendHtml = format == "html" ? body : plainTextToHtml(body)
+
+  let source = """
+    on arden_run(noteId, appendHtml)
+      tell application id "com.apple.Notes"
+        set targetNote to note id noteId
+        try
+          if password protected of targetNote then
+            error "This note is locked." number -10001
+          end if
+        end try
+        set currentBody to body of targetNote
+        set body of targetNote to currentBody & "<div><br></div>" & appendHtml
+        set fName to ""
+        try
+          set fName to name of container of targetNote
+        end try
+        return {id of targetNote, name of targetNote, fName, creation date of targetNote, modification date of targetNote}
+      end tell
+    end arden_run
+    """
+  let result = try runAppleScriptSubroutine(
+    source: source,
+    args: [noteRef, appendHtml],
+    appName: "Notes",
+    bundleId: "com.apple.Notes",
+    notFoundMessage: "No note has this id. Search again with `arden-apple notes list` and use the id it returns."
+  )
+  return noteWriteRecord(from: result)
+}
+
+func notesUpdateAppleEvents(_ arguments: Arguments) throws -> [String: Any] {
+  let noteRef = try arguments.subject("note id")
+  let body = try arguments.required("body")
+  let format = try notesFormat(arguments)
+  let explicitTitle = arguments.value("title")
+  if let explicitTitle = explicitTitle, explicitTitle.isEmpty {
+    throw Failure(code: "usage", message: "--title cannot be empty.")
+  }
+
+  let bodyHtml = format == "html" ? body : plainTextToHtml(body)
+  let fullHtml: String
+  if let newTitle = explicitTitle {
+    fullHtml = "<h1>\(escapeHtml(newTitle))</h1>\(bodyHtml)"
+  } else if format == "plain" {
+    let readTitleSource = """
+      on arden_run(noteId)
+        tell application id "com.apple.Notes"
+          set targetNote to note id noteId
+          try
+            if password protected of targetNote then
+              error "This note is locked." number -10001
+            end if
+          end try
+          return name of targetNote
+        end tell
+      end arden_run
+      """
+    let titleDesc = try runAppleScriptSubroutine(
+      source: readTitleSource,
+      args: [noteRef],
+      appName: "Notes",
+      bundleId: "com.apple.Notes",
+      notFoundMessage: "No note has this id. Search again with `arden-apple notes list` and use the id it returns."
+    )
+    let existingTitle = titleDesc.stringValue ?? ""
+    fullHtml = existingTitle.isEmpty ? bodyHtml : "<h1>\(escapeHtml(existingTitle))</h1>\(bodyHtml)"
+  } else {
+    fullHtml = bodyHtml
+  }
+
+  let source = """
+    on arden_run(noteId, htmlBody)
+      tell application id "com.apple.Notes"
+        set targetNote to note id noteId
+        try
+          if password protected of targetNote then
+            error "This note is locked." number -10001
+          end if
+        end try
+        set body of targetNote to htmlBody
+        set fName to ""
+        try
+          set fName to name of container of targetNote
+        end try
+        return {id of targetNote, name of targetNote, fName, creation date of targetNote, modification date of targetNote}
+      end tell
+    end arden_run
+    """
+  let result = try runAppleScriptSubroutine(
+    source: source,
+    args: [noteRef, fullHtml],
+    appName: "Notes",
+    bundleId: "com.apple.Notes",
+    notFoundMessage: "No note has this id. Search again with `arden-apple notes list` and use the id it returns."
+  )
+  return noteWriteRecord(from: result)
+}
+
+func withNotesReadFallback<T>(_ sqliteAction: () throws -> T, fallback: () throws -> T) throws -> T {
+  do {
+    return try sqliteAction()
+  } catch let failure as Failure where failure.code == "full_disk_access_required" {
+    let automation = probeAutomation("com.apple.Notes")
+    guard automation != "denied" else { throw notesAccessFailure() }
+    do {
+      return try fallback()
+    } catch let fallbackFailure as Failure
+      where fallbackFailure.code == "automation_denied"
+        || fallbackFailure.code == "automation_not_asked"
+    {
+      throw notesAccessFailure()
+    }
+  }
+}
+
+func runNotes(_ verb: String, _ arguments: Arguments) throws -> Any {
+  switch verb {
+  case "folders":
+    return try withNotesReadFallback({ try notesFoldersSQLite() }, fallback: { try notesFoldersAppleEvents() })
+  case "list":
+    return try withNotesReadFallback({ try notesListSQLite(arguments) }, fallback: { try notesListAppleEvents(arguments) })
+  case "get":
+    let noteRef = try arguments.subject("note id")
+    return try withNotesReadFallback({ try notesGetSQLite(noteRef) }, fallback: { try notesGetAppleEvents(noteRef) })
+  case "create":
+    return try notesCreateAppleEvents(arguments)
+  case "append":
+    return try notesAppendAppleEvents(arguments)
+  case "update":
+    return try notesUpdateAppleEvents(arguments)
+  default:
+    throw Failure(code: "usage", message: "Unknown notes verb \(verb).")
+  }
+}
+
+// MARK: Messages
+
+func appleMessageDate(_ raw: Int64?) -> Date? {
+  guard let raw = raw, raw != 0 else { return nil }
+  let seconds = abs(raw) > 1_000_000_000_000 ? Double(raw) / 1_000_000_000.0 : Double(raw)
+  return Date(timeIntervalSinceReferenceDate: seconds)
+}
+
+func resolveMessageText(text: String?, attributedBody: Data?) -> String {
+  if let text = text {
+    let cleaned = text.replacingOccurrences(of: "\u{FFFC}", with: "")
+    if !cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      return cleaned
+    }
+  }
+  if let blob = attributedBody, let decoded = decodeTypedstreamText(blob) {
+    return decoded
+  }
+  return ""
+}
+
+func reactionInfo(type: Int64, targetGuid: String?, emoji: String?) -> [String: Any]? {
+  guard type != 0 else { return nil }
+  let removed = type >= 3000 && type < 4000
+  let normalized = removed ? type - 1000 : type
+  let kind: String
+  switch normalized {
+  case 2000: kind = "loved"
+  case 2001: kind = "liked"
+  case 2002: kind = "disliked"
+  case 2003: kind = "laughed"
+  case 2004: kind = "emphasized"
+  case 2005: kind = "questioned"
+  case 2006: kind = "emoji"
+  default: kind = "other(\(type))"
+  }
+  var info: [String: Any] = ["type": kind, "removed": removed]
+  put(&info, "target_guid", targetGuid)
+  put(&info, "emoji", emoji)
+  return info
+}
+
+struct PassiveContactLookup {
+  private var byEmail: [String: String] = [:]
+  private var byPhoneDigits: [String: String] = [:]
+  private var byLast10Digits: [String: String] = [:]
+
+  /// Reads Contacts only when already authorized; never prompts for access.
+  static func loadIfAuthorized() -> PassiveContactLookup {
+    guard CNContactStore.authorizationStatus(for: .contacts).rawValue == 3 else {
+      return PassiveContactLookup()
+    }
+    var lookup = PassiveContactLookup()
+    let keys: [CNKeyDescriptor] = [
+      CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
+      CNContactEmailAddressesKey as CNKeyDescriptor,
+      CNContactPhoneNumbersKey as CNKeyDescriptor
+    ]
+    let request = CNContactFetchRequest(keysToFetch: keys)
+    try? contactStore.enumerateContacts(with: request) { contact, _ in
+      guard let fullName = CNContactFormatter.string(from: contact, style: .fullName), !fullName.isEmpty else {
+        return
+      }
+      for entry in contact.emailAddresses {
+        let key = (entry.value as String).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !key.isEmpty && lookup.byEmail[key] == nil { lookup.byEmail[key] = fullName }
+      }
+      for entry in contact.phoneNumbers {
+        let digits = entry.value.stringValue.filter(\.isNumber)
+        if !digits.isEmpty {
+          if lookup.byPhoneDigits[digits] == nil { lookup.byPhoneDigits[digits] = fullName }
+          if digits.count >= 10 {
+            let tail = String(digits.suffix(10))
+            if lookup.byLast10Digits[tail] == nil { lookup.byLast10Digits[tail] = fullName }
+          }
+        }
+      }
+    }
+    return lookup
+  }
+
+  func name(for handle: String?) -> String? {
+    guard let raw = handle?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+      return nil
+    }
+    if raw.contains("@") {
+      return byEmail[raw.lowercased()]
+    }
+    let digits = raw.filter(\.isNumber)
+    guard !digits.isEmpty else { return nil }
+    if let exact = byPhoneDigits[digits] { return exact }
+    if digits.count >= 10, let tail = byLast10Digits[String(digits.suffix(10))] { return tail }
+    return nil
+  }
+}
+
+func chatParticipants(_ db: OpaquePointer, chatRowId: Int64) -> [String] {
+  var handles: [String] = []
+  let sql = """
+    SELECT h.id
+    FROM chat_handle_join chj
+    JOIN handle h ON h.ROWID = chj.handle_id
+    WHERE chj.chat_id = ?1
+    ORDER BY h.ROWID ASC;
+    """
+  guard let stmt = try? prepareStmt(db, sql) else { return handles }
+  defer { sqlite3_finalize(stmt) }
+  bindInt64(stmt, 1, chatRowId)
+  while sqlite3_step(stmt) == SQLITE_ROW {
+    if let id = colText(stmt, 0), !id.isEmpty {
+      handles.append(id)
+    }
+  }
+  return handles
+}
+
+func resolveChatDisplayName(
+  displayName: String?,
+  chatIdentifier: String?,
+  handles: [String],
+  contacts: PassiveContactLookup
+) -> String {
+  if let name = displayName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+    return name
+  }
+  if !handles.isEmpty {
+    return handles.map { contacts.name(for: $0) ?? $0 }.joined(separator: ", ")
+  }
+  if let identifier = chatIdentifier, !identifier.isEmpty {
+    return contacts.name(for: identifier) ?? identifier
+  }
+  return ""
+}
+
+func messageAttachments(_ db: OpaquePointer, messageRowId: Int64) -> [[String: Any]] {
+  var items: [[String: Any]] = []
+  let sql = """
+    SELECT a.transfer_name, a.filename, a.mime_type, a.total_bytes
+    FROM message_attachment_join maj
+    JOIN attachment a ON a.ROWID = maj.attachment_id
+    WHERE maj.message_id = ?1;
+    """
+  guard let stmt = try? prepareStmt(db, sql) else { return items }
+  defer { sqlite3_finalize(stmt) }
+  bindInt64(stmt, 1, messageRowId)
+  while sqlite3_step(stmt) == SQLITE_ROW {
+    let transfer = colText(stmt, 0)
+    let rawPath = colText(stmt, 1)
+    let filename = (transfer != nil && !transfer!.isEmpty)
+      ? transfer!
+      : rawPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? ""
+    var item: [String: Any] = [:]
+    put(&item, "filename", filename)
+    put(&item, "mime_type", colText(stmt, 2))
+    if let bytes = colInt64(stmt, 3), bytes > 0 { item["total_bytes"] = bytes }
+    items.append(item)
+  }
+  return items
+}
+
+func messagesChats(_ arguments: Arguments) throws -> [String: Any] {
+  let db = try openReadOnlySQLite(path: messagesDbPath(), appLabel: "Apple Messages")
+  defer { sqlite3_close_v2(db) }
+  let limit = try arguments.limit(default: 30, most: 100)
+  let query = arguments.value("query")
+  let contacts = PassiveContactLookup.loadIfAuthorized()
+
+  let sql = """
+    SELECT
+      c.ROWID,
+      c.guid,
+      c.chat_identifier,
+      c.display_name,
+      c.service_name,
+      c.style,
+      MAX(m.date) AS last_date,
+      MAX(m.ROWID) AS last_msg_id
+    FROM chat c
+    LEFT JOIN chat_message_join cmj ON cmj.chat_id = c.ROWID
+    LEFT JOIN message m ON m.ROWID = cmj.message_id AND m.item_type = 0
+    GROUP BY c.ROWID
+    ORDER BY COALESCE(last_date, 0) DESC, c.ROWID DESC;
+    """
+  let stmt = try prepareStmt(db, sql)
+  defer { sqlite3_finalize(stmt) }
+
+  let previewStmt = try prepareStmt(db, "SELECT text, attributedBody FROM message WHERE ROWID = ?1 LIMIT 1;")
+  defer { sqlite3_finalize(previewStmt) }
+
+  var chats: [[String: Any]] = []
+  var hasMore = false
+
+  while sqlite3_step(stmt) == SQLITE_ROW {
+    guard let rowId = colInt64(stmt, 0), let guid = colText(stmt, 1), !guid.isEmpty else { continue }
+    let chatIdentifier = colText(stmt, 2)
+    let displayName = colText(stmt, 3)
+    let serviceName = colText(stmt, 4)
+    let style = colInt64(stmt, 5) ?? 45
+    let lastDate = appleMessageDate(colInt64(stmt, 6))
+    let lastMsgId = colInt64(stmt, 7)
+
+    let handles = chatParticipants(db, chatRowId: rowId)
+    let participantNames = handles.map { contacts.name(for: $0) }
+    let resolvedName = resolveChatDisplayName(
+      displayName: displayName,
+      chatIdentifier: chatIdentifier,
+      handles: handles,
+      contacts: contacts
+    )
+    let isGroup = style == 43 || guid.contains(";+;") || handles.count > 1
+
+    if let query = query, !query.isEmpty {
+      let haystack: [String?] = [resolvedName, displayName, guid, chatIdentifier] + handles + participantNames
+      guard matches(query, haystack) else { continue }
+    }
+
+    if chats.count >= limit {
+      hasMore = true
+      break
+    }
+
+    var preview: String? = nil
+    if let msgId = lastMsgId {
+      sqlite3_reset(previewStmt)
+      sqlite3_clear_bindings(previewStmt)
+      bindInt64(previewStmt, 1, msgId)
+      if sqlite3_step(previewStmt) == SQLITE_ROW {
+        let resolved = resolveMessageText(
+          text: colText(previewStmt, 0),
+          attributedBody: colBlob(previewStmt, 1)
+        )
+        if !resolved.isEmpty {
+          preview = String(resolved.prefix(160))
+        }
+      }
+    }
+
+    let participants: [[String: Any]] = handles.map { handle in
+      var entry: [String: Any] = ["handle": handle]
+      put(&entry, "name", contacts.name(for: handle))
+      return entry
+    }
+
+    var record: [String: Any] = [
+      "chat_ref": guid,
+      "name": resolvedName,
+      "is_group": isGroup,
+      "participants": participants
+    ]
+    put(&record, "service", serviceName)
+    put(&record, "last_message_at", lastDate.map(stamp))
+    put(&record, "last_message_preview", preview)
+    chats.append(record)
+  }
+
+  return ["chats": chats, "more": hasMore]
+}
+
+func messagesRead(_ arguments: Arguments) throws -> [String: Any] {
+  let chatRef = try arguments.subject("chat id")
+  let limit = try arguments.limit(default: 50, most: 200)
+  let before = try arguments.value("before").map { try parseMoment($0, option: "before") }
+
+  let db = try openReadOnlySQLite(path: messagesDbPath(), appLabel: "Apple Messages")
+  defer { sqlite3_close_v2(db) }
+  let contacts = PassiveContactLookup.loadIfAuthorized()
+  let msgCols = tableColumns(db, table: "message")
+  let emojiExpr = msgCols.contains("associated_message_emoji") ? "m.associated_message_emoji" : "NULL"
+
+  let chatStmt = try prepareStmt(
+    db, "SELECT ROWID, chat_identifier, display_name, style FROM chat WHERE guid = ?1 LIMIT 1;")
+  defer { sqlite3_finalize(chatStmt) }
+  bindText(chatStmt, 1, chatRef)
+  guard sqlite3_step(chatStmt) == SQLITE_ROW, let chatRowId = colInt64(chatStmt, 0) else {
+    throw Failure(
+      code: "not_found",
+      message: "No chat has this id. Search again with `arden-apple messages chats` and use the chat_ref it returns."
+    )
+  }
+  let chatIdentifier = colText(chatStmt, 1)
+  let displayName = colText(chatStmt, 2)
+  let style = colInt64(chatStmt, 3) ?? 45
+  let handles = chatParticipants(db, chatRowId: chatRowId)
+  let chatName = resolveChatDisplayName(
+    displayName: displayName,
+    chatIdentifier: chatIdentifier,
+    handles: handles,
+    contacts: contacts
+  )
+  let isGroup = style == 43 || chatRef.contains(";+;") || handles.count > 1
+
+  let beforeClause =
+    before != nil
+    ? "AND (CASE WHEN ABS(m.date) > 1000000000000 THEN m.date / 1000000000.0 ELSE m.date END) < ?3"
+    : ""
+  let sql = """
+    SELECT
+      m.ROWID,
+      m.guid,
+      m.text,
+      m.attributedBody,
+      m.date,
+      m.is_from_me,
+      m.associated_message_type,
+      m.associated_message_guid,
+      \(emojiExpr),
+      h.id,
+      (SELECT COUNT(*) FROM message_attachment_join maj WHERE maj.message_id = m.ROWID) AS attachments_count
+    FROM chat_message_join cmj
+    JOIN message m ON m.ROWID = cmj.message_id
+    LEFT JOIN handle h ON h.ROWID = m.handle_id
+    WHERE cmj.chat_id = ?1
+      AND m.item_type = 0
+      \(beforeClause)
+    ORDER BY m.date DESC, m.ROWID DESC
+    LIMIT ?2;
+    """
+  let stmt = try prepareStmt(db, sql)
+  defer { sqlite3_finalize(stmt) }
+  bindInt64(stmt, 1, chatRowId)
+  bindInt64(stmt, 2, Int64(limit + 1))
+  if let before = before {
+    bindDouble(stmt, 3, before.date.timeIntervalSinceReferenceDate)
+  }
+
+  var rows: [[String: Any]] = []
+  while sqlite3_step(stmt) == SQLITE_ROW {
+    guard let rowId = colInt64(stmt, 0) else { continue }
+    let guid = colText(stmt, 1) ?? ""
+    let text = resolveMessageText(text: colText(stmt, 2), attributedBody: colBlob(stmt, 3))
+    let timestamp = appleMessageDate(colInt64(stmt, 4)).map(stamp)
+    let isFromMe = (colInt64(stmt, 5) ?? 0) != 0
+    let assocType = colInt64(stmt, 6) ?? 0
+    let assocGuid = colText(stmt, 7)
+    let assocEmoji = colText(stmt, 8)
+    let handleId = colText(stmt, 9)
+    let attachmentsCount = Int(colInt64(stmt, 10) ?? 0)
+
+    var record: [String: Any] = [
+      "rowid": rowId,
+      "guid": guid,
+      "sender": isFromMe ? "me" : (handleId ?? ""),
+      "is_from_me": isFromMe,
+      "text": text,
+      "attachments_count": attachmentsCount
+    ]
+    if !isFromMe {
+      put(&record, "sender_name", contacts.name(for: handleId))
+    }
+    put(&record, "timestamp", timestamp)
+    if attachmentsCount > 0 {
+      record["attachments"] = messageAttachments(db, messageRowId: rowId)
+    }
+    if let reaction = reactionInfo(type: assocType, targetGuid: assocGuid, emoji: assocEmoji) {
+      record["reaction"] = reaction
+    }
+    rows.append(record)
+  }
+
+  let hasMore = rows.count > limit
+  let page = Array(rows.prefix(limit).reversed())
+  return [
+    "chat_ref": chatRef,
+    "name": chatName,
+    "is_group": isGroup,
+    "messages": page,
+    "more": hasMore
+  ]
+}
+
+func messagesSearch(_ arguments: Arguments) throws -> [String: Any] {
+  let query = try arguments.subject("search query")
+  let limit = try arguments.limit(default: 30, most: 100)
+  let chatRef = arguments.value("chat")
+  let fromMoment = try arguments.value("from").map { try parseMoment($0, option: "from") }
+  let toMoment = try arguments.value("to").map { try parseMoment($0, option: "to") }
+
+  let db = try openReadOnlySQLite(path: messagesDbPath(), appLabel: "Apple Messages")
+  defer { sqlite3_close_v2(db) }
+  let contacts = PassiveContactLookup.loadIfAuthorized()
+
+  var whereParts = ["m.item_type = 0", "COALESCE(m.associated_message_type, 0) = 0"]
+  var bindValues: [Any] = []
+
+  if let chatRef = chatRef, !chatRef.isEmpty {
+    let checkStmt = try prepareStmt(db, "SELECT ROWID FROM chat WHERE guid = ?1 LIMIT 1;")
+    defer { sqlite3_finalize(checkStmt) }
+    bindText(checkStmt, 1, chatRef)
+    guard sqlite3_step(checkStmt) == SQLITE_ROW, let chatRowId = colInt64(checkStmt, 0) else {
+      throw Failure(
+        code: "not_found",
+        message: "No chat has this id. Search again with `arden-apple messages chats` and use the chat_ref it returns."
+      )
+    }
+    bindValues.append(chatRowId)
+    whereParts.append("cmj.chat_id = ?\(bindValues.count)")
+  }
+
+  let dateSecExpr = "(CASE WHEN ABS(m.date) > 1000000000000 THEN m.date / 1000000000.0 ELSE m.date END)"
+  if let fromMoment = fromMoment {
+    bindValues.append(fromMoment.date.timeIntervalSinceReferenceDate)
+    whereParts.append("\(dateSecExpr) >= ?\(bindValues.count)")
+  }
+  if let toMoment = toMoment {
+    var end = toMoment.date
+    if toMoment.dayOnly { end = calendar.date(byAdding: .day, value: 1, to: end) ?? end }
+    bindValues.append(end.timeIntervalSinceReferenceDate)
+    whereParts.append("\(dateSecExpr) < ?\(bindValues.count)")
+  }
+
+  let sql = """
+    SELECT
+      m.ROWID,
+      m.guid,
+      m.text,
+      m.attributedBody,
+      m.date,
+      m.is_from_me,
+      h.id,
+      c.ROWID,
+      c.guid,
+      c.chat_identifier,
+      c.display_name,
+      c.style,
+      (SELECT COUNT(*) FROM message_attachment_join maj WHERE maj.message_id = m.ROWID) AS attachments_count
+    FROM message m
+    LEFT JOIN handle h ON h.ROWID = m.handle_id
+    LEFT JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
+    LEFT JOIN chat c ON c.ROWID = cmj.chat_id
+    WHERE \(whereParts.joined(separator: " AND "))
+    ORDER BY m.date DESC, m.ROWID DESC;
+    """
+  let stmt = try prepareStmt(db, sql)
+  defer { sqlite3_finalize(stmt) }
+  for (offset, val) in bindValues.enumerated() {
+    let idx = Int32(offset + 1)
+    if let i = val as? Int64 {
+      bindInt64(stmt, idx, i)
+    } else if let d = val as? Double {
+      bindDouble(stmt, idx, d)
+    }
+  }
+
+  var chatNameCache: [Int64: String] = [:]
+  var found: [[String: Any]] = []
+  var hasMore = false
+  var scanned = 0
+  let maxScanRows = 50_000
+
+  while sqlite3_step(stmt) == SQLITE_ROW {
+    scanned += 1
+    if scanned > maxScanRows { break }
+    let text = resolveMessageText(text: colText(stmt, 2), attributedBody: colBlob(stmt, 3))
+    guard !text.isEmpty, matches(query, [text]) else { continue }
+
+    if found.count >= limit {
+      hasMore = true
+      break
+    }
+
+    guard let rowId = colInt64(stmt, 0) else { continue }
+    let guid = colText(stmt, 1) ?? ""
+    let timestamp = appleMessageDate(colInt64(stmt, 4)).map(stamp)
+    let isFromMe = (colInt64(stmt, 5) ?? 0) != 0
+    let handleId = colText(stmt, 6)
+    let cRowId = colInt64(stmt, 7)
+    let cGuid = colText(stmt, 8)
+    let cIdentifier = colText(stmt, 9)
+    let cDisplay = colText(stmt, 10)
+    let cStyle = colInt64(stmt, 11) ?? 45
+    let attachmentsCount = Int(colInt64(stmt, 12) ?? 0)
+
+    let resolvedChatName: String
+    if let cRowId = cRowId {
+      if let cached = chatNameCache[cRowId] {
+        resolvedChatName = cached
+      } else {
+        let handles = chatParticipants(db, chatRowId: cRowId)
+        let computed = resolveChatDisplayName(
+          displayName: cDisplay,
+          chatIdentifier: cIdentifier,
+          handles: handles,
+          contacts: contacts
+        )
+        chatNameCache[cRowId] = computed
+        resolvedChatName = computed
+      }
+    } else {
+      resolvedChatName = ""
+    }
+
+    var record: [String: Any] = [
+      "rowid": rowId,
+      "guid": guid,
+      "sender": isFromMe ? "me" : (handleId ?? ""),
+      "is_from_me": isFromMe,
+      "text": text,
+      "attachments_count": attachmentsCount,
+      "is_group": cStyle == 43 || (cGuid?.contains(";+;") == true)
+    ]
+    put(&record, "chat_ref", cGuid)
+    put(&record, "chat_name", resolvedChatName)
+    if !isFromMe {
+      put(&record, "sender_name", contacts.name(for: handleId))
+    }
+    put(&record, "timestamp", timestamp)
+    found.append(record)
+  }
+
+  return ["query": query, "messages": found, "more": hasMore]
+}
+
+func messagesSince(_ arguments: Arguments) throws -> [String: Any] {
+  let isHead = arguments.flags.contains("head")
+  let rowIdText = arguments.value("rowid")
+  if isHead && rowIdText != nil {
+    throw Failure(code: "usage", message: "Use either --head or --rowid, not both.")
+  }
+  guard isHead || rowIdText != nil else {
+    throw Failure(code: "usage", message: "Give either --head or --rowid N.")
+  }
+
+  let db = try openReadOnlySQLite(path: messagesDbPath(), appLabel: "Apple Messages")
+  defer { sqlite3_close_v2(db) }
+
+  if isHead {
+    let stmt = try prepareStmt(db, "SELECT COALESCE(MAX(ROWID), 0) FROM message;")
+    defer { sqlite3_finalize(stmt) }
+    let headRowId = sqlite3_step(stmt) == SQLITE_ROW ? (colInt64(stmt, 0) ?? 0) : 0
+    return ["head_rowid": headRowId, "messages": [[String: Any]](), "more": false]
+  }
+
+  guard let sinceRowId = Int64(rowIdText ?? ""), sinceRowId >= 0 else {
+    throw Failure(code: "usage", message: "--rowid must be a non-negative integer.")
+  }
+  let limit = try arguments.limit(default: 50, most: 200)
+  let includeSelf = arguments.flags.contains("include-self")
+  let contacts = PassiveContactLookup.loadIfAuthorized()
+  let msgCols = tableColumns(db, table: "message")
+  let emojiExpr = msgCols.contains("associated_message_emoji") ? "m.associated_message_emoji" : "NULL"
+  let selfFilter = includeSelf ? "" : "AND m.is_from_me = 0"
+
+  let sql = """
+    SELECT
+      m.ROWID,
+      m.guid,
+      m.text,
+      m.attributedBody,
+      m.date,
+      m.is_from_me,
+      m.associated_message_type,
+      m.associated_message_guid,
+      \(emojiExpr),
+      h.id AS handle_id,
+      c.ROWID AS chat_rowid,
+      c.guid AS chat_guid,
+      c.chat_identifier,
+      c.display_name,
+      c.style,
+      (SELECT COUNT(*) FROM message_attachment_join maj WHERE maj.message_id = m.ROWID) AS attachments_count
+    FROM message m
+    LEFT JOIN handle h ON m.handle_id = h.ROWID
+    LEFT JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
+    LEFT JOIN chat c ON c.ROWID = cmj.chat_id
+    WHERE m.ROWID > ?1
+      \(selfFilter)
+      AND m.item_type = 0
+    ORDER BY m.ROWID ASC
+    LIMIT ?2;
+    """
+  let stmt = try prepareStmt(db, sql)
+  defer { sqlite3_finalize(stmt) }
+  bindInt64(stmt, 1, sinceRowId)
+  bindInt64(stmt, 2, Int64(limit + 1))
+
+  var chatNameCache: [Int64: String] = [:]
+  var seenRowIds: Set<Int64> = []
+  var messages: [[String: Any]] = []
+  var hasMore = false
+  var headRowId = sinceRowId
+
+  while sqlite3_step(stmt) == SQLITE_ROW {
+    guard let rowId = colInt64(stmt, 0) else { continue }
+    if seenRowIds.contains(rowId) { continue }
+    seenRowIds.insert(rowId)
+
+    if messages.count >= limit {
+      hasMore = true
+      break
+    }
+
+    let guid = colText(stmt, 1) ?? ""
+    let text = resolveMessageText(text: colText(stmt, 2), attributedBody: colBlob(stmt, 3))
+    let timestamp = appleMessageDate(colInt64(stmt, 4)).map(stamp)
+    let isFromMe = (colInt64(stmt, 5) ?? 0) != 0
+    let assocType = colInt64(stmt, 6) ?? 0
+    let assocGuid = colText(stmt, 7)
+    let assocEmoji = colText(stmt, 8)
+    let handleId = colText(stmt, 9)
+    let cRowId = colInt64(stmt, 10)
+    let cGuid = colText(stmt, 11)
+    let cIdentifier = colText(stmt, 12)
+    let cDisplay = colText(stmt, 13)
+    let cStyle = colInt64(stmt, 14) ?? 45
+    let attachmentsCount = Int(colInt64(stmt, 15) ?? 0)
+    let isReaction = assocType != 0
+
+    let resolvedChatName: String
+    if let cRowId = cRowId {
+      if let cached = chatNameCache[cRowId] {
+        resolvedChatName = cached
+      } else {
+        let handles = chatParticipants(db, chatRowId: cRowId)
+        let computed = resolveChatDisplayName(
+          displayName: cDisplay,
+          chatIdentifier: cIdentifier,
+          handles: handles,
+          contacts: contacts
+        )
+        chatNameCache[cRowId] = computed
+        resolvedChatName = computed
+      }
+    } else {
+      resolvedChatName = ""
+    }
+
+    var record: [String: Any] = [
+      "rowid": rowId,
+      "guid": guid,
+      "is_group": cStyle == 43 || (cGuid?.contains(";+;") == true),
+      "sender": isFromMe ? "me" : (handleId ?? ""),
+      "is_from_me": isFromMe,
+      "text": text,
+      "attachments_count": attachmentsCount,
+      "is_reaction": isReaction,
+      "kind": isReaction ? "reaction" : "message"
+    ]
+    put(&record, "chat_ref", cGuid)
+    put(&record, "chat_name", resolvedChatName)
+    if !isFromMe {
+      put(&record, "sender_name", contacts.name(for: handleId))
+    }
+    put(&record, "timestamp", timestamp)
+    if let reaction = reactionInfo(type: assocType, targetGuid: assocGuid, emoji: assocEmoji) {
+      record["reaction"] = reaction
+    }
+
+    messages.append(record)
+    if rowId > headRowId { headRowId = rowId }
+  }
+
+  return ["head_rowid": headRowId, "more": hasMore, "messages": messages]
+}
+
+func messagesSend(_ arguments: Arguments) throws -> [String: Any] {
+  let body = try arguments.required("body")
+  let to = arguments.value("to")
+  let chatRef = arguments.value("chat")
+  let hasTo = to != nil && !to!.isEmpty
+  let hasChat = chatRef != nil && !chatRef!.isEmpty
+  guard hasTo != hasChat else {
+    throw Failure(code: "usage", message: "Provide exactly one of --to or --chat.")
+  }
+  if let service = arguments.value("service") {
+    guard service == "imessage" || service == "sms" else {
+      throw Failure(code: "usage", message: "--service is imessage or sms.")
+    }
+    if hasChat {
+      throw Failure(code: "usage", message: "Use --service only with --to, not --chat.")
+    }
+  }
+
+  if let chatId = chatRef, !chatId.isEmpty {
+    let source = """
+      on arden_run(chatId, bodyText)
+        tell application id "com.apple.MobileSMS"
+          set targetChat to text chat id chatId
+          send bodyText to targetChat
+          return id of targetChat
+        end tell
+      end arden_run
+      """
+    _ = try runAppleScriptSubroutine(
+      source: source,
+      args: [chatId, body],
+      appName: "Messages",
+      bundleId: "com.apple.MobileSMS",
+      notFoundMessage: "No chat has this id. Search again with `arden-apple messages chats` and use the chat_ref it returns."
+    )
+    return ["sent": true, "chat_ref": chatId, "sent_at": stamp(Date())]
+  }
+
+  let recipient = to!
+  let service = arguments.value("service") ?? "imessage"
+  let source = """
+    on arden_run(recipientHandle, bodyText, serviceKind)
+      tell application id "com.apple.MobileSMS"
+        if serviceKind is "sms" then
+          set targetService to 1st account whose service type = SMS
+        else
+          set targetService to 1st account whose service type = iMessage
+        end if
+        set targetBuddy to participant recipientHandle of targetService
+        send bodyText to targetBuddy
+        return recipientHandle
+      end tell
+    end arden_run
+    """
+  _ = try runAppleScriptSubroutine(
+    source: source,
+    args: [recipient, body, service],
+    appName: "Messages",
+    bundleId: "com.apple.MobileSMS",
+    notFoundMessage: "Could not find an active \(service == "sms" ? "SMS" : "iMessage") account or recipient \"\(recipient)\" in Messages."
+  )
+  return ["sent": true, "to": recipient, "service": service, "sent_at": stamp(Date())]
+}
+
+func runMessages(_ verb: String, _ arguments: Arguments) throws -> Any {
+  switch verb {
+  case "chats": return try messagesChats(arguments)
+  case "read": return try messagesRead(arguments)
+  case "search": return try messagesSearch(arguments)
+  case "since": return try messagesSince(arguments)
+  case "send": return try messagesSend(arguments)
+  default:
+    throw Failure(code: "usage", message: "Unknown messages verb \(verb).")
+  }
+}
+
 // MARK: Main
 
 /// Faults in the values. With the word and option checks in `run`, they come before macOS is
 /// asked for anything, so a mistyped command never shows the permission prompt.
 func checkValues(_ app: String, _ verb: String, _ arguments: Arguments) throws {
-  if ["get", "update", "delete", "complete", "search"].contains(verb) {
-    _ = try arguments.subject(app == "contacts" && verb == "search" ? "name, email or phone number" : "id")
+  if ["get", "update", "delete", "complete", "search", "append", "read"].contains(verb) {
+    let what: String
+    switch (app, verb) {
+    case ("contacts", "search"): what = "name, email or phone number"
+    case ("messages", "search"): what = "search query"
+    case ("messages", "read"): what = "chat id"
+    case ("notes", _): what = "note id"
+    default: what = "id"
+    }
+    _ = try arguments.subject(what)
   }
   if verb == "create" {
     _ = try arguments.required("title")
     if app == "calendar" { _ = try arguments.required("start") }
+    if app == "notes" { _ = try arguments.required("body") }
   }
-  for option in ["from", "to", "start", "end", "due", "due-before"] {
+  if app == "notes" && (verb == "append" || verb == "update") {
+    _ = try arguments.required("body")
+  }
+  if app == "notes" && arguments.value("format") != nil {
+    _ = try notesFormat(arguments)
+  }
+  if app == "messages" && verb == "send" {
+    _ = try arguments.required("body")
+    let hasTo = !(arguments.value("to") ?? "").isEmpty
+    let hasChat = !(arguments.value("chat") ?? "").isEmpty
+    guard hasTo != hasChat else {
+      throw Failure(code: "usage", message: "Provide exactly one of --to or --chat.")
+    }
+    if let service = arguments.value("service") {
+      guard service == "imessage" || service == "sms" else {
+        throw Failure(code: "usage", message: "--service is imessage or sms.")
+      }
+      if hasChat {
+        throw Failure(code: "usage", message: "Use --service only with --to, not --chat.")
+      }
+    }
+  }
+  if app == "messages" && verb == "since" {
+    let isHead = arguments.flags.contains("head")
+    let rowIdText = arguments.value("rowid")
+    if isHead && rowIdText != nil {
+      throw Failure(code: "usage", message: "Use either --head or --rowid, not both.")
+    }
+    guard isHead || rowIdText != nil else {
+      throw Failure(code: "usage", message: "Give either --head or --rowid N.")
+    }
+    if let text = rowIdText {
+      guard let value = Int64(text), value >= 0 else {
+        throw Failure(code: "usage", message: "--rowid must be a non-negative integer.")
+      }
+    }
+  }
+  for option in ["from", "to", "start", "end", "due", "due-before", "before"] {
     // Only --due may be empty: on update it clears the due date.
+    // On `messages send`, --to is a recipient handle, not a timestamp.
+    if app == "messages" && verb == "send" && option == "to" { continue }
     guard let text = arguments.value(option), !(text.isEmpty && option == "due") else { continue }
     _ = try parseMoment(text, option: option)
   }
   if arguments.value("limit") != nil {
-    _ = try arguments.limit(default: 1, most: app == "contacts" ? 100 : 500)
+    let maxLimit: Int
+    switch (app, verb) {
+    case ("contacts", _), ("messages", "chats"), ("messages", "search"): maxLimit = 100
+    case ("notes", _), ("messages", "read"), ("messages", "since"): maxLimit = 200
+    default: maxLimit = 500
+    }
+    _ = try arguments.limit(default: 1, most: maxLimit)
   }
   if let rule = arguments.value("repeat") { _ = try repeatRule(rule) }
   if arguments.value("span") != nil { _ = try span(arguments) }
@@ -898,14 +3268,39 @@ let COMMANDS: [String: [String: [String]]] = [
     "complete": ["undo"],
     "delete": []
   ],
-  "contacts": ["search": ["limit"], "get": []]
+  "contacts": ["search": ["limit"], "get": []],
+  "notes": [
+    "folders": [],
+    "list": ["folder", "query", "limit"],
+    "get": [],
+    "create": ["title", "body", "folder", "format"],
+    "append": ["body", "format"],
+    "update": ["title", "body", "format"]
+  ],
+  "messages": [
+    "chats": ["query", "limit"],
+    "read": ["before", "limit"],
+    "search": ["chat", "from", "to", "limit"],
+    "since": ["head", "rowid", "limit", "include-self"],
+    "send": ["to", "chat", "body", "service"]
+  ]
 ]
 
-func dispatchCommand(_ app: String, _ verb: String, _ arguments: Arguments) throws -> Any {
+func dispatchCommand(
+  _ app: String,
+  _ verb: String,
+  _ arguments: Arguments,
+  modes: [String: AppMode]? = nil
+) throws -> Any {
+  try enforceMode(app: app, readOnly: isReadOnlyCommand(app: app, verb: verb), modes: modes)
   switch app {
   case "calendar": return try runCalendar(verb, arguments)
   case "reminders": return try runReminders(verb, arguments)
-  default: return try runContacts(verb, arguments)
+  case "contacts": return try runContacts(verb, arguments)
+  case "notes": return try runNotes(verb, arguments)
+  case "messages": return try runMessages(verb, arguments)
+  default:
+    throw Failure(code: "usage", message: "Unknown app \(app).")
   }
 }
 
@@ -914,23 +3309,32 @@ func dispatchCommand(_ app: String, _ verb: String, _ arguments: Arguments) thro
 let MCP_WHEN =
   "a day (2026-11-18), a time in this Mac's time zone (2026-11-18T09:30) or a time with an offset (2026-11-18T09:30:00+01:00)"
 
-func mcpToolDef(
+struct McpToolEntry {
+  let name: String
+  let app: String
+  let readOnly: Bool
+  let definition: [String: Any]
+}
+
+func mcpToolEntry(
   _ name: String,
+  app: String,
   _ title: String,
   _ description: String,
   properties: [String: Any] = [:],
   required: [String] = [],
   readOnly: Bool,
   destructive: Bool = false,
-  idempotent: Bool = true
-) -> [String: Any] {
+  idempotent: Bool = true,
+  openWorld: Bool = false
+) -> McpToolEntry {
   var schema: [String: Any] = [
     "type": "object",
     "properties": properties,
     "additionalProperties": false
   ]
   if !required.isEmpty { schema["required"] = required }
-  return [
+  let definition: [String: Any] = [
     "name": name,
     "title": title,
     "description": description,
@@ -940,12 +3344,13 @@ func mcpToolDef(
       "readOnlyHint": readOnly,
       "destructiveHint": destructive,
       "idempotentHint": idempotent,
-      "openWorldHint": false
+      "openWorldHint": openWorld
     ]
   ]
+  return McpToolEntry(name: name, app: app, readOnly: readOnly, definition: definition)
 }
 
-func mcpToolsList() -> [[String: Any]] {
+func allMcpTools() -> [McpToolEntry] {
   let str: (String) -> [String: Any] = { ["type": "string", "description": $0] }
   let intRange: (String, Int, Int) -> [String: Any] = {
     ["type": "integer", "minimum": $1, "maximum": $2, "description": $0]
@@ -972,13 +3377,23 @@ func mcpToolsList() -> [[String: Any]] {
     "enum": ["none", "low", "medium", "high"],
     "description": "Priority: none, low, medium or high."
   ]
+  let noteFormatProp: [String: Any] = [
+    "type": "string",
+    "enum": ["plain", "html"],
+    "description": "Body format: \"plain\" (default) or \"html\"."
+  ]
+  let messageServiceProp: [String: Any] = [
+    "type": "string",
+    "enum": ["imessage", "sms"],
+    "description": "Service when sending with to: \"imessage\" (default) or \"sms\"."
+  ]
   return [
-    mcpToolDef(
-      "mac_calendar_list_calendars", "List Mac Calendars",
+    mcpToolEntry(
+      "mac_calendar_list_calendars", app: "calendar", "List Mac Calendars",
       "List the calendars in this Mac's Calendar app across every macOS account (iCloud, Exchange, Google and others).",
       readOnly: true),
-    mcpToolDef(
-      "mac_calendar_search", "Search Mac Calendar",
+    mcpToolEntry(
+      "mac_calendar_search", app: "calendar", "Search Mac Calendar",
       "Search or list events in this Mac's Calendar app, soonest first. Covers the next 7 days unless from and to say otherwise.",
       properties: [
         "query": str("Text to find in an event's title, place or notes."),
@@ -988,13 +3403,13 @@ func mcpToolsList() -> [[String: Any]] {
         "limit": intRange("Most results to return (1-500). Defaults to 50.", 1, 500)
       ],
       readOnly: true),
-    mcpToolDef(
-      "mac_calendar_read_event", "Read Mac Calendar Event",
+    mcpToolEntry(
+      "mac_calendar_read_event", app: "calendar", "Read Mac Calendar Event",
       "Open one event in this Mac's Calendar app by its event_ref: time, calendar, place, notes, link, alerts, organizer and guests.",
       properties: ["event_ref": str("The event_ref from mac_calendar_search.")],
       required: ["event_ref"], readOnly: true),
-    mcpToolDef(
-      "mac_calendar_create_event", "Create Mac Calendar Event",
+    mcpToolEntry(
+      "mac_calendar_create_event", app: "calendar", "Create Mac Calendar Event",
       "Create an event in this Mac's Calendar app, in the default calendar unless calendar_id names another.",
       properties: [
         "title": str("The event's title."),
@@ -1009,8 +3424,8 @@ func mcpToolsList() -> [[String: Any]] {
         "alert_minutes": intRange("Alert minutes before start (0-40320).", 0, 40_320)
       ],
       required: ["title", "start"], readOnly: false, destructive: false, idempotent: false),
-    mcpToolDef(
-      "mac_calendar_edit_event", "Edit Mac Calendar Event",
+    mcpToolEntry(
+      "mac_calendar_edit_event", app: "calendar", "Edit Mac Calendar Event",
       "Change an event in this Mac's Calendar app. Omitted fields stay as they are; empty location, notes or url clears them.",
       properties: [
         "event_ref": str("The event_ref from mac_calendar_search."),
@@ -1024,20 +3439,20 @@ func mcpToolsList() -> [[String: Any]] {
         "scope": scopeProp
       ],
       required: ["event_ref"], readOnly: false, destructive: false, idempotent: true),
-    mcpToolDef(
-      "mac_calendar_delete_event", "Delete Mac Calendar Event",
+    mcpToolEntry(
+      "mac_calendar_delete_event", app: "calendar", "Delete Mac Calendar Event",
       "Delete an event from this Mac's Calendar app. Cannot be undone.",
       properties: [
         "event_ref": str("The event_ref from mac_calendar_search."),
         "scope": scopeProp
       ],
       required: ["event_ref"], readOnly: false, destructive: true, idempotent: true),
-    mcpToolDef(
-      "mac_reminders_list_lists", "List Reminders Lists",
+    mcpToolEntry(
+      "mac_reminders_list_lists", app: "reminders", "List Reminders Lists",
       "List the lists in this Mac's Reminders app: id, title, account, writable status, and default.",
       readOnly: true),
-    mcpToolDef(
-      "mac_reminders_search", "Search Reminders",
+    mcpToolEntry(
+      "mac_reminders_search", app: "reminders", "Search Reminders",
       "Search or list reminders in this Mac's Reminders app: open ones soonest due first, or finished ones with completed=true.",
       properties: [
         "query": str("Text to find in a reminder's title or notes."),
@@ -1047,8 +3462,8 @@ func mcpToolsList() -> [[String: Any]] {
         "limit": intRange("Most results to return (1-500). Defaults to 50.", 1, 500)
       ],
       readOnly: true),
-    mcpToolDef(
-      "mac_reminders_create", "Add Reminder",
+    mcpToolEntry(
+      "mac_reminders_create", app: "reminders", "Add Reminder",
       "Add a reminder to this Mac's Reminders app, in the default list unless list_id names another.",
       properties: [
         "title": str("The reminder's title."),
@@ -1060,8 +3475,8 @@ func mcpToolsList() -> [[String: Any]] {
         "repeat": repeatProp("reminder (needs due)")
       ],
       required: ["title"], readOnly: false, destructive: false, idempotent: false),
-    mcpToolDef(
-      "mac_reminders_edit", "Edit Reminder",
+    mcpToolEntry(
+      "mac_reminders_edit", app: "reminders", "Edit Reminder",
       "Change a reminder in this Mac's Reminders app. Omitted fields stay as they are; empty due, notes or url clears them.",
       properties: [
         "reminder_ref": str("The reminder_ref from mac_reminders_search."),
@@ -1073,33 +3488,124 @@ func mcpToolsList() -> [[String: Any]] {
         "url": str("New link. Empty removes it.")
       ],
       required: ["reminder_ref"], readOnly: false, destructive: false, idempotent: true),
-    mcpToolDef(
-      "mac_reminders_complete", "Complete Reminder",
+    mcpToolEntry(
+      "mac_reminders_complete", app: "reminders", "Complete Reminder",
       "Mark a reminder done in this Mac's Reminders app, or with reopen=true mark it not done again.",
       properties: [
         "reminder_ref": str("The reminder_ref from mac_reminders_search."),
         "reopen": boolField("true marks a finished reminder as not done again.")
       ],
       required: ["reminder_ref"], readOnly: false, destructive: false, idempotent: false),
-    mcpToolDef(
-      "mac_reminders_delete", "Delete Reminder",
+    mcpToolEntry(
+      "mac_reminders_delete", app: "reminders", "Delete Reminder",
       "Delete a reminder from this Mac's Reminders app. Cannot be undone.",
       properties: ["reminder_ref": str("The reminder_ref from mac_reminders_search.")],
       required: ["reminder_ref"], readOnly: false, destructive: true, idempotent: true),
-    mcpToolDef(
-      "mac_contacts_search", "Search Contacts",
+    mcpToolEntry(
+      "mac_contacts_search", app: "contacts", "Search Contacts",
       "Look up people in this Mac's Contacts app by name, email address or phone number. Read-only.",
       properties: [
         "query": str("A name, email address or phone number."),
         "limit": intRange("Most results to return (1-100). Defaults to 20.", 1, 100)
       ],
       required: ["query"], readOnly: true),
-    mcpToolDef(
-      "mac_contacts_read", "Read Contact",
+    mcpToolEntry(
+      "mac_contacts_read", app: "contacts", "Read Contact",
       "Open one contact in this Mac's Contacts app by its contact_ref.",
       properties: ["contact_ref": str("The contact_ref from mac_contacts_search.")],
-      required: ["contact_ref"], readOnly: true)
+      required: ["contact_ref"], readOnly: true),
+    mcpToolEntry(
+      "mac_notes_list_folders", app: "notes", "List Mac Notes Folders",
+      "List folders in this Mac's Apple Notes app across accounts (excluding Recently Deleted).",
+      readOnly: true),
+    mcpToolEntry(
+      "mac_notes_search", app: "notes", "Search Mac Notes",
+      "Search or list notes in this Mac's Apple Notes app, newest modified first. Locked notes omit body and snippet.",
+      properties: [
+        "query": str("Text to find in a note's title, snippet or body."),
+        "folder_id": str("Only notes in this folder id from mac_notes_list_folders."),
+        "limit": intRange("Most results to return (1-200). Defaults to 30.", 1, 200)
+      ],
+      readOnly: true),
+    mcpToolEntry(
+      "mac_notes_read", app: "notes", "Read Mac Note",
+      "Read the full plain-text body and metadata of one note in Apple Notes by its note_ref.",
+      properties: ["note_ref": str("The note_ref from mac_notes_search.")],
+      required: ["note_ref"], readOnly: true),
+    mcpToolEntry(
+      "mac_notes_create", app: "notes", "Create Mac Note",
+      "Create a new note in this Mac's Apple Notes app, in the default folder unless folder_id names another.",
+      properties: [
+        "title": str("The note's title."),
+        "body": str("The note's body text or HTML."),
+        "folder_id": str("Target folder id from mac_notes_list_folders."),
+        "format": noteFormatProp
+      ],
+      required: ["title", "body"], readOnly: false, destructive: false, idempotent: false),
+    mcpToolEntry(
+      "mac_notes_append", app: "notes", "Append to Mac Note",
+      "Append content to the end of an existing unlocked note in Apple Notes.",
+      properties: [
+        "note_ref": str("The note_ref from mac_notes_search."),
+        "body": str("Content to append to the note."),
+        "format": noteFormatProp
+      ],
+      required: ["note_ref", "body"], readOnly: false, destructive: false, idempotent: false),
+    mcpToolEntry(
+      "mac_notes_edit", app: "notes", "Edit Mac Note",
+      "Replace the body (and optionally title) of an existing unlocked note in Apple Notes.",
+      properties: [
+        "note_ref": str("The note_ref from mac_notes_search."),
+        "title": str("Optional new title for the note."),
+        "body": str("Replacement body text or HTML."),
+        "format": noteFormatProp
+      ],
+      required: ["note_ref", "body"], readOnly: false, destructive: false, idempotent: true),
+    mcpToolEntry(
+      "mac_messages_list_chats", app: "messages", "List Mac Message Chats",
+      "List recent 1:1 and group conversations in this Mac's Messages app.",
+      properties: [
+        "query": str("Filter by participant name, handle, chat name or chat_ref."),
+        "limit": intRange("Most chats to return (1-100). Defaults to 30.", 1, 100)
+      ],
+      readOnly: true),
+    mcpToolEntry(
+      "mac_messages_read_chat", app: "messages", "Read Mac Messages Chat",
+      "Read messages in one conversation from this Mac's Messages app, oldest to newest.",
+      properties: [
+        "chat_ref": str("The chat_ref from mac_messages_list_chats."),
+        "before": str("Only messages sent before this time (\(MCP_WHEN))."),
+        "limit": intRange("Most messages to return (1-200). Defaults to 50.", 1, 200)
+      ],
+      required: ["chat_ref"], readOnly: true),
+    mcpToolEntry(
+      "mac_messages_search", app: "messages", "Search Mac Messages",
+      "Search message text across chats or within one chat in this Mac's Messages app.",
+      properties: [
+        "query": str("Text to search for in messages."),
+        "chat_ref": str("Optional chat_ref to restrict the search to one conversation."),
+        "from": str("Only messages on or after this time (\(MCP_WHEN))."),
+        "to": str("Only messages before this time (\(MCP_WHEN))."),
+        "limit": intRange("Most messages to return (1-100). Defaults to 30.", 1, 100)
+      ],
+      required: ["query"], readOnly: true),
+    mcpToolEntry(
+      "mac_messages_send", app: "messages", "Send Mac Message",
+      "Send an iMessage or SMS from this Mac's Messages app to a recipient handle (to) or an existing thread (chat_ref). Cannot be undone.",
+      properties: [
+        "body": str("Message text to send."),
+        "to": str("Recipient phone number or email address. Provide either to or chat_ref."),
+        "chat_ref": str("Existing chat_ref from mac_messages_list_chats. Provide either to or chat_ref."),
+        "service": messageServiceProp
+      ],
+      required: ["body"], readOnly: false, destructive: true, idempotent: false, openWorld: true)
   ]
+}
+
+func mcpToolsList(modes: [String: AppMode]) -> [[String: Any]] {
+  allMcpTools()
+    .filter { allowsOperation(app: $0.app, readOnly: $0.readOnly, modes: modes) }
+    .map(\.definition)
 }
 
 func mcpToolErrorWords(_ message: String) -> String {
@@ -1109,13 +3615,16 @@ func mcpToolErrorWords(_ message: String) -> String {
     ("`arden-apple calendar events`", "mac_calendar_search"),
     ("`arden-apple reminders lists`", "mac_reminders_list_lists"),
     ("`arden-apple reminders list`", "mac_reminders_search"),
-    ("`arden-apple contacts search`", "mac_contacts_search")
+    ("`arden-apple contacts search`", "mac_contacts_search"),
+    ("`arden-apple notes folders`", "mac_notes_list_folders"),
+    ("`arden-apple notes list`", "mac_notes_search"),
+    ("`arden-apple messages chats`", "mac_messages_list_chats")
   ]
   for (from, to) in commands { text = text.replacingOccurrences(of: from, with: to) }
   let flags: [(String, String)] = [
     ("--calendar", "calendar_id"), ("--list", "list_id"), ("--all-day", "all_day"),
     ("--due-before", "due_before"), ("--alert", "alert_minutes"), ("--span", "scope"),
-    ("--undo", "reopen"), ("--", "")
+    ("--undo", "reopen"), ("--folder", "folder_id"), ("--chat", "chat_ref"), ("--", "")
   ]
   for (from, to) in flags { text = text.replacingOccurrences(of: from, with: to) }
   return text
@@ -1150,7 +3659,16 @@ func mcpSubject(_ args: [String: Any], _ key: String, what: String) throws -> St
   return value
 }
 
-func runMcpToolCall(_ name: String, _ args: [String: Any]) throws -> (Any, String?) {
+func runMcpToolCall(
+  _ name: String,
+  _ args: [String: Any],
+  modes: [String: AppMode]
+) throws -> (Any, String?) {
+  guard let entry = allMcpTools().first(where: { $0.name == name }) else {
+    throw Failure(code: "usage", message: "Unknown tool: \(name)")
+  }
+  try enforceMode(app: entry.app, readOnly: entry.readOnly, modes: modes)
+
   var tokens: [String] = []
   var wrapKey: String? = nil
   switch name {
@@ -1250,6 +3768,51 @@ func runMcpToolCall(_ name: String, _ args: [String: Any]) throws -> (Any, Strin
     mcpOpt(args, "limit", flag: "limit", into: &tokens)
   case "mac_contacts_read":
     tokens = ["contacts", "get", try mcpSubject(args, "contact_ref", what: "contact_ref")]
+  case "mac_notes_list_folders":
+    tokens = ["notes", "folders"]
+    wrapKey = "folders"
+  case "mac_notes_search":
+    tokens = ["notes", "list"]
+    mcpOpt(args, "folder_id", flag: "folder", into: &tokens)
+    mcpOpt(args, "query", flag: "query", into: &tokens)
+    mcpOpt(args, "limit", flag: "limit", into: &tokens)
+  case "mac_notes_read":
+    tokens = ["notes", "get", try mcpSubject(args, "note_ref", what: "note_ref")]
+  case "mac_notes_create":
+    tokens = ["notes", "create"]
+    mcpOpt(args, "title", flag: "title", into: &tokens)
+    mcpOpt(args, "body", flag: "body", into: &tokens)
+    mcpOpt(args, "folder_id", flag: "folder", into: &tokens)
+    mcpOpt(args, "format", flag: "format", into: &tokens)
+  case "mac_notes_append":
+    tokens = ["notes", "append", try mcpSubject(args, "note_ref", what: "note_ref")]
+    mcpOpt(args, "body", flag: "body", into: &tokens)
+    mcpOpt(args, "format", flag: "format", into: &tokens)
+  case "mac_notes_edit":
+    tokens = ["notes", "update", try mcpSubject(args, "note_ref", what: "note_ref")]
+    mcpOpt(args, "title", flag: "title", into: &tokens)
+    mcpOpt(args, "body", flag: "body", into: &tokens)
+    mcpOpt(args, "format", flag: "format", into: &tokens)
+  case "mac_messages_list_chats":
+    tokens = ["messages", "chats"]
+    mcpOpt(args, "query", flag: "query", into: &tokens)
+    mcpOpt(args, "limit", flag: "limit", into: &tokens)
+  case "mac_messages_read_chat":
+    tokens = ["messages", "read", try mcpSubject(args, "chat_ref", what: "chat_ref")]
+    mcpOpt(args, "before", flag: "before", into: &tokens)
+    mcpOpt(args, "limit", flag: "limit", into: &tokens)
+  case "mac_messages_search":
+    tokens = ["messages", "search", try mcpSubject(args, "query", what: "query")]
+    mcpOpt(args, "chat_ref", flag: "chat", into: &tokens)
+    mcpOpt(args, "from", flag: "from", into: &tokens)
+    mcpOpt(args, "to", flag: "to", into: &tokens)
+    mcpOpt(args, "limit", flag: "limit", into: &tokens)
+  case "mac_messages_send":
+    tokens = ["messages", "send"]
+    mcpOpt(args, "to", flag: "to", into: &tokens)
+    mcpOpt(args, "chat_ref", flag: "chat", into: &tokens)
+    mcpOpt(args, "body", flag: "body", into: &tokens)
+    mcpOpt(args, "service", flag: "service", into: &tokens)
   default:
     throw Failure(code: "usage", message: "Unknown tool: \(name)")
   }
@@ -1261,14 +3824,15 @@ func runMcpToolCall(_ name: String, _ args: [String: Any]) throws -> (Any, Strin
   }
   try arguments.allow(options)
   try checkValues(app, verb, arguments)
-  return (try dispatchCommand(app, verb, arguments), wrapKey)
+  return (try dispatchCommand(app, verb, arguments, modes: modes), wrapKey)
 }
 
 func emitJsonRpc(_ payload: [String: Any]) {
   emit(payload)
 }
 
-func runMcpServer() {
+func runMcpServer(initialModes: [String: AppMode]) {
+  var currentModes = initialModes
   while let line = readLine(strippingNewline: true) {
     let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { continue }
@@ -1291,9 +3855,38 @@ func runMcpServer() {
       }
       continue
     }
+    let params = request["params"] as? [String: Any] ?? [:]
+
+    if method == "arden/setAppModes" {
+      let payload = (params["modes"] as? [String: Any]) ?? params
+      do {
+        currentModes = try applyModesUpdate(payload, onto: currentModes)
+        emitJsonRpc([
+          "jsonrpc": "2.0",
+          "method": "notifications/tools/list_changed"
+        ])
+        if let id = id {
+          emitJsonRpc([
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": ["modes": modesDictionary(currentModes)]
+          ])
+        }
+      } catch {
+        if let id = id {
+          let failure = error as? Failure ?? Failure(code: "usage", message: error.localizedDescription)
+          emitJsonRpc([
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": ["code": -32602, "message": failure.message]
+          ])
+        }
+      }
+      continue
+    }
+
     // Notifications carry no id and expect no reply.
     if id == nil { continue }
-    let params = request["params"] as? [String: Any] ?? [:]
     switch method {
     case "initialize":
       let version = (params["protocolVersion"] as? String) ?? "2025-03-26"
@@ -1302,14 +3895,18 @@ func runMcpServer() {
         "id": id!,
         "result": [
           "protocolVersion": version,
-          "capabilities": ["tools": [String: Any]()],
+          "capabilities": ["tools": ["listChanged": true]],
           "serverInfo": ["name": "arden-apple", "version": VERSION]
         ]
       ])
     case "ping":
       emitJsonRpc(["jsonrpc": "2.0", "id": id!, "result": [String: Any]()])
     case "tools/list":
-      emitJsonRpc(["jsonrpc": "2.0", "id": id!, "result": ["tools": mcpToolsList()]])
+      emitJsonRpc([
+        "jsonrpc": "2.0",
+        "id": id!,
+        "result": ["tools": mcpToolsList(modes: currentModes)]
+      ])
     case "tools/call":
       guard let toolName = params["name"] as? String else {
         emitJsonRpc([
@@ -1320,7 +3917,7 @@ func runMcpServer() {
       }
       let toolArgs = params["arguments"] as? [String: Any] ?? [:]
       do {
-        let (raw, wrapKey) = try runMcpToolCall(toolName, toolArgs)
+        let (raw, wrapKey) = try runMcpToolCall(toolName, toolArgs, modes: currentModes)
         let structured: [String: Any]
         if let key = wrapKey {
           structured = [key: raw]
@@ -1362,48 +3959,51 @@ func runMcpServer() {
 }
 
 func run() throws {
-  let tokens = Array(CommandLine.arguments.dropFirst())
-  if tokens.first == "mcp" {
-    runMcpServer()
-    return
-  }
-  if tokens.isEmpty || ["help", "--help", "-h"].contains(tokens[0]) {
+  let rawTokens = Array(CommandLine.arguments.dropFirst())
+  if rawTokens.isEmpty || ["help", "--help", "-h"].contains(rawTokens[0]) {
     print(USAGE)
     return
   }
-  if tokens[0] == "--version" {
+  if rawTokens[0] == "--version" {
     print("arden-apple \(VERSION)")
+    return
+  }
+  let (explicitModes, tokens) = try extractModesArg(rawTokens)
+  if tokens.first == "mcp" {
+    guard tokens.count == 1 else {
+      throw Failure(code: "usage", message: "mcp only accepts --modes SPEC.")
+    }
+    runMcpServer(initialModes: explicitModes ?? DEFAULT_APP_MODES)
     return
   }
   let arguments = try Arguments(tokens)
   let app = arguments.positional.first ?? ""
   if app == "status" {
-    emit([
-      "calendar": accessWord(.calendar), "reminders": accessWord(.reminders),
-      "contacts": accessWord(.contacts)
-    ])
+    emit(buildStatusPayload())
     return
   }
   let verb = arguments.positional.count > 1 ? arguments.positional[1] : ""
   guard let verbs = COMMANDS[app] else {
     throw Failure(
       code: "usage",
-      message: "The first word is status, calendar, reminders or contacts. See `arden-apple help`.")
+      message: "The first word is status, mcp, calendar, reminders, contacts, notes or messages. See `arden-apple help`."
+    )
   }
   guard let options = verbs[verb] else {
     throw Failure(
       code: "usage",
-      message: "\(app) takes \(verbs.keys.sorted().joined(separator: ", ")). See `arden-apple help`.")
+      message: "\(app) takes \(verbs.keys.sorted().joined(separator: ", ")). See `arden-apple help`."
+    )
   }
   try arguments.allow(options)
   try checkValues(app, verb, arguments)
-  let takesSubject = ["get", "update", "delete", "complete", "search"].contains(verb)
+  let takesSubject = ["get", "update", "delete", "complete", "search", "append", "read"].contains(verb)
   guard arguments.positional.count <= (takesSubject ? 3 : 2) else {
     throw Failure(
       code: "usage",
       message: "Unexpected word \"\(arguments.positional.last!)\". Put a value with spaces in quotes.")
   }
-  emit(try dispatchCommand(app, verb, arguments))
+  emit(try dispatchCommand(app, verb, arguments, modes: explicitModes))
 }
 
 do {
