@@ -7,6 +7,7 @@ import type { ToolCall } from "@arden-hq/loop"
 import { Cause, Effect, Option, Schema, Scope, type Semaphore } from "effect"
 import { ModelProviderService } from "../models/provider.js"
 import {
+  type CompletionHistoryMessage,
   STRUCTURED_COMPLETION_FAILURE,
   StructuredCompletion,
   type StructuredCompletionError
@@ -154,6 +155,23 @@ const formatRunPurposeInput = (input: {
   return sections.join("\n\n")
 }
 
+const formatRunPurposeDeltaInput = (input: {
+  readonly newMessages: ReadonlyArray<StoredMessageEnvelope>
+  readonly batch: ReadonlyArray<ToolCall>
+}): string => {
+  const sections: Array<string> = []
+  const updates = input.newMessages
+    .map((message) => formatRunPurposeMessage(message, RUN_PURPOSE_MESSAGE_MAX_CHARS))
+    .filter((entry): entry is string => entry !== undefined)
+  if (updates.length > 0) {
+    sections.push(`Updated request:\n${updates.join("\n\n")}`)
+  }
+  if (input.batch.length > 0) {
+    sections.push(`Starting tool calls:\n${input.batch.map(formatRunPurposeCall).join("\n")}`)
+  }
+  return sections.join("\n\n")
+}
+
 const normalizeRunPurposeText = (raw: string): string => {
   const firstLine =
     raw
@@ -181,12 +199,23 @@ interface SessionNamingInput {
   readonly signal?: AbortSignal
 }
 
-export type RunPurposeOutcome = "published" | "skipped" | "failed"
+export interface RunPurposeExchange {
+  readonly user: string
+  readonly assistant: string
+  readonly inputIds: ReadonlyArray<string>
+}
+
+export type RunPurposeResult =
+  | { readonly outcome: "published"; readonly exchange?: RunPurposeExchange }
+  | { readonly outcome: "skipped" }
+  | { readonly outcome: "failed" }
 
 export interface RunPurposeInput {
   readonly run: ToolRun
   readonly turnId: string
   readonly priorMessages?: ReadonlyArray<StoredMessageEnvelope>
+  readonly history?: ReadonlyArray<CompletionHistoryMessage>
+  readonly seenInputIds?: ReadonlySet<string>
   readonly batch: ReadonlyArray<ToolCall>
   readonly unchanged: () => boolean
 }
@@ -198,7 +227,7 @@ const makeRunPurpose = (input: {
   readonly events: ChatEventStore["Service"]
   readonly runs: RunQueries["Service"]
   readonly transcript: TranscriptQueries["Service"]
-}): ((request: RunPurposeInput) => Effect.Effect<RunPurposeOutcome, unknown>) =>
+}): ((request: RunPurposeInput) => Effect.Effect<RunPurposeResult, unknown>) =>
   Effect.fn("RunPurpose.generate")(function* (request: RunPurposeInput) {
     const taskDescription = request.batch.length === 0
     const currentPurpose = () => {
@@ -219,7 +248,7 @@ const makeRunPurpose = (input: {
         !(yield* input.store.peekPendingInput(request.run.runId))
       )
     })
-    if (!(yield* whileRunActive(input, request.run, admissible()))) return "skipped"
+    if (!(yield* whileRunActive(input, request.run, admissible()))) return { outcome: "skipped" }
     const inputs = yield* input.transcript.turnInputs({
       sessionId: request.run.sessionId,
       turnId: request.turnId
@@ -227,24 +256,38 @@ const makeRunPurpose = (input: {
     const filteredInputs = inputs.filter(
       (message) => message.role !== ROLE.interaction || isAcceptedRunPurposeInteraction(message)
     )
-    const promptInput = formatRunPurposeInput({
-      priorMessages: request.priorMessages ?? [],
-      messages: filteredInputs,
-      previousStatus: taskDescription ? undefined : previousPurpose,
-      batch: request.batch
-    })
-    if (promptInput.length === 0) return "skipped"
+    const history = request.history ?? []
+    const seenInputIds = request.seenInputIds ?? new Set<string>()
+    const newInputs =
+      history.length === 0
+        ? filteredInputs
+        : filteredInputs.filter((message) => !seenInputIds.has(message.message_id))
+    const promptInput =
+      history.length === 0
+        ? formatRunPurposeInput({
+            priorMessages: request.priorMessages ?? [],
+            messages: filteredInputs,
+            previousStatus: taskDescription ? undefined : previousPurpose,
+            batch: request.batch
+          })
+        : formatRunPurposeDeltaInput({
+            newMessages: newInputs,
+            batch: request.batch
+          })
+    if (promptInput.length === 0) return { outcome: "skipped" }
     const usage = {
       kind: "run_activity" as const,
       owner: { type: "session" as const, sessionId: request.run.sessionId }
     }
     const cacheScope = `run-purpose:${request.run.sessionId}`
+    let usedStructured = true
     const raw = yield* input.completion
       .run({
         role: "helper",
         usage,
         system: PROMPTS.runPurpose,
         user: promptInput,
+        ...(history.length === 0 ? {} : { history }),
         output: RunPurposeOutputSchema,
         outputName: "run_activity",
         cacheScope,
@@ -257,23 +300,31 @@ const makeRunPurpose = (input: {
         Effect.catchIf(
           (error): error is StructuredCompletionError =>
             error.reason === STRUCTURED_COMPLETION_FAILURE.unavailable,
-          () =>
-            input.completion.runText({
+          () => {
+            usedStructured = false
+            return input.completion.runText({
               role: "helper",
               usage,
               system: PROMPTS.runPurpose,
               user: promptInput,
+              ...(history.length === 0 ? {} : { history }),
               cacheScope,
               maxOutputTokens: 100,
               maxCharacters: RUN_PURPOSE_MAX_CHARS * 2,
               maxReasoningEffort: "none",
               signal: request.run.signal
             })
+          }
         )
       )
     const text = normalizeRunPurposeText(raw)
-    if (text.length === 0) return "failed"
-    let outcome: RunPurposeOutcome = "skipped"
+    if (text.length === 0) return { outcome: "failed" }
+    const exchange: RunPurposeExchange = {
+      user: promptInput,
+      assistant: usedStructured ? JSON.stringify({ description: text }) : text,
+      inputIds: newInputs.map((message) => message.message_id)
+    }
+    let result: RunPurposeResult = { outcome: "skipped" }
     yield* whileRunActive(
       input,
       request.run,
@@ -281,7 +332,7 @@ const makeRunPurpose = (input: {
         if (!(yield* admissible())) return
         if (request.run.signal.aborted || !request.unchanged()) return
         if (taskDescription && text === currentPurpose()) {
-          outcome = "published"
+          result = { outcome: "published", exchange }
           return
         }
         const committed = yield* input.events.append({
@@ -304,10 +355,10 @@ const makeRunPurpose = (input: {
           ]
         })
         advanceEventSequence(request.run, committed)
-        outcome = "published"
+        result = { outcome: "published", exchange }
       })
     )
-    return outcome
+    return result
   })
 
 const makeSessionNaming = (dependencies: {
@@ -353,7 +404,7 @@ const makeSessionNaming = (dependencies: {
 
 export interface HelperJobs {
   readonly scheduleRunPurpose: (
-    input: RunPurposeInput & { readonly settled: (outcome: RunPurposeOutcome) => void }
+    input: RunPurposeInput & { readonly settled: (result: RunPurposeResult) => void }
   ) => Effect.Effect<void>
   readonly scheduleNaming: (input: ChatSendInput) => Effect.Effect<void>
 }
@@ -439,27 +490,27 @@ export const makeHelperJobs = Effect.fn("ChatMessage.helperJobs")(function* (inp
       : Effect.void
 
   const scheduleRunPurpose: HelperJobs["scheduleRunPurpose"] = (request) => {
-    if (unavailable()) return Effect.sync(() => request.settled("failed"))
-    let outcome: RunPurposeOutcome = "failed"
+    if (unavailable()) return Effect.sync(() => request.settled({ outcome: "failed" }))
+    let result: RunPurposeResult = { outcome: "failed" }
     return Effect.forkIn(
       purpose(request).pipe(
-        Effect.tap((result) =>
+        Effect.tap((resolved) =>
           Effect.sync(() => {
-            outcome = result
+            result = resolved
           })
         ),
         Effect.catchCause((cause) => {
           if (request.run.signal.aborted || Cause.hasInterruptsOnly(cause)) {
-            outcome = "skipped"
+            result = { outcome: "skipped" }
             return Effect.void
           }
-          outcome = "failed"
+          result = { outcome: "failed" }
           return Effect.logWarning("Could not describe the current task", {
             runId: request.run.runId,
             error: Cause.pretty(cause)
           })
         }),
-        Effect.ensuring(Effect.sync(() => request.settled(outcome)))
+        Effect.ensuring(Effect.sync(() => request.settled(result)))
       ),
       serverScope
     ).pipe(Effect.asVoid)

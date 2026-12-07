@@ -208,6 +208,79 @@ describe("a side call's effort and output limit", () => {
     })
   })
 
+  it("forwards prior user and assistant history between system and the final user turn", async () => {
+    const model = recording('{"description":"Checking Ramp"}')
+    const assignment: ModelAssignment = { modelId: "m", reasoningEffort: "none" }
+    const layer = StructuredCompletion.layer.pipe(
+      Layer.provide(ModelProviderService.layer({ provider: model.provider })),
+      Layer.provide(
+        Layer.succeed(
+          ModelStore,
+          partialService<ModelStore["Service"]>("ModelStore", {
+            roleSelection: () => Effect.succeed(assignment)
+          })
+        )
+      ),
+      Layer.provide(
+        Layer.succeed(
+          ModelCatalog,
+          partialService<ModelCatalog["Service"]>("ModelCatalog", {
+            installed: () => makeSettingsRuntime(host(["none"]))
+          })
+        )
+      ),
+      Layer.provide(
+        Layer.succeed(
+          UsageStore,
+          partialService<UsageStore["Service"]>("UsageStore", {
+            recordModelCall: () => Effect.void
+          })
+        )
+      )
+    )
+    const history = [
+      { role: ROLE.user, content: "Current request:\nUser:\nCheck Stripe" },
+      { role: ROLE.assistant, content: '{"description":"Checking Stripe"}' }
+    ] as const
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const completion = yield* StructuredCompletion
+        yield* completion.run({
+          role: "helper",
+          usage,
+          system: "Describe the task.",
+          history,
+          user: "Starting tool calls:\n- email_search",
+          output: Schema.Struct({ description: Schema.String }),
+          outputName: "run_activity",
+          maxOutputTokens: 100
+        })
+        yield* completion.runText({
+          role: "helper",
+          usage,
+          system: "Describe the task.",
+          history,
+          user: "Starting tool calls:\n- email_search",
+          maxOutputTokens: 100,
+          maxCharacters: 160
+        })
+      }).pipe(Effect.provide(layer))
+    )
+
+    expect(model.requests).toHaveLength(2)
+    for (const request of model.requests) {
+      expect(request.messages.map((message) => message.role)).toEqual([
+        ROLE.system,
+        ROLE.user,
+        ROLE.assistant,
+        ROLE.user
+      ])
+      expect(request.messages[1]?.content).toBe(history[0].content)
+      expect(request.messages[2]?.content).toBe(history[1].content)
+      expect(request.messages[3]?.content).toBe("Starting tool calls:\n- email_search")
+    }
+  })
+
   it("reads only the final_answer phase when a Responses model emits commentary and final_answer parts", async () => {
     const provider: ModelProvider = {
       protocolVersion: MODEL_PROVIDER_PROTOCOL,

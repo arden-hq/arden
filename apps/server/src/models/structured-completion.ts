@@ -66,11 +66,17 @@ export interface CompletionImage {
   readonly data: string
 }
 
+export interface CompletionHistoryMessage {
+  readonly role: typeof ROLE.user | typeof ROLE.assistant
+  readonly content: string
+}
+
 export interface StructuredCompletionInput<S extends Schema.ConstraintDecoder<unknown>> {
   readonly role: StructuredCompletionRole
   readonly usage: ModelCallUsage
   readonly system: string
   readonly user: string
+  readonly history?: ReadonlyArray<CompletionHistoryMessage>
   readonly images?: ReadonlyArray<CompletionImage>
   readonly output: S
   readonly onResponse?: (response: CompletionResponse) => void
@@ -86,6 +92,7 @@ export interface TextCompletionInput {
   readonly usage: ModelCallUsage
   readonly system: string
   readonly user: string
+  readonly history?: ReadonlyArray<CompletionHistoryMessage>
   readonly images?: ReadonlyArray<CompletionImage>
   readonly maxOutputTokens: number
   readonly maxCharacters: number
@@ -97,7 +104,7 @@ export interface TextCompletionInput {
 
 export interface ToolCompletionInput<S extends Schema.ConstraintDecoder<unknown>> extends Omit<
   TextCompletionInput,
-  "maxCharacters" | "usage"
+  "maxCharacters" | "usage" | "history"
 > {
   readonly usage: ModelCallUsage | RunModelUsage
   readonly cacheScope?: string
@@ -209,9 +216,11 @@ const streamOnce = async (
 const buildMessages = (
   system: string,
   user: string,
-  images: ReadonlyArray<CompletionImage> = []
+  images: ReadonlyArray<CompletionImage> = [],
+  history: ReadonlyArray<CompletionHistoryMessage> = []
 ): ReadonlyArray<ChatMessage> => [
   { role: ROLE.system, content: withUntrustedDataRule(system) },
+  ...history.map((message) => ({ role: message.role, content: message.content })),
   {
     role: ROLE.user,
     content:
@@ -314,7 +323,7 @@ export class StructuredCompletion extends Context.Service<
           name: input.outputName,
           schema: converted.jsonSchema
         }
-        const history = buildMessages(input.system, input.user, input.images)
+        const history = buildMessages(input.system, input.user, input.images, input.history)
         return yield* metered(resolved, input.usage, (onResponse) => {
           const ask = (messages: ReadonlyArray<ChatMessage>) =>
             Effect.tryPromise({
@@ -378,7 +387,7 @@ export class StructuredCompletion extends Context.Service<
           Effect.tryPromise({
             try: (interrupted) =>
               streamOnce(resolved, {
-                messages: buildMessages(input.system, input.user, input.images),
+                messages: buildMessages(input.system, input.user, input.images, input.history),
                 maxOutputTokens: input.maxOutputTokens,
                 ...(input.cacheScope === undefined ? {} : { cacheScope: input.cacheScope }),
                 ...(input.maxReasoningEffort === undefined

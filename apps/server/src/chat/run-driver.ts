@@ -39,7 +39,8 @@ import {
   whileRunActive,
   type ToolRun
 } from "./durable-tools.js"
-import { selectRunPurposePriorMessages } from "./helper-jobs.js"
+import { type RunPurposeResult, selectRunPurposePriorMessages } from "./helper-jobs.js"
+import type { CompletionHistoryMessage } from "../models/structured-completion.js"
 import {
   answerFixInHistory,
   makeLoopEventMapper,
@@ -136,6 +137,7 @@ type RunPurposeLaunchRequest = Omit<Parameters<RunHost["scheduleRunPurpose"]>[0]
 const RUN_PURPOSE_BEGIN_DELAY_MS = 400
 const RUN_PURPOSE_REFRESH_COOLDOWN_MS = 8_000
 const RUN_PURPOSE_CALL_TIMEOUT_MS = 10_000
+const RUN_PURPOSE_MAX_HISTORY_EXCHANGES = 24
 
 export interface RunPurposeObserver {
   readonly begin: () => void
@@ -169,7 +171,7 @@ export const makeRunPurposeObserver = ({
   readonly onTimeout?: () => void
   readonly launch: (
     request: RunPurposeLaunchRequest,
-    settled: (outcome: "published" | "skipped" | "failed") => void
+    settled: (result: RunPurposeResult) => void
   ) => void
 }): RunPurposeObserver => {
   let latest = messages
@@ -191,6 +193,8 @@ export const makeRunPurposeObserver = ({
   let stopped = false
   const seen = new Set<string>()
   const completedTools = new Set<string>()
+  let helperHistory: Array<CompletionHistoryMessage> = []
+  const seenInputIds = new Set<string>()
 
   const clearBeginTimer = (): void => {
     if (beginTimer === undefined) return
@@ -256,22 +260,39 @@ export const makeRunPurposeObserver = ({
         start()
       })
     }
+    const resetHistory = helperHistory.length >= RUN_PURPOSE_MAX_HISTORY_EXCHANGES * 2
+    if (resetHistory) {
+      helperHistory = []
+      seenInputIds.clear()
+    }
+    const historySnapshot = helperHistory.length === 0 ? undefined : [...helperHistory]
+    const seenInputsSnapshot = seenInputIds.size === 0 ? undefined : new Set(seenInputIds)
     launch(
       {
         run: { ...run, signal: AbortSignal.any([run.signal, controller.signal]) },
         turnId,
         priorMessages,
+        ...(historySnapshot === undefined ? {} : { history: historySnapshot }),
+        ...(seenInputsSnapshot === undefined ? {} : { seenInputIds: seenInputsSnapshot }),
         batch: activeBatch,
         unchanged: () =>
           !stopped &&
           snapshot.revision === revision &&
           (activeBatch.length === 0 || activeBatch.some((call) => !completedTools.has(call.id)))
       },
-      (outcome) => {
+      (result) => {
         if (active !== controller) return
         clearTimeoutTimer()
         active = undefined
-        if (outcome === "skipped") lastLaunchedAt = 0
+        if (result.outcome === "published" && result.exchange !== undefined) {
+          helperHistory.push(
+            { role: ROLE.user, content: result.exchange.user },
+            { role: ROLE.assistant, content: result.exchange.assistant }
+          )
+          for (const id of result.exchange.inputIds) seenInputIds.add(id)
+        } else if (result.outcome === "skipped") {
+          lastLaunchedAt = 0
+        }
         start()
       }
     )
@@ -421,7 +442,7 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
       },
       launch: (request, settled) => {
         void runPromise(host.scheduleRunPurpose({ ...request, settled })).catch(() =>
-          settled("failed")
+          settled({ outcome: "failed" })
         )
       }
     })

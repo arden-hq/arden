@@ -13,7 +13,11 @@ import { sleep } from "@arden-hq/std/sleep"
 import { DateTime, Effect, Layer, Schema, Semaphore } from "effect"
 import { describe, expect, it, vi } from "vitest"
 import type { ToolRun } from "../src/chat/durable-tools.js"
-import { makeHelperJobs, selectRunPurposePriorMessages } from "../src/chat/helper-jobs.js"
+import {
+  makeHelperJobs,
+  selectRunPurposePriorMessages,
+  type RunPurposeResult
+} from "../src/chat/helper-jobs.js"
 import { ChatMessage } from "../src/chat/message.js"
 import { makeRunPurposeObserver } from "../src/chat/run-driver.js"
 import type { ChatRunner } from "../src/chat/runner-contract.js"
@@ -78,7 +82,7 @@ const executeRunPurpose = async (options: {
   const structuredCalls: Array<StructuredCompletionInput<Schema.ConstraintDecoder<unknown>>> = []
   const textCalls: Array<TextCompletionInput> = []
   const appended: Array<unknown> = []
-  let settledOutcome: "published" | "skipped" | "failed" = "failed"
+  let settledResult: RunPurposeResult = { outcome: "failed" }
   const startedAt = DateTime.makeUnsafe("2026-12-07T14:00:00.000Z")
   const layer = Layer.mergeAll(
     ModelProviderService.layer({
@@ -192,8 +196,8 @@ const executeRunPurpose = async (options: {
               priorMessages: options.priorMessages ?? [],
               batch: options.batch ?? [],
               unchanged: () => true,
-              settled: (outcome) => {
-                settledOutcome = outcome
+              settled: (result) => {
+                settledResult = result
                 resume(Effect.void)
               }
             })
@@ -203,12 +207,12 @@ const executeRunPurpose = async (options: {
     ).pipe(Effect.provide(layer))
   )
 
-  return { structuredCalls, textCalls, appended, settledOutcome }
+  return { structuredCalls, textCalls, appended, settledResult }
 }
 
 describe("run purpose helper job", () => {
   it("uses native structured output with cacheScope and normalizes inline backticks and citation brackets", async () => {
-    const { structuredCalls, textCalls, appended, settledOutcome } = await executeRunPurpose({
+    const { structuredCalls, textCalls, appended, settledResult } = await executeRunPurpose({
       inputs: [
         {
           message_id: "m-2",
@@ -230,7 +234,7 @@ describe("run purpose helper job", () => {
 
     expect(structuredCalls).toHaveLength(1)
     expect(textCalls).toHaveLength(0)
-    expect(settledOutcome).toBe("published")
+    expect(settledResult.outcome).toBe("published")
     const [call] = structuredCalls
     expect(call).toEqual(
       expect.objectContaining({
@@ -468,7 +472,7 @@ describe("run purpose observer cadence", () => {
       const launched: Array<{
         readonly batchIds: ReadonlyArray<string>
         readonly aborted: () => boolean
-        readonly settle: (outcome: "published" | "skipped" | "failed") => void
+        readonly settle: (result: RunPurposeResult) => void
       }> = []
 
       const observer = makeRunPurposeObserver({
@@ -521,7 +525,7 @@ describe("run purpose observer cadence", () => {
       expect(launched[0]?.aborted()).toBe(false)
       expect(launched).toHaveLength(1)
 
-      launched[0]?.settle("published")
+      launched[0]?.settle({ outcome: "published" })
       expect(launched).toHaveLength(2)
       expect(launched[1]?.batchIds).toEqual(["call-2"])
       observer2.stop()
@@ -536,7 +540,7 @@ describe("run purpose observer cadence", () => {
       const launched: Array<{
         readonly batchIds: ReadonlyArray<string>
         readonly aborted: () => boolean
-        readonly settle: (outcome: "published" | "skipped" | "failed") => void
+        readonly settle: (result: RunPurposeResult) => void
       }> = []
 
       const observer = makeRunPurposeObserver({
@@ -560,13 +564,13 @@ describe("run purpose observer cadence", () => {
       observer.work(toolStartedEvent("call-1", "file_read"))
       expect(launched).toHaveLength(1)
       expect(launched[0]?.batchIds).toEqual(["call-1"])
-      launched[0]?.settle("skipped")
+      launched[0]?.settle({ outcome: "skipped" })
 
       vi.advanceTimersByTime(500)
       observer.work(toolStartedEvent("call-2", "file_read"))
       expect(launched).toHaveLength(2)
       expect(launched[1]?.batchIds).toEqual(["call-2"])
-      launched[1]?.settle("failed")
+      launched[1]?.settle({ outcome: "failed" })
 
       vi.advanceTimersByTime(1_000)
       observer.work(toolStartedEvent("call-3", "file_read"))
@@ -595,7 +599,7 @@ describe("run purpose observer cadence", () => {
       const launched: Array<{
         readonly batchIds: ReadonlyArray<string>
         readonly aborted: () => boolean
-        readonly settle: (outcome: "published" | "skipped" | "failed") => void
+        readonly settle: (result: RunPurposeResult) => void
       }> = []
 
       const observer = makeRunPurposeObserver({
@@ -636,6 +640,223 @@ describe("run purpose observer cadence", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("maintains a byte-identical append-only helper prefix across tool batches, failures, and steers", async () => {
+    const recordedRequests: Array<
+      ReadonlyArray<{ readonly role: string; readonly content: string }>
+    > = []
+    const replies = [
+      "Checking the Stripe invoice in Gmail",
+      "Searching Gmail for Stripe",
+      "",
+      "Switching to check Ramp receipts",
+      "Searching Gmail for Ramp"
+    ]
+    let replyIndex = 0
+    const inputs: Array<StoredMessageEnvelope> = [
+      {
+        message_id: "m-2",
+        turn_id: "turn-2",
+        role: ROLE.user,
+        created_at: "2026-12-07T14:00:00.000Z",
+        content: "Find my Stripe invoice in Gmail"
+      }
+    ]
+    const priorMessages: ReadonlyArray<StoredMessageEnvelope> = [
+      {
+        message_id: "m-0",
+        turn_id: "turn-1",
+        role: ROLE.user,
+        created_at: "2026-12-07T13:58:00.000Z",
+        content: "Help with November expenses"
+      }
+    ]
+    const startedAt = DateTime.makeUnsafe("2026-12-07T14:00:00.000Z")
+    const layer = Layer.mergeAll(
+      ModelProviderService.layer({
+        provider: {
+          protocolVersion: MODEL_PROVIDER_PROTOCOL,
+          stream: () => []
+        }
+      }),
+      Layer.succeed(
+        StructuredCompletion,
+        partialService<StructuredCompletion["Service"]>("StructuredCompletion", {
+          run: <S extends Schema.ConstraintDecoder<unknown>>(
+            input: StructuredCompletionInput<S>
+          ): Effect.Effect<S["Type"], StructuredCompletionError> => {
+            recordedRequests.push([
+              { role: ROLE.system, content: input.system },
+              ...(input.history ?? []),
+              { role: ROLE.user, content: input.user }
+            ])
+            const description = replies[replyIndex] ?? "Working"
+            replyIndex += 1
+            return Schema.decodeUnknownEffect(input.output)({ description }).pipe(
+              Effect.mapError(
+                () =>
+                  new StructuredCompletionError({
+                    reason: STRUCTURED_COMPLETION_FAILURE.invalid_output,
+                    message: "Invalid output"
+                  })
+              )
+            )
+          },
+          runText: () => Effect.succeed("Working")
+        })
+      ),
+      Layer.succeed(
+        SessionQueries,
+        partialService<SessionQueries["Service"]>("SessionQueries", {})
+      ),
+      Layer.succeed(SessionStore, partialService<SessionStore["Service"]>("SessionStore", {})),
+      Layer.succeed(
+        ChatWriteStore,
+        partialService<ChatWriteStore["Service"]>("ChatWriteStore", {
+          peekPendingInput: () => Effect.succeed(false)
+        })
+      ),
+      Layer.succeed(
+        ChatEventStore,
+        partialService<ChatEventStore["Service"]>("ChatEventStore", {
+          currentActivity: () => undefined,
+          append: (request) =>
+            Effect.succeed({
+              sessionId: request.sessionId,
+              headSequence: 2,
+              events: request.events.map((item, index) => ({
+                sequence: index + 2,
+                createdAtMs: 1_000,
+                runId: item.runId ?? null,
+                event: item.event
+              }))
+            })
+        })
+      ),
+      Layer.succeed(
+        RunQueries,
+        partialService<RunQueries["Service"]>("RunQueries", {
+          get: () =>
+            Effect.succeed({
+              runId: "run-1",
+              sessionId: "session-1",
+              turnId: "turn-2",
+              status: RUN_STATUS.running,
+              stopReason: null,
+              startedAt,
+              updatedAt: startedAt,
+              endedAt: null,
+              lastSequence: null,
+              metadata: {},
+              errorCode: null,
+              errorMessage: null,
+              clientId: null,
+              modelId: null,
+              reasoningEffort: null
+            })
+        })
+      ),
+      Layer.succeed(
+        TranscriptQueries,
+        partialService<TranscriptQueries["Service"]>("TranscriptQueries", {
+          turnInputs: () => Effect.succeed([...inputs])
+        })
+      )
+    )
+
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const lifecycle = Semaphore.makeUnsafe(1)
+          const jobs = yield* makeHelperJobs({ lifecycle })
+          let nowMs = 1_000
+          let waitSettled: (() => void) | undefined
+          const nextSettled = () =>
+            new Promise<void>((resolve) => {
+              waitSettled = resolve
+            })
+          const observer = makeRunPurposeObserver({
+            run: runFixture(),
+            turnId: "turn-2",
+            messages: [],
+            priorMessages,
+            beginDelayMs: 0,
+            refreshCooldownMs: 0,
+            callTimeoutMs: 0,
+            now: () => nowMs,
+            launch: (request, settled) => {
+              Effect.runFork(
+                jobs.scheduleRunPurpose({
+                  ...request,
+                  settled: (result) => {
+                    settled(result)
+                    const resolve = waitSettled
+                    waitSettled = undefined
+                    resolve?.()
+                  }
+                })
+              )
+            }
+          })
+
+          let done = nextSettled()
+          observer.begin()
+          yield* Effect.promise(() => done)
+
+          done = nextSettled()
+          nowMs += 10_000
+          observer.work(toolStartedEvent("call-1", "email_search"))
+          yield* Effect.promise(() => done)
+
+          done = nextSettled()
+          nowMs += 10_000
+          observer.work(toolStartedEvent("call-2", "email_read"))
+          yield* Effect.promise(() => done)
+
+          inputs.push({
+            message_id: "m-3",
+            turn_id: "turn-2",
+            role: ROLE.user,
+            created_at: "2026-12-07T14:01:00.000Z",
+            content: "Actually check Ramp receipts instead"
+          })
+          done = nextSettled()
+          nowMs += 10_000
+          observer.steer([])
+          yield* Effect.promise(() => done)
+
+          done = nextSettled()
+          nowMs += 10_000
+          observer.work(toolStartedEvent("call-3", "email_search"))
+          yield* Effect.promise(() => done)
+
+          observer.stop()
+        })
+      ).pipe(Effect.provide(layer))
+    )
+
+    expect(recordedRequests).toHaveLength(5)
+    const [req0, req1, req2Failed, req3Steer, req4AfterSteer] = recordedRequests
+    expect(req0).toHaveLength(2)
+    expect(req1?.slice(0, 2)).toEqual(req0)
+    expect(req1?.[2]).toEqual({
+      role: ROLE.assistant,
+      content: '{"description":"Checking the Stripe invoice in Gmail"}'
+    })
+    expect(req1?.[3]?.content).toContain("Starting tool calls:")
+    expect(req1?.[3]?.content).not.toContain("Current request:")
+
+    expect(req2Failed?.slice(0, 4)).toEqual(req1)
+    expect(req3Steer?.slice(0, 4)).toEqual(req1)
+    expect(req3Steer).toHaveLength(6)
+    expect(req3Steer?.[5]?.content).toBe(
+      ["Updated request:", "User:", "Actually check Ramp receipts instead"].join("\n")
+    )
+
+    expect(req4AfterSteer?.slice(0, 6)).toEqual(req3Steer)
+    expect(req4AfterSteer).toHaveLength(8)
+    expect(req4AfterSteer?.[7]?.content).toContain("Starting tool calls:")
   })
 
   it("publishes run_activity for a spawned research agent end-to-end through StructuredCompletion", async () => {
