@@ -277,9 +277,7 @@ export const fetchGitHubNotifications = Effect.fn("Signals.fetchGitHub")(functio
 })
 
 const readGitHubToken = (mcp: {
-  readonly presetAccessToken: (
-    presetId: "github"
-  ) => Effect.Effect<
+  readonly presetAccessToken: (presetId: "github") => Effect.Effect<
     | {
         readonly token: string
         readonly source: "token" | "oauth"

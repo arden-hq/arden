@@ -395,9 +395,7 @@ export const fetchLinearNotifications = Effect.fn("Signals.fetchLinear")(functio
 })
 
 const readLinearToken = (mcp: {
-  readonly presetAccessToken: (
-    presetId: "linear"
-  ) => Effect.Effect<
+  readonly presetAccessToken: (presetId: "linear") => Effect.Effect<
     | {
         readonly token: string
         readonly source: "token" | "oauth"
