@@ -1,6 +1,7 @@
 import { HISTORY_WINDOW, TURN_WORK_VIEW } from "@arden-hq/protocol/chat"
 import { Schema } from "effect"
 import { expect, it } from "vitest"
+import { APPLE_APPS_ROUTES } from "@arden-hq/protocol/apple-apps"
 import { automationRoutes } from "@arden-hq/protocol/automations"
 import { browserProcedureRoutes } from "@arden-hq/protocol/browser-procedures"
 import { chatRoutes } from "@arden-hq/protocol/chat"
@@ -77,6 +78,7 @@ const methods: Readonly<Record<string, Endpoint["method"]>> = {
 }
 
 const tables: Readonly<Record<string, RouteTable>> = {
+  appleAppsRoutes: table(APPLE_APPS_ROUTES, {}),
   automationRoutes: table(automationRoutes, {
     events: () => automationRoutes.events({ kind: "live" }),
     item: () => automationRoutes.item("task-1"),

@@ -1,3 +1,4 @@
+import { APPLE_APP_MODE } from "@arden-hq/protocol/apple-apps"
 import { AUTOMATION_EVENTS } from "@arden-hq/protocol/automations"
 import { GITHUB_CONNECTION } from "@arden-hq/protocol/mcp"
 import {
@@ -26,6 +27,7 @@ import {
 import { Context, Effect, Layer, PubSub, Schema, Stream } from "effect"
 import { GoogleConnections } from "../google/service.js"
 import { McpConnections } from "../mcp/service.js"
+import { AppleAppsStore } from "../persistence/apple-apps/store.js"
 import {
   ConnectionItemStore,
   type ConnectionCursorRecord
@@ -237,15 +239,24 @@ export const signalsControlLayer = (options?: {
 }): Layer.Layer<
   SignalsService | SignalWakeBus,
   never,
-  ConnectionItemStore | SignalSwitchStore | GoogleConnections | McpConnections
+  ConnectionItemStore | SignalSwitchStore | AppleAppsStore | GoogleConnections | McpConnections
 > =>
   Layer.effectContext(
     Effect.gen(function* () {
       const store = yield* ConnectionItemStore
       const switches = yield* SignalSwitchStore
+      const appleApps = yield* AppleAppsStore
       const google = yield* GoogleConnections
       const mcp = yield* McpConnections
-      const appleMessages = options?.appleMessages ?? makeArdenAppleMessagesReader()
+      const appleMessages =
+        options?.appleMessages ??
+        makeArdenAppleMessagesReader({
+          isAllowed: () =>
+            appleApps.modes().pipe(
+              Effect.map((modes) => modes.messages !== APPLE_APP_MODE.off),
+              Effect.orElseSucceed(() => false)
+            )
+        })
       const bus = yield* PubSub.unbounded<SignalWakeEvent>()
 
       const wakeBus = SignalWakeBus.of({

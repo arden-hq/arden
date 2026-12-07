@@ -35,7 +35,11 @@ import { makeWorkStore } from "./work.js"
 import { CapabilityOfferStore } from "../capability-offers/store.js"
 import { ConnectionItemStore } from "../connections/store.js"
 import { SignalSwitchStore } from "../connections/switches.js"
+import { AppleAppsStore } from "../apple-apps/store.js"
+import { HealthStore } from "../health/store.js"
+import { makeAppleAppsStore } from "./apple-apps.js"
 import { makeConnectionItemStore } from "./connection-items.js"
+import { makeHealthStore } from "./health.js"
 import { makeSignalSwitchStore } from "./signal-switches.js"
 import { makeFocusChoiceStore } from "./focus-choices.js"
 import { makeCommunicationStore } from "./continuity.js"
@@ -164,6 +168,7 @@ interface BuiltStores {
   readonly storagePolicy: StoragePolicyStore["Service"]
   readonly usage: UsageStore["Service"]
   readonly relay: RelayStore["Service"]
+  readonly appleApps: AppleAppsStore["Service"]
   readonly signalSwitches: SignalSwitchStore["Service"]
   readonly fileLifecycle: ManagedOutputLifecycleStore["Service"]
 }
@@ -206,6 +211,8 @@ const persistencePorts = (built: BuiltStores) => {
     Context.make(OwnerPresenceStore, makeOwnerPresenceStore(deps)),
     Context.make(WorkStore, makeWorkStore(deps)),
     Context.make(ConnectionItemStore, makeConnectionItemStore(deps)),
+    Context.make(HealthStore, makeHealthStore(deps)),
+    Context.make(AppleAppsStore, built.appleApps),
     Context.make(SignalSwitchStore, built.signalSwitches),
     Context.make(CapabilityOfferStore, makeCapabilityOfferStore(deps)),
     Context.make(FocusChoiceStore, makeFocusChoiceStore(deps)),
@@ -458,6 +465,11 @@ export const sqliteStoresOnWriter = (
       const relay = yield* makeRelayStore(deps).pipe(
         Effect.mapError((cause) => initError("Could not construct relay storage", cause))
       )
+      const appleApps = yield* makeAppleAppsStore({ writer }).pipe(
+        Effect.mapError((cause) =>
+          initError("Could not construct Apple apps settings storage", cause)
+        )
+      )
       const signalSwitches = yield* makeSignalSwitchStore(deps)
       const ports = persistencePorts({
         filename: options.filename,
@@ -474,6 +486,7 @@ export const sqliteStoresOnWriter = (
         storagePolicy,
         usage,
         relay,
+        appleApps,
         signalSwitches,
         fileLifecycle
       })

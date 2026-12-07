@@ -1,4 +1,10 @@
 import type {
+  AppleAppModes,
+  AppleAppModesUpdate,
+  AppleAppsStateWire
+} from "@arden-hq/protocol/apple-apps"
+import { APPLE_APP_MODE } from "@arden-hq/protocol/apple-apps"
+import type {
   McpCreateServerRequestSchema,
   McpUpdateServerRequestSchema
 } from "@arden-hq/protocol/effect/mcp"
@@ -24,7 +30,19 @@ import { ErrorCode, McpError, type CallToolResult } from "@modelcontextprotocol/
 import { Context, Effect, Layer, Scope } from "effect"
 
 import { VAULT_ERROR_REASON, VaultError } from "../credentials/vault.js"
-import { McpStore, type McpStoreError, type McpStoredServer } from "../persistence/mcp/store.js"
+import { AppleAppsStore, type AppleAppsStoreError } from "../persistence/apple-apps/store.js"
+import { McpStore, McpStoreError, type McpStoredServer } from "../persistence/mcp/store.js"
+import {
+  allowsAppleBinding,
+  allowsAppleTool,
+  APPLE_APPS_SERVER_NAME,
+  APPLE_APPS_SET_MODES_METHOD,
+  appleAppForTool,
+  appleAppsLaunchArgs,
+  appleToolDisallowedMessage,
+  makeAppleAppsStatusProbe,
+  type AppleAppsStatusProbe
+} from "./apple-apps.js"
 import type { McpToolBinding } from "./catalog.js"
 import { callMcpTool, closeMcpClient, type McpToolCall } from "./client.js"
 import { McpConnectionError, mcpError, type McpErrorReason, type McpOperation } from "./errors.js"
@@ -327,32 +345,60 @@ export class McpConnections extends Context.Service<
       readonly disconnect: () => Effect.Effect<GitHubConnectionState, McpConnectionError>
       readonly token: () => Effect.Effect<string | undefined, McpConnectionError>
     }
+    readonly appleApps: {
+      readonly modes: () => Effect.Effect<AppleAppModes, McpConnectionError>
+      readonly state: (options?: {
+        readonly refresh?: boolean
+      }) => Effect.Effect<AppleAppsStateWire, McpConnectionError>
+      readonly updateModes: (
+        update: AppleAppModesUpdate
+      ) => Effect.Effect<AppleAppsStateWire, McpConnectionError>
+    }
   }
 >()("@arden-hq/server/mcp/McpConnections") {}
 
-const bundledNativeMcpServers = (): ReadonlyArray<BundledMcpServer> => {
+const bundledNativeMcpServers = (modes: AppleAppModes): ReadonlyArray<BundledMcpServer> => {
   if (process.platform !== PLATFORM.darwin) return []
   const appleHelper = process.env["ARDEN_APPLE_APPS_HELPER"]
   if (appleHelper === undefined || appleHelper === "") return []
   return [
     {
-      name: "apple_apps",
+      name: APPLE_APPS_SERVER_NAME,
       title: "Apple Apps",
       command: appleHelper,
-      args: ["mcp"]
+      args: appleAppsLaunchArgs(modes)
     }
   ]
 }
 
+const appleAppsStoreFailure = (cause: AppleAppsStoreError): McpConnectionError =>
+  mcpError("apple_apps", cause.reason, cause.message, cause)
+
 export const mcpConnectionsLayer = (
   vault?: McpOAuthVault,
-  options?: { readonly bundled?: ReadonlyArray<BundledMcpServer> }
-): Layer.Layer<McpConnections | McpEvents, McpStoreError, McpStore> =>
+  options?: {
+    readonly bundled?: ReadonlyArray<BundledMcpServer>
+    readonly appleAppsStatusProbe?: AppleAppsStatusProbe
+  }
+): Layer.Layer<McpConnections | McpEvents, McpStoreError, McpStore | AppleAppsStore> =>
   Layer.effectContext(
     Effect.gen(function* () {
       const store = yield* McpStore
+      const appleAppsStore = yield* AppleAppsStore
       const scope = yield* Scope.Scope
       const configs = yield* store.list()
+      let currentAppleModes = yield* appleAppsStore.modes().pipe(
+        Effect.mapError(
+          (cause) =>
+            new McpStoreError({
+              operation: "list",
+              reason: "storage",
+              message: cause.message,
+              cause
+            })
+        )
+      )
+      const statusProbe = options?.appleAppsStatusProbe ?? makeAppleAppsStatusProbe()
       const operations = new KeyedSerialQueue()
       const credentials = new KeyedSerialQueue()
       const secrets = makeMcpServerSecrets(vault)
@@ -492,8 +538,14 @@ export const mcpConnectionsLayer = (
         Effect.promise(() => Promise.all(configs.map(runtime.refreshAccountIdentity)))
       )
       for (const config of configs) runtime.start(config)
-      for (const server of options?.bundled ?? bundledNativeMcpServers()) {
-        if (!runtime.has(server.name)) runtime.startBundled(server)
+      for (const server of options?.bundled ?? bundledNativeMcpServers(currentAppleModes)) {
+        if (!runtime.has(server.name)) {
+          runtime.startBundled(
+            server.name === APPLE_APPS_SERVER_NAME && !server.args.includes("--modes")
+              ? { ...server, args: [...server.args, "--modes", JSON.stringify(currentAppleModes)] }
+              : server
+          )
+        }
       }
       const events = yield* makeMcpEventSubscriptions(runtime.liveEvents)
 
@@ -733,8 +785,27 @@ export const mcpConnectionsLayer = (
           await runtime.connectNow(current.config, { status: "reconnecting" })
         })
 
+      const assertAppleCallAllowed = (input: McpToolCall, binding?: McpToolBinding): void => {
+        if (input.serverName !== APPLE_APPS_SERVER_NAME) return
+        const app =
+          appleAppForTool(input.remoteName) ??
+          (binding === undefined ? undefined : appleAppForTool(binding.fullName))
+        if (app === undefined) return
+        const mode = currentAppleModes[app]
+        if (binding === undefined) {
+          if (mode === APPLE_APP_MODE.off)
+            throw mcpError("call", "invalid", appleToolDisallowedMessage(app, mode))
+          return
+        }
+        if (!allowsAppleTool(mode, binding.readOnly)) {
+          throw mcpError("call", "invalid", appleToolDisallowedMessage(app, mode))
+        }
+      }
+
       const call = async (input: McpToolCall): Promise<CallToolResult> => {
+        assertAppleCallAllowed(input)
         const { client, binding } = resolveMcpCall(runtime.get(input.serverName), input)
+        assertAppleCallAllowed(input, binding)
         try {
           return await callMcpTool({ client, binding, input })
         } catch (cause) {
@@ -748,7 +819,9 @@ export const mcpConnectionsLayer = (
                 cause.code === ErrorCode.ConnectionClosed))
           if (!shouldRetry) throw cause
           await reconnectAfterFailure(input.serverName, client)
+          assertAppleCallAllowed(input)
           const retry = resolveMcpCall(runtime.get(input.serverName), input)
+          assertAppleCallAllowed(input, retry.binding)
           return callMcpTool({
             client: retry.client,
             binding: retry.binding,
@@ -756,6 +829,41 @@ export const mcpConnectionsLayer = (
           })
         }
       }
+
+      const appleAppsState = Effect.fn("McpConnections.appleAppsState")(function* (probeOptions?: {
+        readonly refresh?: boolean
+      }): Effect.fn.Return<AppleAppsStateWire, McpConnectionError> {
+        const modes = yield* appleAppsStore.modes().pipe(Effect.mapError(appleAppsStoreFailure))
+        currentAppleModes = modes
+        const status = yield* statusProbe(probeOptions)
+        return { modes, status } satisfies AppleAppsStateWire
+      })
+
+      const updateAppleAppsModes = Effect.fn("McpConnections.updateAppleAppsModes")(function* (
+        update: AppleAppModesUpdate
+      ): Effect.fn.Return<AppleAppsStateWire, McpConnectionError> {
+        const nextModes = yield* appleAppsStore
+          .updateModes(update)
+          .pipe(Effect.mapError(appleAppsStoreFailure))
+        currentAppleModes = nextModes
+        runtime.updateBundledArgs(APPLE_APPS_SERVER_NAME, appleAppsLaunchArgs(nextModes))
+        const active = runtime.get(APPLE_APPS_SERVER_NAME)
+        const channel = active?.channel
+        if (active?.status === MCP_CONNECTION_STATUS.connected && channel !== undefined) {
+          yield* Effect.tryPromise({
+            try: () =>
+              channel.send({
+                jsonrpc: "2.0",
+                method: APPLE_APPS_SET_MODES_METHOD,
+                params: { modes: nextModes }
+              }),
+            catch: () => undefined
+          }).pipe(Effect.catch(() => Effect.void))
+        }
+        runtime.notifyChanged(APPLE_APPS_SERVER_NAME)
+        const status = yield* statusProbe()
+        return { modes: nextModes, status } satisfies AppleAppsStateWire
+      })
 
       const githubState = () =>
         Effect.tryPromise({
@@ -802,6 +910,19 @@ export const mcpConnectionsLayer = (
                 catch: (cause) => githubFailure("GitHub token could not be read", cause)
               })
           },
+          appleApps: {
+            modes: () =>
+              appleAppsStore.modes().pipe(
+                Effect.tap((modes) =>
+                  Effect.sync(() => {
+                    currentAppleModes = modes
+                  })
+                ),
+                Effect.mapError(appleAppsStoreFailure)
+              ),
+            state: appleAppsState,
+            updateModes: updateAppleAppsModes
+          },
           snapshot: () => Effect.sync(runtime.snapshot),
           installPreset,
           create,
@@ -810,8 +931,12 @@ export const mcpConnectionsLayer = (
           reconnect,
           remove,
           startOAuth,
-          bindings: runtime.bindings,
-          runBindings: runtime.runBindings,
+          bindings: () =>
+            runtime.bindings().filter((binding) => allowsAppleBinding(binding, currentAppleModes)),
+          runBindings: () =>
+            runtime
+              .runBindings()
+              .filter((binding) => allowsAppleBinding(binding, currentAppleModes)),
           onConnected: (listener) =>
             runtime.onConnected((config) =>
               listener({

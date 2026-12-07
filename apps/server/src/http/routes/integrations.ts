@@ -1,3 +1,8 @@
+import { APPLE_APPS_ROUTES } from "@arden-hq/protocol/apple-apps"
+import {
+  AppleAppModesUpdateSchema,
+  AppleAppsStateWireSchema
+} from "@arden-hq/protocol/effect/apple-apps"
 import {
   GoogleAccountIdSchema,
   GoogleAccountListWireSchema,
@@ -197,6 +202,9 @@ const signalError = (error: SignalServiceError) =>
 
 const mcpName = { name: McpServerNameSchema }
 const skillName = { name: SkillNameSchema }
+const appleAppsQuery = Schema.Struct({
+  refresh: Schema.optionalKey(Schema.Literals(["1", "true", "0", "false"]))
+})
 
 export const integrationRoutes = defineRoutes(
   Effect.gen(function* () {
@@ -327,6 +335,19 @@ export const integrationRoutes = defineRoutes(
     ),
     r.delete("/mcp/github", { success: GitHubConnectionStateSchema }, (_req, { mcp }) =>
       mcpToHttp(mcp.github.disconnect()).pipe(Effect.map(githubResponse))
+    ),
+    r.get(
+      APPLE_APPS_ROUTES.state,
+      { success: AppleAppsStateWireSchema, query: appleAppsQuery },
+      ({ query }, { mcp }) =>
+        mcpToHttp(
+          mcp.appleApps.state({ refresh: query.refresh === "1" || query.refresh === "true" })
+        )
+    ),
+    r.put(
+      APPLE_APPS_ROUTES.modes,
+      { success: AppleAppsStateWireSchema, payload: AppleAppModesUpdateSchema },
+      ({ payload }, { mcp }) => mcpToHttp(mcp.appleApps.updateModes(payload))
     ),
     r.delete("/google/oauth", { success: GoogleOAuthCancelWireSchema }, (_req, { google }) =>
       google.cancelOAuth().pipe(Effect.mapError(googleError))

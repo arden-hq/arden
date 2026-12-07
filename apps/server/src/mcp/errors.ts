@@ -28,7 +28,8 @@ export const MCP_OPERATION = {
   remove: "remove",
   oauth: "oauth",
   call: "call",
-  github: "github"
+  github: "github",
+  appleApps: "apple_apps"
 } as const
 
 export type McpOperation = (typeof MCP_OPERATION)[keyof typeof MCP_OPERATION]

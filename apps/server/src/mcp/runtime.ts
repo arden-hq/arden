@@ -143,6 +143,8 @@ export interface McpRuntime {
   readonly onChanged: (listener: (name: string) => void) => () => void
   readonly start: (config: McpStoredServer) => RuntimeEntry
   readonly startBundled: (server: BundledMcpServer) => RuntimeEntry
+  readonly updateBundledArgs: (name: string, args: ReadonlyArray<string>) => void
+  readonly notifyChanged: (name: string) => void
   readonly forget: (name: string) => void
   readonly interruptConnection: (name: string) => void
   readonly replaceCredentialIdentity: (config: McpStoredServer, op: McpOperation) => Promise<void>
@@ -655,6 +657,18 @@ export const makeMcpRuntime = ({
       const entry = reset(config, "starting")
       void connect(config).catch(() => undefined)
       return entry
+    },
+    updateBundledArgs: (name, args) => {
+      const current = runtimes.get(name)
+      if (current === undefined || current.config.transport.type !== MCP_TRANSPORT.stdio) return
+      const nextConfig: McpStoredServer = {
+        ...current.config,
+        transport: { ...current.config.transport, args }
+      }
+      runtimes.set(name, { ...current, config: nextConfig })
+    },
+    notifyChanged: (name) => {
+      notify(changeListeners, name)
     },
     forget: (name) => {
       runtimes.delete(name)

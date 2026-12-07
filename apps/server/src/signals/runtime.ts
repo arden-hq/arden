@@ -1,3 +1,4 @@
+import { APPLE_APP_MODE } from "@arden-hq/protocol/apple-apps"
 import { MCP_PRESET_ID } from "@arden-hq/protocol/mcp"
 import {
   SIGNAL_ERROR_KIND,
@@ -25,6 +26,7 @@ import type { PowerHost } from "../config/options.js"
 import { GoogleConnections } from "../google/service.js"
 import { timerSleep } from "../lib/timer-sleep.js"
 import { McpConnections } from "../mcp/service.js"
+import { AppleAppsStore } from "../persistence/apple-apps/store.js"
 import { AutomationTriggers } from "../persistence/automations/triggers.js"
 import { CONNECTION_ITEM_KEEP_DAYS, ConnectionItemStore } from "../persistence/connections/store.js"
 import { SignalSwitchStore } from "../persistence/connections/switches.js"
@@ -90,6 +92,7 @@ export const signalRuntimeLayer = (
   never,
   | ConnectionItemStore
   | SignalSwitchStore
+  | AppleAppsStore
   | SignalWakeBus
   | AutomationTriggers
   | GoogleConnections
@@ -99,6 +102,7 @@ export const signalRuntimeLayer = (
     Effect.gen(function* () {
       const store = yield* ConnectionItemStore
       const switches = yield* SignalSwitchStore
+      const appleApps = yield* AppleAppsStore
       const wakeBus = yield* SignalWakeBus
       const triggers = yield* AutomationTriggers
       const google = yield* GoogleConnections
@@ -114,7 +118,15 @@ export const signalRuntimeLayer = (
         google,
         mcp,
         store,
-        appleMessages: options.appleMessages ?? makeArdenAppleMessagesReader(),
+        appleMessages:
+          options.appleMessages ??
+          makeArdenAppleMessagesReader({
+            isAllowed: () =>
+              appleApps.modes().pipe(
+                Effect.map((modes) => modes.messages !== APPLE_APP_MODE.off),
+                Effect.orElseSucceed(() => false)
+              )
+          }),
         fetch: options.fetch ?? globalThis.fetch
       }
 

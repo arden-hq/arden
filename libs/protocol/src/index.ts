@@ -84,6 +84,38 @@ export {
   VISUALIZATION_RUNTIME_VERSION
 } from "./visualizations/schema.js"
 export {
+  APPLE_APP,
+  APPLE_APP_CONTACTS_MODE,
+  APPLE_APP_IDS,
+  APPLE_APP_MODE,
+  APPLE_APP_MODES_UPDATE,
+  APPLE_APPS_ROUTES,
+  APPLE_APPS_STATUS,
+  APPLE_APPS_UNAVAILABLE_REASON,
+  APPLE_AUTOMATION_STATUS,
+  APPLE_FDA_STATUS,
+  APPLE_TCC_STATUS,
+  appleAppsDecoders,
+  appleAppsRequests,
+  appleAppSupportsAct,
+  applyAppleAppModesUpdate,
+  DEFAULT_APPLE_APP_MODES
+} from "./apple-apps/index.js"
+export type {
+  AppleApp,
+  AppleAppContactsMode,
+  AppleAppMode,
+  AppleAppModes,
+  AppleAppModesUpdate,
+  AppleAppsLiveStatus,
+  AppleAppsStateWire,
+  AppleAppsUnavailableReason,
+  AppleAutomationStatus,
+  AppleFdaStatus,
+  AppleProtectedAppStatus,
+  AppleTccStatus
+} from "./apple-apps/index.js"
+export {
   ENTITY_TARGET,
   isKnownServerEventType,
   LINK,
