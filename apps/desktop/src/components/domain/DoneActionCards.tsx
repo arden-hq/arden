@@ -86,21 +86,21 @@ export function DoneActionCard({
         <SettledCardPart kind="question">
           <div
             className={clsx(
-              "flex w-full min-w-0 items-center h-[1lh] text-muted type-chat-detail",
+              "flex w-full min-w-0 items-center h-[1lh] text-ink type-chat-detail",
               expandable && "cursor-default"
             )}
             onClick={toggle}
           >
             {shownGlyph !== undefined && (
-              <span className="grid place-items-center size-[var(--trail-gutter)] flex-none me-2 [&>svg]:size-[var(--trail-glyph)]">
+              <span className="grid place-items-center size-[var(--trail-gutter)] flex-none me-2 text-muted [&>svg]:size-[var(--trail-glyph)]">
                 {shownGlyph}
               </span>
             )}
-            <span className={clsx("min-w-0 truncate", action.running && "dp-running-text")}>
+            <span className={clsx("min-w-0 flex-1 truncate", action.running && "dp-running-text")}>
               <InlineMarkup text={action.lead} />
             </span>
             {action.at !== null && !action.running && (
-              <span className="ml-2 flex-none text-muted type-meta text-[length:var(--text-metadata)] tabular-nums whitespace-nowrap">
+              <span className="ps-4 flex-none text-whisper type-label tabular-nums whitespace-nowrap">
                 {settledClock(action.at)}
               </span>
             )}

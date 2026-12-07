@@ -20,15 +20,15 @@ import { CardContent, CardHead } from "@/components/ui/CardParts";
 import { InlineError } from "@/components/ui/InlineError";
 import { ListRow } from "@/components/ui/ListRow";
 import {
-  ChoicePills,
   SettledCard,
+  SettledCardLine,
   SettledCardPart,
-  SettledCardSection
+  SettledCardSection,
+  SettledStatus
 } from "@/components/ui/SettledCard";
 import { ChatGroupSource } from "@/domain/chat/ChatGroupSource";
 import type { ConversationCardOf } from "@/features/chat/lib/turnPhases";
 import { useMutationState } from "@/hooks/useMutationState";
-import { settledClock } from "@/lib/format/format";
 import {
   DISSOLVE_OUT,
   EXIT_FAST,
@@ -130,42 +130,20 @@ function CapabilityCard({
   if (!answered && !seenOpen) setSeenOpen(true);
 
   if (answered) {
-    const title = answer?.server ?? liveTitle ?? proposal.candidates.map((c) => c.title).join(", ");
-    let chosen = liveTitle;
-    if (record?.outcome === "connected") chosen = title;
-    if (answer?.outcome === "connected") chosen = answer.server;
     const outcome: NonNullable<McpOfferRecord["outcome"]> =
       answer?.outcome ?? record?.outcome ?? (liveTitle === undefined ? "declined" : "connected");
-    const at = answer?.offered_at ?? record?.offered_at;
+    const server =
+      answer?.server ??
+      liveTitle ??
+      proposal.candidates.map((candidate) => candidate.title).join(", ");
     return (
       <SettledCard fresh={seenOpen}>
         <SettledCardSection>
-          {outcome === "expired" && (
-            <SettledCardPart kind="note">
-              <p className="ask-fold__note my-0 text-muted type-meta">Offer expired</p>
-            </SettledCardPart>
-          )}
           <SettledCardPart kind="question">
-            <p className="ask-fold__question my-0 text-muted type-chat-detail [text-wrap:pretty]">
-              {proposal.need}
-              {at !== undefined && (
-                <span className="ask-fold__time ms-2 text-muted type-meta text-[length:var(--text-metadata)] tabular-nums whitespace-nowrap">
-                  Offered {settledClock(at)}
-                </span>
-              )}
-              {answer?.at !== undefined && (
-                <span className="ask-fold__time ms-2 text-muted type-meta text-[length:var(--text-metadata)] tabular-nums whitespace-nowrap">
-                  Answered {settledClock(answer.at)}
-                </span>
-              )}
-            </p>
+            <SettledCardLine status={offerStatus(outcome, server)}>
+              <p className="my-0 text-muted type-chat-detail [text-wrap:pretty]">{proposal.need}</p>
+            </SettledCardLine>
           </SettledCardPart>
-          <ChoicePills
-            pills={[
-              ...proposal.candidates.map((c) => ({ label: c.title, chosen: c.title === chosen })),
-              { label: "Not now", chosen: outcome === "declined" }
-            ]}
-          />
         </SettledCardSection>
       </SettledCard>
     );
@@ -213,6 +191,19 @@ function CapabilityCard({
       </CardContent>
     </section>
   );
+}
+
+function offerStatus(outcome: NonNullable<McpOfferRecord["outcome"]>, server: string): ReactNode {
+  switch (outcome) {
+    case "connected":
+      return <SettledStatus done>{server}</SettledStatus>;
+    case "declined":
+      return <SettledStatus done={false}>Not now</SettledStatus>;
+    case "expired":
+      return <SettledStatus done={false}>Offer expired</SettledStatus>;
+    case "open":
+      return undefined;
+  }
 }
 
 function PresetChoice({

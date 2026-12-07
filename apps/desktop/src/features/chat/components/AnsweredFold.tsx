@@ -1,40 +1,43 @@
-import clsx from "clsx";
-import { Fragment, useCallback, useRef, useState, type ReactNode } from "react";
-import {
-  QUESTION_TEXT,
-  RUN_QUESTION_ANSWER as RUN_QUESTION_ANSWER_KIND,
-  type RunQuestion as Question
-} from "@arden-hq/protocol/runs";
+import { Fragment, useCallback, type ReactNode } from "react";
+import type { RunQuestion as Question } from "@arden-hq/protocol/runs";
 import type { FocusChoice } from "@arden-hq/protocol/sessions/focus-choices";
-import { answerText, chosenIds, continuityRecordKey } from "@/components/domain/askAnswers";
+import {
+  continuityRecordKey,
+  settledOutcome,
+  type SettledOutcome
+} from "@/components/domain/askAnswers";
 import { AskStack } from "@/components/ui/AskShell";
-import { Button } from "@/components/ui/Button";
+import { ClampedText } from "@/components/ui/ClampedText";
 import { InlineMarkup } from "@/components/ui/InlineMarkup";
 import {
-  ChoicePills,
   SettledCard,
+  SettledCardLine,
   SettledCardPart,
   SettledCardSection,
-  type ChoicePill
+  SettledChoices,
+  SettledStatus
 } from "@/components/ui/SettledCard";
 import { ChatGroupSource } from "@/domain/chat/ChatGroupSource";
-import {
-  chatGroupAttributes,
-  sameChatGroup,
-  startedGroupMark,
-  type ChatGroupMark
-} from "@/domain/chat/chatGroups";
+import { chatGroupAttributes, sameChatGroup, type ChatGroupMark } from "@/domain/chat/chatGroups";
 import {
   continuedElsewhere,
   numberedItems,
-  questionPieces,
-  timerTook
+  questionGroupMark,
+  questionPieces
 } from "@/domain/run/answeredStretches";
-import { resolutionOf, timerOf } from "@/domain/run/runQuestion";
 import { observeChatSurfaceBoundaries } from "@/features/chat/lib/chatSurfaceBoundaries";
-import { useResizeObserver } from "@/lib/react/observeLayout";
+import { useStore } from "@/stores";
 import { useFocusChoice } from "@/stores/focusChoices";
+import { turnsContinuingWork } from "@/stores/transcript-display";
 import { ChatDoorLine, MessageActionTray, MessageTimestamp, NewLineFor } from "./MessageActions";
+
+function useQuestionMark(): (question: Question) => ChatGroupMark {
+  const continuing = useStore((state) => turnsContinuingWork(state.order, state.transcriptDisplay));
+  return useCallback(
+    (question: Question) => questionGroupMark(question, continuing.has(question.turn_id)),
+    [continuing]
+  );
+}
 
 export function QuestionTimeline({
   questions,
@@ -53,16 +56,10 @@ export function QuestionTimeline({
   nameOf: (question: Question) => string | undefined;
   children: (question: Question) => ReactNode;
 }): React.JSX.Element | null {
+  const markOf = useQuestionMark();
   const pieces = questionPieces(questions, answeredElsewhere);
   const first = pieces[0]?.questions[0];
-  const mark: ChatGroupMark | null =
-    first === undefined
-      ? null
-      : startedGroupMark({
-          runId: first.run_id,
-          turnId: first.turn_id,
-          at: Date.parse(first.created_at)
-        });
+  const mark = first === undefined ? null : markOf(first);
   const attach = useCallback((node: HTMLDivElement | null) => {
     if (node === null || node.closest(".chat-row") !== null) return;
     return observeChatSurfaceBoundaries(node);
@@ -122,14 +119,11 @@ export function AnsweredFold({
   fresh: boolean;
   nameOf: (question: Question) => string | undefined;
 }): React.JSX.Element[] {
+  const markOf = useQuestionMark();
   return questions.map((question) => {
     const key = continuityRecordKey(question, continuity);
     const keys = key === undefined ? [] : [key];
-    const mark = startedGroupMark({
-      runId: question.run_id,
-      turnId: question.turn_id,
-      at: Date.parse(question.created_at)
-    });
+    const mark = markOf(question);
     if (continuedElsewhere(question)) {
       return (
         <ContinuedLine
@@ -141,48 +135,71 @@ export function AnsweredFold({
         />
       );
     }
-    const at =
-      resolutionOf(question)?.resolved_at ??
-      (timerTook(question) ? timerOf(question)?.expires_at : undefined);
-    const typed = bubbleText(question);
+    const outcome = settledOutcome(question);
     const name = nameOf(question);
     return (
       <Fragment key={question.question_id}>
         <NewLineFor recordKey={keys} />
         <ChatGroupSource mark={mark}>
-          <div className="relative w-fit max-w-full" data-reveal-scope>
-            {at !== undefined && (
-              <MessageActionTray aria-label="Message time">
-                <MessageTimestamp at={Date.parse(at)} />
-              </MessageActionTray>
-            )}
-            <SettledCard fresh={fresh} recordKeys={keys}>
-              <SettledCardSection id={question.question_id}>
-                {name !== undefined && (
-                  <SettledCardPart kind="task">
-                    <p className="my-0 p-0 max-w-full truncate text-muted type-meta" title={name}>
-                      {name}
-                    </p>
-                  </SettledCardPart>
-                )}
-                <SettledCardPart kind="question">
+          <SettledCard
+            fresh={fresh}
+            recordKeys={keys}
+            tray={
+              mark.until !== null && (
+                <MessageActionTray aria-label="Message time">
+                  <MessageTimestamp at={mark.until} />
+                </MessageActionTray>
+              )
+            }
+          >
+            <SettledCardSection id={question.question_id}>
+              {name !== undefined && (
+                <SettledCardPart kind="task">
+                  <p className="my-0 p-0 max-w-full truncate text-whisper type-meta" title={name}>
+                    {name}
+                  </p>
+                </SettledCardPart>
+              )}
+              <SettledCardPart kind="question">
+                <SettledCardLine status={statusOf(outcome)}>
                   <p className="my-0 text-muted type-chat-detail [text-wrap:pretty]">
                     <InlineMarkup text={question.content.prompt} />
                   </p>
+                </SettledCardLine>
+              </SettledCardPart>
+              {outcome.kind === "picked" && (
+                <SettledCardPart kind="chosen">
+                  <SettledChoices labels={outcome.labels} />
                 </SettledCardPart>
-                <ChoicePills pills={offeredPills(question)} />
-                {typed !== undefined && (
-                  <SettledCardPart kind="answer">
-                    <AnswerBubble text={typed} />
-                  </SettledCardPart>
-                )}
-              </SettledCardSection>
-            </SettledCard>
-          </div>
+              )}
+              {outcome.kind === "picked" && outcome.typed !== null && (
+                <SettledCardPart kind="answer">
+                  <TypedAnswer text={outcome.typed} />
+                </SettledCardPart>
+              )}
+              {outcome.kind === "typed" && (
+                <SettledCardPart kind="answer">
+                  <TypedAnswer text={outcome.text} />
+                </SettledCardPart>
+              )}
+            </SettledCardSection>
+          </SettledCard>
         </ChatGroupSource>
       </Fragment>
     );
   });
+}
+
+function statusOf(outcome: SettledOutcome): ReactNode {
+  switch (outcome.kind) {
+    case "picked":
+    case "typed":
+      return undefined;
+    case "done":
+      return <SettledStatus done>{outcome.words}</SettledStatus>;
+    case "quiet":
+      return <SettledStatus done={false}>{outcome.words}</SettledStatus>;
+  }
 }
 
 function ContinuedLine({
@@ -212,64 +229,19 @@ function ContinuedLine({
   );
 }
 
-function AnswerBubble({ text }: { text: string }) {
-  const clamp = useRef<HTMLDivElement | null>(null);
-  const [over, setOver] = useState(false);
-  const [open, setOpen] = useState(false);
-  useResizeObserver(
-    clamp,
-    () => {
-      const el = clamp.current;
-      // oxlint-disable-next-line arden/source-contracts -- a two-line pill whose "more" sits inline, a CSS line clamp
-      if (el) setOver(el.scrollHeight > el.clientHeight + 2);
-    },
-    [text],
-    { enabled: !open, beforePaint: true, immediate: true }
-  );
+function TypedAnswer({ text }: { text: string }) {
   const items = numberedItems(text);
   return (
-    <div
-      className={clsx(
-        "ask-fold__bubble",
-        over && "ask-fold__bubble--over",
-        open && "ask-fold__bubble--open"
+    <ClampedText lines={3} className="text-ink type-chat-detail [text-wrap:pretty]">
+      {items === undefined ? (
+        text
+      ) : (
+        <ol className="ask-fold__list">
+          {items.map((item, index) => (
+            <li key={index}>{item}</li>
+          ))}
+        </ol>
       )}
-    >
-      <div ref={clamp} className="ask-fold__clamp">
-        {items === undefined ? (
-          text
-        ) : (
-          <ol className="ask-fold__list">
-            {items.map((item, index) => (
-              <li key={index}>{item}</li>
-            ))}
-          </ol>
-        )}
-      </div>
-      <Button variant="bare" className="ask-fold__more" onClick={() => setOpen((value) => !value)}>
-        {open ? "less" : "more"}
-      </Button>
-    </div>
+    </ClampedText>
   );
-}
-
-function offeredPills(question: Question): ChoicePill[] {
-  const timer = timerOf(question);
-  const chosen =
-    timer !== undefined && timerTook(question) ? [timer.fallback_choice_id] : chosenIds(question);
-  return question.content.choices.map((choice) => ({
-    label: choice.label,
-    chosen: chosen.includes(choice.id)
-  }));
-}
-
-function bubbleText(question: Question): string | undefined {
-  if (timerTook(question)) return undefined;
-  const answer = resolutionOf(question)?.answer;
-  if (answer?.kind === RUN_QUESTION_ANSWER_KIND.choice) return undefined;
-  if (answer?.kind === RUN_QUESTION_ANSWER_KIND.choices)
-    return answer.typed.kind === QUESTION_TEXT.given
-      ? answer.typed.text.trim() || undefined
-      : undefined;
-  return answerText(question);
 }

@@ -118,10 +118,6 @@
   --chat-join-start: var(--r-shell);
   --chat-join-end: var(--r-shell);
 }
-.settled-card {
-  --chat-join-start: var(--r-panel);
-  --chat-join-end: var(--r-panel);
-}
 [data-chat-role][data-chat-join-start] {
   --chat-join-start: var(--r-shell-join);
 }

@@ -224,9 +224,8 @@ export function AskBlock({
         record={record}
       >
         <AskPart kind="answer">
-          <p className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-1.5 my-0 type-chat-detail">
-            <span className="text-muted">Your answer:</span>
-            <span className="text-ink-soft [overflow-wrap:anywhere]">{answerText(question)}</span>
+          <p className="my-0 text-ink-soft type-chat-detail [overflow-wrap:anywhere]">
+            {answerText(question)}
           </p>
         </AskPart>
       </AskShell>

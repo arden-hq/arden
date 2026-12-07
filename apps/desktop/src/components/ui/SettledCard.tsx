@@ -2,21 +2,25 @@ import "@/components/ui/ask.css";
 import { chatRole } from "@/domain/chat/chatRole";
 import { chatGroupAttributes } from "@/domain/chat/chatGroups";
 import { ChatGroupSourceContext } from "@/domain/chat/chatGroupSourceContext";
+import clsx from "clsx";
 import { useContext, type ReactElement, type ReactNode } from "react";
 import { motion, useReducedMotionConfig } from "motion/react";
-import { Badge } from "@/components/ui/Badge";
+import { Check } from "@/components/icons";
+import { ICON } from "@/lib/theme/icons";
 import { TEXT_BLOCK_ENTER, TEXT_SWAP_TRANSITION } from "@/lib/motion/tokens";
 
 type DataAttributes = { readonly [key: `data-${string}`]: string | undefined };
 
+const MEASURE = "w-full max-w-[var(--bubble-measure)]";
+
 export function SettledCard({
-  actions,
+  tray,
   fresh,
   recordKeys,
   attributes,
   children
 }: {
-  actions?: ReactNode;
+  tray?: ReactNode;
   fresh: boolean;
   recordKeys?: readonly string[];
   attributes?: DataAttributes;
@@ -24,9 +28,9 @@ export function SettledCard({
 }): React.JSX.Element {
   const reducedMotion = useReducedMotionConfig() ?? false;
   const source = useContext(ChatGroupSourceContext);
-  return (
+  const card = (
     <motion.div
-      className="settled-card group/settled [--row-pad-inline:calc(var(--chat-line)-var(--border-width))] w-fit max-w-[var(--bubble-measure)] border border-line rounded-panel [border-start-start-radius:var(--chat-join-start,var(--r-panel))] [border-end-start-radius:var(--chat-join-end,var(--r-panel))] overflow-hidden bg-[var(--paper)]"
+      className={clsx("settled-card overflow-hidden", tray === undefined ? MEASURE : "w-full")}
       {...chatRole("system")}
       {...(source === null ? {} : chatGroupAttributes(source))}
       {...attributes}
@@ -38,12 +42,14 @@ export function SettledCard({
       transition={TEXT_SWAP_TRANSITION}
     >
       {children}
-      {actions && (
-        <div className="settled-card__actions pt-3 px-[calc(var(--chat-line)-var(--border-width))] pb-3.5 empty:hidden">
-          {actions}
-        </div>
-      )}
     </motion.div>
+  );
+  if (tray === undefined) return card;
+  return (
+    <div className={`relative ${MEASURE}`} data-reveal-scope>
+      {tray}
+      {card}
+    </div>
   );
 }
 
@@ -56,7 +62,7 @@ export function SettledCardSection({
 }): React.JSX.Element {
   return (
     <div
-      className="pt-3 px-[calc(var(--chat-line)-var(--border-width))] pb-3.5 group-[:not(:has(.choice-pills,.settled-card\_\_actions:not(:empty)))]/settled:py-[calc(var(--space-2)-var(--border-width))]"
+      className="pt-3 pb-3 px-[var(--chat-line)] has-[[data-settled-part=chosen],[data-settled-part=answer]]:pb-3.5"
       data-id={id}
     >
       {children}
@@ -64,43 +70,77 @@ export function SettledCardSection({
   );
 }
 
-export interface ChoicePill {
-  readonly label: string;
-  readonly chosen: boolean;
-}
+type SettledPartKind = "task" | "question" | "chosen" | "answer" | "note";
 
-export function ChoicePills({ pills }: { pills: readonly ChoicePill[] }): React.JSX.Element | null {
-  if (pills.length === 0) return null;
-  return (
-    <SettledCardPart kind="answer">
-      <ul className="choice-pills flex flex-wrap gap-1.5 my-0 p-0 list-none">
-        {pills.map((pill, index) => (
-          <li key={index}>
-            <Badge size="lg" variant={pill.chosen ? "filled" : "outline"} strong={pill.chosen} wrap>
-              {pill.chosen && <span className="sr-only">Chosen: </span>}
-              {pill.label}
-            </Badge>
-          </li>
-        ))}
-      </ul>
-    </SettledCardPart>
-  );
-}
+const PART_PAD: Record<SettledPartKind, string> = {
+  task: "",
+  question: "[[data-settled-part=task]+&]:pt-0.5 [[data-settled-part=note]+&]:pt-0",
+  chosen: "pt-2.5",
+  answer: "pt-1.5 [[data-settled-part=chosen]+&]:pt-2",
+  note: "pt-1.5"
+};
 
 export function SettledCardPart({
   kind,
   children
 }: {
-  kind: "task" | "question" | "answer" | "note";
+  kind: SettledPartKind;
   children: ReactNode;
 }): ReactElement {
-  let pad = "pt-2 first:pt-0 [[data-settled-part=task]+&]:pt-1";
-  if (kind === "note") pad = "pt-1.5";
-  else if (kind === "question")
-    pad = "pt-2 first:pt-0 [[data-settled-part=task]+&]:pt-1 [[data-settled-part=note]+&]:pt-0";
   return (
-    <div className={`min-w-0 ${pad}`} data-settled-part={kind}>
+    <div className={clsx("min-w-0", PART_PAD[kind])} data-settled-part={kind}>
       {children}
     </div>
+  );
+}
+
+export function SettledCardLine({
+  status,
+  children
+}: {
+  status?: ReactNode;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className="flex items-baseline gap-4">
+      <div className="min-w-0 flex-1">{children}</div>
+      {status}
+    </div>
+  );
+}
+
+export function SettledStatus({
+  done,
+  children
+}: {
+  done: boolean;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <span
+      className={clsx(
+        "inline-flex flex-none items-center gap-1.5 type-label tabular-nums whitespace-nowrap",
+        done ? "text-ink-soft" : "text-whisper"
+      )}
+    >
+      {done && <Check size={ICON.XS} aria-hidden />}
+      {children}
+    </span>
+  );
+}
+
+export function SettledChoices({ labels }: { labels: readonly string[] }): React.JSX.Element {
+  return (
+    <ul className="flex flex-wrap gap-1.5 my-0 p-0 list-none">
+      {labels.map((label, index) => (
+        <li
+          key={index}
+          className="inline-flex items-center gap-1.5 py-1.5 ps-2.5 pe-3 rounded-row bg-[var(--user-bubble-bg)] shadow-[var(--shadow-user-bubble)] text-ink type-body [overflow-wrap:anywhere]"
+        >
+          <Check size={ICON.SM} className="flex-none text-[color:var(--accent-ink)]" aria-hidden />
+          {label}
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -31,15 +31,13 @@
   display: flex;
   flex-direction: column;
 }
-.chat-row:has(
-  > [data-chat-segment-index]:not(
+.chat-row:has(> [data-chat-segment-index]):not(
     :has(
-      > :not(.board-turn, [data-chat-standalone]),
-      > .board-turn > :not(:empty),
-      > [data-chat-standalone]:not(:empty)
+      > [data-chat-segment-index] > :not(.board-turn, [data-chat-standalone]),
+      > [data-chat-segment-index] > .board-turn > :not(:empty),
+      > [data-chat-segment-index] > [data-chat-standalone]:not(:empty)
     )
-  )
-),
+  ),
 .chat-head-asks:empty,
 .agent-chat-peek [data-peek-reply]:empty,
 .board-phase:empty,

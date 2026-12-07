@@ -1,5 +1,6 @@
 import { QUESTION_PART } from "@arden-hq/protocol/runs";
-import { resolutionOf } from "@/domain/run/runQuestion";
+import type { ChatGroupMark } from "@/domain/chat/chatGroups";
+import { resolutionOf, timerOf } from "@/domain/run/runQuestion";
 import type { RunQuestion as Question } from "@arden-hq/protocol/runs";
 import {
   RUN_QUESTION_ANSWER as RUN_QUESTION_ANSWER_KIND,
@@ -21,6 +22,19 @@ export function timerTook(question: Question): boolean {
     question.timer.kind === QUESTION_PART.present &&
     question.timer.status === RUN_QUESTION_TIMER_STATUS.elapsed
   );
+}
+
+export function questionGroupMark(question: Question, continues: boolean): ChatGroupMark {
+  const settled =
+    resolutionOf(question)?.resolved_at ??
+    (timerTook(question) ? timerOf(question)?.expires_at : undefined);
+  return {
+    runId: question.run_id,
+    turnId: question.turn_id,
+    at: Date.parse(question.created_at),
+    until: settled === undefined ? null : Date.parse(settled),
+    continues
+  };
 }
 
 export function questionPieces(

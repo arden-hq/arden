@@ -13,14 +13,6 @@ export interface ChatGroupMark {
   readonly until: number | null;
 }
 
-export function startedGroupMark(started: {
-  readonly runId: string | null;
-  readonly turnId: string | null;
-  readonly at: number | null;
-}): ChatGroupMark {
-  return { ...started, until: null, continues: false };
-}
-
 export function equalChatGroupMarks(
   left: ChatGroupMark | null | undefined,
   right: ChatGroupMark | null | undefined
