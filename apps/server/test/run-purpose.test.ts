@@ -1,17 +1,23 @@
 import {
   AGENT_EVENT_TAG,
   MODEL_PROVIDER_PROTOCOL,
+  StopReason,
+  type ModelProvider,
   type ToolCall,
   type ToolStarted
 } from "@arden-hq/loop"
 import { AUTOMATION_CONTEXT_MODE } from "@arden-hq/protocol/automations"
 import { RUN_ACTIVITY_TARGET, RUN_STATUS, type RunActivity } from "@arden-hq/protocol/chat"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { sleep } from "@arden-hq/std/sleep"
 import { DateTime, Effect, Layer, Schema, Semaphore } from "effect"
 import { describe, expect, it, vi } from "vitest"
 import type { ToolRun } from "../src/chat/durable-tools.js"
 import { makeHelperJobs, selectRunPurposePriorMessages } from "../src/chat/helper-jobs.js"
+import { ChatMessage } from "../src/chat/message.js"
 import { makeRunPurposeObserver } from "../src/chat/run-driver.js"
+import type { ChatRunner } from "../src/chat/runner-contract.js"
+import { ModelCatalog } from "../src/models/catalog.js"
 import { ModelProviderService } from "../src/models/provider.js"
 import {
   STRUCTURED_COMPLETION_FAILURE,
@@ -22,12 +28,17 @@ import {
 } from "../src/models/structured-completion.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { ChatEventStore } from "../src/persistence/events/store.js"
+import { makeSettingsRuntime } from "../src/persistence/models/settings.js"
+import { ModelStore } from "../src/persistence/models/store.js"
 import { RunQueries } from "../src/persistence/runs/queries.js"
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import type { StoredMessageEnvelope } from "../src/persistence/transcript/model.js"
 import { TranscriptQueries } from "../src/persistence/transcript/queries.js"
+import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 import { PROMPTS } from "../src/prompts/catalog.js"
+import { recoveredSqlitePersistenceLayer } from "../src/runtime/persistence-layer.js"
+import { TerminalSessions } from "../src/terminals/service.js"
 import { partialService } from "./kit.js"
 
 const runFixture = (signal: AbortSignal = new AbortController().signal): ToolRun => ({
@@ -572,5 +583,243 @@ describe("run purpose observer cadence", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("aborts a stalled helper call on timeout and immediately launches the queued tool batch", () => {
+    vi.useFakeTimers()
+    try {
+      let timeouts = 0
+      const launched: Array<{
+        readonly batchIds: ReadonlyArray<string>
+        readonly aborted: () => boolean
+        readonly settle: (published: boolean) => void
+      }> = []
+
+      const observer = makeRunPurposeObserver({
+        run: runFixture(),
+        turnId: "turn-2",
+        messages: [],
+        beginDelayMs: 400,
+        refreshCooldownMs: 8_000,
+        callTimeoutMs: 10_000,
+        now: () => Date.now(),
+        onTimeout: () => {
+          timeouts += 1
+        },
+        launch: (request, settled) => {
+          launched.push({
+            batchIds: request.batch.map((call) => call.id),
+            aborted: () => request.run.signal.aborted,
+            settle: settled
+          })
+        }
+      })
+
+      observer.begin()
+      vi.advanceTimersByTime(400)
+      expect(launched).toHaveLength(1)
+      expect(launched[0]?.batchIds).toEqual([])
+
+      vi.advanceTimersByTime(3_000)
+      observer.work(toolStartedEvent("call-1", "file_list"))
+      expect(launched).toHaveLength(1)
+
+      vi.advanceTimersByTime(7_000)
+      expect(timeouts).toBe(1)
+      expect(launched[0]?.aborted()).toBe(true)
+      expect(launched).toHaveLength(2)
+      expect(launched[1]?.batchIds).toEqual(["call-1"])
+      observer.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("publishes run_activity for a spawned research agent end-to-end through StructuredCompletion", async () => {
+    let parentSessionId = ""
+    let childSessionId = ""
+    let childRunId = ""
+    let observedChildPurpose: string | null = null
+    let checkChildActivity: ((sessionId: string, runId: string) => void) | undefined
+
+    const provider: ModelProvider = {
+      protocolVersion: MODEL_PROVIDER_PROTOCOL,
+      capabilities: () => ({
+        hostedTools: [],
+        structuredOutput: "native",
+        outputLimit: "omitted"
+      }),
+      stream: (request) => [
+        {
+          _tag: "Completed",
+          message: {
+            role: ROLE.assistant,
+            content: '{"description":"Inspecting projects in ~/src"}',
+            output_parts: [
+              { type: "text", text: "Thinking out loud", phase: "commentary" },
+              {
+                type: "text",
+                text: '{"description":"Inspecting projects in ~/src"}',
+                phase: "final_answer"
+              }
+            ],
+            tool_calls: null,
+            reasoning_content: null
+          },
+          finish_reason: "stop",
+          usage: { prompt_tokens: 120, completion_tokens: 18 },
+          model: request.model
+        }
+      ]
+    }
+
+    const runner: ChatRunner = async function* (input) {
+      await input.admitModelRequest("sample-1")
+      if (input.sessionId !== parentSessionId) {
+        childSessionId = input.sessionId
+        childRunId = input.runId
+        await sleep(600)
+        yield {
+          _tag: AGENT_EVENT_TAG.toolStarted,
+          tool_id: "call-child-1",
+          name: "file_list",
+          args: { path: "~/src" },
+          host: {
+            display_name: "List Files",
+            kind: "filesystem",
+            action: "read",
+            source: "_filesystem",
+            changes_state: false
+          }
+        }
+        await sleep(250)
+        checkChildActivity?.(childSessionId, childRunId)
+        yield {
+          text: "Inspected ~/src",
+          messages: input.messages,
+          stop_reason: StopReason.END_TURN,
+          usage: {
+            prompt_tokens: 10,
+            completion_tokens: 5,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0
+          },
+          duration_ms: 850,
+          tool_time_ms: 10,
+          steps: 1,
+          last_input_tokens: 15
+        }
+        return
+      }
+      await input.tools.execute(
+        {
+          toolCallId: "call-spawn-1",
+          name: "spawn_agent",
+          args: {
+            name: "Review src projects",
+            task: "Inspect user's ~/src projects",
+            mode: "research"
+          },
+          changesState: true
+        },
+        () =>
+          input.tools.spawnAgent({
+            toolCallId: "call-spawn-1",
+            arguments: {
+              name: "Review src projects",
+              task: "Inspect user's ~/src projects",
+              mode: "research"
+            },
+            name: "Review src projects",
+            task: "Inspect user's ~/src projects",
+            mode: "research"
+          })
+      )
+      await sleep(1_100)
+      yield {
+        text: "Spawned research agent",
+        messages: input.messages,
+        stop_reason: StopReason.END_TURN,
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 5,
+          cache_read_tokens: 0,
+          cache_write_tokens: 0
+        },
+        duration_ms: 1_100,
+        tool_time_ms: 10,
+        steps: 1,
+        last_input_tokens: 15
+      }
+    }
+
+    const storage = recoveredSqlitePersistenceLayer({ dataDir: null, filename: ":memory:" }).pipe(
+      Layer.provide(PersistenceWriteQueue.layer)
+    )
+    const modelLayer = Layer.mergeAll(
+      ModelProviderService.layer({ provider }),
+      Layer.succeed(
+        ModelCatalog,
+        partialService<ModelCatalog["Service"]>("ModelCatalog", {
+          installed: () =>
+            makeSettingsRuntime({
+              models: [
+                {
+                  id: "gpt-6-luna",
+                  name: "gpt-6-luna",
+                  provider: { id: "openai-codex", name: "OpenAI Codex" },
+                  reasoningEfforts: ["low", "medium"],
+                  context: { hardLimit: 32_768, compactionTrigger: 26_214 }
+                }
+              ],
+              defaults: {
+                chatModelId: "gpt-6-luna",
+                reasoningEfforts: {},
+                roles: {
+                  background: { modelId: null, reasoningEffort: null },
+                  helper: { modelId: "gpt-6-luna", reasoningEffort: null }
+                }
+              }
+            })
+        })
+      ),
+      Layer.succeed(
+        ModelStore,
+        partialService<ModelStore["Service"]>("ModelStore", {
+          roleSelection: () => Effect.succeed({ modelId: "gpt-6-luna", reasoningEffort: null })
+        })
+      )
+    )
+    const completionLayer = StructuredCompletion.layer.pipe(
+      Layer.provide(modelLayer),
+      Layer.provide(storage)
+    )
+    const appLayer = ChatMessage.layer({ runner }).pipe(
+      Layer.provide(modelLayer),
+      Layer.provide(completionLayer),
+      Layer.provide(TerminalSessions.layer),
+      Layer.provideMerge(storage)
+    )
+
+    await Effect.gen(function* () {
+      const sender = yield* ChatMessage
+      const sessions = yield* SessionStore
+      const events = yield* ChatEventStore
+      checkChildActivity = (sessionId, runId) => {
+        observedChildPurpose = events.currentActivity(sessionId, runId)?.purpose ?? null
+      }
+      const session = yield* sessions.create({ name: "Parent" })
+      parentSessionId = session.sessionId
+      yield* sender.send({
+        sessionId: session.sessionId,
+        clientId: "msg-1",
+        message: "check ~/src"
+      })
+      yield* Effect.promise(() => sleep(1_400))
+    }).pipe(Effect.provide(appLayer), Effect.scoped, Effect.runPromise)
+
+    expect(childSessionId.length).toBeGreaterThan(0)
+    expect(childRunId.length).toBeGreaterThan(0)
+    expect(observedChildPurpose).toBe("Inspecting projects in ~/src")
   })
 })

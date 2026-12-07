@@ -135,6 +135,7 @@ type RunPurposeLaunchRequest = Omit<Parameters<RunHost["scheduleRunPurpose"]>[0]
 
 const RUN_PURPOSE_BEGIN_DELAY_MS = 400
 const RUN_PURPOSE_REFRESH_COOLDOWN_MS = 8_000
+const RUN_PURPOSE_CALL_TIMEOUT_MS = 10_000
 
 export interface RunPurposeObserver {
   readonly begin: () => void
@@ -151,7 +152,9 @@ export const makeRunPurposeObserver = ({
   priorMessages = [],
   beginDelayMs = RUN_PURPOSE_BEGIN_DELAY_MS,
   refreshCooldownMs = RUN_PURPOSE_REFRESH_COOLDOWN_MS,
+  callTimeoutMs = RUN_PURPOSE_CALL_TIMEOUT_MS,
   now = Date.now,
+  onTimeout,
   launch
 }: {
   readonly run: ToolRun
@@ -160,7 +163,9 @@ export const makeRunPurposeObserver = ({
   readonly priorMessages?: ReadonlyArray<StoredMessageEnvelope>
   readonly beginDelayMs?: number
   readonly refreshCooldownMs?: number
+  readonly callTimeoutMs?: number
   readonly now?: () => number
+  readonly onTimeout?: () => void
   readonly launch: (request: RunPurposeLaunchRequest, settled: (published: boolean) => void) => void
 }): RunPurposeObserver => {
   let latest = messages
@@ -178,6 +183,7 @@ export const makeRunPurposeObserver = ({
   let active: AbortController | undefined
   let beginTimer: Timer | undefined
   let cooldownTimer: Timer | undefined
+  let timeoutTimer: Timer | undefined
   let stopped = false
   const seen = new Set<string>()
 
@@ -193,7 +199,14 @@ export const makeRunPurposeObserver = ({
     cooldownTimer = undefined
   }
 
+  const clearTimeoutTimer = (): void => {
+    if (timeoutTimer === undefined) return
+    timeoutTimer.cancel()
+    timeoutTimer = undefined
+  }
+
   const detachActive = (): void => {
+    clearTimeoutTimer()
     const current = active
     active = undefined
     current?.abort()
@@ -219,6 +232,17 @@ export const makeRunPurposeObserver = ({
     const controller = new AbortController()
     active = controller
     lastLaunchedAt = now()
+    if (callTimeoutMs > 0) {
+      timeoutTimer = after(callTimeoutMs, () => {
+        timeoutTimer = undefined
+        if (active !== controller) return
+        active = undefined
+        lastLaunchedAt = 0
+        controller.abort()
+        onTimeout?.()
+        start()
+      })
+    }
     launch(
       {
         run: { ...run, signal: AbortSignal.any([run.signal, controller.signal]) },
@@ -229,6 +253,7 @@ export const makeRunPurposeObserver = ({
       },
       (published) => {
         if (active !== controller) return
+        clearTimeoutTimer()
         active = undefined
         if (!published) lastLaunchedAt = 0
         start()
@@ -361,6 +386,15 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
       turnId: input.turnId,
       messages: runnerMessages,
       priorMessages: priorPurposeMessages,
+      onTimeout: () => {
+        void runPromise(
+          Effect.logWarning("Timed out describing the current task", {
+            runId: input.runId,
+            sessionId: input.sessionId,
+            timeoutMs: RUN_PURPOSE_CALL_TIMEOUT_MS
+          })
+        ).catch(() => {})
+      },
       launch: (request, settled) => {
         void runPromise(host.scheduleRunPurpose({ ...request, settled })).catch(() =>
           settled(false)
