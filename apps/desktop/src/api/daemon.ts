@@ -56,6 +56,7 @@ type DaemonAdmission = (signal?: AbortSignal) => Promise<void>;
 const NON_INVALIDATING_STREAM_EVENTS = new Set([
   "stream_keepalive",
   "stream_live",
+  "session_run_activity",
   "TEXT_MESSAGE_CONTENT",
   "REASONING_MESSAGE_CONTENT",
   "TOOL_CALL_ARGS",

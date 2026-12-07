@@ -3,7 +3,7 @@ import { useStore } from "@/stores";
 import { useRunProgress } from "@/hooks/useRunProgress";
 import { useHeldLiveReadout } from "@/hooks/useHeldLiveReadout";
 import { conversationActivity } from "@/domain/run/conversationActivity";
-import { agentsWorkingFor, selectAgentActivityRows } from "@/stores/background-agent-domain";
+import { selectAgentActivityRows } from "@/stores/background-agent-domain";
 import {
   foregroundRunControl,
   NO_CONTROL_SIGNALS,
@@ -30,15 +30,8 @@ export function useSessionLiveStatus({
   readonly terminal: boolean;
   readonly visible: boolean;
 } {
-  const current = useStore(
+  const subject = useStore(
     useShallow((state) => conversationActivity({ state, sessionId, runId }))
-  );
-  const delegatedRuns = useStore((state) =>
-    sessionId === null || runId !== null
-      ? ""
-      : agentsWorkingFor(selectAgentActivityRows(state), sessionId)
-          .map((agent) => agent.activeRunId)
-          .join(":")
   );
   const approvalPending = useStore(
     (state) =>
@@ -81,34 +74,57 @@ export function useSessionLiveStatus({
       ? { kind: "waiting" as const }
       : inferredControl;
   const foreground = live?.control ?? control;
+  const delegatedState = subject.kind === "idle" ? undefined : subject.delegated;
+  const delegatedControl =
+    delegatedState === "waiting" || delegatedState === "stopping" ? delegatedState : undefined;
   const selectedControl =
     foreground.kind === "none" &&
-    live?.answering === true &&
-    (current.delegated === "waiting" || current.delegated === "stopping")
-      ? { kind: current.delegated }
+    delegatedControl !== undefined &&
+    (live === undefined ||
+      live.answering === true ||
+      runId === null ||
+      delegatedControl === "waiting")
+      ? { kind: delegatedControl }
       : foreground;
-  const delegatedProgress = useRunProgress(
-    live !== undefined ? (current.delegatedRunId ?? null) : null
-  );
+  const ownInactive = runId === null || progress.terminal;
+  const needsDelegatedProgress =
+    subject.kind === "delegated" &&
+    (live !== undefined || observeProgress) &&
+    (subject.purpose === null || (ownInactive && progress.startedAt === null));
+  const delegatedRunId = needsDelegatedProgress ? subject.runId : null;
+  const delegatedProgress = useRunProgress(delegatedRunId);
+  let purpose: string | null = null;
+  if (subject.kind === "delegated") {
+    purpose = subject.purpose ?? delegatedProgress.purpose ?? subject.fallbackPurpose;
+  } else if (subject.kind === "own") {
+    purpose = subject.purpose ?? progress.purpose;
+  }
+  const remainingWork =
+    subject.kind === "delegated" || (subject.kind === "own" && subject.activeTools);
   const activity = primaryRunActivity({
     ...(live ?? { reading, work: "model", call: null, thinking: false, answering: false }),
     control: selectedControl,
-    purpose: delegatedProgress.purpose ?? current.purpose,
-    remainingWork: current.remainingWork,
-    work:
-      current.remainingWork && !live?.reading && !live?.thinking ? "tool" : (live?.work ?? "model")
+    purpose,
+    remainingWork,
+    work: remainingWork && !live?.reading && !live?.thinking ? "tool" : (live?.work ?? "model")
   });
+  const subjectRunId = subject.kind === "delegated" ? subject.runId : null;
   const readout = useHeldLiveReadout({
     readout: activity.readout,
-    boundary: `${sessionId}:${runId}:${delegatedRuns}:${progress.terminal}`,
+    boundary: `${sessionId}:${runId}:${subjectRunId}:${progress.terminal}`,
     immediate: activity.immediate
   });
+  const delegatedActive = subject.kind === "delegated";
+  const hasLivePurpose =
+    (subject.kind === "delegated" || subject.kind === "own") && subject.purpose !== null;
   return {
     readout,
-    line: live === undefined && (runId === null || progress.terminal) ? null : readout.text,
-    startedAt: progress.startedAt,
-    stale: progress.stale,
-    terminal: progress.terminal,
+    line: live === undefined && ownInactive && !delegatedActive ? null : readout.text,
+    startedAt: ownInactive
+      ? (delegatedProgress.startedAt ?? progress.startedAt)
+      : progress.startedAt,
+    stale: (delegatedRunId !== null ? delegatedProgress.stale : progress.stale) && !hasLivePurpose,
+    terminal: progress.terminal && !delegatedActive,
     visible: activity.visible
   };
 }

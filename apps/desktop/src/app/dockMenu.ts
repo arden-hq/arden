@@ -1,38 +1,17 @@
-import {
-  ACTIVITY_TEXT,
-  SESSION_ACTIVITY,
-  nameText,
-  type SessionActivity,
-  type SessionListItem
-} from "@arden-hq/protocol/sessions";
+import { activeRunId, nameText, type SessionListItem } from "@arden-hq/protocol/sessions";
 import { useMemo } from "react";
 import { automationsRemote } from "@/stores/server-lists";
 import { navigateNewChat, navigateToSession } from "@/actions/navigation";
+import {
+  conversationActivity,
+  type ConversationActivityState
+} from "@/domain/run/conversationActivity";
 import { dockBridge } from "@/lib/desktop/bridge";
 import { useStore } from "@/stores";
 import { selectUnreadSessionIds, selectWorkingChatIds } from "@/stores/session-sets";
 import { type ActiveRow, activeChatsOf } from "@/domain/work/activeChats";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { useMirror } from "@/lib/react/useMirror";
-
-function activityDetail(activity: SessionActivity): string {
-  if (activity.kind !== SESSION_ACTIVITY.running) return "";
-  for (const op of activity.operations) {
-    if (op.text.kind === ACTIVITY_TEXT.stated && op.text.text.trim() !== "") {
-      return op.text.text.trim();
-    }
-  }
-  if (activity.purpose.kind === ACTIVITY_TEXT.stated && activity.purpose.text.trim() !== "") {
-    return activity.purpose.text.trim();
-  }
-  if (
-    activity.run_purpose.kind === ACTIVITY_TEXT.stated &&
-    activity.run_purpose.text.trim() !== ""
-  ) {
-    return activity.run_purpose.text.trim();
-  }
-  return "";
-}
 
 function wire(rows: readonly ActiveRow[], detailOf: (row: ActiveRow) => string) {
   return rows.map((row) => {
@@ -45,12 +24,26 @@ function wire(rows: readonly ActiveRow[], detailOf: (row: ActiveRow) => string) 
   });
 }
 
-function workingDetail(chat: SessionListItem): string {
-  return activityDetail(chat.current_activity);
+function workingDetail(state: ConversationActivityState, chat: SessionListItem): string {
+  const subject = conversationActivity({
+    state,
+    sessionId: chat.session_id,
+    runId: activeRunId(chat.run)
+  });
+  if (subject.kind === "idle") return "";
+  if (subject.delegated === "waiting") return "Waiting";
+  if (subject.delegated === "stopping") return "Stopping";
+  if (subject.kind === "delegated") return subject.purpose ?? subject.fallbackPurpose ?? "";
+  return subject.purpose ?? "";
 }
 
 export function useDockMenu(): void {
   const sessions = useStore((s) => s.sessions);
+  const backgroundAgents = useStore((s) => s.backgroundAgents);
+  const running = useStore((s) => s.running);
+  const currentSessionId = useStore((s) => s.currentSessionId);
+  const currentRunId = useStore((s) => s.currentRunId);
+  const acceptedRunObservation = useStore((s) => s.acceptedRunObservation);
   const inbox = useStore((s) => s.inbox.view);
   const spaces = useStore((s) => s.spaces.overview?.spaces ?? null);
   const automations = automationsRemote.useValue();
@@ -71,6 +64,14 @@ export function useDockMenu(): void {
   }, []);
 
   const chats = useMemo(() => {
+    const activityState: ConversationActivityState = {
+      sessions,
+      backgroundAgents,
+      running,
+      currentSessionId,
+      currentRunId,
+      acceptedRunObservation
+    };
     const { yourTurn, working } = activeChatsOf({
       sessions,
       inbox,
@@ -81,9 +82,21 @@ export function useDockMenu(): void {
     });
     return {
       needsYou: wire(yourTurn, (row) => row.line),
-      working: wire(working, (row) => workingDetail(row.chat))
+      working: wire(working, (row) => workingDetail(activityState, row.chat))
     };
-  }, [automations, spaces, inbox, sessions, unreadIds, workingIds]);
+  }, [
+    acceptedRunObservation,
+    automations,
+    backgroundAgents,
+    currentRunId,
+    currentSessionId,
+    inbox,
+    running,
+    sessions,
+    spaces,
+    unreadIds,
+    workingIds
+  ]);
 
   useMirror(JSON.stringify(chats), () => dockBridge()?.setChats(chats));
 }

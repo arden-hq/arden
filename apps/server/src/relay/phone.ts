@@ -481,6 +481,15 @@ class RelayStream {
           if (frame.id.kind === SSE_FRAME_ID.identified) this.#lastEventId = frame.id
           const data = Option.getOrElse(decodeStreamData(frame.data), () => frame.data)
           if (
+            this.route.kind === "bus" &&
+            typeof data === "object" &&
+            data !== null &&
+            !Array.isArray(data) &&
+            "type" in data &&
+            data.type === "session_run_activity"
+          )
+            continue
+          if (
             reconnected &&
             this.#nextSeq > 1 &&
             typeof data === "object" &&

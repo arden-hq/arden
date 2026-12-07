@@ -85,10 +85,28 @@ export interface ReadChatActiveProjection {
   readonly throughSequence: number
 }
 
+export type SessionActivityUpdate =
+  | {
+      readonly kind: "running"
+      readonly sessionId: string
+      readonly activity: RunActivity
+    }
+  | {
+      readonly kind: "idle"
+      readonly sessionId: string
+      readonly runId: string
+      readonly sequence: number
+    }
+
 export class ChatEventStore extends Context.Service<
   ChatEventStore,
   {
     readonly currentActivity: (sessionId: string, runId: string) => RunActivity | undefined
+    readonly openActivityUpdates: () => Effect.Effect<
+      Stream.Stream<SessionActivityUpdate>,
+      never,
+      Scope.Scope
+    >
     readonly append: (
       batch: CommitEventBatch
     ) => Effect.Effect<CommittedEventBatch, ChatEventStoreError>

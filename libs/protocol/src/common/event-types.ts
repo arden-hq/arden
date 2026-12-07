@@ -29,6 +29,7 @@ export const SERVER_EVENT_TYPE = {
   recordTold: "record_told",
   sessionCreated: "session_created",
   sessionActivity: "session_activity",
+  sessionRunActivity: "session_run_activity",
   chatInputCommitted: "chat_input_committed",
   sessionBlockingWork: "session_blocking_work",
   mcpServerChanged: "mcp_server_changed",

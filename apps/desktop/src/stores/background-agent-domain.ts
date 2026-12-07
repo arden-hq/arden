@@ -1,3 +1,4 @@
+import type { AutomationEvent } from "@arden-hq/protocol";
 import type { RunActivity } from "@arden-hq/protocol/chat";
 import {
   ACTIVITY_TEXT,
@@ -124,7 +125,9 @@ const activityText = (text: ActivityText) =>
 const stateText = (text: string | null): ActivityText =>
   text === null ? { kind: ACTIVITY_TEXT.unstated } : { kind: ACTIVITY_TEXT.stated, text };
 
-export const sessionActivityOf = (activity: RunActivity): SessionActivity => ({
+export const sessionActivityOf = (
+  activity: RunActivity
+): Extract<SessionActivity, { readonly kind: typeof SESSION_ACTIVITY.running }> => ({
   kind: SESSION_ACTIVITY.running,
   run_id: activity.run_id,
   sequence: activity.sequence,
@@ -132,6 +135,64 @@ export const sessionActivityOf = (activity: RunActivity): SessionActivity => ({
   run_purpose: stateText(activity.run_purpose),
   operations: activity.operations.map((op) => ({ id: op.id, text: stateText(op.text) }))
 });
+
+export type LiveSessionActivityUpdate = Extract<
+  AutomationEvent,
+  { readonly type: "session_run_activity" }
+>["activity"];
+
+const liveSessionActivities = new Map<string, LiveSessionActivityUpdate>();
+
+export function clearLiveSessionActivity(): void {
+  liveSessionActivities.clear();
+}
+
+export function isStaleLiveSessionActivity(
+  sessionId: string,
+  runId: string,
+  sequence: number
+): boolean {
+  const cached = liveSessionActivities.get(sessionId);
+  return cached !== undefined && cached.run_id === runId && sequence <= cached.sequence;
+}
+
+export function recordLiveSessionActivity(
+  sessionId: string,
+  update: LiveSessionActivityUpdate
+): boolean {
+  const previous = liveSessionActivities.get(sessionId);
+  if (
+    previous !== undefined &&
+    previous.run_id === update.run_id &&
+    update.sequence < previous.sequence
+  )
+    return false;
+  liveSessionActivities.set(sessionId, update);
+  return true;
+}
+
+export function applyLiveSessionActivity(session: SessionListItem): SessionListItem {
+  const cached = liveSessionActivities.get(session.session_id);
+  if (cached === undefined) return session;
+  const activeId = activeRunId(session.run);
+  if (activeId === null) {
+    const settledId = session.run.kind === SESSION_RUN.settled ? session.run.run_id : null;
+    if (settledId === cached.run_id) liveSessionActivities.delete(session.session_id);
+    return session;
+  }
+  if (activeId !== cached.run_id) return session;
+  const currentSeq =
+    session.current_activity.kind === SESSION_ACTIVITY.running &&
+    session.current_activity.run_id === cached.run_id
+      ? session.current_activity.sequence
+      : -1;
+  if (cached.sequence <= currentSeq) return session;
+  return {
+    ...session,
+    current_activity:
+      cached.kind === SESSION_ACTIVITY.running ? cached : { kind: SESSION_ACTIVITY.idle }
+  };
+}
 
 export function runActivityOf(activity: SessionActivity): RunActivity | null {
   if (activity.kind !== SESSION_ACTIVITY.running) return null;
@@ -205,11 +266,11 @@ export function reduceBackgroundAgentsFromSessions(
 ): BackgroundAgentsDomainState {
   const rows: Record<string, BackgroundAgent> = {};
   for (const session of sessions) {
-    const agent = backgroundAgentFromSession(session);
+    const agent = backgroundAgentFromSession(applyLiveSessionActivity(session));
     if (!agent) continue;
     const key = backgroundAgentKey(agent.sessionId, agent.taskId);
     const previous = state.rows[key];
-    rows[key] = previous !== undefined && isStaleAgent(agent, previous) ? previous : agent;
+    rows[key] = previous !== undefined && isStaleAgent(previous, agent) ? previous : agent;
   }
   return { ...state, rows };
 }
@@ -276,8 +337,9 @@ export function delegatedWorkState({
 }): "running" | "waiting" | "stopping" | undefined {
   if (sessionId === null) return undefined;
   const agents = agentsWorkingFor(rows, sessionId);
+  if (agents.some((agent) => agent.status === BACKGROUND_AGENT_STATUS.waiting)) return "waiting";
   if (agents.some((agent) => agent.status === BACKGROUND_AGENT_STATUS.running)) return "running";
   if (agents.some((agent) => agent.status === BACKGROUND_AGENT_STATUS.cancelRequested))
     return "stopping";
-  return agents.length > 0 ? "waiting" : undefined;
+  return undefined;
 }

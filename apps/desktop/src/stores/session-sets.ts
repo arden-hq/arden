@@ -108,7 +108,7 @@ const workingChatIds = memoizedIdSet(
     const seeds = new Set([...working].filter((id) => !childIds.has(id)));
     for (const sessionId of new Set(roster.map((agent) => agent.sessionId))) {
       const status = delegatedWorkState({ rows: agents, sessionId });
-      if (status === "running" || status === "stopping") seeds.add(sessionId);
+      if (status !== undefined) seeds.add(sessionId);
     }
     const ids = new Set<string>();
     for (const id of seeds) {

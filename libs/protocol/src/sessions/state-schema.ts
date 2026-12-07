@@ -232,15 +232,26 @@ const ActivityTextSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(ACTIVITY_TEXT.stated), text: Schema.String })
 ])
 
-const SessionActivitySchema = Schema.Union([
+const RunningSessionActivitySchema = Schema.Struct({
+  kind: Schema.Literal(SESSION_ACTIVITY.running),
+  run_id: Schema.String,
+  sequence: NonNegativeIntSchema,
+  purpose: ActivityTextSchema,
+  run_purpose: ActivityTextSchema,
+  operations: Schema.Array(Schema.Struct({ id: Schema.String, text: ActivityTextSchema }))
+})
+
+export const SessionActivitySchema = Schema.Union([
   tagged(SESSION_ACTIVITY.idle),
+  RunningSessionActivitySchema
+])
+
+export const SessionRunActivityUpdateSchema = Schema.Union([
+  RunningSessionActivitySchema,
   Schema.Struct({
-    kind: Schema.Literal(SESSION_ACTIVITY.running),
-    run_id: Schema.String,
-    sequence: NonNegativeIntSchema,
-    purpose: ActivityTextSchema,
-    run_purpose: ActivityTextSchema,
-    operations: Schema.Array(Schema.Struct({ id: Schema.String, text: ActivityTextSchema }))
+    kind: Schema.Literal(SESSION_ACTIVITY.idle),
+    run_id: Schema.NonEmptyString,
+    sequence: NonNegativeIntSchema
   })
 ])
 

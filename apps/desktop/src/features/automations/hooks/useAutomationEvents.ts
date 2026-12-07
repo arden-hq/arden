@@ -321,7 +321,9 @@ export function useAutomationEvents(): () => void {
       chain = chain.then(async () => {
         if (shouldApplyAfterSnapshot(event)) await handleAutomationEvent(event);
         if (restartingAfterReset) return;
-        const seq = event.type === "stream_keepalive" ? event.latest_seq : event.seq;
+        let seq: number | undefined;
+        if (event.type === "stream_keepalive") seq = event.latest_seq;
+        else if (event.type !== "session_run_activity") seq = event.seq;
         if (seq !== undefined)
           cursorRef.current =
             event.type === "stream_reset" ? seq : Math.max(cursorRef.current ?? 0, seq);

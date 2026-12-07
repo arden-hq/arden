@@ -1,7 +1,7 @@
 import type { Row } from "effect/unstable/sql/SqlConnection"
 import type { SqlClient, Statement } from "effect/unstable/sql"
 import { ChatProjectionEventSchema } from "@arden-hq/protocol/effect/chat"
-import { DateTime, Effect, Schema, Stream } from "effect"
+import { DateTime, Effect, Queue, Schema, Stream } from "effect"
 import {
   appendInTransaction as appendJournalInTransaction,
   appendTransientAtomic as appendJournalTransientAtomic,
@@ -14,7 +14,7 @@ import {
   readHeadSequence
 } from "@arden-hq/journal/effect"
 import { isActiveRunStatus } from "@arden-hq/protocol/runs"
-import { runActivityView } from "@arden-hq/protocol/chat"
+import { runActivityView, type RunActivity } from "@arden-hq/protocol/chat"
 import {
   type ChatProjectionEvent,
   ENTITY_TARGET,
@@ -49,7 +49,8 @@ import {
   ChatEventStoreError,
   type FollowChatEvents,
   type ReadChatActiveProjection,
-  type ReadChatEventPage
+  type ReadChatEventPage,
+  type SessionActivityUpdate
 } from "../events/store.js"
 import {
   type CommitEventBatch,
@@ -249,6 +250,30 @@ const observeDeltaVolume = Effect.fn("SqliteChatEventStore.observeDeltaVolume")(
   }
 })
 
+const activityOf = (projection: ActiveProjectionState | undefined): RunActivity | undefined =>
+  projection !== undefined && projection.kind !== ACTIVE_PROJECTION.terminal
+    ? runActivityView(projection.activity)
+    : undefined
+
+const sameRunActivity = (
+  left: RunActivity | undefined,
+  right: RunActivity | undefined
+): boolean => {
+  if (left === undefined || right === undefined) return left === right
+  if (
+    left.run_id !== right.run_id ||
+    left.purpose !== right.purpose ||
+    left.run_purpose !== right.run_purpose ||
+    left.operations.length !== right.operations.length
+  )
+    return false
+  return left.operations.every(
+    (operation, index) =>
+      operation.id === right.operations[index]?.id &&
+      operation.text === right.operations[index]?.text
+  )
+}
+
 export const makeChatEventStore = (
   options: Pick<PersistenceDeps, "writer"> & {
     readonly journal: GenericJournalRuntime
@@ -275,6 +300,7 @@ export const makeChatEventStore = (
   const published = new Map<string, number>()
   const trimFloors = new Map<string, number>()
   const deltaWindow = makeDeltaWindow()
+  const activityListeners = new Set<(update: SessionActivityUpdate) => void>()
 
   const storedEventAdmission = Effect.fn("SqliteChatEventStore.storedEventAdmission")(function* (
     sessionId: string
@@ -350,6 +376,7 @@ export const makeChatEventStore = (
         )
       ))
     yield* Effect.sync(() => {
+      const before = activityOf(seeded)
       let projection = seeded
       let trimFloor = trimFloors.get(committed.sessionId) ?? 0
       for (const [index, record] of committed.records.entries()) {
@@ -383,6 +410,23 @@ export const makeChatEventStore = (
         committed.sessionId,
         Math.max(published.get(committed.sessionId) ?? 0, committed.headSequence)
       )
+      const after = activityOf(projection)
+      if (!sameRunActivity(before, after)) {
+        let update: SessionActivityUpdate | undefined
+        if (after !== undefined) {
+          update = { kind: "running", sessionId: committed.sessionId, activity: after }
+        } else if (before !== undefined) {
+          update = {
+            kind: "idle",
+            sessionId: committed.sessionId,
+            runId: before.run_id,
+            sequence: committed.headSequence
+          }
+        }
+        if (update !== undefined) {
+          for (const listener of activityListeners) listener(update)
+        }
+      }
     })
     yield* journal.notify(journaled)
     yield* observeDeltaVolume(deltaWindow, committed)
@@ -501,6 +545,32 @@ export const makeChatEventStore = (
         ? runActivityView(state.activity)
         : undefined
     },
+    openActivityUpdates: Effect.fn("SqliteChatEventStore.openActivityUpdates")(function* () {
+      const pending = new Map<string, SessionActivityUpdate>()
+      const signal = yield* Queue.sliding<void>(1)
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const listener = (update: SessionActivityUpdate) => {
+            pending.set(update.sessionId, update)
+            Queue.offerUnsafe(signal, undefined)
+          }
+          activityListeners.add(listener)
+          return listener
+        }),
+        (listener) =>
+          Effect.sync(() => {
+            activityListeners.delete(listener)
+            pending.clear()
+          }).pipe(Effect.andThen(Queue.shutdown(signal)))
+      )
+      return Stream.fromQueue(signal).pipe(
+        Stream.flatMap(() => {
+          const batch = [...pending.values()]
+          pending.clear()
+          return Stream.fromIterable(batch)
+        })
+      )
+    }),
     append: Effect.fn("SqliteChatEventStore.append")(function* (batch: CommitEventBatch) {
       const valid = yield* Schema.decodeUnknownEffect(CommitEventBatchSchema)(batch).pipe(
         Effect.mapError((cause) => eventError("append", "Invalid Chat event batch", cause))

@@ -23,11 +23,12 @@ import { StructuredCompletion } from "../../models/structured-completion.js"
 import { AutomationCatalog, type PromptWriter } from "../../persistence/automations/catalog.js"
 import { AutomationId } from "../../persistence/automations/model.js"
 import { RecordedHistoryHttpQuerySchema } from "../../persistence/history.js"
+import { ChatEventStore } from "../../persistence/events/store.js"
 import {
   SESSION_LIFECYCLE_STREAM_ID,
   SessionLifecycleEvents
 } from "../../persistence/sessions/events.js"
-import { forApp, lifecycleSse } from "../automations/lifecycle-sse.js"
+import { forApp, lifecycleSse, sessionRunActivitySse } from "../automations/lifecycle-sse.js"
 import { badRequest, notFound, orNotFound } from "../errors.js"
 import { LOCAL_CALLER, LocalCaller } from "../middleware/local-only.js"
 import { defineRoutes, RawResponse, sseResponse } from "../route.js"
@@ -57,6 +58,7 @@ const automationEventQuery = Schema.Struct({
 export const automationRoutes = defineRoutes(
   Effect.gen(function* () {
     const events = yield* SessionLifecycleEvents
+    const chatEvents = yield* ChatEventStore
     const google = yield* GoogleConnections
     const mcp = yield* McpConnections
     const completion = yield* StructuredCompletion
@@ -73,12 +75,14 @@ export const automationRoutes = defineRoutes(
         afterSequence = headerSequence === undefined ? afterSeq : Math.max(afterSeq, headerSequence)
       }
       const opened = yield* events.open(afterSequence)
+      const activityUpdates = yield* chatEvents.openActivityUpdates()
+      const stream = Stream.merge(
+        opened.stream.pipe(Stream.filter(forApp), Stream.map(lifecycleSse)),
+        activityUpdates.pipe(Stream.map(sessionRunActivitySse)),
+        { haltStrategy: "left" }
+      )
       return sseResponse(
-        withKeepalives(
-          opened.stream.pipe(Stream.filter(forApp), Stream.map(lifecycleSse)),
-          SESSION_LIFECYCLE_STREAM_ID,
-          opened.initialSequence
-        )
+        withKeepalives(stream, SESSION_LIFECYCLE_STREAM_ID, opened.initialSequence)
       )
     })
     return { openEvents, google, mcp, store, runtime, describe }

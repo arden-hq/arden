@@ -15,7 +15,10 @@ import { getState } from "@/stores";
 import { archivedSessionsRemote } from "@/stores/server-lists";
 import { visitedSessionIds } from "@/lib/navigation/appHistory";
 import { isAgentSession } from "@/domain/chat/sessionPresentation";
-import { backgroundAgentFromSession } from "@/stores/background-agent-domain";
+import {
+  applyLiveSessionActivity,
+  backgroundAgentFromSession
+} from "@/stores/background-agent-domain";
 import { isPrimarySessionSuppressed } from "@/stores/suppressed-sessions";
 import { selectSessionSpaceKey } from "@/stores/session-space";
 
@@ -42,9 +45,10 @@ export function invalidateSessionCollectionsRefreshes(): void {
 }
 
 export function upsertAgentSessionRow(session: SessionListItem): void {
-  const agent = backgroundAgentFromSession(session);
+  const hydrated = applyLiveSessionActivity(session);
+  const agent = backgroundAgentFromSession(hydrated);
   if (!agent) return;
-  rosterBase = mergeSessionRows(rosterBase, [session]);
+  rosterBase = mergeSessionRows(rosterBase, [hydrated]);
   getState().upsertBackgroundAgent(agent);
 }
 
@@ -62,7 +66,9 @@ function mergeSessionRows(
 }
 
 function publishSessionRows(rows: SessionListItem[]): void {
-  getState().setSessions(rows.filter((row) => !isPrimarySessionSuppressed(row.session_id)));
+  getState().setSessions(
+    rows.filter((row) => !isPrimarySessionSuppressed(row.session_id)).map(applyLiveSessionActivity)
+  );
 }
 
 function reconcilePrimarySnapshot(
@@ -83,7 +89,7 @@ function reconcilePrimarySnapshot(
 }
 
 function publishAgentRoster(rows: SessionListItem[]): void {
-  getState().setAgentSessions(rows);
+  getState().setAgentSessions(rows.map(applyLiveSessionActivity));
 }
 
 async function pageAll(options: Omit<SessionQuery, "cursor">): Promise<SessionListItem[]> {
@@ -113,15 +119,15 @@ export function resolveSessionRef(sessionRef: string): Promise<SessionListItem |
 
   const lookup = findSessionRef(sessionRef)
     .then((session) => {
-      if (session !== null) {
-        const agent = backgroundAgentFromSession(session);
-        if (agent === null) {
-          publishSessionRows(mergeSessionRows(getState().sessions, [session]));
-        } else {
-          getState().upsertBackgroundAgent(agent);
-        }
+      if (session === null) return null;
+      const hydrated = applyLiveSessionActivity(session);
+      const agent = backgroundAgentFromSession(hydrated);
+      if (agent === null) {
+        publishSessionRows(mergeSessionRows(getState().sessions, [hydrated]));
+      } else {
+        getState().upsertBackgroundAgent(agent);
       }
-      return session;
+      return hydrated;
     })
     .finally(() => pendingSessionRefLookups.delete(sessionRef));
   pendingSessionRefLookups.set(sessionRef, lookup);
@@ -149,7 +155,8 @@ export async function resolveSessionId(sessionId: string): Promise<SessionListIt
     filter: { kind: SESSION_LIST_FILTER.sessions, session_ids: [sessionId] },
     limit: 1
   });
-  const session = page.sessions[0] ?? null;
+  const raw = page.sessions[0] ?? null;
+  const session = raw === null ? null : applyLiveSessionActivity(raw);
   if (session) {
     const agent = backgroundAgentFromSession(session);
     if (agent) getState().upsertBackgroundAgent(agent);

@@ -72,6 +72,17 @@ it("rejects frame ids that could inject fields and headers that disagree with th
       'id: 8\nevent: TEXT_MESSAGE_CONTENT\ndata: {"type":"TEXT_MESSAGE_CONTENT","seq":7,"message_id":"m","delta":"x"}\n\n'
     )
   ).toThrow(ProtocolError)
+
+  const mixed = decodeServerEventStreamBuffer(
+    [
+      'id: 7\nevent: stream_keepalive\ndata: {"type":"stream_keepalive","session_id":"automation:events","seq":7,"latest_seq":7}\n\n',
+      'event: session_run_activity\ndata: {"type":"session_run_activity","session_id":"agent-1","activity":{"kind":"idle","run_id":"run-1","sequence":4}}\n\n'
+    ].join("")
+  )
+  expect(mixed.map((frame) => frame.data.type)).toEqual([
+    "stream_keepalive",
+    "session_run_activity"
+  ])
 })
 
 it("skips an event type this build does not know and keeps the stream open", async () => {

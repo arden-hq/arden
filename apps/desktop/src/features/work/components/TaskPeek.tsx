@@ -297,7 +297,7 @@ function TaskPeekContent({
   const workingHelpers = helpers.filter((agent) => isActiveAgentStatus(agent.status));
   const runSteps = useHelperSteps({
     childSessionId: run?.session_id ?? null,
-    refreshKey: `${item.updated_at}:${progress.line ?? ""}:${run?.attempt_count ?? 0}`
+    refreshKey: `${item.updated_at}:${run?.attempt_count ?? 0}:${workingHelpers.length}`
   });
 
   const fail = (title: string, action: string, cause: unknown, refused = "Try again.") =>

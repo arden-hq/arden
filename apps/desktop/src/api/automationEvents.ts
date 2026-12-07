@@ -14,6 +14,7 @@ const AUTOMATION_EVENT_TYPES: Record<AutomationEventBody["type"], true> = {
   record_told: true,
   session_created: true,
   session_activity: true,
+  session_run_activity: true,
   chat_input_committed: true,
   session_blocking_work: true,
   navigation_requested: true,

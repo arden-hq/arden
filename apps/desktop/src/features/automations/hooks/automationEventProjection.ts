@@ -1,7 +1,7 @@
 import { LINK } from "@arden-hq/protocol";
 import type { ActiveRunSummary } from "@arden-hq/protocol/chat";
 import { NAVIGATION_ASKED_BY } from "@arden-hq/protocol/common";
-import { SESSION_RUN, spaceIdOf } from "@arden-hq/protocol/sessions";
+import { activeRunId, SESSION_ACTIVITY, SESSION_RUN, spaceIdOf } from "@arden-hq/protocol/sessions";
 import { fetchAutomations } from "@/actions/automations";
 import { loadMcpServers } from "@/actions/connections";
 import { applyEntityChanged } from "@/actions/entity-changes";
@@ -25,7 +25,14 @@ import { coalesce } from "@/lib/data/coalesce";
 import { automationToast } from "@/lib/toast/taskToast";
 import { showToast } from "@/lib/toast/toast";
 import { useStore } from "@/stores";
-import { backgroundAgentFromSession, backgroundAgentKey } from "@/stores/background-agent-domain";
+import {
+  applyLiveSessionActivity,
+  backgroundAgentFromSession,
+  backgroundAgentKey,
+  clearLiveSessionActivity,
+  recordLiveSessionActivity,
+  runActivityOf
+} from "@/stores/background-agent-domain";
 import { refreshFocusChoice, resyncFocusChoices } from "@/stores/focusChoices";
 import { markNavigationOpened } from "@/stores/navigation-request";
 import { refreshPlanLimits } from "@/stores/plan-limits";
@@ -121,6 +128,7 @@ export class StreamResyncError extends Error {
 }
 
 async function reconcileStreamReset(): Promise<void> {
+  clearLiveSessionActivity();
   const state = useStore.getState();
   state.automationStreamReset();
   invalidateMemoryPages();
@@ -209,11 +217,12 @@ export function handleAutomationEvent(event: AutomationEvent): Promise<void> | u
         space_ids: spaceIds ?? null
       });
       reread.spacesOverview();
-      if (backgroundAgentFromSession(event.session)) {
-        upsertAgentSessionRow(event.session);
-        if (event.session.run.kind === SESSION_RUN.active) reread.activeRuns();
-      } else if (!isPrimarySessionSuppressed(event.session.session_id)) {
-        store().prependSession(event.session);
+      const hydrated = applyLiveSessionActivity(event.session);
+      if (backgroundAgentFromSession(hydrated)) {
+        upsertAgentSessionRow(hydrated);
+        if (hydrated.run.kind === SESSION_RUN.active) reread.activeRuns();
+      } else if (!isPrimarySessionSuppressed(hydrated.session_id)) {
+        store().prependSession(hydrated);
       }
       return undefined;
     }
@@ -239,18 +248,45 @@ export function handleAutomationEvent(event: AutomationEvent): Promise<void> | u
         item_id: null,
         space_ids: spaceIds ?? null
       });
-      const agent = backgroundAgentFromSession(event.session);
+      const hydrated = applyLiveSessionActivity(event.session);
+      const agent = backgroundAgentFromSession(hydrated);
       if (agent) {
         const key = backgroundAgentKey(agent.sessionId, agent.taskId);
         const prevStatus = store().backgroundAgents.rows[key]?.status;
-        upsertAgentSessionRow(event.session);
+        upsertAgentSessionRow(hydrated);
         if (prevStatus !== store().backgroundAgents.rows[key]?.status) {
           reread.activeRuns();
-          if (event.session.run.kind === SESSION_RUN.settled) reread.planLimits();
+          if (hydrated.run.kind === SESSION_RUN.settled) reread.planLimits();
         }
-      } else if (!isPrimarySessionSuppressed(event.session.session_id)) {
-        store().patchSession(event.session);
-        if (isSettledTransition(local?.run, event.session.run)) reread.planLimits();
+      } else if (!isPrimarySessionSuppressed(hydrated.session_id)) {
+        store().patchSession(hydrated);
+        if (isSettledTransition(local?.run, hydrated.run)) reread.planLimits();
+      }
+      return undefined;
+    }
+
+    case "session_run_activity": {
+      if (!recordLiveSessionActivity(event.session_id, event.activity)) return undefined;
+      const update = event.activity;
+      const sessionActivity =
+        update.kind === SESSION_ACTIVITY.running ? update : { kind: SESSION_ACTIVITY.idle };
+      const nextActivity = runActivityOf(sessionActivity);
+      const state = store();
+      const local = sessionById(state.sessions, event.session_id);
+      if (local !== undefined && activeRunId(local.run) === update.run_id) {
+        const prev = runActivityOf(local.current_activity);
+        const stale =
+          prev !== null && prev.run_id === update.run_id && update.sequence < prev.sequence;
+        if (!stale) state.patchSession({ ...local, current_activity: sessionActivity });
+      }
+      for (const agent of Object.values(state.backgroundAgents.rows)) {
+        if (agent.childSessionId !== event.session_id) continue;
+        if (agent.activeRunId !== update.run_id) continue;
+        const stale =
+          agent.currentActivity !== null &&
+          agent.currentActivity.run_id === update.run_id &&
+          update.sequence < agent.currentActivity.sequence;
+        if (!stale) state.upsertBackgroundAgent({ ...agent, currentActivity: nextActivity });
       }
       return undefined;
     }

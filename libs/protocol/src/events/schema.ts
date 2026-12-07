@@ -14,7 +14,7 @@ import {
   sessionEvent
 } from "../common/schema.js"
 import { ACTIVE_RUN_STATUSES } from "../runs/status.js"
-import { SessionListItemSchema } from "../sessions/state-schema.js"
+import { SessionListItemSchema, SessionRunActivityUpdateSchema } from "../sessions/state-schema.js"
 
 export * from "../common/links.js"
 
@@ -87,6 +87,14 @@ export const SessionCreatedEventSchema = event(SERVER_EVENT_TYPE.sessionCreated,
 export const SessionActivityEventSchema = event(SERVER_EVENT_TYPE.sessionActivity, {
   session: SessionListItemSchema
 })
+
+export const SessionRunActivityEventSchema = sessionEvent(
+  SERVER_EVENT_TYPE.sessionRunActivity,
+  Schema.NonEmptyString,
+  {
+    activity: SessionRunActivityUpdateSchema
+  }
+)
 
 export const ChatInputCommittedEventSchema = event(SERVER_EVENT_TYPE.chatInputCommitted, {
   chat_session_id: Schema.NonEmptyString,
@@ -217,7 +225,8 @@ export type LifecycleFeedBody = typeof LifecycleFeedBodySchema.Type
 const automationEventSchemas = [
   ...lifecycleFeedSchemas,
   StreamKeepaliveEventSchema,
-  StreamResetEventSchema
+  StreamResetEventSchema,
+  SessionRunActivityEventSchema
 ] as const
 
 export const AutomationEventSchema = Schema.Union(automationEventSchemas)
@@ -231,7 +240,8 @@ const FramedLifecycleFeedEventSchema = LifecycleFeedBodySchema.pipe(
 const serverEventSchemas = [
   ChatServerEventSchema,
   FramedLifecycleFeedEventSchema,
-  StreamResetEventSchema
+  StreamResetEventSchema,
+  SessionRunActivityEventSchema
 ] as const
 
 export const ServerEventSchema = Schema.Union(serverEventSchemas)

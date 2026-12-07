@@ -48,15 +48,16 @@ export const reduceRunActivity = (
       ? {
           ...current,
           sequence: record.sequence,
-          ...(target.kind === RUN_ACTIVITY_TARGET.run
-            ? { purpose: event.description }
-            : {
+          purpose: event.description,
+          ...(target.kind === RUN_ACTIVITY_TARGET.calls
+            ? {
                 operations: current.operations.map((operation) =>
                   target.tool_call_ids.includes(operation.id)
                     ? { ...operation, text: event.description }
                     : operation
                 )
-              })
+              }
+            : {})
         }
       : current
   }
@@ -99,8 +100,9 @@ export const runActivityView = (
 ): RunActivity | undefined => {
   if (state === undefined) return undefined
   const purpose =
+    state.purpose ??
     [...state.operations].reverse().find((operation) => operation.text !== null)?.text ??
-    state.purpose
+    null
   return {
     run_id: state.runId,
     sequence: state.sequence,

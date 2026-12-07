@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ACTIVITY_TEXT, SESSION_ACTIVITY } from "@arden-hq/protocol/sessions";
+import { conversationActivity } from "@/domain/run/conversationActivity";
+import type { BackgroundAgent } from "@/stores/activity-types";
 import { runActivityOf } from "@/stores/background-agent-domain";
 import type { RunProgress } from "@arden-hq/protocol/runs";
 import { createRunProgressStore } from "@/stores/run-progress";
@@ -78,4 +80,85 @@ test("hydrated session activity keeps unfinished tool calls active", () => {
     operations: [{ id: "command-1", text: { kind: ACTIVITY_TEXT.stated, text: "Running a command" } }]
   });
   expect(activity?.active_tool_call_ids).toEqual(["command-1"]);
+});
+
+test("conversationActivity surfaces leaf child purpose and prioritizes blocked children over running siblings", () => {
+  const agent = (
+    taskId: string,
+    sessionId: string,
+    activeRunId: string,
+    purpose: string,
+    status: BackgroundAgent["status"] = "running"
+  ): BackgroundAgent => ({
+    taskId,
+    sessionId,
+    childSessionId: taskId,
+    activeRunId,
+    latestRunId: activeRunId,
+    latestEventSequence: 1,
+    currentActivity: {
+      run_id: activeRunId,
+      sequence: 5,
+      description: purpose,
+      purpose,
+      run_purpose: purpose,
+      operations: [],
+      active_tool_call_ids: []
+    },
+    spaceId: null,
+    agentRef: null,
+    command: "Helper",
+    status,
+    parentToolCallId: null,
+    parentStepToolCallId: null,
+    parentRunId: null,
+    parentTurnId: null,
+    createdAt: 1,
+    updatedAt: 1
+  });
+  const base = {
+    sessions: [],
+    running: false,
+    currentSessionId: "task",
+    currentRunId: null,
+    acceptedRunObservation: null
+  };
+  const worker = agent("worker", "task", "worker-run", "Reviewing acknowledgments");
+  const researcher = agent("research", "worker", "research-run", "Checking Gmail");
+  const blocked = agent("approver", "task", "approver-run", "Sending reply", "waiting");
+
+  expect(
+    conversationActivity({
+      state: {
+        ...base,
+        backgroundAgents: { rows: { "task:worker": worker, "worker:research": researcher } }
+      },
+      sessionId: "task",
+      runId: "task-run"
+    })
+  ).toEqual({
+    kind: "delegated",
+    childSessionId: "research",
+    runId: "research-run",
+    purpose: "Checking Gmail",
+    fallbackPurpose: null,
+    delegated: "running"
+  });
+  expect(
+    conversationActivity({
+      state: {
+        ...base,
+        backgroundAgents: { rows: { "task:worker": worker, "task:approver": blocked } }
+      },
+      sessionId: "task",
+      runId: "task-run"
+    })
+  ).toEqual({
+    kind: "delegated",
+    childSessionId: "approver",
+    runId: "approver-run",
+    purpose: "Sending reply",
+    fallbackPurpose: null,
+    delegated: "waiting"
+  });
 });

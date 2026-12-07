@@ -7,6 +7,7 @@ import {
   type SseError,
   Retry
 } from "effect/unstable/encoding/Sse"
+import { SERVER_EVENT_TYPE } from "../common/event-types.js"
 import { ServerEventSchema, isKnownServerEventType } from "../events/schema.js"
 import {
   ANONYMOUS_FRAME,
@@ -28,7 +29,7 @@ class EventTypeMismatch extends Data.TaggedError("EventTypeMismatch")<{
 
 class EventSequenceMismatch extends Data.TaggedError("EventSequenceMismatch")<{
   readonly frameId: string
-  readonly payloadSequence: number
+  readonly payloadSequence: number | undefined
 }> {}
 
 class InvalidSseId extends Data.TaggedError("InvalidSseId")<{
@@ -58,11 +59,17 @@ const validateServerEventFrame = Effect.fn("validateServerEventFrame")(function*
       payloadType: input.data.type
     })
   }
-  if (input.id.kind === SSE_FRAME_ID.identified && input.id.id !== String(input.data.seq)) {
-    return yield* new EventSequenceMismatch({
-      frameId: input.id.id,
-      payloadSequence: input.data.seq
-    })
+  if (
+    input.data.type !== SERVER_EVENT_TYPE.sessionRunActivity &&
+    input.id.kind === SSE_FRAME_ID.identified
+  ) {
+    const payloadSequence = typeof input.data.seq === "number" ? input.data.seq : undefined
+    if (input.id.id !== String(payloadSequence)) {
+      return yield* new EventSequenceMismatch({
+        frameId: input.id.id,
+        payloadSequence
+      })
+    }
   }
   return { id: input.id, event: input.data.type, data: input.data }
 })

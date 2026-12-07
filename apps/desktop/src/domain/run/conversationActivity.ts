@@ -8,7 +8,7 @@ import {
   selectAgentActivityRows
 } from "@/stores/background-agent-domain";
 import type { RunActivity } from "@arden-hq/protocol/chat";
-import { BACKGROUND_AGENT_STATUS } from "@/stores/activity-types";
+import { BACKGROUND_AGENT_STATUS, type BackgroundAgent } from "@/stores/activity-types";
 
 export type ConversationActivityState = Pick<
   State,
@@ -41,6 +41,43 @@ function sessionActivity(
     : undefined;
 }
 
+export type ConversationLiveSubject =
+  | { readonly kind: "idle" }
+  | {
+      readonly kind: "own";
+      readonly runId: string;
+      readonly purpose: string | null;
+      readonly activeTools: boolean;
+      readonly delegated: ReturnType<typeof delegatedWorkState>;
+    }
+  | {
+      readonly kind: "delegated";
+      readonly childSessionId: string;
+      readonly runId: string | null;
+      readonly purpose: string | null;
+      readonly fallbackPurpose: string | null;
+      readonly delegated: NonNullable<ReturnType<typeof delegatedWorkState>>;
+    };
+
+function pickDelegatedAgent(
+  agents: readonly BackgroundAgent[],
+  delegated: NonNullable<ReturnType<typeof delegatedWorkState>>
+): BackgroundAgent | undefined {
+  if (delegated === "waiting") {
+    return agents.find((agent) => agent.status === BACKGROUND_AGENT_STATUS.waiting);
+  }
+  const active = agents.filter((agent) => agent.status === BACKGROUND_AGENT_STATUS.running);
+  if (active.length === 0) return agents[0];
+  const parentSessions = new Set(active.map((agent) => agent.sessionId));
+  const leaves = active.filter(
+    (agent) => agent.childSessionId === null || !parentSessions.has(agent.childSessionId)
+  );
+  const pool = leaves.length > 0 ? leaves : active;
+  const hasPurpose = (agent: BackgroundAgent): boolean =>
+    agent.currentActivity?.run_id === agent.activeRunId && Boolean(agent.currentActivity?.purpose);
+  return pool.find(hasPurpose) ?? pool.find((agent) => agent.activeRunId !== undefined) ?? pool[0];
+}
+
 export function conversationActivity({
   state,
   sessionId,
@@ -49,39 +86,48 @@ export function conversationActivity({
   readonly state: ConversationActivityState;
   readonly sessionId: string | null;
   readonly runId: string | null;
-}): {
-  readonly purpose: string | null;
-  readonly remainingWork: boolean;
-  readonly delegatedRunId: string | null;
-  readonly delegated: ReturnType<typeof delegatedWorkState>;
-} {
+}): ConversationLiveSubject {
+  if (sessionId === null) return { kind: "idle" };
   const own = sessionActivity(state, sessionId, runId);
-  if (sessionId === null)
-    return {
-      purpose: null,
-      delegatedRunId: null,
-      remainingWork: false,
-      delegated: undefined
-    };
+  const ownWorking = (own?.active_tool_call_ids?.length ?? 0) > 0;
+  const ownCaptionedTool = (own?.operations ?? []).some((op) => op.text !== null);
   const rows = selectAgentActivityRows(state);
   const agents = agentsWorkingFor(rows, sessionId, "nearest");
-  const active = agents.filter((agent) => agent.status === BACKGROUND_AGENT_STATUS.running);
-  const child =
-    active.find(
-      (agent) =>
-        agent.currentActivity?.run_id === agent.activeRunId && agent.currentActivity?.purpose
-    ) ?? active.find((agent) => agent.activeRunId !== undefined);
-  const childPurpose =
-    child?.currentActivity?.run_id === child?.activeRunId
-      ? (child?.currentActivity?.purpose ?? null)
-      : null;
-  return {
-    purpose: own?.purpose ?? childPurpose,
-    delegatedRunId: runId === null && child?.activeRunId ? child.activeRunId : null,
-    remainingWork: (own?.active_tool_call_ids?.length ?? 0) > 0 || agents.length > 0,
-    delegated:
-      (own?.active_tool_call_ids?.length ?? 0) > 0
-        ? undefined
-        : delegatedWorkState({ rows, sessionId })
-  };
+  const delegated = delegatedWorkState({ rows, sessionId });
+  if (runId !== null && (delegated === undefined ? ownWorking : ownCaptionedTool)) {
+    return {
+      kind: "own",
+      runId,
+      purpose: own?.purpose ?? null,
+      activeTools: true,
+      delegated
+    };
+  }
+  if (delegated !== undefined) {
+    const child = pickDelegatedAgent(agents, delegated);
+    if (child !== undefined) {
+      const childPurpose =
+        child.currentActivity?.run_id === child.activeRunId
+          ? (child.currentActivity?.purpose ?? null)
+          : null;
+      return {
+        kind: "delegated",
+        childSessionId: child.childSessionId ?? child.taskId,
+        runId: child.activeRunId ?? null,
+        purpose: childPurpose,
+        fallbackPurpose: own?.purpose ?? null,
+        delegated
+      };
+    }
+  }
+  if (runId !== null) {
+    return {
+      kind: "own",
+      runId,
+      purpose: own?.purpose ?? null,
+      activeTools: false,
+      delegated: undefined
+    };
+  }
+  return { kind: "idle" };
 }

@@ -78,6 +78,10 @@ const withCalls = (
   ...e,
   target: { kind: RUN_ACTIVITY_TARGET.calls, tool_call_ids }
 })
+const asRunTarget = (e: RunActivityEvent): RunActivityEvent => ({
+  ...e,
+  target: { kind: RUN_ACTIVITY_TARGET.run }
+})
 
 const mergeDelta = <E extends Extract<EphemeralEvent, { readonly delta: string }>>(
   prev: Retained,
@@ -151,34 +155,60 @@ const pruneSettled = (
   let settled = replaced
   if (ev.type === T.toolCallResult) settled = [ev.tool_call_id]
   else if (ev.type === T.modelResponseReset) settled = ev.tool_call_ids
+  let promotedRunActivity: Retained | undefined
   const kept = records.flatMap((c) => {
     const ce = c.record.event
     if (ce.type !== T.runActivity) return [c]
     const calls = callIdsOf(ce)
-    if (calls === undefined) return ev.type === T.runActivity && replaced === undefined ? [] : [c]
+    if (calls === undefined) return ev.type === T.runActivity ? [] : [c]
     if (settled === undefined) return [c]
     const ids = calls.filter((id) => !settled.includes(id))
-    if (ids.length === 0) return []
+    if (ids.length === 0) {
+      if (
+        ev.type === T.toolCallResult &&
+        (promotedRunActivity === undefined ||
+          c.record.sequence > promotedRunActivity.record.sequence)
+      ) {
+        promotedRunActivity = retain({ ...c.record, event: asRunTarget(ce) })
+      }
+      return []
+    }
     return ids.length === calls.length ? [c] : [retain({ ...c.record, event: withCalls(ce, ids) })]
   })
+  const newestRunActivitySeq = kept.reduce(
+    (max, c) =>
+      c.record.event.type === T.runActivity && callIdsOf(c.record.event) === undefined
+        ? Math.max(max, c.record.sequence)
+        : max,
+    -1
+  )
+  const retained =
+    promotedRunActivity === undefined || promotedRunActivity.record.sequence <= newestRunActivitySeq
+      ? kept
+      : [
+          ...kept.filter(
+            (c) => c.record.event.type !== T.runActivity || callIdsOf(c.record.event) !== undefined
+          ),
+          promotedRunActivity
+        ]
   if (ev.type === T.textMessageEnd || ev.type === T.reasoningMessageEnd) {
-    if (ev.closure.kind === MESSAGE_CLOSURE.abandoned) return kept
+    if (ev.closure.kind === MESSAGE_CLOSURE.abandoned) return retained
     const target = ev.type === T.textMessageEnd ? T.textMessageContent : T.reasoningMessageContent
-    return kept.filter(
+    return retained.filter(
       (c) => c.record.event.type !== target || c.record.event.message_id !== ev.message_id
     )
   }
   if (ev.type === T.toolCallResult) {
-    return kept.filter(
+    return retained.filter(
       (c) =>
         (c.record.event.type !== T.toolCallOutputDelta &&
           c.record.event.type !== T.toolCallProgress) ||
         c.record.event.tool_call_id !== ev.tool_call_id
     )
   }
-  if (ev.type !== T.modelResponseReset) return kept
+  if (ev.type !== T.modelResponseReset) return retained
   const [msgIds, callIds] = [new Set(ev.message_ids), new Set(ev.tool_call_ids)]
-  return kept.filter(({ record: { event: ce } }) => {
+  return retained.filter(({ record: { event: ce } }) => {
     switch (ce.type) {
       case T.textMessageContent:
       case T.reasoningMessageContent:
@@ -322,8 +352,11 @@ export const reduceActiveProjection = (
           : current?.activity?.operations.map((o) => o.id)
       )
       const ids = callIds.filter((id) => activeIds.has(id))
-      if (ids.length === 0) return current
-      record = { ...record, event: withCalls(record.event, ids) }
+      if (ids.length === 0 && activeIds.size > 0) return current
+      record = {
+        ...record,
+        event: ids.length === 0 ? asRunTarget(record.event) : withCalls(record.event, ids)
+      }
     }
   }
   if (current?.kind === ACTIVE_PROJECTION.terminal && record.sequence <= current.throughSequence)

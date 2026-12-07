@@ -17,7 +17,12 @@ import { pendingConnectionFromEvent } from "@/domain/approval/connectionSnapshot
 import { toolDisplay, type ToolFacts } from "@/domain/tool-display";
 import { getState, setState } from "@/stores/index";
 import { activityItemsOf } from "@/stores/activity-item";
-import { runActivityOf, sessionActivityOf } from "@/stores/background-agent-domain";
+import {
+  isStaleLiveSessionActivity,
+  recordLiveSessionActivity,
+  runActivityOf,
+  sessionActivityOf
+} from "@/stores/background-agent-domain";
 import { LIVE_WORK_TAIL_ITEMS, normalizeTodoItems } from "@/stores/live-transcript";
 import {
   isCurrentRunIdentity,
@@ -134,6 +139,7 @@ function applyActivityEvent(
   if (event.type === "run_activity" && event.run_id !== state.currentRunId) return;
   const session = selectSettledSession(state);
   if (!session) return;
+  if (isStaleLiveSessionActivity(session.session_id, state.currentRunId, event.seq)) return;
   const activity = runActivityOf(session.current_activity);
   const current =
     activity?.run_id === state.currentRunId
@@ -142,6 +148,11 @@ function applyActivityEvent(
   const next = reduceRunActivity(current, { event, sequence: event.seq, fromOtherRun: false });
   if (next === current) return;
   const view = runActivityView(next);
+  const liveUpdate =
+    view === undefined
+      ? { kind: SESSION_ACTIVITY.idle, run_id: state.currentRunId, sequence: event.seq }
+      : sessionActivityOf(view);
+  recordLiveSessionActivity(session.session_id, liveUpdate);
   state.patchSession({
     ...session,
     run:
@@ -153,7 +164,8 @@ function applyActivityEvent(
             turn_id: state.currentTurnId,
             status: RUN_STATUS.running
           },
-    current_activity: view === undefined ? { kind: SESSION_ACTIVITY.idle } : sessionActivityOf(view)
+    current_activity:
+      liveUpdate.kind === SESSION_ACTIVITY.running ? liveUpdate : { kind: SESSION_ACTIVITY.idle }
   });
 }
 
