@@ -2,6 +2,7 @@ const { parseJsonText } = require("./unknown.cjs");
 const { cloneJson, isPlainObject, validateJson } = require("./credential-vault-values.cjs");
 
 const FORMAT_VERSION = 1;
+const SHARD_FORMAT_VERSION = 2;
 const MAX_ENTRIES = 128;
 const MAX_REFERENCE_LENGTH = 256;
 const MAX_BINDING_LENGTH = 16_384;
@@ -10,10 +11,22 @@ const MAX_SECRET_LENGTH = 16_384;
 const REFERENCE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 const SECRET_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/;
 
+const SHARD_KIND = Object.freeze({
+  oauth: "oauth",
+  clients: "clients",
+  transport: "transport",
+  documents: "documents"
+});
+
+/** @typedef {(typeof SHARD_KIND)[keyof typeof SHARD_KIND]} ShardKind */
 /** @typedef {{ credentialKey: string, binding: string }} OAuthTarget */
 /** @typedef {{ secretKey: string, binding: string }} TransportTarget */
 /** @typedef {{ documentKey: string, binding: string }} DocumentTarget */
 /** @typedef {{ clientIdReference: string, clientSecretReference: string }} ClientReference */
+/** @typedef {{ version: number, kind: "oauth", target: OAuthTarget, credentials: unknown }} OAuthShard */
+/** @typedef {{ version: number, kind: "clients", reference: ClientReference, client: { clientId: string, clientSecret: string } }} ClientShard */
+/** @typedef {{ version: number, kind: "transport", target: TransportTarget, secrets: Record<string, string> }} TransportShard */
+/** @typedef {{ version: number, kind: "documents", target: DocumentTarget, value: unknown }} DocumentShard */
 /**
  * @typedef {{
  *   version: number,
@@ -39,15 +52,6 @@ const CREDENTIAL_VAULT_ERROR_CODE = Object.freeze({
   operation: "operation",
   invalid: "invalid",
   identity: "identity"
-});
-
-/** @type {Readonly<VaultState>} */
-const EMPTY_STATE = Object.freeze({
-  version: FORMAT_VERSION,
-  oauth: Object.freeze([]),
-  clients: Object.freeze([]),
-  transport: Object.freeze([]),
-  documents: Object.freeze([])
 });
 
 class CredentialVaultError extends Error {
@@ -121,6 +125,58 @@ function parseState(value) {
   assertUnique(transport.map((entry) => entry.target.secretKey));
   assertUnique(documents.map((entry) => entry.target.documentKey));
   return { version: FORMAT_VERSION, oauth, clients, transport, documents };
+}
+
+/** @param {unknown} value @returns {OAuthShard} */
+function parseOAuthShard(value) {
+  requireExactObject(value, ["version", "kind", "target", "credentials"]);
+  if (value.version !== SHARD_FORMAT_VERSION || value.kind !== SHARD_KIND.oauth)
+    throw new CredentialVaultError("corrupt");
+  return {
+    version: SHARD_FORMAT_VERSION,
+    kind: SHARD_KIND.oauth,
+    target: parseOAuthTarget(value.target),
+    credentials: parseOAuthCredentials(value.credentials)
+  };
+}
+
+/** @param {unknown} value @returns {ClientShard} */
+function parseClientShard(value) {
+  requireExactObject(value, ["version", "kind", "reference", "client"]);
+  if (value.version !== SHARD_FORMAT_VERSION || value.kind !== SHARD_KIND.clients)
+    throw new CredentialVaultError("corrupt");
+  return {
+    version: SHARD_FORMAT_VERSION,
+    kind: SHARD_KIND.clients,
+    reference: parseClientReference(value.reference),
+    client: parseClient(value.client)
+  };
+}
+
+/** @param {unknown} value @returns {TransportShard} */
+function parseTransportShard(value) {
+  requireExactObject(value, ["version", "kind", "target", "secrets"]);
+  if (value.version !== SHARD_FORMAT_VERSION || value.kind !== SHARD_KIND.transport)
+    throw new CredentialVaultError("corrupt");
+  return {
+    version: SHARD_FORMAT_VERSION,
+    kind: SHARD_KIND.transport,
+    target: parseTransportTarget(value.target),
+    secrets: parseTransportSecrets(value.secrets)
+  };
+}
+
+/** @param {unknown} value @returns {DocumentShard} */
+function parseDocumentShard(value) {
+  requireExactObject(value, ["version", "kind", "target", "value"]);
+  if (value.version !== SHARD_FORMAT_VERSION || value.kind !== SHARD_KIND.documents)
+    throw new CredentialVaultError("corrupt");
+  return {
+    version: SHARD_FORMAT_VERSION,
+    kind: SHARD_KIND.documents,
+    target: parseDocumentTarget(value.target),
+    value: parseDocument(value.value)
+  };
 }
 
 /** @param {unknown} value @returns {OAuthTarget} */
@@ -276,18 +332,22 @@ function assertUnique(values) {
 module.exports = {
   CREDENTIAL_VAULT_ERROR_CODE,
   CredentialVaultError,
-  EMPTY_STATE,
-  FORMAT_VERSION,
+  MAX_ENTRIES,
+  SHARD_FORMAT_VERSION,
+  SHARD_KIND,
   assertSameBinding,
-  invalid,
   parseClient,
   parseClientReference,
+  parseClientShard,
   parseDocument,
+  parseDocumentShard,
   parseDocumentTarget,
   parseOAuthCredentials,
+  parseOAuthShard,
   parseOAuthTarget,
   parseState,
   parseTransportSecrets,
+  parseTransportShard,
   parseTransportTarget,
   sameReference
 };
