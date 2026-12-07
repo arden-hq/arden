@@ -16,5 +16,20 @@ export const threeDots = "[A-Za-z0-9)]\\.\\.\\.(?![A-Za-z.])"
 
 export const threeDotsMessage = 'Write the ellipsis as one character, "…", never three dots (docs/copy.md).'
 
+export const dotChain = " · "
+
+export const dotChainMessage =
+  'No chains of fragments joined by dots ("foo · bar"). Write one short plain sentence (docs/copy.md).'
+
+export const approvalWording = "\\bApprove or reject\\b"
+
+export const approvalWordingMessage =
+  'Permission decisions use "Allow once" and "Deny", never "Approve or reject" (docs/copy.md).'
+
+export const genericButtonLabel = "^\\s*(Continue|OK)\\s*$"
+
+export const genericButtonLabelMessage =
+  'A button names its result, never "Continue" or "OK" (docs/copy.md).'
+
 export const explainerMessage =
   "Names, sizes and states only: a line that explains what a control does or how a thing works is removed (docs/copy.md, House rules). Keep real guidance an interactive mode needs, an empty state that says what is empty, and errors."

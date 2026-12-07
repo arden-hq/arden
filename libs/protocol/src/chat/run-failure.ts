@@ -9,6 +9,8 @@ const IMAGE_TOO_LARGE = /image you provided requires \d+ patches|resize the imag
 
 const MODEL_UNAVAILABLE_NEXT = "Pick another model for this chat, then try again."
 const MODEL_UNAVAILABLE_FALLBACK = "The model server won't run this model."
+const TOOL_PERSISTENCE_FAILED_TEXT =
+  "Arden couldn't confirm whether the action went through. Check before trying again."
 
 export const providerSentence = (message: string): string | undefined => {
   const start = message.indexOf("{")
@@ -49,6 +51,12 @@ export const runFailureText = (
   code: string | null | undefined,
   message: string
 ): RunFailureText => {
+  if (code === CHAT_RUN_ERROR_CODE.toolPersistenceFailed)
+    return {
+      kind: RUN_FAILURE_TEXT.explained,
+      text: TOOL_PERSISTENCE_FAILED_TEXT,
+      detail: message
+    }
   if (code === CHAT_RUN_ERROR_CODE.modelUnavailable)
     return {
       kind: RUN_FAILURE_TEXT.explained,
@@ -62,6 +70,9 @@ export const runFailureText = (
     detail: message
   }
 }
+
+export const isRetryableRunFailure = (code: string | null | undefined): boolean =>
+  code !== CHAT_RUN_ERROR_CODE.toolPersistenceFailed
 
 export const inTaskWords = (reason: string): string =>
   reason

@@ -72,19 +72,21 @@ const serverRestart: RecoveryCause = {
   ending: "process_restarted"
 }
 
+const WAITING_APPROVAL_DETAIL = "Waiting for your decision. Allow once or Deny to continue."
+
 const lostOwner: RecoveryCause = {
   stopReason: "abandoned",
-  interruption: "The assistant run stopped without finishing.",
+  interruption: "Arden stopped before finishing.",
   errorCode: "run_interrupted",
-  approvalDetail: "This tool is waiting for approval. Approve or reject it to continue.",
+  approvalDetail: WAITING_APPROVAL_DETAIL,
   ending: "run_ended"
 }
 
 const allowanceEnded: RecoveryCause = {
   stopReason: "allowance_ended",
-  interruption: "The run stopped because its execution allowance ended.",
+  interruption: "Arden stopped because this task reached its run limit.",
   errorCode: "runner_error",
-  approvalDetail: "This tool is waiting for approval. Approve or reject it to continue.",
+  approvalDetail: WAITING_APPROVAL_DETAIL,
   ending: "run_ended"
 }
 

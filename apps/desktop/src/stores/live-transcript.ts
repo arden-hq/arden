@@ -13,6 +13,7 @@ import {
   TOOL_SOURCE,
   TOOL_TITLE,
   isRunTerminalEvent,
+  isRetryableRunFailure,
   runFailureText,
   type HistoryResponse,
   type InteractionSender,
@@ -621,6 +622,7 @@ export function applyLiveTranscriptEvent(
         turnId: event.turn_id,
         content: failed.text,
         detail: failed.kind === RUN_FAILURE_TEXT.explained ? failed.detail : null,
+        retryable: isRetryableRunFailure(event.code ?? undefined),
         suppressEntryMotion: replay
       });
     }

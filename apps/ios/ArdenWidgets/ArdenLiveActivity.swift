@@ -8,7 +8,7 @@ struct ArdenLiveActivity: Widget {
 
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ArdenActivityAttributes.self) { context in
-            LockScreenCard(state: context.state, accent: accent)
+            LockScreenCard(state: context.state, isStale: context.isStale, accent: accent)
                 .activityBackgroundTint(Color.black.opacity(0.45))
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
@@ -17,12 +17,14 @@ struct ArdenLiveActivity: Widget {
                     Mark().padding(.leading, WidgetMetrics.xs)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Counts(state: context.state, accent: accent)
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.trailing, WidgetMetrics.xs)
+                    if !context.isStale {
+                        Counts(state: context.state, accent: accent)
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.trailing, WidgetMetrics.xs)
+                    }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(context.state.line)
+                    Text(context.isStale ? "Open Arden to refresh" : context.state.line)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.white.opacity(0.75))
                         .lineLimit(1)
@@ -32,12 +34,18 @@ struct ArdenLiveActivity: Widget {
             } compactLeading: {
                 Mark()
             } compactTrailing: {
-                Text(context.state.needsYou > 0 ? "\(context.state.needsYou)" : "\(context.state.working)")
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(context.state.needsYou > 0 ? accent : .white)
+                if context.isStale {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.75))
+                } else {
+                    Text(context.state.needsYou > 0 ? "\(context.state.needsYou)" : "\(context.state.working)")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(context.state.needsYou > 0 ? accent : .white)
+                }
             } minimal: {
-                if context.state.needsYou > 0 {
+                if !context.isStale && context.state.needsYou > 0 {
                     Text("\(context.state.needsYou)")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(accent)
@@ -52,6 +60,7 @@ struct ArdenLiveActivity: Widget {
 
 private struct LockScreenCard: View {
     let state: ArdenActivityAttributes.ContentState
+    let isStale: Bool
     let accent: Color
 
     var body: some View {
@@ -60,12 +69,18 @@ private struct LockScreenCard: View {
                 Mark()
                 Text("Arden").font(.subheadline.weight(.semibold))
             }
-            Counts(state: state, accent: accent)
-                .font(.subheadline.weight(.medium))
-            Text(state.line)
-                .font(.footnote)
-                .foregroundStyle(.white.opacity(0.65))
-                .lineLimit(1)
+            if isStale {
+                Text("Open Arden to refresh")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.75))
+            } else {
+                Counts(state: state, accent: accent)
+                    .font(.subheadline.weight(.medium))
+                Text(state.line)
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.65))
+                    .lineLimit(1)
+            }
         }
         .foregroundStyle(.white)
         .padding(WidgetMetrics.lg)

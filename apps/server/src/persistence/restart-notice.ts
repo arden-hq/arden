@@ -4,7 +4,7 @@ import { withoutErrorClass } from "@arden-hq/std/errors"
 export { RESTART_INTERRUPTION }
 
 export const RESTART_APPROVAL_DETAIL =
-  "This tool was waiting for approval when Arden restarted. Approve or reject it to continue."
+  "Arden was waiting for your decision when it restarted. Allow once or Deny to continue."
 
 export function inArdenWords(text: string): string
 export function inArdenWords(text: string | null): string | null

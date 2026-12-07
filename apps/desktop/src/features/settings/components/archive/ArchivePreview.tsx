@@ -228,10 +228,9 @@ function ArchivedChatPreview({
             {[
               `Archived ${archivedWhen(session.archived_at)}`,
               session.message_count === 0
-                ? "No messages"
-                : countOf(session.message_count, "message"),
-              "Read-only"
-            ].join(" · ")}
+                ? "no messages"
+                : countOf(session.message_count, "message")
+            ].join(", ")}
           </Text>
         </Stack>
 
@@ -367,9 +366,8 @@ function ArchivedSpacePreview({
         <Text as="span" size="detail" tone="muted">
           {[
             archivedAt === null ? "Archived Space" : `Archived ${archivedWhen(archivedAt)}`,
-            countOf(chats.length, "archived chat"),
-            "Read-only"
-          ].join(" · ")}
+            countOf(chats.length, "archived chat")
+          ].join(", ")}
         </Text>
 
         {action.error && <SettingsError title="Couldn’t finish" message={action.error} />}
@@ -395,7 +393,7 @@ function ArchivedSpacePreview({
                   sub={[
                     `Archived ${archivedWhen(chat.archived_at)}`,
                     countOf(chat.message_count, "message")
-                  ].join(" · ")}
+                  ].join(", ")}
                   onOpen={() => onOpenChat(chat)}
                 />
               ))}
@@ -447,10 +445,7 @@ function ArchivedMemoryPreview({
             {page.path}
           </Badge>
           <Text as="span" size="detail" tone="muted">
-            {[
-              updatedAt === null ? "Archived" : `Archived ${archivedWhen(updatedAt)}`,
-              "Read-only"
-            ].join(" · ")}
+            {updatedAt === null ? "Archived" : `Archived ${archivedWhen(updatedAt)}`}
           </Text>
         </Stack>
 

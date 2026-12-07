@@ -307,10 +307,7 @@ export function rowMeta(item: InboxItem, lookup: InboxLookup = EMPTY_LOOKUP): In
         ...(item.run_count > 1 ? [{ text: runCountLabel(item.run_count), mono: false }] : [])
       ];
     case "incident":
-      return [
-        { text: "Delivery", mono: false },
-        { text: item.delivery_id, mono: true }
-      ];
+      return [{ text: "Delivery", mono: false }];
     case "plan_limit":
       return [
         { text: `Codex ${windowName(item)}`, mono: false },

@@ -182,7 +182,9 @@ export function ComputerControl({
         <ActivityPreviewGlow
           key="computer-glow"
           src={image.data_url}
-          active={status.mode !== COMPUTER_MODE.paused}
+          active={
+            status.mode !== COMPUTER_MODE.paused && status.activity !== COMPUTER_ACTIVITY.idle
+          }
           style={{
             left: drag.currentPosition.x,
             top: drag.currentPosition.y,

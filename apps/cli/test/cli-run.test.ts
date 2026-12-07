@@ -215,7 +215,7 @@ describe("starting the installed app", () => {
     expect(jsonLines(io.stdout())[0]).toMatchObject({
       error: {
         code: "server_unavailable",
-        message: `Arden did not start within 0 s: ${appAccess} names no running server`
+        message: "Arden did not start within 0 s. Open Arden and try again."
       }
     })
   })

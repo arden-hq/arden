@@ -107,7 +107,7 @@ export function statusRow(fields: Fields<StatusMessage>): StatusMessage {
 }
 
 export function errorRow(
-  fields: Fields<ErrorMessage> & Pick<ErrorMessage, "detail">
+  fields: Fields<ErrorMessage> & Pick<ErrorMessage, "detail" | "retryable">
 ): ErrorMessage {
   return { ...UNSOURCED, turn: null, ...fields, role: UI_ROLE.error };
 }

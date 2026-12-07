@@ -598,7 +598,6 @@ export function MacStep({
         <div className="flex items-center justify-between gap-3 px-3 py-3">
           <div className="min-w-0">
             <div className="text-label font-medium text-ink">Open Arden at login</div>
-            <div className="text-metadata text-muted">Start Arden when you sign in</div>
           </div>
           <SwitchControl
             checked={openAtLogin ?? false}
@@ -611,7 +610,6 @@ export function MacStep({
         <div className="flex items-center justify-between gap-3 px-3 py-3">
           <div className="min-w-0">
             <div className="text-label font-medium text-ink">Keep awake while working</div>
-            <div className="text-metadata text-muted">Prevent sleep during active runs</div>
           </div>
           <SwitchControl
             checked={relayStatus?.keep_awake ?? true}

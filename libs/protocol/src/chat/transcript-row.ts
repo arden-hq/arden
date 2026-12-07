@@ -426,7 +426,8 @@ export type TranscriptStatusRow = typeof TranscriptStatusRowSchema.Type
 export const TranscriptErrorRowSchema = Schema.Struct({
   ...rowBaseFields,
   role: Schema.Literal(TRANSCRIPT_ROLE.error),
-  detail: NullableString
+  detail: NullableString,
+  retryable: Schema.Boolean
 })
 export type TranscriptErrorRow = typeof TranscriptErrorRowSchema.Type
 

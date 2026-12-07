@@ -1,10 +1,16 @@
 import {
+  approvalWording,
+  approvalWordingMessage,
+  dotChain,
+  dotChainMessage,
   explainerFooter,
   explainerGerund,
   explainerLead,
   explainerLimit,
   explainerMessage,
   explainerRestatement,
+  genericButtonLabel,
+  genericButtonLabelMessage,
   threeDots,
   threeDotsMessage
 } from "../../../tooling/copy-words.mjs";
@@ -22,7 +28,7 @@ const rowName = "/^(hint|sub|subtitle)$/";
 export default [
   {
     files: ["src/**/*.{ts,tsx}"],
-    ignores: ["src/**/*.test.{ts,tsx}", "src/dev/**", "src/features/onboarding/**"],
+    ignores: ["src/**/*.test.{ts,tsx}", "src/dev/**"],
     forbid: [
       anyText(explainerLead),
       anyText(explainerGerund),
@@ -38,5 +44,30 @@ export default [
     ignores: ["src/**/*.test.{ts,tsx}", "src/dev/**"],
     forbid: anyText(threeDots),
     message: threeDotsMessage
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/**/*.test.{ts,tsx}", "src/dev/**"],
+    forbid: [
+      `Literal:not([regex])[value=/${dotChain}/]`,
+      `TemplateElement[value.raw=/${dotChain}/]`,
+      `JSXText[value=/${dotChain}/]`
+    ].join(", "),
+    message: dotChainMessage
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/**/*.test.{ts,tsx}", "src/dev/**"],
+    forbid: anyText(approvalWording),
+    message: approvalWordingMessage
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/**/*.test.{ts,tsx}", "src/dev/**"],
+    forbid: [
+      `JSXElement[openingElement.name.name="Button"] > JSXText[value=/${genericButtonLabel}/]`,
+      `JSXElement[openingElement.name.name="Button"] > JSXExpressionContainer > Literal[value=/${genericButtonLabel}/]`
+    ].join(", "),
+    message: genericButtonLabelMessage
   }
 ];

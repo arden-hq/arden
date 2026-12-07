@@ -45,21 +45,10 @@ struct SettingsView: View {
                 if let presence = model.presence {
                     Section("This Mac") {
                         LabeledContent(presence.name) {
-                            HStack(spacing: Metrics.sm) {
-                                if presence.state == .online { StatusDot(color: .green) }
-                                Text(presence.state.words)
-                            }
+                            Text(presence.state.words)
                         }
                         .hidesRowSeparators()
-                        Toggle(isOn: $keepAwake) {
-                            VStack(alignment: .leading, spacing: Metrics.hair) {
-                                Text("Keep awake while Arden works")
-                                Text("So Arden can finish while you're away")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.bottom, Metrics.toggleOptical)
-                        }
+                        Toggle("Keep awake while Arden works", isOn: $keepAwake)
                         .hidesRowSeparators()
                         .onChange(of: keepAwake) { _, on in Task { await model.setKeepAwake(on) } }
                     }

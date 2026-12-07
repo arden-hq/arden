@@ -527,7 +527,7 @@ export const persistedRunFailure = (cause: Cause.Cause<unknown>): PersistedRunFa
     : { code, message }
 }
 
-const ABORTED_WITHOUT_TERMINAL = "The assistant run stopped without finishing."
+const ABORTED_WITHOUT_TERMINAL = "Arden stopped before finishing."
 
 const confirmRunTerminal = Effect.fn("ChatMessage.confirmRunTerminal")(function* (
   input: Pick<ChatRun, "runId">

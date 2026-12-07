@@ -191,7 +191,7 @@ export const receiptFromRun = (
     message:
       stopReason ??
       (detail.status === RUN_STATUS.completed
-        ? "Completed Run has no terminal result"
+        ? "Arden finished without returning an answer"
         : `Run ended with status ${detail.status}`)
   }
   return {

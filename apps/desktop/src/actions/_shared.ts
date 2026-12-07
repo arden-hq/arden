@@ -6,5 +6,7 @@ export function appendStatus(content: string): void {
 }
 
 export function appendError(content: string): void {
-  getState().appendLocalMessage(errorRow({ id: crypto.randomUUID(), content, detail: null }));
+  getState().appendLocalMessage(
+    errorRow({ id: crypto.randomUUID(), content, detail: null, retryable: true })
+  );
 }

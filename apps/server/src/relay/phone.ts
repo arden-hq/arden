@@ -197,11 +197,9 @@ const FALLBACK_FAILURE = "Your Mac couldn't do that."
 
 const failureMessage = (path: string, response: LoopbackResponse): string => {
   const body = response.body
-  if (Predicate.isObject(body)) {
-    for (const key of ["message", "detail"] as const) {
-      const value = key in body ? body[key] : undefined
-      if (typeof value === "string" && value.trim() !== "") return value
-    }
+  if (Predicate.isObject(body) && "message" in body) {
+    const value = body.message
+    if (typeof value === "string" && value.trim() !== "") return value
   }
   switch (response.status) {
     case 503:

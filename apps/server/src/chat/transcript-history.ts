@@ -4,6 +4,7 @@ import {
   RUNTIME_RUN,
   TRANSCRIPT_ROLE,
   TURN_ENDING,
+  isRetryableRunFailure,
   runFailureText,
   type CanonicalTranscript,
   type HistoryResponse,
@@ -127,7 +128,8 @@ export function projectHistoryTranscript(
           turn: null
         }),
         role: TRANSCRIPT_ROLE.error,
-        detail: failed.kind === RUN_FAILURE_TEXT.explained ? failed.detail : null
+        detail: failed.kind === RUN_FAILURE_TEXT.explained ? failed.detail : null,
+        retryable: isRetryableRunFailure(shell.ending.code)
       }
     ]
   })

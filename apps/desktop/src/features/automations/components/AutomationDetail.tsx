@@ -11,13 +11,7 @@ import { automationMenuEntries } from "@/actions/automationMenu";
 import { fetchAutomations } from "@/actions/automations";
 import { openRunApprovalAt } from "@/actions/run-approvals";
 import type { Automation, AutomationRun } from "@/api/types";
-import {
-  DetailCrumb,
-  DetailIntro,
-  DetailNote,
-  DetailSummary,
-  MetaText
-} from "@/components/layout/DetailText";
+import { DetailIntro, DetailNote, DetailSummary, MetaText } from "@/components/layout/DetailText";
 import { EditableTitle } from "@/components/layout/EditableTitle";
 import {
   Card,
@@ -41,7 +35,7 @@ import {
   runningSince,
   waitingOn
 } from "@/domain/automation/automationFacts";
-import { isInternalAutomation, originAutomationId } from "@/domain/automation/automationFilters";
+import { originAutomationId } from "@/domain/automation/automationFilters";
 import { UNTITLED_AUTOMATION_NAME } from "@/domain/automation/automationName";
 import { triggerSummary } from "@/domain/automation/triggerSchedule";
 import {
@@ -263,14 +257,10 @@ export function AutomationDetail({
         .join("|") || "empty";
   }
   const pendingApprovals = automation?.pending_approvals;
-  let crumb = "automations / yours";
-  if (!automation) crumb = "automations / new";
-  else if (isInternalAutomation(automation)) crumb = "automations / system";
 
   return (
     <SurfacePage kind="editor" labelledBy="automation-detail-title">
       <SurfaceHead
-        back={<DetailCrumb>{crumb}</DetailCrumb>}
         title={
           <EditableTitle
             id="automation-detail-title"

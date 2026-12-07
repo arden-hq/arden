@@ -95,8 +95,9 @@ const DICTATION_OPTIONS: ReadonlyArray<{
   { value: "openai", label: "OpenAI" },
   { value: "mac", label: "On this Mac" }
 ];
-const SERVER_STATUS: Record<ServerHealth, { readonly word: string; readonly tone?: "bad" }> = {
-  works: { word: "In use" },
+const SERVER_STATUS: Partial<
+  Record<ServerHealth, { readonly word: string; readonly tone?: "bad" }>
+> = {
   unreachable: { word: "Unreachable", tone: "bad" },
   key_refused: { word: "Key refused", tone: "bad" }
 };
@@ -209,12 +210,13 @@ function ProvidersSection({
         />
         {servers.map((server) => {
           const health = serverHealth(server);
+          const status = SERVER_STATUS[health];
           return (
             <ModelRow
               key={server.id}
               title={server.group}
               sub={serverRowDetail(server, health)}
-              status={<ModelStatus {...SERVER_STATUS[health]} />}
+              status={status === undefined ? undefined : <ModelStatus {...status} />}
               end={
                 <Button
                   size="sm"

@@ -229,7 +229,7 @@ export function filterAndSortChats({
       name,
       nameRanges: hit !== undefined && hit.name_ranges.length > 0 ? hit.name_ranges : undefined,
       tag: sid === null ? undefined : spaceNames.get(sid),
-      line: parts.join(" · "),
+      line: parts.join(", "),
       messageMatch,
       preview: { kind: "chat", session }
     };
@@ -276,7 +276,7 @@ export function filterAndSortSpaces({
     return {
       id: space.space_id,
       name: space.name,
-      line: parts.join(" · "),
+      line: parts.join(", "),
       preview: { kind: "space", space }
     };
   });
@@ -319,7 +319,7 @@ export function filterAndSortMemory({
       name: page.title,
       tag: page.path,
       tagMono: true,
-      line: [excerpt, when].filter(Boolean).join(" · "),
+      line: [excerpt, when].filter(Boolean).join(" — "),
       preview: { kind: "memory", page }
     };
   });

@@ -130,6 +130,25 @@ describe("relay push", () => {
     ])
   })
 
+  it("uses Work stopped instead of Finished when a failed notice has no preview text", async () => {
+    const world = makeWorld({ seeded: true })
+    const sent: Array<PushNotice> = []
+    world.notices = [
+      notice("fail-1", {
+        key: "fail:1",
+        record: "entity",
+        status: "failed",
+        purpose: null,
+        text: "",
+        chatSessionId: "space-chat"
+      })
+    ]
+    world.onSend = (pushed) => sent.push(pushed)
+    await world.reconcile()
+    expect(sent[0]?.news).toBe("stopped")
+    expect(sent[0]?.body).toBe("Work stopped")
+  })
+
   it("a question collapses on the question, and an approval on its call in its run", async () => {
     const world = makeWorld({ seeded: true })
     const sent: Array<PushNotice> = []

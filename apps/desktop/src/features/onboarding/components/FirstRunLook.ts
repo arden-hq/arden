@@ -24,9 +24,7 @@ export const INSTANT: Transition = { duration: 0 };
 
 export const BEAT = {
   mark: MOTION.fast,
-  title: HOLD.tourDelay,
-  subtitle: MOTION.snap,
-  action: HOLD.aim
+  title: HOLD.tourDelay
 } as const;
 
 export const STEP_TRAVEL = DISTANCE.contentSwap;

@@ -198,7 +198,7 @@ const startAppInBackground = async (
     await sleep(launcher.pollMs)
   }
   throw new ServerUnavailableError(
-    `Arden did not start within ${Math.round(launcher.timeoutMs / 1_000)} s: ${join(folder, CLI_ACCESS_FILE)} names no running server`
+    `Arden did not start within ${Math.round(launcher.timeoutMs / 1_000)} s. Open Arden and try again.`
   )
 }
 

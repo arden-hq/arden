@@ -2,7 +2,6 @@ import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { formatClock } from "@arden-hq/std/time";
 import { LoadingOrb } from "@/components/domain/space-mark/LoadingOrb";
-import { Sparkles } from "@/components/icons";
 import { IconTile } from "@/components/layout/IconTile";
 import { ServiceColumn } from "@/components/layout/StatusLayout";
 import { Text } from "@/components/layout/Text";
@@ -31,7 +30,6 @@ import {
 import { MONTH_LABELS } from "@/lib/format/calendarWords";
 import { LOADER_EXIT_TRANSITION, MOTION, ROUTE_FADE_TRANSITION } from "@/lib/motion/tokens";
 import { useTimeout } from "@/lib/react/useTimeout";
-import { ICON } from "@/lib/theme/icons";
 
 const BACK_NOTE_MS = 2_000;
 
@@ -226,9 +224,6 @@ export function ServiceCantStart({
   return (
     <ViewFill place="screen" announce="alert">
       <ServiceColumn entrance>
-        <IconTile>
-          <Sparkles size={ICON.XL} />
-        </IconTile>
         <Text as="h1" size="display" tone="ink" wrap="balance">
           {copy.title}
         </Text>

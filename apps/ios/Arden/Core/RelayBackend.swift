@@ -227,7 +227,7 @@ final class RelayBackend: Backend {
             let response = try await client.request(method, path)
             guard (200..<300).contains(response.status) else {
                 let message = (try? JSONDecoder().decode(Wire.Rejection.self, from: response.body))?.message
-                throw BackendError.rejected(message ?? "The Mac couldn't do that (\(response.status)). Try again.")
+                throw BackendError.rejected(message ?? Self.statusMessage(response.status))
             }
             return response.body
         } catch let failure as RelayClient.Failure {
@@ -278,11 +278,29 @@ final class RelayBackend: Backend {
         return !nonRefetchEventTypes.contains(type)
     }
 
+    private static func statusMessage(_ status: Int) -> String {
+        switch status {
+        case 404: "That's no longer there."
+        case 409: "That was already handled."
+        case 503: "Arden on your Mac isn't ready right now. Try again."
+        default: "Your Mac couldn't do that. Try again."
+        }
+    }
+
     private static func backendError(_ failure: RelayClient.Failure) -> BackendError {
         switch failure {
         case .macUnreachable, .connectionLost: .macUnreachable
         case .revoked: .rejected("This iPhone was removed on the Mac. Pair again to reconnect.")
-        case .relay(let message): .rejected(message)
+        case .relay(let code):
+            switch code {
+            case "mac_offline": .macUnreachable
+            case "bad_signature", "auth_failed":
+                .rejected("Couldn't verify this iPhone with your Mac. Pair again to reconnect.")
+            case "rate_limited":
+                .rejected("Too many requests right now. Try again in a moment.")
+            default:
+                .rejected("Couldn't reach your Mac. Try again.")
+            }
         case .badMessage: .rejected("Couldn't read the Mac's answer. Try again.")
         }
     }

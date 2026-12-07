@@ -14,7 +14,7 @@ import { getGitHubConnection, listMcpPresets, listMcpServers } from "@/api/mcp";
 import { getModelEndpointsApi } from "@/api/modelEndpoints";
 import { getRelayStatusApi, type RelayStatus } from "@/api/relay";
 import { ArdenMark } from "@/components/brand/ArdenMark";
-import { Check, ChevronLeft, ShieldCheck } from "@/components/icons";
+import { Check, ChevronLeft } from "@/components/icons";
 import { BareButton, Button } from "@/components/ui/Button";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { StageGrain } from "@/components/workspace/StageGrain";
@@ -92,7 +92,7 @@ const STEP_BY_ID: Record<SetupStep, StepSpec> = {
     id: "mac",
     railLabel: "This Mac",
     heading: "Set up this Mac",
-    subtitle: "Startup behavior and global shortcuts.",
+    subtitle: "",
     optional: true
   },
   permissions: {
@@ -112,8 +112,8 @@ const STEP_BY_ID: Record<SetupStep, StepSpec> = {
   appearance: {
     id: "appearance",
     railLabel: "Appearance",
-    heading: "Make it yours",
-    subtitle: "Pick your theme and accent color.",
+    heading: "Appearance",
+    subtitle: "",
     optional: true
   }
 };
@@ -209,22 +209,14 @@ function IntroView({ onStart }: { readonly onStart: () => void }): React.JSX.Ele
       >
         Arden
       </motion.h1>
-      <motion.p
-        className="relative z-[var(--z-raised)] m-0 mt-2.5 max-w-xs text-body text-muted"
-        initial={reduced ? false : { opacity: 0, y: 6 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={rise(BEAT.subtitle)}
-      >
-        Your local-first workspace for Mac.
-      </motion.p>
       <motion.div
         className="relative z-[var(--z-raised)] mt-7"
         initial={reduced ? false : { opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={rise(BEAT.action)}
+        transition={rise(BEAT.title)}
       >
         <Button variant="primary" size="lg" className="px-6" onClick={onStart}>
-          Get started
+          Set up Arden
         </Button>
       </motion.div>
     </motion.div>
@@ -297,7 +289,7 @@ function permissionsSummary(
   const granted = ONBOARDING_PERMISSIONS.filter(
     (perm) => snapshot.permissions.find((entry) => entry.id === perm.id)?.status === "granted"
   ).length;
-  return granted > 0 ? `${modeLabel} · ${granted} allowed` : modeLabel;
+  return granted > 0 ? `${modeLabel}, ${granted} allowed` : modeLabel;
 }
 
 function connectionsSummary(data: OnboardingConnectionsData | undefined): string {
@@ -408,7 +400,8 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
   const model = modelSummary(chatGptConnected, servers);
   const activeStep: SetupStep = step === "intro" ? "model" : step;
   const spec = STEP_BY_ID[activeStep];
-  const isLast = activeStep === "appearance";
+  const nextStep = SETUP_STEPS[STEP_INDEX[activeStep] + 1];
+  const isLast = nextStep === undefined;
   const nextDisabled = (activeStep === "model" || isLast) && !model.hasModel;
 
   const moveStep = (next: FirstRunStep) => {
@@ -507,11 +500,11 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
   const summaries: Record<SetupStep, string> = {
     model: model.label,
     mac: openAtLogin
-      ? `At login · ${ASIDE_CHORD_LABEL[asideChord]}`
+      ? `At login, ${ASIDE_CHORD_LABEL[asideChord]}`
       : `Aside ${ASIDE_CHORD_LABEL[asideChord]}`,
     permissions: permissionsSummary(approvalModeOf(approval.mode ?? "safe").label, permSnapshot),
     connections: connectionsSummary(connectionsQuery.data),
-    appearance: `${THEME_LABEL[theme]} · ${ACCENT_PALETTES.find((entry) => entry.id === accent)?.name ?? "Slate"}`
+    appearance: `${THEME_LABEL[theme]}, ${ACCENT_PALETTES.find((entry) => entry.id === accent)?.name ?? "Slate"}`
   };
 
   return (
@@ -594,11 +587,6 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
                   })}
                 </nav>
               </EdgeScroll>
-
-              <div className="mt-auto flex items-center gap-1.5 px-2.5 pt-3 text-metadata text-muted">
-                <ShieldCheck size={ICON.XS} className="shrink-0" />
-                <span>Stored on this Mac</span>
-              </div>
             </aside>
 
             <div className="relative isolate my-[var(--stage-inset)] mr-[var(--stage-inset)] flex min-w-0 flex-1 flex-col overflow-hidden rounded-stage bg-bg shadow-[var(--stage-shadow)]">
@@ -611,7 +599,9 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
                       <h2 className="m-0 text-ink" style={SERIF_STEP}>
                         {spec.heading}
                       </h2>
-                      <p className="m-0 mt-1 text-label text-muted">{spec.subtitle}</p>
+                      {spec.subtitle !== "" && (
+                        <p className="m-0 mt-1 text-label text-muted">{spec.subtitle}</p>
+                      )}
                     </div>
 
                     <EdgeScroll look="peek" className="pr-1">
@@ -682,7 +672,7 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
                     disabled={nextDisabled || restarting}
                     onClick={goNext}
                   >
-                    {isLast ? "Open Arden" : "Continue"}
+                    {nextStep === undefined ? "Open Arden" : `Next: ${nextStep.railLabel}`}
                   </Button>
                 </div>
               </footer>

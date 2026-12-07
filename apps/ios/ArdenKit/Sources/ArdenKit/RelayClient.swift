@@ -652,7 +652,7 @@ public actor RelayClient {
         if header["code"] as? String == "auth_failed", header["message"] as? String == "unknown device" {
             throw Failure.revoked
         }
-        throw Failure.relay(header["message"] as? String ?? "Relay error")
+        throw Failure.relay(header["code"] as? String ?? "relay_error")
     }
 
 

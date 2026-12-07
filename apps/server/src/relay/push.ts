@@ -24,6 +24,17 @@ import type { Loopback, MacIdentity } from "./ports.js"
 type PushNoticeKind = typeof MOBILE_ASK.approval | typeof MOBILE_ASK.question | "finished"
 type PushNews = "finished" | "stopped" | "posted"
 
+const fallbackPushBody = (news: PushNews): string => {
+  switch (news) {
+    case "stopped":
+      return "Work stopped"
+    case "posted":
+      return "New message"
+    case "finished":
+      return "Finished"
+  }
+}
+
 export interface PushNotice {
   readonly key: string
   readonly kind: PushNoticeKind
@@ -214,7 +225,7 @@ const unnotified = Effect.fn("Push.unnotified")(function* (state: PushState, now
           key: notice.key,
           kind: "finished",
           title: notice.title === "" ? "Arden" : notice.title,
-          body: previewLine(notice.text) ?? "Finished",
+          body: previewLine(notice.text) ?? fallbackPushBody(news),
           sessionId: notice.chatSessionId,
           spaceId: notice.spaceId ?? undefined,
           collapseId:

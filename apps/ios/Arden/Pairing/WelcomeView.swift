@@ -54,7 +54,7 @@ struct WelcomeView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             Button("Cancel", role: .cancel) { pasted = "" }
-            Button("Continue") { accept(pasted) }
+            Button("Pair") { accept(pasted) }
         }
         .sheet(item: $offer) { offer in
             PairingConfirmView(offer: offer)

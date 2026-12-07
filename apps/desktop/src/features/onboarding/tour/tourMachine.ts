@@ -44,7 +44,7 @@ const TOUR_GROUPS: readonly GroupDef[] = [
       stop(
         "memory",
         "Memory",
-        "In the Arden menu. What I know about you. Edit or archive any of it."
+        "In the Arden menu. What Arden knows about you. Edit or archive any of it."
       ),
       stop("create", "New Space", "Starts a new Space, one place for one conversation.")
     ]
@@ -64,7 +64,7 @@ const TOUR_GROUPS: readonly GroupDef[] = [
     id: "talking",
     name: "Talking to Arden",
     stops: [
-      stop("composer", "Composer", "Write to me here. Enter sends."),
+      stop("composer", "Message", "Write to Arden here. Enter sends."),
       stop(
         "prompts",
         "Saved prompts",
@@ -79,12 +79,12 @@ const TOUR_GROUPS: readonly GroupDef[] = [
       stop(
         "memory",
         "Memory",
-        "In the Arden menu. What I know about you. Edit or archive any of it."
+        "In the Arden menu. What Arden knows about you. Edit or archive any of it."
       ),
       stop(
         "settings",
         "Settings",
-        "In this menu: your ChatGPT plan, your data, and what I'm allowed to do."
+        "In this menu: your models, your data, and what Arden is allowed to do."
       )
     ]
   },
@@ -95,9 +95,9 @@ const TOUR_GROUPS: readonly GroupDef[] = [
       stop(
         "automations",
         "Automations",
-        "In the Arden menu. I run things on a schedule and report back, like a check every Monday."
+        "In the Arden menu. Arden runs things on a schedule and reports back, like a check every Monday."
       ),
-      stop("memory", "Memory", "In the Arden menu. What I remember about you and your work.")
+      stop("memory", "Memory", "In the Arden menu. What Arden remembers about you and your work.")
     ]
   }
 ];

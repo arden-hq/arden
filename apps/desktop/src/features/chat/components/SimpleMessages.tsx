@@ -29,7 +29,7 @@ function failedTurnPrompt(
 ): UiMessageOf<typeof UI_ROLE.user> | undefined {
   if (view.running) return undefined;
   const error = view.messages.get(errorId);
-  if (error?.role !== UI_ROLE.error || error.turnId === null) return undefined;
+  if (error?.role !== UI_ROLE.error || error.turnId === null || !error.retryable) return undefined;
   const at = view.order.lastIndexOf(errorId);
   if (at < 0) return undefined;
   for (const id of view.order.slice(at + 1)) {

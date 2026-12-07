@@ -1,13 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
 
-export function DetailCrumb({ children }: { children: ReactNode }): ReactElement {
-  return (
-    <div className="text-muted text-metadata font-medium leading-[var(--leading-metadata)] tracking-[var(--tracking-caps)] lowercase">
-      {children}
-    </div>
-  );
-}
-
 export function DetailIntro({ children }: { children: ReactNode }): ReactElement {
   return <div className="pt-1.5">{children}</div>;
 }
