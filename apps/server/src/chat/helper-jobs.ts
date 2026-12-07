@@ -39,6 +39,8 @@ const RUN_PURPOSE_PRIOR_MAX_CHARS = 600
 const RUN_PURPOSE_PRIOR_LIMIT = 4
 const RUN_PURPOSE_REPLY_MAX_CHARS = 500
 const RUN_PURPOSE_ARGS_MAX_CHARS = 500
+const RUN_PURPOSE_COMPLETED_SUMMARY_MAX_CHARS = 140
+const RUN_PURPOSE_AGENT_NOTE_MAX_CHARS = 280
 
 const RunPurposeOutputSchema = Schema.Struct({
   description: Schema.String
@@ -127,10 +129,29 @@ const formatRunPurposeCall = (call: ToolCall): string => {
     : `- ${call.function.name} (${details.join("; ")})`
 }
 
+const formatRunPurposeCompletedTool = (tool: RunPurposeCompletedTool): string => {
+  const status = tool.isError ? "error" : "ok"
+  const summary =
+    tool.summary === undefined
+      ? ""
+      : cutText(tool.summary.replace(/\s+/g, " ").trim(), RUN_PURPOSE_COMPLETED_SUMMARY_MAX_CHARS)
+  return summary.length === 0
+    ? `- ${tool.name} (${status})`
+    : `- ${tool.name} (${status}: ${summary})`
+}
+
+const formatRunPurposeAgentNote = (note: string | undefined): string | undefined => {
+  if (note === undefined) return undefined
+  const compact = cutText(note.replace(/\s+/g, " ").trim(), RUN_PURPOSE_AGENT_NOTE_MAX_CHARS)
+  return compact.length === 0 ? undefined : `Agent note:\n${compact}`
+}
+
 const formatRunPurposeInput = (input: {
   readonly priorMessages: ReadonlyArray<StoredMessageEnvelope>
   readonly messages: ReadonlyArray<StoredMessageEnvelope>
   readonly previousStatus: string | undefined
+  readonly completedTools: ReadonlyArray<RunPurposeCompletedTool>
+  readonly agentNote: string | undefined
   readonly batch: ReadonlyArray<ToolCall>
 }): string => {
   const sections: Array<string> = []
@@ -149,6 +170,15 @@ const formatRunPurposeInput = (input: {
   if (input.previousStatus !== undefined) {
     sections.push(`Previous status: ${input.previousStatus}`)
   }
+  if (input.completedTools.length > 0) {
+    sections.push(
+      `Completed since last update:\n${input.completedTools.map(formatRunPurposeCompletedTool).join("\n")}`
+    )
+  }
+  const note = formatRunPurposeAgentNote(input.agentNote)
+  if (note !== undefined) {
+    sections.push(note)
+  }
   if (input.batch.length > 0) {
     sections.push(`Starting tool calls:\n${input.batch.map(formatRunPurposeCall).join("\n")}`)
   }
@@ -157,6 +187,8 @@ const formatRunPurposeInput = (input: {
 
 const formatRunPurposeDeltaInput = (input: {
   readonly newMessages: ReadonlyArray<StoredMessageEnvelope>
+  readonly completedTools: ReadonlyArray<RunPurposeCompletedTool>
+  readonly agentNote: string | undefined
   readonly batch: ReadonlyArray<ToolCall>
 }): string => {
   const sections: Array<string> = []
@@ -165,6 +197,15 @@ const formatRunPurposeDeltaInput = (input: {
     .filter((entry): entry is string => entry !== undefined)
   if (updates.length > 0) {
     sections.push(`Updated request:\n${updates.join("\n\n")}`)
+  }
+  if (input.completedTools.length > 0) {
+    sections.push(
+      `Completed since last update:\n${input.completedTools.map(formatRunPurposeCompletedTool).join("\n")}`
+    )
+  }
+  const note = formatRunPurposeAgentNote(input.agentNote)
+  if (note !== undefined) {
+    sections.push(note)
   }
   if (input.batch.length > 0) {
     sections.push(`Starting tool calls:\n${input.batch.map(formatRunPurposeCall).join("\n")}`)
@@ -199,6 +240,13 @@ interface SessionNamingInput {
   readonly signal?: AbortSignal
 }
 
+export interface RunPurposeCompletedTool {
+  readonly id: string
+  readonly name: string
+  readonly isError: boolean
+  readonly summary?: string
+}
+
 export interface RunPurposeExchange {
   readonly user: string
   readonly assistant: string
@@ -216,6 +264,8 @@ export interface RunPurposeInput {
   readonly priorMessages?: ReadonlyArray<StoredMessageEnvelope>
   readonly history?: ReadonlyArray<CompletionHistoryMessage>
   readonly seenInputIds?: ReadonlySet<string>
+  readonly completedTools?: ReadonlyArray<RunPurposeCompletedTool>
+  readonly agentNote?: string
   readonly batch: ReadonlyArray<ToolCall>
   readonly unchanged: () => boolean
 }
@@ -262,16 +312,21 @@ const makeRunPurpose = (input: {
       history.length === 0
         ? filteredInputs
         : filteredInputs.filter((message) => !seenInputIds.has(message.message_id))
+    const completedTools = request.completedTools ?? []
     const promptInput =
       history.length === 0
         ? formatRunPurposeInput({
             priorMessages: request.priorMessages ?? [],
             messages: filteredInputs,
             previousStatus: taskDescription ? undefined : previousPurpose,
+            completedTools,
+            agentNote: request.agentNote,
             batch: request.batch
           })
         : formatRunPurposeDeltaInput({
             newMessages: newInputs,
+            completedTools,
+            agentNote: request.agentNote,
             batch: request.batch
           })
     if (promptInput.length === 0) return { outcome: "skipped" }

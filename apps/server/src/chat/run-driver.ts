@@ -39,7 +39,11 @@ import {
   whileRunActive,
   type ToolRun
 } from "./durable-tools.js"
-import { type RunPurposeResult, selectRunPurposePriorMessages } from "./helper-jobs.js"
+import {
+  type RunPurposeCompletedTool,
+  type RunPurposeResult,
+  selectRunPurposePriorMessages
+} from "./helper-jobs.js"
 import type { CompletionHistoryMessage } from "../models/structured-completion.js"
 import {
   answerFixInHistory,
@@ -138,13 +142,44 @@ const RUN_PURPOSE_BEGIN_DELAY_MS = 400
 const RUN_PURPOSE_REFRESH_COOLDOWN_MS = 8_000
 const RUN_PURPOSE_CALL_TIMEOUT_MS = 10_000
 const RUN_PURPOSE_MAX_HISTORY_EXCHANGES = 24
+const RUN_PURPOSE_COMPLETED_TOOL_LIMIT = 8
+
+export interface RunPurposeToolCompletion {
+  readonly tool_id: string
+  readonly name: string
+  readonly is_error: boolean
+  readonly preview?: string
+  readonly result?: string
+}
+
+const extractAssistantNote = (message: ChatRunnerMessage | undefined): string | undefined => {
+  if (message === undefined || message.role !== ROLE.assistant) return undefined
+  if (typeof message.content === "string") {
+    const trimmed = message.content.trim()
+    if (trimmed.length > 0) return trimmed
+  } else if (Array.isArray(message.content)) {
+    const joined = message.content
+      .map((part) => (typeof part.text === "string" ? part.text.trim() : ""))
+      .filter((text) => text.length > 0)
+      .join(" ")
+      .trim()
+    if (joined.length > 0) return joined
+  }
+  const reasoning = message.reasoning_content?.trim() ?? ""
+  if (reasoning.length === 0) return undefined
+  const paragraphs = reasoning
+    .split(/\n\s*\n/u)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+  return paragraphs[paragraphs.length - 1] ?? reasoning
+}
 
 export interface RunPurposeObserver {
   readonly begin: () => void
   readonly checkpoint: (messages: ReadonlyArray<ChatRunnerMessage>) => void
   readonly steer: (messages: ReadonlyArray<ChatRunnerMessage>) => void
   readonly work: (event: ToolStarted) => void
-  readonly finishTool: (toolId: string) => void
+  readonly finishTool: (completed: RunPurposeToolCompletion) => void
   readonly stop: () => void
 }
 
@@ -182,6 +217,7 @@ export const makeRunPurposeObserver = ({
   let pending:
     | {
         readonly batch: ReadonlyArray<ToolCall>
+        readonly agentNote?: string
         readonly revision: number
         readonly immediate: boolean
       }
@@ -193,6 +229,9 @@ export const makeRunPurposeObserver = ({
   let stopped = false
   const seen = new Set<string>()
   const completedTools = new Set<string>()
+  const recordedCompletedTools = new Set<string>()
+  const completedTrail: Array<RunPurposeCompletedTool> = []
+  let publishedTrailCursor = 0
   let helperHistory: Array<CompletionHistoryMessage> = []
   const seenInputIds = new Set<string>()
 
@@ -267,6 +306,10 @@ export const makeRunPurposeObserver = ({
     }
     const historySnapshot = helperHistory.length === 0 ? undefined : [...helperHistory]
     const seenInputsSnapshot = seenInputIds.size === 0 ? undefined : new Set(seenInputIds)
+    const trailCursorAtLaunch = completedTrail.length
+    const completedTrailSnapshot = completedTrail
+      .slice(publishedTrailCursor)
+      .slice(-RUN_PURPOSE_COMPLETED_TOOL_LIMIT)
     launch(
       {
         run: { ...run, signal: AbortSignal.any([run.signal, controller.signal]) },
@@ -274,6 +317,8 @@ export const makeRunPurposeObserver = ({
         priorMessages,
         ...(historySnapshot === undefined ? {} : { history: historySnapshot }),
         ...(seenInputsSnapshot === undefined ? {} : { seenInputIds: seenInputsSnapshot }),
+        ...(completedTrailSnapshot.length === 0 ? {} : { completedTools: completedTrailSnapshot }),
+        ...(snapshot.agentNote === undefined ? {} : { agentNote: snapshot.agentNote }),
         batch: activeBatch,
         unchanged: () =>
           !stopped &&
@@ -290,6 +335,7 @@ export const makeRunPurposeObserver = ({
             { role: ROLE.assistant, content: result.exchange.assistant }
           )
           for (const id of result.exchange.inputIds) seenInputIds.add(id)
+          publishedTrailCursor = Math.max(publishedTrailCursor, trailCursorAtLaunch)
         } else if (result.outcome === "skipped") {
           lastLaunchedAt = 0
         }
@@ -358,16 +404,32 @@ export const makeRunPurposeObserver = ({
         }
       ]
       for (const call of batch) seen.add(call.id)
+      const agentNote = extractAssistantNote(assistant)
       clearBeginTimer()
       began = true
       const immediate = !hasLaunchedToolBatch || pending?.immediate === true
       hasLaunchedToolBatch = true
-      pending = { batch, revision, immediate }
+      pending = {
+        batch,
+        ...(agentNote === undefined ? {} : { agentNote }),
+        revision,
+        immediate
+      }
       start()
     },
-    finishTool: (toolId) => {
+    finishTool: (completed) => {
       if (stopped) return
-      completedTools.add(toolId)
+      completedTools.add(completed.tool_id)
+      if (seen.has(completed.tool_id) && !recordedCompletedTools.has(completed.tool_id)) {
+        recordedCompletedTools.add(completed.tool_id)
+        const rawSummary = completed.preview?.trim() || completed.result?.trim() || ""
+        completedTrail.push({
+          id: completed.tool_id,
+          name: completed.name,
+          isError: completed.is_error,
+          ...(rawSummary.length === 0 ? {} : { summary: rawSummary })
+        })
+      }
       if (
         pending !== undefined &&
         pending.batch.length > 0 &&
@@ -699,7 +761,7 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
               )
                 purpose?.work(output)
               else if (output._tag === AGENT_EVENT_TAG.toolCompleted && !output.parent_id)
-                purpose?.finishTool(output.tool_id)
+                purpose?.finishTool(output)
             } else {
               loopResult = output
             }
