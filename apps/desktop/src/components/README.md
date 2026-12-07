@@ -204,9 +204,11 @@ Every current-work text surface reads `hooks/useSessionLiveStatus`: control,
 reading, helper-authored purpose, then Thinking or Working. Model-authored tool
 titles and code phases belong to activity history, not this line.
 `domain/run/conversationActivity` owns own/single-child purpose precedence.
-The shared hold clears ended-call words immediately and smooths other changes over
-800 ms. `LiveTraceRowView` owns transcript rendering and its 350 ms appearance;
-compact rows retain their own anatomy and terminal badges.
+The shared hold smooths readout changes over 800 ms while switching immediately
+on reading and control boundaries. `LiveTraceRowView` owns transcript rendering,
+its 350 ms dot appearance, and its quiet start for generic Thinking (2.5 s) and
+Working (5 s) fallbacks; compact rows retain their own anatomy and terminal
+badges.
 
 ## Guards
 

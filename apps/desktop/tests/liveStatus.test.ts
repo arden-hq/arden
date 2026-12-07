@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { primaryRunActivity } from "../src/domain/run/liveStatus";
+import { primaryRunActivity, quietStartDelayMs } from "../src/domain/run/liveStatus";
 
 describe("primaryRunActivity", () => {
   test("keeps steady purpose across brief thinking phases while showing Thinking before purpose arrives", () => {
@@ -38,5 +38,14 @@ describe("primaryRunActivity", () => {
       remainingWork: false
     });
     expect(whileReading.readout.text).toBe("Reading your message");
+  });
+
+  test("applies quiet start only to generic working and thinking fallback steps", () => {
+    expect(quietStartDelayMs("working")).toBe(5_000);
+    expect(quietStartDelayMs("thinking")).toBe(2_500);
+    expect(quietStartDelayMs("reading")).toBeNull();
+    expect(quietStartDelayMs("reconnecting")).toBeNull();
+    expect(quietStartDelayMs("purpose:Checking build logs")).toBeNull();
+    expect(quietStartDelayMs("control:approval")).toBeNull();
   });
 });

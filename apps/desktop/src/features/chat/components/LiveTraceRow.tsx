@@ -1,6 +1,6 @@
 import { BareButton } from "@/components/ui/Button";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
-import { foregroundRunControl, type LiveReadout } from "@/domain/run/liveStatus";
+import { foregroundRunControl, quietStartDelayMs, type LiveReadout } from "@/domain/run/liveStatus";
 import clsx from "clsx";
 import { useState } from "react";
 import { useTimeout } from "@/lib/react/useTimeout";
@@ -124,8 +124,21 @@ export function LiveTraceRowView({
   const label = shown.text;
   usePublishWorkingStripText(mirror, label);
 
+  const [startedAt] = useState(Date.now);
+  const [now, setNow] = useState(startedAt);
+  const [revealedFallback, setRevealedFallback] = useState(false);
   const [visible, setVisible] = useState(false);
   useTimeout(() => setVisible(true), APPEAR_DELAY_MS);
+  const quietDelay = revealedFallback ? null : quietStartDelayMs(shown.step);
+  const quietUntil = quietDelay !== null ? startedAt + quietDelay : null;
+  const quiet = quietUntil !== null && now < quietUntil;
+  useTimeout(
+    () => {
+      setNow(Date.now());
+      setRevealedFallback(true);
+    },
+    quiet ? { at: quietUntil } : null
+  );
   return (
     <BareButton
       disabled={onOpen === undefined}
@@ -149,7 +162,7 @@ export function LiveTraceRowView({
           shown.waiting ? "text-warn" : "text-ink"
         )}
       >
-        {visible && (
+        {visible && !quiet && (
           <BlurSwap swapKey={label} variant="drift" className="max-w-full">
             <span className={clsx("truncate", !shown.waiting && "dp-running-text")}>{label}</span>
           </BlurSwap>

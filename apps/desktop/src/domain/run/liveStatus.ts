@@ -94,6 +94,15 @@ export function primaryRunActivity(
   };
 }
 
+const QUIET_WORKING_MS = 5_000;
+const QUIET_THINKING_MS = 2_500;
+
+export function quietStartDelayMs(step: LiveReadout["step"]): number | null {
+  if (step === "working") return QUIET_WORKING_MS;
+  if (step === "thinking") return QUIET_THINKING_MS;
+  return null;
+}
+
 function stepWords(input: {
   readonly purpose: string | null;
   readonly reading: boolean;
