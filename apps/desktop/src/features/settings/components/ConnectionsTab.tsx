@@ -6,10 +6,12 @@ import type {
   McpPresetId,
   McpServer
 } from "@arden-hq/protocol/mcp";
+import type { SignalConnectionId } from "@arden-hq/protocol/signals";
 import { countOf, quoted } from "@arden-hq/std/count";
 import { useState, type ReactNode } from "react";
 import { resumePausedConnections } from "@/actions/connections";
 import { getAppleAppsState } from "@/api/appleApps";
+import { getSignalsOverview } from "@/api/signals";
 import { invalidateEventCatalog } from "@/api/eventCatalog";
 import { listGoogleAccounts } from "@/api/google";
 import { getGitHubConnection, listMcpPresets, listMcpServers } from "@/api/mcp";
@@ -44,7 +46,12 @@ import {
   deriveAppleAppsVisibility,
   filterAppleApps
 } from "@/features/settings/lib/appleApps";
-import { SIGNALS_QUERY_KEY } from "@/features/settings/lib/connectionEvents";
+import {
+  SIGNALS_QUERY_KEY,
+  connectionEventsSummary,
+  googleSignalConnectionId,
+  presetSignalConnectionId
+} from "@/features/settings/lib/connectionEvents";
 import {
   CATALOG_CATEGORY_ALL,
   availableCategoryTabs,
@@ -119,6 +126,13 @@ export function ConnectionsTab(): React.JSX.Element {
     {
       queryKey: APPLE_APPS_QUERY_KEY,
       queryFn: () => getAppleAppsState()
+    },
+    queryClient
+  );
+  const signalsRead = useQuery(
+    {
+      queryKey: SIGNALS_QUERY_KEY,
+      queryFn: getSignalsOverview
     },
     queryClient
   );
@@ -212,12 +226,15 @@ export function ConnectionsTab(): React.JSX.Element {
     back();
   };
 
-  const renderPresetRow = (
-    preset: McpPreset,
-    options: { readonly hideAbsentStatus?: boolean } = {}
-  ): ReactNode => {
+  const eventsSummaryOf = (connectionId: SignalConnectionId | undefined): string | undefined =>
+    connectionId === undefined
+      ? undefined
+      : connectionEventsSummary(signalsRead.data, connectionId);
+
+  const renderPresetRow = (preset: McpPreset): ReactNode => {
     const presetServers = servers.filter((s) => isServerOfPreset(s, preset.id));
     const onManage = () => setView({ kind: "preset", id: preset.id });
+    const eventsSummary = eventsSummaryOf(presetSignalConnectionId(preset.id));
     if (preset.auth.type === "token") {
       return (
         <GitHubRow
@@ -225,7 +242,7 @@ export function ConnectionsTab(): React.JSX.Element {
           preset={preset}
           servers={presetServers}
           github={github}
-          hideAbsentStatus={options.hideAbsentStatus ?? false}
+          eventsSummary={eventsSummary}
           onChanged={changed}
           onManage={onManage}
         />
@@ -236,7 +253,7 @@ export function ConnectionsTab(): React.JSX.Element {
         key={preset.id}
         preset={preset}
         servers={presetServers}
-        hideAbsentStatus={options.hideAbsentStatus ?? false}
+        eventsSummary={eventsSummary}
         onChanged={changed}
         onManage={onManage}
       />
@@ -302,6 +319,7 @@ export function ConnectionsTab(): React.JSX.Element {
                   service={service}
                   accounts={google?.accounts ?? []}
                   oauthConfigured={google?.oauth_configured ?? false}
+                  eventsSummary={eventsSummaryOf(googleSignalConnectionId(service))}
                   onManage={() => {
                     setView({ kind: "google", service });
                     void refresh();
@@ -370,9 +388,7 @@ export function ConnectionsTab(): React.JSX.Element {
                 </CategoryTabs>
               )}
               <SettingsRows>
-                {filteredAvailablePresets.map((preset) =>
-                  renderPresetRow(preset, { hideAbsentStatus: true })
-                )}
+                {filteredAvailablePresets.map((preset) => renderPresetRow(preset))}
               </SettingsRows>
             </Stack>
           </Section>

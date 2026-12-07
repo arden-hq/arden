@@ -296,9 +296,7 @@ type SettingsStatusWord =
   | "Not allowed"
   | "Not asked yet"
   | "Signed in"
-  | "Not signed in"
-  | `${number} account`
-  | `${number} accounts`;
+  | "Not signed in";
 
 export function SettingsStatus({
   word,

@@ -45,13 +45,15 @@ export function DependentSettingRow({
   tag,
   detail,
   control,
-  lead
+  lead,
+  quiet
 }: {
   title: string;
   tag?: ReactNode;
   detail?: ReactNode;
   control: ReactNode;
   lead?: ReactNode;
+  quiet?: boolean;
 }): React.JSX.Element {
   return (
     <ListRow
@@ -59,6 +61,7 @@ export function DependentSettingRow({
       data-row-joined=""
       data-lead={lead == null ? undefined : ""}
       lead={lead}
+      quiet={quiet}
       label={title}
       tag={tag == null ? undefined : <Badge variant="ghost">{tag}</Badge>}
       detail={detail}

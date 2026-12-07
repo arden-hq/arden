@@ -264,11 +264,9 @@ describe("appleApps view model", () => {
     expect(notesOnly.fdaBanner).toEqual({
       kind: "missing",
       title: "Full Disk Access needed",
-      message: "Turn on Full Disk Access for Arden in System Settings for fast Notes search."
+      message: "Turn on Full Disk Access for Arden to read Notes."
     });
-    expect(notesOnly.rows.find((row) => row.id === APPLE_APP.notes)?.detail).toBe(
-      "Needs Full Disk Access"
-    );
+    expect(notesOnly.rows.find((row) => row.id === APPLE_APP.notes)?.detail).toBeUndefined();
 
     const bothOptedIn = deriveAppleAppsView({
       state: {
@@ -284,12 +282,9 @@ describe("appleApps view model", () => {
     expect(bothOptedIn.fdaBanner).toEqual({
       kind: "missing",
       title: "Full Disk Access needed",
-      message:
-        "Turn on Full Disk Access for Arden in System Settings for fast Notes search and Messages reading."
+      message: "Turn on Full Disk Access for Arden to read Notes and Messages."
     });
-    expect(bothOptedIn.rows.find((row) => row.id === APPLE_APP.messages)?.detail).toBe(
-      "Needs Full Disk Access"
-    );
+    expect(bothOptedIn.rows.find((row) => row.id === APPLE_APP.messages)?.detail).toBeUndefined();
 
     const pendingReopen = deriveAppleAppsView({
       state: {
@@ -304,9 +299,9 @@ describe("appleApps view model", () => {
       title: "Restart Arden to finish",
       message: "macOS applies Full Disk Access after Arden restarts."
     });
-    expect(pendingReopen.rows.find((row) => row.id === APPLE_APP.messages)?.detail).toBe(
-      "Applies after Arden restarts"
-    );
+    expect(pendingReopen.rows.find((row) => row.id === APPLE_APP.messages)?.detail).toBeUndefined();
+    expect(pendingReopen.messagesEvent.tag).toBeUndefined();
+    expect(pendingReopen.messagesEvent.disabled).toBe(true);
   });
 
   test("gates Messages New message dependent row on Messages mode and FDA", () => {
@@ -342,7 +337,7 @@ describe("appleApps view model", () => {
       checked: false,
       disabled: true,
       paused: true,
-      tag: "Needs Full Disk Access",
+      tag: undefined,
       canCheckNow: false
     });
 

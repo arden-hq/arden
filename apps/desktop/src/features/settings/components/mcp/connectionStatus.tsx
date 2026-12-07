@@ -6,7 +6,7 @@ import { navigateToAutomations } from "@/actions/navigation";
 import { setMcpServerEnabled } from "@/api/mcp";
 import { ChevronRight } from "@/components/icons";
 import { Section, Stack } from "@/components/layout/Layout";
-import { SettingsRows } from "@/components/layout/SettingsRows";
+import { SettingsRows, SettingsValue } from "@/components/layout/SettingsRows";
 import { Button } from "@/components/ui/Button";
 import { ClampedText } from "@/components/ui/ClampedText";
 import { appEventLabel } from "@/domain/automation/appEvents";
@@ -36,45 +36,41 @@ export function ConnectionActions({
   onManage?: (() => void) | undefined;
 }): JSX.Element {
   return (
-    <span className="grid grid-cols-[var(--row-action-width)_var(--control-size-sm)] items-center justify-items-end gap-[var(--space-1-5)]">
-      <span>
-        {action !== undefined && (
-          <SettingsRowAction
-            disabled={disabled}
-            onClick={action.run}
-            aria-label={`${action.label} ${title}`}
-          >
-            {action.label}
-          </SettingsRowAction>
-        )}
-      </span>
-      <span>
-        {onManage !== undefined && (
-          <Button
-            iconOnly
-            size="sm"
-            variant="ghost"
-            disabled={disabled}
-            onClick={onManage}
-            aria-label={`Manage ${title}`}
-          >
-            <ChevronRight size={ICON.SM} />
-          </Button>
-        )}
-      </span>
+    <span className="flex items-center justify-end gap-[var(--space-1-5)]">
+      {action !== undefined && (
+        <SettingsRowAction
+          disabled={disabled}
+          onClick={action.run}
+          aria-label={`${action.label} ${title}`}
+        >
+          {action.label}
+        </SettingsRowAction>
+      )}
+      {onManage !== undefined && (
+        <Button
+          iconOnly
+          size="sm"
+          variant="ghost"
+          disabled={disabled}
+          onClick={onManage}
+          aria-label={`Manage ${title}`}
+        >
+          <ChevronRight size={ICON.SM} />
+        </Button>
+      )}
     </span>
   );
 }
 
 export function ConnectionStatus({
   servers,
-  hideAbsent = false
+  eventsSummary
 }: {
   servers: ReadonlyArray<McpServer>;
-  hideAbsent?: boolean;
+  eventsSummary?: string | undefined;
 }): JSX.Element | null {
   const state = mcpServersState(servers);
-  if (state === "absent") return hideAbsent ? null : <SettingsStatus word="Not connected" />;
+  if (state === "absent") return null;
   if (state === "off") return <SettingsStatus word="Off" />;
   if (state === "needs_auth") return <SettingsStatus word={MCP_NEEDS_SIGN_IN_WORD} tone="warn" />;
   if (state === "failed")
@@ -85,7 +81,8 @@ export function ConnectionStatus({
         title={connectionFailure(servers) ?? undefined}
       />
     );
-  if (state === "ready") return null;
+  if (state === "ready")
+    return eventsSummary === undefined ? null : <SettingsValue>{eventsSummary}</SettingsValue>;
   return <SettingsSkeleton width={80} />;
 }
 

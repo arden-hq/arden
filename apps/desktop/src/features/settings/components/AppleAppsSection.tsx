@@ -413,6 +413,7 @@ export function AppleAppsSection({
                 {row.id === APPLE_APP.messages && view.messagesEvent.visible && (
                   <DependentSettingRow
                     title={CONNECTION_EVENT_ROW_LABEL[CONNECTION_EVENT_TYPE.imessageReceived]}
+                    quiet={view.messagesEvent.disabled}
                     tag={
                       checkingMessages ? (
                         <PendingText>Checking</PendingText>

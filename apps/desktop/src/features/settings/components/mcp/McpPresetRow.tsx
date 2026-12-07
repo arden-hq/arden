@@ -14,7 +14,7 @@ import {
   ConnectionActions,
   ConnectionStatus
 } from "@/features/settings/components/mcp/connectionStatus";
-import { SettingsDataRow, SettingsStatus } from "@/features/settings/components/SettingsPage";
+import { SettingsDataRow } from "@/features/settings/components/SettingsPage";
 import {
   connectedGitHub,
   connectionFailure,
@@ -45,13 +45,13 @@ const PRESET_BRANDS: Record<McpPresetId, BrandSlug> = {
 export function McpPresetRow({
   preset,
   servers,
-  hideAbsentStatus = false,
+  eventsSummary,
   onChanged,
   onManage
 }: {
   preset: McpPreset;
   servers: ReadonlyArray<McpServer>;
-  hideAbsentStatus?: boolean;
+  eventsSummary: string | undefined;
   onChanged: () => Promise<void>;
   onManage: () => void;
 }): JSX.Element {
@@ -81,7 +81,7 @@ export function McpPresetRow({
       lead={<BrandMark slug={PRESET_BRANDS[preset.id]} label={preset.title} size={ICON.XL} />}
       title={preset.title}
       sub={error ?? connectionSummary(servers, preset.description)}
-      cell={<ConnectionStatus servers={servers} hideAbsent={hideAbsentStatus} />}
+      cell={<ConnectionStatus servers={servers} eventsSummary={eventsSummary} />}
       end={
         <ConnectionActions
           title={preset.title}
@@ -98,26 +98,26 @@ export function GitHubRow({
   preset,
   servers,
   github,
-  hideAbsentStatus = false,
+  eventsSummary,
   onChanged,
   onManage
 }: {
   preset: McpPreset;
   servers: ReadonlyArray<McpServer>;
   github: GitHubConnectionState | undefined;
-  hideAbsentStatus?: boolean;
+  eventsSummary: string | undefined;
   onChanged: () => Promise<void>;
   onManage: () => void;
 }): JSX.Element {
   const { busy, error, run } = useMutationState();
   const connection = connectedGitHub(github);
   const connected = connection !== undefined && servers.length > 0;
-  const failure = connected ? connectionFailure(servers) : null;
   const login = servers.flatMap((server) => serverAccountIdentity(server) ?? [])[0];
   const method = connection?.source === GITHUB_CONNECTION_SOURCE.app ? "GitHub App" : "token";
   const line = [login, method, connection?.readOnly === false ? undefined : "Read-only"]
     .filter((part) => part !== undefined)
     .join(", ");
+  const failure = connected ? connectionFailure(servers) : null;
   let action: { label: ConnectionActionLabel; run: () => void } | undefined;
   if (failure !== null)
     action = {
@@ -133,17 +133,15 @@ export function GitHubRow({
         )
     };
 
-  let statusCell: JSX.Element | undefined;
-  if (connected) statusCell = <ConnectionStatus servers={servers} />;
-  else if (!hideAbsentStatus) statusCell = <SettingsStatus word="Not connected" />;
-
   return (
     <SettingsDataRow
       columns="connection"
       lead={<BrandMark slug="github" label={preset.title} size={ICON.XL} />}
       title={preset.title}
       sub={error ?? (connected ? connectionSummary(servers, line) : preset.description)}
-      cell={statusCell}
+      cell={
+        connected ? <ConnectionStatus servers={servers} eventsSummary={eventsSummary} /> : undefined
+      }
       end={
         <ConnectionActions
           title={preset.title}

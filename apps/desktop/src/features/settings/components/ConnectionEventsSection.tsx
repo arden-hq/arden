@@ -216,7 +216,7 @@ export function ConnectionEventsSection({
               <SettingsSwitchRow
                 key={event.eventType}
                 title={event.label}
-                detail={renderAutomationDetail(matched, !event.enabled || view.isPaused)}
+                detail={renderAutomationDetail(matched, !event.enabled || view.switchesDisabled)}
                 checked={event.enabled}
                 disabled={view.switchesDisabled || toggling.has(event.eventType)}
                 ariaLabel={event.label}

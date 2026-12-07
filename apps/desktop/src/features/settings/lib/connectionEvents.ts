@@ -69,6 +69,19 @@ export function eventTypesForConnection(
   );
 }
 
+export function connectionEventsSummary(
+  overview: SignalsOverviewWire | undefined,
+  connectionId: SignalConnectionId
+): string | undefined {
+  const on = (overview?.events ?? []).filter(
+    (event) => event.connection_id === connectionId && event.enabled
+  );
+  const [first] = on;
+  if (first === undefined) return undefined;
+  if (on.length === 1) return `${CONNECTION_EVENT_ROW_LABEL[first.event_type]} on`;
+  return `${on.length} events on`;
+}
+
 export function automationsListeningToEvent<
   T extends Pick<Automation, "task_id" | "name" | "triggers">
 >(automations: ReadonlyArray<T>, eventType: ConnectionEventType): ReadonlyArray<T> {
@@ -145,7 +158,6 @@ export interface ConnectionEventsViewModel {
   readonly events: ReadonlyArray<ConnectionEventRowModel>;
   readonly meta: string;
   readonly switchesDisabled: boolean;
-  readonly isPaused: boolean;
   readonly banner: ConnectionEventsBanner;
   readonly foot: ConnectionEventsFoot;
 }
@@ -282,7 +294,6 @@ export function deriveConnectionEventsView(input: {
     events,
     meta: sectionMeta(onCount, events.length, input.connectionDisabled),
     switchesDisabled: effectiveAuthLapsed || input.connectionDisabled,
-    isPaused: effectiveAuthLapsed || input.connectionDisabled || banner.kind === "rate_limit",
     banner,
     foot
   };

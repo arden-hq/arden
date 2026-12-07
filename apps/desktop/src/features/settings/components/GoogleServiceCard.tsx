@@ -2,6 +2,7 @@ import type { GoogleAccount, GoogleServiceId } from "@arden-hq/protocol/google";
 import type { JSX } from "react";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { ConnectionActions } from "@/features/settings/components/mcp/connectionStatus";
+import { SettingsValue } from "@/components/layout/SettingsRows";
 import { SettingsDataRow, SettingsStatus } from "@/features/settings/components/SettingsPage";
 import {
   accountsForGoogleService,
@@ -22,15 +23,24 @@ function needsSignIn(accounts: ReadonlyArray<GoogleAccount>, service: GoogleServ
   );
 }
 
+function accountsLine(accounts: ReadonlyArray<GoogleAccount>): string | undefined {
+  const [first] = accounts;
+  if (first === undefined) return undefined;
+  if (accounts.length === 1) return first.email;
+  return `${first.email} and ${accounts.length - 1} more`;
+}
+
 export function GoogleServiceRow({
   service,
   accounts,
   oauthConfigured,
+  eventsSummary,
   onManage
 }: {
   service: GoogleServiceId;
   accounts: ReadonlyArray<GoogleAccount>;
   oauthConfigured: boolean;
+  eventsSummary: string | undefined;
   onManage: () => void;
 }): JSX.Element {
   const { busy, error, run } = useMutationState();
@@ -39,14 +49,10 @@ export function GoogleServiceRow({
   let action: "Set up" | "Connect" | "Manage" = "Set up";
   if (oauthConfigured) action = bound.length > 0 ? "Manage" : "Connect";
 
-  let status: JSX.Element;
-  if (bound.length === 0) status = <SettingsStatus word="Not connected" />;
-  else if (needsSignIn(bound, service))
-    status = <SettingsStatus word="Needs sign-in" tone="warn" />;
-  else
-    status = (
-      <SettingsStatus word={`${bound.length} ${bound.length === 1 ? "account" : "accounts"}`} />
-    );
+  let status: JSX.Element | undefined;
+  if (needsSignIn(bound, service)) status = <SettingsStatus word="Needs sign-in" tone="warn" />;
+  else if (bound.length > 0 && eventsSummary !== undefined)
+    status = <SettingsValue>{eventsSummary}</SettingsValue>;
 
   const act =
     action === "Connect"
@@ -62,7 +68,7 @@ export function GoogleServiceRow({
       columns="connection"
       lead={<BrandMark slug={meta.brand} label={meta.label} size={ICON.XL} />}
       title={meta.label}
-      sub={error ?? meta.subtitle}
+      sub={error ?? accountsLine(bound) ?? meta.subtitle}
       cell={status}
       end={
         <ConnectionActions

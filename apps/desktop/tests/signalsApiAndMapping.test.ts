@@ -19,6 +19,7 @@ import {
 import {
   applySignalEventToggle,
   automationsListeningToEvent,
+  connectionEventsSummary,
   deriveConnectionEventsView,
   formatLastChecked,
   googleSignalConnectionId,
@@ -333,7 +334,6 @@ describe("connectionEvents view model", () => {
       nowMs
     });
     expect(view.meta).toBe("On");
-    expect(view.isPaused).toBe(true);
     expect(view.switchesDisabled).toBe(false);
     expect(view.foot).toEqual({ kind: "none" });
     expect(view.banner.kind).toBe("rate_limit");
@@ -393,7 +393,6 @@ describe("connectionEvents view model", () => {
     });
     expect(view.meta).toBe("On");
     expect(view.switchesDisabled).toBe(true);
-    expect(view.isPaused).toBe(true);
     expect(view.banner).toEqual({ kind: "none" });
     expect(view.foot).toEqual({ kind: "note", text: "Paused until you reconnect." });
   });
@@ -411,9 +410,19 @@ describe("connectionEvents view model", () => {
     });
     expect(view.meta).toBe("Off");
     expect(view.switchesDisabled).toBe(true);
-    expect(view.isPaused).toBe(true);
     expect(view.banner).toEqual({ kind: "none" });
     expect(view.foot).toEqual({ kind: "note", text: "Paused while GitHub is off." });
+  });
+
+  test("summarizes switched-on events for the Connections overview", () => {
+    expect(connectionEventsSummary(sampleOverview, SIGNAL_CONNECTION_ID.calendar)).toBe(
+      "2 events on"
+    );
+    expect(connectionEventsSummary(sampleOverview, SIGNAL_CONNECTION_ID.github)).toBe(
+      "New notification on"
+    );
+    expect(connectionEventsSummary(sampleOverview, SIGNAL_CONNECTION_ID.linear)).toBeUndefined();
+    expect(connectionEventsSummary(undefined, SIGNAL_CONNECTION_ID.gmail)).toBeUndefined();
   });
 
   test("applies event toggle responses to cached overview", () => {

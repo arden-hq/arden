@@ -196,12 +196,10 @@ function tccDetail(tcc: AppleTccStatus): string | undefined {
 
 function fdaMissingMessage(notesMissing: boolean, messagesMissing: boolean): string {
   if (notesMissing && messagesMissing) {
-    return "Turn on Full Disk Access for Arden in System Settings for fast Notes search and Messages reading.";
+    return "Turn on Full Disk Access for Arden to read Notes and Messages.";
   }
-  if (notesMissing) {
-    return "Turn on Full Disk Access for Arden in System Settings for fast Notes search.";
-  }
-  return "Turn on Full Disk Access for Arden in System Settings to read Messages.";
+  if (notesMissing) return "Turn on Full Disk Access for Arden to read Notes.";
+  return "Turn on Full Disk Access for Arden to read Messages.";
 }
 
 function resolveContactsMode(
@@ -231,9 +229,6 @@ function rowDetail(input: {
   readonly app: AppleApp;
   readonly mode: AppleAppMode;
   readonly status: AppleAppsLiveStatus;
-  readonly notesMissingFda: boolean;
-  readonly messagesMissingFda: boolean;
-  readonly fdaPendingReopen: boolean;
 }): string | undefined {
   if (input.mode === APPLE_APP_MODE.off) return undefined;
   if (input.status.kind !== APPLE_APPS_STATUS.ready) return undefined;
@@ -245,9 +240,6 @@ function rowDetail(input: {
     case APPLE_APP.contacts:
       return tccDetail(input.status.contacts);
     case APPLE_APP.notes:
-      if (input.notesMissingFda) {
-        return input.fdaPendingReopen ? "Applies after Arden restarts" : "Needs Full Disk Access";
-      }
       if (
         input.mode === APPLE_APP_MODE.act &&
         input.status.notes.automation === APPLE_AUTOMATION_STATUS.denied
@@ -256,9 +248,6 @@ function rowDetail(input: {
       }
       return undefined;
     case APPLE_APP.messages:
-      if (input.messagesMissingFda) {
-        return input.fdaPendingReopen ? "Applies after Arden restarts" : "Needs Full Disk Access";
-      }
       if (
         input.mode === APPLE_APP_MODE.act &&
         input.status.messages.automation === APPLE_AUTOMATION_STATUS.denied
@@ -300,11 +289,7 @@ function deriveMessagesEvent(input: {
   const disabled = !fdaGranted;
 
   let tag: string | undefined;
-  if (fdaState === "missing") {
-    tag = "Needs Full Disk Access";
-  } else if (fdaState === "reopen") {
-    tag = "Applies after restart";
-  } else if (checked) {
+  if (checked) {
     tag =
       source === undefined
         ? "Not checked yet"
@@ -371,10 +356,7 @@ export function deriveAppleAppsView(input: {
     detail: rowDetail({
       app: id,
       mode: modes[id],
-      status: input.state.status,
-      notesMissingFda,
-      messagesMissingFda,
-      fdaPendingReopen
+      status: input.state.status
     })
   }));
 
