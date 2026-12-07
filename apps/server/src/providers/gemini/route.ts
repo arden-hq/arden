@@ -27,6 +27,7 @@ export const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta
 
 const MAX_DISCOVERY_PAGES = 10
 const MAX_DEFAULT_MODELS = 8
+const MAX_SINGLE_HOP_OUTPUT_TOKENS = 65_536
 
 const GeminiModelEntrySchema = Schema.Struct({
   name: Schema.NonEmptyString,
@@ -79,8 +80,8 @@ const toDiscovered = (entry: typeof GeminiModelEntrySchema.Type): DiscoveredMode
         : 1_048_576,
     outputCap:
       entry.outputTokenLimit !== undefined && entry.outputTokenLimit > 0
-        ? Math.floor(entry.outputTokenLimit)
-        : 65_536,
+        ? Math.min(Math.floor(entry.outputTokenLimit), MAX_SINGLE_HOP_OUTPUT_TOKENS)
+        : MAX_SINGLE_HOP_OUTPUT_TOKENS,
     reasoningEfforts: effortsFor(modelName, mode),
     compat: { imageInput: true, structuredOutput: "json_schema" }
   }

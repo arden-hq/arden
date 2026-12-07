@@ -177,11 +177,11 @@ const tokenCount = (value: number | undefined): number =>
 
 const previousInputTokens = (context: CanonicalHistoryContext): number | null => {
   const usage = context.previousResponse?.usage
-  return usage === undefined
-    ? null
-    : tokenCount(usage.prompt_tokens) +
-        tokenCount(usage.cache_read_tokens) +
-        tokenCount(usage.cache_write_tokens)
+  if (usage === undefined) return null
+  if (usage.initial_input_tokens !== undefined) {
+    return tokenCount(usage.initial_input_tokens) + tokenCount(usage.completion_tokens)
+  }
+  return tokenCount(usageInputTokens(usage))
 }
 
 const withStableSystemPrefix = (

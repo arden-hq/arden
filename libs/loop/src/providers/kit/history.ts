@@ -376,6 +376,7 @@ export const answerToolSearch = (
       result,
       done: true,
       loaded_tool_names: tools.map((tool) => tool.name),
+      ...(tools.length === 0 ? {} : { loaded_tool_declarations: tools }),
       source_refs: []
     },
     tools

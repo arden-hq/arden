@@ -251,7 +251,7 @@ describe("unified providers", () => {
             {
               name: "models/gemini-4-neon",
               inputTokenLimit: 1_048_576,
-              outputTokenLimit: 65_536,
+              outputTokenLimit: 1_048_576,
               supportedGenerationMethods: ["generateContent"],
               thinking: true
             },
@@ -316,6 +316,8 @@ describe("unified providers", () => {
         "gemini-2.5-pro"
       ])
       expect(chat.models[0]?.window).toBe(1_048_576)
+      expect(chat.models[0]?.outputCap).toBe(32_768)
+      expect(chat.models[1]?.outputCap).toBe(65_536)
       expect(chat.models[0]?.reasoningEfforts).toEqual(["low", "medium", "high"])
       expect(chat.models[1]?.reasoningEfforts).toEqual(["low", "medium", "high", "xhigh"])
       expect(chat.models[2]?.reasoningEfforts).toEqual(["low", "medium", "high"])

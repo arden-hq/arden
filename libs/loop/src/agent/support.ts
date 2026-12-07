@@ -107,7 +107,7 @@ export const prepareProviderRequest = async (options: {
     deferredTools: hasSearch ? request.deferredTools.filter(available).map(nativeAsync) : []
   }
   const offered = [...prepared.tools, ...prepared.deferredTools]
-  const offeredBackground = offered.flatMap((tool) =>
+  const offeredBackground = prepared.tools.flatMap((tool) =>
     background.has(tool.name) ? [tool.name] : []
   )
   const informed = !offered.some((tool) => movable.has(tool.name))

@@ -12,6 +12,7 @@ import {
   type Toolset
 } from "@arden-hq/loop"
 import { SemanticResponseError } from "@arden-hq/loop/provider-kit"
+import { makeGoogleInteractionsProvider } from "@arden-hq/loop/providers/google-interactions"
 import { APPROVAL_MODE } from "@arden-hq/protocol/permissions"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
@@ -721,5 +722,124 @@ describe("2-phase loop pipeline", () => {
       ["/wiki/AGENTS.md:loaded:v2", "/workspace/AGENTS.md:loaded:local-v1"],
       ["/wiki/AGENTS.md:empty:null", "/workspace/AGENTS.md:loaded:local-v1"]
     ])
+  })
+
+  it("passes initial_input_tokens plus completion_tokens to compaction on multi-hop Gemini long decode while preserving billed totals", async () => {
+    const sse = (events: ReadonlyArray<unknown>): Response =>
+      new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""), {
+        status: 200,
+        headers: { "content-type": "text/event-stream" }
+      })
+
+    let calls = 0
+    const provider = makeGoogleInteractionsProvider({
+      providerId: "gemini",
+      auth: { headers: async () => ({ "x-goog-api-key": "AIza-test" }) },
+      maxAttempts: 1,
+      fetch: async () => {
+        calls += 1
+        if (calls === 1) {
+          return sse([
+            {
+              event_type: "interaction.created",
+              interaction: { object: "interaction", model: "gemini-4-neon" }
+            },
+            { event_type: "step.start", index: 0, step: { type: "thought" } },
+            {
+              event_type: "step.delta",
+              index: 0,
+              delta: { type: "thought_signature", signature: "sig_long_1" }
+            },
+            { event_type: "step.stop", index: 0 },
+            {
+              event_type: "step.start",
+              index: 1,
+              step: { type: "function_call", id: "call_long_1", name: "lookup", arguments: {} }
+            },
+            { event_type: "step.stop", index: 1 },
+            {
+              event_type: "interaction.completed",
+              interaction: {
+                status: "requires_action",
+                model: "gemini-4-neon",
+                usage: {
+                  initial_input_tokens: 12_000,
+                  total_input_tokens: 36_000,
+                  total_cached_tokens: 24_000,
+                  total_output_tokens: 80_000,
+                  total_thought_tokens: 5_000
+                }
+              }
+            }
+          ])
+        }
+        return sse([
+          {
+            event_type: "interaction.created",
+            interaction: { object: "interaction", model: "gemini-4-neon" }
+          },
+          { event_type: "step.start", index: 0, step: { type: "model_output" } },
+          { event_type: "step.delta", index: 0, delta: { type: "text", text: "Done." } },
+          { event_type: "step.stop", index: 0 },
+          {
+            event_type: "interaction.completed",
+            interaction: {
+              status: "completed",
+              model: "gemini-4-neon",
+              usage: {
+                initial_input_tokens: 97_200,
+                total_input_tokens: 97_200,
+                total_cached_tokens: 90_000,
+                total_output_tokens: 50,
+                total_thought_tokens: 10
+              }
+            }
+          }
+        ])
+      }
+    })
+
+    const compactInputs: Array<number | null> = []
+    const recordedUsage: Array<{
+      readonly prompt: number
+      readonly completion: number
+      readonly cache_read: number
+      readonly total: number
+    }> = []
+    const runner = makeLoopChatRunner({
+      provider,
+      toolset: lookupToolset,
+      systemPrompt: "System prompt.",
+      compact: async (request) => {
+        compactInputs.push(request.inputTokens)
+        return { kind: LOOP_COMPACTION_RESULT.unchanged }
+      }
+    })
+
+    const input: ChatRunnerInput = {
+      ...makeRunnerInput({
+        messages: [{ role: ROLE.user, message_id: "u-1", content: "Run long task" }],
+        onCheckpoint: () => undefined
+      }),
+      model: "gemini-4-neon",
+      recordModelUsage: async (entry) => {
+        recordedUsage.push({
+          prompt: entry.usage.prompt,
+          completion: entry.usage.completion,
+          cache_read: entry.usage.cache_read,
+          total: entry.usage.total
+        })
+      }
+    }
+
+    const result = await runToResult(runner(input))
+    expect(result.text).toBe("Done.")
+    expect(compactInputs).toEqual([null, 97_000])
+    expect(recordedUsage[0]).toEqual({
+      prompt: 12_000,
+      completion: 85_000,
+      cache_read: 24_000,
+      total: 121_000
+    })
   })
 })

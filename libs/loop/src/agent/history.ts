@@ -273,7 +273,10 @@ const developerRecord = (
         readonly added_tools?: ReadonlyArray<string>
         readonly removed_tools?: ReadonlyArray<string>
       }
-    | { readonly loaded_tools: ReadonlyArray<string> }
+    | {
+        readonly loaded_tools: ReadonlyArray<string>
+        readonly loaded_tool_declarations?: ReadonlyArray<ToolDeclaration>
+      }
 ): DeveloperRecord => ({ message_id: messageId(kind), role: ROLE.developer, content, ...tools })
 
 const toolsChangedRecord = (
@@ -304,15 +307,21 @@ const preloadRecord = (
   deferred: ReadonlyArray<ToolDeclaration>,
   loaded: ReadonlySet<string>
 ): DeveloperRecord | undefined => {
-  const catalog = new Set(deferred.map((tool) => tool.name))
-  const missing = [...new Set(names)]
-    .filter((name) => catalog.has(name) && !loaded.has(name))
-    .sort()
-  return missing.length === 0
-    ? undefined
-    : developerRecord("tool-load", `Tools loaded for this conversation: ${missing.join(", ")}.`, {
-        loaded_tools: missing
-      })
+  const byName = new Map(deferred.map((tool) => [tool.name, tool] as const))
+  const missing = [...new Set(names)].filter((name) => byName.has(name) && !loaded.has(name)).sort()
+  if (missing.length === 0) return undefined
+  const declarations = missing.flatMap((name) => {
+    const found = byName.get(name)
+    return found === undefined ? [] : [found]
+  })
+  return developerRecord(
+    "tool-load",
+    `Tools loaded for this conversation: ${missing.join(", ")}.`,
+    {
+      loaded_tools: missing,
+      ...(declarations.length === 0 ? {} : { loaded_tool_declarations: declarations })
+    }
+  )
 }
 
 const hasDeferredCatalog = (messages: ReadonlyArray<ChatMessage>): boolean =>
@@ -380,20 +389,27 @@ export const carryLoadedTools = (
   loaded: ReadonlySet<string>,
   deferredTools: ReadonlyArray<ToolDeclaration>
 ): ReadonlyArray<ChatMessage> => {
-  const deferred = new Set(deferredTools.map((tool) => tool.name))
+  const byName = new Map(deferredTools.map((tool) => [tool.name, tool] as const))
   const kept = loadedToolNames(replacement)
-  const names = [...loaded].filter((name) => deferred.has(name) && !kept.has(name)).sort()
+  const names = [...loaded].filter((name) => byName.has(name) && !kept.has(name)).sort()
   const additions: DeveloperRecord[] = []
   if (deferredTools.length > 0 && !hasDeferredCatalog(replacement)) {
     const catalog = deferredCatalogRecord(deferredTools)
     if (catalog !== undefined) additions.push(catalog)
   }
   if (names.length > 0) {
+    const declarations = names.flatMap((name) => {
+      const found = byName.get(name)
+      return found === undefined ? [] : [found]
+    })
     additions.push(
       developerRecord(
         "tool-load",
         `Tools still loaded from earlier in this conversation: ${names.join(", ")}.`,
-        { loaded_tools: names }
+        {
+          loaded_tools: names,
+          ...(declarations.length === 0 ? {} : { loaded_tool_declarations: declarations })
+        }
       )
     )
   }

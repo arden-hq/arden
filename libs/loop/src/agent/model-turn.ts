@@ -223,6 +223,13 @@ export const assistantMessage = (
             ...(c.result === undefined ? {} : { result: c.result }),
             ...(c.done === undefined ? {} : { done: c.done }),
             loaded_tool_names: [...(c.loaded_tool_names ?? [])],
+            ...(c.loaded_tool_declarations === undefined || c.loaded_tool_declarations.length === 0
+              ? {}
+              : {
+                  loaded_tool_declarations: c.loaded_tool_declarations.map((tool) =>
+                    structuredClone(tool)
+                  )
+                }),
             ...(c.source_refs === undefined
               ? {}
               : { source_refs: c.source_refs.map((s) => ({ ...s })) }),

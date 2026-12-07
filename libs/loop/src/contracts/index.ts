@@ -182,6 +182,7 @@ interface DeveloperMessage extends MessageFields {
   readonly role: typeof ROLE.developer
   readonly content: string | ReadonlyArray<Metadata>
   readonly loaded_tools?: ReadonlyArray<string>
+  readonly loaded_tool_declarations?: ReadonlyArray<ToolDeclaration>
   readonly added_tools?: ReadonlyArray<string>
   readonly removed_tools?: ReadonlyArray<string>
   readonly deferred_catalog?: true
@@ -244,6 +245,7 @@ export interface ProviderToolCall {
   readonly result?: string
   readonly done?: boolean
   readonly loaded_tool_names?: ReadonlyArray<string>
+  readonly loaded_tool_declarations?: ReadonlyArray<ToolDeclaration>
   readonly source_refs?: ReadonlyArray<JsonObject>
 }
 export interface MessageOrigin {
@@ -430,8 +432,10 @@ export interface Usage {
   readonly cache_read_tokens: number
   readonly cache_write_tokens: number
   readonly cost: number | undefined
+  readonly initial_input_tokens?: number
 }
 export const usageInputTokens = (usage: Partial<Usage>): number =>
+  usage.initial_input_tokens ??
   (usage.prompt_tokens ?? 0) + (usage.cache_read_tokens ?? 0) + (usage.cache_write_tokens ?? 0)
 export const addCost = (left: number | undefined, right: number | undefined): number | undefined =>
   left === undefined || right === undefined ? undefined : left + right

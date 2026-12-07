@@ -70,6 +70,11 @@ describe("Google Interactions provider", () => {
     })
     expect(interactionsCapabilities("gemini-4-argon")).toEqual({
       supportsToolSearch: true,
+      supportsSystemInput: false,
+      thinkingLevels: ["low", "medium", "high"]
+    })
+    expect(interactionsCapabilities("gemini-4-carbon")).toEqual({
+      supportsToolSearch: true,
       supportsSystemInput: true,
       thinkingLevels: ["low", "medium", "high"]
     })
@@ -436,45 +441,75 @@ describe("Google Interactions provider", () => {
     )
 
     const turn3Body = recordOf(transport.requests[2]?.body)
-    expect(recordsOf(turn3Body.tools).map((tool) => tool.name)).toEqual([
-      "weather",
-      "tool_search",
-      "set_chat_summary"
-    ])
+    expect(recordsOf(turn3Body.tools)).toEqual(turn1Tools)
     const turn3Input = recordsOf(turn3Body.input)
-    expect(turn3Input[1]).toEqual({
-      type: "thought",
-      signature: SKIP_THOUGHT_SIGNATURE_VALIDATOR
-    })
-    expect(turn3Input[2]).toEqual({
-      type: "function_call",
-      id: "call_search_2",
-      name: "tool_search",
-      arguments: { query: "currency" }
-    })
-    expect(turn3Input[3]).toEqual({
-      type: "function_result",
-      call_id: "call_search_2",
-      name: "tool_search",
-      result: [
-        { type: "text", text: "Loaded convert_currency" },
-        {
-          type: "function",
-          name: "convert_currency",
-          description: "Convert currency",
-          parameters: {
-            type: "object",
-            properties: { amount: { type: "number" } },
-            required: ["amount"]
+    expect(turn3Input).toEqual([
+      { type: "user_input", content: [{ type: "text", text: "Summarize" }] },
+      { type: "thought", signature: SKIP_THOUGHT_SIGNATURE_VALIDATOR },
+      {
+        type: "function_call",
+        id: "tool-load-1-set_chat_summary,convert_currency",
+        name: "tool_search",
+        arguments: { query: "select:set_chat_summary,convert_currency" }
+      },
+      {
+        type: "function_result",
+        call_id: "tool-load-1-set_chat_summary,convert_currency",
+        name: "tool_search",
+        result: [
+          {
+            type: "function",
+            name: "set_chat_summary",
+            description: "Save chat summary",
+            parameters: {
+              type: "object",
+              properties: { title: { type: "string" } },
+              required: ["title"]
+            }
+          },
+          {
+            type: "function",
+            name: "convert_currency",
+            description: "Convert currency",
+            parameters: {
+              type: "object",
+              properties: { amount: { type: "number" } },
+              required: ["amount"]
+            }
           }
-        }
-      ]
-    })
+        ]
+      },
+      { type: "thought", signature: SKIP_THOUGHT_SIGNATURE_VALIDATOR },
+      {
+        type: "function_call",
+        id: "call_search_2",
+        name: "tool_search",
+        arguments: { query: "currency" }
+      },
+      {
+        type: "function_result",
+        call_id: "call_search_2",
+        name: "tool_search",
+        result: [
+          { type: "text", text: "Loaded convert_currency" },
+          {
+            type: "function",
+            name: "convert_currency",
+            description: "Convert currency",
+            parameters: {
+              type: "object",
+              properties: { amount: { type: "number" } },
+              required: ["amount"]
+            }
+          }
+        ]
+      }
+    ])
   })
 
   it("uses system_input on Gemini 4, user_input on Gemini 3.x, structured outputs, tool_choice, images, and cross-route signature bypass", async () => {
     const transport = scriptedFetch([
-      () => completedTextSse("gemini-4-argon", '{"city":"Paris"}'),
+      () => completedTextSse("gemini-4-neon", '{"city":"Paris"}'),
       () => completedTextSse("gemini-3.8-flash", "Done.")
     ])
     const provider = makeGoogleInteractionsProvider({
@@ -486,7 +521,7 @@ describe("Google Interactions provider", () => {
     await collect(
       provider.stream(
         baseRequest({
-          model: "gemini-4-argon",
+          model: "gemini-4-neon",
           toolChoice: ToolChoice.NONE,
           responseFormat: {
             name: "city_reply",
@@ -536,7 +571,7 @@ describe("Google Interactions provider", () => {
         required: ["city"]
       }
     })
-    expect(recordOf(g4Body.generation_config).tool_choice).toBe("none")
+    expect(g4Body.generation_config).toBeUndefined()
     expect(recordsOf(g4Body.input)).toEqual([
       { type: "system_input", content: [{ type: "text", text: "Standing rules." }] },
       {
@@ -830,7 +865,7 @@ describe("Google Interactions provider", () => {
   })
 
   it("coalesces system_input only directly before a turn-leading user_input and falls back to user_input elsewhere", async () => {
-    const transport = scriptedFetch([() => completedTextSse("gemini-4-argon", "Ok.")])
+    const transport = scriptedFetch([() => completedTextSse("gemini-4-neon", "Ok.")])
     const provider = makeGoogleInteractionsProvider({
       auth: { headers: async () => ({ "x-goog-api-key": "AIza-test" }) },
       fetch: transport.fetch,
@@ -840,7 +875,7 @@ describe("Google Interactions provider", () => {
     await collect(
       provider.stream(
         baseRequest({
-          model: "gemini-4-argon",
+          model: "gemini-4-neon",
           messages: [
             { role: ROLE.system, content: "Base." },
             { role: ROLE.developer, content: "Rule A" },

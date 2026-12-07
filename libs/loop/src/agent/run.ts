@@ -342,6 +342,17 @@ const makeRun = (
   return run
 }
 
+const hasToolSearchHistory = (messages: ReadonlyArray<ChatMessage>): boolean =>
+  messages.some(
+    (message) =>
+      (message.role === ROLE.developer &&
+        (message.deferred_catalog === true || (message.loaded_tools?.length ?? 0) > 0)) ||
+      (message.role === ROLE.assistant &&
+        (message.provider_tool_calls ?? []).some(
+          (call) => call.name === "tool_search" || (call.loaded_tool_names?.length ?? 0) > 0
+        ))
+  )
+
 const prepare = async (run: Run, contextOverflow = false): Promise<StepView> => {
   const { wiring, state } = run
   const { config } = wiring
@@ -409,7 +420,8 @@ const prepare = async (run: Run, contextOverflow = false): Promise<StepView> => 
   return {
     ...requestFields,
     overflowAnswered: contextOverflow && overflowAnswered,
-    ...(prepared.deferredTools.length === 0
+    ...(prepared.deferredTools.length === 0 &&
+    !(searches && hasToolSearchHistory(prepared.messages))
       ? {}
       : {
           toolSearch: makeToolSearch({

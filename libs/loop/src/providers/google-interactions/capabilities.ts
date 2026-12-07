@@ -13,6 +13,7 @@ export const SKIP_THOUGHT_SIGNATURE_VALIDATOR = "skip_thought_signature_validato
 
 const GEMINI_VERSION_RE = /^gemini-(\d+)(?:\.(\d+))?(?:-|$)/iu
 const GEMINI_4_XHIGH_RE = /(?:^|-)hydrogen(?:$|-)|(?:^|-)neon(?:$|-)/iu
+const GEMINI_4_SYSTEM_INPUT_RE = /(?:^|-)carbon(?:$|-)|(?:^|-)neon(?:$|-)|(?:^|-)hydrogen(?:$|-)/iu
 const FLASH_VARIANT_RE = /-flash(?:$|-)/iu
 const PRO_VARIANT_RE = /-pro(?:$|-)/iu
 
@@ -53,9 +54,10 @@ export const interactionsCapabilities = (model: string): GeminiInteractionsCapab
   }
   if (version.major >= 4) {
     const supportsXhigh = version.major > 4 || GEMINI_4_XHIGH_RE.test(version.bare)
+    const supportsSystemInput = version.major > 4 || GEMINI_4_SYSTEM_INPUT_RE.test(version.bare)
     return {
       supportsToolSearch: true,
-      supportsSystemInput: true,
+      supportsSystemInput,
       thinkingLevels: supportsXhigh ? ["low", "medium", "high", "xhigh"] : ["low", "medium", "high"]
     }
   }
@@ -122,6 +124,8 @@ export const GOOGLE_DECLARED_CODES: Readonly<Record<string, ProviderErrorCode>> 
   resource_exhausted: "rate_limited",
   rate_limit_exceeded: "rate_limited",
   unavailable: "provider_unavailable",
+  service_unavailable: "provider_unavailable",
+  SERVICE_UNAVAILABLE: "provider_unavailable",
   deadline_exceeded: "provider_unavailable",
   internal: "provider_unavailable",
   server_error: "provider_unavailable"

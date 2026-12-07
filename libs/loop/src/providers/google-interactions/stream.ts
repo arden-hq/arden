@@ -119,7 +119,7 @@ export const errorFrameFailure = (label: string, payload: unknown): ProviderErro
 }
 
 type ActiveStep =
-  | { readonly kind: "thought"; signature: string }
+  | { readonly kind: "thought"; signature: string; summary: string }
   | { readonly kind: "model_output"; text: string }
   | {
       readonly kind: "function_call"
@@ -157,11 +157,8 @@ const thoughtSummaryText = (delta: Record<string, unknown>): string => {
   return ""
 }
 
-const hasReplayMetadata = (steps: ReadonlyArray<JsonObject>): boolean =>
-  steps.some(
-    (step) =>
-      step.type === "thought" || (typeof step.signature === "string" && step.signature.length > 0)
-  )
+const isReplayableModelStep = (step: JsonObject): boolean =>
+  step.type !== "user_input" && step.type !== "system_input" && step.type !== "function_result"
 
 const alignReplaySteps = (
   steps: ReadonlyArray<JsonObject>,
@@ -192,6 +189,7 @@ export const makeGoogleInteractionsStreamMapper = (options: {
   let status: string | undefined
   let answeredBy: string | undefined
   let inputTokens = 0
+  let initialInputTokens: number | undefined
   let cachedTokens = 0
   let outputTokens = 0
   let thoughtTokens = 0
@@ -215,6 +213,8 @@ export const makeGoogleInteractionsStreamMapper = (options: {
   const readUsage = (raw: unknown): void => {
     if (!isRecord(raw)) return
     if (typeof raw.total_input_tokens === "number") inputTokens = tokens(raw.total_input_tokens)
+    if (typeof raw.initial_input_tokens === "number")
+      initialInputTokens = tokens(raw.initial_input_tokens)
     if (typeof raw.total_cached_tokens === "number") cachedTokens = tokens(raw.total_cached_tokens)
     if (typeof raw.total_output_tokens === "number") outputTokens = tokens(raw.total_output_tokens)
     if (typeof raw.total_thought_tokens === "number")
@@ -263,7 +263,12 @@ export const makeGoogleInteractionsStreamMapper = (options: {
       completion_tokens: outputTokens + thoughtTokens,
       cache_read_tokens: cachedTokens,
       cache_write_tokens: 0,
-      cost: undefined
+      cost: undefined,
+      ...(initialInputTokens !== undefined &&
+      initialInputTokens > 0 &&
+      initialInputTokens !== inputTokens
+        ? { initial_input_tokens: initialInputTokens }
+        : {})
     }
     const rawReplaySteps =
       completedSteps !== undefined && completedSteps.length > 0 ? completedSteps : recordedSteps
@@ -284,9 +289,7 @@ export const makeGoogleInteractionsStreamMapper = (options: {
           return k === undefined ? [] : [k]
         }),
         ...(searches.length === 0 ? {} : { provider_tool_calls: searches }),
-        ...(hasReplayMetadata(replaySteps)
-          ? { provider_state: { [API]: { steps: replaySteps } } }
-          : {}),
+        ...(replaySteps.length > 0 ? { provider_state: { [API]: { steps: replaySteps } } } : {}),
         origin
       },
       ...(searches.length === 0 ? {} : { continuation: true }),
@@ -325,6 +328,7 @@ export const makeGoogleInteractionsStreamMapper = (options: {
         if (typeof payload.status === "string" && payload.status.length > 0) {
           status = payload.status
         }
+        readUsage(payload.usage)
         return []
       }
       if (eventType === "step.start") {
@@ -334,8 +338,8 @@ export const makeGoogleInteractionsStreamMapper = (options: {
         const stepType = typeof step?.type === "string" ? step.type : ""
         if (stepType === "thought") {
           const signature = typeof step?.signature === "string" ? step.signature : ""
-          activeSteps.set(index, { kind: "thought", signature })
           const initialSummary = extractTextParts(step?.summary ?? step?.content)
+          activeSteps.set(index, { kind: "thought", signature, summary: initialSummary })
           if (initialSummary.length > 0) {
             reasoning += initialSummary
             see(ASSISTANT_OUTPUT_PART_TYPE.reasoning)
@@ -403,6 +407,7 @@ export const makeGoogleInteractionsStreamMapper = (options: {
           }
           const summary = thoughtSummaryText(delta)
           if (summary.length > 0) {
+            active.summary += summary
             reasoning += summary
             see(ASSISTANT_OUTPUT_PART_TYPE.reasoning)
             return [{ _tag: "ReasoningDelta", content: summary }]
@@ -451,11 +456,18 @@ export const makeGoogleInteractionsStreamMapper = (options: {
         return []
       }
       if (eventType === "step.stop") {
+        readUsage(payload.usage)
         const index = typeof payload.index === "number" ? payload.index : lastStartedIndex
         const active = activeSteps.get(index)
         if (active === undefined) return []
         if (active.kind === "thought" && active.signature.length > 0) {
-          recordedSteps.push({ type: "thought", signature: active.signature })
+          recordedSteps.push({
+            type: "thought",
+            signature: active.signature,
+            ...(active.summary.length === 0
+              ? {}
+              : { summary: [{ type: "text", text: active.summary }] })
+          })
         }
         if (active.kind === "model_output" && active.text.length > 0) {
           recordedSteps.push({
@@ -490,7 +502,7 @@ export const makeGoogleInteractionsStreamMapper = (options: {
           const sanitized = interaction.steps.flatMap((entry): ReadonlyArray<JsonObject> => {
             if (!isRecord(entry)) return []
             const clean = sanitizeNonEmptyJsonObject(entry)
-            return clean === undefined ? [] : [clean]
+            return clean === undefined || !isReplayableModelStep(clean) ? [] : [clean]
           })
           if (sanitized.length > 0) completedSteps = sanitized
         }

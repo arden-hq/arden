@@ -78,6 +78,7 @@ describe("Chat Completions client tool search", () => {
               result: SHELL_LOADED,
               done: true,
               loaded_tool_names: ["shell_run"],
+              loaded_tool_declarations: [shell],
               source_refs: []
             }
           ],
@@ -145,6 +146,7 @@ describe("Chat Completions client tool search", () => {
           result: "Loaded 1 tool; call it directly now:\n- mail_send: Send an email.",
           done: true,
           loaded_tool_names: ["mail_send"],
+          loaded_tool_declarations: [mail],
           source_refs: []
         }
       ],
@@ -284,6 +286,13 @@ describe("Chat Completions client tool search", () => {
         ].join("\n"),
         done: true,
         loaded_tool_names: ["mail_send", "shell_run"],
+        loaded_tool_declarations: [
+          {
+            ...richMail,
+            description: "Send an email.\n\nWhere required inputs come from:\n- to: from shell_run."
+          },
+          shell
+        ],
         source_refs: []
       }
     ])

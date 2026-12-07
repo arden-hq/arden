@@ -189,22 +189,6 @@ const userParts = (
 const searchesOf = (message: AssistantMessage): ReadonlyArray<ProviderToolCall> =>
   (message.provider_tool_calls ?? []).filter(isToolSearchCall)
 
-const preloadedToolNames = (
-  messages: ReadonlyArray<ChatMessage>,
-  activeLoaded: ReadonlySet<string>,
-  core: ReadonlySet<string>
-): ReadonlySet<string> => {
-  const preloaded = new Set<string>()
-  for (const message of messages) {
-    if (message.role !== ROLE.developer) continue
-    for (const name of message.loaded_tools ?? []) {
-      if (activeLoaded.has(name) && !core.has(name)) preloaded.add(name)
-    }
-    for (const name of message.removed_tools ?? []) preloaded.delete(name)
-  }
-  return preloaded
-}
-
 const toFunctionDeclaration = (
   tool: ToolDeclaration,
   fail: (message: string) => Error
@@ -297,29 +281,24 @@ const assistantItem = (
 }
 
 const searchResultParts = (input: {
-  readonly call: ProviderToolCall
-  readonly inlineTools: ReadonlyMap<string, InteractionFunctionDeclaration>
+  readonly text: string | undefined
+  readonly declarations: ReadonlyArray<InteractionFunctionDeclaration>
 }): ReadonlyArray<InteractionFunctionResultPart> => {
-  const declarations = [...new Set(input.call.loaded_tool_names ?? [])].flatMap(
-    (name): ReadonlyArray<InteractionFunctionDeclaration> => {
-      const found = input.inlineTools.get(name)
-      return found === undefined ? [] : [found]
-    }
-  )
-  const text = input.call.result
-  if (declarations.length === 0) {
+  if (input.declarations.length === 0) {
     return [
-      { type: "text", text: text === undefined || text.length === 0 ? MISSING_TOOL_OUTPUT : text }
+      {
+        type: "text",
+        text: input.text === undefined || input.text.length === 0 ? MISSING_TOOL_OUTPUT : input.text
+      }
     ]
   }
   return [
-    ...(text === undefined || text.length === 0 ? [] : [{ type: "text" as const, text }]),
-    ...declarations
+    ...(input.text === undefined || input.text.length === 0
+      ? []
+      : [{ type: "text" as const, text: input.text }]),
+    ...input.declarations
   ]
 }
-
-const isModelStep = (step: InteractionStep): boolean =>
-  step.type === "model_output" || step.type === "thought" || step.type === "function_call"
 
 const normalizeSystemInputs = (
   steps: ReadonlyArray<InteractionStep>,
@@ -334,13 +313,17 @@ const normalizeSystemInputs = (
       i += 1
       continue
     }
-    if (isModelStep(step)) {
+    if (step.type === "model_output") {
       turnHasUserOrToolInput = false
       out.push(step)
       i += 1
       continue
     }
-    if (step.type === "function_result" || step.type === "user_input") {
+    if (
+      step.type === "function_call" ||
+      step.type === "function_result" ||
+      step.type === "user_input"
+    ) {
       turnHasUserOrToolInput = true
       out.push(step)
       i += 1
@@ -389,16 +372,27 @@ const buildPayload = (
   const caps = interactionsCapabilities(request.model)
   const search = request.toolSearch
   const tools: InteractionTool[] = []
-  const inlineSearchTools = new Map<string, InteractionFunctionDeclaration>()
+  const core = new Set(request.tools.map((tool) => tool.name))
+  const resolveInline = (
+    snapshot: ReadonlyArray<ToolDeclaration> | undefined,
+    names: ReadonlyArray<string>
+  ): ReadonlyArray<InteractionFunctionDeclaration> => {
+    if (!caps.supportsToolSearch) return []
+    if (snapshot !== undefined && snapshot.length > 0) {
+      return snapshot.map((tool) => toFunctionDeclaration(tool, fail))
+    }
+    if (search === undefined) return []
+    const wanted = [...new Set(names)].filter((name) => !core.has(name))
+    return wanted.length === 0
+      ? []
+      : search.lookup(wanted).map((tool) => toFunctionDeclaration(tool, fail))
+  }
 
   if (search === undefined) {
     for (const tool of request.tools) tools.push(toFunctionDeclaration(tool, fail))
   } else {
-    const core = new Set(request.tools.map((tool) => tool.name))
-    const activeLoaded = loadedToolNames(request.messages)
     for (const tool of request.tools) tools.push(toFunctionDeclaration(tool, fail))
     if (caps.supportsToolSearch) {
-      const preloaded = preloadedToolNames(request.messages, activeLoaded, core)
       tools.push({
         type: "tool_search",
         execution: "client",
@@ -406,15 +400,6 @@ const buildPayload = (
         description: search.description,
         parameters: search.parameters
       })
-      for (const tool of search.lookup([...preloaded])) {
-        tools.push(toFunctionDeclaration(tool, fail))
-      }
-      const inlineNames = [...activeLoaded].filter(
-        (name) => !core.has(name) && !preloaded.has(name)
-      )
-      for (const tool of search.lookup(inlineNames)) {
-        inlineSearchTools.set(tool.name, toFunctionDeclaration(tool, fail))
-      }
     } else {
       tools.push({
         type: "function",
@@ -422,7 +407,7 @@ const buildPayload = (
         description: search.description,
         parameters: search.parameters
       })
-      const loaded = [...activeLoaded].filter((name) => !core.has(name))
+      const loaded = [...loadedToolNames(request.messages)].filter((name) => !core.has(name))
       for (const tool of search.lookup(loaded)) {
         tools.push(toFunctionDeclaration(tool, fail))
       }
@@ -450,11 +435,52 @@ const buildPayload = (
   const callNames = new Map<string, string>()
 
   const batches = (leading < 0 ? [] : projected.slice(leading)).flatMap(
-    (message): ReadonlyArray<ToolHistoryBatch<OrderedItem>> => {
+    (message, messageIndex): ReadonlyArray<ToolHistoryBatch<OrderedItem>> => {
       switch (message.role) {
         case ROLE.system:
         case ROLE.developer: {
           const text = textContent(message, label)
+          if (
+            message.role === ROLE.developer &&
+            caps.supportsToolSearch &&
+            ((message.loaded_tool_declarations?.length ?? 0) > 0 ||
+              (search !== undefined && (message.loaded_tools?.length ?? 0) > 0))
+          ) {
+            const declarations = resolveInline(
+              message.loaded_tool_declarations,
+              message.loaded_tools ?? []
+            )
+            if (declarations.length > 0) {
+              const requestedNames = declarations.map((tool) => tool.name)
+              const callId = `tool-load-${message.message_id ?? `${messageIndex}-${requestedNames.join(",")}`}`
+              return [
+                {
+                  items: [
+                    {
+                      steps: [
+                        { type: "thought", signature: SKIP_THOUGHT_SIGNATURE_VALIDATOR },
+                        {
+                          type: "function_call",
+                          id: callId,
+                          name: TOOL_SEARCH_TOOL_NAME,
+                          arguments: { query: `select:${requestedNames.join(",")}` }
+                        },
+                        {
+                          type: "function_result",
+                          call_id: callId,
+                          name: TOOL_SEARCH_TOOL_NAME,
+                          result: searchResultParts({ text, declarations })
+                        }
+                      ],
+                      callIds: [],
+                      answerId: undefined
+                    }
+                  ],
+                  deferWhileCallsPending: true
+                }
+              ]
+            }
+          }
           return text.length === 0
             ? []
             : [
@@ -558,7 +584,13 @@ const buildPayload = (
                       type: "function_result",
                       call_id: call.id,
                       name: call.name,
-                      result: searchResultParts({ call, inlineTools: inlineSearchTools })
+                      result: searchResultParts({
+                        text: call.result,
+                        declarations: resolveInline(
+                          call.loaded_tool_declarations,
+                          call.loaded_tool_names ?? []
+                        )
+                      })
                     }
                   ],
                   callIds: [],
@@ -598,11 +630,13 @@ const buildPayload = (
   )
   if (input.length === 0) throw fail("needs at least one non-system input message")
 
+  const hasPriorAssistant = request.messages.some((message) => message.role === ROLE.assistant)
   const thinkingLevel = normalizeThinkingLevel(request.model, request.reasoningEffort)
   const toolChoice = (() => {
     if (tools.length === 0) return undefined
     if (request.toolChoice === ToolChoice.REQUIRED) return "any" as const
-    if (request.toolChoice === ToolChoice.NONE) return "none" as const
+    if (request.toolChoice === ToolChoice.NONE)
+      return hasPriorAssistant ? undefined : ("none" as const)
     return undefined
   })()
   const generationConfig: Record<string, unknown> = {
