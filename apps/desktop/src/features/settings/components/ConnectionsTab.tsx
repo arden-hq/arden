@@ -56,9 +56,9 @@ import {
   CATALOG_CATEGORY_ALL,
   availableCategoryTabs,
   filterAvailablePresets,
+  orderPresetsConnectedFirst,
   resolveCategoryFilter,
   shouldShowCategoryTabs,
-  splitPresetsByConnection,
   type CatalogCategoryFilter
 } from "@/features/settings/lib/connectionsCatalog";
 import { useQuery } from "@tanstack/react-query";
@@ -153,7 +153,6 @@ export function ConnectionsTab(): React.JSX.Element {
   const [view, setView] = useState<View>({ kind: "list" });
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<CatalogCategoryFilter>(CATALOG_CATEGORY_ALL);
-  const [moreOpen, setMoreOpen] = useState(false);
 
   const refreshWhenVisible = useLatest(() => {
     if (!isWindowPresented()) return;
@@ -190,21 +189,12 @@ export function ConnectionsTab(): React.JSX.Element {
   } else if (showAppleError) {
     appleVisibleCount = 1;
   }
-  const { connected: allConnectedPresets } = splitPresetsByConnection(presets, servers, github);
   const visiblePresets = presets.filter((p) => matches(needle, [p.id, p.title, p.description]));
-  const { connected: connectedPresets, available: availablePresets } = splitPresetsByConnection(
-    visiblePresets,
-    servers,
-    github
-  );
-  const categoryTabs = availableCategoryTabs(availablePresets);
+  const orderedPresets = orderPresetsConnectedFirst(visiblePresets, servers, github);
+  const categoryTabs = availableCategoryTabs(orderedPresets);
   const effectiveCategory = resolveCategoryFilter(category, categoryTabs);
-  const showCategoryTabs = shouldShowCategoryTabs(availablePresets, categoryTabs, needle);
-  const filteredAvailablePresets = filterAvailablePresets(
-    availablePresets,
-    effectiveCategory,
-    needle
-  );
+  const showCategoryTabs = shouldShowCategoryTabs(orderedPresets, categoryTabs, needle);
+  const filteredPresets = filterAvailablePresets(orderedPresets, effectiveCategory, needle);
   const visibleCustom = servers
     .filter(isCustomServer)
     .filter((s) =>
@@ -216,7 +206,6 @@ export function ConnectionsTab(): React.JSX.Element {
     );
   const visibleCount =
     visibleGoogle.length + appleVisibleCount + visiblePresets.length + visibleCustom.length;
-  const hasConnectedPresets = allConnectedPresets.length > 0;
   const back = () => setView({ kind: "list" });
   const changed = async () => {
     await refresh();
@@ -359,21 +348,8 @@ export function ConnectionsTab(): React.JSX.Element {
             />
           </Section>
         )}
-        {connectedPresets.length > 0 && (
-          <Section label="Services" meta={`${connectedPresets.length}`}>
-            <SettingsRows>{connectedPresets.map((preset) => renderPresetRow(preset))}</SettingsRows>
-          </Section>
-        )}
-        {availablePresets.length > 0 && (
-          <Section
-            label={hasConnectedPresets ? "More services" : "Services"}
-            meta={`${availablePresets.length}`}
-            fold={
-              hasConnectedPresets
-                ? { open: needle !== "" || moreOpen, onOpenChange: setMoreOpen }
-                : undefined
-            }
-          >
+        {orderedPresets.length > 0 && (
+          <Section label="Services" meta={`${orderedPresets.length}`}>
             <Stack gap="md">
               {showCategoryTabs && (
                 <CategoryTabs
@@ -388,7 +364,7 @@ export function ConnectionsTab(): React.JSX.Element {
                 </CategoryTabs>
               )}
               <SettingsRows>
-                {filteredAvailablePresets.map((preset) => renderPresetRow(preset))}
+                {filteredPresets.map((preset) => renderPresetRow(preset))}
               </SettingsRows>
             </Stack>
           </Section>

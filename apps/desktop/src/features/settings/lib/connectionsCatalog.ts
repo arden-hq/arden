@@ -31,21 +31,18 @@ export function isPresetConnected(
   return presetServers.length > 0;
 }
 
-export function splitPresetsByConnection(
+export function orderPresetsConnectedFirst(
   presets: ReadonlyArray<McpPreset>,
   servers: ReadonlyArray<McpServer>,
   github: GitHubConnectionState | undefined
-): {
-  readonly connected: ReadonlyArray<McpPreset>;
-  readonly available: ReadonlyArray<McpPreset>;
-} {
+): ReadonlyArray<McpPreset> {
   const connected: McpPreset[] = [];
   const available: McpPreset[] = [];
   for (const preset of presets) {
     if (isPresetConnected(preset, servers, github)) connected.push(preset);
     else available.push(preset);
   }
-  return { connected, available };
+  return [...connected, ...available];
 }
 
 export function availableCategoryTabs(

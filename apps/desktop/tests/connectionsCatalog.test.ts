@@ -17,9 +17,9 @@ import {
   CATALOG_CATEGORY_ALL,
   availableCategoryTabs,
   filterAvailablePresets,
+  orderPresetsConnectedFirst,
   resolveCategoryFilter,
-  shouldShowCategoryTabs,
-  splitPresetsByConnection
+  shouldShowCategoryTabs
 } from "@/features/settings/lib/connectionsCatalog";
 
 const ALL_PRESET_IDS: ReadonlyArray<McpPresetId> = Object.values(MCP_PRESET_ID);
@@ -68,17 +68,17 @@ const connectedGitHubState: GitHubConnectionState = {
 };
 
 describe("connectionsCatalog", () => {
-  test("splits connected presets from available catalog including GitHub token semantics", () => {
+  test("orders connected presets first while keeping all presets visible including GitHub token semantics", () => {
     const servers = [serverForPreset("linear"), serverForPreset("github")];
 
-    const withoutGitHubCred = splitPresetsByConnection(ALL_PRESETS, servers, disconnectedGitHub);
-    expect(withoutGitHubCred.connected.map((p) => p.id)).toEqual(["linear"]);
-    expect(withoutGitHubCred.available.map((p) => p.id)).toContain("github");
-    expect(withoutGitHubCred.available.length).toBe(11);
+    const withoutGitHubCred = orderPresetsConnectedFirst(ALL_PRESETS, servers, disconnectedGitHub);
+    expect(withoutGitHubCred[0]?.id).toBe("linear");
+    expect(withoutGitHubCred.length).toBe(12);
+    expect(withoutGitHubCred.slice(1).map((p) => p.id)).toContain("github");
 
-    const withGitHubCred = splitPresetsByConnection(ALL_PRESETS, servers, connectedGitHubState);
-    expect(withGitHubCred.connected.map((p) => p.id)).toEqual(["github", "linear"]);
-    expect(withGitHubCred.available.length).toBe(10);
+    const withGitHubCred = orderPresetsConnectedFirst(ALL_PRESETS, servers, connectedGitHubState);
+    expect(withGitHubCred.slice(0, 2).map((p) => p.id)).toEqual(["github", "linear"]);
+    expect(withGitHubCred.length).toBe(12);
   });
 
   test("builds category pill tabs with accurate counts and omits empty categories", () => {
