@@ -1,11 +1,22 @@
-import { createServer, type RequestListener, type Server } from "node:http"
+import { createServer, request as httpRequest, type RequestListener, type Server } from "node:http"
 import { expect, it } from "vitest"
+import { MCP_OAUTH_LOOPBACK_HOST, mcpOAuthRedirectUriFor } from "@arden-hq/protocol/mcp"
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js"
 
-import { McpOAuthProvider } from "../src/mcp/oauth.js"
+import {
+  LOOPBACK_HOST,
+  LOOPBACK_PORT,
+  listenLoopback,
+  loopbackRedirectUri
+} from "../src/connections/loopback-callback.js"
+import { McpOAuthCallbacks, McpOAuthProvider } from "../src/mcp/oauth.js"
 import { MCP_PRESETS, mcpPresetCatalog } from "../src/mcp/presets.js"
 import { KeyedSerialQueue } from "../src/mcp/serial.js"
-import { assertMcpSignInSetUp, createSameOriginFetch } from "../src/mcp/transport.js"
+import {
+  assertMcpSignInSetUp,
+  createSameOriginFetch,
+  mcpOAuthLoopbackHost
+} from "../src/mcp/transport.js"
 import {
   McpSignInNotSetUp,
   type McpOAuthClientReference,
@@ -361,4 +372,287 @@ it("requires an issuer before reusing a dynamic OAuth registration", async () =>
     redirect_uris: ["http://127.0.0.1:9999/callback"],
     issuer: "https://auth.example"
   })
+})
+
+const rawLoopbackRequest = (
+  port: number,
+  path: string,
+  hostHeader: string
+): Promise<{ readonly status: number; readonly body: string }> =>
+  new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        host: "127.0.0.1",
+        port,
+        path,
+        method: "GET",
+        headers: { host: hostHeader }
+      },
+      (res) => {
+        const chunks: Array<Buffer> = []
+        res.on("data", (chunk: Buffer) => chunks.push(chunk))
+        res.on("end", () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            body: Buffer.concat(chunks).toString("utf8")
+          })
+        )
+      }
+    )
+    req.on("error", reject)
+    req.end()
+  })
+
+it("supports per-preset loopbackHost (127.0.0.1 and localhost) in McpOAuthProvider and rejects non-loopback hosts", async () => {
+  const credentialsByKey = new Map<string, McpOAuthCredentials>([
+    [
+      "dynamic:localhost",
+      {
+        client_information: {
+          client_id: "cached-ipv4-client",
+          redirect_uris: [mcpOAuthRedirectUriFor(MCP_OAUTH_LOOPBACK_HOST.ipv4)],
+          issuer: "https://auth.example"
+        }
+      }
+    ],
+    [
+      "dynamic:same-host",
+      {
+        client_information: {
+          client_id: "cached-localhost-client",
+          redirect_uris: [mcpOAuthRedirectUriFor(MCP_OAUTH_LOOPBACK_HOST.localhost)],
+          issuer: "https://auth.example"
+        }
+      }
+    ]
+  ])
+  const vault: McpOAuthVault = {
+    read: async (target) => credentialsByKey.get(target.credentialKey) ?? null,
+    write: async (target, value) => {
+      credentialsByKey.set(target.credentialKey, structuredClone(value))
+    },
+    clear: async (target) => {
+      credentialsByKey.delete(target.credentialKey)
+    },
+    resolveClient: async () => ({
+      clientId: "static-localhost-id",
+      clientSecret: "static-localhost-secret"
+    }),
+    readTransportSecrets: async () => null,
+    writeTransportSecrets: async () => undefined,
+    clearTransportSecrets: async () => undefined,
+    readDocument: async () => null,
+    writeDocument: async () => undefined,
+    clearDocument: async () => undefined
+  }
+
+  expect(
+    mcpOAuthLoopbackHost({
+      name: "slack",
+      presetId: "slack",
+      enabled: true,
+      transport: {
+        type: "http",
+        url: MCP_PRESETS.slack.servers[0].url,
+        auth: "oauth",
+        headerKeys: []
+      }
+    })
+  ).toBe(MCP_OAUTH_LOOPBACK_HOST.ipv4)
+
+  const defaultProvider = new McpOAuthProvider({
+    target: { credentialKey: "preset:default", binding: "preset:default" },
+    vault,
+    credentials: new KeyedSerialQueue(),
+    onAuthorization: () => undefined,
+    beforeIdentityReplacement: async () => undefined
+  })
+  expect(defaultProvider.loopbackHost).toBe("127.0.0.1")
+  expect(defaultProvider.redirectUrl).toBe("http://127.0.0.1:19876/mcp/oauth/callback")
+  expect(defaultProvider.clientMetadata.redirect_uris).toEqual([
+    "http://127.0.0.1:19876/mcp/oauth/callback"
+  ])
+
+  let redirectedUrl: URL | undefined
+  const localhostProvider = new McpOAuthProvider({
+    target: { credentialKey: "preset:localhost", binding: "preset:localhost" },
+    vault,
+    staticOAuth: {
+      ...MCP_PRESETS.slack.auth,
+      loopbackHost: MCP_OAUTH_LOOPBACK_HOST.localhost
+    },
+    credentials: new KeyedSerialQueue(),
+    onAuthorization: (url) => {
+      redirectedUrl = url
+    },
+    beforeIdentityReplacement: async () => undefined
+  })
+  expect(localhostProvider.loopbackHost).toBe("localhost")
+  expect(localhostProvider.redirectUrl).toBe("http://localhost:19876/mcp/oauth/callback")
+  expect(localhostProvider.clientMetadata.redirect_uris).toEqual([
+    "http://localhost:19876/mcp/oauth/callback"
+  ])
+
+  expect(
+    await auth(localhostProvider, {
+      serverUrl: "https://mcp.slack.com/mcp",
+      fetchFn: async (input) =>
+        Response.json(
+          String(input).includes("oauth-protected-resource")
+            ? {
+                resource: "https://mcp.slack.com",
+                authorization_servers: ["https://mcp.slack.com"]
+              }
+            : {
+                issuer: "https://mcp.slack.com",
+                authorization_endpoint: "https://slack.com/oauth/v2_user/authorize",
+                token_endpoint: "https://slack.com/api/oauth.v2.user.access",
+                response_types_supported: ["code"]
+              }
+        )
+    })
+  ).toBe("REDIRECT")
+  expect(redirectedUrl?.searchParams.get("redirect_uri")).toBe(
+    "http://localhost:19876/mcp/oauth/callback"
+  )
+
+  const switchedDynamic = new McpOAuthProvider({
+    target: { credentialKey: "dynamic:localhost", binding: "dynamic:localhost" },
+    vault,
+    loopbackHost: MCP_OAUTH_LOOPBACK_HOST.localhost,
+    credentials: new KeyedSerialQueue(),
+    onAuthorization: () => undefined,
+    beforeIdentityReplacement: async () => undefined
+  })
+  await switchedDynamic.prepareInteractiveAuthorization()
+  expect(await switchedDynamic.clientInformation()).toBeUndefined()
+
+  const matchingDynamic = new McpOAuthProvider({
+    target: { credentialKey: "dynamic:same-host", binding: "dynamic:same-host" },
+    vault,
+    loopbackHost: MCP_OAUTH_LOOPBACK_HOST.localhost,
+    credentials: new KeyedSerialQueue(),
+    onAuthorization: () => undefined,
+    beforeIdentityReplacement: async () => undefined
+  })
+  await matchingDynamic.prepareInteractiveAuthorization()
+  expect(await matchingDynamic.clientInformation()).toEqual({
+    client_id: "cached-localhost-client",
+    redirect_uris: ["http://localhost:19876/mcp/oauth/callback"],
+    issuer: "https://auth.example"
+  })
+
+  for (const invalidHost of ["evil.example", "0.0.0.0", "::1", "localhost.evil.example"]) {
+    expect(() => Reflect.apply(mcpOAuthRedirectUriFor, undefined, [invalidHost])).toThrow(
+      "Unsupported MCP OAuth loopback host"
+    )
+    expect(() =>
+      Reflect.apply(loopbackRedirectUri, undefined, [19876, "/mcp/oauth/callback", invalidHost])
+    ).toThrow("Unsupported loopback host")
+  }
+})
+
+it("handles 127.0.0.1 and localhost OAuth callbacks end-to-end and enforces loopback host matching", async () => {
+  const callbacks = new McpOAuthCallbacks({ port: LOOPBACK_PORT.ephemeral })
+  await callbacks.start()
+  const port = callbacks.port
+  expect(port).toBeTypeOf("number")
+  if (port === undefined) throw new Error("Expected bound callback port")
+
+  const completed: Array<{ readonly name: string; readonly code: string }> = []
+  const failed: Array<string> = []
+
+  try {
+    callbacks.register(
+      "state-ipv4",
+      "ipv4-preset",
+      async (code) => {
+        completed.push({ name: "ipv4-preset", code })
+      },
+      async () => {
+        failed.push("ipv4-preset")
+      },
+      MCP_OAUTH_LOOPBACK_HOST.ipv4
+    )
+    callbacks.register(
+      "state-localhost",
+      "localhost-preset",
+      async (code) => {
+        completed.push({ name: "localhost-preset", code })
+      },
+      async () => {
+        failed.push("localhost-preset")
+      },
+      MCP_OAUTH_LOOPBACK_HOST.localhost
+    )
+
+    const evilHost = await rawLoopbackRequest(
+      port,
+      "/mcp/oauth/callback?state=state-localhost&code=bad",
+      `evil.example:${port}`
+    )
+    expect(evilHost).toEqual({ status: 400, body: "Invalid loopback host" })
+
+    const wrongHostForLocalhost = await rawLoopbackRequest(
+      port,
+      "/mcp/oauth/callback?state=state-localhost&code=wrong-host",
+      `127.0.0.1:${port}`
+    )
+    expect(wrongHostForLocalhost.status).toBe(400)
+
+    const wrongHostForIpv4 = await rawLoopbackRequest(
+      port,
+      "/mcp/oauth/callback?state=state-ipv4&code=wrong-host",
+      `localhost:${port}`
+    )
+    expect(wrongHostForIpv4.status).toBe(400)
+    expect(completed).toEqual([])
+    expect(failed).toEqual([])
+
+    const ipv4Response = await fetch(
+      `http://127.0.0.1:${port}/mcp/oauth/callback?state=state-ipv4&code=code-ipv4`
+    )
+    expect(ipv4Response.status).toBe(200)
+
+    const localhostResponse = await fetch(
+      `http://localhost:${port}/mcp/oauth/callback?state=state-localhost&code=code-localhost`
+    )
+    expect(localhostResponse.status).toBe(200)
+
+    expect(completed).toEqual([
+      { name: "ipv4-preset", code: "code-ipv4" },
+      { name: "localhost-preset", code: "code-localhost" }
+    ])
+    expect(failed).toEqual([])
+  } finally {
+    await callbacks.close()
+  }
+
+  const localhostListener = await listenLoopback({
+    port: LOOPBACK_PORT.ephemeral,
+    path: "/oauth/callback",
+    host: LOOPBACK_HOST.localhost,
+    respond: ({ host, params }) => ({
+      status: 200,
+      type: "text",
+      body: `${host}:${params.get("code") ?? ""}`
+    })
+  })
+  try {
+    expect(localhostListener.redirectUri).toBe(
+      `http://localhost:${localhostListener.port}/oauth/callback`
+    )
+    const rejectedIpv4 = await rawLoopbackRequest(
+      localhostListener.port,
+      "/oauth/callback?code=abc",
+      `127.0.0.1:${localhostListener.port}`
+    )
+    expect(rejectedIpv4).toEqual({ status: 400, body: "Invalid loopback host" })
+
+    const acceptedLocalhost = await fetch(`${localhostListener.redirectUri}?code=abc`)
+    expect(acceptedLocalhost.status).toBe(200)
+    expect(await acceptedLocalhost.text()).toBe("localhost:abc")
+  } finally {
+    await localhostListener.close()
+  }
 })

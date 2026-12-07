@@ -1,4 +1,9 @@
-import { mcpOAuthRedirectUri } from "@arden-hq/protocol/mcp"
+import {
+  MCP_OAUTH_LOOPBACK_HOST,
+  mcpOAuthRedirectUri,
+  mcpOAuthRedirectUriFor,
+  type McpOAuthLoopbackHost
+} from "@arden-hq/protocol/mcp"
 import { after, type Timer } from "@arden-hq/std/timer"
 import { serverUrlIssue, type ServerUrlIssue } from "@arden-hq/std/url"
 import type {
@@ -20,8 +25,9 @@ import { Schema, type SchemaAST } from "effect"
 import { randomBytes } from "node:crypto"
 
 import {
+  LOOPBACK_HOST,
+  LOOPBACK_PORT,
   listenLoopback,
-  loopbackRedirectUri,
   type LoopbackListener,
   type LoopbackReply
 } from "../connections/loopback-callback.js"
@@ -41,7 +47,6 @@ import {
 const MCP_OAUTH_URL = new URL(mcpOAuthRedirectUri)
 const MCP_OAUTH_CALLBACK_PORT = Number(MCP_OAUTH_URL.port)
 const MCP_OAUTH_CALLBACK_PATH = MCP_OAUTH_URL.pathname
-const MCP_OAUTH_REDIRECT_URL = loopbackRedirectUri(MCP_OAUTH_CALLBACK_PORT, MCP_OAUTH_CALLBACK_PATH)
 const CALLBACK_TIMEOUT_MS = 5 * 60_000
 const JsonRecordSchema = Schema.Record(Schema.String, Schema.Json)
 const decodeJsonRecord = Schema.decodeUnknownSync(JsonRecordSchema)
@@ -141,23 +146,29 @@ export interface McpOAuthProviderOptions {
   readonly target: McpOAuthVaultTarget
   readonly vault?: McpOAuthVault
   readonly staticOAuth?: McpStaticOAuthMetadata
+  readonly loopbackHost?: McpOAuthLoopbackHost
   readonly credentials: KeyedSerialQueue
   readonly onAuthorization: (url: URL) => void
   readonly beforeIdentityReplacement: () => Promise<void>
 }
 
 export class McpOAuthProvider implements OAuthClientProvider {
-  readonly redirectUrl = MCP_OAUTH_REDIRECT_URL
+  readonly loopbackHost: McpOAuthLoopbackHost
+  readonly redirectUrl: string
   private codeVerifierValue: string | undefined
   private stateValue: string | undefined
   private pendingCredentials: McpOAuthCredentials | undefined
 
-  constructor(private readonly options: McpOAuthProviderOptions) {}
+  constructor(private readonly options: McpOAuthProviderOptions) {
+    this.loopbackHost =
+      options.loopbackHost ?? options.staticOAuth?.loopbackHost ?? MCP_OAUTH_LOOPBACK_HOST.ipv4
+    this.redirectUrl = mcpOAuthRedirectUriFor(this.loopbackHost)
+  }
 
   get clientMetadata(): OAuthClientMetadata {
     const oauth = this.options.staticOAuth
     return {
-      redirect_uris: [MCP_OAUTH_REDIRECT_URL],
+      redirect_uris: [this.redirectUrl],
       client_name: "Arden",
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
@@ -279,7 +290,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
       this.options.staticOAuth === undefined &&
       parsed?.success === true &&
       parsed.data.issuer !== undefined &&
-      parsed.data.redirect_uris.map(String).includes(MCP_OAUTH_REDIRECT_URL)
+      parsed.data.redirect_uris.map(String).includes(this.redirectUrl)
     this.pendingCredentials = {
       ...(keepClient ? { client_information: credentials.client_information } : {}),
       ...(credentials.discovery === undefined ? {} : { discovery: credentials.discovery })
@@ -379,6 +390,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
 
 interface PendingCallback {
   readonly name: string
+  readonly expectedHost: McpOAuthLoopbackHost
   readonly complete: (code: string) => Promise<void>
   readonly fail: () => Promise<void>
   readonly timeout: Timer
@@ -391,9 +403,18 @@ const callbackPage = (status: number, title: string, detail: string): LoopbackRe
 })
 
 export class McpOAuthCallbacks {
+  private readonly configuredPort: number | typeof LOOPBACK_PORT.ephemeral
   private listener: LoopbackListener | undefined
   private startPromise: Promise<void> | undefined
   private readonly pending = new Map<string, PendingCallback>()
+
+  constructor(options: { readonly port?: number | typeof LOOPBACK_PORT.ephemeral } = {}) {
+    this.configuredPort = options.port ?? MCP_OAUTH_CALLBACK_PORT
+  }
+
+  get port(): number | undefined {
+    return this.listener?.port
+  }
 
   async start(): Promise<void> {
     if (this.listener !== undefined) return
@@ -408,13 +429,20 @@ export class McpOAuthCallbacks {
   private async listen(): Promise<void> {
     let listener: LoopbackListener | undefined = undefined
     listener = await listenLoopback({
-      port: MCP_OAUTH_CALLBACK_PORT,
+      port: this.configuredPort,
       path: MCP_OAUTH_CALLBACK_PATH,
-      respond: ({ params }) => {
+      allowedHosts: [LOOPBACK_HOST.ipv4, LOOPBACK_HOST.localhost],
+      respond: ({ host, params }) => {
         const state = params.get("state")
         const pending = state === null ? undefined : this.pending.get(state)
         if (state === null || pending === undefined)
           return callbackPage(400, "Connection failed", "The authorization request expired.")
+        if (host !== pending.expectedHost)
+          return callbackPage(
+            400,
+            "Connection failed",
+            "The authorization callback host did not match."
+          )
         pending.timeout.cancel()
         this.pending.delete(state)
         const code = params.get("code")
@@ -431,6 +459,7 @@ export class McpOAuthCallbacks {
       },
       onError: () => {
         if (this.listener === listener) this.listener = undefined
+        void listener?.close()
         for (const cb of [...this.pending.values()]) {
           cb.timeout.cancel()
           void cb.fail().catch(() => undefined)
@@ -445,14 +474,16 @@ export class McpOAuthCallbacks {
     state: string,
     name: string,
     complete: (code: string) => Promise<void>,
-    fail: () => Promise<void>
+    fail: () => Promise<void>,
+    loopbackHost: McpOAuthLoopbackHost = MCP_OAUTH_LOOPBACK_HOST.ipv4
   ): void {
+    mcpOAuthRedirectUriFor(loopbackHost)
     this.pending.get(state)?.timeout.cancel()
     const timeout = after(CALLBACK_TIMEOUT_MS, () => {
       this.pending.delete(state)
       void fail().catch(() => undefined)
     })
-    this.pending.set(state, { name, complete, fail, timeout })
+    this.pending.set(state, { name, expectedHost: loopbackHost, complete, fail, timeout })
   }
 
   cancel(name: string): void {

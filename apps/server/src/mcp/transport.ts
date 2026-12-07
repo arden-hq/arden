@@ -1,4 +1,11 @@
-import { MCP_AUTH, MCP_OAUTH_CLIENT, MCP_PRESET_AUTH, MCP_TRANSPORT } from "@arden-hq/protocol/mcp"
+import {
+  MCP_AUTH,
+  MCP_OAUTH_CLIENT,
+  MCP_OAUTH_LOOPBACK_HOST,
+  MCP_PRESET_AUTH,
+  MCP_TRANSPORT,
+  type McpOAuthLoopbackHost
+} from "@arden-hq/protocol/mcp"
 import { HTTP_METHOD } from "@arden-hq/relay-protocol"
 import { formatBytes } from "@arden-hq/std/count"
 import { errorMessage } from "@arden-hq/std/errors"
@@ -25,6 +32,7 @@ import {
   MCP_PRESETS,
   resolveMcpPresetServer,
   usesPresetToken,
+  type McpPresetDefinition,
   type McpStaticOAuthMetadata
 } from "./presets.js"
 import { KeyedSerialQueue } from "./serial.js"
@@ -271,6 +279,15 @@ export const mcpStaticOAuth = (config: McpStoredServer): McpStaticOAuthMetadata 
     : undefined
 }
 
+export const mcpOAuthLoopbackHost = (config: McpStoredServer): McpOAuthLoopbackHost => {
+  if (config.presetId === null || resolveMcpPresetServer(config) === undefined)
+    return MCP_OAUTH_LOOPBACK_HOST.ipv4
+  const preset: McpPresetDefinition = MCP_PRESETS[config.presetId]
+  return preset.auth.type === MCP_PRESET_AUTH.oauth
+    ? (preset.auth.loopbackHost ?? MCP_OAUTH_LOOPBACK_HOST.ipv4)
+    : MCP_OAUTH_LOOPBACK_HOST.ipv4
+}
+
 export const mcpServiceTitle = (config: McpStoredServer): string =>
   config.presetId === null ? config.name : MCP_PRESETS[config.presetId].title
 
@@ -315,12 +332,14 @@ export const makeMcpTransport = async (
     })
   }
   const staticOAuth = mcpStaticOAuth(config)
+  const loopbackHost = mcpOAuthLoopbackHost(config)
   const oauth =
     value.auth === MCP_AUTH.oauth
       ? new McpOAuthProvider({
           target: mcpOAuthVaultTarget(config),
           ...(options.vault === undefined ? {} : { vault: options.vault }),
           ...(staticOAuth === undefined ? {} : { staticOAuth }),
+          loopbackHost,
           credentials: options.credentials,
           onAuthorization: options.onAuthorization,
           beforeIdentityReplacement: options.beforeIdentityReplacement

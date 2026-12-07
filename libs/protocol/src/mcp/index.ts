@@ -44,7 +44,26 @@ export const mcpOAuthClientReferences = {
     clientSecretReference: "mcp.slack.client-secret"
   }
 } as const
-export const mcpOAuthRedirectUri = "http://127.0.0.1:19876/mcp/oauth/callback"
+export const MCP_OAUTH_LOOPBACK_HOST = {
+  ipv4: "127.0.0.1",
+  localhost: "localhost"
+} as const
+export type McpOAuthLoopbackHost =
+  (typeof MCP_OAUTH_LOOPBACK_HOST)[keyof typeof MCP_OAUTH_LOOPBACK_HOST]
+
+const MCP_OAUTH_LOOPBACK_HOSTS: ReadonlySet<string> = new Set(
+  Object.values(MCP_OAUTH_LOOPBACK_HOST)
+)
+
+export const mcpOAuthRedirectUriFor = (
+  host: McpOAuthLoopbackHost = MCP_OAUTH_LOOPBACK_HOST.ipv4
+): string => {
+  if (!MCP_OAUTH_LOOPBACK_HOSTS.has(host))
+    throw new Error(`Unsupported MCP OAuth loopback host: ${String(host)}`)
+  return `http://${host}:19876/mcp/oauth/callback`
+}
+
+export const mcpOAuthRedirectUri = mcpOAuthRedirectUriFor(MCP_OAUTH_LOOPBACK_HOST.ipv4)
 
 export const mcpDecoders = {
   presets: strictProjectedDecoderFor(

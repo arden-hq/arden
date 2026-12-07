@@ -44,6 +44,7 @@ import { KeyedSerialQueue } from "./serial.js"
 import {
   assertMcpSignInSetUp,
   createSameOriginFetch,
+  mcpOAuthLoopbackHost,
   mcpOAuthVaultTarget,
   mcpServiceTitle,
   mcpSignInNotSetUpDetail,
@@ -415,10 +416,12 @@ export const mcpConnectionsLayer = (
 
         let authorizationUrl: URL | undefined
         const staticOAuth = mcpStaticOAuth(current.config)
+        const loopbackHost = mcpOAuthLoopbackHost(current.config)
         const provider = new McpOAuthProvider({
           target: mcpOAuthVaultTarget(current.config),
           ...(vault === undefined ? {} : { vault }),
           ...(staticOAuth === undefined ? {} : { staticOAuth }),
+          loopbackHost,
           credentials,
           onAuthorization: (next) => {
             authorizationUrl = next
@@ -469,7 +472,8 @@ export const mcpConnectionsLayer = (
               await runtime.connectNow(latest.config)
               runtime.reconnectPresetSiblings(latest.config)
             }),
-          () => operations.run(name, release)
+          () => operations.run(name, release),
+          provider.loopbackHost
         )
         return { name, authorization_url: authorizationUrl.toString(), status: "pending" }
       }

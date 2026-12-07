@@ -7,6 +7,7 @@ import {
   mcpOAuthClientReferences,
   type McpAuth,
   type McpOAuthClient,
+  type McpOAuthLoopbackHost,
   type McpPreset,
   type McpPresetId
 } from "@arden-hq/protocol/mcp"
@@ -15,6 +16,7 @@ interface McpOAuthMetadata {
   readonly credentialKey: string
   readonly clientType: McpOAuthClient
   readonly scopes: ReadonlyArray<string>
+  readonly loopbackHost?: McpOAuthLoopbackHost
 }
 
 export interface McpStaticOAuthMetadata extends McpOAuthMetadata {

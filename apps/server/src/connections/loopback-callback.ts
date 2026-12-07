@@ -1,4 +1,4 @@
-import { createServer, type ServerResponse } from "node:http"
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 
 export interface LoopbackReply {
   readonly status: number
@@ -8,14 +8,26 @@ export interface LoopbackReply {
 
 export const LOOPBACK_PORT = { ephemeral: "ephemeral" } as const
 
+export const LOOPBACK_HOST = {
+  ipv4: "127.0.0.1",
+  localhost: "localhost"
+} as const
+
+export type LoopbackHost = (typeof LOOPBACK_HOST)[keyof typeof LOOPBACK_HOST]
+
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(Object.values(LOOPBACK_HOST))
+const OPTIONAL_IPV6_ERROR_CODES = new Set(["EAFNOSUPPORT", "EADDRNOTAVAIL", "EPROTONOSUPPORT"])
+
 export const isLoopbackMethod = (method: string | undefined): method is "GET" => method === "GET"
 
 export interface LoopbackRequest {
   readonly method: string | undefined
+  readonly host: LoopbackHost
   readonly params: URLSearchParams
 }
 
 export interface LoopbackListener {
+  readonly port: number
   readonly redirectUri: string
   readonly close: () => Promise<void>
 }
@@ -29,45 +41,132 @@ const write = (response: ServerResponse, reply: LoopbackReply): void => {
   response.writeHead(reply.status, { "content-type": CONTENT_TYPES[reply.type] }).end(reply.body)
 }
 
-export const loopbackRedirectUri = (port: number, path: string): string =>
-  `http://127.0.0.1:${port}${path}`
+const isLoopbackHost = (value: string): value is LoopbackHost => LOOPBACK_HOSTS.has(value)
+
+const requireLoopbackHost = (host: LoopbackHost): LoopbackHost => {
+  if (!isLoopbackHost(host)) throw new Error(`Unsupported loopback host: ${String(host)}`)
+  return host
+}
+
+const errorCode = (cause: unknown): string | undefined =>
+  cause !== null && typeof cause === "object" && "code" in cause && typeof cause.code === "string"
+    ? cause.code
+    : undefined
+
+const parseRequestHost = (
+  hostHeader: string | undefined,
+  expectedPort: number
+): LoopbackHost | undefined => {
+  if (hostHeader === undefined) return undefined
+  const lower = hostHeader.toLowerCase()
+  for (const candidate of Object.values(LOOPBACK_HOST)) {
+    if (lower === `${candidate}:${expectedPort}` || (expectedPort === 80 && lower === candidate))
+      return candidate
+  }
+  return undefined
+}
+
+const bindServer = (
+  server: Server,
+  options: { readonly port: number; readonly host: string; readonly ipv6Only?: boolean }
+): Promise<void> =>
+  new Promise<void>((resolve, reject) => {
+    server.once("error", reject)
+    server.listen(options, () => {
+      server.off("error", reject)
+      resolve()
+    })
+  })
+
+const closeServer = (server: Server): Promise<void> =>
+  new Promise((resolve) => server.close(() => resolve()))
+
+export const loopbackRedirectUri = (
+  port: number,
+  path: string,
+  host: LoopbackHost = LOOPBACK_HOST.ipv4
+): string => `http://${requireLoopbackHost(host)}:${port}${path}`
 
 export const listenLoopback = async ({
   port,
   path,
+  host = LOOPBACK_HOST.ipv4,
+  allowedHosts,
   respond,
   onError
 }: {
   readonly port: number | typeof LOOPBACK_PORT.ephemeral
   readonly path: string
+  readonly host?: LoopbackHost
+  readonly allowedHosts?: ReadonlyArray<LoopbackHost>
   readonly respond: (request: LoopbackRequest) => LoopbackReply | Promise<LoopbackReply>
   readonly onError?: (cause: Error) => void
 }): Promise<LoopbackListener> => {
+  const resolvedHost = requireLoopbackHost(host)
+  const acceptedHosts = new Set<LoopbackHost>(
+    allowedHosts === undefined
+      ? [resolvedHost]
+      : allowedHosts.map((candidate) => requireLoopbackHost(candidate))
+  )
+  if (acceptedHosts.size === 0) throw new Error("At least one loopback host must be allowed")
+
   const numericPort = port === LOOPBACK_PORT.ephemeral ? 0 : port
-  const base = loopbackRedirectUri(numericPort, path)
-  const server = createServer((request, response) => {
-    const url = new URL(request.url ?? "/", base)
+  let boundPort = numericPort
+
+  const handleRequest = (request: IncomingMessage, response: ServerResponse): void => {
+    const requestHost = parseRequestHost(request.headers.host, boundPort)
+    if (requestHost === undefined || !acceptedHosts.has(requestHost)) {
+      write(response, { status: 400, type: "text", body: "Invalid loopback host" })
+      return
+    }
+    const url = new URL(request.url ?? "/", loopbackRedirectUri(boundPort, path, requestHost))
     if (url.pathname !== path) {
       write(response, { status: 404, type: "text", body: "Not found" })
       return
     }
     void (async () => {
-      write(response, await respond({ method: request.method, params: url.searchParams }))
+      write(
+        response,
+        await respond({ method: request.method, host: requestHost, params: url.searchParams })
+      )
     })()
-  })
-  if (onError !== undefined) server.on("error", onError)
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject)
-    server.listen(numericPort, "127.0.0.1", () => {
-      server.off("error", reject)
-      resolve()
-    })
-  })
-  const close = (): Promise<void> => new Promise((resolve) => server.close(() => resolve()))
-  const address = server.address()
+  }
+
+  const ipv4Server = createServer(handleRequest)
+  await bindServer(ipv4Server, { port: numericPort, host: "127.0.0.1" })
+  const address = ipv4Server.address()
   if (address === null || typeof address === "string") {
-    await close()
+    await closeServer(ipv4Server)
     throw new Error("Loopback callback could not start")
   }
-  return { redirectUri: loopbackRedirectUri(address.port, path), close }
+  boundPort = address.port
+
+  const servers: Array<Server> = [ipv4Server]
+  if (acceptedHosts.has(LOOPBACK_HOST.localhost)) {
+    const ipv6Server = createServer(handleRequest)
+    try {
+      await bindServer(ipv6Server, { port: boundPort, host: "::1", ipv6Only: true })
+      servers.push(ipv6Server)
+    } catch (cause) {
+      const code = errorCode(cause)
+      if (code === undefined || !OPTIONAL_IPV6_ERROR_CODES.has(code)) {
+        await closeServer(ipv4Server)
+        throw cause
+      }
+    }
+  }
+
+  if (onError !== undefined) {
+    for (const server of servers) server.on("error", onError)
+  }
+
+  const close = async (): Promise<void> => {
+    await Promise.all(servers.map(closeServer))
+  }
+
+  return {
+    port: boundPort,
+    redirectUri: loopbackRedirectUri(boundPort, path, resolvedHost),
+    close
+  }
 }
