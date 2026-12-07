@@ -34,6 +34,9 @@ import { makeSpaceStore } from "./spaces.js"
 import { makeWorkStore } from "./work.js"
 import { CapabilityOfferStore } from "../capability-offers/store.js"
 import { ConnectionItemStore } from "../connections/store.js"
+import { SignalSwitchStore } from "../connections/switches.js"
+import { makeConnectionItemStore } from "./connection-items.js"
+import { makeSignalSwitchStore } from "./signal-switches.js"
 import { makeFocusChoiceStore } from "./focus-choices.js"
 import { makeCommunicationStore } from "./continuity.js"
 import { makePostStore } from "./run-post.js"
@@ -81,11 +84,7 @@ import { makeWikiReadStore } from "./wiki-reads.js"
 import { McpStore } from "../mcp/store.js"
 import { makeMcpStore } from "./mcp.js"
 import { PermissionStore } from "../permissions/store.js"
-import {
-  makeApprovalPolicyStore,
-  makeConnectionItemStore,
-  makePermissionStore
-} from "./permissions.js"
+import { makeApprovalPolicyStore, makePermissionStore } from "./permissions.js"
 import { AuthorityHistoryStore } from "../permissions/history.js"
 import { makeAuthorityHistoryStore } from "./run-authority.js"
 import { StoragePolicyStore } from "../storage/store.js"
@@ -165,6 +164,7 @@ interface BuiltStores {
   readonly storagePolicy: StoragePolicyStore["Service"]
   readonly usage: UsageStore["Service"]
   readonly relay: RelayStore["Service"]
+  readonly signalSwitches: SignalSwitchStore["Service"]
   readonly fileLifecycle: ManagedOutputLifecycleStore["Service"]
 }
 
@@ -206,6 +206,7 @@ const persistencePorts = (built: BuiltStores) => {
     Context.make(OwnerPresenceStore, makeOwnerPresenceStore(deps)),
     Context.make(WorkStore, makeWorkStore(deps)),
     Context.make(ConnectionItemStore, makeConnectionItemStore(deps)),
+    Context.make(SignalSwitchStore, built.signalSwitches),
     Context.make(CapabilityOfferStore, makeCapabilityOfferStore(deps)),
     Context.make(FocusChoiceStore, makeFocusChoiceStore(deps)),
     Context.make(CommunicationStore, makeCommunicationStore(deps)),
@@ -457,6 +458,7 @@ export const sqliteStoresOnWriter = (
       const relay = yield* makeRelayStore(deps).pipe(
         Effect.mapError((cause) => initError("Could not construct relay storage", cause))
       )
+      const signalSwitches = yield* makeSignalSwitchStore(deps)
       const ports = persistencePorts({
         filename: options.filename,
         dataDir: options.dataDir,
@@ -472,6 +474,7 @@ export const sqliteStoresOnWriter = (
         storagePolicy,
         usage,
         relay,
+        signalSwitches,
         fileLifecycle
       })
       yield* Effect.addFinalizer(() => Effect.promise(fileLifecycle.drain))

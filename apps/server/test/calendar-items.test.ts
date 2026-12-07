@@ -4,7 +4,7 @@ import { SqlClient } from "effect/unstable/sql"
 import { describe, expect, it } from "vitest"
 
 import { connectionItemEvent } from "../src/automations/producers/connection-item.js"
-import { fetchCalendar } from "../src/connections/items/calendar.js"
+import { fetchCalendar } from "../src/signals/adapters/calendar.js"
 import { connectionItemRef } from "../src/persistence/connections/item-ref.js"
 import { ConnectionItemStore } from "../src/persistence/connections/store.js"
 import { renderEvent } from "../src/persistence/automations/event-text.js"

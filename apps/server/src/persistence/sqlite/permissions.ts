@@ -2,7 +2,6 @@ import type { SqlError } from "effect/unstable/sql/SqlError"
 import type { StandingRuleList } from "@arden-hq/protocol/chat"
 import { DateTime, Effect, Option, Schema } from "effect"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
-import { SIGNAL_SOURCE_IDS } from "@arden-hq/protocol/signals"
 import { SqlClient, type Statement } from "effect/unstable/sql"
 import {
   type ApprovalMode,
@@ -34,7 +33,6 @@ import {
   WordsGrantApprovalDataSchema
 } from "../permissions/command-policy.js"
 import { JOB_SUBJECT_KIND } from "../space-job-id.js"
-import { JsonObjectSchema } from "../json.js"
 import {
   PermissionStore,
   PermissionStoreError,
@@ -59,29 +57,20 @@ import {
   saveAllowsInTransaction,
   writeDefaultApprovalMode
 } from "./permission-rules.js"
-import { eventThreadLiveSql } from "./events.js"
 import { isUserAutomationPurpose } from "../job-classification.js"
 import { mcpSource, parseMcpSource } from "../../mcp/naming.js"
-import { nextId, type PersistenceDeps } from "./deps.js"
+import { type PersistenceDeps } from "./deps.js"
 import { ownRuleList } from "../../execution/rules.js"
 import { ownerPolicy, readWorkOwner } from "./automation-rows.js"
 import { readRunAuthority, storedAuthority } from "./run-authority.js"
 import { rootOf, type RunAuthority } from "../../execution/authority.js"
 import { toolGrantSubject } from "../permissions/tool-grant.js"
 import {
-  CONNECTION_ITEM_AVAILABILITY,
-  type ConnectionItem,
-  type ConnectionItemsReport,
-  ConnectionItemStore,
-  ConnectionItemStoreError
-} from "../connections/store.js"
-import {
   type RuleList,
   type RuleSource,
   type RuleSubject,
   wordsRuleText
 } from "../permissions/rules.js"
-import { connectionItemRefToken, connectionItemToken } from "../connections/item-ref.js"
 import { taskUnfinishedSql } from "./task-status-sql.js"
 
 const approvalPolicyStorage = (cause: unknown) =>
@@ -311,169 +300,6 @@ export const threadTaken = (
       AND json_extract(cited.source, '$.kind') = 'connection_item'
       AND json_extract(cited.source, '$.item_id') IN (SELECT item_id FROM thread_items)
     LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0))
-
-interface ItemRow {
-  readonly item_id: string
-  readonly source: string
-  readonly account: string
-  readonly external_id: string
-  readonly thread_key: string
-  readonly title: string
-  readonly sender: string | null
-  readonly received_at: string
-  readonly snippet: string
-  readonly fetched_at: string
-  readonly detail: string | null
-}
-
-const decodeDetail = Schema.decodeUnknownOption(Schema.fromJsonString(JsonObjectSchema))
-
-export const itemDetailOf = (detail: string | null): ConnectionItem["detail"] =>
-  detail === null ? undefined : Option.getOrUndefined(decodeDetail(detail))
-
-const connFailure =
-  (operation: ConnectionItemStoreError["operation"], message: string) =>
-  (cause: unknown): ConnectionItemStoreError =>
-    cause instanceof ConnectionItemStoreError
-      ? cause
-      : new ConnectionItemStoreError({ operation, reason: "storage", message, cause })
-
-const projectItem = (row: ItemRow): ConnectionItem => ({
-  itemId: row.item_id,
-  source: row.source,
-  account: row.account,
-  externalId: row.external_id,
-  threadKey: row.thread_key,
-  title: row.title,
-  sender: row.sender ?? undefined,
-  receivedAt: row.received_at,
-  snippet: row.snippet,
-  detail: itemDetailOf(row.detail),
-  fetchedAt: row.fetched_at
-})
-
-export const makeConnectionItemStore = ({
-  writer,
-  reader
-}: Pick<PersistenceDeps, "writer" | "reader">): ConnectionItemStore["Service"] => {
-  const sql = writer.sql
-  const get: ConnectionItemStore["Service"]["get"] = (itemId) =>
-    reader<ItemRow>`SELECT * FROM connection_items WHERE item_id = ${itemId}`.pipe(
-      Effect.map((rows) => (rows[0] === undefined ? undefined : projectItem(rows[0]))),
-      Effect.mapError(connFailure("read", "Could not read the item"))
-    )
-
-  return ConnectionItemStore.of({
-    cursor: (source, account) =>
-      reader<{
-        readonly cursor: string | null
-        readonly poll_after: string | null
-        readonly since: string | null
-      }>`SELECT cursor, poll_after, since FROM connection_cursors
-        WHERE source = ${source} AND account = ${account}`.pipe(
-        Effect.map((rows) =>
-          rows[0] === undefined
-            ? undefined
-            : {
-                cursor: rows[0].cursor ?? undefined,
-                pollAfter: rows[0].poll_after ?? undefined,
-                since: rows[0].since ?? undefined
-              }
-        ),
-        Effect.mapError(connFailure("cursor", "Could not read the fetch cursor"))
-      ),
-    threadOwned: (input) =>
-      reader`SELECT 1 FROM event_threads AS mapped WHERE mapped.source = ${input.source}
-        AND mapped.account = ${input.account} AND mapped.thread_key = ${input.threadKey}
-        AND ${eventThreadLiveSql(reader, "mapped")}`.pipe(
-        Effect.map((rows) => rows.length > 0),
-        Effect.mapError(connFailure("read", "Could not read the thread"))
-      ),
-    saveFetch: Effect.fn("ConnectionItems.saveFetch")(
-      function* (input) {
-        const ids = yield* Effect.forEach(input.items, () => nextId)
-        return yield* writer.transact(
-          Effect.gen(function* () {
-            const at = DateTime.formatIso(yield* DateTime.now)
-            let inserted = 0
-            for (const [index, item] of input.items.entries()) {
-              const rows = yield* sql<{
-                readonly item_id: string
-              }>`INSERT INTO connection_items (item_id, source, account,
-                external_id, thread_key, title, sender, received_at, snippet, detail, fetched_at)
-                VALUES (${`item_${ids[index]}`}, ${input.source}, ${input.account}, ${item.externalId},
-                  ${item.threadKey}, ${item.title}, ${item.sender ?? null}, ${item.receivedAt},
-                  ${item.snippet}, ${item.detail === undefined ? null : JSON.stringify(item.detail)}, ${at})
-                ON CONFLICT(source, account, external_id) DO NOTHING RETURNING item_id`
-              for (const row of rows)
-                yield* sql`INSERT INTO connection_item_threads (item_id, source, account, thread_key, item_ref)
-                  VALUES (${row.item_id}, ${input.source}, ${input.account}, ${item.threadKey},
-                    ${connectionItemToken(row.item_id)})
-                  ON CONFLICT(item_id) DO NOTHING`
-              inserted += rows.length
-            }
-            yield* sql`INSERT INTO connection_cursors (source, account, cursor, poll_after, polled_at, since, watched_from)
-              VALUES (${input.source}, ${input.account}, ${input.cursor ?? null}, ${input.pollAfter ?? null}, ${at},
-                ${input.since ?? null}, ${at})
-              ON CONFLICT(source, account) DO UPDATE SET cursor = excluded.cursor,
-                poll_after = excluded.poll_after, polled_at = excluded.polled_at, since = excluded.since`
-            return { inserted }
-          })
-        )
-      },
-      Effect.mapError(connFailure("fetch", "Could not save fetched items"))
-    ),
-    get,
-    availability: (given) => {
-      const token = connectionItemRefToken(given)
-      if (token === undefined) return Effect.succeed({ kind: CONNECTION_ITEM_AVAILABILITY.unknown })
-      return writer
-        .snapshot(
-          Effect.gen(function* () {
-            const known = yield* reader<{ readonly item_id: string }>`
-              SELECT item_id FROM connection_item_threads WHERE item_ref = ${token} LIMIT 2`
-            const [only, other] = known
-            if (only === undefined) return { kind: CONNECTION_ITEM_AVAILABILITY.unknown } as const
-            if (other !== undefined)
-              return { kind: CONNECTION_ITEM_AVAILABILITY.ambiguous } as const
-            const item = yield* get(only.item_id)
-            return item === undefined
-              ? ({ kind: CONNECTION_ITEM_AVAILABILITY.expired, itemId: only.item_id } as const)
-              : ({ kind: CONNECTION_ITEM_AVAILABILITY.available, item } as const)
-          })
-        )
-        .pipe(Effect.mapError(connFailure("read", "Could not resolve the item name")))
-    },
-    recent: (since, limit) =>
-      reader<ItemRow>`SELECT * FROM connection_items WHERE fetched_at >= ${since}
-        ORDER BY received_at DESC, item_id LIMIT ${limit}`.pipe(
-        Effect.map((rows) => rows.map(projectItem)),
-        Effect.mapError(connFailure("read", "Could not read recent items"))
-      ),
-    report: Effect.fn("ConnectionItems.report")(
-      function* (since) {
-        const counts = yield* reader<{ readonly source: string; readonly fetched: number }>`
-          SELECT source, SUM(fetched_at >= ${since}) AS fetched FROM connection_items GROUP BY source`
-        const fetched = new Map(counts.map((r) => [r.source, r.fetched]))
-        return {
-          since,
-          sources: [...new Set([...SIGNAL_SOURCE_IDS, ...fetched.keys()])].map((source) => ({
-            source,
-            fetched: fetched.get(source) ?? 0
-          }))
-        } satisfies ConnectionItemsReport
-      },
-      Effect.mapError(connFailure("report", "Could not count items"))
-    ),
-    prune: (before) =>
-      writer
-        .transact(sql`DELETE FROM connection_items WHERE fetched_at < ${before} RETURNING item_id`)
-        .pipe(
-          Effect.map((rows) => rows.length),
-          Effect.mapError(connFailure("prune", "Could not remove old items"))
-        )
-  })
-}
 
 type StandingPrincipal = `space:${string}` | `automation:${string}` | "global" | "system"
 

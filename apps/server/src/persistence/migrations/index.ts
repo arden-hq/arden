@@ -50,6 +50,7 @@ import { retireTaskProposals } from "./0221_retire_task_proposals.js"
 import { proactivePrep } from "./0222_proactive_prep.js"
 import { retireSearchModelSettings } from "./0223_retire_search_model_settings.js"
 import { wikiPageReads } from "./0224_wiki_page_reads.js"
+import { signalControlsAndHealth } from "./0225_signal_controls_and_health.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -122,7 +123,8 @@ export const migrations: ReadonlyArray<Migration> = [
   retireTaskProposals,
   proactivePrep,
   retireSearchModelSettings,
-  wikiPageReads
+  wikiPageReads,
+  signalControlsAndHealth
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

@@ -2,7 +2,9 @@ import { timerSleep } from "../lib/timer-sleep.js"
 import { Effect, Layer } from "effect"
 
 import type { AutomationEventType } from "@arden-hq/protocol/automations"
+import { GLOBAL_EVENT_ACCOUNT, isConnectionEventType } from "@arden-hq/protocol/signals"
 import { AutomationTriggers } from "../persistence/automations/triggers.js"
+import { effectiveSwitchEnabled, SignalSwitchStore } from "../persistence/connections/switches.js"
 import {
   automationEventProducers,
   type AutomationEventProducer,
@@ -17,6 +19,20 @@ const pollAutomationEventProducer = Effect.fn("AutomationEventProducers.poll")(f
     case "always":
       return yield* source.poll
     case "on_demand": {
+      if (isConnectionEventType(producer.eventType)) {
+        const switches = yield* SignalSwitchStore
+        const rows = yield* switches.list().pipe(Effect.orElseSucceed(() => []))
+        const map = new Map(rows.map((row) => [`${row.eventType}:${row.account}`, row.enabled]))
+        const anyEnabled =
+          effectiveSwitchEnabled(map, producer.eventType) ||
+          rows.some(
+            (row) =>
+              row.eventType === producer.eventType &&
+              row.account !== GLOBAL_EVENT_ACCOUNT &&
+              row.enabled
+          )
+        if (!anyEnabled) return
+      }
       const triggers = yield* AutomationTriggers
       const [first, ...rest] = (yield* triggers.listeningEventTriggers()).filter(
         (trigger) => trigger.event_type === producer.eventType

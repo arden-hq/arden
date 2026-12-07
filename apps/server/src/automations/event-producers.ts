@@ -14,8 +14,8 @@ import {
   type McpEventSelector
 } from "@arden-hq/protocol/automations"
 import { isSpaceTaskEventType } from "@arden-hq/protocol/effect/spaces/work"
-import type { GoogleAccount } from "@arden-hq/protocol/google"
-import { MCP_CONNECTION_STATUS, type McpServer } from "@arden-hq/protocol/mcp"
+import { MCP_CONNECTION_STATUS } from "@arden-hq/protocol/mcp"
+import { GLOBAL_EVENT_ACCOUNT, isConnectionEventType } from "@arden-hq/protocol/signals"
 import { SERVER_EVENT_TYPE, type JsonValue } from "@arden-hq/protocol"
 import type { SpaceTaskEventType } from "@arden-hq/protocol/spaces/work"
 import { sha256Hex } from "@arden-hq/std/hash"
@@ -44,24 +44,27 @@ import {
 } from "../persistence/automations/model.js"
 import type { AutomationStoreError } from "../persistence/automations/store.js"
 import { AutomationTriggers } from "../persistence/automations/triggers.js"
+import {
+  effectiveSwitchEnabled,
+  type SignalSwitchStore
+} from "../persistence/connections/switches.js"
 import { isUserAutomationPurpose } from "../persistence/job-classification.js"
 import {
   INTERNAL_LIFECYCLE_EVENT,
   type CaptureArrivedEvent
 } from "../persistence/sessions/internal-events.js"
+import type { SignalAvailabilityContext } from "../signals/adapter.js"
+import type { SignalsService } from "../signals/control.js"
 import type { WikiCommitSource } from "../wiki/origin.js"
 import { Wiki } from "../wiki/service.js"
-import {
-  calendarChangedEventProducer,
-  calendarEndedEventProducer,
-  calendarEventProducer
-} from "./producers/calendar.js"
-import { emailItemEventProducer, githubItemEventProducer } from "./producers/connection-item.js"
+import { calendarEndedEventProducer, calendarEventProducer } from "./producers/calendar.js"
+import { signalItemEventProducers } from "./producers/connection-item.js"
 
 export type AutomationEventProducerServices =
   | AutomationTriggers
   | GoogleConnections
   | McpEvents
+  | SignalSwitchStore
   | Wiki
 
 type ProducerPoll<R> = Effect.Effect<unknown, Cause.YieldableError, R>
@@ -87,10 +90,7 @@ export interface AutomationEventProducer<
   R extends AutomationEventProducerServices = AutomationEventProducerServices
 > {
   readonly eventType: T
-  readonly available?: (context: {
-    readonly googleAccounts: ReadonlyArray<GoogleAccount>
-    readonly mcpServers: ReadonlyArray<McpServer>
-  }) => boolean
+  readonly available?: (context: SignalAvailabilityContext) => boolean
   readonly accepts?: (trigger: EventAutomationTrigger, event: AutomationTriggerEvent) => boolean
   readonly source: AutomationEventSource<R>
   readonly fromJournal?: (
@@ -454,17 +454,15 @@ const feedProducer = <T extends AutomationEventType>(
 })
 
 const producers: { readonly [T in AutomationEventType]: AutomationEventProducer<T> } = {
+  ...signalItemEventProducers(),
   event_approaching: calendarEventProducer,
   event_ended: calendarEndedEventProducer,
-  "calendar.changed": calendarChangedEventProducer,
   "wiki.changed": {
     eventType: "wiki.changed",
     source: { kind: "always", poll: pollMemoryChanges() },
     failureMessage: "Wiki event publication remains pending"
   },
   "chat.quiet": feedProducer("chat.quiet", "Chat quiet Automation trigger failed"),
-  "email.received": emailItemEventProducer,
-  "github.received": githubItemEventProducer,
   "task.changed": feedProducer(
     "task.changed",
     "Task Automation trigger failed",
@@ -594,24 +592,53 @@ export const eventTriggerMatches = (
   )
 }
 
-export const availableAutomationEvents = (
+export const availableAutomationEvents = Effect.fn("Automations.availableEvents")(function* (
   google: GoogleConnections["Service"],
-  mcp: McpConnections["Service"]
-): Effect.Effect<readonly AutomationEventCatalogEntry[], GoogleConnectionError, never> =>
-  Effect.all([google.list(), mcp.snapshot()]).pipe(
-    Effect.map(([response, mcpServers]): ReadonlyArray<AutomationEventCatalogEntry> =>
-      automationEventProducers
-        .filter(
-          (producer) =>
-            producer.available?.({ googleAccounts: response.accounts, mcpServers }) ?? true
+  mcp: McpConnections["Service"],
+  options?: {
+    readonly signals?: SignalsService["Service"]
+    readonly switches?: SignalSwitchStore["Service"]
+  }
+): Effect.fn.Return<readonly AutomationEventCatalogEntry[], GoogleConnectionError> {
+  const context: SignalAvailabilityContext =
+    options?.signals !== undefined
+      ? yield* options.signals.availability()
+      : yield* Effect.all([google.list(), mcp.snapshot()]).pipe(
+          Effect.map(([response, mcpServers]) => ({
+            googleAccounts: response.accounts,
+            mcpServers,
+            githubConnected: false,
+            appleMessagesReady: false
+          }))
         )
-        .map(({ eventType }) => {
-          const event = AUTOMATION_EVENTS[eventType]
-          return {
-            event_type: event.event_type,
-            label: event.label,
-            fields: event.fields.map((field) => ({ ...field, operators: [...field.operators] }))
-          }
-        })
+  const switchRows =
+    options?.switches === undefined
+      ? undefined
+      : yield* options.switches.list().pipe(Effect.orElseSucceed(() => []))
+  const switchMap =
+    switchRows === undefined
+      ? undefined
+      : new Map(switchRows.map((row) => [`${row.eventType}:${row.account}`, row.enabled]))
+
+  const isEventAllowed = (eventType: AutomationEventType): boolean => {
+    if (switchMap === undefined || switchRows === undefined || !isConnectionEventType(eventType))
+      return true
+    if (effectiveSwitchEnabled(switchMap, eventType)) return true
+    return switchRows.some(
+      (row) => row.eventType === eventType && row.account !== GLOBAL_EVENT_ACCOUNT && row.enabled
     )
-  )
+  }
+
+  return automationEventProducers
+    .filter(
+      (producer) => (producer.available?.(context) ?? true) && isEventAllowed(producer.eventType)
+    )
+    .map(({ eventType }) => {
+      const event = AUTOMATION_EVENTS[eventType]
+      return {
+        event_type: event.event_type,
+        label: event.label,
+        fields: event.fields.map((field) => ({ ...field, operators: [...field.operators] }))
+      }
+    })
+})

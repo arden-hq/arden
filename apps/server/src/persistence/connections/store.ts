@@ -1,5 +1,5 @@
 import type { JsonValue } from "@arden-hq/protocol"
-import type { SignalSource } from "@arden-hq/protocol/signals"
+import type { SignalErrorKind, SignalSource } from "@arden-hq/protocol/signals"
 import { Context, Effect, Schema } from "effect"
 import { storeErrorFields } from "../errors.js"
 
@@ -40,10 +40,20 @@ export type ConnectionItemAvailability =
 
 export const CONNECTION_ITEM_KEEP_DAYS = 30
 
-export interface ConnectionCursor {
+export interface ConnectionCursorRecord {
+  readonly source: ConnectionSource
+  readonly account: string
   readonly cursor: string | undefined
   readonly pollAfter: string | undefined
+  readonly polledAt: string
   readonly since: string | undefined
+  readonly watchedFrom: string | undefined
+  readonly lastFetchedAt: string | undefined
+  readonly lastError: string | undefined
+  readonly lastErrorKind: SignalErrorKind | undefined
+  readonly consecutiveFailures: number
+  readonly nextPollAt: string | undefined
+  readonly needsBaseline: boolean
 }
 
 export interface ConnectionItemsReport {
@@ -58,7 +68,7 @@ export class ConnectionItemStoreError extends Schema.TaggedError<ConnectionItemS
   "ConnectionItemStoreError",
   {
     ...storeErrorFields({
-      operations: ["cursor", "fetch", "read", "report", "prune"],
+      operations: ["cursor", "fetch", "failure", "read", "report", "prune"],
       reasons: ["invalid", "not_found", "conflict", "storage"]
     })
   }
@@ -72,7 +82,10 @@ export class ConnectionItemStore extends Context.Service<
     readonly cursor: (
       source: ConnectionSource,
       account: string
-    ) => Result<ConnectionCursor | undefined>
+    ) => Result<ConnectionCursorRecord | undefined>
+    readonly listCursors: (
+      source?: ConnectionSource
+    ) => Result<ReadonlyArray<ConnectionCursorRecord>>
     readonly threadOwned: (input: {
       readonly source: ConnectionSource
       readonly account: string
@@ -84,8 +97,20 @@ export class ConnectionItemStore extends Context.Service<
       readonly cursor: string | undefined
       readonly pollAfter: string | undefined
       readonly since: string | undefined
+      readonly nextPollAt?: string | undefined
+      readonly advanceWatchedFrom?: boolean
       readonly items: ReadonlyArray<FetchedConnectionItem>
     }) => Result<{ readonly inserted: number }>
+    readonly recordFailure: (input: {
+      readonly source: ConnectionSource
+      readonly account: string
+      readonly error: string
+      readonly errorKind: SignalErrorKind
+      readonly consecutiveFailures: number
+      readonly nextPollAt: string | undefined
+      readonly pollAfter?: string | undefined
+    }) => Result<void>
+    readonly clearNextPoll: (source: ConnectionSource) => Result<void>
     readonly get: (itemId: string) => Result<ConnectionItem | undefined>
     readonly availability: (given: string) => Result<ConnectionItemAvailability>
     readonly recent: (since: string, limit: number) => Result<ReadonlyArray<ConnectionItem>>

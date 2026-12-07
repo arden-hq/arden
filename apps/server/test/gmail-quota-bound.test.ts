@@ -2,7 +2,7 @@ import type { GoogleAccount } from "@arden-hq/protocol/google"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 
-import { fetchGmail } from "../src/connections/items/gmail.js"
+import { fetchGmail } from "../src/signals/adapters/gmail.js"
 
 const PER_USER_UNITS_PER_MINUTE = 6000
 const PROFILE_UNITS = 1

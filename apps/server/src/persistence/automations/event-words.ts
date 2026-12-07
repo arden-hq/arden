@@ -75,7 +75,9 @@ export const skippedEventOf = (
     case E.chat_quiet:
       return res(text("chat.name") ?? "Untitled chat", chatLink("chat"))
     case E.email_received:
-    case E.github_received: {
+    case E.github_received:
+    case E.linear_received:
+    case E.imessage_received: {
       const [item_id, url] = [text("item.item_id"), text("item.url")]
       let link: AutomationEventLink = NO_LINK
       if (item_id !== undefined)
@@ -135,6 +137,11 @@ const FIELD_WORDS: Readonly<Record<string, FieldWords>> = {
   "item.title": { subject: "the title" },
   "item.sender": { subject: "the sender" },
   "github.received:item.sender": { subject: "the repository" },
+  "linear.received:item.sender": { subject: "the actor" },
+  "linear.received:item.team": { subject: "the team" },
+  "linear.received:item.type": { subject: "the notification type" },
+  "imessage.received:item.title": { subject: "the chat" },
+  "imessage.received:item.snippet": { subject: "the message text" },
   "task.change": { subject: "what happened to the Task" },
   "event.change": { subject: "what happened to the event" },
   "capture.via": { subject: "where the capture came from" },

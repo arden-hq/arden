@@ -5,7 +5,7 @@ import { countOf } from "@arden-hq/std/count"
 import { sha256Base64Url } from "@arden-hq/std/hash"
 import { DateTime, Effect, Option, Schema } from "effect"
 
-import { gmailThreadTarget } from "../connections/items/gmail.js"
+import { gmailThreadTarget } from "../signals/adapters/gmail.js"
 import type { CallEffects } from "../execution/tool-effect.js"
 import {
   GOOGLE_API_ERROR_REASON,

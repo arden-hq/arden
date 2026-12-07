@@ -1,5 +1,4 @@
 import type { SqlClient } from "effect/unstable/sql"
-import { SIGNAL_SOURCE } from "@arden-hq/protocol/signals"
 import { DateTime, Effect } from "effect"
 
 import type { SessionLifecycleEvents } from "../sessions/events.js"
@@ -10,7 +9,8 @@ import {
   type TaskWorkerSource
 } from "../automations/job-prompt.js"
 import { connectionItemRef } from "../connections/item-ref.js"
-import { githubItemUrl } from "../connections/item-url.js"
+import { connectionItemUrl } from "../connections/item-url.js"
+import { itemDetailOf } from "./connection-items.js"
 import { activeRunStatusList, terminalRunStatusList } from "./status-sets.js"
 import { countsAsRun } from "./automation-rows.js"
 import {
@@ -206,8 +206,9 @@ export const readTaskWorkerContext = Effect.fn("SpaceJobSql.taskWorkerContext")(
     readonly sender: string | null
     readonly received_at: string | null
     readonly snippet: string | null
+    readonly detail: string | null
   }>`SELECT json_extract(src.source, '$.item_id') AS connection_item_id,
-      ci.source, ci.thread_key, ci.title, ci.sender, ci.received_at, ci.snippet
+      ci.source, ci.thread_key, ci.title, ci.sender, ci.received_at, ci.snippet, ci.detail
     FROM space_task_sources AS src
     LEFT JOIN connection_items AS ci
       ON ci.item_id = json_extract(src.source, '$.item_id')
@@ -225,10 +226,11 @@ export const readTaskWorkerContext = Effect.fn("SpaceJobSql.taskWorkerContext")(
           sender: row.sender ?? undefined,
           receivedAt: row.received_at,
           snippet: row.snippet ?? "",
-          url:
-            row.source === SIGNAL_SOURCE.github && row.thread_key !== null
-              ? githubItemUrl(row.thread_key)
-              : undefined
+          url: connectionItemUrl({
+            source: row.source,
+            threadKey: row.thread_key,
+            detail: itemDetailOf(row.detail)
+          })
         }
       : {
           kind: "connection_item",

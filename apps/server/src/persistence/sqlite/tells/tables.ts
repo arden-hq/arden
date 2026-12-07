@@ -266,6 +266,7 @@ export const tableTells = {
   connection_cursors: { silent: pipeline },
   connection_item_threads: { silent: pipeline },
   event_threads: { silent: pipeline },
+  signal_event_switches: { silent: ownSetting },
   space_task_mutation_links: { silent: history },
   space_task_revisions: { silent: history },
   space_mutation_links: { silent: history },

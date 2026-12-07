@@ -1,7 +1,6 @@
 import type { Row } from "effect/unstable/sql/SqlConnection"
 import type { SqlClient, Statement } from "effect/unstable/sql"
 import { CHAT_RUN_ERROR_CODE, inTaskWords } from "@arden-hq/protocol/chat"
-import { SIGNAL_SOURCE } from "@arden-hq/protocol/signals"
 import { DateTime, Effect, Schema } from "effect"
 import {
   SOURCE_KIND,
@@ -47,7 +46,8 @@ import {
   TaskSourceRecordSchema
 } from "../work/task-record.js"
 import { userChatSql } from "./chat-ownership.js"
-import { githubItemUrl } from "../connections/item-url.js"
+import { connectionItemUrl } from "../connections/item-url.js"
+import { itemDetailOf } from "./connection-items.js"
 
 export const workStorage =
   (message: string): ((cause: unknown) => WorkStoreError) =>
@@ -550,7 +550,8 @@ export const makeWorkSourceSql = (sql: SqlClient.SqlClient): WorkSourceSql => ({
           readonly title: string
           readonly sender: string | null
           readonly thread_key: string
-        }>`SELECT item_id, source, title, sender, thread_key FROM connection_items
+          readonly detail: string | null
+        }>`SELECT item_id, source, title, sender, thread_key, detail FROM connection_items
           WHERE ${sql.in("item_id", [...connectionItemIds])}`
         for (const item of items) {
           itemMap.set(item.item_id, {
@@ -558,7 +559,11 @@ export const makeWorkSourceSql = (sql: SqlClient.SqlClient): WorkSourceSql => ({
             title: item.title,
             sender: item.sender,
             url:
-              item.source === SIGNAL_SOURCE.github ? (githubItemUrl(item.thread_key) ?? null) : null
+              connectionItemUrl({
+                source: item.source,
+                threadKey: item.thread_key,
+                detail: itemDetailOf(item.detail)
+              }) ?? null
           })
         }
       }

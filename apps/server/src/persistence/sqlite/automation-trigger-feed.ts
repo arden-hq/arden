@@ -8,6 +8,7 @@ import {
   type EventAutomationTrigger,
   TRIGGER_TYPE
 } from "@arden-hq/protocol/automations"
+import { isSignalSource, SIGNAL_SOURCE, SIGNAL_SOURCES } from "@arden-hq/protocol/signals"
 import { machineTimeZone, parseCalendarDay } from "@arden-hq/std/time"
 import { nextWallDay, wallInstant } from "../../google/zoned-time.js"
 
@@ -35,7 +36,8 @@ import { causingAutomation, causingWakeDepth } from "./run-cause.js"
 import { cooldownEnd, freshRow } from "./automation-enqueue.js"
 import { decodeJson } from "./json.js"
 import { iso } from "../../runtime/clock.js"
-import { itemDetailOf } from "./permissions.js"
+import { effectiveSwitchEnabled } from "../connections/switches.js"
+import { itemDetailOf } from "./connection-items.js"
 import {
   armChatQuiet,
   listenerTriggers,
@@ -329,9 +331,18 @@ const makeAutomationEventFeeds = ({
       )
     }
     const cursor = yield* decodeJson(ItemCursorSchema, state)
+    const switchRows = yield* sql<{
+      readonly event_type: string
+      readonly account: string
+      readonly enabled: number
+    }>`SELECT event_type, account, enabled FROM signal_event_switches`
+    const switchesMap = new Map(
+      switchRows.map((row) => [`${row.event_type}:${row.account}`, row.enabled === 1])
+    )
     const rows = yield* sql<{
       readonly item_id: string
       readonly source: string
+      readonly account: string
       readonly thread_key: string
       readonly title: string
       readonly sender: string | null
@@ -340,7 +351,7 @@ const makeAutomationEventFeeds = ({
       readonly detail: string | null
       readonly fetched_at: string
       readonly watched: number
-    }>`SELECT item.item_id, item.source, item.thread_key, item.title, item.sender,
+    }>`SELECT item.item_id, item.source, item.account, item.thread_key, item.title, item.sender,
         item.received_at, item.snippet, item.detail, item.fetched_at,
         (watch.watched_from IS NULL OR julianday(item.received_at) >= julianday(watch.watched_from)) AS watched
       FROM connection_items AS item
@@ -351,20 +362,24 @@ const makeAutomationEventFeeds = ({
     if (last === undefined) return { queued: 0 }
     return yield* publish(
       CONNECTION_ITEMS,
-      rows.map((row) =>
-        row.watched === 1
-          ? rules.connectionItemEvent({
-              itemId: row.item_id,
-              source: row.source,
-              threadKey: row.thread_key,
-              title: row.title,
-              sender: row.sender ?? undefined,
-              receivedAt: row.received_at,
-              snippet: row.snippet,
-              detail: itemDetailOf(row.detail)
-            })
-          : undefined
-      ),
+      rows.map((row) => {
+        if (row.watched !== 1) return undefined
+        if (!isSignalSource(row.source)) return undefined
+        const spec = SIGNAL_SOURCES[row.source]
+        const accountScope =
+          row.source === SIGNAL_SOURCE.calendar ? row.account.split(":", 1)[0] : row.account
+        if (!effectiveSwitchEnabled(switchesMap, spec.eventType, accountScope)) return undefined
+        return rules.connectionItemEvent({
+          itemId: row.item_id,
+          source: row.source,
+          threadKey: row.thread_key,
+          title: row.title,
+          sender: row.sender ?? undefined,
+          receivedAt: row.received_at,
+          snippet: row.snippet,
+          detail: itemDetailOf(row.detail)
+        })
+      }),
       JSON.stringify({ fetched_at: last.fetched_at, item_id: last.item_id })
     )
   })

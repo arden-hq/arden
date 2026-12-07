@@ -47,7 +47,8 @@ import { AutomationRuntime } from "../automations/runtime.js"
 import { AutomationTriggerProducersRuntime } from "../automations/trigger-producers-runtime.js"
 import { CommunicationDeliveryRuntime } from "../continuity/delivery-runtime.js"
 import { WorkArrivalsRuntime } from "../work/arrivals-runtime.js"
-import { connectionItemsRuntime } from "../connections/items/runtime.js"
+import { signalsControlLayer } from "../signals/control.js"
+import { signalRuntimeLayer } from "../signals/runtime.js"
 import { capabilityOfferRuntime } from "../mcp/offer-runtime.js"
 import { mcpChangeFeedRuntime } from "../mcp/change-feed.js"
 import { makeLocalOnlyMiddleware } from "./middleware/local-only.js"
@@ -148,6 +149,11 @@ const composeServer = (
     vault: options.credentialVault,
     oauthClient: options.googleOAuthClient
   })
+  const signals = signalsControlLayer().pipe(
+    Layer.provide(storage),
+    Layer.provide(google),
+    Layer.provide(mcp)
+  )
   const browser = BrowserClient.layer(options.browserBroker).pipe(Layer.provide(storage))
   const vaultKeys = VaultKeys.layer(options.vaultKeys)
   const computer = ComputerService.layer({
@@ -209,6 +215,7 @@ const composeServer = (
     storageMaintenance,
     mcp,
     google,
+    signals,
     browser,
     vaultKeys,
     computer,
@@ -286,7 +293,7 @@ const composeServer = (
     BrowserProcedureRuntime,
     CommunicationDeliveryRuntime,
     AutomationTriggerProducersRuntime,
-    connectionItemsRuntime({ power: options.power }),
+    signalRuntimeLayer({ power: options.power }),
     capabilityOfferRuntime,
     mcpChangeFeedRuntime
   ).pipe(Layer.provide(chat), Layer.provide(services))

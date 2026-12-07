@@ -5,11 +5,7 @@ import {
   TRIGGER_STATE,
   type EventAutomationTrigger
 } from "@arden-hq/protocol/automations"
-import {
-  accountReadyFor,
-  googleAccountHasGrant,
-  type GoogleAccount
-} from "@arden-hq/protocol/google"
+import type { GoogleAccount } from "@arden-hq/protocol/google"
 import type { JsonValue } from "@arden-hq/protocol"
 import { machineTimeZone, parseCalendarDay } from "@arden-hq/std/time"
 import { DateTime, Effect, Option, Schema } from "effect"
@@ -17,24 +13,21 @@ import {
   calendarAttachmentSummaries,
   calendarEventListUrl,
   CalendarEventListSchema,
-  calendarListUrl,
-  CalendarListSchema,
   calendarMeetingLink,
   isCancelledStatus,
-  isWatchedCalendar,
   PRIMARY_CALENDAR,
-  type CalendarListedEvent,
-  type CalendarListEntry
+  type CalendarListedEvent
 } from "../../google/calendar-client.js"
 import { GoogleConnections } from "../../google/service.js"
 import { allDayFireAt, nextWallDay, wallDayOf, wallInstant } from "../../google/zoned-time.js"
 import type { AutomationTriggerEvent } from "../../persistence/automations/model.js"
 import { AutomationTriggers } from "../../persistence/automations/triggers.js"
+import { SignalSwitchStore } from "../../persistence/connections/switches.js"
+import { hasReadyCalendar, readWatchedCalendars } from "../../signals/adapters/calendar.js"
 import type { AutomationEventProducer } from "../event-producers.js"
 
 const CALENDAR_PAGE_SIZE = 250
 const MAX_CALENDAR_PAGES = 100
-const MAX_LIST_PAGES = 4
 const ENDED_LOOKBACK_MS = 30 * 60_000
 
 class AutomationTriggerProducerError extends Schema.TaggedError<AutomationTriggerProducerError>()(
@@ -53,39 +46,8 @@ const producerError = (message: string, cause?: unknown): AutomationTriggerProdu
     ...(cause === undefined ? {} : { cause })
   })
 
-export const hasReadyCalendar = (account: GoogleAccount): boolean =>
-  accountReadyFor(account, "calendar")
-
 const calendarKeyPart = (calendarId: string): string =>
   calendarId === PRIMARY_CALENDAR ? "" : `:${calendarId}`
-
-export const watchedCalendars = Effect.fn("AutomationTriggerProducers.watchedCalendars")(function* (
-  account: GoogleAccount
-) {
-  if (!googleAccountHasGrant(account, "calendar_list")) return [PRIMARY_CALENDAR]
-  const google = yield* GoogleConnections
-  const entries: Array<CalendarListEntry> = []
-  let pageToken: string | undefined
-  for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
-    const result = yield* google
-      .request({
-        service: "calendar",
-        url: calendarListUrl(pageToken).href,
-        accountRef: account.id
-      })
-      .pipe(
-        Effect.flatMap((response) =>
-          Schema.decodeUnknownEffect(CalendarListSchema)(response.value)
-        ),
-        Effect.option
-      )
-    if (Option.isNone(result)) return [PRIMARY_CALENDAR]
-    entries.push(...(result.value.items ?? []))
-    pageToken = result.value.nextPageToken
-    if (pageToken === undefined || pageToken === "") break
-  }
-  return [PRIMARY_CALENDAR, ...entries.filter(isWatchedCalendar).map((entry) => entry.id)]
-})
 
 interface PolledCalendarEvent {
   readonly account: Pick<GoogleAccount, "id" | "email">
@@ -218,18 +180,27 @@ const endedEvents = (input: PolledCalendarEvent): ReadonlyArray<AutomationTrigge
 
 const pollCalendarEvents = Effect.fn("AutomationTriggerProducers.pollCalendarEvents")(
   function* (input: {
+    readonly eventType: "event_approaching" | "event_ended"
     readonly fromMs: number
     readonly toMs: number
     readonly toEvents: (polled: PolledCalendarEvent) => ReadonlyArray<AutomationTriggerEvent>
   }) {
     const google = yield* GoogleConnections
     const automationTriggers = yield* AutomationTriggers
-    const accounts = yield* google.list().pipe(
+    const switches = yield* SignalSwitchStore
+    const readyAccounts = yield* google.list().pipe(
       Effect.mapError((cause) =>
         producerError("Google Calendar accounts could not be read", cause)
       ),
       Effect.map((result) => result.accounts.filter(hasReadyCalendar))
     )
+    const accounts: Array<GoogleAccount> = []
+    for (const account of readyAccounts) {
+      const enabled = yield* switches
+        .isEventEnabled(input.eventType, account.id)
+        .pipe(Effect.orElseSucceed(() => true))
+      if (enabled) accounts.push(account)
+    }
     if (accounts.length === 0) return { events: 0, queued: 0 }
 
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now)
@@ -241,7 +212,7 @@ const pollCalendarEvents = Effect.fn("AutomationTriggerProducers.pollCalendarEve
     }> = []
 
     for (const account of accounts) {
-      for (const calendarId of yield* watchedCalendars(account)) {
+      for (const calendarId of yield* readWatchedCalendars(google, account, { useCache: true })) {
         yield* Effect.gen(function* () {
           let pageToken: string | undefined
           const seenTokens = new Set<string>()
@@ -327,6 +298,7 @@ const pollApproaching = Effect.fn("AutomationTriggerProducers.pollCalendar")(fun
   const horizonMs = nowMs + horizonMinutes(triggers) * 60_000
   const today = wallDayOf(nowMs, timeZone)
   return yield* pollCalendarEvents({
+    eventType: "event_approaching",
     fromMs: wallInstant(today, 0, timeZone),
     toMs: Math.max(horizonMs, wallInstant(nextWallDay(today), 0, timeZone)),
     toEvents: (polled) => approachingEvents({ ...polled, horizonMs, timeZone })
@@ -336,6 +308,7 @@ const pollApproaching = Effect.fn("AutomationTriggerProducers.pollCalendar")(fun
 const pollEnded = Effect.fn("AutomationTriggerProducers.pollCalendarEnded")(function* () {
   const nowMs = DateTime.toEpochMillis(yield* DateTime.now)
   return yield* pollCalendarEvents({
+    eventType: "event_ended",
     fromMs: nowMs - ENDED_LOOKBACK_MS,
     toMs: nowMs,
     toEvents: endedEvents
@@ -344,7 +317,7 @@ const pollEnded = Effect.fn("AutomationTriggerProducers.pollCalendarEnded")(func
 
 export const calendarEventProducer: AutomationEventProducer<
   "event_approaching",
-  GoogleConnections | AutomationTriggers
+  GoogleConnections | AutomationTriggers | SignalSwitchStore
 > = {
   eventType: "event_approaching",
   available: ({ googleAccounts }) => googleAccounts.some(hasReadyCalendar),
@@ -366,17 +339,10 @@ export const calendarEventProducer: AutomationEventProducer<
 
 export const calendarEndedEventProducer: AutomationEventProducer<
   "event_ended",
-  GoogleConnections | AutomationTriggers
+  GoogleConnections | AutomationTriggers | SignalSwitchStore
 > = {
   eventType: "event_ended",
   available: ({ googleAccounts }) => googleAccounts.some(hasReadyCalendar),
   source: { kind: "on_demand", poll: () => pollEnded() },
   failureMessage: "Google Calendar ended-event trigger producer failed"
-}
-
-export const calendarChangedEventProducer: AutomationEventProducer<"calendar.changed"> = {
-  eventType: "calendar.changed",
-  available: ({ googleAccounts }) => googleAccounts.some(hasReadyCalendar),
-  source: { kind: "feed" },
-  failureMessage: "Calendar change trigger failed"
 }

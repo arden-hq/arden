@@ -31,6 +31,7 @@ import { McpConnectionError, mcpError, type McpErrorReason, type McpOperation } 
 import { makeMcpEventSubscriptions, McpEvents } from "./events/subscriptions.js"
 import { GitHubTokenRejected, makeGitHubConnection } from "./github-connection.js"
 import { isAuthorized, McpOAuthCallbacks, McpOAuthProvider } from "./oauth.js"
+import { readPresetOAuthToken } from "./preset-token.js"
 import { MCP_PRESETS, mcpPresetTransportAuth } from "./presets.js"
 import {
   cancelRetry,
@@ -277,6 +278,12 @@ const runServerOperations = <A>(
   return run(0)
 }
 
+export interface McpPresetAccessToken {
+  readonly token: string
+  readonly source: "token" | "oauth"
+  readonly account: string | undefined
+}
+
 export class McpConnections extends Context.Service<
   McpConnections,
   {
@@ -306,6 +313,9 @@ export class McpConnections extends Context.Service<
     ) => () => void
     readonly onChanged: (listener: (name: string) => void) => () => void
     readonly call: (input: McpToolCall) => Promise<CallToolResult>
+    readonly presetAccessToken: (
+      presetId: McpPresetId
+    ) => Effect.Effect<McpPresetAccessToken | undefined, McpConnectionError>
     readonly github: {
       readonly state: () => Effect.Effect<GitHubConnectionState, McpConnectionError>
       readonly connect: (
@@ -810,7 +820,56 @@ export const mcpConnectionsLayer = (
               })
             ),
           onChanged: runtime.onChanged,
-          call
+          call,
+          presetAccessToken: (presetId) =>
+            tryMcp("oauth", "unavailable", "Preset token could not be read", async () => {
+              if (presetId === MCP_PRESET_ID.github) {
+                const enabledEntry = runtime
+                  .names()
+                  .map((name) => runtime.get(name))
+                  .find(
+                    (entry): entry is RuntimeEntry =>
+                      entry !== undefined &&
+                      entry.config.presetId === MCP_PRESET_ID.github &&
+                      entry.config.enabled
+                  )
+                if (enabledEntry === undefined) return undefined
+                const access = await github.accessToken()
+                if (access === undefined) return undefined
+                const snapshot = runtime.snapshotOne(enabledEntry)
+                return {
+                  token: access.token,
+                  source: access.source === "app" ? "oauth" : "token",
+                  account:
+                    snapshot.account.kind === "identified" ? snapshot.account.identity : undefined
+                }
+              }
+              const entry = runtime
+                .names()
+                .map((name) => runtime.get(name))
+                .find(
+                  (candidate): candidate is RuntimeEntry =>
+                    candidate !== undefined &&
+                    candidate.config.presetId === presetId &&
+                    candidate.config.enabled &&
+                    candidate.config.transport.type === MCP_TRANSPORT.http &&
+                    candidate.config.transport.auth === MCP_AUTH.oauth
+                )
+              if (entry === undefined) return undefined
+              const token = await readPresetOAuthToken({
+                config: entry.config,
+                vault,
+                credentials
+              })
+              if (token === undefined) return undefined
+              const snapshot = runtime.snapshotOne(entry)
+              return {
+                token,
+                source: "oauth",
+                account:
+                  snapshot.account.kind === "identified" ? snapshot.account.identity : undefined
+              }
+            })
         })
       ).pipe(Context.add(McpEvents, events))
     })

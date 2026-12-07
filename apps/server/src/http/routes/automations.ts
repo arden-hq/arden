@@ -22,12 +22,14 @@ import { McpConnections } from "../../mcp/service.js"
 import { StructuredCompletion } from "../../models/structured-completion.js"
 import { AutomationCatalog, type PromptWriter } from "../../persistence/automations/catalog.js"
 import { AutomationId } from "../../persistence/automations/model.js"
+import { SignalSwitchStore } from "../../persistence/connections/switches.js"
 import { RecordedHistoryHttpQuerySchema } from "../../persistence/history.js"
 import { ChatEventStore } from "../../persistence/events/store.js"
 import {
   SESSION_LIFECYCLE_STREAM_ID,
   SessionLifecycleEvents
 } from "../../persistence/sessions/events.js"
+import { SignalsService } from "../../signals/control.js"
 import { forApp, lifecycleSse, sessionRunActivitySse } from "../automations/lifecycle-sse.js"
 import { badRequest, notFound, orNotFound } from "../errors.js"
 import { LOCAL_CALLER, LocalCaller } from "../middleware/local-only.js"
@@ -61,6 +63,8 @@ export const automationRoutes = defineRoutes(
     const chatEvents = yield* ChatEventStore
     const google = yield* GoogleConnections
     const mcp = yield* McpConnections
+    const signals = yield* SignalsService
+    const switches = yield* SignalSwitchStore
     const completion = yield* StructuredCompletion
     const store = yield* AutomationCatalog
     const runtime = yield* AutomationRuntime
@@ -85,7 +89,7 @@ export const automationRoutes = defineRoutes(
         withKeepalives(stream, SESSION_LIFECYCLE_STREAM_ID, opened.initialSequence)
       )
     })
-    return { openEvents, google, mcp, store, runtime, describe }
+    return { openEvents, google, mcp, signals, switches, store, runtime, describe }
   }),
   (r) => [
     r.get(
@@ -109,8 +113,10 @@ export const automationRoutes = defineRoutes(
     r.get(
       "/automations/event-catalog",
       { success: AutomationEventCatalogSchema },
-      (_req, { google, mcp }) =>
-        availableAutomationEvents(google, mcp).pipe(Effect.map((events) => ({ events })))
+      (_req, { google, mcp, signals, switches }) =>
+        availableAutomationEvents(google, mcp, { signals, switches }).pipe(
+          Effect.map((events) => ({ events }))
+        )
     ),
     r.get(
       "/automations/events",

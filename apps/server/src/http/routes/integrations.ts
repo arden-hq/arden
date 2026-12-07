@@ -37,6 +37,14 @@ import {
   RelayStatusSchema
 } from "@arden-hq/protocol/effect/relay"
 import {
+  ConnectionEventTypeSchema,
+  SetSignalEventEnabledRequestSchema,
+  SignalEventToggleResponseWireSchema,
+  SignalPollTriggerResponseWireSchema,
+  SignalSourceSchema,
+  SignalsOverviewWireSchema
+} from "@arden-hq/protocol/effect/signals"
+import {
   MarketplaceSkillInstallInputSchema,
   MarketplaceSkillListResponseSchema,
   MarketplaceSkillSearchQuerySchema,
@@ -48,6 +56,7 @@ import {
   SkillRemoveReceiptSchema,
   SkillToggleReceiptSchema
 } from "@arden-hq/protocol/effect/skills"
+import { SIGNAL_EVENT_SCOPE } from "@arden-hq/protocol/signals"
 import {
   GITHUB_CONNECTION,
   MCP_PRESET_AUTH,
@@ -67,6 +76,7 @@ import {
   CapabilityOfferStore
 } from "../../persistence/capability-offers/store.js"
 import { RelayService } from "../../relay/service.js"
+import { SignalsService, type SignalServiceError } from "../../signals/control.js"
 import { SkillCatalog } from "../../skills/service.js"
 import {
   forbidden,
@@ -180,6 +190,11 @@ const googleOAuthResponse = (response: GoogleOAuthStartResponse) => ({
   status: response.status
 })
 
+const signalError = (error: SignalServiceError) =>
+  error.reason === "unavailable"
+    ? serviceUnavailable(error.message)
+    : storeErrorToHttp({ reason: "storage", message: error.message })
+
 const mcpName = { name: McpServerNameSchema }
 const skillName = { name: SkillNameSchema }
 
@@ -189,6 +204,7 @@ export const integrationRoutes = defineRoutes(
     const offers = yield* CapabilityOfferStore
     const google = yield* GoogleConnections
     const relay = yield* RelayService
+    const signals = yield* SignalsService
     const skills = yield* SkillCatalog
     const listOffers = Effect.fn("McpRoutes.listOffers")(function* (sessionId: string) {
       if ((yield* LocalCaller) !== LOCAL_CALLER.desktop) return yield* forbidden()
@@ -212,7 +228,7 @@ export const integrationRoutes = defineRoutes(
       if (result === CAPABILITY_OFFER_DECLINE.unknown) return yield* notFound()
       return { outcome: result }
     })
-    return { mcp, listOffers, declineOffer, google, relay, skills }
+    return { mcp, listOffers, declineOffer, google, relay, signals, skills }
   }),
   (r) => [
     r.get("/mcp/presets", { success: McpPresetListResponseSchema }, () =>
@@ -400,6 +416,35 @@ export const integrationRoutes = defineRoutes(
       "/relay/settings",
       { success: RelayStatusSchema, payload: RelaySettingsPatchSchema },
       ({ payload }, { relay }) => relay.updateSettings(payload)
+    ),
+    r.get("/signals", { success: SignalsOverviewWireSchema }, (_req, { signals }) =>
+      signals.overview().pipe(Effect.mapError(signalError))
+    ),
+    r.put(
+      "/signals/events/:eventType/enabled",
+      {
+        success: SignalEventToggleResponseWireSchema,
+        params: { eventType: ConnectionEventTypeSchema },
+        payload: SetSignalEventEnabledRequestSchema
+      },
+      ({ params, payload }, { signals }) =>
+        signals
+          .setEventEnabled({
+            eventType: params.eventType,
+            account:
+              payload.scope.kind === SIGNAL_EVENT_SCOPE.account ? payload.scope.account : undefined,
+            enabled: payload.enabled
+          })
+          .pipe(Effect.mapError(signalError))
+    ),
+    r.post(
+      "/signals/sources/:source/poll",
+      {
+        success: SignalPollTriggerResponseWireSchema,
+        params: { source: SignalSourceSchema }
+      },
+      ({ params }, { signals }) =>
+        signals.triggerPoll(params.source).pipe(Effect.mapError(signalError))
     ),
     r.get("/skills", { success: SkillListResponseSchema }, (_req, { skills }) =>
       skills.list().pipe(Effect.map((items) => ({ skills: items })))

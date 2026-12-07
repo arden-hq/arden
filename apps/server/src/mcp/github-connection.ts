@@ -44,9 +44,15 @@ export interface McpTokenAuth {
   readonly identify: () => Promise<string>
 }
 
+export interface GitHubAccessToken {
+  readonly token: string
+  readonly source: "token" | "app"
+}
+
 export interface GitHubConnection {
   readonly auth: McpTokenAuth
   readonly token: () => Promise<string | undefined>
+  readonly accessToken: () => Promise<GitHubAccessToken | undefined>
   readonly state: () => Promise<GitHubConnectionState>
   readonly connect: (request: GitHubConnectRequest) => Promise<void>
   readonly setReadOnly: (readOnly: boolean) => Promise<void>
@@ -166,8 +172,13 @@ export const makeGitHubConnection = ({
         throw new Error(NOT_ANSWERING)
       }
     },
-    // https://docs.github.com/en/rest/activity/notifications
-    token: async () => (await readChoice())?.token,
+    token: async () => (await readChoice())?.token ?? (await oauth?.token()),
+    accessToken: async (): Promise<GitHubAccessToken | undefined> => {
+      const choice = await readChoice()
+      if (choice !== undefined) return { token: choice.token, source: "token" }
+      const oauthToken = await oauth?.token()
+      return oauthToken === undefined ? undefined : { token: oauthToken, source: "app" }
+    },
     state: async () => {
       const choice = await readChoice()
       if (choice !== undefined) {

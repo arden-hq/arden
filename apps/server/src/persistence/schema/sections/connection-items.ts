@@ -8,11 +8,26 @@ import {
   CONNECTION_ITEMS_TABLE,
   CONNECTION_ITEMS_THREAD_INDEX
 } from "../../migrations/0185_items_unrouted.js"
+import {
+  CONNECTION_CURSORS_CONSECUTIVE_FAILURES_COLUMN,
+  CONNECTION_CURSORS_LAST_ERROR_COLUMN,
+  CONNECTION_CURSORS_LAST_ERROR_KIND_COLUMN,
+  CONNECTION_CURSORS_LAST_FETCHED_AT_COLUMN,
+  CONNECTION_CURSORS_NEEDS_BASELINE_COLUMN,
+  CONNECTION_CURSORS_NEXT_POLL_AT_COLUMN,
+  SIGNAL_EVENT_SWITCHES_TABLE
+} from "../../migrations/0225_signal_controls_and_health.js"
 
 export const connectionItemsSchemaSection = {
   name: "connection-items",
   storageDomain: "work",
-  tables: ["connection_items", "connection_cursors", "connection_item_threads", "event_threads"],
+  tables: [
+    "connection_items",
+    "connection_cursors",
+    "connection_item_threads",
+    "event_threads",
+    "signal_event_switches"
+  ],
   indexes: [
     "idx_connection_items_thread",
     "idx_connection_item_threads_thread",
@@ -40,6 +55,13 @@ export const connectionItemsSchemaSection = {
       ON connection_item_threads(source, account, thread_key)`,
     CONNECTION_ITEM_REF_COLUMN,
     CONNECTION_ITEM_REF_INDEX,
-    EVENT_THREADS_TABLE
+    EVENT_THREADS_TABLE,
+    CONNECTION_CURSORS_LAST_FETCHED_AT_COLUMN,
+    CONNECTION_CURSORS_LAST_ERROR_COLUMN,
+    CONNECTION_CURSORS_LAST_ERROR_KIND_COLUMN,
+    CONNECTION_CURSORS_CONSECUTIVE_FAILURES_COLUMN,
+    CONNECTION_CURSORS_NEXT_POLL_AT_COLUMN,
+    CONNECTION_CURSORS_NEEDS_BASELINE_COLUMN,
+    SIGNAL_EVENT_SWITCHES_TABLE
   ]
 } as const satisfies OperationalSchemaSection

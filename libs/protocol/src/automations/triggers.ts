@@ -1,4 +1,5 @@
 import { countOf } from "@arden-hq/std/count"
+import { SIGNAL_SOURCES, SIGNAL_SOURCE_IDS } from "../signals/index.js"
 import type { AutomationEventCatalogField } from "./schema.js"
 import type { AutomationConditionOperator } from "./trigger-schema.js"
 
@@ -46,6 +47,8 @@ export const AUTOMATION_EVENT_TYPE = {
   chat_quiet: "chat.quiet",
   email_received: "email.received",
   github_received: "github.received",
+  linear_received: "linear.received",
+  imessage_received: "imessage.received",
   task_changed: "task.changed",
   capture_arrived: "capture.arrived",
   automation_run_ended: "automation.run_ended",
@@ -55,11 +58,7 @@ export const AUTOMATION_EVENT_TYPE = {
 } as const
 export type AutomationEventType = (typeof AUTOMATION_EVENT_TYPE)[keyof typeof AUTOMATION_EVENT_TYPE]
 
-export const ITEM_EVENTS = [
-  AUTOMATION_EVENT_TYPE.email_received,
-  AUTOMATION_EVENT_TYPE.github_received,
-  AUTOMATION_EVENT_TYPE.calendar_changed
-] as const satisfies ReadonlyArray<AutomationEventType>
+export const ITEM_EVENTS = SIGNAL_SOURCE_IDS.map((source) => SIGNAL_SOURCES[source].eventType)
 export type ItemEventType = (typeof ITEM_EVENTS)[number]
 
 export const isItemEventType = (value: string): value is ItemEventType =>
@@ -302,6 +301,41 @@ export const AUTOMATION_EVENTS: {
         type: "str",
         operators: TEXT_OPERATORS
       }
+    ]
+  },
+  "linear.received": {
+    event_type: "linear.received",
+    audience: "user",
+    label: "New Linear notification",
+    name: "Linear notification",
+    sentence:
+      "Runs for each new Linear notification (assigned issue, mention, comment, or status update) Arden fetches from a connected Linear account.",
+    each: "Linear notification",
+    fields: [
+      { field: "item.title", label: "Title", hint: "", type: "str", operators: TEXT_OPERATORS },
+      { field: "item.sender", label: "Actor", hint: "", type: "str", operators: TEXT_OPERATORS },
+      { field: "item.team", label: "Team", hint: "", type: "str", operators: TEXT_OPERATORS },
+      {
+        field: "item.type",
+        label: "Notification type",
+        hint: "",
+        type: "str",
+        operators: TEXT_OPERATORS
+      }
+    ]
+  },
+  "imessage.received": {
+    event_type: "imessage.received",
+    audience: "user",
+    label: "New iMessage",
+    name: "iMessage",
+    sentence:
+      "Runs for each new incoming message Arden reads from Apple Messages on this Mac when Apple Messages events are turned on.",
+    each: "iMessage",
+    fields: [
+      { field: "item.title", label: "Chat", hint: "", type: "str", operators: TEXT_OPERATORS },
+      { field: "item.sender", label: "From", hint: "", type: "str", operators: TEXT_OPERATORS },
+      { field: "item.snippet", label: "Text", hint: "", type: "str", operators: TEXT_OPERATORS }
     ]
   },
   "task.changed": {

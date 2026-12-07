@@ -4,7 +4,7 @@ import { isFulfilled } from "@arden-hq/std/attempt"
 import { countOf } from "@arden-hq/std/count"
 import { Schema } from "effect"
 
-import { gmailThreadTarget } from "../connections/items/gmail.js"
+import { gmailThreadTarget } from "../signals/adapters/gmail.js"
 import { MAX_CALL_TARGETS, type CallEffects } from "../execution/tool-effect.js"
 import { defineServerTool, type ServerTool } from "./define.js"
 import {

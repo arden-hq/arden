@@ -1,5 +1,11 @@
 import { Predicate } from "effect"
 import { AUTOMATION_EVENT_TYPE, isAutomationEventType } from "@arden-hq/protocol/automations"
+import {
+  SIGNAL_PAYLOAD_SHAPE,
+  SIGNAL_SOURCES,
+  signalSourceByEventType,
+  signalSourceSpecByEventType
+} from "@arden-hq/protocol/signals"
 import { readChangeArgs } from "../../lib/memory-link.js"
 import { iso } from "../../runtime/clock.js"
 import { type BatchedEvent } from "./event-batch.js"
@@ -117,18 +123,17 @@ const CAPTURE_WAYS: Readonly<Record<string, string>> = {
 }
 
 export const batchedEventItemRef = (event: BatchedEvent): string | undefined => {
-  if (event.event_type === E.email_received || event.event_type === E.github_received) {
+  const spec = signalSourceSpecByEventType(event.event_type)
+  if (spec === undefined) return undefined
+  if (spec.payloadShape === SIGNAL_PAYLOAD_SHAPE.item) {
     const item = readText(event.context, "item.item_id")
     return item === undefined
       ? undefined
       : connectionItemRef(readText(event.context, "item.title") ?? "", item)
   }
-  if (event.event_type === E.calendar_changed) {
-    return event.event_key === ""
-      ? undefined
-      : connectionItemRef(readText(event.context, "event.summary") ?? "", event.event_key)
-  }
-  return undefined
+  return event.event_key === ""
+    ? undefined
+    : connectionItemRef(readText(event.context, "event.summary") ?? "", event.event_key)
 }
 
 export const describe = (event: BatchedEvent): EventLines => {
@@ -285,13 +290,16 @@ export const describe = (event: BatchedEvent): EventLines => {
         }
       )
     case E.email_received:
-    case E.github_received: {
+    case E.github_received:
+    case E.linear_received:
+    case E.imessage_received: {
+      const source = signalSourceByEventType(event.event_type)
+      const spec = source === undefined ? undefined : SIGNAL_SOURCES[source]
       const itemRef = batchedEventItemRef(event)
-      const email = event.event_type === E.email_received
       return make(
-        email ? "An email arrived" : "A GitHub notification arrived",
+        spec?.arrivedSentence ?? "An item arrived",
         join(
-          email ? "Gmail" : "GitHub",
+          spec?.label ?? event.event_type,
           f("item.sender", (s) => `, from ${jsonText(s)}`),
           f("item.url", (u) => `, at ${u}`),
           "."
@@ -299,7 +307,7 @@ export const describe = (event: BatchedEvent): EventLines => {
         {
           at: dateOr(text("item.received_at"), queuedAt),
           excerpt: [
-            `${email ? "Subject" : "Title"}: ${text("item.title") ?? ""}`,
+            `${spec?.titleFieldLabel ?? "Title"}: ${text("item.title") ?? ""}`,
             ...list(text("item.snippet"))
           ],
           followUps:
@@ -399,7 +407,9 @@ export const sourceListing = (eventType: string): ReadonlyArray<string> => {
       return ["calendar events with calendar_search(time_min=..., time_max=...)"]
     case E.email_received:
     case E.github_received:
-      return ["mail and GitHub items with connection_items_state()"]
+    case E.linear_received:
+    case E.imessage_received:
+      return ["recent connection items with connection_items_state()"]
     default:
       return []
   }

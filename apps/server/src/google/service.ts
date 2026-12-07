@@ -115,6 +115,7 @@ export interface GoogleConnectionsShape {
 }
 
 const ACCESS_TOKEN_SKEW_MS = 60_000
+const DEFAULT_GOOGLE_REQUEST_TIMEOUT_MS = 15_000
 const GOOGLE_API_MAX_ATTEMPTS = 3
 const GOOGLE_RETRY_MAX_DELAY_MS = 5_000
 const BACKOFF = { initialMs: 250, maxMs: GOOGLE_RETRY_MAX_DELAY_MS, jitter: 0.25 }
@@ -298,7 +299,9 @@ const makeGoogleConnections = (options: GoogleServiceOptions): GoogleConnections
       try {
         const headers = new Headers(init.headers)
         headers.set("authorization", `Bearer ${credential.token}`)
-        response = await fetcher(url, { ...init, headers })
+        const timeout = AbortSignal.timeout(DEFAULT_GOOGLE_REQUEST_TIMEOUT_MS)
+        const attemptSignal = signal === undefined ? timeout : AbortSignal.any([signal, timeout])
+        response = await fetcher(url, { ...init, headers, signal: attemptSignal })
       } catch (cause) {
         if (signal?.aborted === true) throw cause
         const error = googleError("provider", "Google API could not be reached.", {
