@@ -121,7 +121,11 @@ const helperRequest = async (
   )
   const [request] = model.requests
   if (request === undefined) throw new Error("no model request")
-  return { maxOutputTokens: request.maxOutputTokens, reasoningEffort: request.reasoningEffort }
+  return {
+    maxOutputTokens: request.maxOutputTokens,
+    reasoningEffort: request.reasoningEffort,
+    cacheScope: request.cacheScope
+  }
 }
 
 const usage = { kind: "chat_title", owner: { type: "none" } } as const
@@ -140,7 +144,8 @@ describe("a side call's effort and output limit", () => {
   it("turns thinking off where the model declares the switch, and keeps the answer budget", async () => {
     expect(await helperRequest(name, { efforts: ["none"], assigned: null })).toEqual({
       maxOutputTokens: 80,
-      reasoningEffort: "none"
+      reasoningEffort: "none",
+      cacheScope: undefined
     })
     const structured = (completion: StructuredCompletion["Service"]) =>
       completion.run({
@@ -154,7 +159,33 @@ describe("a side call's effort and output limit", () => {
       })
     expect(
       await helperRequest(structured, { efforts: ["high", "low", "none"], assigned: null })
-    ).toEqual({ maxOutputTokens: 300, reasoningEffort: "none" })
+    ).toEqual({ maxOutputTokens: 300, reasoningEffort: "none", cacheScope: undefined })
+  })
+
+  it("caps runText reasoning effort and forwards cacheScope when requested", async () => {
+    const status = (completion: StructuredCompletion["Service"]) =>
+      completion.runText({
+        role: "helper",
+        usage,
+        system: "Describe the current task.",
+        user: "Draft an X reply",
+        cacheScope: "run-purpose:session-1",
+        maxOutputTokens: 100,
+        maxCharacters: 160,
+        maxReasoningEffort: "none"
+      })
+    expect(
+      await helperRequest(status, { efforts: ["none", "low", "medium"], assigned: "low" })
+    ).toEqual({
+      maxOutputTokens: 100,
+      reasoningEffort: "none",
+      cacheScope: "run-purpose:session-1"
+    })
+    expect(await helperRequest(status, { efforts: ["minimal", "low"], assigned: "low" })).toEqual({
+      maxOutputTokens: 100 + REASONING_ALLOWANCE_TOKENS,
+      reasoningEffort: "minimal",
+      cacheScope: "run-purpose:session-1"
+    })
   })
 
   it("leaves room for thinking at an assigned effort or the model's default", async () => {
@@ -169,7 +200,8 @@ describe("a side call's effort and output limit", () => {
     expect(mandatory.maxOutputTokens).toBeGreaterThan(80)
     expect(await helperRequest(name, { efforts: ["none", "high"], assigned: "none" })).toEqual({
       maxOutputTokens: 80,
-      reasoningEffort: "none"
+      reasoningEffort: "none",
+      cacheScope: undefined
     })
   })
 

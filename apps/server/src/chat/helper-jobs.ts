@@ -1,5 +1,5 @@
-import { splitAttachedFiles } from "@arden-hq/protocol/chat"
-import { RUN_ACTIVITY_TARGET, RUN_STATUS } from "@arden-hq/protocol/chat"
+import { AUTOMATION_CONTEXT_MODE, type AutomationContextMode } from "@arden-hq/protocol/automations"
+import { RUN_ACTIVITY_TARGET, RUN_STATUS, splitAttachedFiles } from "@arden-hq/protocol/chat"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
 import { INTERACTION_KIND, INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary"
 import { cutText } from "@arden-hq/std/text"
@@ -16,7 +16,9 @@ import { RunQueries } from "../persistence/runs/queries.js"
 import type { SessionNameImage } from "../persistence/sessions/model.js"
 import { SessionQueries, type SessionQueryFailure } from "../persistence/sessions/queries.js"
 import { SessionStore, type SessionStoreError } from "../persistence/sessions/store.js"
+import { compactAnswerBlocks, evidenceText } from "../persistence/transcript/content.js"
 import { StoredInteractionSenderSchema } from "../persistence/transcript/interaction.js"
+import type { StoredMessageEnvelope } from "../persistence/transcript/model.js"
 import { TranscriptQueries } from "../persistence/transcript/queries.js"
 import { PROMPTS } from "../prompts/catalog.js"
 import {
@@ -29,6 +31,130 @@ import { isNamingInput, type ChatSendInput } from "./message-input.js"
 
 const SESSION_NAMING_INPUT_MAX_CHARS = 8_000
 const SESSION_NAMING_MAX_IMAGES = 1
+const RUN_PURPOSE_MESSAGE_MAX_CHARS = 2_000
+const RUN_PURPOSE_PRIOR_MAX_CHARS = 600
+const RUN_PURPOSE_PRIOR_LIMIT = 4
+const RUN_PURPOSE_REPLY_MAX_CHARS = 500
+const RUN_PURPOSE_ARGS_MAX_CHARS = 500
+
+const StoredReplyQuoteSchema = Schema.Struct({
+  role: Schema.String,
+  content: Schema.String
+})
+const StoredReplyFieldSchema = Schema.Union([
+  StoredReplyQuoteSchema,
+  Schema.Array(StoredReplyQuoteSchema)
+])
+
+const decodeReplyQuotes = (
+  value: unknown
+): ReadonlyArray<(typeof StoredReplyQuoteSchema)["Type"]> => {
+  const decoded = Schema.decodeUnknownOption(StoredReplyFieldSchema)(value)
+  if (Option.isNone(decoded)) return []
+  return "content" in decoded.value ? [decoded.value] : decoded.value
+}
+
+const isAcceptedRunPurposeInteraction = (message: StoredMessageEnvelope): boolean => {
+  const sender = Schema.decodeUnknownOption(StoredInteractionSenderSchema)(message)
+  return (
+    Option.isSome(sender) &&
+    sender.value.kind !== INTERACTION_KIND.completion &&
+    sender.value.from.source !== INTERACTION_SOURCE.tool
+  )
+}
+
+const formatRunPurposeMessage = (
+  message: StoredMessageEnvelope,
+  maxChars: number
+): string | undefined => {
+  if (message.role === ROLE.assistant) {
+    const body = cutText(compactAnswerBlocks(evidenceText(message.content)).trim(), maxChars)
+    return body.length === 0 ? undefined : `Assistant:\n${body}`
+  }
+  const quotes = decodeReplyQuotes(message.replyTo)
+    .map((quote) => quote.content.trim())
+    .filter((text) => text.length > 0)
+    .map((text) => `Replying to:\n${cutText(text, RUN_PURPOSE_REPLY_MAX_CHARS)}`)
+  const body = cutText(evidenceText(message.content).trim(), maxChars)
+  const parts = [...quotes, ...(body.length > 0 ? [body] : [])]
+  if (parts.length === 0) return undefined
+  const label = message.role === ROLE.user ? "User" : "Interaction"
+  return `${label}:\n${parts.join("\n")}`
+}
+
+export const selectRunPurposePriorMessages = (
+  storedMessages: ReadonlyArray<StoredMessageEnvelope>,
+  turnId: string,
+  automationContextMode: AutomationContextMode | null
+): ReadonlyArray<StoredMessageEnvelope> => {
+  if (automationContextMode === AUTOMATION_CONTEXT_MODE.fresh) return []
+  const turnStart = storedMessages.findIndex(
+    (message) => message.turn_id === turnId || message.message_id === turnId
+  )
+  const beforeTurn = turnStart >= 0 ? storedMessages.slice(0, turnStart) : storedMessages
+  const eligible: Array<StoredMessageEnvelope> = []
+  for (const message of beforeTurn) {
+    if (message.superseded === true) continue
+    if (message.role === ROLE.interaction && !isAcceptedRunPurposeInteraction(message)) continue
+    if (
+      message.role !== ROLE.user &&
+      message.role !== ROLE.interaction &&
+      message.role !== ROLE.assistant
+    )
+      continue
+    if (formatRunPurposeMessage(message, RUN_PURPOSE_PRIOR_MAX_CHARS) === undefined) continue
+    eligible.push(message)
+  }
+  return eligible.slice(-RUN_PURPOSE_PRIOR_LIMIT)
+}
+
+const formatRunPurposeCall = (call: ToolCall): string => {
+  const details = [
+    ...(call.display_title ? [`display_title: ${call.display_title}`] : []),
+    ...(call.function.arguments.trim().length > 0
+      ? [`args: ${cutText(call.function.arguments, RUN_PURPOSE_ARGS_MAX_CHARS)}`]
+      : [])
+  ]
+  return details.length === 0
+    ? `- ${call.function.name}`
+    : `- ${call.function.name} (${details.join("; ")})`
+}
+
+const formatRunPurposeInput = (input: {
+  readonly priorMessages: ReadonlyArray<StoredMessageEnvelope>
+  readonly messages: ReadonlyArray<StoredMessageEnvelope>
+  readonly previousStatus: string | undefined
+  readonly batch: ReadonlyArray<ToolCall>
+}): string => {
+  const sections: Array<string> = []
+  const prior = input.priorMessages
+    .map((message) => formatRunPurposeMessage(message, RUN_PURPOSE_PRIOR_MAX_CHARS))
+    .filter((entry): entry is string => entry !== undefined)
+  if (prior.length > 0) {
+    sections.push(`Recent conversation:\n${prior.join("\n\n")}`)
+  }
+  const current = input.messages
+    .map((message) => formatRunPurposeMessage(message, RUN_PURPOSE_MESSAGE_MAX_CHARS))
+    .filter((entry): entry is string => entry !== undefined)
+  if (current.length > 0) {
+    sections.push(`Current request:\n${current.join("\n\n")}`)
+  }
+  if (input.previousStatus !== undefined) {
+    sections.push(`Previous status: ${input.previousStatus}`)
+  }
+  if (input.batch.length > 0) {
+    sections.push(`Starting tool calls:\n${input.batch.map(formatRunPurposeCall).join("\n")}`)
+  }
+  return sections.join("\n\n")
+}
+
+const normalizeRunPurposeText = (raw: string): string =>
+  raw
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^["'`]+|["'`]+$/g, "")
+    .replace(/\.+$/, "")
+    .trim()
 
 interface SessionNamingInput {
   readonly sessionId: string
@@ -40,6 +166,7 @@ interface SessionNamingInput {
 export interface RunPurposeInput {
   readonly run: ToolRun
   readonly turnId: string
+  readonly priorMessages?: ReadonlyArray<StoredMessageEnvelope>
   readonly batch: ReadonlyArray<ToolCall>
   readonly unchanged: () => boolean
 }
@@ -77,55 +204,28 @@ const makeRunPurpose = (input: {
       sessionId: request.run.sessionId,
       turnId: request.turnId
     })
-    const result = yield* input.completion.runTool({
+    const filteredInputs = inputs.filter(
+      (message) => message.role !== ROLE.interaction || isAcceptedRunPurposeInteraction(message)
+    )
+    const promptInput = formatRunPurposeInput({
+      priorMessages: request.priorMessages ?? [],
+      messages: filteredInputs,
+      previousStatus: taskDescription ? undefined : previousPurpose,
+      batch: request.batch
+    })
+    if (promptInput.length === 0) return
+    const raw = yield* input.completion.runText({
       role: "helper",
       usage: { kind: "run_activity", owner: { type: "session", sessionId: request.run.sessionId } },
       system: PROMPTS.runPurpose,
-      user: JSON.stringify({
-        current_task: previousPurpose,
-        conversation: [
-          ...inputs
-            .filter((message) => {
-              if (message.role !== ROLE.interaction) return true
-              const sender = Schema.decodeUnknownOption(StoredInteractionSenderSchema)(message)
-              return (
-                Option.isSome(sender) &&
-                sender.value.kind !== INTERACTION_KIND.completion &&
-                sender.value.from.source !== INTERACTION_SOURCE.tool
-              )
-            })
-            .map((message) => ({
-              role: message.role,
-              content: cutText(JSON.stringify(message.content), 2_000)
-            })),
-          ...(request.batch.length > 0
-            ? [
-                {
-                  role: ROLE.assistant,
-                  content: "null",
-                  tool_calls: request.batch.map((call) => ({
-                    id: call.id,
-                    name: call.function.name,
-                    arguments: cutText(call.function.arguments, 500),
-                    display_title: call.display_title
-                  }))
-                }
-              ]
-            : [])
-        ]
-      }),
+      user: promptInput,
+      cacheScope: `run-purpose:${request.run.sessionId}`,
       maxOutputTokens: 100,
-      signal: request.run.signal,
-      result: {
-        schema: Schema.Struct({
-          description: Schema.NonEmptyString.check(Schema.isMaxLength(160))
-        }),
-        name: "describe_activity",
-        displayName: "Describe activity",
-        description: "Submit current high-level action in 3-8 words"
-      }
+      maxCharacters: 160,
+      maxReasoningEffort: "none",
+      signal: request.run.signal
     })
-    const text = result.description.replace(/\s+/g, " ").trim()
+    const text = normalizeRunPurposeText(raw)
     if (text.length === 0) return
     yield* whileRunActive(
       input,

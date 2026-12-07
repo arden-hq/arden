@@ -21,12 +21,10 @@ export function useHeldLiveReadout({
     shown.readout.work === readout.work &&
     shown.readout.waiting === readout.waiting &&
     shown.readout.title === readout.title;
-  const expiredCall = shown.readout.callId !== null && readout.callId === null;
   const readingBoundary = (shown.readout.step === "reading") !== (readout.step === "reading");
   const controlEnded =
     shown.readout.step.startsWith("control:") && !readout.step.startsWith("control:");
-  const replace =
-    boundary !== shown.boundary || expiredCall || readingBoundary || controlEnded || immediate;
+  const replace = boundary !== shown.boundary || readingBoundary || controlEnded || immediate;
   if (replace && (!same || boundary !== shown.boundary)) {
     // oxlint-disable-next-line react-hooks-js/purity -- the shared hold uses the render clock
     setShown({ readout, boundary, at: Date.now() });

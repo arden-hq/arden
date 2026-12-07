@@ -88,6 +88,8 @@ export interface TextCompletionInput {
   readonly images?: ReadonlyArray<CompletionImage>
   readonly maxOutputTokens: number
   readonly maxCharacters: number
+  readonly cacheScope?: string
+  readonly maxReasoningEffort?: "none" | "minimal" | "low"
   readonly signal?: AbortSignal
   readonly onText?: (delta: string) => void
 }
@@ -140,16 +142,25 @@ const streamOnce = async (
     readonly maxOutputTokens: number
     readonly responseFormat?: ResponseFormat
     readonly cacheScope?: string
+    readonly maxReasoningEffort?: "none" | "minimal" | "low"
     readonly signal: AbortSignal
     readonly onText?: (delta: string) => void
     readonly onResponse: (response: CompletionResponse) => void
   }
 ): Promise<string> => {
-  const reasoningEffort = sideCallEffort({
-    assigned: resolved.assignment.reasoningEffort ?? undefined,
-    declared: resolved.efforts,
-    delivery: outputLimitDelivery(resolved.capabilities)
-  })
+  const assigned = resolved.assignment.reasoningEffort ?? undefined
+  const reasoningEffort =
+    options.maxReasoningEffort !== undefined
+      ? capReasoningEffort({
+          assigned,
+          cap: options.maxReasoningEffort,
+          declared: resolved.efforts
+        })
+      : sideCallEffort({
+          assigned,
+          declared: resolved.efforts,
+          delivery: outputLimitDelivery(resolved.capabilities)
+        })
   const maxOutputTokens = sideCallOutputLimit({
     answerTokens: options.maxOutputTokens,
     effort: reasoningEffort,
@@ -353,6 +364,10 @@ export class StructuredCompletion extends Context.Service<
               streamOnce(resolved, {
                 messages: buildMessages(input.system, input.user, input.images),
                 maxOutputTokens: input.maxOutputTokens,
+                ...(input.cacheScope === undefined ? {} : { cacheScope: input.cacheScope }),
+                ...(input.maxReasoningEffort === undefined
+                  ? {}
+                  : { maxReasoningEffort: input.maxReasoningEffort }),
                 signal: combinedSignal(interrupted, input.signal),
                 ...(input.onText === undefined ? {} : { onText: input.onText }),
                 onResponse

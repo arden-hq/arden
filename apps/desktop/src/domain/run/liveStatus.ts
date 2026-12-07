@@ -100,8 +100,8 @@ function stepWords(input: {
   readonly thinking: boolean;
 }): readonly [LiveStep, string] {
   if (input.reading) return ["reading", "Reading your message"];
-  if (input.thinking === true) return ["thinking", "Thinking"];
   if (input.purpose !== null) return [`purpose:${input.purpose}`, input.purpose];
+  if (input.thinking === true) return ["thinking", "Thinking"];
   return ["working", "Working"];
 }
 

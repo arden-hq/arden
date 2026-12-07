@@ -9,6 +9,7 @@ import {
 } from "@arden-hq/loop"
 import type { ChatProjectionEvent } from "@arden-hq/protocol"
 import {
+  RUN_ACTIVITY_TARGET,
   TOKEN_USAGE_SCOPE,
   TOOL_KIND,
   TOOL_PRESENTATION,
@@ -17,6 +18,7 @@ import {
 } from "@arden-hq/protocol/chat"
 import { isPublicActivityTool } from "@arden-hq/protocol/views"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { after, type Timer } from "@arden-hq/std/timer"
 import { Cause, Effect, Schema, Stream } from "effect"
 import {
   CHAT_WRITE_FINISH,
@@ -28,6 +30,7 @@ import {
 import { ChatEventStore } from "../persistence/events/store.js"
 import type { StoredRunTerminalResult } from "../persistence/runs/stored-result.js"
 import { NOTHING_KEPT, type StoppedOutput } from "./run-stop.js"
+import type { StoredMessageEnvelope } from "../persistence/transcript/model.js"
 import { WorkStore } from "../persistence/work/store.js"
 import { Diagnostics } from "../runtime/diagnostics.js"
 import {
@@ -36,6 +39,7 @@ import {
   whileRunActive,
   type ToolRun
 } from "./durable-tools.js"
+import { selectRunPurposePriorMessages } from "./helper-jobs.js"
 import {
   answerFixInHistory,
   makeLoopEventMapper,
@@ -129,7 +133,10 @@ const tokenUsageEvent = (
 
 type RunPurposeLaunchRequest = Omit<Parameters<RunHost["scheduleRunPurpose"]>[0], "settled">
 
-interface RunPurposeObserver {
+const RUN_PURPOSE_BEGIN_DELAY_MS = 1_000
+const RUN_PURPOSE_REFRESH_COOLDOWN_MS = 8_000
+
+export interface RunPurposeObserver {
   readonly begin: () => void
   readonly checkpoint: (messages: ReadonlyArray<ChatRunnerMessage>) => void
   readonly steer: (messages: ReadonlyArray<ChatRunnerMessage>) => void
@@ -137,40 +144,93 @@ interface RunPurposeObserver {
   readonly stop: () => void
 }
 
-const makeRunPurposeObserver = ({
+export const makeRunPurposeObserver = ({
   run,
   turnId,
   messages,
+  priorMessages = [],
+  beginDelayMs = RUN_PURPOSE_BEGIN_DELAY_MS,
+  refreshCooldownMs = RUN_PURPOSE_REFRESH_COOLDOWN_MS,
+  now = Date.now,
   launch
 }: {
   readonly run: ToolRun
   readonly turnId: string
   readonly messages: ReadonlyArray<ChatRunnerMessage>
+  readonly priorMessages?: ReadonlyArray<StoredMessageEnvelope>
+  readonly beginDelayMs?: number
+  readonly refreshCooldownMs?: number
+  readonly now?: () => number
   readonly launch: (request: RunPurposeLaunchRequest, settled: () => void) => void
 }): RunPurposeObserver => {
   let latest = messages
   let revision = 0
   let began = false
-  let pending: { readonly batch: ReadonlyArray<ToolCall>; readonly revision: number } | undefined
-  let active: AbortController | undefined
+  let hasLaunchedToolBatch = false
+  let lastLaunchedAt = 0
+  let pending:
+    | {
+        readonly batch: ReadonlyArray<ToolCall>
+        readonly revision: number
+        readonly immediate: boolean
+      }
+    | undefined
+  let active:
+    | { readonly controller: AbortController; readonly isTaskDescription: boolean }
+    | undefined
+  let beginTimer: Timer | undefined
+  let cooldownTimer: Timer | undefined
   let stopped = false
   const seen = new Set<string>()
 
+  const clearBeginTimer = (): void => {
+    if (beginTimer === undefined) return
+    beginTimer.cancel()
+    beginTimer = undefined
+  }
+
+  const clearCooldownTimer = (): void => {
+    if (cooldownTimer === undefined) return
+    cooldownTimer.cancel()
+    cooldownTimer = undefined
+  }
+
+  const detachActive = (): void => {
+    const current = active
+    active = undefined
+    current?.controller.abort()
+  }
+
   const start = (): void => {
     if (stopped || active !== undefined || pending === undefined) return
+    if (!pending.immediate && lastLaunchedAt > 0) {
+      const remaining = refreshCooldownMs - (now() - lastLaunchedAt)
+      if (remaining > 0) {
+        if (cooldownTimer === undefined) {
+          cooldownTimer = after(remaining, () => {
+            cooldownTimer = undefined
+            start()
+          })
+        }
+        return
+      }
+    }
+    clearCooldownTimer()
     const snapshot = pending
     pending = undefined
     const controller = new AbortController()
-    active = controller
+    active = { controller, isTaskDescription: snapshot.batch.length === 0 }
+    lastLaunchedAt = now()
     launch(
       {
         run: { ...run, signal: AbortSignal.any([run.signal, controller.signal]) },
         turnId,
+        priorMessages,
         batch: snapshot.batch,
         unchanged: () => !stopped && snapshot.revision === revision
       },
       () => {
-        if (active !== controller) return
+        if (active?.controller !== controller) return
         active = undefined
         start()
       }
@@ -180,31 +240,47 @@ const makeRunPurposeObserver = ({
   const stop = (): void => {
     stopped = true
     pending = undefined
-    active?.abort()
+    clearBeginTimer()
+    clearCooldownTimer()
+    detachActive()
     run.signal.removeEventListener("abort", stop)
   }
   if (run.signal.aborted) stop()
   else run.signal.addEventListener("abort", stop, { once: true })
 
-  const describeTask = (): void => {
+  const describeTaskNow = (): void => {
     began = true
-    pending = { batch: [], revision }
+    pending = { batch: [], revision, immediate: true }
     start()
   }
 
   return {
     begin: () => {
-      if (!began && !stopped) describeTask()
+      if (began || stopped || hasLaunchedToolBatch) return
+      began = true
+      if (beginDelayMs <= 0) {
+        describeTaskNow()
+        return
+      }
+      beginTimer = after(beginDelayMs, () => {
+        beginTimer = undefined
+        if (stopped || hasLaunchedToolBatch) return
+        describeTaskNow()
+      })
     },
     checkpoint: (history) => {
       latest = history
     },
     steer: (accepted) => {
       if (stopped) return
+      clearBeginTimer()
+      clearCooldownTimer()
       revision += 1
+      hasLaunchedToolBatch = false
+      lastLaunchedAt = 0
       latest = [...latest, ...accepted]
-      active?.abort()
-      describeTask()
+      detachActive()
+      describeTaskNow()
     },
     work: (event) => {
       if (stopped || seen.has(event.tool_id)) return
@@ -221,7 +297,19 @@ const makeRunPurposeObserver = ({
         }
       ]
       for (const call of batch) seen.add(call.id)
-      pending = { batch, revision }
+      clearBeginTimer()
+      began = true
+      if (!hasLaunchedToolBatch) {
+        hasLaunchedToolBatch = true
+        if (active?.isTaskDescription === true) {
+          revision += 1
+          detachActive()
+        }
+        pending = { batch, revision, immediate: true }
+        start()
+        return
+      }
+      pending = { batch, revision, immediate: false }
       start()
     },
     stop
@@ -268,10 +356,16 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
     const treeRootSessionId = yield* store
       .sessionTreeRoot(input.sessionId)
       .pipe(Effect.orElseSucceed(() => input.sessionId))
+    const priorPurposeMessages = selectRunPurposePriorMessages(
+      input.storedMessages,
+      input.turnId,
+      input.automationContextMode
+    )
     purpose = makeRunPurposeObserver({
       run: input,
       turnId: input.turnId,
       messages: runnerMessages,
+      priorMessages: priorPurposeMessages,
       launch: (request, settled) => {
         void runPromise(host.scheduleRunPurpose({ ...request, settled })).catch(() => settled())
       }
@@ -341,10 +435,36 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
                         Effect.mapError(mapWriteError),
                         Effect.flatMap((pending) => toChatRunnerMessages(input.sessionId, pending)),
                         Effect.tap((pending) =>
-                          Effect.sync(() => {
-                            if (pending.length === 0) return
-                            purpose?.steer(pending)
-                          })
+                          pending.length === 0
+                            ? Effect.void
+                            : events
+                                .append({
+                                  sessionId: input.sessionId,
+                                  events: [
+                                    {
+                                      event: {
+                                        type: "run_activity",
+                                        run_id: input.runId,
+                                        description: "",
+                                        target: { kind: RUN_ACTIVITY_TARGET.run }
+                                      },
+                                      runId: input.runId
+                                    }
+                                  ]
+                                })
+                                .pipe(
+                                  Effect.tap((committed) =>
+                                    Effect.sync(() => {
+                                      advanceEventSequence(input, committed)
+                                      purpose?.steer(pending)
+                                    })
+                                  ),
+                                  Effect.catchCause(() =>
+                                    Effect.sync(() => {
+                                      purpose?.steer(pending)
+                                    })
+                                  )
+                                )
                         )
                       )
                 )

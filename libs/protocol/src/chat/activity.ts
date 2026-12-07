@@ -43,23 +43,24 @@ export const reduceRunActivity = (
   if (current === undefined || record.sequence <= current.sequence || record.fromOtherRun)
     return current
   if (event.type === SERVER_EVENT_TYPE.runActivity) {
+    if (event.run_id !== current.runId) return current
     const target = event.target
-    return event.run_id === current.runId
-      ? {
-          ...current,
-          sequence: record.sequence,
-          purpose: event.description,
-          ...(target.kind === RUN_ACTIVITY_TARGET.calls
-            ? {
-                operations: current.operations.map((operation) =>
-                  target.tool_call_ids.includes(operation.id)
-                    ? { ...operation, text: event.description }
-                    : operation
-                )
-              }
-            : {})
-        }
-      : current
+    const description = event.description.trim()
+    const purpose = description.length === 0 ? null : description
+    let operations = current.operations
+    if (target.kind === RUN_ACTIVITY_TARGET.calls) {
+      operations = current.operations.map((operation) =>
+        target.tool_call_ids.includes(operation.id) ? { ...operation, text: purpose } : operation
+      )
+    } else if (purpose === null) {
+      operations = current.operations.map((operation) => ({ ...operation, text: null }))
+    }
+    return {
+      ...current,
+      sequence: record.sequence,
+      purpose,
+      operations
+    }
   }
   if (
     event.type === SERVER_EVENT_TYPE.toolCallStart &&
