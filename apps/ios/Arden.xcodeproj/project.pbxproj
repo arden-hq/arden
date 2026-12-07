@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A1000000000000000000C101 /* ArdenKit in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000C201 /* ArdenKit */; };
+		A1000000000000000000C102 /* HealthKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000000000000000000A101 /* HealthKit.framework */; };
 		A2000000000000000000C101 /* ArdenKit in Frameworks */ = {isa = PBXBuildFile; productRef = A2000000000000000000C201 /* ArdenKit */; };
 		A2000000000000000000C102 /* ArdenWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A2000000000000000000A001 /* ArdenWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A3000000000000000000C101 /* ArdenKit in Frameworks */ = {isa = PBXBuildFile; productRef = A3000000000000000000C201 /* ArdenKit */; };
@@ -48,6 +49,7 @@
 
 /* Begin PBXFileReference section */
 		A1000000000000000000A001 /* Arden.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Arden.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1000000000000000000A101 /* HealthKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = HealthKit.framework; path = System/Library/Frameworks/HealthKit.framework; sourceTree = SDKROOT; };
 		A2000000000000000000A001 /* ArdenWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ArdenWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A3000000000000000000A001 /* ArdenNotifications.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ArdenNotifications.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -64,6 +66,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1000000000000000000C101 /* ArdenKit in Frameworks */,
+				A1000000000000000000C102 /* HealthKit.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -92,8 +95,17 @@
 				A1000000000000000000B001 /* Arden */,
 				A2000000000000000000B001 /* ArdenWidgets */,
 				A3000000000000000000B001 /* ArdenNotifications */,
+				A1000000000000000000D003 /* Frameworks */,
 				A1000000000000000000D002 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		A1000000000000000000D003 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				A1000000000000000000A101 /* HealthKit.framework */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 		A1000000000000000000D002 /* Products */ = {

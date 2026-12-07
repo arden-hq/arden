@@ -1,11 +1,18 @@
 import fc from "fast-check"
 import { describe, expect, it } from "vitest"
 import {
+  COMMAND_KIND,
   decodeFrame,
+  decodeHealthDailySummary,
+  decodeHealthSyncPayload,
+  decodeHealthWorkout,
   decodeMacMessage,
   decodePhoneMessage,
   encodeAppMessage,
   encodeFrame,
+  HEALTH_SYNC_MAX_DAYS,
+  HEALTH_SYNC_MAX_WORKOUTS_PER_DAY,
+  HEALTH_SYNC_VERSION,
   MAX_FRAME_BYTES,
   PART_BYTES,
   PART_THRESHOLD,
@@ -263,5 +270,132 @@ describe("app messages", () => {
   it("makes RFC 9562 UUIDv7 ids", () => {
     const id = uuidv7({ now: 0x0192f0c47a00, random: new Uint8Array(10).fill(0xff) })
     expect(id).toBe("0192f0c4-7a00-7fff-bfff-ffffffffffff")
+  })
+})
+
+describe("sync_health payload codec", () => {
+  const workout = {
+    activity_type: "running",
+    duration_min: 42.5,
+    energy_kcal: 410.2,
+    distance_km: 7.4,
+    start_at: "2026-12-07T07:10:00Z",
+    end_at: "2026-12-07T07:52:30Z"
+  }
+
+  const day = {
+    day: "2026-12-07",
+    timezone: "America/Los_Angeles",
+    steps: 9412,
+    active_energy_kcal: 612.5,
+    exercise_minutes: 45,
+    distance_km: 8.1,
+    flights_climbed: 12,
+    sleep_asleep_minutes: 438,
+    sleep_deep_minutes: 84,
+    sleep_rem_minutes: 102,
+    sleep_core_minutes: 252,
+    sleep_awake_minutes: 18,
+    sleep_in_bed_minutes: 470,
+    sleep_start_at: "2026-12-06T23:12:00-08:00",
+    sleep_end_at: "2026-12-07T07:02:00-08:00",
+    resting_heart_rate_bpm: 56,
+    hrv_sdnn_ms: 48.3,
+    heart_rate_min_bpm: 49,
+    heart_rate_avg_bpm: 71.5,
+    heart_rate_max_bpm: 168,
+    oxygen_saturation_pct: 98.4,
+    respiratory_rate_bpm: 14.2,
+    body_mass_kg: 72.4,
+    workouts: [workout],
+    source_updated_at: "2026-12-07T18:00:00Z"
+  }
+
+  it("round-trips sync_health commands through app message encoding and decoding", () => {
+    const payload = {
+      version: HEALTH_SYNC_VERSION,
+      enabled: true,
+      days: [day]
+    }
+    const message = {
+      t: "cmd" as const,
+      cid: "health-1",
+      ts: 1733594400000,
+      kind: COMMAND_KIND.sync_health,
+      args: payload
+    }
+    const parts = encodeAppMessage(message, { newId: () => "m-health" })
+    const assembler = new PartAssembler()
+    const assembled = parts.map((part) => assembler.receive(part)).at(-1)
+    const phone = decodePhoneMessage(assembled)
+    expect(phone).toEqual(message)
+    if (phone?.t !== "cmd") throw new Error("expected cmd message")
+    expect(decodeHealthSyncPayload(phone.args)).toEqual(payload)
+  })
+
+  it("accepts disabled empty payloads, nullable fields, and strips excess keys", () => {
+    expect(
+      decodeHealthSyncPayload({
+        version: 1,
+        enabled: false,
+        days: [],
+        extra: "ignored"
+      })
+    ).toEqual({
+      version: 1,
+      enabled: false,
+      days: []
+    })
+
+    expect(
+      decodeHealthDailySummary({
+        day: "2026-12-07",
+        timezone: "UTC",
+        steps: null,
+        sleep_start_at: null,
+        source_updated_at: "2026-12-07T18:00:00Z",
+        unknown: 123
+      })
+    ).toEqual({
+      day: "2026-12-07",
+      timezone: "UTC",
+      steps: null,
+      sleep_start_at: null,
+      source_updated_at: "2026-12-07T18:00:00Z"
+    })
+  })
+
+  it("rejects malformed sync_health payloads, out-of-range values, and oversized batches", () => {
+    const tooManyDays = Array.from({ length: HEALTH_SYNC_MAX_DAYS + 1 }, () => day)
+    const tooManyWorkouts = Array.from(
+      { length: HEALTH_SYNC_MAX_WORKOUTS_PER_DAY + 1 },
+      () => workout
+    )
+    expect([
+      decodeHealthSyncPayload(null),
+      decodeHealthSyncPayload({ version: 2, enabled: true, days: [] }),
+      decodeHealthSyncPayload({ version: 1, enabled: "yes", days: [] }),
+      decodeHealthSyncPayload({ version: 1, enabled: true, days: tooManyDays }),
+      decodeHealthDailySummary({ ...day, day: "2026-02-30" }),
+      decodeHealthDailySummary({ ...day, day: "2026/12/07" }),
+      decodeHealthDailySummary({ ...day, timezone: "" }),
+      decodeHealthDailySummary({ ...day, source_updated_at: "" }),
+      decodeHealthDailySummary({ ...day, steps: -1 }),
+      decodeHealthDailySummary({ ...day, steps: 10.5 }),
+      decodeHealthDailySummary({ ...day, flights_climbed: 1.2 }),
+      decodeHealthDailySummary({ ...day, active_energy_kcal: Number.NaN }),
+      decodeHealthDailySummary({ ...day, sleep_asleep_minutes: 1441 }),
+      decodeHealthDailySummary({ ...day, resting_heart_rate_bpm: 19 }),
+      decodeHealthDailySummary({ ...day, heart_rate_max_bpm: 251 }),
+      decodeHealthDailySummary({ ...day, hrv_sdnn_ms: 1001 }),
+      decodeHealthDailySummary({ ...day, oxygen_saturation_pct: 101 }),
+      decodeHealthDailySummary({ ...day, respiratory_rate_bpm: 0 }),
+      decodeHealthDailySummary({ ...day, body_mass_kg: 501 }),
+      decodeHealthDailySummary({ ...day, workouts: tooManyWorkouts }),
+      decodeHealthWorkout({ ...workout, activity_type: "" }),
+      decodeHealthWorkout({ ...workout, duration_min: 1441 }),
+      decodeHealthWorkout({ ...workout, energy_kcal: -5 }),
+      decodeHealthWorkout({ ...workout, end_at: "" })
+    ]).toEqual(Array.from({ length: 24 }, () => undefined))
   })
 })

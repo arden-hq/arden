@@ -100,6 +100,13 @@ final class AppModel: ObservableObject {
         backend.start { [weak self] update in self?.apply(update) }
         AppDelegate.onToken = { [weak self] token in self?.pushToken = token; self?.sendPushToken() }
         if let token = AppDelegate.lastToken { pushToken = token }
+        HealthSyncController.shared.attach(
+            canSend: { [weak self] in self?.presence?.isReachable == true },
+            send: { [weak self] payload in
+                guard let self else { throw BackendError.macUnreachable }
+                try await self.backend.syncHealth(payload)
+            }
+        )
     }
 
     static let keepAwakeChoiceKey = "pairing.keepAwake"
@@ -137,17 +144,20 @@ final class AppModel: ObservableObject {
 
     func refresh() async {
         await backend.refresh()
+        HealthSyncController.shared.handleForeground()
     }
 
     func shutdown() {
         muteSyncTask?.cancel()
         muteSyncTask = nil
+        HealthSyncController.shared.detach()
         backend.shutdown()
     }
 
     func leave() {
         muteSyncTask?.cancel()
         muteSyncTask = nil
+        HealthSyncController.shared.detach()
         backend.leave()
     }
 
@@ -316,6 +326,7 @@ final class AppModel: ObservableObject {
                 sendPushToken()
                 sendKeepAwakeChoice()
                 sendMutedSpaces()
+                HealthSyncController.shared.handleBackendReady()
             }
         case .home(let home):
             self.home = home
@@ -333,6 +344,7 @@ final class AppModel: ObservableObject {
             conversations[sessionId]?.draft(messageId, text)
         case .ready:
             Task { await queue.drain() }
+            HealthSyncController.shared.handleBackendReady()
         }
     }
 

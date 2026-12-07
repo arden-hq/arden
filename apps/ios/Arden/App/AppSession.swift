@@ -42,6 +42,7 @@ final class AppSession: ObservableObject {
 
     func unpair() {
         if let paired { SnapshotStore.remove(macId: paired.macId) }
+        HealthSyncController.shared.clearForUnpair()
         PairingKeychain.clear()
         paired = nil
         isDemo = false

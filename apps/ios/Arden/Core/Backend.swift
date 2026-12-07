@@ -30,6 +30,7 @@ protocol Backend: AnyObject {
     func setKeepAwake(_ on: Bool) async throws
     func setMutedSpaces(_ spaceIds: [String]) async throws
     func registerPush(token: String, environment: String) async throws
+    func syncHealth(_ payload: HealthSyncWirePayload) async throws
 }
 
 enum BackendError: LocalizedError {

@@ -133,6 +133,8 @@ final class DemoBackend: Backend {
 
     func registerPush(token: String, environment: String) async throws {}
 
+    func syncHealth(_ payload: HealthSyncWirePayload) async throws {}
+
     func setKeepAwake(_ on: Bool) async throws {}
 
     func setMutedSpaces(_ spaceIds: [String]) async throws {}

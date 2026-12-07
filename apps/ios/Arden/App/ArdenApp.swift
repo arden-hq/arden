@@ -8,6 +8,7 @@ struct ArdenApp: App {
 
     init() {
         NotificationRouter.shared.register()
+        HealthSyncController.shared.registerObserversOnLaunch()
     }
 
     var body: some Scene {

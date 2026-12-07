@@ -32,11 +32,36 @@ struct SettingsView: View {
     @AppStorage(AppModel.faceIDKey) private var faceID = true
     @AppStorage(AppearanceChoice.key) private var appearance = AppearanceChoice.system.rawValue
     @AppStorage(NotificationChoice.key) private var silenced = ""
+    @ObservedObject private var healthSync = HealthSyncController.shared
     @State private var detent: PresentationDetent = .large
 
     private var notificationsSummary: String {
         let off = NotificationChoice.silenced(silenced).intersection(model.spaces.spaces.map(\.id)).count
         return off == 0 ? "All Spaces" : "\(model.spaces.spaces.count - off) of \(model.spaces.spaces.count)"
+    }
+
+    private var healthStatusText: String {
+        switch healthSync.status {
+        case .unavailable: "Unavailable"
+        case .disabled: "Off"
+        case .requesting: "Requesting access"
+        case .syncing: "Syncing"
+        case .synced(let date): "Synced \(RelativeTime.short(date))"
+        case .pendingSync: "Waiting for Mac"
+        case .locked: "Unlock iPhone to sync"
+        case .permissionRequested: "Permission requested"
+        case .failed(let message): message
+        }
+    }
+
+    private var healthFooterText: String {
+        if !healthSync.isAvailable {
+            return "Apple Health is not available on this device."
+        }
+        if healthSync.isEnabled && healthSync.lastSyncedAt == nil {
+            return "Permission requested — choose what to share in the Health app. Read-only daily summaries sync end-to-end encrypted to your Mac."
+        }
+        return "Read-only daily summaries of activity, sleep, heart rate and workouts sync end-to-end encrypted to your Mac."
     }
 
     var body: some View {
@@ -61,6 +86,28 @@ struct SettingsView: View {
                     }
                 } footer: {
                     Text("Asks, finished work and failures.")
+                }
+                Section("Apple Health") {
+                    Toggle("Sync daily summaries", isOn: Binding(
+                        get: { healthSync.isEnabled },
+                        set: { on in Task { await healthSync.setEnabled(on) } }
+                    ))
+                    .disabled(!healthSync.isAvailable || healthSync.status == .requesting)
+                    .hidesRowSeparators()
+                    if healthSync.isEnabled {
+                        LabeledContent("Status") {
+                            Text(healthStatusText)
+                                .foregroundStyle(.secondary)
+                        }
+                        .hidesRowSeparators()
+                        Button(healthSync.isSyncing ? "Syncing…" : "Sync now") {
+                            Task { await healthSync.syncNow() }
+                        }
+                        .disabled(healthSync.isSyncing)
+                        .hidesRowSeparators()
+                    }
+                } footer: {
+                    Text(healthFooterText)
                 }
                 Section {
                     Toggle("Face ID to allow", isOn: $faceID)

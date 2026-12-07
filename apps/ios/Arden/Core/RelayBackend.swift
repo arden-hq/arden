@@ -119,6 +119,11 @@ final class RelayBackend: Backend {
         try await command("register_push", "push-\(token.prefix(16))", ["token": token, "environment": environment, "topic": "com.arden.ios"])
     }
 
+    func syncHealth(_ payload: HealthSyncWirePayload) async throws {
+        let args = try JSONEncoder().encode(payload)
+        try await command("sync_health", "health-\(AppModel.newId())", args)
+    }
+
     func capture(text: String, target: CaptureTarget, photos: [Photo], clientId: String) async throws {
         let spaceId: Any = switch target {
         case .arden: NSNull()

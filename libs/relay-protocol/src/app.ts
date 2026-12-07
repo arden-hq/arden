@@ -42,9 +42,57 @@ export const COMMAND_KIND = {
   capture: "capture",
   register_push: "register_push",
   set_keep_awake: "set_keep_awake",
-  set_muted_spaces: "set_muted_spaces"
+  set_muted_spaces: "set_muted_spaces",
+  sync_health: "sync_health"
 } as const
 export type CommandKind = (typeof COMMAND_KIND)[keyof typeof COMMAND_KIND]
+
+export const HEALTH_SYNC_VERSION = 1 as const
+export const HEALTH_SYNC_MAX_DAYS = 90
+export const HEALTH_SYNC_MAX_WORKOUTS_PER_DAY = 20
+
+export interface HealthWorkout {
+  readonly activity_type: string
+  readonly duration_min: number
+  readonly energy_kcal?: number | null
+  readonly distance_km?: number | null
+  readonly start_at: string
+  readonly end_at: string
+}
+
+export interface HealthDailySummary {
+  readonly day: string
+  readonly timezone: string
+  readonly steps?: number | null
+  readonly active_energy_kcal?: number | null
+  readonly exercise_minutes?: number | null
+  readonly distance_km?: number | null
+  readonly flights_climbed?: number | null
+  readonly sleep_asleep_minutes?: number | null
+  readonly sleep_deep_minutes?: number | null
+  readonly sleep_rem_minutes?: number | null
+  readonly sleep_core_minutes?: number | null
+  readonly sleep_awake_minutes?: number | null
+  readonly sleep_in_bed_minutes?: number | null
+  readonly sleep_start_at?: string | null
+  readonly sleep_end_at?: string | null
+  readonly resting_heart_rate_bpm?: number | null
+  readonly hrv_sdnn_ms?: number | null
+  readonly heart_rate_min_bpm?: number | null
+  readonly heart_rate_avg_bpm?: number | null
+  readonly heart_rate_max_bpm?: number | null
+  readonly oxygen_saturation_pct?: number | null
+  readonly respiratory_rate_bpm?: number | null
+  readonly body_mass_kg?: number | null
+  readonly workouts?: readonly HealthWorkout[]
+  readonly source_updated_at: string
+}
+
+export interface HealthSyncPayload {
+  readonly version: typeof HEALTH_SYNC_VERSION
+  readonly enabled: boolean
+  readonly days: readonly HealthDailySummary[]
+}
 
 export const COMMAND_ACK_STATE = {
   done: "done",
@@ -138,6 +186,204 @@ const nonNegInt = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0
 const oneOf = <V extends string>(table: Readonly<Record<string, V>>, v: unknown): V | undefined =>
   Object.values(table).find((c) => c === v)
+
+const DAY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/
+const isValidDay = (v: unknown): v is string => {
+  if (typeof v !== "string") return false
+  const match = DAY_PATTERN.exec(v)
+  if (match === null) return false
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const date = new Date(Date.UTC(year, month - 1, day))
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  )
+}
+const boundedString =
+  (min: number, max: number) =>
+  (v: unknown): v is string =>
+    typeof v === "string" && v.length >= min && v.length <= max
+const finiteNonNeg = (v: unknown): v is number =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0
+const finiteBetween =
+  (min: number, max: number) =>
+  (v: unknown): v is number =>
+    typeof v === "number" && Number.isFinite(v) && v >= min && v <= max
+
+type OptionalField<T> =
+  | { readonly ok: true; readonly value: T | null | undefined }
+  | { readonly ok: false }
+
+const optionalNullable = <T>(
+  record: Readonly<Record<string, unknown>>,
+  key: string,
+  check: (v: unknown) => v is T
+): OptionalField<T> => {
+  if (!(key in record) || record[key] === undefined) return { ok: true, value: undefined }
+  const raw = record[key]
+  if (raw === null) return { ok: true, value: null }
+  return check(raw) ? { ok: true, value: raw } : { ok: false }
+}
+
+const isShortId = boundedString(1, 64)
+const isOptionalTimestamp = boundedString(0, 64)
+const isMinutesInDay = finiteBetween(0, 1_440)
+const isHeartRateBpm = finiteBetween(20, 250)
+const isHrvMs = finiteBetween(0, 1_000)
+const isOxygenPct = finiteBetween(0, 100)
+const isRespRateBpm = finiteBetween(1, 120)
+const isBodyMassKg = finiteBetween(1, 500)
+
+export const decodeHealthWorkout = (value: unknown): HealthWorkout | undefined => {
+  if (!isRecord(value)) return undefined
+  const activityType = value["activity_type"]
+  const durationMin = value["duration_min"]
+  const startAt = value["start_at"]
+  const endAt = value["end_at"]
+  if (
+    !isShortId(activityType) ||
+    !isMinutesInDay(durationMin) ||
+    !isShortId(startAt) ||
+    !isShortId(endAt)
+  )
+    return undefined
+  const energyKcal = optionalNullable(value, "energy_kcal", finiteNonNeg)
+  const distanceKm = optionalNullable(value, "distance_km", finiteNonNeg)
+  if (!energyKcal.ok || !distanceKm.ok) return undefined
+  return {
+    activity_type: activityType,
+    duration_min: durationMin,
+    ...(energyKcal.value !== undefined ? { energy_kcal: energyKcal.value } : {}),
+    ...(distanceKm.value !== undefined ? { distance_km: distanceKm.value } : {}),
+    start_at: startAt,
+    end_at: endAt
+  }
+}
+
+export const decodeHealthDailySummary = (value: unknown): HealthDailySummary | undefined => {
+  if (!isRecord(value)) return undefined
+  const day = value["day"]
+  const timezone = value["timezone"]
+  const sourceUpdatedAt = value["source_updated_at"]
+  if (!isValidDay(day) || !isShortId(timezone) || !isShortId(sourceUpdatedAt)) return undefined
+
+  const steps = optionalNullable(value, "steps", nonNegInt)
+  const activeEnergyKcal = optionalNullable(value, "active_energy_kcal", finiteNonNeg)
+  const exerciseMinutes = optionalNullable(value, "exercise_minutes", finiteNonNeg)
+  const distanceKm = optionalNullable(value, "distance_km", finiteNonNeg)
+  const flightsClimbed = optionalNullable(value, "flights_climbed", nonNegInt)
+  const sleepAsleepMinutes = optionalNullable(value, "sleep_asleep_minutes", isMinutesInDay)
+  const sleepDeepMinutes = optionalNullable(value, "sleep_deep_minutes", isMinutesInDay)
+  const sleepRemMinutes = optionalNullable(value, "sleep_rem_minutes", isMinutesInDay)
+  const sleepCoreMinutes = optionalNullable(value, "sleep_core_minutes", isMinutesInDay)
+  const sleepAwakeMinutes = optionalNullable(value, "sleep_awake_minutes", isMinutesInDay)
+  const sleepInBedMinutes = optionalNullable(value, "sleep_in_bed_minutes", isMinutesInDay)
+  const sleepStartAt = optionalNullable(value, "sleep_start_at", isOptionalTimestamp)
+  const sleepEndAt = optionalNullable(value, "sleep_end_at", isOptionalTimestamp)
+  const restingHeartRateBpm = optionalNullable(value, "resting_heart_rate_bpm", isHeartRateBpm)
+  const hrvSdnnMs = optionalNullable(value, "hrv_sdnn_ms", isHrvMs)
+  const heartRateMinBpm = optionalNullable(value, "heart_rate_min_bpm", isHeartRateBpm)
+  const heartRateAvgBpm = optionalNullable(value, "heart_rate_avg_bpm", isHeartRateBpm)
+  const heartRateMaxBpm = optionalNullable(value, "heart_rate_max_bpm", isHeartRateBpm)
+  const oxygenSaturationPct = optionalNullable(value, "oxygen_saturation_pct", isOxygenPct)
+  const respiratoryRateBpm = optionalNullable(value, "respiratory_rate_bpm", isRespRateBpm)
+  const bodyMassKg = optionalNullable(value, "body_mass_kg", isBodyMassKg)
+
+  if (
+    !steps.ok ||
+    !activeEnergyKcal.ok ||
+    !exerciseMinutes.ok ||
+    !distanceKm.ok ||
+    !flightsClimbed.ok ||
+    !sleepAsleepMinutes.ok ||
+    !sleepDeepMinutes.ok ||
+    !sleepRemMinutes.ok ||
+    !sleepCoreMinutes.ok ||
+    !sleepAwakeMinutes.ok ||
+    !sleepInBedMinutes.ok ||
+    !sleepStartAt.ok ||
+    !sleepEndAt.ok ||
+    !restingHeartRateBpm.ok ||
+    !hrvSdnnMs.ok ||
+    !heartRateMinBpm.ok ||
+    !heartRateAvgBpm.ok ||
+    !heartRateMaxBpm.ok ||
+    !oxygenSaturationPct.ok ||
+    !respiratoryRateBpm.ok ||
+    !bodyMassKg.ok
+  )
+    return undefined
+
+  let workouts: HealthWorkout[] | undefined
+  if ("workouts" in value && value["workouts"] !== undefined) {
+    const rawWorkouts = value["workouts"]
+    if (!Array.isArray(rawWorkouts) || rawWorkouts.length > HEALTH_SYNC_MAX_WORKOUTS_PER_DAY)
+      return undefined
+    const parsed: HealthWorkout[] = []
+    for (const item of rawWorkouts) {
+      const decoded = decodeHealthWorkout(item)
+      if (decoded === undefined) return undefined
+      parsed.push(decoded)
+    }
+    workouts = parsed
+  }
+
+  return {
+    day,
+    timezone,
+    ...(steps.value !== undefined ? { steps: steps.value } : {}),
+    ...(activeEnergyKcal.value !== undefined ? { active_energy_kcal: activeEnergyKcal.value } : {}),
+    ...(exerciseMinutes.value !== undefined ? { exercise_minutes: exerciseMinutes.value } : {}),
+    ...(distanceKm.value !== undefined ? { distance_km: distanceKm.value } : {}),
+    ...(flightsClimbed.value !== undefined ? { flights_climbed: flightsClimbed.value } : {}),
+    ...(sleepAsleepMinutes.value !== undefined
+      ? { sleep_asleep_minutes: sleepAsleepMinutes.value }
+      : {}),
+    ...(sleepDeepMinutes.value !== undefined ? { sleep_deep_minutes: sleepDeepMinutes.value } : {}),
+    ...(sleepRemMinutes.value !== undefined ? { sleep_rem_minutes: sleepRemMinutes.value } : {}),
+    ...(sleepCoreMinutes.value !== undefined ? { sleep_core_minutes: sleepCoreMinutes.value } : {}),
+    ...(sleepAwakeMinutes.value !== undefined
+      ? { sleep_awake_minutes: sleepAwakeMinutes.value }
+      : {}),
+    ...(sleepInBedMinutes.value !== undefined
+      ? { sleep_in_bed_minutes: sleepInBedMinutes.value }
+      : {}),
+    ...(sleepStartAt.value !== undefined ? { sleep_start_at: sleepStartAt.value } : {}),
+    ...(sleepEndAt.value !== undefined ? { sleep_end_at: sleepEndAt.value } : {}),
+    ...(restingHeartRateBpm.value !== undefined
+      ? { resting_heart_rate_bpm: restingHeartRateBpm.value }
+      : {}),
+    ...(hrvSdnnMs.value !== undefined ? { hrv_sdnn_ms: hrvSdnnMs.value } : {}),
+    ...(heartRateMinBpm.value !== undefined ? { heart_rate_min_bpm: heartRateMinBpm.value } : {}),
+    ...(heartRateAvgBpm.value !== undefined ? { heart_rate_avg_bpm: heartRateAvgBpm.value } : {}),
+    ...(heartRateMaxBpm.value !== undefined ? { heart_rate_max_bpm: heartRateMaxBpm.value } : {}),
+    ...(oxygenSaturationPct.value !== undefined
+      ? { oxygen_saturation_pct: oxygenSaturationPct.value }
+      : {}),
+    ...(respiratoryRateBpm.value !== undefined
+      ? { respiratory_rate_bpm: respiratoryRateBpm.value }
+      : {}),
+    ...(bodyMassKg.value !== undefined ? { body_mass_kg: bodyMassKg.value } : {}),
+    ...(workouts !== undefined ? { workouts } : {}),
+    source_updated_at: sourceUpdatedAt
+  }
+}
+
+export const decodeHealthSyncPayload = (value: unknown): HealthSyncPayload | undefined => {
+  if (!isRecord(value)) return undefined
+  if (value["version"] !== HEALTH_SYNC_VERSION || typeof value["enabled"] !== "boolean")
+    return undefined
+  const rawDays = value["days"]
+  if (!Array.isArray(rawDays) || rawDays.length > HEALTH_SYNC_MAX_DAYS) return undefined
+  const days: HealthDailySummary[] = []
+  for (const item of rawDays) {
+    const decoded = decodeHealthDailySummary(item)
+    if (decoded === undefined) return undefined
+    days.push(decoded)
+  }
+  return { version: HEALTH_SYNC_VERSION, enabled: value["enabled"], days }
+}
 
 export const decodeHandshake = (value: unknown): HandshakeMessage | undefined => {
   if (!isRecord(value) || !nonEmpty(value["e"])) return undefined

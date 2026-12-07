@@ -4,6 +4,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     @MainActor static var onToken: ((String) -> Void)?
     @MainActor static var lastToken: String?
 
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        HealthSyncController.shared.registerObserversOnLaunch()
+        return true
+    }
+
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         let token = deviceToken.map { String(format: "%02x", $0) }.joined()
         #if DEBUG

@@ -9,6 +9,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Arden syncs daily activity, sleep, heart rate and workout summaries to your Mac so you can ask about your health trends.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Arden connects to your Mac over this Wi-Fi.</string>
 	<key>UILaunchScreen</key>
