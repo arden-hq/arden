@@ -70,14 +70,28 @@
 .list-row[data-end] {
   padding-inline-end: var(--line-pad-end);
 }
-.list-row[data-end="value"]:not([data-settings-row]) {
+.list-row[data-end="value"]:not([data-settings-row]):has(
+    > .list-row__end
+      > .arden-button:last-child:is([data-size="sm"], [data-size="md"], [data-size="lg"]):is(
+        [data-variant="secondary"],
+        [data-variant="primary"],
+        [data-variant="quiet"],
+        [data-variant="outline"]
+      ):not(
+        [data-text-role="metadata"],
+        [data-text-role="inline"],
+        [data-text-role="link"],
+        [data-text-role="name"]
+      )
+  ) {
   --line-pad-end: min(
     var(--row-pad-inline),
     max(var(--row-pad-block), calc((var(--row-height) - var(--end-control)) / 2))
   );
-}
-.list-row[data-end="value"]:not([data-settings-row]) > .list-row__end {
-  --end-value-radius: max(var(--r-floor), calc(var(--r-self) - var(--line-pad-end)));
+
+  > .list-row__end {
+    --end-value-radius: max(var(--r-floor), calc(var(--r-self) - var(--line-pad-end)));
+  }
 }
 .list-row[data-density="compact"] {
   --row-height: var(--control-size-xs);
