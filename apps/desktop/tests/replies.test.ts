@@ -2,10 +2,6 @@ import { expect, test } from "bun:test";
 import { selectReplyIndex } from "@/stores/reply-index";
 import { UI_ROLE, type UiMessage } from "@/stores/message-types";
 import { assistantRow, userRow } from "@/stores/ui-message";
-import {
-  firstMessageIdInSourceFocus,
-  messageInSourceFocus
-} from "@/domain/chat/messageSourceFocus";
 
 const post = "Your passport appointment moved to Thursday.";
 const POST_MESSAGE = "post-1";
@@ -18,7 +14,7 @@ function byId(rows: UiMessage[]) {
   };
 }
 
-test("a post and a person's reply both carry the quote, and the original counts them", () => {
+test("a post and a person's reply both carry the quote", () => {
   const state = byId([
     assistantRow({
       id: "post-1",
@@ -48,12 +44,11 @@ test("a post and a person's reply both carry the quote, and the original counts 
     "post-1"
   );
   const index = selectReplyIndex(state);
-  expect(index.replies.get("post-1")).toEqual(["u-1", "post-2"]);
-  expect(index.lastRow.get("post-1")).toBe("post-1-text-2");
-  expect(index.lastRow.get("post-1")).not.toBe("post-1");
+  expect(index.quotes.get("u-1")?.[0]?.messageId).toBe("post-1");
+  expect(index.quotes.get("post-2")?.[0]?.messageId).toBe("post-1");
 });
 
-test("a Task update's quote reaches the answer of its turn, and the hidden update does not count", () => {
+test("a Task update's quote reaches the answer of its turn", () => {
   const updUpdate = {
     key: "ending:run:upd-1",
     weight: "news" as const,
@@ -83,7 +78,6 @@ test("a Task update's quote reaches the answer of its turn, and the hidden updat
   expect(quotes.get("c-1")).toBeUndefined();
   expect(quotes.get("plain-1")).toBeUndefined();
   expect(quotes.get("a-1")?.[0]?.messageId).toBe("post-1");
-  expect(selectReplyIndex(state).replies.get("post-1")).toEqual(["a-1"]);
 });
 
 test("a Task update's quote reaches its answer when the two load on different history pages", () => {
@@ -115,7 +109,6 @@ test("a Task update's quote reaches its answer when the two load on different hi
   };
   const index = selectReplyIndex(merged);
   expect(index.quotes.get("a-1")?.[0]?.messageId).toBe("post-1");
-  expect(index.replies.get("post-1")).toEqual(["a-1"]);
 });
 
 test("updates batched into one turn give its answer every quote they carry, once each", () => {
@@ -149,17 +142,4 @@ test("updates batched into one turn give its answer every quote they carry, once
   ]);
   const index = selectReplyIndex(state);
   expect(index.quotes.get("answer")?.map((context) => context.messageId)).toEqual(["post-1", "post-9"]);
-  expect(index.replies.get("post-1")).toEqual(["answer"]);
-  expect(index.replies.get("post-9")).toEqual(["answer"]);
-});
-
-test("the replies panel lands on the row it names, not the first row of its message", () => {
-  const messages = new Map([
-    ["c", { sourceMessageId: "m" }],
-    ["f", { sourceMessageId: "m" }]
-  ]);
-  const focus = { phase: "ready" as const, sessionId: "s", messageId: "m", rowId: "f", nonce: 1 };
-  expect(firstMessageIdInSourceFocus(["c", "f"], messages, focus, "s")).toBe("f");
-  expect(messageInSourceFocus("c", messages.get("c"), focus, "s")).toBe(false);
-  expect(messageInSourceFocus("f", messages.get("f"), focus, "s")).toBe(true);
 });

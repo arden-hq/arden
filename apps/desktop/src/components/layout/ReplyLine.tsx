@@ -33,27 +33,3 @@ export function ReplyLine({
     </button>
   );
 }
-
-export function ReplyCount({
-  count,
-  side,
-  open,
-  onToggle
-}: {
-  readonly count: number;
-  readonly side: ReplySide;
-  readonly open: boolean;
-  readonly onToggle: () => void;
-}): ReactNode {
-  return (
-    <button
-      type="button"
-      className="px-[var(--chat-line)] type-meta text-muted cursor-pointer transition-colors duration-panel ease-out hover:text-ink aria-expanded:text-ink aria-expanded:underline [aria-expanded='true']:[text-underline-position:from-font]"
-      data-side={side}
-      aria-expanded={open}
-      onClick={onToggle}
-    >
-      {count === 1 ? "1 reply" : `${count} replies`}
-    </button>
-  );
-}

@@ -1,4 +1,3 @@
-import { closeReplies } from "@/stores/reply-index";
 import { refreshQuestions } from "@/stores/questions";
 import { viewState } from "@/stores/view";
 import { abandonMessageJump, focusMessageInChat, readyMessageJump } from "@/actions/messageJump";
@@ -75,7 +74,6 @@ export async function switchSession(
     ? beginChatOpen({ sessionId, warm: retained, signal: intent })
     : undefined;
   viewState().closePalette();
-  if (switched) closeReplies();
   if (switched) {
     setState({ pendingSessionId: sessionId });
     await nextPaint(intent);
@@ -155,7 +153,6 @@ export async function loadHistoryAround(
 export function goToNewSessionHome(spaceId: string | null = null): void {
   beginNavigation();
   viewState().closePalette();
-  closeReplies();
   holdSessionLease(null);
   setState((state) => {
     const selected = reduceCurrentSession(state, null);

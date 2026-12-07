@@ -27,8 +27,8 @@ export function Bubble({
   readonly kind: BubbleKind;
   readonly children: ReactNode;
 }): ReactNode {
-  const compact = kind === "peek-steer" || kind === "peek-brief" || kind === "peek-answer";
-  const isUserSide = !(kind === "assistant" || kind === "peek-answer");
+  const compact = kind === "peek-steer" || kind === "peek-brief";
+  const isUserSide = kind !== "assistant";
   let sideClass: string | undefined;
   if (kind === "peek-brief") {
     sideClass =
@@ -56,13 +56,7 @@ export function Bubble({
   );
 }
 
-type BubbleKind =
-  | "user"
-  | "assistant"
-  | "task-request"
-  | "peek-steer"
-  | "peek-brief"
-  | "peek-answer";
+type BubbleKind = "user" | "assistant" | "task-request" | "peek-steer" | "peek-brief";
 
 export function BubbleLabel({
   kind,

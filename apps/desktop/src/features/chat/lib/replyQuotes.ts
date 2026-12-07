@@ -9,17 +9,10 @@ import { useStore } from "@/stores";
 import { selectReplyTo, type ReplyQuotes } from "@/stores/composer-draft";
 import { showNotice } from "@/lib/toast/toast";
 
-export function contentExcerpt(content: string, images = 0): string {
-  const { text, files } = splitAttachedFiles(content);
-  const words = markdownWords(text);
-  if (words.length > 0) return words;
-  const names = attachedFileNames(files);
-  if (names.length > 0 || images === 0) return names;
-  return images === 1 ? "Image" : `${images} images`;
-}
-
 export function replyExcerpt(replyTo: ChatReplyContext): string {
-  return contentExcerpt(replyTo.content);
+  const { text, files } = splitAttachedFiles(replyTo.content);
+  const words = markdownWords(text);
+  return words.length > 0 ? words : attachedFileNames(files);
 }
 
 export function quoteInReply(quote: ChatReplyContext): void {

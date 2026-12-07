@@ -11,10 +11,7 @@ let lastNonce = 0;
 export function focusMessageInChat(
   sessionId: string,
   messageId: string,
-  {
-    phase = "ready",
-    rowId
-  }: { readonly phase?: "loading" | "ready"; readonly rowId?: string | undefined } = {}
+  { phase = "ready" }: { readonly phase?: "loading" | "ready" } = {}
 ): MessageSourceFocus {
   wash?.cancel();
   wash = undefined;
@@ -23,7 +20,6 @@ export function focusMessageInChat(
   const focus = {
     sessionId,
     messageId,
-    rowId: rowId ?? null,
     nonce,
     phase
   };

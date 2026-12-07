@@ -14,35 +14,21 @@ import { useWaitingPages, type DockPage } from "./chatApprovals";
 import { ForeignSource } from "./ChatQuestions";
 import { ApprovalBanner } from "./ApprovalBanner";
 import { Pager } from "@/components/ui/Pager";
-import { useOpenRepliesIn } from "@/stores/reply-index";
-import { RepliesDock } from "./MessageReplies";
 import { DockCard } from "@/components/layout/DockCard";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { writeChatDock } from "@/features/chat/lib/messageShared";
 
 export function QuestionDock({ sessionId }: { sessionId: string }): React.JSX.Element | null {
-  const waiting = useWaitingPages();
+  const pages = useWaitingPages();
   const focusedApproval = useStore((s) => s.focusedApproval);
   const loaded = useChatWork((work) => work?.questionsLoaded ?? false);
-  const repliesId = useOpenRepliesIn(sessionId);
   const reducedMotion = useReducedMotionConfig() ?? false;
-  const repliesKey = repliesId === null ? undefined : `replies:${repliesId}`;
-  const replies: DockPage[] =
-    repliesId === null || repliesKey === undefined
-      ? []
-      : [{ kind: "replies", key: repliesKey, messageId: repliesId }];
-  const pages = [...replies, ...waiting];
 
   const [place, setPlace] = useState<{
     key: string | undefined;
     index: number;
     focus: typeof focusedApproval;
   }>({ key: undefined, index: 0, focus: focusedApproval });
-  const [shownReplies, setShownReplies] = useState(repliesKey);
-  if (shownReplies !== repliesKey) {
-    setShownReplies(repliesKey);
-    if (repliesKey !== undefined) setPlace({ key: repliesKey, index: 0, focus: focusedApproval });
-  }
   if (place.focus !== focusedApproval) {
     setPlace({
       key:
@@ -90,7 +76,7 @@ export function QuestionDock({ sessionId }: { sessionId: string }): React.JSX.El
       landings={landings}
       docked={shown !== undefined}
       arrive={settled ? "slide" : "snap"}
-      label={dockLabel(page)}
+      label="Arden’s question"
       onGone={() => setHeld(undefined)}
       onRoom={writeChatDock}
       pager={pager}
@@ -132,19 +118,6 @@ function DockedPage({
       );
     case "question":
       return <DockedAsk item={page.item} sessionId={sessionId} live={live} />;
-    case "replies":
-      return <RepliesDock messageId={page.messageId} />;
-  }
-}
-
-function dockLabel(page: DockPage): string {
-  switch (page.kind) {
-    case "replies":
-      return "Replies";
-    case "approval":
-    case "task-connection":
-    case "question":
-      return "Arden’s question";
   }
 }
 

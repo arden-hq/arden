@@ -4,12 +4,10 @@ import "./message-box.css";
 export function MessageBox({
   tray,
   above,
-  below,
   children
 }: {
   readonly tray?: ReactNode;
   readonly above?: ReactNode;
-  readonly below?: ReactNode;
   readonly children: ReactNode;
 }): ReactNode {
   return (
@@ -21,9 +19,6 @@ export function MessageBox({
         </div>
       )}
       {children}
-      <div className="flex justify-start not-empty:mt-1.5 has-[>[data-side=end]]:justify-end">
-        {below}
-      </div>
     </div>
   );
 }

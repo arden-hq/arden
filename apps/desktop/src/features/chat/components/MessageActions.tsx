@@ -13,7 +13,7 @@ import { Portal } from "@/components/ui/Portal";
 import { LeftToRightListBullet, PencilEdit02, Reply } from "@/components/icons";
 import { MessageBox } from "@/components/layout/MessageBox";
 import { chatDoorDoneAction } from "@/domain/approval/doneAction";
-import { RepliesCount, ReplyLines } from "@/features/chat/components/MessageReplies";
+import { ReplyLines } from "@/features/chat/components/MessageReplies";
 import { ContinuityMark } from "@/features/chat/lib/continuityMark";
 import { selectReplyIndex } from "@/stores/reply-index";
 import { sessionByRef } from "@/stores/session-sets";
@@ -56,7 +56,6 @@ export function MessageFrame({
           <ReplyLines replyTo={replyTo} side={side} />
         ) : undefined
       }
-      below={<RepliesCount id={id} side={side} />}
       tray={
         actions && (
           <>

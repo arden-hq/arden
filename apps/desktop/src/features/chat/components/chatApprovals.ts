@@ -82,8 +82,7 @@ const NO_TASK_APPROVALS: readonly TaskRunApproval[] = [];
 export type DockPage =
   | { readonly kind: "approval"; readonly key: string; readonly approval: ChatApproval }
   | { readonly kind: "task-connection"; readonly key: string; readonly approval: TaskRunApproval }
-  | { readonly kind: "question"; readonly key: string; readonly item: DrawnQuestion }
-  | { readonly kind: "replies"; readonly key: string; readonly messageId: string };
+  | { readonly kind: "question"; readonly key: string; readonly item: DrawnQuestion };
 
 export function useChatApprovals(): readonly ChatApproval[] {
   const held = useStore((s) => s.pendingApprovals);

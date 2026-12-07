@@ -1,4 +1,3 @@
-import { create } from "zustand";
 import type { ChatReplyContext } from "@arden-hq/protocol/chat";
 import { UI_ROLE, type UiMessage } from "@/stores/message-types";
 import { type State } from "@/stores/types";
@@ -9,8 +8,6 @@ type Quotes = ReadonlyArray<ChatReplyContext>;
 
 export interface ReplyIndex {
   readonly quotes: ReadonlyMap<string, Quotes>;
-  readonly replies: ReadonlyMap<string, readonly string[]>;
-  readonly lastRow: ReadonlyMap<string, string>;
 }
 
 type ReplySource = Pick<State, "order" | "messages">;
@@ -66,8 +63,7 @@ function sameReplyFacts(left: UiMessage | undefined, right: UiMessage | undefine
   return (
     left.replyTo === right.replyTo &&
     left.turnId === right.turnId &&
-    left.assistantPhase === right.assistantPhase &&
-    left.sourceMessageId === right.sourceMessageId
+    left.assistantPhase === right.assistantPhase
   );
 }
 
@@ -79,22 +75,14 @@ function sameReplySource(previous: ReplySource, next: ReplySource): boolean {
 function buildReplyIndex(state: ReplySource): ReplyIndex {
   const inherited = updateQuotes(state);
   const quotes = new Map<string, Quotes>();
-  const replies = new Map<string, string[]>();
-  const lastRow = new Map<string, string>();
   for (const id of state.order) {
     const message = state.messages.get(id);
     if (message === undefined || !drawsReply(message)) continue;
-    lastRow.set(message.sourceMessageId ?? id, id);
     const quoted = ownQuotes(message) ?? inherited.get(id);
     if (quoted === undefined || quoted.length === 0) continue;
     quotes.set(id, quoted);
-    for (const context of quoted) {
-      const rows = replies.get(context.messageId) ?? [];
-      if (!rows.includes(id)) rows.push(id);
-      replies.set(context.messageId, rows);
-    }
   }
-  return { quotes, replies, lastRow };
+  return { quotes };
 }
 
 let cached: { source: ReplySource; readonly index: ReplyIndex } | undefined;
@@ -109,33 +97,4 @@ export function selectReplyIndex(state: ReplySource): ReplyIndex {
   }
   cached = { source, index: buildReplyIndex(source) };
   return cached.index;
-}
-
-interface OpenReplies {
-  readonly sessionId: string;
-  readonly messageId: string;
-}
-
-const useOpenReplies = create<{ readonly open: OpenReplies | null }>(() => ({
-  open: null
-}));
-
-export function toggleReplies(sessionId: string, messageId: string): void {
-  const open = useOpenReplies.getState().open;
-  useOpenReplies.setState({
-    open:
-      open?.sessionId === sessionId && open.messageId === messageId
-        ? null
-        : { sessionId, messageId }
-  });
-}
-
-export function closeReplies(): void {
-  useOpenReplies.setState({ open: null });
-}
-
-export function useOpenRepliesIn(sessionId: string | null): string | null {
-  return useOpenReplies((s) =>
-    s.open !== null && s.open.sessionId === sessionId ? s.open.messageId : null
-  );
 }

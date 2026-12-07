@@ -297,18 +297,14 @@ export const navigateToSession = (
 export const openChatUnguarded = (sessionId: string): Promise<void> =>
   reported(() => switchSession(sessionId));
 
-export const navigateToMessage = (
-  sessionId: string,
-  messageId: string,
-  rowId?: string
-): Promise<void> =>
+export const navigateToMessage = (sessionId: string, messageId: string): Promise<void> =>
   guarded(() => {
     const state = getState();
     const loaded =
       state.currentSessionId === sessionId &&
       state.order.some((id) => (state.messages.get(id)?.sourceMessageId ?? id) === messageId);
     if (loaded) {
-      focusMessageInChat(sessionId, messageId, { rowId });
+      focusMessageInChat(sessionId, messageId);
       return;
     }
     return switchSession(sessionId, { around: messageId, focusMessageId: messageId });

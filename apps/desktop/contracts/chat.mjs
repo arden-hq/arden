@@ -15,21 +15,16 @@ export default [
       "MessageFrame composes the shared MessageBox. That parent owns message and reply measures."
   },
   {
-    files: ["src/components/layout/ReplyLine.tsx", "src/components/layout/RepliesPanel.tsx"],
+    files: ["src/components/layout/ReplyLine.tsx"],
     require:
       "JSXOpeningElement[name.name='button']:has(JSXAttribute[name.name='type'][value.value='button'])",
-    message:
-      "ReplyLine, ReplyCount and the replies panel items are closed buttons. They never submit the composer."
+    message: "ReplyLine is a closed button. It never submits the composer."
   },
   {
-    files: [
-      "src/components/layout/ReplyLine.tsx",
-      "src/components/layout/RepliesPanel.tsx",
-      "src/components/layout/MessageBox.tsx"
-    ],
+    files: ["src/components/layout/ReplyLine.tsx", "src/components/layout/MessageBox.tsx"],
     forbid: "JSXSpreadAttribute, TSPropertySignature[key.name=/^(className|style)$/]",
     message:
-      "ReplyLine, RepliesPanel and MessageBox have closed role props, without a per-site style or attribute spread."
+      "ReplyLine and MessageBox have closed role props, without a per-site style or attribute spread."
   },
   {
     files: ["src/features/chat/components/MessageReplies.tsx"],
@@ -40,8 +35,7 @@ export default [
   {
     files: ["src/features/chat/components/MessageReplies.tsx"],
     forbid: "JSXOpeningElement[name.name='button'], JSXAttribute[name.name=/^(className|style)$/]",
-    message:
-      "MessageReplies has no layout override or local reply markup. Use ReplyLine, ReplyCount and RepliesPanel."
+    message: "MessageReplies has no layout override or local reply markup. Use ReplyLine."
   },
   {
     files: ["src/features/chat/components/MessageActions.tsx"],
