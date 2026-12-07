@@ -1,6 +1,12 @@
 import { createServer, request as httpRequest, type RequestListener, type Server } from "node:http"
 import { expect, it } from "vitest"
-import { MCP_OAUTH_LOOPBACK_HOST, mcpOAuthRedirectUriFor } from "@arden-hq/protocol/mcp"
+import {
+  MCP_OAUTH_LOOPBACK_HOST,
+  MCP_PRESET_AUTH,
+  MCP_PRESET_ID,
+  mcpDecoders,
+  mcpOAuthRedirectUriFor
+} from "@arden-hq/protocol/mcp"
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js"
 
 import {
@@ -654,5 +660,76 @@ it("handles 127.0.0.1 and localhost OAuth callbacks end-to-end and enforces loop
     expect(await acceptedLocalhost.text()).toBe("localhost:abc")
   } finally {
     await localhostListener.close()
+  }
+})
+
+it("exposes all 12 curated MCP presets with valid HTTPS URLs and auth configs", () => {
+  const catalog = mcpPresetCatalog()
+  expect(catalog.map((preset) => preset.id)).toEqual([
+    MCP_PRESET_ID.cloudflare,
+    MCP_PRESET_ID.github,
+    MCP_PRESET_ID.gitlab,
+    MCP_PRESET_ID.granola,
+    MCP_PRESET_ID.linear,
+    MCP_PRESET_ID.notion,
+    MCP_PRESET_ID.posthog,
+    MCP_PRESET_ID.sentry,
+    MCP_PRESET_ID.slack,
+    MCP_PRESET_ID.stripe,
+    MCP_PRESET_ID.supabase,
+    MCP_PRESET_ID.vercel
+  ])
+
+  const wire = {
+    presets: catalog.map((preset) => ({
+      id: preset.id,
+      title: preset.title,
+      description: preset.description,
+      setup_url: preset.setupUrl,
+      servers: preset.servers,
+      auth:
+        preset.auth.type === MCP_PRESET_AUTH.token
+          ? { type: preset.auth.type }
+          : {
+              type: preset.auth.type,
+              client_type: preset.auth.clientType,
+              scopes: preset.auth.scopes
+            }
+    }))
+  }
+  const decoded = mcpDecoders.presets(wire)
+  expect(decoded.presets).toEqual(catalog)
+
+  for (const preset of catalog) {
+    expect(new URL(preset.setupUrl).protocol).toBe("https:")
+    expect(preset.servers.length).toBeGreaterThan(0)
+    for (const server of preset.servers) {
+      expect(new URL(server.url).protocol).toBe("https:")
+    }
+  }
+
+  const openDcrExpectations = [
+    ["cloudflare", "https://mcp.cloudflare.com/mcp"],
+    ["gitlab", "https://gitlab.com/api/v4/mcp"],
+    ["granola", "https://mcp.granola.ai/mcp"],
+    ["posthog", "https://mcp.posthog.com/mcp"],
+    ["sentry", "https://mcp.sentry.dev/mcp"],
+    ["stripe", "https://mcp.stripe.com"],
+    ["supabase", "https://mcp.supabase.com/mcp"]
+  ] as const
+
+  for (const [id, expectedUrl] of openDcrExpectations) {
+    const entry = catalog.find((preset) => preset.id === id)
+    expect(entry).toMatchObject({
+      id,
+      servers: [{ name: id, url: expectedUrl }],
+      auth: { type: "oauth", clientType: "dynamic", scopes: [] }
+    })
+    expect(MCP_PRESETS[id].auth).toEqual({
+      type: "oauth",
+      credentialKey: `preset:${id}`,
+      clientType: "dynamic",
+      scopes: []
+    })
   }
 })

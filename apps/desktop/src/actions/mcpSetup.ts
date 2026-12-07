@@ -25,6 +25,41 @@ export type McpClientImportReceipt =
 
 export type McpClientApp = "slack" | "github";
 
+export const MCP_PRESET_CATEGORY = {
+  engineering: "engineering",
+  workspace: "workspace",
+  data: "data"
+} as const;
+
+export type McpPresetCategory = (typeof MCP_PRESET_CATEGORY)[keyof typeof MCP_PRESET_CATEGORY];
+
+export const MCP_PRESET_CATEGORIES: ReadonlyArray<{
+  readonly id: McpPresetCategory;
+  readonly label: string;
+}> = [
+  { id: MCP_PRESET_CATEGORY.engineering, label: "Engineering" },
+  { id: MCP_PRESET_CATEGORY.workspace, label: "Workspace" },
+  { id: MCP_PRESET_CATEGORY.data, label: "Data & payments" }
+];
+
+export const MCP_PRESET_CATEGORY_BY_ID: Record<McpPresetId, McpPresetCategory> = {
+  cloudflare: MCP_PRESET_CATEGORY.engineering,
+  github: MCP_PRESET_CATEGORY.engineering,
+  gitlab: MCP_PRESET_CATEGORY.engineering,
+  granola: MCP_PRESET_CATEGORY.workspace,
+  linear: MCP_PRESET_CATEGORY.engineering,
+  notion: MCP_PRESET_CATEGORY.workspace,
+  posthog: MCP_PRESET_CATEGORY.data,
+  sentry: MCP_PRESET_CATEGORY.engineering,
+  slack: MCP_PRESET_CATEGORY.workspace,
+  stripe: MCP_PRESET_CATEGORY.data,
+  supabase: MCP_PRESET_CATEGORY.data,
+  vercel: MCP_PRESET_CATEGORY.engineering
+};
+
+export const mcpPresetCategory = (id: McpPresetId): McpPresetCategory =>
+  MCP_PRESET_CATEGORY_BY_ID[id];
+
 const CONNECTION_ACTION_LABEL = {
   connect: "Connect",
   retry: "Retry",

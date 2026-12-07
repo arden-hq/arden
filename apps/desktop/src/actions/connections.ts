@@ -84,10 +84,17 @@ export async function loadMcpServers(): Promise<void> {
 }
 
 const PRESET_IDS: Record<McpPresetId, true> = {
+  cloudflare: true,
   github: true,
+  gitlab: true,
+  granola: true,
   linear: true,
   notion: true,
+  posthog: true,
+  sentry: true,
   slack: true,
+  stripe: true,
+  supabase: true,
   vercel: true
 };
 

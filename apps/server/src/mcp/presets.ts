@@ -84,12 +84,33 @@ const SLACK_SCOPES = [
 ] as const
 
 export const MCP_PRESETS = {
+  cloudflare: {
+    title: "Cloudflare",
+    description: "Workers, DNS, and edge logs.",
+    setupUrl: "https://developers.cloudflare.com/agents/",
+    servers: [{ name: "cloudflare", title: "Cloudflare", url: "https://mcp.cloudflare.com/mcp" }],
+    auth: { type: "oauth", credentialKey: "preset:cloudflare", clientType: "dynamic", scopes: [] }
+  },
   github: {
     title: "GitHub",
     description: "Repositories, issues, and pull requests.",
     setupUrl: "https://github.com/settings/apps",
     servers: [{ name: "github", title: "GitHub", url: "https://api.githubcopilot.com/mcp" }],
     auth: { type: "token" }
+  },
+  gitlab: {
+    title: "GitLab",
+    description: "Repositories, merge requests, and pipelines.",
+    setupUrl: "https://docs.gitlab.com/user/gitlab_duo/model_context_protocol/mcp_server/",
+    servers: [{ name: "gitlab", title: "GitLab", url: "https://gitlab.com/api/v4/mcp" }],
+    auth: { type: "oauth", credentialKey: "preset:gitlab", clientType: "dynamic", scopes: [] }
+  },
+  granola: {
+    title: "Granola",
+    description: "Meeting notes and transcripts.",
+    setupUrl: "https://www.granola.ai/",
+    servers: [{ name: "granola", title: "Granola", url: "https://mcp.granola.ai/mcp" }],
+    auth: { type: "oauth", credentialKey: "preset:granola", clientType: "dynamic", scopes: [] }
   },
   linear: {
     title: "Linear",
@@ -105,6 +126,20 @@ export const MCP_PRESETS = {
     servers: [{ name: "notion", title: "Notion", url: "https://mcp.notion.com/mcp" }],
     auth: { type: "oauth", credentialKey: "preset:notion", clientType: "dynamic", scopes: [] }
   },
+  posthog: {
+    title: "PostHog",
+    description: "Product analytics, feature flags, and replays.",
+    setupUrl: "https://posthog.com/docs/model-context-protocol",
+    servers: [{ name: "posthog", title: "PostHog", url: "https://mcp.posthog.com/mcp" }],
+    auth: { type: "oauth", credentialKey: "preset:posthog", clientType: "dynamic", scopes: [] }
+  },
+  sentry: {
+    title: "Sentry",
+    description: "Errors, issues, and performance traces.",
+    setupUrl: "https://mcp.sentry.dev",
+    servers: [{ name: "sentry", title: "Sentry", url: "https://mcp.sentry.dev/mcp" }],
+    auth: { type: "oauth", credentialKey: "preset:sentry", clientType: "dynamic", scopes: [] }
+  },
   slack: {
     title: "Slack",
     description: "Search, read, and send Slack messages and files.",
@@ -119,6 +154,20 @@ export const MCP_PRESETS = {
       scopes: SLACK_SCOPES
     }
   },
+  stripe: {
+    title: "Stripe",
+    description: "Payments, customers, and invoices.",
+    setupUrl: "https://docs.stripe.com/agents/mcp",
+    servers: [{ name: "stripe", title: "Stripe", url: "https://mcp.stripe.com" }],
+    auth: { type: "oauth", credentialKey: "preset:stripe", clientType: "dynamic", scopes: [] }
+  },
+  supabase: {
+    title: "Supabase",
+    description: "Databases, edge functions, and logs.",
+    setupUrl: "https://supabase.com/docs/guides/ai/mcp-server",
+    servers: [{ name: "supabase", title: "Supabase", url: "https://mcp.supabase.com/mcp" }],
+    auth: { type: "oauth", credentialKey: "preset:supabase", clientType: "dynamic", scopes: [] }
+  },
   vercel: {
     title: "Vercel",
     description: "Projects, deployments, and platform docs.",
@@ -129,20 +178,22 @@ export const MCP_PRESETS = {
 } as const satisfies Record<McpPresetId, McpPresetDefinition>
 
 export const mcpPresetCatalog = (): ReadonlyArray<McpPreset> =>
-  McpPresetIdSchema.literals.map((id) => {
-    const preset: McpPresetDefinition = MCP_PRESETS[id]
-    return {
-      id,
-      title: preset.title,
-      description: preset.description,
-      setupUrl: preset.setupUrl,
-      servers: preset.servers.map(({ name, title, url }) => ({ name, title, url })),
-      auth:
-        preset.auth.type === MCP_PRESET_AUTH.token
-          ? { type: "token" }
-          : { type: "oauth", clientType: preset.auth.clientType, scopes: preset.auth.scopes }
-    }
-  })
+  [...McpPresetIdSchema.literals]
+    .sort((left, right) => left.localeCompare(right))
+    .map((id) => {
+      const preset: McpPresetDefinition = MCP_PRESETS[id]
+      return {
+        id,
+        title: preset.title,
+        description: preset.description,
+        setupUrl: preset.setupUrl,
+        servers: preset.servers.map(({ name, title, url }) => ({ name, title, url })),
+        auth:
+          preset.auth.type === MCP_PRESET_AUTH.token
+            ? { type: "token" }
+            : { type: "oauth", clientType: preset.auth.clientType, scopes: preset.auth.scopes }
+      }
+    })
 
 export const mcpPresetTransportAuth = (
   presetId: McpPresetId

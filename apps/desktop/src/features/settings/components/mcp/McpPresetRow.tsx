@@ -9,6 +9,7 @@ import {
 } from "@arden-hq/protocol/mcp";
 import type { JSX } from "react";
 import { BrandMark } from "@/components/brand/BrandMark";
+import type { BrandSlug } from "@/components/brand/logos";
 import {
   ConnectionActions,
   ConnectionStatus
@@ -26,11 +27,18 @@ import {
 import { useMutationState } from "@/hooks/useMutationState";
 import { ICON } from "@/lib/theme/icons";
 
-const PRESET_BRANDS: Record<McpPresetId, string> = {
+const PRESET_BRANDS: Record<McpPresetId, BrandSlug> = {
+  cloudflare: "cloudflare",
   github: "github",
+  gitlab: "gitlab",
+  granola: "granola",
   linear: "linear",
   notion: "notion",
+  posthog: "posthog",
+  sentry: "sentry",
   slack: "slack",
+  stripe: "stripe",
+  supabase: "supabase",
   vercel: "vercel"
 };
 

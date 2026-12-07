@@ -11,10 +11,17 @@ import type { Mapped } from "../common/json.js"
 import { MCP_CONNECTION_STATUS } from "./status.js"
 
 export const MCP_PRESET_ID = {
+  cloudflare: "cloudflare",
   github: "github",
+  gitlab: "gitlab",
+  granola: "granola",
   linear: "linear",
   notion: "notion",
+  posthog: "posthog",
+  sentry: "sentry",
   slack: "slack",
+  stripe: "stripe",
+  supabase: "supabase",
   vercel: "vercel"
 } as const
 export const MCP_PRESET_AUTH = { oauth: "oauth", token: "token" } as const
