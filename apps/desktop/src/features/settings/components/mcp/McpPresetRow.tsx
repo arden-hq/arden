@@ -66,8 +66,12 @@ export function McpPresetRow({
       )
     );
   const state = mcpServersState(servers);
+  const needsSetupPage =
+    servers.length === 0 &&
+    preset.auth.type === "oauth" &&
+    preset.auth.clientType === "confidential";
   let action: { label: ConnectionActionLabel; run: () => void } | undefined;
-  if (servers.length === 0) action = { label: "Connect", run: connect };
+  if (servers.length === 0) action = { label: "Connect", run: needsSetupPage ? onManage : connect };
   else if (state === "needs_auth") action = { label: MCP_SIGN_IN_ACTION, run: connect };
   else if (state === "failed")
     action = {
@@ -87,7 +91,7 @@ export function McpPresetRow({
           title={preset.title}
           action={action}
           disabled={busy}
-          onManage={action === undefined || preset.id === "slack" ? onManage : undefined}
+          onManage={servers.length > 0 ? onManage : undefined}
         />
       }
     />
@@ -127,10 +131,7 @@ export function GitHubRow({
   else if (!connected)
     action = {
       label: "Connect",
-      run: () =>
-        void run(() =>
-          startPresetOAuth(preset.id, [], "GitHub didn’t install. Try connecting again.", onChanged)
-        )
+      run: onManage
     };
 
   return (
@@ -147,7 +148,7 @@ export function GitHubRow({
           title={preset.title}
           disabled={busy}
           action={action}
-          onManage={onManage}
+          onManage={connected ? onManage : undefined}
         />
       }
     />

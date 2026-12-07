@@ -548,7 +548,7 @@ export function SettingsRows({
 const SETTINGS_DENSITY = [
   "[--list-row-pad-block:var(--space-2-5)] [--list-row-height:calc(var(--control-size-md)+2*var(--list-row-pad-block))]",
   "[grid-template-columns:[start]_var(--card-row-inset)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[cell]_minmax(0,max-content)_var(--row-gap-logo)_[end]_minmax(0,max-content)_[edge]_var(--card-row-inset)] [&>*]:col-span-full",
-  "[&:has(>[data-setting-columns=connection])]:[grid-template-columns:[start]_var(--card-row-inset)_[lead]_var(--row-lead-logo)_var(--row-gap-logo)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[cell]_minmax(0,max-content)_var(--row-gap-logo)_[end]_calc(var(--row-action-width)+var(--space-1-5)+var(--control-size-sm))_[edge]_var(--card-row-inset)]",
+  "[&:has(>[data-setting-columns=connection])]:[grid-template-columns:[start]_var(--card-row-inset)_[lead]_var(--row-lead-logo)_var(--row-gap-logo)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[cell]_minmax(0,max-content)_var(--row-gap-logo)_[end]_minmax(0,max-content)_[edge]_var(--card-row-inset)]",
   "[&:has(>[data-setting-columns=account])]:[grid-template-columns:[start]_var(--card-row-inset)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[cell]_150px_var(--row-gap-logo)_[end]_minmax(0,max-content)_[edge]_var(--card-row-inset)]",
   "[&:has(>[data-setting-columns=tool])]:[grid-template-columns:[start]_var(--card-row-inset)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[cell]_74px_[edge]_var(--card-row-inset)]",
   "[&:has(>[data-setting-columns=skill])]:[grid-template-columns:[start]_var(--card-row-inset)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[end]_minmax(0,max-content)_[edge]_var(--card-row-inset)]",

@@ -41,7 +41,6 @@ import {
 } from "@/features/settings/components/SettingsPage";
 import { buildAppleAppModeUpdate, deriveAppleAppsView } from "@/features/settings/lib/appleApps";
 import {
-  CONNECTION_EVENT_ROW_LABEL,
   SIGNALS_QUERY_KEY,
   applySignalEventToggle,
   automationsListeningToEvent
@@ -311,6 +310,7 @@ export function AppleAppsSection({
     messagesEventDetail = <SettingsLink onClick={handleCheckMessagesNow}>Check now</SettingsLink>;
   }
 
+  const messagesEventLabel = "Watch for new messages";
   const messagesSwitchControl =
     signalsRead.data === undefined && !view.messagesEvent.disabled ? (
       <SettingsSkeleton width={32} />
@@ -319,23 +319,32 @@ export function AppleAppsSection({
         checked={view.messagesEvent.checked}
         disabled={view.messagesEvent.disabled || togglingMessagesEvent}
         onChange={handleToggleMessagesEvent}
-        aria-label={CONNECTION_EVENT_ROW_LABEL[CONNECTION_EVENT_TYPE.imessageReceived]}
+        aria-label={messagesEventLabel}
       />
     );
+
+  const showRecheckFoot =
+    footerStatus !== undefined ||
+    rechecking ||
+    view.fdaBanner.kind !== "none" ||
+    view.probeFailed ||
+    view.rows.some((row) => row.detail !== undefined);
 
   return (
     <Section
       label="Apple apps"
       meta={view.meta}
       foot={
-        <Stack row gap="sm">
-          {footerStatus !== undefined && <span role="status">{footerStatus}</span>}
-          {rechecking ? (
-            <PendingText>Checking</PendingText>
-          ) : (
-            <SettingsLink onClick={handleRecheck}>Check again</SettingsLink>
-          )}
-        </Stack>
+        showRecheckFoot ? (
+          <Stack row gap="sm">
+            {footerStatus !== undefined && <span role="status">{footerStatus}</span>}
+            {rechecking ? (
+              <PendingText>Checking</PendingText>
+            ) : (
+              <SettingsLink onClick={handleRecheck}>Check again</SettingsLink>
+            )}
+          </Stack>
+        ) : undefined
       }
     >
       <Stack gap="md">
@@ -412,7 +421,7 @@ export function AppleAppsSection({
                 />
                 {row.id === APPLE_APP.messages && view.messagesEvent.visible && (
                   <DependentSettingRow
-                    title={CONNECTION_EVENT_ROW_LABEL[CONNECTION_EVENT_TYPE.imessageReceived]}
+                    title={messagesEventLabel}
                     quiet={view.messagesEvent.disabled}
                     tag={
                       checkingMessages ? (
