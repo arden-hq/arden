@@ -133,7 +133,7 @@ const tokenUsageEvent = (
 
 type RunPurposeLaunchRequest = Omit<Parameters<RunHost["scheduleRunPurpose"]>[0], "settled">
 
-const RUN_PURPOSE_BEGIN_DELAY_MS = 1_000
+const RUN_PURPOSE_BEGIN_DELAY_MS = 400
 const RUN_PURPOSE_REFRESH_COOLDOWN_MS = 8_000
 
 export interface RunPurposeObserver {
@@ -161,7 +161,7 @@ export const makeRunPurposeObserver = ({
   readonly beginDelayMs?: number
   readonly refreshCooldownMs?: number
   readonly now?: () => number
-  readonly launch: (request: RunPurposeLaunchRequest, settled: () => void) => void
+  readonly launch: (request: RunPurposeLaunchRequest, settled: (published: boolean) => void) => void
 }): RunPurposeObserver => {
   let latest = messages
   let revision = 0
@@ -175,9 +175,7 @@ export const makeRunPurposeObserver = ({
         readonly immediate: boolean
       }
     | undefined
-  let active:
-    | { readonly controller: AbortController; readonly isTaskDescription: boolean }
-    | undefined
+  let active: AbortController | undefined
   let beginTimer: Timer | undefined
   let cooldownTimer: Timer | undefined
   let stopped = false
@@ -198,7 +196,7 @@ export const makeRunPurposeObserver = ({
   const detachActive = (): void => {
     const current = active
     active = undefined
-    current?.controller.abort()
+    current?.abort()
   }
 
   const start = (): void => {
@@ -219,7 +217,7 @@ export const makeRunPurposeObserver = ({
     const snapshot = pending
     pending = undefined
     const controller = new AbortController()
-    active = { controller, isTaskDescription: snapshot.batch.length === 0 }
+    active = controller
     lastLaunchedAt = now()
     launch(
       {
@@ -229,9 +227,10 @@ export const makeRunPurposeObserver = ({
         batch: snapshot.batch,
         unchanged: () => !stopped && snapshot.revision === revision
       },
-      () => {
-        if (active?.controller !== controller) return
+      (published) => {
+        if (active !== controller) return
         active = undefined
+        if (!published) lastLaunchedAt = 0
         start()
       }
     )
@@ -301,10 +300,6 @@ export const makeRunPurposeObserver = ({
       began = true
       if (!hasLaunchedToolBatch) {
         hasLaunchedToolBatch = true
-        if (active?.isTaskDescription === true) {
-          revision += 1
-          detachActive()
-        }
         pending = { batch, revision, immediate: true }
         start()
         return
@@ -367,7 +362,9 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
       messages: runnerMessages,
       priorMessages: priorPurposeMessages,
       launch: (request, settled) => {
-        void runPromise(host.scheduleRunPurpose({ ...request, settled })).catch(() => settled())
+        void runPromise(host.scheduleRunPurpose({ ...request, settled })).catch(() =>
+          settled(false)
+        )
       }
     })
     let loopResult: LoopResult | undefined

@@ -162,7 +162,7 @@ describe("a side call's effort and output limit", () => {
     ).toEqual({ maxOutputTokens: 300, reasoningEffort: "none", cacheScope: undefined })
   })
 
-  it("caps runText reasoning effort and forwards cacheScope when requested", async () => {
+  it("caps run and runText reasoning effort and forwards cacheScope when requested", async () => {
     const status = (completion: StructuredCompletion["Service"]) =>
       completion.runText({
         role: "helper",
@@ -186,6 +186,99 @@ describe("a side call's effort and output limit", () => {
       reasoningEffort: "minimal",
       cacheScope: "run-purpose:session-1"
     })
+
+    const structuredStatus = (completion: StructuredCompletion["Service"]) =>
+      completion.run({
+        role: "helper",
+        usage,
+        system: "Describe the current task.",
+        user: "Draft an X reply",
+        output: Schema.Struct({ description: Schema.String }),
+        outputName: "run_activity",
+        cacheScope: "run-purpose:session-1",
+        maxOutputTokens: 100,
+        maxReasoningEffort: "none"
+      })
+    expect(
+      await helperRequest(structuredStatus, { efforts: ["low", "medium"], assigned: "medium" })
+    ).toEqual({
+      maxOutputTokens: 100 + REASONING_ALLOWANCE_TOKENS,
+      reasoningEffort: "low",
+      cacheScope: "run-purpose:session-1"
+    })
+  })
+
+  it("reads only the final_answer phase when a Responses model emits commentary and final_answer parts", async () => {
+    const provider: ModelProvider = {
+      protocolVersion: MODEL_PROVIDER_PROTOCOL,
+      capabilities: () => ({ hostedTools: [], structuredOutput: "native" }),
+      stream: (request) => [
+        {
+          _tag: "Completed",
+          message: {
+            role: ROLE.assistant,
+            content:
+              "Checking Halo submission workChecking the Halo submission work in `submission.yaml`",
+            output_parts: [
+              { type: "text", text: "Checking Halo submission work", phase: "commentary" },
+              {
+                type: "text",
+                text: "Checking the Halo submission work in submission.yaml",
+                phase: "final_answer"
+              }
+            ],
+            tool_calls: null,
+            reasoning_content: null
+          },
+          finish_reason: "stop",
+          usage: { prompt_tokens: 2, completion_tokens: 1 },
+          model: request.model
+        }
+      ]
+    }
+    const assignment: ModelAssignment = { modelId: "m", reasoningEffort: "low" }
+    const layer = StructuredCompletion.layer.pipe(
+      Layer.provide(ModelProviderService.layer({ provider })),
+      Layer.provide(
+        Layer.succeed(
+          ModelStore,
+          partialService<ModelStore["Service"]>("ModelStore", {
+            roleSelection: () => Effect.succeed(assignment)
+          })
+        )
+      ),
+      Layer.provide(
+        Layer.succeed(
+          ModelCatalog,
+          partialService<ModelCatalog["Service"]>("ModelCatalog", {
+            installed: () => makeSettingsRuntime(host(["low", "medium"]))
+          })
+        )
+      ),
+      Layer.provide(
+        Layer.succeed(
+          UsageStore,
+          partialService<UsageStore["Service"]>("UsageStore", {
+            recordModelCall: () => Effect.void
+          })
+        )
+      )
+    )
+
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const completion = yield* StructuredCompletion
+        return yield* completion.runText({
+          role: "helper",
+          usage,
+          system: "Describe the current task.",
+          user: "Check Halo submission",
+          maxOutputTokens: 100,
+          maxCharacters: 160
+        })
+      }).pipe(Effect.provide(layer))
+    )
+    expect(result).toBe("Checking the Halo submission work in submission.yaml")
   })
 
   it("leaves room for thinking at an assigned effort or the model's default", async () => {

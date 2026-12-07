@@ -7,6 +7,7 @@ import type { ToolCall } from "@arden-hq/loop"
 import { Cause, Effect, Option, Schema, Scope, type Semaphore } from "effect"
 import { ModelProviderService } from "../models/provider.js"
 import {
+  STRUCTURED_COMPLETION_FAILURE,
   StructuredCompletion,
   type StructuredCompletionError
 } from "../models/structured-completion.js"
@@ -31,11 +32,16 @@ import { isNamingInput, type ChatSendInput } from "./message-input.js"
 
 const SESSION_NAMING_INPUT_MAX_CHARS = 8_000
 const SESSION_NAMING_MAX_IMAGES = 1
+const RUN_PURPOSE_MAX_CHARS = 160
 const RUN_PURPOSE_MESSAGE_MAX_CHARS = 2_000
 const RUN_PURPOSE_PRIOR_MAX_CHARS = 600
 const RUN_PURPOSE_PRIOR_LIMIT = 4
 const RUN_PURPOSE_REPLY_MAX_CHARS = 500
 const RUN_PURPOSE_ARGS_MAX_CHARS = 500
+
+const RunPurposeOutputSchema = Schema.Struct({
+  description: Schema.String
+})
 
 const StoredReplyQuoteSchema = Schema.Struct({
   role: Schema.String,
@@ -148,13 +154,25 @@ const formatRunPurposeInput = (input: {
   return sections.join("\n\n")
 }
 
-const normalizeRunPurposeText = (raw: string): string =>
-  raw
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^["'`]+|["'`]+$/g, "")
-    .replace(/\.+$/, "")
-    .trim()
+const normalizeRunPurposeText = (raw: string): string => {
+  const firstLine =
+    raw
+      .split(/\r?\n/u)
+      .map((line) => line.trim())
+      .find((line) => line.length > 0) ?? ""
+  return cutText(
+    firstLine
+      .replace(/【[^】]*】/gu, " ")
+      .replace(/[【】]/gu, " ")
+      .replace(/`/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/^["']+|["']+$/g, "")
+      .replace(/\.+$/, "")
+      .trim(),
+    RUN_PURPOSE_MAX_CHARS
+  )
+}
 
 interface SessionNamingInput {
   readonly sessionId: string
@@ -178,7 +196,7 @@ const makeRunPurpose = (input: {
   readonly events: ChatEventStore["Service"]
   readonly runs: RunQueries["Service"]
   readonly transcript: TranscriptQueries["Service"]
-}): ((request: RunPurposeInput) => Effect.Effect<void, unknown>) =>
+}): ((request: RunPurposeInput) => Effect.Effect<boolean, unknown>) =>
   Effect.fn("RunPurpose.generate")(function* (request: RunPurposeInput) {
     const taskDescription = request.batch.length === 0
     const currentPurpose = () => {
@@ -199,7 +217,7 @@ const makeRunPurpose = (input: {
         !(yield* input.store.peekPendingInput(request.run.runId))
       )
     })
-    if (!(yield* whileRunActive(input, request.run, admissible()))) return
+    if (!(yield* whileRunActive(input, request.run, admissible()))) return false
     const inputs = yield* input.transcript.turnInputs({
       sessionId: request.run.sessionId,
       turnId: request.turnId
@@ -213,25 +231,56 @@ const makeRunPurpose = (input: {
       previousStatus: taskDescription ? undefined : previousPurpose,
       batch: request.batch
     })
-    if (promptInput.length === 0) return
-    const raw = yield* input.completion.runText({
-      role: "helper",
-      usage: { kind: "run_activity", owner: { type: "session", sessionId: request.run.sessionId } },
-      system: PROMPTS.runPurpose,
-      user: promptInput,
-      cacheScope: `run-purpose:${request.run.sessionId}`,
-      maxOutputTokens: 100,
-      maxCharacters: 160,
-      maxReasoningEffort: "none",
-      signal: request.run.signal
-    })
+    if (promptInput.length === 0) return false
+    const usage = {
+      kind: "run_activity" as const,
+      owner: { type: "session" as const, sessionId: request.run.sessionId }
+    }
+    const cacheScope = `run-purpose:${request.run.sessionId}`
+    const raw = yield* input.completion
+      .run({
+        role: "helper",
+        usage,
+        system: PROMPTS.runPurpose,
+        user: promptInput,
+        output: RunPurposeOutputSchema,
+        outputName: "run_activity",
+        cacheScope,
+        maxOutputTokens: 100,
+        maxReasoningEffort: "none",
+        signal: request.run.signal
+      })
+      .pipe(
+        Effect.map((result) => result.description),
+        Effect.catchIf(
+          (error): error is StructuredCompletionError =>
+            error.reason === STRUCTURED_COMPLETION_FAILURE.unavailable,
+          () =>
+            input.completion.runText({
+              role: "helper",
+              usage,
+              system: PROMPTS.runPurpose,
+              user: promptInput,
+              cacheScope,
+              maxOutputTokens: 100,
+              maxCharacters: RUN_PURPOSE_MAX_CHARS * 2,
+              maxReasoningEffort: "none",
+              signal: request.run.signal
+            })
+        )
+      )
     const text = normalizeRunPurposeText(raw)
-    if (text.length === 0) return
+    if (text.length === 0) return false
+    let published = false
     yield* whileRunActive(
       input,
       request.run,
       Effect.gen(function* () {
-        if (!(yield* admissible()) || (taskDescription && text === currentPurpose())) return
+        if (!(yield* admissible())) return
+        if (taskDescription && text === currentPurpose()) {
+          published = true
+          return
+        }
         const committed = yield* input.events.append({
           sessionId: request.run.sessionId,
           events: [
@@ -252,8 +301,10 @@ const makeRunPurpose = (input: {
           ]
         })
         advanceEventSequence(request.run, committed)
+        published = true
       })
     )
+    return published
   })
 
 const makeSessionNaming = (dependencies: {
@@ -299,7 +350,7 @@ const makeSessionNaming = (dependencies: {
 
 export interface HelperJobs {
   readonly scheduleRunPurpose: (
-    input: RunPurposeInput & { readonly settled: () => void }
+    input: RunPurposeInput & { readonly settled: (published: boolean) => void }
   ) => Effect.Effect<void>
   readonly scheduleNaming: (input: ChatSendInput) => Effect.Effect<void>
 }
@@ -385,18 +436,24 @@ export const makeHelperJobs = Effect.fn("ChatMessage.helperJobs")(function* (inp
       : Effect.void
 
   const scheduleRunPurpose: HelperJobs["scheduleRunPurpose"] = (request) => {
-    if (unavailable()) return Effect.sync(request.settled)
+    if (unavailable()) return Effect.sync(() => request.settled(false))
+    let published = false
     return Effect.forkIn(
       purpose(request).pipe(
+        Effect.tap((result) =>
+          Effect.sync(() => {
+            published = result
+          })
+        ),
         Effect.catchCause((cause) =>
           request.run.signal.aborted || Cause.hasInterruptsOnly(cause)
             ? Effect.void
             : Effect.logWarning("Could not describe the current task", {
                 runId: request.run.runId,
-                cause
+                error: Cause.pretty(cause)
               })
         ),
-        Effect.ensuring(Effect.sync(request.settled))
+        Effect.ensuring(Effect.sync(() => request.settled(published)))
       ),
       serverScope
     ).pipe(Effect.asVoid)

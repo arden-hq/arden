@@ -77,6 +77,7 @@ export interface StructuredCompletionInput<S extends Schema.ConstraintDecoder<un
   readonly outputName: string
   readonly maxOutputTokens: number
   readonly cacheScope?: string
+  readonly maxReasoningEffort?: "none" | "minimal" | "low"
   readonly signal?: AbortSignal
 }
 
@@ -135,6 +136,24 @@ const completionError = (
 const combinedSignal = (interrupted: AbortSignal, external?: AbortSignal): AbortSignal =>
   external === undefined ? interrupted : AbortSignal.any([interrupted, external])
 
+const completedText = (message: CompletionResponse["message"]): string => {
+  const parts = message.output_parts
+  if (parts !== undefined && parts !== null) {
+    const finalAnswers = parts.filter(
+      (part): part is Extract<(typeof parts)[number], { readonly type: "text" }> =>
+        part.type === "text" && part.phase === "final_answer"
+    )
+    if (finalAnswers.length > 0) return finalAnswers.map((part) => part.text).join("\n")
+    const textParts = parts.filter(
+      (part): part is Extract<(typeof parts)[number], { readonly type: "text" }> =>
+        part.type === "text"
+    )
+    const last = textParts[textParts.length - 1]
+    if (last !== undefined) return last.text
+  }
+  return message.content ?? ""
+}
+
 const streamOnce = async (
   resolved: ResolvedAssignment,
   options: {
@@ -190,7 +209,7 @@ const streamOnce = async (
   }
   if (completed === undefined)
     throw new Error("The model stream ended without a completed response")
-  return completed.message.content ?? ""
+  return completedText(completed.message)
 }
 
 const buildMessages = (
@@ -311,6 +330,9 @@ export class StructuredCompletion extends Context.Service<
                   maxOutputTokens: input.maxOutputTokens,
                   responseFormat,
                   ...(input.cacheScope === undefined ? {} : { cacheScope: input.cacheScope }),
+                  ...(input.maxReasoningEffort === undefined
+                    ? {}
+                    : { maxReasoningEffort: input.maxReasoningEffort }),
                   signal: combinedSignal(interrupted, input.signal),
                   onResponse: (response) => {
                     onResponse(response)

@@ -7,14 +7,17 @@ import {
 import { AUTOMATION_CONTEXT_MODE } from "@arden-hq/protocol/automations"
 import { RUN_ACTIVITY_TARGET, RUN_STATUS, type RunActivity } from "@arden-hq/protocol/chat"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { DateTime, Effect, Layer, Semaphore } from "effect"
+import { DateTime, Effect, Layer, Schema, Semaphore } from "effect"
 import { describe, expect, it, vi } from "vitest"
 import type { ToolRun } from "../src/chat/durable-tools.js"
 import { makeHelperJobs, selectRunPurposePriorMessages } from "../src/chat/helper-jobs.js"
 import { makeRunPurposeObserver } from "../src/chat/run-driver.js"
 import { ModelProviderService } from "../src/models/provider.js"
 import {
+  STRUCTURED_COMPLETION_FAILURE,
   StructuredCompletion,
+  StructuredCompletionError,
+  type StructuredCompletionInput,
   type TextCompletionInput
 } from "../src/models/structured-completion.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
@@ -59,9 +62,12 @@ const executeRunPurpose = async (options: {
   readonly batch?: ReadonlyArray<ToolCall>
   readonly currentActivity?: RunActivity
   readonly modelOutput?: string
+  readonly structuredUnavailable?: boolean
 }) => {
+  const structuredCalls: Array<StructuredCompletionInput<Schema.ConstraintDecoder<unknown>>> = []
   const textCalls: Array<TextCompletionInput> = []
   const appended: Array<unknown> = []
+  let settledPublished = false
   const startedAt = DateTime.makeUnsafe("2026-12-07T14:00:00.000Z")
   const layer = Layer.mergeAll(
     ModelProviderService.layer({
@@ -73,6 +79,30 @@ const executeRunPurpose = async (options: {
     Layer.succeed(
       StructuredCompletion,
       partialService<StructuredCompletion["Service"]>("StructuredCompletion", {
+        run: <S extends Schema.ConstraintDecoder<unknown>>(
+          input: StructuredCompletionInput<S>
+        ): Effect.Effect<S["Type"], StructuredCompletionError> => {
+          structuredCalls.push(input)
+          if (options.structuredUnavailable === true) {
+            return Effect.fail(
+              new StructuredCompletionError({
+                reason: STRUCTURED_COMPLETION_FAILURE.unavailable,
+                message: "Structured output unsupported"
+              })
+            )
+          }
+          return Schema.decodeUnknownEffect(input.output)({
+            description: options.modelOutput ?? "Drafting an X reply"
+          }).pipe(
+            Effect.mapError(
+              () =>
+                new StructuredCompletionError({
+                  reason: STRUCTURED_COMPLETION_FAILURE.invalid_output,
+                  message: "Invalid test fixture output"
+                })
+            )
+          )
+        },
         runText: (input) => {
           textCalls.push(input)
           return Effect.succeed(options.modelOutput ?? "Drafting an X reply")
@@ -149,7 +179,10 @@ const executeRunPurpose = async (options: {
               priorMessages: options.priorMessages ?? [],
               batch: options.batch ?? [],
               unchanged: () => true,
-              settled: () => resume(Effect.void)
+              settled: (published) => {
+                settledPublished = published
+                resume(Effect.void)
+              }
             })
           )
         })
@@ -157,12 +190,12 @@ const executeRunPurpose = async (options: {
     ).pipe(Effect.provide(layer))
   )
 
-  return { textCalls, appended }
+  return { structuredCalls, textCalls, appended, settledPublished }
 }
 
 describe("run purpose helper job", () => {
-  it("formats user text, replies, and images as plain text with cacheScope and zero reasoning effort", async () => {
-    const { textCalls, appended } = await executeRunPurpose({
+  it("uses native structured output with cacheScope and normalizes inline backticks and citation brackets", async () => {
+    const { structuredCalls, textCalls, appended, settledPublished } = await executeRunPurpose({
       inputs: [
         {
           message_id: "m-2",
@@ -179,18 +212,20 @@ describe("run purpose helper job", () => {
           ]
         }
       ],
-      modelOutput: '  "Drafting an X reply."  '
+      modelOutput: '  "Checking `submission.yaml` 【1】."  \nSecond line ignored'
     })
 
-    expect(textCalls).toHaveLength(1)
-    const [call] = textCalls
+    expect(structuredCalls).toHaveLength(1)
+    expect(textCalls).toHaveLength(0)
+    expect(settledPublished).toBe(true)
+    const [call] = structuredCalls
     expect(call).toEqual(
       expect.objectContaining({
         role: "helper",
         system: PROMPTS.runPurpose,
+        outputName: "run_activity",
         cacheScope: "run-purpose:session-1",
         maxOutputTokens: 100,
-        maxCharacters: 160,
         maxReasoningEffort: "none"
       })
     )
@@ -212,7 +247,36 @@ describe("run purpose helper job", () => {
         event: {
           type: "run_activity",
           run_id: "run-1",
-          description: "Drafting an X reply",
+          description: "Checking submission.yaml",
+          target: { kind: RUN_ACTIVITY_TARGET.run }
+        }
+      }
+    ])
+  })
+
+  it("falls back to runText when structured output is unavailable", async () => {
+    const { structuredCalls, textCalls, appended } = await executeRunPurpose({
+      inputs: [
+        {
+          message_id: "m-2",
+          role: ROLE.user,
+          created_at: "2026-12-07T14:00:00.000Z",
+          content: "Check my calendar"
+        }
+      ],
+      structuredUnavailable: true,
+      modelOutput: "Checking calendar events"
+    })
+
+    expect(structuredCalls).toHaveLength(1)
+    expect(textCalls).toHaveLength(1)
+    expect(appended).toEqual([
+      {
+        runId: "run-1",
+        event: {
+          type: "run_activity",
+          run_id: "run-1",
+          description: "Checking calendar events",
           target: { kind: RUN_ACTIVITY_TARGET.run }
         }
       }
@@ -259,7 +323,7 @@ describe("run purpose helper job", () => {
       currentActivity: existing,
       modelOutput: "Checking Gmail for the Stripe invoice"
     })
-    expect(runLevel.textCalls[0]?.user).not.toContain("Previous status:")
+    expect(runLevel.structuredCalls[0]?.user).not.toContain("Previous status:")
 
     const batch: ReadonlyArray<ToolCall> = [
       {
@@ -279,7 +343,7 @@ describe("run purpose helper job", () => {
       currentActivity: existing,
       modelOutput: "Searching Gmail for Stripe invoice"
     })
-    expect(withBatch.textCalls[0]?.user).toBe(
+    expect(withBatch.structuredCalls[0]?.user).toBe(
       [
         "Recent conversation:",
         "User:",
@@ -298,7 +362,9 @@ describe("run purpose helper job", () => {
         '- email_search (display_title: Searching Gmail for Stripe invoice; args: {"query":"from:stripe invoice"})'
       ].join("\n")
     )
-    expect(withBatch.textCalls[0]?.user.startsWith(runLevel.textCalls[0]?.user ?? "")).toBe(true)
+    expect(
+      withBatch.structuredCalls[0]?.user.startsWith(runLevel.structuredCalls[0]?.user ?? "")
+    ).toBe(true)
     expect(withBatch.appended).toEqual([
       {
         runId: "run-1",
@@ -383,20 +449,20 @@ describe("run purpose helper job", () => {
 })
 
 describe("run purpose observer cadence", () => {
-  it("delays begin so quick replies skip the helper, and lets first tool work preempt begin", () => {
+  it("delays begin so quick replies skip the helper, and lets in-flight begin finish before queuing first work", () => {
     vi.useFakeTimers()
     try {
       const launched: Array<{
         readonly batchIds: ReadonlyArray<string>
         readonly aborted: () => boolean
-        readonly settle: () => void
+        readonly settle: (published: boolean) => void
       }> = []
 
       const observer = makeRunPurposeObserver({
         run: runFixture(),
         turnId: "turn-2",
         messages: [],
-        beginDelayMs: 1_000,
+        beginDelayMs: 400,
         refreshCooldownMs: 8_000,
         now: () => Date.now(),
         launch: (request, settled) => {
@@ -409,18 +475,18 @@ describe("run purpose observer cadence", () => {
       })
 
       observer.begin()
-      vi.advanceTimersByTime(500)
+      vi.advanceTimersByTime(200)
       expect(launched).toHaveLength(0)
 
       observer.stop()
-      vi.advanceTimersByTime(2_000)
+      vi.advanceTimersByTime(1_000)
       expect(launched).toHaveLength(0)
 
       const observer2 = makeRunPurposeObserver({
         run: runFixture(),
         turnId: "turn-2",
         messages: [],
-        beginDelayMs: 1_000,
+        beginDelayMs: 400,
         refreshCooldownMs: 8_000,
         now: () => Date.now(),
         launch: (request, settled) => {
@@ -433,12 +499,15 @@ describe("run purpose observer cadence", () => {
       })
 
       observer2.begin()
-      vi.advanceTimersByTime(1_000)
+      vi.advanceTimersByTime(400)
       expect(launched).toHaveLength(1)
       expect(launched[0]?.batchIds).toEqual([])
 
       observer2.work(toolStartedEvent("call-1", "file_read"))
-      expect(launched[0]?.aborted()).toBe(true)
+      expect(launched[0]?.aborted()).toBe(false)
+      expect(launched).toHaveLength(1)
+
+      launched[0]?.settle(true)
       expect(launched).toHaveLength(2)
       expect(launched[1]?.batchIds).toEqual(["call-1"])
       observer2.stop()
@@ -447,20 +516,20 @@ describe("run purpose observer cadence", () => {
     }
   })
 
-  it("throttles rapid tool batches to the cooldown window and resets immediately on steer", () => {
+  it("throttles rapid tool batches, retries immediately after a failed call, and resets on steer", () => {
     vi.useFakeTimers()
     try {
       const launched: Array<{
         readonly batchIds: ReadonlyArray<string>
         readonly aborted: () => boolean
-        readonly settle: () => void
+        readonly settle: (published: boolean) => void
       }> = []
 
       const observer = makeRunPurposeObserver({
         run: runFixture(),
         turnId: "turn-2",
         messages: [],
-        beginDelayMs: 1_000,
+        beginDelayMs: 400,
         refreshCooldownMs: 8_000,
         now: () => Date.now(),
         launch: (request, settled) => {
@@ -473,26 +542,32 @@ describe("run purpose observer cadence", () => {
       })
 
       observer.begin()
-      vi.advanceTimersByTime(400)
+      vi.advanceTimersByTime(200)
       observer.work(toolStartedEvent("call-1", "file_read"))
       expect(launched).toHaveLength(1)
       expect(launched[0]?.batchIds).toEqual(["call-1"])
-      launched[0]?.settle()
+      launched[0]?.settle(false)
+
+      vi.advanceTimersByTime(500)
+      observer.work(toolStartedEvent("call-2", "file_read"))
+      expect(launched).toHaveLength(2)
+      expect(launched[1]?.batchIds).toEqual(["call-2"])
+      launched[1]?.settle(true)
 
       vi.advanceTimersByTime(1_000)
-      observer.work(toolStartedEvent("call-2", "file_read"))
+      observer.work(toolStartedEvent("call-3", "file_read"))
       vi.advanceTimersByTime(1_000)
-      observer.work(toolStartedEvent("call-3", "file_edit"))
-      expect(launched).toHaveLength(1)
+      observer.work(toolStartedEvent("call-4", "file_edit"))
+      expect(launched).toHaveLength(2)
 
       vi.advanceTimersByTime(6_000)
-      expect(launched).toHaveLength(2)
-      expect(launched[1]?.batchIds).toEqual(["call-3"])
+      expect(launched).toHaveLength(3)
+      expect(launched[2]?.batchIds).toEqual(["call-4"])
 
       observer.steer([])
-      expect(launched[1]?.aborted()).toBe(true)
-      expect(launched).toHaveLength(3)
-      expect(launched[2]?.batchIds).toEqual([])
+      expect(launched[2]?.aborted()).toBe(true)
+      expect(launched).toHaveLength(4)
+      expect(launched[3]?.batchIds).toEqual([])
       observer.stop()
     } finally {
       vi.useRealTimers()

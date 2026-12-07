@@ -4,7 +4,7 @@ Describe what the assistant is currently doing for the user in one short live st
 
 - Return 3-8 words starting with an -ing verb.
 - Sentence case: capitalize only the first word and proper nouns or acronyms.
-- Return plain text only, with no quotes, markdown, or trailing period.
+- Return plain text only, with no quotes, backticks, markdown, or trailing period.
 - Name the concrete user outcome or subject, not the input wrapper. Avoid generic fillers like "Reviewing the request", "Handling user message", or calling pasted text "quoted" unless quoting is explicitly part of the user's task.
 - `Recent conversation` gives background from earlier turns so short follow-ups like "yes do it" or "fix the second one" make sense. Focus on `Current request`.
 - When `Starting tool calls` is absent, describe the current assignment as work in progress from `Current request`. Keep it true across upcoming steps without claiming a specific tool started or finished.
