@@ -7,6 +7,7 @@ interface DotProps {
   kind: "dot";
   tone?: StatusTone | undefined;
   ringed?: boolean;
+  hollow?: boolean;
   corner?: boolean;
   live?: boolean;
   label?: string;
@@ -59,12 +60,13 @@ export function StatusMark(props: StatusMarkProps): React.JSX.Element {
       <span
         className={clsx(
           "status-mark inline-block size-1.5 flex-none rounded-full",
-          TONE_BG[tone],
+          props.hollow ? ["border-[1.5px] border-current", TONE_TEXT[tone]] : TONE_BG[tone],
           props.ringed && "shadow-[0_0_0_2px_var(--status-ground,var(--panel))]",
           props.className
         )}
         data-kind="dot"
         data-tone={tone}
+        data-hollow={props.hollow || undefined}
         data-ringed={props.ringed || undefined}
         data-overhang={props.corner ? "corner" : undefined}
         data-live={props.live || undefined}

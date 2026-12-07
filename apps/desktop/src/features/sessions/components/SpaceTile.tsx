@@ -5,6 +5,8 @@ import { SPACE_ROW_MARK_SIZE, SpaceMark } from "@/components/domain/space-mark/S
 import { CORNER } from "@/components/layout/corners";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { Button, type ButtonProps } from "@/components/ui/Button";
+import { railDot } from "@/components/workspace/RailDot";
+import { spaceRowStatus } from "@/features/sessions/lib/spaceRowStatus";
 import type { SpaceItem } from "@/features/sessions/lib/useSpaces";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 import { useWorkingStripText } from "@/stores/working-strip-text";
@@ -56,8 +58,9 @@ export function SpaceTile({
 }: {
   readonly space: SpaceItem;
 } & Omit<ButtonProps, "children" | "size" | "iconOnly" | "onClick">): React.JSX.Element {
-  const { space, ask, state, active } = item;
-  const said = [space.title, ask].filter(Boolean);
+  const { space, ask, state, active, unread } = item;
+  const status = spaceRowStatus(item);
+  const said = [space.title, unread ? "Unread" : undefined, ask].filter(Boolean);
   return (
     <Button
       iconOnly
@@ -80,6 +83,7 @@ export function SpaceTile({
       {...rest}
     >
       <SpaceMark spaceKey={space.key} state={state} size={SPACE_ROW_MARK_SIZE} />
+      {status.dot && railDot(status.dot, { ringed: true, hollow: status.hollow }).mark}
     </Button>
   );
 }

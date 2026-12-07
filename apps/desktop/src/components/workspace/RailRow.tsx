@@ -133,18 +133,28 @@ export function RailRow({
       </div>
     );
   const nav = kind === "nav";
-  let detailToneClass = "text-ink-secondary";
-  if (detailTone === "live") detailToneClass = "text-[color:var(--accent-ink)]";
-  else if (detailTone === "need") detailToneClass = "text-warn";
+  const detailToneClass = detailToneClassOf(detailTone);
+  const trailingInLabel =
+    !nav && detail !== undefined && density === "space" && shortcut === undefined;
+  const endTrailing = trailingInLabel ? undefined : trailing;
   let title: ReactNode;
   if (nav) title = <span className="truncate">{label}</span>;
   else if (detail === undefined) title = <span className="min-w-0 truncate">{label}</span>;
   else
     title = (
       <span className="grid grid-cols-[minmax(0,1fr)] min-w-0 transition-[translate] duration-[var(--motion-sheet)] ease-[var(--motion-text-swap-ease)] motion-reduce:transition-none has-[>small:empty]:[translate:0_calc(var(--text-metadata)*var(--leading-metadata)/2)]">
-        <span className="min-w-0 truncate" data-rail-label>
-          {label}
-        </span>
+        {trailingInLabel && trailing !== undefined ? (
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 flex-1 truncate" data-rail-label>
+              {label}
+            </span>
+            <span className="flex flex-none items-center">{trailing}</span>
+          </span>
+        ) : (
+          <span className="min-w-0 truncate" data-rail-label>
+            {label}
+          </span>
+        )}
         <small
           className={clsx(
             "min-h-[calc(var(--text-metadata)*var(--leading-metadata))] truncate text-[length:var(--text-metadata)] leading-[var(--leading-metadata)] not-empty:[animation:sidebarFlyoutSwap_var(--motion-sheet)_var(--motion-text-swap-ease)_backwards] motion-reduce:animate-none",
@@ -174,12 +184,12 @@ export function RailRow({
             "data-active": active ? "true" : undefined,
             "aria-current": active ? "page" : undefined
           }),
-      ...endMarks(trailing === undefined ? undefined : { kind: "value", node: trailing }),
+      ...endMarks(endTrailing === undefined ? undefined : { kind: "value", node: endTrailing }),
       "data-rail-density": density,
       "data-rail-mark": mark !== undefined ? "" : undefined,
       "data-rail-muted": muted || undefined,
       "data-rail-dot": markData?.["data-lane"] === "dot" ? "" : undefined,
-      "data-rail-end": trailing !== undefined || shortcut !== undefined ? "" : undefined,
+      "data-rail-end": endTrailing !== undefined || shortcut !== undefined ? "" : undefined,
       className: rowClassName
     },
     mark !== undefined &&
@@ -192,14 +202,14 @@ export function RailRow({
       )),
     label !== undefined && title,
     children,
-    (trailing !== undefined || shortcut !== undefined) && (
+    (endTrailing !== undefined || shortcut !== undefined) && (
       <EndSlot
         part="rail-row"
         end={{
           kind: "value",
           node: (
             <>
-              {trailing}
+              {endTrailing}
               {shortcut !== undefined && <RowShortcut keys={shortcut} />}
             </>
           )
@@ -207,6 +217,22 @@ export function RailRow({
       />
     )
   );
+}
+
+function detailToneClassOf(detailTone: string | undefined): string {
+  if (detailTone === undefined) return "text-ink-secondary";
+  switch (detailTone) {
+    case "live":
+      return "text-[color:var(--accent-ink)]";
+    case "need":
+      return "text-warn";
+    case "unread":
+      return "text-ink-soft";
+    case "quiet":
+      return "text-whisper";
+    default:
+      return "text-ink-secondary";
+  }
 }
 
 type RailRowKind = "session" | "nav";

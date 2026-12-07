@@ -19,8 +19,8 @@ import {
 import { getEventCoordinates } from "@dnd-kit/utilities";
 import { SortableContext, arrayMove, rectSortingStrategy, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { SpaceTile } from "@/features/sessions/components/SpaceTile";
-import { SpaceDetail } from "@/features/sessions/components/SpaceTile";
+import { SpaceDetail, SpaceTile } from "@/features/sessions/components/SpaceTile";
+import { spaceRowStatus } from "@/features/sessions/lib/spaceRowStatus";
 import { pinSpaces } from "@/actions/spaces/records";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { showNotice } from "@/lib/toast/toast";
@@ -47,11 +47,10 @@ import { NewSpaceModal } from "@/features/sessions/components/NewSpaceModal";
 import { SpaceLookPicker } from "@/features/sessions/components/SpaceLookPicker";
 import { useSpaceItems, type SpaceItem } from "@/features/sessions/lib/useSpaces";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { railDot, type RailStatus } from "@/components/workspace/RailDot";
+import { railDot } from "@/components/workspace/RailDot";
 import { RailRow } from "@/components/workspace/RailRow";
 import { RailList } from "@/components/layout/RailList";
 import { CORNER } from "@/components/layout/corners";
-import { SPACE_MARK_STATE } from "@/components/domain/space-mark/causticRenderer";
 
 export function SpacesPlace(): React.JSX.Element {
   const spaces = useSpaceItems();
@@ -379,13 +378,8 @@ function SpaceRow({
   onContextMenu: (event: MouseEvent<HTMLElement>) => void;
   drag?: SpaceRowDrag;
 }) {
-  const { space, ask, state, active, unread } = item;
-  const blocked = state === SPACE_MARK_STATE.blocked;
-  const working = state === SPACE_MARK_STATE.working || blocked;
-  let detailTone = ask ? "need" : undefined;
-  if (working) detailTone = blocked ? "need" : "live";
-  let dot: RailStatus | undefined = unread ? "unread" : undefined;
-  if (blocked) dot = "blocked";
+  const { space, state, active, unread } = item;
+  const status = spaceRowStatus(item);
   return (
     <RailRow
       ref={drag?.setNodeRef}
@@ -393,12 +387,14 @@ function SpaceRow({
       density="space"
       look="space"
       data-dragging={drag?.isDragging || undefined}
+      data-unread={status.unreadHighlight ? "true" : undefined}
+      data-attention={status.attention}
       data-space-key={space.key}
       data-tour={`space:${space.key}`}
       data-tour-name={space.title}
       active={active}
       mark={<SpaceMark spaceKey={space.key} state={state} size={SPACE_ROW_MARK_SIZE} />}
-      trailing={dot && railDot(dot).mark}
+      trailing={status.dot && railDot(status.dot, { hollow: status.hollow }).mark}
       label={
         <>
           {unread && <span className="sr-only">Unread: </span>}
@@ -406,7 +402,7 @@ function SpaceRow({
         </>
       }
       detail={<SpaceDetail space={item} />}
-      detailTone={detailTone}
+      detailTone={status.detailTone}
       onPointerEnter={() => schedulePrefetchSession(spaceConversationSessionId(space.key))}
       onPointerLeave={() => cancelScheduledPrefetch(spaceConversationSessionId(space.key))}
       onPointerDown={(event) => {

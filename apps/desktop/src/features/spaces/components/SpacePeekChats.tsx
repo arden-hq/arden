@@ -244,10 +244,10 @@ function SpaceChatRow({
       <ListRow
         as="button"
         label={
-          <>
+          <span className={unread ? "font-semibold text-ink" : undefined}>
             {unread && <span className="sr-only">Unread: </span>}
             {name}
-          </>
+          </span>
         }
         end={endMark !== null ? { kind: "value", node: endMark } : undefined}
         bind={preview.triggerProps}
