@@ -95,26 +95,26 @@ interface TintRule {
 }
 
 export const TINT_GROUNDS = {
-  paper: { light: "#ffffff", dark: "#161618" },
-  bubble: { light: "#f4f4f6", dark: "#212125" }
+  paper: { light: "#ffffff", dark: "#121214" },
+  bubble: { light: "#f4f4f6", dark: "#1e1e22" }
 } as const;
 
 const TINT_RULES: Record<TintSurface, Record<Theme, TintRule>> = {
   wash: {
     light: { lightness: 0.972, ground: TINT_GROUNDS.paper.light, deltaE: 5 },
-    dark: { lightness: 0.206, ground: TINT_GROUNDS.paper.dark, deltaE: 6.8 }
+    dark: { lightness: 0.188, ground: TINT_GROUNDS.paper.dark, deltaE: 6.8 }
   },
   bubble: {
     light: { lightness: 0.952, ground: TINT_GROUNDS.bubble.light, deltaE: 4.5 },
-    dark: { lightness: 0.28, ground: TINT_GROUNDS.bubble.dark, deltaE: 6.5 }
+    dark: { lightness: 0.258, ground: TINT_GROUNDS.bubble.dark, deltaE: 6.0 }
   },
   edge: {
     light: { lightness: 0.92, ground: TINT_GROUNDS.bubble.light, deltaE: 5.5 },
-    dark: { lightness: 0.3, ground: TINT_GROUNDS.bubble.dark, deltaE: 4.5 }
+    dark: { lightness: 0.278, ground: TINT_GROUNDS.bubble.dark, deltaE: 4.5 }
   },
   halo: {
     light: { lightness: 0.93, ground: TINT_GROUNDS.paper.light, deltaE: 9 },
-    dark: { lightness: 0.3, ground: TINT_GROUNDS.paper.dark, deltaE: 10 }
+    dark: { lightness: 0.278, ground: TINT_GROUNDS.paper.dark, deltaE: 10 }
   }
 };
 

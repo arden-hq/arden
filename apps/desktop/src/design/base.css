@@ -1,14 +1,14 @@
 :root {
-  --shell-bg: light-dark(#f2f2f4, #0f0f11);
-  --ramp-1: light-dark(#ffffff, #161618);
-  --ramp-2: light-dark(#f7f7f8, #1b1b1e);
-  --ramp-3: light-dark(#ffffff, #202023);
-  --ramp-4: light-dark(#ffffff, #222226);
-  --ramp-5: light-dark(#ffffff, #242428);
-  --ramp-6: light-dark(#ffffff, #26262a);
-  --ramp-7: light-dark(#ffffff, #2a2a30);
-  --ramp-8: light-dark(#ffffff, #323238);
-  --surface-muted: light-dark(#f4f4f6, #1c1c1f);
+  --shell-bg: light-dark(#f2f2f4, #0e0e10);
+  --ramp-1: light-dark(#ffffff, #121214);
+  --ramp-2: light-dark(#f7f7f8, #161619);
+  --ramp-3: light-dark(#ffffff, #19191c);
+  --ramp-4: light-dark(#ffffff, #1c1c20);
+  --ramp-5: light-dark(#ffffff, #1e1e22);
+  --ramp-6: light-dark(#ffffff, #202025);
+  --ramp-7: light-dark(#ffffff, #232328);
+  --ramp-8: light-dark(#ffffff, #27272d);
+  --surface-muted: light-dark(#f4f4f6, #17171a);
 
   --keyline: light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 50%));
   --rim: light-dark(transparent, rgb(255 255 255 / 6%));
@@ -45,7 +45,7 @@
   );
   --aside-user-bubble-bg: light-dark(
     oklch(0.952 0.0127 257.3 / 72%),
-    oklch(0.28 0.022 256.8 / 72%)
+    oklch(0.258 0.0217 256.8 / 72%)
   );
   --shadow-aside-user-bubble: inset 0 0 0 1px var(--user-bubble-border);
   --aside-glass-rim:
@@ -79,7 +79,7 @@
     0 0 0 0.5px light-dark(rgb(0 0 0 / 9%), rgb(0 0 0 / 40%)),
     0 1px 3px light-dark(rgb(0 0 0 / 3.5%), rgb(0 0 0 / 24%)),
     0 4px 12px -4px light-dark(rgb(0 0 0 / 5%), rgb(0 0 0 / 28%));
-  --stage-pool-light: light-dark(oklch(0.972 0.0104 257.3), oklch(0.206 0.0223 256.8));
+  --stage-pool-light: light-dark(oklch(0.972 0.0104 257.3), oklch(0.188 0.0227 256.8));
   --stage-grain-opacity: 0.36;
   --stage-grain-opacity-centered: 0.5;
 }
@@ -94,8 +94,8 @@
   --floating: var(--ramp-6);
   --sheet: var(--ramp-4);
   --floating-nested: var(--ramp-7);
-  --sunken: light-dark(#efeff1, #111113);
-  --sunken-sheet: light-dark(#efeff1, #18181b);
+  --sunken: light-dark(#efeff1, #0f0f12);
+  --sunken-sheet: light-dark(#efeff1, #151518);
   --image-slot: light-dark(var(--sunken), var(--card));
   --well: light-dark(rgb(0 0 0 / 4%), rgb(255 255 255 / 5%));
   --line: light-dark(rgb(0 0 0 / 7%), rgb(255 255 255 / 7%));
@@ -114,7 +114,7 @@
     color-mix(in srgb, #475569 13%, transparent),
     color-mix(in srgb, #94a3b8 16%, transparent)
   );
-  --accent-halo: light-dark(oklch(0.93 0.0166 257.3), oklch(0.3 0.0124 256.8));
+  --accent-halo: light-dark(oklch(0.93 0.0166 257.3), oklch(0.278 0.0165 256.8));
   --source-focus-tint: color-mix(in oklab, var(--accent-soft) 35%, transparent);
   --glass-fill: light-dark(rgb(255 255 255 / 60%), rgb(255 255 255 / 6%));
   --glass-ground: light-dark(
@@ -122,11 +122,11 @@
     color-mix(in srgb, #fff 6%, var(--paper))
   );
   --glass-blur: blur(12px);
-  --bubble-fill: light-dark(#f4f4f6, #212125);
-  --bubble-edge: light-dark(rgb(0 0 0 / 4.5%), rgb(255 255 255 / 3.5%));
+  --bubble-fill: light-dark(#f4f4f6, #1e1e22);
+  --bubble-edge: light-dark(rgb(0 0 0 / 4.5%), rgb(255 255 255 / 6%));
   --shadow-bubble: inset 0 0 0 1px var(--bubble-edge);
-  --user-bubble-bg: light-dark(oklch(0.952 0.0127 257.3), oklch(0.28 0.022 256.8));
-  --user-bubble-border: light-dark(oklch(0.92 0.0107 257.3), oklch(0.3 0 0));
+  --user-bubble-bg: light-dark(oklch(0.952 0.0127 257.3), oklch(0.258 0.0217 256.8));
+  --user-bubble-border: light-dark(oklch(0.92 0.0107 257.3), oklch(0.278 0 0));
   --shadow-user-bubble: inset 0 0 0 1px var(--user-bubble-border);
   --shadow-glass:
     inset 0 0 0 1px light-dark(rgb(255 255 255 / 60%), rgb(255 255 255 / 10%)),
@@ -167,7 +167,7 @@
   --row-inset: var(--space-1);
   --glyph-bearing: 2px;
   --interactive-row-inline-padding: var(--space-3);
-  --field-bg: light-dark(#ffffff, #121215);
+  --field-bg: light-dark(#ffffff, #101013);
   --field-hover-bg: var(--field-bg);
   --border-width: 1px;
   --field-line: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 9%));
@@ -188,19 +188,19 @@
   --switch-thumb-shadow: 0 1px 2px light-dark(rgb(0 0 0 / 20%), rgb(0 0 0 / 45%));
   --control-line: light-dark(rgb(0 0 0 / 9%), rgb(255 255 255 / 6%));
   --control-bg: var(--ramp-4);
-  --control-hover-bg: light-dark(#f7f7f8, #29292f);
+  --control-hover-bg: light-dark(#f7f7f8, #222227);
   --control-shadow:
     0 0 0 1px light-dark(rgb(0 0 0 / 9%), rgb(0 0 0 / 50%)),
     inset 0 0 0 1px light-dark(transparent, rgb(255 255 255 / 5%)),
     inset 0 1px 0 light-dark(#ffffff, rgb(255 255 255 / 6%)),
     0 1px 2px light-dark(rgb(0 0 0 / 6%), rgb(0 0 0 / 35%));
   --field-shadow: inset 0 1px 2px light-dark(rgb(0 0 0 / 5%), rgb(0 0 0 / 38%));
-  --segmented-track: light-dark(#ececef, #101012);
+  --segmented-track: light-dark(#ececef, #0f0f11);
   --segmented-track-shadow:
     inset 0 1px 2px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 50%)),
     0 1px 0 light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 4%));
   --control-selected-bg: var(--ramp-7);
-  --rail-selected-bg: light-dark(#ffffff, #1d1d21);
+  --rail-selected-bg: light-dark(#ffffff, #161619);
   --control-selected-shadow:
     inset 0 1px 0 light-dark(rgb(255 255 255 / 95%), rgb(255 255 255 / 7%)),
     0 0 0 1px light-dark(rgb(0 0 0 / 7%), rgb(0 0 0 / 40%)),
@@ -379,10 +379,10 @@
   --pill-icon: 14px;
   --pill-radius: var(--r-pill);
   --type-pill: var(--weight-regular) var(--text-label)/var(--leading-metadata) var(--sans);
-  --group-fill: light-dark(#f7f7f8, #1d1d21);
-  --group-fill-panel: light-dark(#f7f7f8, #242428);
-  --group-fill-peek: light-dark(#f7f7f8, #2b2b30);
-  --group-fill-sheet: light-dark(#f7f7f8, #28282d);
+  --group-fill: light-dark(#f7f7f8, #17171a);
+  --group-fill-panel: light-dark(#f7f7f8, #1d1d21);
+  --group-fill-peek: light-dark(#f7f7f8, #232328);
+  --group-fill-sheet: light-dark(#f7f7f8, #202025);
   --card-inset: var(--space-3);
   --text-inset: var(--card-inset);
   --card-row-inset: var(--space-2);

@@ -27,7 +27,7 @@ const ONBOARDING_TRAFFIC_LIGHT_INSET = { x: 16, y: 16 };
 const TRAFFIC_LIGHT_SIZE = 14;
 const ONBOARDING_SIZE = { width: 792, height: 536 };
 const APP_ICON_PATH = path.join(__dirname, "icons", "arden-icon-composer-1024.png");
-const DARK_BACKGROUND = "#0f0f11";
+const DARK_BACKGROUND = "#0e0e10";
 const LIGHT_BACKGROUND = "#f2f2f4";
 const GESTURE = Object.freeze({ scrollBegin: "gestureScrollBegin", scrollEnd: "gestureScrollEnd" });
 
