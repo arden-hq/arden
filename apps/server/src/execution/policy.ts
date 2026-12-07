@@ -86,8 +86,15 @@ export const narrowCapabilities = (
 export const meetCapabilities = (
   left: RunPolicy["capabilities"],
   right: RunPolicy["capabilities"]
-): RunPolicy["capabilities"] =>
-  right.reduce((held, capability) => narrowCapabilities(capability, held), left)
+): RunPolicy["capabilities"] => {
+  const combined = [...left, ...right]
+  const narrowed = combined.filter(
+    (capability, index) =>
+      capability !== RUN_CAPABILITY.all && combined.indexOf(capability) === index
+  )
+  const [first, ...rest] = narrowed
+  return first === undefined ? [RUN_CAPABILITY.all] : [first, ...rest]
+}
 
 export const runAuthorityChat = (
   policy: Pick<RunPolicy, "authority_session_id">,

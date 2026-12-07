@@ -164,17 +164,23 @@ export const toolAvailableInScopes = (input: {
   )
     return false
   const named = (scope: ToolScopeKey) => input.scopeNames[scope].has(input.tool.definition.name)
+  if (metadata.internal_catalog && metadata.invocation_only !== true) {
+    const privateScope = metadata.private_scope
+    if (
+      privateScope === undefined ||
+      input.primaryScopes.length === 0 ||
+      !input.primaryScopes.every((scope) => scope === privateScope) ||
+      !input.scopes.includes(privateScope) ||
+      input.scopes.includes("none")
+    )
+      return false
+    return named(privateScope) && (!input.scopes.includes("worker") || named("worker"))
+  }
   const byRules =
     input.shellByRules === true &&
     fromSource(metadata, TOOL_SOURCE.shell) &&
     input.scopes.filter((scope) => !input.primaryScopes.includes(scope)).every(named)
-  if (!byRules && !input.scopes.every(named)) return false
-  if (!metadata.internal_catalog) return true
-  if (metadata.invocation_only === true) return true
-  return (
-    input.primaryScopes.length > 0 &&
-    input.primaryScopes.every((scope) => scope !== undefined && metadata.private_scope === scope)
-  )
+  return byRules || input.scopes.every(named)
 }
 
 const STRICT_UNATTENDED_SCOPES: ReadonlySet<ToolScopeKey> = new Set(["prep", "memory_capture"])

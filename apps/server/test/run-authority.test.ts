@@ -16,7 +16,12 @@ import {
   widerAxes,
   type AgentRequest
 } from "../src/execution/delegation.js"
-import type { RunCapability, RunPolicy, SessionResourceReach } from "../src/execution/policy.js"
+import {
+  meetCapabilities,
+  type RunCapability,
+  type RunPolicy,
+  type SessionResourceReach
+} from "../src/execution/policy.js"
 
 const policy = (overrides: Partial<RunPolicy> = {}): RunPolicy => ({
   authority_session_id: "chat-1",
@@ -286,6 +291,39 @@ describe("narrow", () => {
     })
     expect(research.reach.capabilities).toEqual(["agent_research"])
     expect(work.unattended).toBe(true)
+  })
+
+  it("keeps the agent's primary capability first across delegated handoffs from narrowed parents", () => {
+    const spaceWorker = deriveAuthority(
+      facts({
+        sessionId: "task-chat",
+        context: {
+          origin: { kind: "task", item_id: "task-1", occurrence_id: "o1" },
+          task: { item_id: "task-1", generation: 1 }
+        },
+        policy: policy({
+          capabilities: ["space"],
+          space: space("space-a"),
+          execution: { mode: "worker" }
+        }),
+        chatOwner: automation("tasks-a", "task_execution", { owner_space_id: "space-a" })
+      })
+    )
+    const initial = narrowed(spaceWorker, { mode: "research" })
+    const followUp = handedAuthority(spaceWorker, initial, request({ mode: "research" }))
+    expect({
+      initial: initial.reach.capabilities,
+      followUp: followUp.reach.capabilities,
+      summaryInSpace: meetCapabilities(["chat_summary"], ["space"]),
+      allNarrowed: meetCapabilities(["all"], ["read_only"]),
+      allBoth: meetCapabilities(["all"], ["all"])
+    }).toEqual({
+      initial: ["agent_research", "space"],
+      followUp: ["agent_research", "space"],
+      summaryInSpace: ["chat_summary", "space"],
+      allNarrowed: ["read_only"],
+      allBoth: ["all"]
+    })
   })
 
   it("lets a delegate drop shared sessions but rejects any added resource principal", () => {
