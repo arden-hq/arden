@@ -34,7 +34,7 @@ export const SERVICE_CARD_BY_ID: Record<ChatEndpointService, ServiceCardMeta> = 
   openai: {
     service: "openai",
     label: "OpenAI API",
-    note: "GPT-5 and o-series",
+    note: "GPT models",
     placeholder: "sk-…",
     Mark: OpenAIMark
   },
