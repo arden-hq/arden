@@ -90,14 +90,18 @@ export function useSessionLiveStatus({
   const needsDelegatedProgress =
     subject.kind === "delegated" &&
     (live !== undefined || observeProgress) &&
-    (subject.purpose === null || (ownInactive && progress.startedAt === null));
+    ((!subject.hasSnapshot && subject.purpose === null) ||
+      (ownInactive && progress.startedAt === null));
   const delegatedRunId = needsDelegatedProgress ? subject.runId : null;
   const delegatedProgress = useRunProgress(delegatedRunId);
   let purpose: string | null = null;
   if (subject.kind === "delegated") {
-    purpose = subject.purpose ?? delegatedProgress.purpose ?? subject.fallbackPurpose;
+    purpose =
+      subject.purpose ??
+      (subject.hasSnapshot ? null : delegatedProgress.purpose) ??
+      subject.fallbackPurpose;
   } else if (subject.kind === "own") {
-    purpose = subject.purpose ?? progress.purpose;
+    purpose = subject.hasSnapshot ? subject.purpose : progress.purpose;
   }
   const remainingWork =
     subject.kind === "delegated" || (subject.kind === "own" && subject.activeTools);

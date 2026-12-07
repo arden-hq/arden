@@ -181,6 +181,8 @@ interface SessionNamingInput {
   readonly signal?: AbortSignal
 }
 
+export type RunPurposeOutcome = "published" | "skipped" | "failed"
+
 export interface RunPurposeInput {
   readonly run: ToolRun
   readonly turnId: string
@@ -196,7 +198,7 @@ const makeRunPurpose = (input: {
   readonly events: ChatEventStore["Service"]
   readonly runs: RunQueries["Service"]
   readonly transcript: TranscriptQueries["Service"]
-}): ((request: RunPurposeInput) => Effect.Effect<boolean, unknown>) =>
+}): ((request: RunPurposeInput) => Effect.Effect<RunPurposeOutcome, unknown>) =>
   Effect.fn("RunPurpose.generate")(function* (request: RunPurposeInput) {
     const taskDescription = request.batch.length === 0
     const currentPurpose = () => {
@@ -217,7 +219,7 @@ const makeRunPurpose = (input: {
         !(yield* input.store.peekPendingInput(request.run.runId))
       )
     })
-    if (!(yield* whileRunActive(input, request.run, admissible()))) return false
+    if (!(yield* whileRunActive(input, request.run, admissible()))) return "skipped"
     const inputs = yield* input.transcript.turnInputs({
       sessionId: request.run.sessionId,
       turnId: request.turnId
@@ -231,7 +233,7 @@ const makeRunPurpose = (input: {
       previousStatus: taskDescription ? undefined : previousPurpose,
       batch: request.batch
     })
-    if (promptInput.length === 0) return false
+    if (promptInput.length === 0) return "skipped"
     const usage = {
       kind: "run_activity" as const,
       owner: { type: "session" as const, sessionId: request.run.sessionId }
@@ -270,15 +272,16 @@ const makeRunPurpose = (input: {
         )
       )
     const text = normalizeRunPurposeText(raw)
-    if (text.length === 0) return false
-    let published = false
+    if (text.length === 0) return "failed"
+    let outcome: RunPurposeOutcome = "skipped"
     yield* whileRunActive(
       input,
       request.run,
       Effect.gen(function* () {
         if (!(yield* admissible())) return
+        if (request.run.signal.aborted || !request.unchanged()) return
         if (taskDescription && text === currentPurpose()) {
-          published = true
+          outcome = "published"
           return
         }
         const committed = yield* input.events.append({
@@ -301,10 +304,10 @@ const makeRunPurpose = (input: {
           ]
         })
         advanceEventSequence(request.run, committed)
-        published = true
+        outcome = "published"
       })
     )
-    return published
+    return outcome
   })
 
 const makeSessionNaming = (dependencies: {
@@ -350,7 +353,7 @@ const makeSessionNaming = (dependencies: {
 
 export interface HelperJobs {
   readonly scheduleRunPurpose: (
-    input: RunPurposeInput & { readonly settled: (published: boolean) => void }
+    input: RunPurposeInput & { readonly settled: (outcome: RunPurposeOutcome) => void }
   ) => Effect.Effect<void>
   readonly scheduleNaming: (input: ChatSendInput) => Effect.Effect<void>
 }
@@ -436,24 +439,27 @@ export const makeHelperJobs = Effect.fn("ChatMessage.helperJobs")(function* (inp
       : Effect.void
 
   const scheduleRunPurpose: HelperJobs["scheduleRunPurpose"] = (request) => {
-    if (unavailable()) return Effect.sync(() => request.settled(false))
-    let published = false
+    if (unavailable()) return Effect.sync(() => request.settled("failed"))
+    let outcome: RunPurposeOutcome = "failed"
     return Effect.forkIn(
       purpose(request).pipe(
         Effect.tap((result) =>
           Effect.sync(() => {
-            published = result
+            outcome = result
           })
         ),
-        Effect.catchCause((cause) =>
-          request.run.signal.aborted || Cause.hasInterruptsOnly(cause)
-            ? Effect.void
-            : Effect.logWarning("Could not describe the current task", {
-                runId: request.run.runId,
-                error: Cause.pretty(cause)
-              })
-        ),
-        Effect.ensuring(Effect.sync(() => request.settled(published)))
+        Effect.catchCause((cause) => {
+          if (request.run.signal.aborted || Cause.hasInterruptsOnly(cause)) {
+            outcome = "skipped"
+            return Effect.void
+          }
+          outcome = "failed"
+          return Effect.logWarning("Could not describe the current task", {
+            runId: request.run.runId,
+            error: Cause.pretty(cause)
+          })
+        }),
+        Effect.ensuring(Effect.sync(() => request.settled(outcome)))
       ),
       serverScope
     ).pipe(Effect.asVoid)

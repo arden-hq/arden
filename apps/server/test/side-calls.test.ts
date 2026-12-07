@@ -279,6 +279,70 @@ describe("a side call's effort and output limit", () => {
       }).pipe(Effect.provide(layer))
     )
     expect(result).toBe("Checking the Halo submission work in submission.yaml")
+
+    const unphasedProvider: ModelProvider = {
+      protocolVersion: MODEL_PROVIDER_PROTOCOL,
+      capabilities: () => ({ hostedTools: [], structuredOutput: "native" }),
+      stream: (request) => [
+        {
+          _tag: "Completed",
+          message: {
+            role: ROLE.assistant,
+            content: "First paragraph.\nSecond paragraph.",
+            output_parts: [
+              { type: "text", text: "First paragraph." },
+              { type: "text", text: "Second paragraph." }
+            ],
+            tool_calls: null,
+            reasoning_content: null
+          },
+          finish_reason: "stop",
+          usage: { prompt_tokens: 2, completion_tokens: 2 },
+          model: request.model
+        }
+      ]
+    }
+    const unphasedLayer = StructuredCompletion.layer.pipe(
+      Layer.provide(ModelProviderService.layer({ provider: unphasedProvider })),
+      Layer.provide(
+        Layer.succeed(
+          ModelStore,
+          partialService<ModelStore["Service"]>("ModelStore", {
+            roleSelection: () => Effect.succeed(assignment)
+          })
+        )
+      ),
+      Layer.provide(
+        Layer.succeed(
+          ModelCatalog,
+          partialService<ModelCatalog["Service"]>("ModelCatalog", {
+            installed: () => makeSettingsRuntime(host(["low", "medium"]))
+          })
+        )
+      ),
+      Layer.provide(
+        Layer.succeed(
+          UsageStore,
+          partialService<UsageStore["Service"]>("UsageStore", {
+            recordModelCall: () => Effect.void
+          })
+        )
+      )
+    )
+    const fullText = await Effect.runPromise(
+      Effect.gen(function* () {
+        const completion = yield* StructuredCompletion
+        return yield* completion.runText({
+          role: "helper",
+          usage,
+          system: "Write instructions.",
+          user: "Write two lines",
+          maxOutputTokens: 100,
+          maxCharacters: 160
+        })
+      }).pipe(Effect.provide(unphasedLayer))
+    )
+    expect(fullText).toBe("First paragraph.\nSecond paragraph.")
   })
 
   it("leaves room for thinking at an assigned effort or the model's default", async () => {

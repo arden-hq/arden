@@ -49,6 +49,15 @@ export const reduceRunActivity = (
     const purpose = description.length === 0 ? null : description
     let operations = current.operations
     if (target.kind === RUN_ACTIVITY_TARGET.calls) {
+      const hasActiveTarget = current.operations.some((operation) =>
+        target.tool_call_ids.includes(operation.id)
+      )
+      if (purpose !== null && !hasActiveTarget) {
+        return {
+          ...current,
+          sequence: record.sequence
+        }
+      }
       operations = current.operations.map((operation) =>
         target.tool_call_ids.includes(operation.id) ? { ...operation, text: purpose } : operation
       )

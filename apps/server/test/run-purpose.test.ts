@@ -78,7 +78,7 @@ const executeRunPurpose = async (options: {
   const structuredCalls: Array<StructuredCompletionInput<Schema.ConstraintDecoder<unknown>>> = []
   const textCalls: Array<TextCompletionInput> = []
   const appended: Array<unknown> = []
-  let settledPublished = false
+  let settledOutcome: "published" | "skipped" | "failed" = "failed"
   const startedAt = DateTime.makeUnsafe("2026-12-07T14:00:00.000Z")
   const layer = Layer.mergeAll(
     ModelProviderService.layer({
@@ -134,14 +134,16 @@ const executeRunPurpose = async (options: {
         currentActivity: () => options.currentActivity,
         append: (request) => {
           appended.push(...request.events)
+          const events = request.events.map((item, index) => ({
+            sequence: index + 2,
+            createdAtMs: 1_000,
+            runId: item.runId ?? null,
+            event: item.event
+          }))
           return Effect.succeed({
             sessionId: request.sessionId,
-            events: request.events.map((item, index) => ({
-              sequence: index + 2,
-              createdAtMs: 1_000,
-              runId: item.runId ?? null,
-              event: item.event
-            }))
+            headSequence: events[events.length - 1]?.sequence ?? 1,
+            events
           })
         }
       })
@@ -190,8 +192,8 @@ const executeRunPurpose = async (options: {
               priorMessages: options.priorMessages ?? [],
               batch: options.batch ?? [],
               unchanged: () => true,
-              settled: (published) => {
-                settledPublished = published
+              settled: (outcome) => {
+                settledOutcome = outcome
                 resume(Effect.void)
               }
             })
@@ -201,12 +203,12 @@ const executeRunPurpose = async (options: {
     ).pipe(Effect.provide(layer))
   )
 
-  return { structuredCalls, textCalls, appended, settledPublished }
+  return { structuredCalls, textCalls, appended, settledOutcome }
 }
 
 describe("run purpose helper job", () => {
   it("uses native structured output with cacheScope and normalizes inline backticks and citation brackets", async () => {
-    const { structuredCalls, textCalls, appended, settledPublished } = await executeRunPurpose({
+    const { structuredCalls, textCalls, appended, settledOutcome } = await executeRunPurpose({
       inputs: [
         {
           message_id: "m-2",
@@ -228,7 +230,7 @@ describe("run purpose helper job", () => {
 
     expect(structuredCalls).toHaveLength(1)
     expect(textCalls).toHaveLength(0)
-    expect(settledPublished).toBe(true)
+    expect(settledOutcome).toBe("published")
     const [call] = structuredCalls
     expect(call).toEqual(
       expect.objectContaining({
@@ -466,7 +468,7 @@ describe("run purpose observer cadence", () => {
       const launched: Array<{
         readonly batchIds: ReadonlyArray<string>
         readonly aborted: () => boolean
-        readonly settle: (published: boolean) => void
+        readonly settle: (outcome: "published" | "skipped" | "failed") => void
       }> = []
 
       const observer = makeRunPurposeObserver({
@@ -515,25 +517,26 @@ describe("run purpose observer cadence", () => {
       expect(launched[0]?.batchIds).toEqual([])
 
       observer2.work(toolStartedEvent("call-1", "file_read"))
+      observer2.work(toolStartedEvent("call-2", "file_edit"))
       expect(launched[0]?.aborted()).toBe(false)
       expect(launched).toHaveLength(1)
 
-      launched[0]?.settle(true)
+      launched[0]?.settle("published")
       expect(launched).toHaveLength(2)
-      expect(launched[1]?.batchIds).toEqual(["call-1"])
+      expect(launched[1]?.batchIds).toEqual(["call-2"])
       observer2.stop()
     } finally {
       vi.useRealTimers()
     }
   })
 
-  it("throttles rapid tool batches, retries immediately after a failed call, and resets on steer", () => {
+  it("respects cooldown on failures, drops completed batches, resets on skipped/steer", () => {
     vi.useFakeTimers()
     try {
       const launched: Array<{
         readonly batchIds: ReadonlyArray<string>
         readonly aborted: () => boolean
-        readonly settle: (published: boolean) => void
+        readonly settle: (outcome: "published" | "skipped" | "failed") => void
       }> = []
 
       const observer = makeRunPurposeObserver({
@@ -557,21 +560,21 @@ describe("run purpose observer cadence", () => {
       observer.work(toolStartedEvent("call-1", "file_read"))
       expect(launched).toHaveLength(1)
       expect(launched[0]?.batchIds).toEqual(["call-1"])
-      launched[0]?.settle(false)
+      launched[0]?.settle("skipped")
 
       vi.advanceTimersByTime(500)
       observer.work(toolStartedEvent("call-2", "file_read"))
       expect(launched).toHaveLength(2)
       expect(launched[1]?.batchIds).toEqual(["call-2"])
-      launched[1]?.settle(true)
+      launched[1]?.settle("failed")
 
       vi.advanceTimersByTime(1_000)
       observer.work(toolStartedEvent("call-3", "file_read"))
-      vi.advanceTimersByTime(1_000)
-      observer.work(toolStartedEvent("call-4", "file_edit"))
+      observer.finishTool("call-3")
+      vi.advanceTimersByTime(7_000)
       expect(launched).toHaveLength(2)
 
-      vi.advanceTimersByTime(6_000)
+      observer.work(toolStartedEvent("call-4", "file_edit"))
       expect(launched).toHaveLength(3)
       expect(launched[2]?.batchIds).toEqual(["call-4"])
 
@@ -592,7 +595,7 @@ describe("run purpose observer cadence", () => {
       const launched: Array<{
         readonly batchIds: ReadonlyArray<string>
         readonly aborted: () => boolean
-        readonly settle: (published: boolean) => void
+        readonly settle: (outcome: "published" | "skipped" | "failed") => void
       }> = []
 
       const observer = makeRunPurposeObserver({

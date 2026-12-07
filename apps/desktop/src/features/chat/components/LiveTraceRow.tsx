@@ -1,6 +1,12 @@
 import { BareButton } from "@/components/ui/Button";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
-import { foregroundRunControl, quietStartDelayMs, type LiveReadout } from "@/domain/run/liveStatus";
+import {
+  foregroundRunControl,
+  QUIET_THINKING_MS,
+  QUIET_WORKING_MS,
+  quietStartDelayMs,
+  type LiveReadout
+} from "@/domain/run/liveStatus";
 import clsx from "clsx";
 import { useState } from "react";
 import { useTimeout } from "@/lib/react/useTimeout";
@@ -122,23 +128,21 @@ export function LiveTraceRowView({
   const connected = surfaceConnected ?? foregroundConnected;
   const shown = connected ? readout : RECONNECTING_READOUT;
   const label = shown.text;
-  usePublishWorkingStripText(mirror, label);
 
-  const [startedAt] = useState(Date.now);
-  const [now, setNow] = useState(startedAt);
-  const [revealedFallback, setRevealedFallback] = useState(false);
+  const [elapsedMs, setElapsedMs] = useState(0);
   const [visible, setVisible] = useState(false);
   useTimeout(() => setVisible(true), APPEAR_DELAY_MS);
-  const quietDelay = revealedFallback ? null : quietStartDelayMs(shown.step);
-  const quietUntil = quietDelay !== null ? startedAt + quietDelay : null;
-  const quiet = quietUntil !== null && now < quietUntil;
   useTimeout(
-    () => {
-      setNow(Date.now());
-      setRevealedFallback(true);
-    },
-    quiet ? { at: quietUntil } : null
+    () =>
+      setElapsedMs((current) =>
+        Math.max(current, shown.step === "thinking" ? QUIET_WORKING_MS : QUIET_THINKING_MS)
+      ),
+    QUIET_THINKING_MS
   );
+  useTimeout(() => setElapsedMs(QUIET_WORKING_MS), QUIET_WORKING_MS);
+  const quietDelay = quietStartDelayMs(shown.step);
+  const quiet = quietDelay !== null && elapsedMs < quietDelay;
+  usePublishWorkingStripText(quiet ? undefined : mirror, label);
   return (
     <BareButton
       disabled={onOpen === undefined}

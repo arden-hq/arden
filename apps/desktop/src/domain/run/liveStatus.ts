@@ -94,8 +94,8 @@ export function primaryRunActivity(
   };
 }
 
-const QUIET_WORKING_MS = 5_000;
-const QUIET_THINKING_MS = 2_500;
+export const QUIET_WORKING_MS = 5_000;
+export const QUIET_THINKING_MS = 2_500;
 
 export function quietStartDelayMs(step: LiveReadout["step"]): number | null {
   if (step === "working") return QUIET_WORKING_MS;

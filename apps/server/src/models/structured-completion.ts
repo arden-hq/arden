@@ -144,12 +144,6 @@ const completedText = (message: CompletionResponse["message"]): string => {
         part.type === "text" && part.phase === "final_answer"
     )
     if (finalAnswers.length > 0) return finalAnswers.map((part) => part.text).join("\n")
-    const textParts = parts.filter(
-      (part): part is Extract<(typeof parts)[number], { readonly type: "text" }> =>
-        part.type === "text"
-    )
-    const last = textParts[textParts.length - 1]
-    if (last !== undefined) return last.text
   }
   return message.content ?? ""
 }

@@ -3,6 +3,7 @@ import type { SqlClient } from "effect/unstable/sql"
 import { ChatRunErrorCodeSchema } from "@arden-hq/protocol/effect/chat"
 import { DateTime, Effect, Schema } from "effect"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { RUN_ACTIVITY_TARGET } from "@arden-hq/protocol/chat"
 import { isTerminalRunStatus } from "@arden-hq/protocol/runs"
 
 import { JsonObjectSchema } from "../json.js"
@@ -386,6 +387,10 @@ const makeChatFinish = ({
             now,
             operation: "finish"
           })
+          const appliedPending = pending.messages.map((message) => ({
+            ...message,
+            applied_at: timestamp
+          }))
           const superseded = yield* supersedeMessagesInTransaction(sql, {
             sessionId: run.session_id,
             messageIds: valid.supersededMessageIds ?? [],
@@ -394,7 +399,7 @@ const makeChatFinish = ({
               ...(yield* appendMessagesInTransaction(
                 sql,
                 run.session_id,
-                [...appended, ...recoveredTools, ...news, ...pending.messages],
+                [...appended, ...recoveredTools, ...news, ...appliedPending],
                 timestamp,
                 "finish",
                 run.turn_id
@@ -446,15 +451,27 @@ const makeChatFinish = ({
                   )
                 )
               )
-          if (pending.messages.length > 0) {
+          if (appliedPending.length > 0) {
             yield* markPendingIngested(sql, run, timestamp, "finish")
-            yield* announceAnswers({ sql, sessionEvents, messages: pending.messages })
+            yield* announceAnswers({ sql, sessionEvents, messages: appliedPending })
             const nextAssistantMessageId = yield* nextId
             yield* sql`UPDATE chat_runs
               SET assistant_message_id = ${nextAssistantMessageId}, updated_at = ${timestamp}
               WHERE run_id = ${run.run_id}`
             const committed = yield* commitEvents([
-              ...pending.events,
+              ...pending.events.map((entry) => ({
+                ...entry,
+                event: { ...entry.event, applied_at: timestamp } satisfies ChatProjectionEvent
+              })),
+              {
+                event: {
+                  type: "run_activity",
+                  run_id: run.run_id,
+                  description: "",
+                  target: { kind: RUN_ACTIVITY_TARGET.run }
+                } satisfies ChatProjectionEvent,
+                runId: run.run_id
+              },
               {
                 event: { type: "transcript_changed" } satisfies ChatProjectionEvent,
                 runId: run.run_id

@@ -142,6 +142,7 @@ export interface RunPurposeObserver {
   readonly checkpoint: (messages: ReadonlyArray<ChatRunnerMessage>) => void
   readonly steer: (messages: ReadonlyArray<ChatRunnerMessage>) => void
   readonly work: (event: ToolStarted) => void
+  readonly finishTool: (toolId: string) => void
   readonly stop: () => void
 }
 
@@ -166,7 +167,10 @@ export const makeRunPurposeObserver = ({
   readonly callTimeoutMs?: number
   readonly now?: () => number
   readonly onTimeout?: () => void
-  readonly launch: (request: RunPurposeLaunchRequest, settled: (published: boolean) => void) => void
+  readonly launch: (
+    request: RunPurposeLaunchRequest,
+    settled: (outcome: "published" | "skipped" | "failed") => void
+  ) => void
 }): RunPurposeObserver => {
   let latest = messages
   let revision = 0
@@ -186,6 +190,7 @@ export const makeRunPurposeObserver = ({
   let timeoutTimer: Timer | undefined
   let stopped = false
   const seen = new Set<string>()
+  const completedTools = new Set<string>()
 
   const clearBeginTimer = (): void => {
     if (beginTimer === undefined) return
@@ -214,6 +219,15 @@ export const makeRunPurposeObserver = ({
 
   const start = (): void => {
     if (stopped || active !== undefined || pending === undefined) return
+    const activeBatch =
+      pending.batch.length === 0
+        ? pending.batch
+        : pending.batch.filter((call) => !completedTools.has(call.id))
+    if (pending.batch.length > 0 && activeBatch.length === 0) {
+      pending = undefined
+      clearCooldownTimer()
+      return
+    }
     if (!pending.immediate && lastLaunchedAt > 0) {
       const remaining = refreshCooldownMs - (now() - lastLaunchedAt)
       if (remaining > 0) {
@@ -237,7 +251,6 @@ export const makeRunPurposeObserver = ({
         timeoutTimer = undefined
         if (active !== controller) return
         active = undefined
-        lastLaunchedAt = 0
         controller.abort()
         onTimeout?.()
         start()
@@ -248,14 +261,17 @@ export const makeRunPurposeObserver = ({
         run: { ...run, signal: AbortSignal.any([run.signal, controller.signal]) },
         turnId,
         priorMessages,
-        batch: snapshot.batch,
-        unchanged: () => !stopped && snapshot.revision === revision
+        batch: activeBatch,
+        unchanged: () =>
+          !stopped &&
+          snapshot.revision === revision &&
+          (activeBatch.length === 0 || activeBatch.some((call) => !completedTools.has(call.id)))
       },
-      (published) => {
+      (outcome) => {
         if (active !== controller) return
         clearTimeoutTimer()
         active = undefined
-        if (!published) lastLaunchedAt = 0
+        if (outcome === "skipped") lastLaunchedAt = 0
         start()
       }
     )
@@ -323,14 +339,22 @@ export const makeRunPurposeObserver = ({
       for (const call of batch) seen.add(call.id)
       clearBeginTimer()
       began = true
-      if (!hasLaunchedToolBatch) {
-        hasLaunchedToolBatch = true
-        pending = { batch, revision, immediate: true }
-        start()
-        return
-      }
-      pending = { batch, revision, immediate: false }
+      const immediate = !hasLaunchedToolBatch || pending?.immediate === true
+      hasLaunchedToolBatch = true
+      pending = { batch, revision, immediate }
       start()
+    },
+    finishTool: (toolId) => {
+      if (stopped) return
+      completedTools.add(toolId)
+      if (
+        pending !== undefined &&
+        pending.batch.length > 0 &&
+        pending.batch.every((call) => completedTools.has(call.id))
+      ) {
+        pending = undefined
+        clearCooldownTimer()
+      }
     },
     stop
   }
@@ -397,7 +421,7 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
       },
       launch: (request, settled) => {
         void runPromise(host.scheduleRunPurpose({ ...request, settled })).catch(() =>
-          settled(false)
+          settled("failed")
         )
       }
     })
@@ -653,6 +677,8 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
                   ))
               )
                 purpose?.work(output)
+              else if (output._tag === AGENT_EVENT_TAG.toolCompleted && !output.parent_id)
+                purpose?.finishTool(output.tool_id)
             } else {
               loopResult = output
             }

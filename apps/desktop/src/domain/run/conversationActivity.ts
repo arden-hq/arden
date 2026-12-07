@@ -47,6 +47,7 @@ export type ConversationLiveSubject =
       readonly kind: "own";
       readonly runId: string;
       readonly purpose: string | null;
+      readonly hasSnapshot: boolean;
       readonly activeTools: boolean;
       readonly delegated: ReturnType<typeof delegatedWorkState>;
     }
@@ -55,6 +56,7 @@ export type ConversationLiveSubject =
       readonly childSessionId: string;
       readonly runId: string | null;
       readonly purpose: string | null;
+      readonly hasSnapshot: boolean;
       readonly fallbackPurpose: string | null;
       readonly delegated: NonNullable<ReturnType<typeof delegatedWorkState>>;
     };
@@ -99,6 +101,7 @@ export function conversationActivity({
       kind: "own",
       runId,
       purpose: own?.purpose ?? null,
+      hasSnapshot: own !== undefined,
       activeTools: true,
       delegated
     };
@@ -106,15 +109,14 @@ export function conversationActivity({
   if (delegated !== undefined) {
     const child = pickDelegatedAgent(agents, delegated);
     if (child !== undefined) {
-      const childPurpose =
-        child.currentActivity?.run_id === child.activeRunId
-          ? (child.currentActivity?.purpose ?? null)
-          : null;
+      const hasChildSnapshot = child.currentActivity?.run_id === child.activeRunId;
+      const childPurpose = hasChildSnapshot ? (child.currentActivity?.purpose ?? null) : null;
       return {
         kind: "delegated",
         childSessionId: child.childSessionId ?? child.taskId,
         runId: child.activeRunId ?? null,
         purpose: childPurpose,
+        hasSnapshot: hasChildSnapshot,
         fallbackPurpose: own?.purpose ?? null,
         delegated
       };
@@ -125,6 +127,7 @@ export function conversationActivity({
       kind: "own",
       runId,
       purpose: own?.purpose ?? null,
+      hasSnapshot: own !== undefined,
       activeTools: false,
       delegated: undefined
     };

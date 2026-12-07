@@ -141,6 +141,7 @@ test("conversationActivity surfaces leaf child purpose and prioritizes blocked c
     childSessionId: "research",
     runId: "research-run",
     purpose: "Checking Gmail",
+    hasSnapshot: true,
     fallbackPurpose: null,
     delegated: "running"
   });
@@ -158,6 +159,7 @@ test("conversationActivity surfaces leaf child purpose and prioritizes blocked c
     childSessionId: "approver",
     runId: "approver-run",
     purpose: "Sending reply",
+    hasSnapshot: true,
     fallbackPurpose: null,
     delegated: "waiting"
   });
