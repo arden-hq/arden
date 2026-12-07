@@ -35,6 +35,7 @@ import { sleep } from "@arden-hq/std/sleep"
 import { after, type Timer } from "@arden-hq/std/timer"
 import { Option, Predicate, Schema } from "effect"
 import { RELAY_COMMAND_STATE, type PushTarget } from "../persistence/relay/store.js"
+import { HealthSyncPayloadSchema } from "../persistence/health/store.js"
 import { currentMillis } from "../runtime/clock.js"
 import {
   sessionChatModel,
@@ -173,6 +174,10 @@ const CommandSchema = Schema.Union([
     args: Schema.Struct({
       space_ids: Schema.Array(Id).check(Schema.isMaxLength(500))
     })
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(COMMAND_KIND.sync_health),
+    args: HealthSyncPayloadSchema
   })
 ])
 
@@ -256,6 +261,7 @@ export const runCommand = async (
         | typeof COMMAND_KIND.register_push
         | typeof COMMAND_KIND.set_keep_awake
         | typeof COMMAND_KIND.set_muted_spaces
+        | typeof COMMAND_KIND.sync_health
     }
   >
 ): Promise<CommandOutcome> => {
@@ -650,6 +656,29 @@ export class PhoneSession {
     if (command.kind === COMMAND_KIND.set_muted_spaces) {
       await this.#setMutedSpaces(command.args.space_ids)
       this.#ack(message.cid, { state: COMMAND_ACK_STATE.done, result: null })
+      return
+    }
+    if (command.kind === COMMAND_KIND.sync_health) {
+      const response = await this.#loopback
+        .request({
+          method: "POST",
+          path: "/mobile/health/sync",
+          body: { device_id: this.dev, ...command.args }
+        })
+        .catch((cause: unknown) => {
+          this.#log("warning", "Phone health sync failed", { cause: errorMessage(cause) })
+          return undefined
+        })
+      this.#ack(
+        message.cid,
+        response !== undefined && ok(response)
+          ? { state: COMMAND_ACK_STATE.done, result: response.body }
+          : rejected(
+              response === undefined
+                ? FALLBACK_FAILURE
+                : failureMessage("/mobile/health/sync", response)
+            )
+      )
       return
     }
     this.#running.add(message.cid)

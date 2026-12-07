@@ -29,6 +29,7 @@ import { workTools } from "./work.js"
 import { taskTools } from "./task-tools.js"
 import { taskContractTools } from "./task-contract-tools.js"
 import { connectionItemTools } from "./connection-items.js"
+import { healthTools } from "./health.js"
 import { shellTools } from "./exec-command.js"
 import { fileTools } from "./files-write.js"
 import { webFetchTools } from "./web-fetch.js"
@@ -105,6 +106,7 @@ export const builtinTools = Effect.all([
   taskTools,
   taskContractTools,
   connectionItemTools,
+  healthTools,
   researchEvidenceTools,
   onboardingTools
 ]).pipe(Effect.map((groups): ReadonlyArray<ServerTool> => groups.flat()))

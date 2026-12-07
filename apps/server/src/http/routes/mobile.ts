@@ -20,6 +20,11 @@ import { conversationLookupKeys, conversationPage } from "../../mobile/conversat
 import { type PhoneHome } from "../../mobile/places.js"
 import { isSpaceHome, looseChats, mobileSpace } from "../../mobile/spaces.js"
 import { AnswerBlockStore } from "../../persistence/answer-blocks/store.js"
+import {
+  HealthStore,
+  MobileHealthSyncRequestSchema,
+  MobileHealthSyncResponseSchema
+} from "../../persistence/health/store.js"
 import { InboxStore } from "../../persistence/inbox/store.js"
 import type { JsonObject } from "../../persistence/json.js"
 import { RunQueries } from "../../persistence/runs/queries.js"
@@ -34,7 +39,15 @@ import { WorkStore } from "../../persistence/work/store.js"
 import { type TaskRecord } from "../../persistence/work/task-record.js"
 import { nameText, runIsActive, spaceIdOf } from "../../sessions/session-states.js"
 import { ServerToolRegistry } from "../../tools/registry.js"
-import { badRequest, HttpReplyError, internalError, notFound } from "../errors.js"
+import {
+  badRequest,
+  forbidden,
+  HttpReplyError,
+  internalError,
+  notFound,
+  storeErrorToHttp
+} from "../errors.js"
+import { LOCAL_CALLER, LocalCaller } from "../middleware/local-only.js"
 import { defineRoutes } from "../route.js"
 import { listedSessionToWire } from "../wire/sessions.js"
 
@@ -47,6 +60,7 @@ export const mobileRoutes = defineRoutes(
     const sessions = yield* SessionStore
     const spaces = yield* SpaceStore
     const answerBlocks = yield* AnswerBlockStore
+    const health = yield* HealthStore
     const inbox = yield* InboxStore
     const runs = yield* RunQueries
     const work = yield* WorkStore
@@ -271,7 +285,26 @@ export const mobileRoutes = defineRoutes(
       }
     })
 
-    return { homeView, spacesView, conversationView }
+    const syncHealth = Effect.fn("MobileRoutes.syncHealth")(function* (
+      payload: typeof MobileHealthSyncRequestSchema.Type
+    ) {
+      const caller = yield* LocalCaller
+      if (caller !== LOCAL_CALLER.phone && caller !== LOCAL_CALLER.desktop)
+        return yield* forbidden()
+      const receipt = yield* health
+        .upsertSync({
+          deviceId: payload.device_id,
+          enabled: payload.enabled,
+          days: payload.days
+        })
+        .pipe(Effect.mapError(storeErrorToHttp))
+      return {
+        synced_days: receipt.syncedDays,
+        last_synced_at: receipt.lastSyncedAt
+      }
+    })
+
+    return { homeView, spacesView, conversationView, syncHealth }
   }),
   (r) => [
     r.get("/mobile/home", { success: MobileHomeSchema }, (_req, { homeView }) => homeView()),
@@ -294,6 +327,14 @@ export const mobileRoutes = defineRoutes(
             return error instanceof Error ? internalError(error) : error
           })
         )
+    ),
+    r.post(
+      "/mobile/health/sync",
+      {
+        success: MobileHealthSyncResponseSchema,
+        payload: MobileHealthSyncRequestSchema
+      },
+      ({ payload }, { syncHealth }) => syncHealth(payload)
     )
   ]
 )

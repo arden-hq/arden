@@ -22,6 +22,7 @@ import { communicationSchemaSection } from "./sections/communication.js"
 import { relaySchemaSection } from "./sections/relay.js"
 import { dataBackfillsSchemaSection } from "./sections/data-backfills.js"
 import { connectionItemsSchemaSection } from "./sections/connection-items.js"
+import { healthSchemaSection } from "./sections/health.js"
 import { taskContractSchemaSection } from "./sections/task-contract.js"
 
 import { browserProceduresSchemaSection } from "./sections/browser-procedures.js"
@@ -51,6 +52,7 @@ const sections = [
   relaySchemaSection,
   dataBackfillsSchemaSection,
   connectionItemsSchemaSection,
+  healthSchemaSection,
   workHistorySchemaSection,
   contextHistorySchemaSection,
   authorityHistorySchemaSection,

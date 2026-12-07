@@ -267,6 +267,12 @@ export const tableTells = {
   connection_item_threads: { silent: pipeline },
   event_threads: { silent: pipeline },
   signal_event_switches: { silent: ownSetting },
+  health_daily_summaries: {
+    silent: "Synced Apple Health rollups are read on demand by built-in health tools."
+  },
+  health_sync_state: {
+    silent: "Apple Health sync metadata is read on demand by built-in health tools."
+  },
   space_task_mutation_links: { silent: history },
   space_task_revisions: { silent: history },
   space_mutation_links: { silent: history },
