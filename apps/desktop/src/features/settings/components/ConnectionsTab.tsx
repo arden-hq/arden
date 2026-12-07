@@ -1,3 +1,4 @@
+import type { AppleAppsStateWire } from "@arden-hq/protocol/apple-apps";
 import type { GoogleAccountListWire, GoogleServiceId } from "@arden-hq/protocol/google";
 import type {
   GitHubConnectionState,
@@ -8,6 +9,7 @@ import type {
 import { countOf, quoted } from "@arden-hq/std/count";
 import { useState, type ReactNode } from "react";
 import { resumePausedConnections } from "@/actions/connections";
+import { getAppleAppsState } from "@/api/appleApps";
 import { invalidateEventCatalog } from "@/api/eventCatalog";
 import { listGoogleAccounts } from "@/api/google";
 import { getGitHubConnection, listMcpPresets, listMcpServers } from "@/api/mcp";
@@ -19,6 +21,7 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { TabPanels } from "@/components/ui/TabPanels";
 import { createTabs } from "@/components/ui/Tabs";
 import { Toolbar } from "@/components/ui/Toolbar";
+import { AppleAppsSection } from "@/features/settings/components/AppleAppsSection";
 import { GoogleConnectionManage } from "@/features/settings/components/GoogleConnectionManage";
 import { GoogleServiceRow } from "@/features/settings/components/GoogleServiceCard";
 import { ConnectionActions } from "@/features/settings/components/mcp/connectionStatus";
@@ -36,6 +39,11 @@ import {
 } from "@/features/settings/components/SettingsPage";
 import { GOOGLE_SERVICE_META, GOOGLE_SERVICES } from "@/actions/googleSetup";
 import { isCustomServer, isServerOfPreset, serverDetailText } from "@/actions/mcpSetup";
+import {
+  APPLE_APPS_QUERY_KEY,
+  deriveAppleAppsVisibility,
+  filterAppleApps
+} from "@/features/settings/lib/appleApps";
 import { SIGNALS_QUERY_KEY } from "@/features/settings/lib/connectionEvents";
 import {
   CATALOG_CATEGORY_ALL,
@@ -107,11 +115,26 @@ export function ConnectionsTab(): React.JSX.Element {
     },
     queryClient
   );
+  const appleAppsRead = useQuery(
+    {
+      queryKey: APPLE_APPS_QUERY_KEY,
+      queryFn: () => getAppleAppsState()
+    },
+    queryClient
+  );
   const { google, github } = read.data ?? {};
   const presets = read.data?.presets ?? [];
   const sharedServers = mcpServersRemote.useValue();
   const servers = sharedServers ?? read.data?.servers ?? [];
   const error = read.isFetching || read.error === null ? null : userErrorText(read.error);
+  const appleAppsError =
+    appleAppsRead.isFetching || appleAppsRead.error === null
+      ? null
+      : userErrorText(appleAppsRead.error);
+  const refreshAppleApps = async (): Promise<void> => {
+    const next = await getAppleAppsState({ refresh: true });
+    queryClient.setQueryData<AppleAppsStateWire>(APPLE_APPS_QUERY_KEY, next);
+  };
   const refresh = () => read.refetch();
   const [view, setView] = useState<View>({ kind: "list" });
   const [query, setQuery] = useState("");
@@ -121,6 +144,7 @@ export function ConnectionsTab(): React.JSX.Element {
   const refreshWhenVisible = useLatest(() => {
     if (!isWindowPresented()) return;
     void refresh();
+    void refreshAppleApps().catch(() => undefined);
   });
   useEventListener(window, "focus", () => refreshWhenVisible.current());
   useSubscription(
@@ -136,6 +160,22 @@ export function ConnectionsTab(): React.JSX.Element {
   const visibleGoogle = GOOGLE_SERVICES.filter((s) =>
     matches(needle, [s, GOOGLE_SERVICE_META[s].label, GOOGLE_SERVICE_META[s].subtitle])
   );
+  const appleVisibility =
+    appleAppsRead.data === undefined
+      ? { kind: "hidden" as const }
+      : deriveAppleAppsVisibility(appleAppsRead.data, needle);
+  const showAppleError =
+    appleAppsRead.data === undefined &&
+    appleAppsError !== null &&
+    filterAppleApps(needle).length > 0;
+  let appleVisibleCount = 0;
+  if (appleVisibility.kind === "apps") {
+    appleVisibleCount = appleVisibility.apps.length;
+  } else if (appleVisibility.kind === "unavailable") {
+    appleVisibleCount = appleVisibility.matchedCount;
+  } else if (showAppleError) {
+    appleVisibleCount = 1;
+  }
   const { connected: allConnectedPresets } = splitPresetsByConnection(presets, servers, github);
   const visiblePresets = presets.filter((p) => matches(needle, [p.id, p.title, p.description]));
   const { connected: connectedPresets, available: availablePresets } = splitPresetsByConnection(
@@ -160,7 +200,8 @@ export function ConnectionsTab(): React.JSX.Element {
         serverDetailText(s)
       ])
     );
-  const visibleCount = visibleGoogle.length + visiblePresets.length + visibleCustom.length;
+  const visibleCount =
+    visibleGoogle.length + appleVisibleCount + visiblePresets.length + visibleCustom.length;
   const hasConnectedPresets = allConnectedPresets.length > 0;
   const back = () => setView({ kind: "list" });
   const changed = async () => {
@@ -279,6 +320,25 @@ export function ConnectionsTab(): React.JSX.Element {
                 }
               />
             </SettingsRows>
+          </Section>
+        )}
+        {appleAppsRead.data !== undefined && (
+          <AppleAppsSection
+            state={appleAppsRead.data}
+            needle={needle}
+            onStateChange={(next) =>
+              queryClient.setQueryData<AppleAppsStateWire>(APPLE_APPS_QUERY_KEY, next)
+            }
+            onRefresh={refreshAppleApps}
+          />
+        )}
+        {showAppleError && appleAppsError !== null && (
+          <Section label="Apple apps">
+            <SettingsError
+              title="Couldn’t load Apple apps"
+              message={appleAppsError}
+              onRetry={() => void appleAppsRead.refetch()}
+            />
           </Section>
         )}
         {connectedPresets.length > 0 && (

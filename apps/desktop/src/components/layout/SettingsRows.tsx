@@ -43,11 +43,13 @@ export function SettingRow({
 export function DependentSettingRow({
   title,
   tag,
+  detail,
   control,
   lead
 }: {
   title: string;
   tag?: ReactNode;
+  detail?: ReactNode;
   control: ReactNode;
   lead?: ReactNode;
 }): React.JSX.Element {
@@ -59,6 +61,7 @@ export function DependentSettingRow({
       lead={lead}
       label={title}
       tag={tag == null ? undefined : <Badge variant="ghost">{tag}</Badge>}
+      detail={detail}
       end={{ kind: "value", node: control }}
     />
   );
