@@ -43,7 +43,7 @@ arden-apple \(VERSION): Calendar, Reminders, Contacts, Notes and Messages on thi
   arden-apple notes append ID --body TEXT [--format plain|html]
   arden-apple notes update ID [--title TEXT] --body TEXT [--format plain|html]
   arden-apple messages chats [--query TEXT] [--limit N]
-  arden-apple messages read CHAT_ID [--before WHEN] [--limit N]
+  arden-apple messages read CHAT_ID [--before WHEN] [--before-rowid N] [--limit N]
   arden-apple messages search QUERY [--chat CHAT_ID] [--from WHEN] [--to WHEN] [--limit N]
   arden-apple messages since --rowid N [--limit N] [--include-self]
   arden-apple messages since --head
@@ -53,7 +53,7 @@ arden-apple \(VERSION): Calendar, Reminders, Contacts, Notes and Messages on thi
 WHEN is 2026-11-18 (a day), 2026-11-18T09:30 (this Mac's time zone) or 2026-11-18T09:30:00+01:00.
 RULE is daily, weekly, monthly or yearly. LEVEL is none, low, medium or high.
 SPEC is a JSON object or comma-separated pairs (calendar=act,reminders=act,contacts=read,notes=off,messages=off).
-An empty value clears a field on update: --location "" or --due "".
+Any command also accepts --modes SPEC. An empty value clears a field on update: --location "" or --due "".
 """
 
 struct Failure: Error {
@@ -145,9 +145,28 @@ struct Arguments {
 struct Moment {
   let date: Date
   let dayOnly: Bool
+  let referenceNanoseconds: Int64
 }
 
 let calendar = Calendar.current
+
+func referenceNanoseconds(wholeSeconds: Int64, subsecondNanoseconds: Int64) -> Int64 {
+  let (mul, mulOverflow) = wholeSeconds.multipliedReportingOverflow(by: 1_000_000_000)
+  if mulOverflow {
+    return wholeSeconds >= 0 ? Int64.max : Int64.min
+  }
+  let (sum, addOverflow) = mul.addingReportingOverflow(subsecondNanoseconds)
+  if addOverflow {
+    return subsecondNanoseconds >= 0 ? Int64.max : Int64.min
+  }
+  return sum
+}
+
+func parseFractionalNanoseconds(_ digits: Substring) -> Int64 {
+  let prefix = String(digits.prefix(9))
+  let padded = prefix + String(repeating: "0", count: max(0, 9 - prefix.count))
+  return Int64(padded) ?? 0
+}
 
 func localFormatter(_ format: String) -> DateFormatter {
   let formatter = DateFormatter()
@@ -163,9 +182,10 @@ func parseMoment(_ text: String, option: String) throws -> Moment {
     message:
       "--\(option) \"\(text)\" is not a time. Use 2026-11-18, 2026-11-18T09:30 or 2026-11-18T09:30:00+01:00."
   )
-  let local = #"^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2}))?)?$"#
+  let local = #"^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?$"#
   if let match = text.range(of: local, options: .regularExpression), match == text.startIndex..<text.endIndex {
-    let numbers = text.split(whereSeparator: { "-T:".contains($0) }).compactMap { Int($0) }
+    let mainAndFrac = text.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+    let numbers = mainAndFrac[0].split(whereSeparator: { "-T:".contains($0) }).compactMap { Int($0) }
     var parts = DateComponents()
     parts.year = numbers[0]
     parts.month = numbers[1]
@@ -176,19 +196,64 @@ func parseMoment(_ text: String, option: String) throws -> Moment {
       parts.second = numbers.count > 5 ? numbers[5] : 0
     }
     // Built from parts: where daylight saving skips the time, Calendar gives the next real one.
-    guard let date = calendar.date(from: parts) else { throw fault }
-    let back = calendar.dateComponents([.year, .month, .day], from: date)
+    guard let baseDate = calendar.date(from: parts) else { throw fault }
+    let back = calendar.dateComponents([.year, .month, .day], from: baseDate)
     guard back.year == parts.year, back.month == parts.month, back.day == parts.day,
       (parts.hour ?? 0) < 24, (parts.minute ?? 0) < 60, (parts.second ?? 0) < 60
     else { throw fault }
-    return Moment(date: date, dayOnly: numbers.count == 3)
+    let subsecNs = mainAndFrac.count > 1 ? parseFractionalNanoseconds(mainAndFrac[1]) : 0
+    let wholeSec = Int64(baseDate.timeIntervalSinceReferenceDate.rounded())
+    let date = subsecNs == 0
+      ? baseDate
+      : Date(timeIntervalSinceReferenceDate: Double(wholeSec) + Double(subsecNs) / 1_000_000_000.0)
+    return Moment(
+      date: date,
+      dayOnly: numbers.count == 3,
+      referenceNanoseconds: referenceNanoseconds(wholeSeconds: wholeSec, subsecondNanoseconds: subsecNs)
+    )
+  }
+  let zonedPattern = #"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})$"#
+  if let regex = try? NSRegularExpression(pattern: zonedPattern),
+    let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+    let baseRange = Range(match.range(at: 1), in: text),
+    let tzRange = Range(match.range(at: 3), in: text)
+  {
+    let wholeText = String(text[baseRange]) + String(text[tzRange])
+    let zoned = ISO8601DateFormatter()
+    zoned.formatOptions = [.withInternetDateTime]
+    if let baseDate = zoned.date(from: wholeText) {
+      let subsecNs: Int64
+      if match.range(at: 2).location != NSNotFound, let fracRange = Range(match.range(at: 2), in: text) {
+        subsecNs = parseFractionalNanoseconds(text[fracRange])
+      } else {
+        subsecNs = 0
+      }
+      let wholeSec = Int64(baseDate.timeIntervalSinceReferenceDate.rounded())
+      let date = subsecNs == 0
+        ? baseDate
+        : Date(timeIntervalSinceReferenceDate: Double(wholeSec) + Double(subsecNs) / 1_000_000_000.0)
+      return Moment(
+        date: date,
+        dayOnly: false,
+        referenceNanoseconds: referenceNanoseconds(wholeSeconds: wholeSec, subsecondNanoseconds: subsecNs)
+      )
+    }
   }
   let zoned = ISO8601DateFormatter()
   for options: ISO8601DateFormatter.Options in [
     [.withInternetDateTime], [.withInternetDateTime, .withFractionalSeconds]
   ] {
     zoned.formatOptions = options
-    if let date = zoned.date(from: text) { return Moment(date: date, dayOnly: false) }
+    if let date = zoned.date(from: text) {
+      let secs = date.timeIntervalSinceReferenceDate
+      let wholeSec = Int64(floor(secs))
+      let subsecNs = Int64(((secs - Double(wholeSec)) * 1_000_000_000.0).rounded())
+      return Moment(
+        date: date,
+        dayOnly: false,
+        referenceNanoseconds: referenceNanoseconds(wholeSeconds: wholeSec, subsecondNanoseconds: subsecNs)
+      )
+    }
   }
   throw fault
 }
@@ -1024,12 +1089,19 @@ func extractModesArg(_ tokens: [String]) throws -> ([String: AppMode]?, [String]
 
 // MARK: FDA & Automation Status Probes
 
+func userHomePath() -> String {
+  if let envHome = ProcessInfo.processInfo.environment["HOME"], !envHome.isEmpty {
+    return envHome
+  }
+  return FileManager.default.homeDirectoryForCurrentUser.path
+}
+
 func messagesDbPath() -> String {
-  "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Messages/chat.db"
+  "\(userHomePath())/Library/Messages/chat.db"
 }
 
 func notesDbPath() -> String {
-  "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite"
+  "\(userHomePath())/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite"
 }
 
 func probeReadablePath(_ path: String) -> String {
@@ -1140,10 +1212,31 @@ func openReadOnlySQLite(path: String, appLabel: String) throws -> OpaquePointer 
 
 func prepareStmt(_ db: OpaquePointer, _ sql: String) throws -> OpaquePointer {
   var stmt: OpaquePointer? = nil
-  guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let prepared = stmt else {
-    throw Failure(code: "failed", message: "SQLite query failed: \(String(cString: sqlite3_errmsg(db))).")
+  let rc = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
+  guard rc == SQLITE_OK, let prepared = stmt else {
+    let errText = String(cString: sqlite3_errmsg(db))
+    if rc == SQLITE_BUSY || rc == SQLITE_LOCKED {
+      throw Failure(code: "busy", message: "SQLite database is locked or busy: \(errText).")
+    }
+    throw Failure(code: "failed", message: "SQLite query failed (\(rc)): \(errText).")
   }
   return prepared
+}
+
+func stepStmt(_ db: OpaquePointer, _ stmt: OpaquePointer) throws -> Bool {
+  let rc = sqlite3_step(stmt)
+  switch rc {
+  case SQLITE_ROW:
+    return true
+  case SQLITE_DONE:
+    return false
+  case SQLITE_BUSY, SQLITE_LOCKED:
+    let errText = String(cString: sqlite3_errmsg(db))
+    throw Failure(code: "busy", message: "SQLite database is locked or busy: \(errText).")
+  default:
+    let errText = String(cString: sqlite3_errmsg(db))
+    throw Failure(code: "failed", message: "SQLite query failed (\(rc)): \(errText).")
+  }
 }
 
 func bindText(_ stmt: OpaquePointer, _ index: Int32, _ value: String) {
@@ -1184,11 +1277,11 @@ func colBlob(_ stmt: OpaquePointer, _ col: Int32) -> Data? {
   return Data(bytes: ptr, count: count)
 }
 
-func tableColumns(_ db: OpaquePointer, table: String) -> Set<String> {
+func tableColumns(_ db: OpaquePointer, table: String) throws -> Set<String> {
   var columns: Set<String> = []
-  guard let stmt = try? prepareStmt(db, "PRAGMA table_info(\(table));") else { return columns }
+  let stmt = try prepareStmt(db, "PRAGMA table_info(\(table));")
   defer { sqlite3_finalize(stmt) }
-  while sqlite3_step(stmt) == SQLITE_ROW {
+  while try stepStmt(db, stmt) {
     if let name = colText(stmt, 1) {
       columns.insert(name)
     }
@@ -1623,7 +1716,7 @@ struct NoteStoreSchema {
     var storeUUID = "local"
     if let stmt = try? prepareStmt(db, "SELECT Z_UUID FROM Z_METADATA LIMIT 1;") {
       defer { sqlite3_finalize(stmt) }
-      if sqlite3_step(stmt) == SQLITE_ROW, let uuid = colText(stmt, 0), !uuid.isEmpty {
+      if (try? stepStmt(db, stmt)) == true, let uuid = colText(stmt, 0), !uuid.isEmpty {
         storeUUID = uuid
       }
     }
@@ -1634,7 +1727,7 @@ struct NoteStoreSchema {
       "SELECT Z_NAME, Z_ENT FROM Z_PRIMARYKEY WHERE Z_NAME IN ('ICNote', 'ICFolder', 'ICAccount');"
     )
     defer { sqlite3_finalize(entStmt) }
-    while sqlite3_step(entStmt) == SQLITE_ROW {
+    while try stepStmt(db, entStmt) {
       if let name = colText(entStmt, 0), let ent = colInt64(entStmt, 1) {
         entByName[name] = ent
       }
@@ -1643,9 +1736,9 @@ struct NoteStoreSchema {
       throw Failure(code: "failed", message: "Unsupported Apple Notes database schema.")
     }
 
-    let cols = tableColumns(db, table: "ZICCLOUDSYNCINGOBJECT")
+    let cols = try tableColumns(db, table: "ZICCLOUDSYNCINGOBJECT")
     let pick: ([String]) -> String? = { candidates in candidates.first { cols.contains($0) } }
-    let noteDataCols = tableColumns(db, table: "ZICNOTEDATA")
+    let noteDataCols = try tableColumns(db, table: "ZICNOTEDATA")
 
     return NoteStoreSchema(
       storeUUID: storeUUID,
@@ -1729,7 +1822,7 @@ func notesFoldersSQLite() throws -> [[String: Any]] {
   bindInt64(stmt, 2, schema.folderEnt)
 
   var folders: [[String: Any]] = []
-  while sqlite3_step(stmt) == SQLITE_ROW {
+  while try stepStmt(db, stmt) {
     guard let pk = colInt64(stmt, 0) else { continue }
     let name = colText(stmt, 1) ?? ""
     if name.isEmpty { continue }
@@ -1751,7 +1844,7 @@ func resolveFolderPK(_ db: OpaquePointer, schema: NoteStoreSchema, ref: String) 
     defer { sqlite3_finalize(stmt) }
     bindInt64(stmt, 1, schema.folderEnt)
     bindInt64(stmt, 2, pk)
-    if sqlite3_step(stmt) == SQLITE_ROW { return pk }
+    if try stepStmt(db, stmt) { return pk }
   }
   if schema.hasIdentifier {
     let stmt = try prepareStmt(
@@ -1759,7 +1852,7 @@ func resolveFolderPK(_ db: OpaquePointer, schema: NoteStoreSchema, ref: String) 
     defer { sqlite3_finalize(stmt) }
     bindInt64(stmt, 1, schema.folderEnt)
     bindText(stmt, 2, ref)
-    if sqlite3_step(stmt) == SQLITE_ROW, let pk = colInt64(stmt, 0) { return pk }
+    if try stepStmt(db, stmt), let pk = colInt64(stmt, 0) { return pk }
   }
   throw Failure(
     code: "not_found",
@@ -1862,7 +1955,7 @@ func notesListSQLite(_ arguments: Arguments) throws -> [String: Any] {
   var hasMore = false
   let hasQuery = query != nil && !query!.isEmpty
 
-  while sqlite3_step(stmt) == SQLITE_ROW {
+  while try stepStmt(db, stmt) {
     guard let pk = colInt64(stmt, 0) else { continue }
     let title = colText(stmt, 1) ?? ""
     let snippet = colText(stmt, 2)
@@ -2005,7 +2098,7 @@ func notesGetSQLite(_ noteRef: String) throws -> [String: Any] {
     bindText(stmt, 2, noteRef)
   }
 
-  guard sqlite3_step(stmt) == SQLITE_ROW, let pk = colInt64(stmt, 0) else {
+  guard try stepStmt(db, stmt), let pk = colInt64(stmt, 0) else {
     throw Failure(
       code: "not_found",
       message: "No note has this id. Search again with `arden-apple notes list` and use the id it returns."
@@ -2438,11 +2531,40 @@ func runNotes(_ verb: String, _ arguments: Arguments) throws -> Any {
 
 // MARK: Messages
 
-func appleMessageDate(_ raw: Int64?) -> Date? {
+func appleMessageDateNs(_ raw: Int64?) -> Int64? {
   guard let raw = raw, raw != 0 else { return nil }
-  let seconds = abs(raw) > 1_000_000_000_000 ? Double(raw) / 1_000_000_000.0 : Double(raw)
-  return Date(timeIntervalSinceReferenceDate: seconds)
+  if abs(raw) > 1_000_000_000_000 {
+    return raw
+  }
+  let (ns, overflow) = raw.multipliedReportingOverflow(by: 1_000_000_000)
+  return overflow ? nil : ns
 }
+
+func stampMessageDate(_ raw: Int64?) -> String? {
+  guard let ns = appleMessageDateNs(raw) else { return nil }
+  var wholeSec = ns / 1_000_000_000
+  var remNs = ns % 1_000_000_000
+  if remNs < 0 {
+    wholeSec -= 1
+    remNs += 1_000_000_000
+  }
+  let base = stamp(Date(timeIntervalSinceReferenceDate: Double(wholeSec)))
+  guard remNs > 0 else { return base }
+  let padded = String(format: "%09lld", remNs)
+  var trimmed = padded
+  while trimmed.count > 3 && trimmed.hasSuffix("0") {
+    trimmed.removeLast()
+  }
+  if let tIndex = base.firstIndex(of: "T"),
+    let tzIndex = base[tIndex...].firstIndex(where: { $0 == "Z" || $0 == "+" || $0 == "-" })
+  {
+    return "\(base[..<tzIndex]).\(trimmed)\(base[tzIndex...])"
+  }
+  return base
+}
+
+let MESSAGE_DATE_NS_EXPR =
+  "(CASE WHEN ABS(COALESCE(m.date, 0)) > 1000000000000 THEN m.date ELSE COALESCE(m.date, 0) * 1000000000 END)"
 
 func resolveMessageText(text: String?, attributedBody: Data?) -> String {
   if let text = text {
@@ -2483,8 +2605,17 @@ struct PassiveContactLookup {
   private var byPhoneDigits: [String: String] = [:]
   private var byLast10Digits: [String: String] = [:]
 
-  /// Reads Contacts only when already authorized; never prompts for access.
-  static func loadIfAuthorized() -> PassiveContactLookup {
+  static func shouldLoad(modes: [String: AppMode]?) -> Bool {
+    guard let modes = modes else { return true }
+    return allowsOperation(app: "contacts", readOnly: true, modes: modes)
+  }
+
+  /// Reads Contacts only when Contacts mode allows reading and macOS access is already authorized;
+  /// never prompts for access.
+  static func loadIfAuthorized(modes: [String: AppMode]? = nil) -> PassiveContactLookup {
+    guard shouldLoad(modes: modes) else {
+      return PassiveContactLookup()
+    }
     guard CNContactStore.authorizationStatus(for: .contacts).rawValue == 3 else {
       return PassiveContactLookup()
     }
@@ -2532,7 +2663,7 @@ struct PassiveContactLookup {
   }
 }
 
-func chatParticipants(_ db: OpaquePointer, chatRowId: Int64) -> [String] {
+func chatParticipants(_ db: OpaquePointer, chatRowId: Int64) throws -> [String] {
   var handles: [String] = []
   let sql = """
     SELECT h.id
@@ -2541,10 +2672,10 @@ func chatParticipants(_ db: OpaquePointer, chatRowId: Int64) -> [String] {
     WHERE chj.chat_id = ?1
     ORDER BY h.ROWID ASC;
     """
-  guard let stmt = try? prepareStmt(db, sql) else { return handles }
+  let stmt = try prepareStmt(db, sql)
   defer { sqlite3_finalize(stmt) }
   bindInt64(stmt, 1, chatRowId)
-  while sqlite3_step(stmt) == SQLITE_ROW {
+  while try stepStmt(db, stmt) {
     if let id = colText(stmt, 0), !id.isEmpty {
       handles.append(id)
     }
@@ -2570,7 +2701,7 @@ func resolveChatDisplayName(
   return ""
 }
 
-func messageAttachments(_ db: OpaquePointer, messageRowId: Int64) -> [[String: Any]] {
+func messageAttachments(_ db: OpaquePointer, messageRowId: Int64) throws -> [[String: Any]] {
   var items: [[String: Any]] = []
   let sql = """
     SELECT a.transfer_name, a.filename, a.mime_type, a.total_bytes
@@ -2578,10 +2709,10 @@ func messageAttachments(_ db: OpaquePointer, messageRowId: Int64) -> [[String: A
     JOIN attachment a ON a.ROWID = maj.attachment_id
     WHERE maj.message_id = ?1;
     """
-  guard let stmt = try? prepareStmt(db, sql) else { return items }
+  let stmt = try prepareStmt(db, sql)
   defer { sqlite3_finalize(stmt) }
   bindInt64(stmt, 1, messageRowId)
-  while sqlite3_step(stmt) == SQLITE_ROW {
+  while try stepStmt(db, stmt) {
     let transfer = colText(stmt, 0)
     let rawPath = colText(stmt, 1)
     let filename = (transfer != nil && !transfer!.isEmpty)
@@ -2596,12 +2727,12 @@ func messageAttachments(_ db: OpaquePointer, messageRowId: Int64) -> [[String: A
   return items
 }
 
-func messagesChats(_ arguments: Arguments) throws -> [String: Any] {
+func messagesChats(_ arguments: Arguments, modes: [String: AppMode]? = nil) throws -> [String: Any] {
   let db = try openReadOnlySQLite(path: messagesDbPath(), appLabel: "Apple Messages")
   defer { sqlite3_close_v2(db) }
   let limit = try arguments.limit(default: 30, most: 100)
   let query = arguments.value("query")
-  let contacts = PassiveContactLookup.loadIfAuthorized()
+  let contacts = PassiveContactLookup.loadIfAuthorized(modes: modes)
 
   let sql = """
     SELECT
@@ -2628,16 +2759,16 @@ func messagesChats(_ arguments: Arguments) throws -> [String: Any] {
   var chats: [[String: Any]] = []
   var hasMore = false
 
-  while sqlite3_step(stmt) == SQLITE_ROW {
+  while try stepStmt(db, stmt) {
     guard let rowId = colInt64(stmt, 0), let guid = colText(stmt, 1), !guid.isEmpty else { continue }
     let chatIdentifier = colText(stmt, 2)
     let displayName = colText(stmt, 3)
     let serviceName = colText(stmt, 4)
     let style = colInt64(stmt, 5) ?? 45
-    let lastDate = appleMessageDate(colInt64(stmt, 6))
+    let lastMessageAt = stampMessageDate(colInt64(stmt, 6))
     let lastMsgId = colInt64(stmt, 7)
 
-    let handles = chatParticipants(db, chatRowId: rowId)
+    let handles = try chatParticipants(db, chatRowId: rowId)
     let participantNames = handles.map { contacts.name(for: $0) }
     let resolvedName = resolveChatDisplayName(
       displayName: displayName,
@@ -2662,7 +2793,7 @@ func messagesChats(_ arguments: Arguments) throws -> [String: Any] {
       sqlite3_reset(previewStmt)
       sqlite3_clear_bindings(previewStmt)
       bindInt64(previewStmt, 1, msgId)
-      if sqlite3_step(previewStmt) == SQLITE_ROW {
+      if try stepStmt(db, previewStmt) {
         let resolved = resolveMessageText(
           text: colText(previewStmt, 0),
           attributedBody: colBlob(previewStmt, 1)
@@ -2686,7 +2817,7 @@ func messagesChats(_ arguments: Arguments) throws -> [String: Any] {
       "participants": participants
     ]
     put(&record, "service", serviceName)
-    put(&record, "last_message_at", lastDate.map(stamp))
+    put(&record, "last_message_at", lastMessageAt)
     put(&record, "last_message_preview", preview)
     chats.append(record)
   }
@@ -2694,22 +2825,31 @@ func messagesChats(_ arguments: Arguments) throws -> [String: Any] {
   return ["chats": chats, "more": hasMore]
 }
 
-func messagesRead(_ arguments: Arguments) throws -> [String: Any] {
+func messagesRead(_ arguments: Arguments, modes: [String: AppMode]? = nil) throws -> [String: Any] {
   let chatRef = try arguments.subject("chat id")
   let limit = try arguments.limit(default: 50, most: 200)
   let before = try arguments.value("before").map { try parseMoment($0, option: "before") }
+  let beforeRowId: Int64?
+  if let text = arguments.value("before-rowid") {
+    guard let value = Int64(text), value > 0 else {
+      throw Failure(code: "usage", message: "--before-rowid must be a positive integer.")
+    }
+    beforeRowId = value
+  } else {
+    beforeRowId = nil
+  }
 
   let db = try openReadOnlySQLite(path: messagesDbPath(), appLabel: "Apple Messages")
   defer { sqlite3_close_v2(db) }
-  let contacts = PassiveContactLookup.loadIfAuthorized()
-  let msgCols = tableColumns(db, table: "message")
+  let contacts = PassiveContactLookup.loadIfAuthorized(modes: modes)
+  let msgCols = try tableColumns(db, table: "message")
   let emojiExpr = msgCols.contains("associated_message_emoji") ? "m.associated_message_emoji" : "NULL"
 
   let chatStmt = try prepareStmt(
     db, "SELECT ROWID, chat_identifier, display_name, style FROM chat WHERE guid = ?1 LIMIT 1;")
   defer { sqlite3_finalize(chatStmt) }
   bindText(chatStmt, 1, chatRef)
-  guard sqlite3_step(chatStmt) == SQLITE_ROW, let chatRowId = colInt64(chatStmt, 0) else {
+  guard try stepStmt(db, chatStmt), let chatRowId = colInt64(chatStmt, 0) else {
     throw Failure(
       code: "not_found",
       message: "No chat has this id. Search again with `arden-apple messages chats` and use the chat_ref it returns."
@@ -2718,7 +2858,7 @@ func messagesRead(_ arguments: Arguments) throws -> [String: Any] {
   let chatIdentifier = colText(chatStmt, 1)
   let displayName = colText(chatStmt, 2)
   let style = colInt64(chatStmt, 3) ?? 45
-  let handles = chatParticipants(db, chatRowId: chatRowId)
+  let handles = try chatParticipants(db, chatRowId: chatRowId)
   let chatName = resolveChatDisplayName(
     displayName: displayName,
     chatIdentifier: chatIdentifier,
@@ -2727,10 +2867,42 @@ func messagesRead(_ arguments: Arguments) throws -> [String: Any] {
   )
   let isGroup = style == 43 || chatRef.contains(";+;") || handles.count > 1
 
-  let beforeClause =
-    before != nil
-    ? "AND (CASE WHEN ABS(m.date) > 1000000000000 THEN m.date / 1000000000.0 ELSE m.date END) < ?3"
-    : ""
+  var extraWhere: [String] = []
+  var extraBinds: [Int64] = []
+  if let anchorRowId = beforeRowId {
+    let anchorStmt = try prepareStmt(db, "SELECT m.date FROM message m WHERE m.ROWID = ?1 LIMIT 1;")
+    defer { sqlite3_finalize(anchorStmt) }
+    bindInt64(anchorStmt, 1, anchorRowId)
+    if try stepStmt(db, anchorStmt) {
+      let anchorNs = appleMessageDateNs(colInt64(anchorStmt, 0)) ?? 0
+      let nsIdx = extraBinds.count + 3
+      extraBinds.append(anchorNs)
+      let rowIdx = extraBinds.count + 3
+      extraBinds.append(anchorRowId)
+      extraWhere.append("(\(MESSAGE_DATE_NS_EXPR) < ?\(nsIdx) OR (\(MESSAGE_DATE_NS_EXPR) = ?\(nsIdx) AND m.ROWID < ?\(rowIdx)))")
+      if let before = before, abs(before.referenceNanoseconds - anchorNs) >= 1_000_000_000 {
+        let beforeIdx = extraBinds.count + 3
+        extraBinds.append(before.referenceNanoseconds)
+        extraWhere.append("\(MESSAGE_DATE_NS_EXPR) < ?\(beforeIdx)")
+      }
+    } else if let before = before {
+      let nsIdx = extraBinds.count + 3
+      extraBinds.append(before.referenceNanoseconds)
+      let rowIdx = extraBinds.count + 3
+      extraBinds.append(anchorRowId)
+      extraWhere.append("(\(MESSAGE_DATE_NS_EXPR) < ?\(nsIdx) OR (\(MESSAGE_DATE_NS_EXPR) = ?\(nsIdx) AND m.ROWID < ?\(rowIdx)))")
+    } else {
+      let rowIdx = extraBinds.count + 3
+      extraBinds.append(anchorRowId)
+      extraWhere.append("m.ROWID < ?\(rowIdx)")
+    }
+  } else if let before = before {
+    let nsIdx = extraBinds.count + 3
+    extraBinds.append(before.referenceNanoseconds)
+    extraWhere.append("\(MESSAGE_DATE_NS_EXPR) < ?\(nsIdx)")
+  }
+
+  let beforeClause = extraWhere.isEmpty ? "" : "AND " + extraWhere.joined(separator: " AND ")
   let sql = """
     SELECT
       m.ROWID,
@@ -2750,23 +2922,23 @@ func messagesRead(_ arguments: Arguments) throws -> [String: Any] {
     WHERE cmj.chat_id = ?1
       AND m.item_type = 0
       \(beforeClause)
-    ORDER BY m.date DESC, m.ROWID DESC
+    ORDER BY \(MESSAGE_DATE_NS_EXPR) DESC, m.ROWID DESC
     LIMIT ?2;
     """
   let stmt = try prepareStmt(db, sql)
   defer { sqlite3_finalize(stmt) }
   bindInt64(stmt, 1, chatRowId)
   bindInt64(stmt, 2, Int64(limit + 1))
-  if let before = before {
-    bindDouble(stmt, 3, before.date.timeIntervalSinceReferenceDate)
+  for (offset, value) in extraBinds.enumerated() {
+    bindInt64(stmt, Int32(offset + 3), value)
   }
 
   var rows: [[String: Any]] = []
-  while sqlite3_step(stmt) == SQLITE_ROW {
+  while try stepStmt(db, stmt) {
     guard let rowId = colInt64(stmt, 0) else { continue }
     let guid = colText(stmt, 1) ?? ""
     let text = resolveMessageText(text: colText(stmt, 2), attributedBody: colBlob(stmt, 3))
-    let timestamp = appleMessageDate(colInt64(stmt, 4)).map(stamp)
+    let timestamp = stampMessageDate(colInt64(stmt, 4))
     let isFromMe = (colInt64(stmt, 5) ?? 0) != 0
     let assocType = colInt64(stmt, 6) ?? 0
     let assocGuid = colText(stmt, 7)
@@ -2787,7 +2959,7 @@ func messagesRead(_ arguments: Arguments) throws -> [String: Any] {
     }
     put(&record, "timestamp", timestamp)
     if attachmentsCount > 0 {
-      record["attachments"] = messageAttachments(db, messageRowId: rowId)
+      record["attachments"] = try messageAttachments(db, messageRowId: rowId)
     }
     if let reaction = reactionInfo(type: assocType, targetGuid: assocGuid, emoji: assocEmoji) {
       record["reaction"] = reaction
@@ -2797,16 +2969,20 @@ func messagesRead(_ arguments: Arguments) throws -> [String: Any] {
 
   let hasMore = rows.count > limit
   let page = Array(rows.prefix(limit).reversed())
-  return [
+  var response: [String: Any] = [
     "chat_ref": chatRef,
     "name": chatName,
     "is_group": isGroup,
     "messages": page,
     "more": hasMore
   ]
+  if hasMore, let oldestRowId = page.first?["rowid"] as? Int64 {
+    response["next_before_rowid"] = oldestRowId
+  }
+  return response
 }
 
-func messagesSearch(_ arguments: Arguments) throws -> [String: Any] {
+func messagesSearch(_ arguments: Arguments, modes: [String: AppMode]? = nil) throws -> [String: Any] {
   let query = try arguments.subject("search query")
   let limit = try arguments.limit(default: 30, most: 100)
   let chatRef = arguments.value("chat")
@@ -2815,16 +2991,16 @@ func messagesSearch(_ arguments: Arguments) throws -> [String: Any] {
 
   let db = try openReadOnlySQLite(path: messagesDbPath(), appLabel: "Apple Messages")
   defer { sqlite3_close_v2(db) }
-  let contacts = PassiveContactLookup.loadIfAuthorized()
+  let contacts = PassiveContactLookup.loadIfAuthorized(modes: modes)
 
   var whereParts = ["m.item_type = 0", "COALESCE(m.associated_message_type, 0) = 0"]
-  var bindValues: [Any] = []
+  var bindValues: [Int64] = []
 
   if let chatRef = chatRef, !chatRef.isEmpty {
     let checkStmt = try prepareStmt(db, "SELECT ROWID FROM chat WHERE guid = ?1 LIMIT 1;")
     defer { sqlite3_finalize(checkStmt) }
     bindText(checkStmt, 1, chatRef)
-    guard sqlite3_step(checkStmt) == SQLITE_ROW, let chatRowId = colInt64(checkStmt, 0) else {
+    guard try stepStmt(db, checkStmt), let chatRowId = colInt64(checkStmt, 0) else {
       throw Failure(
         code: "not_found",
         message: "No chat has this id. Search again with `arden-apple messages chats` and use the chat_ref it returns."
@@ -2834,16 +3010,20 @@ func messagesSearch(_ arguments: Arguments) throws -> [String: Any] {
     whereParts.append("cmj.chat_id = ?\(bindValues.count)")
   }
 
-  let dateSecExpr = "(CASE WHEN ABS(m.date) > 1000000000000 THEN m.date / 1000000000.0 ELSE m.date END)"
   if let fromMoment = fromMoment {
-    bindValues.append(fromMoment.date.timeIntervalSinceReferenceDate)
-    whereParts.append("\(dateSecExpr) >= ?\(bindValues.count)")
+    bindValues.append(fromMoment.referenceNanoseconds)
+    whereParts.append("\(MESSAGE_DATE_NS_EXPR) >= ?\(bindValues.count)")
   }
   if let toMoment = toMoment {
-    var end = toMoment.date
-    if toMoment.dayOnly { end = calendar.date(byAdding: .day, value: 1, to: end) ?? end }
-    bindValues.append(end.timeIntervalSinceReferenceDate)
-    whereParts.append("\(dateSecExpr) < ?\(bindValues.count)")
+    let endNs: Int64
+    if toMoment.dayOnly {
+      let end = calendar.date(byAdding: .day, value: 1, to: toMoment.date) ?? toMoment.date
+      endNs = referenceNanoseconds(wholeSeconds: Int64(end.timeIntervalSinceReferenceDate.rounded()), subsecondNanoseconds: 0)
+    } else {
+      endNs = toMoment.referenceNanoseconds
+    }
+    bindValues.append(endNs)
+    whereParts.append("\(MESSAGE_DATE_NS_EXPR) < ?\(bindValues.count)")
   }
 
   let sql = """
@@ -2866,17 +3046,12 @@ func messagesSearch(_ arguments: Arguments) throws -> [String: Any] {
     LEFT JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
     LEFT JOIN chat c ON c.ROWID = cmj.chat_id
     WHERE \(whereParts.joined(separator: " AND "))
-    ORDER BY m.date DESC, m.ROWID DESC;
+    ORDER BY \(MESSAGE_DATE_NS_EXPR) DESC, m.ROWID DESC;
     """
   let stmt = try prepareStmt(db, sql)
   defer { sqlite3_finalize(stmt) }
   for (offset, val) in bindValues.enumerated() {
-    let idx = Int32(offset + 1)
-    if let i = val as? Int64 {
-      bindInt64(stmt, idx, i)
-    } else if let d = val as? Double {
-      bindDouble(stmt, idx, d)
-    }
+    bindInt64(stmt, Int32(offset + 1), val)
   }
 
   var chatNameCache: [Int64: String] = [:]
@@ -2885,7 +3060,7 @@ func messagesSearch(_ arguments: Arguments) throws -> [String: Any] {
   var scanned = 0
   let maxScanRows = 50_000
 
-  while sqlite3_step(stmt) == SQLITE_ROW {
+  while try stepStmt(db, stmt) {
     scanned += 1
     if scanned > maxScanRows { break }
     let text = resolveMessageText(text: colText(stmt, 2), attributedBody: colBlob(stmt, 3))
@@ -2898,7 +3073,7 @@ func messagesSearch(_ arguments: Arguments) throws -> [String: Any] {
 
     guard let rowId = colInt64(stmt, 0) else { continue }
     let guid = colText(stmt, 1) ?? ""
-    let timestamp = appleMessageDate(colInt64(stmt, 4)).map(stamp)
+    let timestamp = stampMessageDate(colInt64(stmt, 4))
     let isFromMe = (colInt64(stmt, 5) ?? 0) != 0
     let handleId = colText(stmt, 6)
     let cRowId = colInt64(stmt, 7)
@@ -2913,7 +3088,7 @@ func messagesSearch(_ arguments: Arguments) throws -> [String: Any] {
       if let cached = chatNameCache[cRowId] {
         resolvedChatName = cached
       } else {
-        let handles = chatParticipants(db, chatRowId: cRowId)
+        let handles = try chatParticipants(db, chatRowId: cRowId)
         let computed = resolveChatDisplayName(
           displayName: cDisplay,
           chatIdentifier: cIdentifier,
@@ -2948,7 +3123,7 @@ func messagesSearch(_ arguments: Arguments) throws -> [String: Any] {
   return ["query": query, "messages": found, "more": hasMore]
 }
 
-func messagesSince(_ arguments: Arguments) throws -> [String: Any] {
+func messagesSince(_ arguments: Arguments, modes: [String: AppMode]? = nil) throws -> [String: Any] {
   let isHead = arguments.flags.contains("head")
   let rowIdText = arguments.value("rowid")
   if isHead && rowIdText != nil {
@@ -2964,7 +3139,10 @@ func messagesSince(_ arguments: Arguments) throws -> [String: Any] {
   if isHead {
     let stmt = try prepareStmt(db, "SELECT COALESCE(MAX(ROWID), 0) FROM message;")
     defer { sqlite3_finalize(stmt) }
-    let headRowId = sqlite3_step(stmt) == SQLITE_ROW ? (colInt64(stmt, 0) ?? 0) : 0
+    guard try stepStmt(db, stmt) else {
+      throw Failure(code: "failed", message: "SQLite query returned no head row.")
+    }
+    let headRowId = colInt64(stmt, 0) ?? 0
     return ["head_rowid": headRowId, "messages": [[String: Any]](), "more": false]
   }
 
@@ -2973,8 +3151,8 @@ func messagesSince(_ arguments: Arguments) throws -> [String: Any] {
   }
   let limit = try arguments.limit(default: 50, most: 200)
   let includeSelf = arguments.flags.contains("include-self")
-  let contacts = PassiveContactLookup.loadIfAuthorized()
-  let msgCols = tableColumns(db, table: "message")
+  let contacts = PassiveContactLookup.loadIfAuthorized(modes: modes)
+  let msgCols = try tableColumns(db, table: "message")
   let emojiExpr = msgCols.contains("associated_message_emoji") ? "m.associated_message_emoji" : "NULL"
   let selfFilter = includeSelf ? "" : "AND m.is_from_me = 0"
 
@@ -3003,40 +3181,57 @@ func messagesSince(_ arguments: Arguments) throws -> [String: Any] {
     WHERE m.ROWID > ?1
       \(selfFilter)
       AND m.item_type = 0
-    ORDER BY m.ROWID ASC
-    LIMIT ?2;
+    ORDER BY m.ROWID ASC;
     """
   let stmt = try prepareStmt(db, sql)
   defer { sqlite3_finalize(stmt) }
   bindInt64(stmt, 1, sinceRowId)
-  bindInt64(stmt, 2, Int64(limit + 1))
 
   var chatNameCache: [Int64: String] = [:]
   var seenRowIds: Set<Int64> = []
   var messages: [[String: Any]] = []
   var hasMore = false
   var headRowId = sinceRowId
+  var scannedRows = 0
+  var lastRowId: Int64? = nil
+  let maxScannedRows = max(limit * 20, 1000)
 
-  while sqlite3_step(stmt) == SQLITE_ROW {
+  while try stepStmt(db, stmt) {
     guard let rowId = colInt64(stmt, 0) else { continue }
     if seenRowIds.contains(rowId) { continue }
-    seenRowIds.insert(rowId)
 
     if messages.count >= limit {
       hasMore = true
       break
     }
 
+    if let previous = lastRowId, previous != rowId, scannedRows >= maxScannedRows {
+      hasMore = true
+      break
+    }
+    lastRowId = rowId
+    scannedRows += 1
+
+    let timestamp = stampMessageDate(colInt64(stmt, 4))
+    let cGuid = colText(stmt, 11)
+
+    // Skip unrouteable rows (missing chat_ref from LEFT JOIN orphan or missing timestamp when date == 0/NULL),
+    // while still advancing headRowId past their ROWID so valid subsequent messages are never blocked.
+    guard let chatRef = cGuid, !chatRef.isEmpty, let validTimestamp = timestamp, !validTimestamp.isEmpty else {
+      if rowId > headRowId { headRowId = rowId }
+      continue
+    }
+
+    seenRowIds.insert(rowId)
+
     let guid = colText(stmt, 1) ?? ""
     let text = resolveMessageText(text: colText(stmt, 2), attributedBody: colBlob(stmt, 3))
-    let timestamp = appleMessageDate(colInt64(stmt, 4)).map(stamp)
     let isFromMe = (colInt64(stmt, 5) ?? 0) != 0
     let assocType = colInt64(stmt, 6) ?? 0
     let assocGuid = colText(stmt, 7)
     let assocEmoji = colText(stmt, 8)
     let handleId = colText(stmt, 9)
     let cRowId = colInt64(stmt, 10)
-    let cGuid = colText(stmt, 11)
     let cIdentifier = colText(stmt, 12)
     let cDisplay = colText(stmt, 13)
     let cStyle = colInt64(stmt, 14) ?? 45
@@ -3048,7 +3243,7 @@ func messagesSince(_ arguments: Arguments) throws -> [String: Any] {
       if let cached = chatNameCache[cRowId] {
         resolvedChatName = cached
       } else {
-        let handles = chatParticipants(db, chatRowId: cRowId)
+        let handles = try chatParticipants(db, chatRowId: cRowId)
         let computed = resolveChatDisplayName(
           displayName: cDisplay,
           chatIdentifier: cIdentifier,
@@ -3065,20 +3260,20 @@ func messagesSince(_ arguments: Arguments) throws -> [String: Any] {
     var record: [String: Any] = [
       "rowid": rowId,
       "guid": guid,
-      "is_group": cStyle == 43 || (cGuid?.contains(";+;") == true),
+      "chat_ref": chatRef,
+      "is_group": cStyle == 43 || chatRef.contains(";+;"),
       "sender": isFromMe ? "me" : (handleId ?? ""),
       "is_from_me": isFromMe,
       "text": text,
+      "timestamp": validTimestamp,
       "attachments_count": attachmentsCount,
       "is_reaction": isReaction,
       "kind": isReaction ? "reaction" : "message"
     ]
-    put(&record, "chat_ref", cGuid)
     put(&record, "chat_name", resolvedChatName)
     if !isFromMe {
       put(&record, "sender_name", contacts.name(for: handleId))
     }
-    put(&record, "timestamp", timestamp)
     if let reaction = reactionInfo(type: assocType, targetGuid: assocGuid, emoji: assocEmoji) {
       record["reaction"] = reaction
     }
@@ -3154,12 +3349,12 @@ func messagesSend(_ arguments: Arguments) throws -> [String: Any] {
   return ["sent": true, "to": recipient, "service": service, "sent_at": stamp(Date())]
 }
 
-func runMessages(_ verb: String, _ arguments: Arguments) throws -> Any {
+func runMessages(_ verb: String, _ arguments: Arguments, modes: [String: AppMode]? = nil) throws -> Any {
   switch verb {
-  case "chats": return try messagesChats(arguments)
-  case "read": return try messagesRead(arguments)
-  case "search": return try messagesSearch(arguments)
-  case "since": return try messagesSince(arguments)
+  case "chats": return try messagesChats(arguments, modes: modes)
+  case "read": return try messagesRead(arguments, modes: modes)
+  case "search": return try messagesSearch(arguments, modes: modes)
+  case "since": return try messagesSince(arguments, modes: modes)
   case "send": return try messagesSend(arguments)
   default:
     throw Failure(code: "usage", message: "Unknown messages verb \(verb).")
@@ -3207,6 +3402,11 @@ func checkValues(_ app: String, _ verb: String, _ arguments: Arguments) throws {
       if hasChat {
         throw Failure(code: "usage", message: "Use --service only with --to, not --chat.")
       }
+    }
+  }
+  if app == "messages" && verb == "read", let text = arguments.value("before-rowid") {
+    guard let value = Int64(text), value > 0 else {
+      throw Failure(code: "usage", message: "--before-rowid must be a positive integer.")
     }
   }
   if app == "messages" && verb == "since" {
@@ -3279,7 +3479,7 @@ let COMMANDS: [String: [String: [String]]] = [
   ],
   "messages": [
     "chats": ["query", "limit"],
-    "read": ["before", "limit"],
+    "read": ["before", "before-rowid", "limit"],
     "search": ["chat", "from", "to", "limit"],
     "since": ["head", "rowid", "limit", "include-self"],
     "send": ["to", "chat", "body", "service"]
@@ -3298,7 +3498,7 @@ func dispatchCommand(
   case "reminders": return try runReminders(verb, arguments)
   case "contacts": return try runContacts(verb, arguments)
   case "notes": return try runNotes(verb, arguments)
-  case "messages": return try runMessages(verb, arguments)
+  case "messages": return try runMessages(verb, arguments, modes: modes)
   default:
     throw Failure(code: "usage", message: "Unknown app \(app).")
   }
@@ -3571,10 +3771,15 @@ func allMcpTools() -> [McpToolEntry] {
       readOnly: true),
     mcpToolEntry(
       "mac_messages_read_chat", app: "messages", "Read Mac Messages Chat",
-      "Read messages in one conversation from this Mac's Messages app, oldest to newest.",
+      "Read messages in one conversation from this Mac's Messages app, oldest to newest. Use before_rowid (from next_before_rowid or the oldest message's rowid) to page older without skipping messages sent in the same second.",
       properties: [
         "chat_ref": str("The chat_ref from mac_messages_list_chats."),
         "before": str("Only messages sent before this time (\(MCP_WHEN))."),
+        "before_rowid": [
+          "type": "integer",
+          "minimum": 1,
+          "description": "Page older messages strictly before this message rowid (pass next_before_rowid from the previous page to avoid skipping same-second rows)."
+        ],
         "limit": intRange("Most messages to return (1-200). Defaults to 50.", 1, 200)
       ],
       required: ["chat_ref"], readOnly: true),
@@ -3623,7 +3828,8 @@ func mcpToolErrorWords(_ message: String) -> String {
   for (from, to) in commands { text = text.replacingOccurrences(of: from, with: to) }
   let flags: [(String, String)] = [
     ("--calendar", "calendar_id"), ("--list", "list_id"), ("--all-day", "all_day"),
-    ("--due-before", "due_before"), ("--alert", "alert_minutes"), ("--span", "scope"),
+    ("--due-before", "due_before"), ("--before-rowid", "before_rowid"),
+    ("--alert", "alert_minutes"), ("--span", "scope"),
     ("--undo", "reopen"), ("--folder", "folder_id"), ("--chat", "chat_ref"), ("--", "")
   ]
   for (from, to) in flags { text = text.replacingOccurrences(of: from, with: to) }
@@ -3800,6 +4006,7 @@ func runMcpToolCall(
   case "mac_messages_read_chat":
     tokens = ["messages", "read", try mcpSubject(args, "chat_ref", what: "chat_ref")]
     mcpOpt(args, "before", flag: "before", into: &tokens)
+    mcpOpt(args, "before_rowid", flag: "before-rowid", into: &tokens)
     mcpOpt(args, "limit", flag: "limit", into: &tokens)
   case "mac_messages_search":
     tokens = ["messages", "search", try mcpSubject(args, "query", what: "query")]
