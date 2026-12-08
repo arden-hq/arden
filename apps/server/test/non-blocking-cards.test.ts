@@ -1,0 +1,253 @@
+import { INTERACTION_KIND, INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary"
+import { Effect } from "effect"
+import { SqlClient } from "effect/unstable/sql"
+import { expect, it } from "vitest"
+import { ChatWriteStore } from "../src/persistence/chat/store.js"
+import type { OfferChoice } from "../src/persistence/permissions/offer.js"
+import { SessionStore } from "../src/persistence/sessions/store.js"
+import { SpaceStore } from "../src/persistence/spaces/store.js"
+import { readTaskDirection } from "../src/persistence/sqlite/task-next-move.js"
+import { DeferredToolCalls } from "../src/persistence/tools/deferred.js"
+import { ToolExecutionStore } from "../src/persistence/tools/store.js"
+import { WorkStore } from "../src/persistence/work/store.js"
+import { taskDirectionReceipt } from "../src/persistence/work/task-direction.js"
+import { withTempDatabase } from "./fixtures/temp-database.js"
+
+const AT = "2026-12-08T10:00:00.000Z"
+
+const EVERYWHERE: OfferChoice = {
+  id: "everywhere",
+  principal: null,
+  label: "Everywhere",
+  detail: "Every chat and Automation"
+}
+
+const seedTaskRun = Effect.gen(function* () {
+  const spaces = yield* SpaceStore
+  const sessions = yield* SessionStore
+  const work = yield* WorkStore
+  const chat = yield* ChatWriteStore
+  const sql = yield* SqlClient.SqlClient
+  const space = yield* spaces.create({
+    name: "Research",
+    instructions: { kind: "unwritten" }
+  })
+  const session = yield* sessions.create({
+    name: "Long run",
+    spaceId: space.space_id
+  })
+  const task = yield* work.createInChat(session.sessionId, {
+    request: "Ship report\nGather notes and send summary"
+  })
+  const started = yield* chat.start({
+    sessionId: session.sessionId,
+    clientId: "turn-1",
+    requestHash: "turn-1",
+    assistantMessageId: "reply-1",
+    continuesTask: { itemId: task.item_id },
+    message: {
+      message_id: "turn-1",
+      client_id: "turn-1",
+      role: ROLE.user,
+      content: "Work on Ship report",
+      created_at: AT
+    }
+  })
+  if (started._tag !== "Started") return yield* Effect.die("Expected a started Run")
+  return {
+    spaceId: space.space_id,
+    sessionId: session.sessionId,
+    taskId: task.item_id,
+    runId: started.runId,
+    activeMessages: started.activeMessages
+  }
+})
+
+it("permission offers and task contract proposals do not block Task wakes, while ordinary questions do", async () => {
+  const result = await withTempDatabase(
+    Effect.gen(function* () {
+      const work = yield* WorkStore
+      const { sessionId, taskId, runId } = yield* seedTaskRun
+
+      yield* work.askQuestion({
+        runId,
+        toolCallId: "offer-1",
+        content: {
+          prompt: "Always allow browser?",
+          detail: null,
+          choices: [{ id: EVERYWHERE.id, label: EVERYWHERE.label, detail: EVERYWHERE.detail }]
+        },
+        permissionOffer: {
+          change: { kind: "tool", tool: "browser_act", decision: "approve" },
+          serverName: null,
+          source: { kind: "message" },
+          choices: [EVERYWHERE]
+        }
+      })
+
+      yield* work.askQuestion({
+        runId,
+        toolCallId: "proposal-1",
+        content: {
+          prompt: "Save this rule?",
+          detail: null,
+          choices: [{ id: "save", label: "Save" }]
+        },
+        contractProposal: {
+          itemId: taskId,
+          change: { kind: "add", line: { kind: "rule", text: "Keep updates concise" } }
+        }
+      })
+
+      const runnableWithOffers = yield* work.nextInChat({ sessionId })
+
+      const question = yield* work.askQuestion({
+        runId,
+        toolCallId: "ask-1",
+        content: {
+          prompt: "Include appendix?",
+          detail: null,
+          choices: [
+            { id: "yes", label: "Yes" },
+            { id: "no", label: "No" }
+          ]
+        }
+      })
+
+      const runnableWithQuestion = yield* work.nextInChat({ sessionId })
+
+      yield* work.resolveQuestion({
+        questionId: question.question_id,
+        input: { client_id: "ans-1", answer: { kind: "choice", choice_id: "yes" } }
+      })
+
+      const runnableAfterAnswer = yield* work.nextInChat({ sessionId })
+
+      return {
+        runnableWithOffers: runnableWithOffers?.itemId ?? null,
+        runnableWithQuestion: runnableWithQuestion?.itemId ?? null,
+        runnableAfterAnswer: runnableAfterAnswer?.itemId ?? null,
+        taskId
+      }
+    })
+  )
+
+  expect(result).toEqual({
+    runnableWithOffers: result.taskId,
+    runnableWithQuestion: null,
+    runnableAfterAnswer: result.taskId,
+    taskId: result.taskId
+  })
+})
+
+it("parks a Task on waiting_on you when no independent work remains while a deferred approval is open, and unblocks when decided", async () => {
+  const result = await withTempDatabase(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const chat = yield* ChatWriteStore
+      const tools = yield* ToolExecutionStore
+      const deferred = yield* DeferredToolCalls
+      const { sessionId, taskId, runId, activeMessages } = yield* seedTaskRun
+
+      yield* chat.finish({
+        runId,
+        messages: [
+          ...activeMessages,
+          {
+            message_id: "reply-1",
+            role: ROLE.assistant,
+            content: "Started work.",
+            created_at: "2026-12-08T10:01:00.000Z"
+          }
+        ]
+      })
+
+      const followUp = yield* chat.start({
+        sessionId,
+        clientId: "turn-2",
+        requestHash: "turn-2",
+        assistantMessageId: "reply-2",
+        continuesTask: { itemId: taskId, afterRunId: runId },
+        message: {
+          message_id: "turn-2",
+          client_id: "turn-2",
+          role: ROLE.interaction,
+          kind: INTERACTION_KIND.instruction,
+          from: { source: INTERACTION_SOURCE.harness, id: `task:${taskId}` },
+          content: "Keep working on Ship report",
+          created_at: "2026-12-08T10:04:00.000Z"
+        }
+      })
+      if (followUp._tag !== "Started") return yield* Effect.die("Expected a follow-up Run")
+
+      const direction = yield* readTaskDirection(sql, taskId)
+      if (direction === undefined) return yield* Effect.die("Expected Task direction")
+      yield* tools.begin(
+        {
+          runId: followUp.runId,
+          sessionId,
+          toolCallId: "send-1",
+          toolName: "gmail_send",
+          arguments: { to: "sam@example.com" },
+          changesState: true,
+          effect: "external"
+        },
+        { plan: { kind: "turn", shown: taskDirectionReceipt(direction) } }
+      )
+      const deferredOutcome = yield* deferred.defer({
+        call: {
+          runId: followUp.runId,
+          sessionId,
+          toolCallId: "send-1",
+          toolName: "gmail_send",
+          arguments: { to: "sam@example.com" },
+          changesState: true
+        },
+        prompt: {
+          reason: "approval",
+          preview: "Send email to Sam"
+        }
+      })
+      expect(deferredOutcome).toBe("published")
+
+      yield* sql`DELETE FROM automation_event_queue`
+      yield* chat.finish({
+        runId: followUp.runId,
+        messages: [
+          ...followUp.activeMessages,
+          {
+            message_id: "reply-2",
+            role: ROLE.assistant,
+            content: "Waiting on approval.",
+            created_at: "2026-12-08T10:05:00.000Z"
+          }
+        ]
+      })
+
+      const [parked] = yield* sql<{
+        readonly blocked: number
+        readonly waiting_on: string | null
+        readonly next_attempt_at: string | null
+      }>`SELECT blocked, waiting_on, next_attempt_at FROM space_tasks WHERE item_id = ${taskId}`
+
+      yield* deferred.decide({
+        runId: followUp.runId,
+        toolCallId: "send-1",
+        approved: false,
+        result: ""
+      })
+
+      const [afterDecide] = yield* sql<{
+        readonly blocked: number
+        readonly waiting_on: string | null
+      }>`SELECT blocked, waiting_on FROM space_tasks WHERE item_id = ${taskId}`
+
+      return { parked, afterDecide }
+    })
+  )
+
+  expect(result).toEqual({
+    parked: { blocked: 1, waiting_on: "you", next_attempt_at: null },
+    afterDecide: { blocked: 0, waiting_on: null }
+  })
+})

@@ -131,6 +131,10 @@ export const readOpenTaskQuestionIds = Effect.fn("QuestionEvents.readOpenTask")(
       closedAt: sql`question.closed_at`
     })}
       AND json_extract(run.metadata_json, '$.run_context.task.item_id') = ${itemId}
+      AND question.permission_offer_json IS NULL
+      AND question.focus_choice_json IS NULL
+      AND NOT EXISTS (SELECT 1 FROM task_contract_proposals AS proposal
+        WHERE proposal.question_id = question.question_id)
     ORDER BY question.question_id`
   return rows.map((row) => row.question_id)
 })

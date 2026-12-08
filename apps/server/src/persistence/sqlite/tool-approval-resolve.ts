@@ -39,7 +39,7 @@ import { detachedWorkflowCalls, requireLiveWorkflowOwner } from "./run-cause.js"
 import { assertRunTaskBinding, readRunAuthority, RUN_AUTHORITY_STATE } from "./run-context.js"
 import { announceRunAskChange, journalAskChange } from "./run-question-read.js"
 import { followUpRecordableStatusList, TOOL_STATUS } from "./status-sets.js"
-import { CALL_PLAN, needsReview, readCallPlan } from "./task-next-move.js"
+import { CALL_PLAN, needsReview, readCallPlan, unblockTaskWaitingOnYou } from "./task-next-move.js"
 import {
   appendEscalatedApprovalDraft,
   approvalInput,
@@ -331,6 +331,18 @@ export const makeDeferredDecisionInTransaction = ({
           resolution_json = ${resolutionJson}
       WHERE run_id = ${row.run_id} AND tool_call_id = ${row.tool_call_id}
         AND delivery_mode = 'deferred' AND status = 'pending'`
+    const [taskRow] = yield* sql<{ readonly item_id: string | null }>`
+      SELECT json_extract(metadata_json, '$.run_context.task.item_id') AS item_id
+      FROM chat_runs WHERE run_id = ${row.run_id} LIMIT 1`
+    if (taskRow?.item_id != null)
+      yield* unblockTaskWaitingOnYou(
+        { sql, sessionEvents },
+        String(taskRow.item_id),
+        at,
+        input.approved
+          ? "Approval received; no longer waiting."
+          : "Approval denied; no longer waiting."
+      )
     yield* markSessionActivity(sql, sessionEvents, row.session_id, at)
     if (!input.approved) return { kind: "settled" } satisfies DeferredDecision
     const nextRow = { ...row, resolution_json: resolutionJson }

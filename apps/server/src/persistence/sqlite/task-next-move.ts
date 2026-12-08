@@ -216,6 +216,18 @@ const pendingOnTaskAttempt = (
     AND question_task.generation = json_extract(owner.metadata_json, '$.run_context.task.generation')
     AND (${pending}))`
 
+export const ordinaryTaskQuestionSql = (
+  sql: SqlClient.SqlClient,
+  alias: string
+): Statement.Fragment => {
+  const q = sql.literal(alias)
+  return sql`${q}.resolution IS NULL AND ${q}.closed_at IS NULL
+    AND ${q}.permission_offer_json IS NULL
+    AND ${q}.focus_choice_json IS NULL
+    AND NOT EXISTS (SELECT 1 FROM task_contract_proposals AS proposal
+      WHERE proposal.question_id = ${q}.question_id)`
+}
+
 export const hasPendingTaskQuestion = (
   sql: SqlClient.SqlClient,
   itemId: Statement.Fragment
@@ -224,8 +236,29 @@ export const hasPendingTaskQuestion = (
     sql,
     itemId,
     sql`EXISTS (SELECT 1 FROM run_questions AS question
-      WHERE question.run_id = owner.run_id AND question.resolution IS NULL AND question.closed_at IS NULL)
+      LEFT JOIN run_question_timers AS timer ON timer.question_id = question.question_id
+      WHERE question.run_id = owner.run_id
+        AND ${ordinaryTaskQuestionSql(sql, "question")}
+        AND (timer.status IS NULL OR timer.status <> 'elapsed'))
       OR ${awaitingApproval(sql, sql`owner.run_id`)}`
+  )
+
+export const hasDeferredTaskWait = (
+  sql: SqlClient.SqlClient,
+  itemId: Statement.Fragment
+): Statement.Statement<Row> =>
+  pendingOnTaskAttempt(
+    sql,
+    itemId,
+    sql`EXISTS (SELECT 1 FROM run_questions AS question
+      JOIN run_question_timers AS timer ON timer.question_id = question.question_id
+      WHERE question.run_id = owner.run_id
+        AND ${ordinaryTaskQuestionSql(sql, "question")}
+        AND timer.status = 'elapsed')
+      OR EXISTS (SELECT 1 FROM pending_approvals AS approval
+        WHERE approval.run_id = owner.run_id
+          AND approval.delivery_mode = 'deferred'
+          AND approval.status = 'pending')`
   )
 
 export const hasPendingTaskApproval = (
@@ -323,7 +356,7 @@ const insertEvent = (
   { sql, sessionEvents }: QueueWriter,
   task: { readonly space_id: string | null; readonly item_id: string },
   runRef: string | null,
-  eventType: "failed" | "retry_scheduled" | "stalled" | "unblocked",
+  eventType: "blocked" | "failed" | "retry_scheduled" | "stalled" | "unblocked",
   summary: string,
   cause: TaskStopCause | null,
   now: string
@@ -397,6 +430,20 @@ export const failTaskItem = Effect.fn("TaskNextMove.fail")(function* (
   if (!budgetStopped)
     yield* sql`UPDATE space_tasks SET blocked = 0, waiting_on = NULL, updated_at = MAX(updated_at, ${input.now})
       WHERE item_id = ${input.itemId}`
+})
+
+export const unblockTaskWaitingOnYou = Effect.fn("TaskNextMove.unblockWaitingOnYou")(function* (
+  writer: QueueWriter,
+  itemId: string,
+  now: string,
+  summary: string
+) {
+  const ended = yield* writer.sql<{ readonly space_id: string | null; readonly item_id: string }>`
+    UPDATE space_tasks SET blocked = 0, waiting_on = NULL, updated_at = MAX(updated_at, ${now})
+    WHERE item_id = ${itemId} AND blocked = 1 AND waiting_on = 'you'
+      AND NOT EXISTS (SELECT 1 FROM space_task_holds AS hold WHERE hold.item_id = space_tasks.item_id)
+    RETURNING space_id, item_id`
+  for (const task of ended) yield* insertEvent(writer, task, null, "unblocked", summary, null, now)
 })
 
 export const endExternalWaitAtCheck = Effect.fn("TaskNextMove.endExternalWaitAtCheck")(function* (
@@ -474,6 +521,7 @@ export const keepTaskMoving = Effect.fn("TaskNextMove.keepMoving")(function* (
     readonly recorded: number
     readonly booked: number
     readonly stalls: number
+    readonly deferred_wait: number
   }>`SELECT item.space_id, item.item_id, item.runs_in, item.next_attempt_at,
       (${firmlyMovedAtSql(sql, sql`item.item_id`)} >= ${wakeStart}
         OR EXISTS (SELECT 1 FROM chat_runs AS run
@@ -487,7 +535,8 @@ export const keepTaskMoving = Effect.fn("TaskNextMove.keepMoving")(function* (
       (item.next_attempt_at > ${input.now} AND EXISTS (SELECT 1 FROM space_task_events AS booking
         WHERE booking.item_id = item.item_id AND booking.run_ref = ${input.chatRunId}
           AND booking.event_type IN ('scheduled', 'updated'))) AS booked,
-      ${stallStreakSql(sql, input.itemId)} AS stalls
+      ${stallStreakSql(sql, input.itemId)} AS stalls,
+      ${hasDeferredTaskWait(sql, sql`item.item_id`)} AS deferred_wait
     FROM space_tasks AS item
     WHERE item.item_id = ${input.itemId} AND ${taskMayWakeSql(sql, "item")}
       AND NOT ${hasPendingTaskQuestion(sql, sql`item.item_id`)}
@@ -507,6 +556,23 @@ export const keepTaskMoving = Effect.fn("TaskNextMove.keepMoving")(function* (
         ? item.next_attempt_at
         : floor
     if (nextAt !== item.next_attempt_at) yield* scheduleRetry(sql, item.item_id, nextAt, input.now)
+    return
+  }
+  if (item.deferred_wait === 1) {
+    yield* blockTaskOnYou(sql, {
+      where: sql`item_id = ${item.item_id}`,
+      at: input.now,
+      fence: false
+    })
+    yield* insertEvent(
+      writer,
+      item,
+      input.chatRunId,
+      "blocked",
+      "Finished independent work. Waiting on open cards.",
+      null,
+      input.now
+    )
     return
   }
   const delay = ladderStepMs(TASK_STILL_LADDER_MS, item.stalls + 1)

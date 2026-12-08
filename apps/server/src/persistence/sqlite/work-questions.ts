@@ -50,7 +50,12 @@ import {
   type StoredRunQuestionList
 } from "../runs/stored-question.js"
 import { taskOpenSql } from "./task-status-sql.js"
-import { type AddedTaskHistory, blockTaskOnYou, journalTaskHistory } from "./task-next-move.js"
+import {
+  type AddedTaskHistory,
+  blockTaskOnYou,
+  journalTaskHistory,
+  unblockTaskWaitingOnYou
+} from "./task-next-move.js"
 import { type FocusQuestionTargetInput, type WorkStoreError } from "../work/store.js"
 import { enqueueRunDelivery, workError } from "./work-records.js"
 
@@ -426,6 +431,17 @@ export const makeWorkQuestionSql = ({
             })
             if (answer.kind === RUN_QUESTION_ANSWER.hold)
               yield* holdQuestionTask({ sql, sessionEvents, question, now })
+            else if (
+              question.context.task !== null &&
+              question.permission_offer === null &&
+              !proposal
+            )
+              yield* unblockTaskWaitingOnYou(
+                { sql, sessionEvents },
+                question.context.task.item_id,
+                now,
+                "Answer arrived; no longer waiting."
+              )
             if (body !== undefined)
               yield* enqueueRunDelivery({
                 sql,
