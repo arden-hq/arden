@@ -111,16 +111,16 @@ interface DataRowBase {
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
 }
 
-interface DataRowWithEnd extends DataRowBase {
+interface DataRowProps extends DataRowBase {
   end?: ReactNode;
   endKind?: EndKind;
-  onOpen?: undefined;
+  onOpen?: (() => void) | undefined;
 }
 
-interface DataRowOpens extends DataRowBase {
-  onOpen: () => void;
-  end?: never;
-  endKind?: never;
+function isInteractiveDescendant(target: EventTarget | null, row: EventTarget): boolean {
+  if (!(target instanceof Element)) return false;
+  const interactive = target.closest("button, a, input, select, textarea");
+  return interactive !== null && interactive !== row;
 }
 
 export function SettingsDataRow({
@@ -138,7 +138,7 @@ export function SettingsDataRow({
   onContextMenu,
   onKeyDown,
   onOpen
-}: DataRowWithEnd | DataRowOpens): React.JSX.Element {
+}: DataRowProps): React.JSX.Element {
   const hasLead =
     columns === DATA_COLUMNS.connection ||
     columns === DATA_COLUMNS.archive ||
@@ -148,16 +148,38 @@ export function SettingsDataRow({
     columns !== DATA_COLUMNS.model &&
     columns !== DATA_COLUMNS.place &&
     columns !== DATA_COLUMNS.tool;
+  const hasEnd = end !== undefined;
   let rowEnd: LineEnd | undefined;
   if (onOpen !== undefined && columns === DATA_COLUMNS.connection) {
-    rowEnd = { kind: "chevron", node: <ChevronRight size={ICON.SM} aria-hidden /> };
-  } else if (end !== undefined || keepsEnd) {
+    rowEnd = {
+      kind: "chevron",
+      node: hasEnd ? (
+        <span className="inline-flex items-center justify-end gap-[var(--space-2)]">
+          {end}
+          <ChevronRight size={ICON.SM} aria-hidden />
+        </span>
+      ) : (
+        <ChevronRight size={ICON.SM} aria-hidden />
+      )
+    };
+  } else if (hasEnd || keepsEnd) {
     rowEnd = { kind: endKind, node: end };
+  }
+  const opensWithEnd = onOpen !== undefined && hasEnd;
+  let handleClick: ((event: MouseEvent<HTMLElement>) => void) | undefined;
+  if (onOpen !== undefined) {
+    handleClick = opensWithEnd
+      ? (event: MouseEvent<HTMLElement>) => {
+          if (isInteractiveDescendant(event.target, event.currentTarget)) return;
+          onOpen();
+        }
+      : onOpen;
   }
   return (
     <ListRow
-      as={onOpen === undefined ? "div" : "button"}
-      onClick={onOpen}
+      as={onOpen !== undefined && !opensWithEnd ? "button" : "div"}
+      pressable={opensWithEnd}
+      onClick={handleClick}
       data-settings-row="data"
       data-setting-columns={columns}
       data-muted={muted ? "" : undefined}

@@ -60,19 +60,10 @@ export function McpServerRow({
     };
   }
 
-  const rowAction =
-    action === undefined
-      ? { onOpen: onManage }
-      : {
-          end: (
-            <ConnectionActions
-              title={server.name}
-              action={action}
-              disabled={busy}
-              onManage={onManage}
-            />
-          )
-        };
+  const rowEnd =
+    action === undefined ? undefined : (
+      <ConnectionActions title={server.name} action={action} disabled={busy} />
+    );
 
   return (
     <SettingsDataRow
@@ -96,7 +87,8 @@ export function McpServerRow({
         )
       }
       cell={<ConnectionStatus servers={[server]} />}
-      {...rowAction}
+      onOpen={onManage}
+      end={rowEnd}
     />
   );
 }

@@ -4,10 +4,8 @@ import { countOf } from "@arden-hq/std/count";
 import { useState, type JSX } from "react";
 import { navigateToAutomations } from "@/actions/navigation";
 import { setMcpServerEnabled } from "@/api/mcp";
-import { ChevronRight } from "@/components/icons";
 import { Section, Stack } from "@/components/layout/Layout";
 import { SettingsRows, SettingsValue } from "@/components/layout/SettingsRows";
-import { Button } from "@/components/ui/Button";
 import { ClampedText } from "@/components/ui/ClampedText";
 import { appEventLabel } from "@/domain/automation/appEvents";
 import {
@@ -21,19 +19,16 @@ import {
 } from "@/features/settings/components/SettingsPage";
 import { connectionFailure, type ConnectionActionLabel } from "@/actions/mcpSetup";
 import { useMutationState } from "@/hooks/useMutationState";
-import { ICON } from "@/lib/theme/icons";
 import { useAutomations, useMcpServers } from "@/stores/server-lists";
 
 export function ConnectionActions({
   title,
   action,
-  disabled,
-  onManage
+  disabled
 }: {
   title: string;
   action?: { label: ConnectionActionLabel; run: () => void } | undefined;
   disabled: boolean;
-  onManage?: (() => void) | undefined;
 }): JSX.Element {
   return (
     <span className="flex items-center justify-end gap-[var(--space-1-5)]">
@@ -45,18 +40,6 @@ export function ConnectionActions({
         >
           {action.label}
         </SettingsRowAction>
-      )}
-      {onManage !== undefined && (
-        <Button
-          iconOnly
-          size="sm"
-          variant="ghost"
-          disabled={disabled}
-          onClick={onManage}
-          aria-label={`Manage ${title}`}
-        >
-          <ChevronRight size={ICON.SM} />
-        </Button>
       )}
     </span>
   );
