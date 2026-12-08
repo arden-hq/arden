@@ -14,13 +14,14 @@ import {
 } from "@/api/mcp";
 import { Trash2 } from "@/components/icons";
 import { FieldRow } from "@/components/layout/FieldRow";
-import { CardBlock, Section, Stack } from "@/components/layout/Layout";
+import { Stack } from "@/components/layout/Layout";
 import { SettingsRows } from "@/components/layout/SettingsRows";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { Button } from "@/components/ui/Button";
 import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import { Input } from "@/components/ui/Input";
 import { LabeledField } from "@/components/ui/LabeledField";
+import { Toolbar } from "@/components/ui/Toolbar";
 import { statusWord } from "@/domain/status/statusWord";
 import {
   ConnectionSwitch,
@@ -169,100 +170,89 @@ export function ServerForm({
       )}
       {isEdit && <ConnectionSwitch title={server.name} servers={[server]} onChanged={onSaved} />}
 
-      <Section label="Server">
-        <SettingsRows>
-          <CardBlock>
-            <MonoInput
-              label="Name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              disabled={mode === DIALOG_MODE.edit}
-              placeholder="local_tools"
-              error={
-                !nameValid && name.length > 0
-                  ? "Choose a name using lowercase letters, numbers, underscores, or hyphens."
-                  : undefined
-              }
-            />
+      <Stack gap="md">
+        <MonoInput
+          label="Name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          disabled={mode === DIALOG_MODE.edit}
+          placeholder="local_tools"
+          error={
+            !nameValid && name.length > 0
+              ? "Choose a name using lowercase letters, numbers, underscores, or hyphens."
+              : undefined
+          }
+        />
 
-            {transport === "stdio" ? (
-              <>
-                <MonoInput
-                  label="Command to launch"
-                  value={command}
-                  onChange={(e) => setCommand(e.target.value)}
-                  placeholder="openai-dev-mcp serve-sqlite"
-                />
-                <LabeledField label="Arguments">
-                  <Stack>
-                    {argsList.map((v, i) => (
-                      <FieldRow
-                        key={i}
-                        fields={[
-                          <MonoInput
-                            type="text"
-                            value={v}
-                            onChange={(e) => setArgsList(updateAt(argsList, i, e.target.value))}
-                            placeholder=""
-                            aria-label={` ${i + 1}`}
-                          />
-                        ]}
-                        ends={[
-                          <RemoveBtn onClick={() => setArgsList(removeAt(argsList, i, () => ""))} />
-                        ]}
-                      />
-                    ))}
-                    <Button variant="ghost" onClick={() => setArgsList([...argsList, ""])}>
-                      Add argument
-                    </Button>
-                  </Stack>
-                </LabeledField>
-                <LabeledField label="Environment variables">
-                  <SecretEditor
-                    drafts={environment}
-                    onChange={setEnvironment}
-                    addLabel="Add environment variable"
-                    valuePlaceholder="Secret value"
-                  />
-                </LabeledField>
-              </>
-            ) : (
-              <MonoInput
-                label="URL"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder="https://mcp.example.com/mcp"
-              />
-            )}
-          </CardBlock>
-          <SettingsSettingRow
-            title="Transport"
-            control={
-              <SettingsSegmented
-                label="Transport"
-                size="sm"
-                value={transport}
-                options={TRANSPORT_OPTIONS}
-                onChange={setTransport}
-              />
-            }
+        <LabeledField label="Transport">
+          <SettingsSegmented
+            label="Transport"
+            value={transport}
+            options={TRANSPORT_OPTIONS}
+            onChange={setTransport}
           />
-          {transport === "http" && (
-            <SettingsSettingRow
-              title="Auth"
-              control={
-                <SettingsSegmented
-                  label="Auth"
-                  size="sm"
-                  value={auth}
-                  options={AUTH_OPTIONS}
-                  onChange={setAuth}
-                />
-              }
+        </LabeledField>
+
+        {transport === "stdio" ? (
+          <>
+            <MonoInput
+              label="Command to launch"
+              value={command}
+              onChange={(e) => setCommand(e.target.value)}
+              placeholder="openai-dev-mcp serve-sqlite"
             />
-          )}
-          {transport === "http" && auth === "headers" && (
-            <CardBlock>
+            <LabeledField label="Arguments">
+              <Stack>
+                {argsList.map((v, i) => (
+                  <FieldRow
+                    key={i}
+                    fields={[
+                      <MonoInput
+                        type="text"
+                        value={v}
+                        onChange={(e) => setArgsList(updateAt(argsList, i, e.target.value))}
+                        placeholder=""
+                        aria-label={` ${i + 1}`}
+                      />
+                    ]}
+                    ends={[
+                      <RemoveBtn onClick={() => setArgsList(removeAt(argsList, i, () => ""))} />
+                    ]}
+                  />
+                ))}
+                <div className="flex">
+                  <Button variant="ghost" onClick={() => setArgsList([...argsList, ""])}>
+                    Add argument
+                  </Button>
+                </div>
+              </Stack>
+            </LabeledField>
+            <LabeledField label="Environment variables">
+              <SecretEditor
+                drafts={environment}
+                onChange={setEnvironment}
+                addLabel="Add environment variable"
+                valuePlaceholder="Secret value"
+              />
+            </LabeledField>
+          </>
+        ) : (
+          <>
+            <MonoInput
+              label="URL"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://mcp.example.com/mcp"
+            />
+            <LabeledField label="Auth">
+              <SettingsSegmented
+                label="Auth"
+                value={auth}
+                options={AUTH_OPTIONS}
+                onChange={setAuth}
+              />
+            </LabeledField>
+            {auth === "headers" && (
               <LabeledField label="Headers">
                 <SecretEditor
                   drafts={headers}
@@ -271,19 +261,21 @@ export function ServerForm({
                   valuePlaceholder="Header value"
                 />
               </LabeledField>
-            </CardBlock>
-          )}
-          {transport === "http" && auth === "oauth" && isEdit && (
-            <OAuthStatus server={server} busy={busy} onReauthenticate={authenticate} />
-          )}
-        </SettingsRows>
-      </Section>
+            )}
+            {auth === "oauth" && isEdit && (
+              <SettingsRows>
+                <OAuthStatus server={server} busy={busy} onReauthenticate={authenticate} />
+              </SettingsRows>
+            )}
+          </>
+        )}
+      </Stack>
 
       {isEdit && <ToolsSection sources={[mcpToolSource(server.name)]} />}
       {isEdit && <EventsSection server={server.name} />}
       {error && <SettingsError title="Couldn’t update connection" message={error} />}
 
-      <Stack row nowrap end gap="md">
+      <Toolbar label="Connection actions" className="justify-end">
         <SaveStatus busy={busy} saved={saved} />
         {isEdit && (
           <Button
@@ -302,7 +294,7 @@ export function ServerForm({
         <Button variant="primary" size="md" onClick={save} disabled={!valid || busy}>
           Save
         </Button>
-      </Stack>
+      </Toolbar>
     </Stack>
   );
 }
@@ -391,9 +383,11 @@ function SecretEditor({
           />
         )
       )}
-      <Button variant="ghost" onClick={() => onChange([...drafts, emptySecretDraft()])}>
-        {addLabel}
-      </Button>
+      <div className="flex">
+        <Button variant="ghost" onClick={() => onChange([...drafts, emptySecretDraft()])}>
+          {addLabel}
+        </Button>
+      </div>
     </Stack>
   );
 }

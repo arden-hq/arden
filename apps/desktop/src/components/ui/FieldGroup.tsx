@@ -70,6 +70,7 @@ export function FieldGroup(props: FieldGroupProps): ReactElement {
           (props.appearance === "sentence-number" || props.appearance === "sentence-time") &&
           "[--field-pad-inline:0px]"
       )}
+      data-hangs=""
       data-size={props.kind === "input" ? props.size : undefined}
       data-appearance={props.kind === "input" ? props.appearance : undefined}
     >
