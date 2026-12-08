@@ -187,35 +187,211 @@ describe("GitHub OAuth token reuse and notifications adapter", () => {
     })
   })
 
-  it("classifies GitHub App 401/403 as unavailable and drains pages past maxPages without advancing watermark prematurely", async () => {
-    const app403 = await Effect.runPromise(
+  it("polls GitHub App and fine-grained PAT activity via split Search API queries with ETag and review_requested deduplication", async () => {
+    const seenUrls: Array<string> = []
+    const seenIfNoneMatch: Array<string | null> = []
+    let phase: "baseline" | "poll1" | "poll2" | "poll3" = "baseline"
+    const fetcher: typeof globalThis.fetch = async (input, init) => {
+      const url = typeof input === "string" || input instanceof URL ? String(input) : input.url
+      const headers = new Headers(init?.headers)
+      seenUrls.push(url)
+      seenIfNoneMatch.push(headers.get("if-none-match"))
+
+      expect(url).toContain("https://api.github.com/search/issues")
+      expect(url).not.toContain("/notifications")
+
+      if (phase === "baseline") {
+        return new Response(JSON.stringify({ items: [] }), { status: 200 })
+      }
+      if (phase === "poll1") {
+        if (url.includes("review-requested")) {
+          return new Response(
+            JSON.stringify({
+              items: [
+                {
+                  id: 101,
+                  number: 42,
+                  title: "Fix settings deeplink focus",
+                  state: "open",
+                  html_url: "https://github.com/acme/arden/pull/42",
+                  repository_url: "https://api.github.com/repos/acme/arden",
+                  updated_at: "2026-12-08T12:05:00Z",
+                  pull_request: {},
+                  user: { login: "alice" }
+                }
+              ]
+            }),
+            { status: 200, headers: { etag: '"rev-1"' } }
+          )
+        }
+        if (url.includes("is%3Apull-request")) {
+          return new Response(
+            JSON.stringify({
+              items: [
+                {
+                  id: 101,
+                  number: 42,
+                  title: "Fix settings deeplink focus",
+                  state: "open",
+                  html_url: "https://github.com/acme/arden/pull/42",
+                  repository_url: "https://api.github.com/repos/acme/arden",
+                  updated_at: "2026-12-08T12:05:00Z",
+                  pull_request: {},
+                  user: { login: "alice" }
+                }
+              ]
+            }),
+            { status: 200, headers: { etag: '"pr-1"' } }
+          )
+        }
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: 202,
+                number: 19,
+                title: "Track GitHub App signals",
+                state: "open",
+                html_url: "https://github.com/acme/arden/issues/19",
+                repository_url: "https://api.github.com/repos/acme/arden",
+                updated_at: "2026-12-08T12:02:00Z",
+                user: { login: "bob" }
+              }
+            ]
+          }),
+          { status: 200, headers: { etag: '"iss-1"' } }
+        )
+      }
+      if (phase === "poll2") {
+        return new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { etag: '"quiet-etag"' }
+        })
+      }
+      return new Response(null, { status: 304, headers: { etag: '"quiet-etag"' } })
+    }
+
+    const baseline = await Effect.runPromise(
       fetchGitHubNotifications({
         token: "ghu_app_tok",
         tokenSource: "app",
         cursor: undefined,
         since: undefined,
+        baseline: true,
+        fetch: fetcher
+      })
+    )
+    expect(baseline.items).toEqual([])
+
+    phase = "poll1"
+    const polled = await Effect.runPromise(
+      fetchGitHubNotifications({
+        token: "ghu_app_tok",
+        tokenSource: "app",
+        cursor: baseline.cursor,
+        since: "2026-12-08T12:00:00.500Z",
+        fetch: fetcher
+      })
+    )
+    expect(polled.items).toHaveLength(2)
+    expect(polled.since).toBe("2026-12-08T12:05:00Z")
+    expect(polled.items[0]).toMatchObject({
+      externalId: "activity:101@2026-12-08T12:05:00Z",
+      threadKey: "acme/arden#42",
+      title: "acme/arden: Fix settings deeplink focus",
+      snippet: "Pull Request, review requested.",
+      detail: {
+        url: "https://github.com/acme/arden/pull/42",
+        reason: "review_requested",
+        subject_type: "PullRequest"
+      }
+    })
+    expect(polled.items[1]).toMatchObject({
+      externalId: "activity:202@2026-12-08T12:02:00Z",
+      threadKey: "acme/arden#19",
+      title: "acme/arden: Track GitHub App signals",
+      snippet: "Issue, open.",
+      detail: {
+        url: "https://github.com/acme/arden/issues/19",
+        reason: "issue",
+        subject_type: "Issue"
+      }
+    })
+    expect(seenUrls.some((u) => u.includes("updated%3A%3E%3D2026-12-08T12%3A00%3A00Z"))).toBe(true)
+
+    phase = "poll2"
+    const quiet = await Effect.runPromise(
+      fetchGitHubNotifications({
+        token: "github_pat_fine_grained_123",
+        tokenSource: "token",
+        cursor: polled.cursor,
+        since: polled.since,
+        fetch: fetcher
+      })
+    )
+    expect(quiet.items).toEqual([])
+
+    phase = "poll3"
+    seenIfNoneMatch.length = 0
+    const cached = await Effect.runPromise(
+      fetchGitHubNotifications({
+        token: "github_pat_fine_grained_123",
+        tokenSource: "token",
+        cursor: quiet.cursor,
+        since: quiet.since,
+        fetch: fetcher
+      })
+    )
+    expect(cached.items).toEqual([])
+    expect(seenIfNoneMatch).toEqual(['"quiet-etag"', '"quiet-etag"', '"quiet-etag"'])
+  })
+
+  it("classifies GitHub App search 401/403 and tolerates partial issue/PR permission", async () => {
+    const app401 = await Effect.runPromise(
+      fetchGitHubNotifications({
+        token: "ghu_app_tok",
+        tokenSource: "app",
+        cursor: undefined,
+        since: "2026-12-08T12:00:00Z",
+        fetch: async () =>
+          new Response(JSON.stringify({ message: "Bad credentials" }), { status: 401 })
+      }).pipe(Effect.flip)
+    )
+    expect(app401.kind).toBe("auth")
+
+    const app403All = await Effect.runPromise(
+      fetchGitHubNotifications({
+        token: "ghu_app_tok",
+        tokenSource: "app",
+        cursor: undefined,
+        since: "2026-12-08T12:00:00Z",
         fetch: async () =>
           new Response(JSON.stringify({ message: "Resource not accessible by integration" }), {
             status: 403
           })
       }).pipe(Effect.flip)
     )
-    expect(app403.kind).toBe("unavailable")
-    expect(app403.publicMessage).toContain("classic personal access token")
+    expect(app403All.kind).toBe("permission")
 
-    const app401 = await Effect.runPromise(
+    const prOnlyResult = await Effect.runPromise(
       fetchGitHubNotifications({
         token: "ghu_app_tok",
         tokenSource: "app",
         cursor: undefined,
-        since: undefined,
-        fetch: async () =>
-          new Response(JSON.stringify({ message: "Bad credentials" }), { status: 401 })
-      }).pipe(Effect.flip)
+        since: "2026-12-08T12:00:00Z",
+        fetch: async (input) => {
+          const url = typeof input === "string" || input instanceof URL ? String(input) : input.url
+          if (url.includes("is%3Aissue")) {
+            return new Response(JSON.stringify({ message: "Forbidden" }), { status: 403 })
+          }
+          return new Response(JSON.stringify({ items: [] }), { status: 200 })
+        }
+      })
     )
-    expect(app401.kind).toBe("unavailable")
-    expect(app401.publicMessage).toContain("classic personal access token")
+    expect(prOnlyResult.items).toEqual([])
+  })
 
+  it("drains classic PAT notification pages past maxPages without advancing watermark prematurely", async () => {
     const pageFetcher: typeof globalThis.fetch = async (input) => {
       const url = typeof input === "string" || input instanceof URL ? String(input) : input.url
       if (url.includes("page=2")) {

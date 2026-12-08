@@ -461,16 +461,23 @@ export const signalRuntimeLayer = (
         source: SignalSource,
         adapter: SignalSourceAdapter,
         target: SignalTarget,
-        flags: { readonly manualWake: boolean; readonly connectionChanged: boolean }
+        flags: {
+          readonly manualWake: boolean
+          readonly connectionChanged: boolean
+          readonly startupProbe: boolean
+        }
       ) {
         for (let page = 0; page < MAX_HAS_MORE_PAGES; page += 1) {
           if (powerState !== "awake" && adapter.policy.transport === "remote") return
           const cursorRow = yield* store.cursor(source, target.cursorAccount)
+          const recoverUnavailableOnStartup =
+            flags.startupProbe && cursorRow?.lastErrorKind === SIGNAL_ERROR_KIND.unavailable
           if (
             page === 0 &&
             isCircuitPaused(cursorRow?.lastErrorKind) &&
             !flags.manualWake &&
-            !flags.connectionChanged
+            !flags.connectionChanged &&
+            !recoverUnavailableOnStartup
           ) {
             return
           }
@@ -581,6 +588,7 @@ export const signalRuntimeLayer = (
 
         let manualWake = false
         let connectionChanged = false
+        let startupProbe = true
 
         const absorbReasons = (items: ReadonlyArray<SourceWakeItem>): void => {
           for (const item of items) {
@@ -662,9 +670,10 @@ export const signalRuntimeLayer = (
             continue
           }
 
-          const flags = { manualWake, connectionChanged }
+          const flags = { manualWake, connectionChanged, startupProbe }
           manualWake = false
           connectionChanged = false
+          startupProbe = false
           const cycleDones = pendingManualDones.splice(0)
 
           yield* Effect.forEach(

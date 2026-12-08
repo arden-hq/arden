@@ -257,7 +257,7 @@ function deriveBanner(input: {
     kind: "error",
     title: "Couldn’t check for events",
     message: input.source.last_error.message,
-    retryable: true
+    retryable: input.source.last_error.error_kind !== SIGNAL_ERROR_KIND.unavailable
   };
 }
 
