@@ -8,11 +8,13 @@ import {
 import type { Automation } from "@arden-hq/protocol/automations";
 import {
   CONNECTION_EVENT_TYPE,
+  SIGNAL_ERROR_KIND,
+  SIGNAL_LAST_ERROR,
   SIGNAL_SOURCE,
   type SignalsOverviewWire
 } from "@arden-hq/protocol/signals";
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, useState, type JSX, type ReactNode } from "react";
+import { Fragment, useRef, useState, type JSX, type ReactNode } from "react";
 import { navigateToAutomations } from "@/actions/navigation";
 import { updateAppleAppModes } from "@/api/appleApps";
 import { invalidateEventCatalog } from "@/api/eventCatalog";
@@ -43,7 +45,8 @@ import { buildAppleAppModeUpdate, deriveAppleAppsView } from "@/features/setting
 import {
   SIGNALS_QUERY_KEY,
   applySignalEventToggle,
-  automationsListeningToEvent
+  automationsListeningToEvent,
+  unscheduledPollMessage
 } from "@/features/settings/lib/connectionEvents";
 import { queryClient } from "@/lib/data/queryClient";
 import { permissionsBridge } from "@/lib/desktop/bridge";
@@ -85,6 +88,31 @@ function renderAutomationLinks(matched: ReadonlyArray<Automation>, paused: boole
   );
 }
 
+function parseFdaPendingReopen(value: unknown): boolean | undefined {
+  try {
+    return parseSystemPermissions(value).reopen.includes("fullDiskAccess");
+  } catch (error: unknown) {
+    console.warn("[arden] ignoring malformed system permissions snapshot", error);
+    return undefined;
+  }
+}
+
+function messagesSourceErrorText(
+  overview: SignalsOverviewWire | undefined,
+  active: boolean
+): string | undefined {
+  if (!active) return undefined;
+  const source = overview?.sources.find((candidate) => candidate.source === SIGNAL_SOURCE.imessage);
+  if (source === undefined || source.last_error.kind !== SIGNAL_LAST_ERROR.error) {
+    return undefined;
+  }
+  if (source.last_error.error_kind === SIGNAL_ERROR_KIND.permission) return undefined;
+  if (source.last_error.error_kind === SIGNAL_ERROR_KIND.rateLimit) {
+    return unscheduledPollMessage(source);
+  }
+  return source.last_error.message;
+}
+
 function actionErrorTitle(kind: ActionError["kind"]): string {
   switch (kind) {
     case "mode":
@@ -100,14 +128,23 @@ export function AppleAppsSection({
   state,
   needle,
   onStateChange,
+  onModeMutationStart,
   onRefresh
 }: {
   readonly state: AppleAppsStateWire;
   readonly needle: string;
-  readonly onStateChange: (next: AppleAppsStateWire) => void;
+  readonly onStateChange: (next: AppleAppsStateWire, app: AppleApp) => void;
+  readonly onModeMutationStart?: () => void;
   readonly onRefresh: () => Promise<void>;
 }): JSX.Element | null {
   const bridge = permissionsBridge();
+  const modeSeqRef = useRef<Record<AppleApp, number>>({
+    calendar: 0,
+    reminders: 0,
+    contacts: 0,
+    notes: 0,
+    messages: 0
+  });
   const [fdaPendingReopen, setFdaPendingReopen] = useState(false);
   const [pendingModes, setPendingModes] = useState<Partial<Record<AppleApp, AppleAppMode>>>({});
   const [pendingMessagesEvent, setPendingMessagesEvent] = useState<boolean | undefined>(undefined);
@@ -124,16 +161,16 @@ export function AppleAppsSection({
     let active = true;
     const applySnapshot = (value: unknown) => {
       if (!active) return;
-      try {
-        const snapshot = parseSystemPermissions(value);
-        setFdaPendingReopen(snapshot.reopen.includes("fullDiskAccess"));
-      } catch {}
+      const pending = parseFdaPendingReopen(value);
+      if (pending !== undefined) setFdaPendingReopen(pending);
     };
     const unsubscribe = bridge.onChanged(applySnapshot);
     void bridge
       .status()
       .then(applySnapshot)
-      .catch(() => undefined);
+      .catch((error: unknown) => {
+        console.warn("[arden] failed to read system permissions", error);
+      });
     return () => {
       active = false;
       unsubscribe();
@@ -171,18 +208,24 @@ export function AppleAppsSection({
   }
 
   const handleModeChange = (app: AppleApp, next: AppleAppMode): void => {
+    const seq = modeSeqRef.current[app] + 1;
+    modeSeqRef.current[app] = seq;
     setActionError(undefined);
     setPendingModes((current) => ({ ...current, [app]: next }));
+    onModeMutationStart?.();
     void updateAppleAppModes(buildAppleAppModeUpdate(app, next))
       .then((updated) => {
-        onStateChange(updated);
+        if (modeSeqRef.current[app] !== seq) return;
+        onStateChange(updated, app);
         void invalidateEventCatalog();
         void queryClient.invalidateQueries({ queryKey: SIGNALS_QUERY_KEY });
       })
       .catch((error: unknown) => {
+        if (modeSeqRef.current[app] !== seq) return;
         setActionError({ kind: "mode", message: userErrorText(error) });
       })
       .finally(() => {
+        if (modeSeqRef.current[app] !== seq) return;
         setPendingModes((current) => {
           const updated = { ...current };
           delete updated[app];
@@ -220,8 +263,17 @@ export function AppleAppsSection({
     setActionError(undefined);
     setCheckingMessages(true);
     void triggerSignalPoll(SIGNAL_SOURCE.imessage)
-      .then(async () => {
-        await signalsRead.refetch();
+      .then((result) =>
+        signalsRead.refetch({ throwOnError: true }).then((refreshed) => ({ result, refreshed }))
+      )
+      .then(({ result, refreshed }) => {
+        if (result.scheduled) return;
+        const sourceError = messagesSourceErrorText(refreshed.data, true);
+        if (sourceError !== undefined) return;
+        const latestSource = refreshed.data?.sources.find(
+          (candidate) => candidate.source === SIGNAL_SOURCE.imessage
+        );
+        setActionError({ kind: "check", message: unscheduledPollMessage(latestSource) });
       })
       .catch((error: unknown) => {
         setActionError({ kind: "check", message: userErrorText(error) });
@@ -240,12 +292,12 @@ export function AppleAppsSection({
       ? bridge
           .recheck()
           .then((value) => {
-            try {
-              const snapshot = parseSystemPermissions(value);
-              setFdaPendingReopen(snapshot.reopen.includes("fullDiskAccess"));
-            } catch {}
+            const pending = parseFdaPendingReopen(value);
+            if (pending !== undefined) setFdaPendingReopen(pending);
           })
-          .catch(() => undefined)
+          .catch((error: unknown) => {
+            console.warn("[arden] failed to recheck system permissions", error);
+          })
       : Promise.resolve();
     const refreshSignals =
       effectiveMessagesMode !== APPLE_APP_MODE.off ? signalsRead.refetch() : Promise.resolve();
@@ -268,10 +320,8 @@ export function AppleAppsSection({
     void bridge
       .guide("fullDiskAccess")
       .then((value) => {
-        try {
-          const snapshot = parseSystemPermissions(value);
-          setFdaPendingReopen(snapshot.reopen.includes("fullDiskAccess"));
-        } catch {}
+        const pending = parseFdaPendingReopen(value);
+        if (pending !== undefined) setFdaPendingReopen(pending);
       })
       .catch(() => {
         setFooterStatus(FDA_MANUAL_HINT);
@@ -322,6 +372,8 @@ export function AppleAppsSection({
         aria-label={messagesEventLabel}
       />
     );
+
+  const messagesSourceError = messagesSourceErrorText(signalsRead.data, view.messagesEvent.checked);
 
   const showRecheckFoot =
     footerStatus !== undefined ||
@@ -398,6 +450,13 @@ export function AppleAppsSection({
             title="Couldn’t check macOS permissions"
             message="Apple app permissions couldn’t be checked right now."
             onRetry={handleRecheck}
+          />
+        )}
+        {actionError === undefined && !view.probeFailed && messagesSourceError !== undefined && (
+          <SettingsError
+            title="Couldn’t check for messages"
+            message={messagesSourceError}
+            onRetry={handleCheckMessagesNow}
           />
         )}
         <SettingsRows>

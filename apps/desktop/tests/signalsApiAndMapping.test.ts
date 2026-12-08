@@ -1,5 +1,7 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import {
   AUTOMATION_EVENT_TYPE,
   TRIGGER_STATE,
@@ -17,14 +19,17 @@ import {
   type SignalsOverviewWire
 } from "@arden-hq/protocol/signals";
 import {
+  SIGNALS_QUERY_KEY,
   applySignalEventToggle,
   automationsListeningToEvent,
   connectionEventsSummary,
   deriveConnectionEventsView,
   formatLastChecked,
   googleSignalConnectionId,
-  presetSignalConnectionId
+  presetSignalConnectionId,
+  unscheduledPollMessage
 } from "@/features/settings/lib/connectionEvents";
+import { queryClient } from "@/lib/data/queryClient";
 
 const ORIGINAL_FETCH = globalThis.fetch;
 
@@ -36,6 +41,15 @@ interface CapturedRequest {
 
 const requests: CapturedRequest[] = [];
 const replies = new Map<string, unknown>();
+let fetchOverride:
+  | ((request: CapturedRequest) => Promise<Response> | Response | undefined)
+  | undefined;
+
+async function flushMicrotasks(rounds = 6): Promise<void> {
+  for (let i = 0; i < rounds; i += 1) {
+    await Promise.resolve();
+  }
+}
 
 const gmailSource: SignalsOverviewWire["sources"][number] = {
   source: SIGNAL_SOURCE.gmail,
@@ -156,6 +170,7 @@ const sampleOverview: SignalsOverviewWire = {
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost" });
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
   Reflect.set(window, "ardenDesktop", {
     service: {
       access: async () => ({
@@ -178,7 +193,12 @@ beforeAll(() => {
     const method = input instanceof Request ? input.method : (init?.method ?? "GET");
     const body = typeof init?.body === "string" ? init.body : null;
     const path = url.pathname.replace(/^\/api/, "");
-    requests.push({ method, path, body });
+    const captured = { method, path, body };
+    requests.push(captured);
+    if (fetchOverride !== undefined) {
+      const overridden = await fetchOverride(captured);
+      if (overridden !== undefined) return overridden;
+    }
     return new Response(JSON.stringify(replies.get(`${method} ${path}`) ?? null), {
       status: 200,
       headers: { "content-type": "application/json" }
@@ -186,14 +206,23 @@ beforeAll(() => {
   });
 });
 
+beforeEach(() => {
+  fetchOverride = undefined;
+  requests.length = 0;
+  queryClient.clear();
+});
+
 afterAll(async () => {
   globalThis.fetch = ORIGINAL_FETCH;
   Reflect.deleteProperty(window, "ardenDesktop");
+  Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
   await GlobalRegistrator.unregister();
 });
 
 const { getSignalsOverview, setSignalEventEnabled, triggerSignalPoll } =
   await import("@/api/signals");
+const { ConnectionEventsSection } =
+  await import("@/features/settings/components/ConnectionEventsSection");
 
 describe("signals api client", () => {
   test("decodes GET /signals overview", async () => {
@@ -532,5 +561,155 @@ describe("connectionEvents view model", () => {
       automationsListeningToEvent(sampleAutomations, "email.received").map((a) => a.task_id)
     ).toEqual(["auto-1"]);
     expect(automationsListeningToEvent(sampleAutomations, "github.received")).toEqual([]);
+  });
+
+  test("describes unscheduled poll cooldown, error, and inactive states honestly", () => {
+    expect(unscheduledPollMessage(undefined, nowMs)).toBe(
+      "Couldn’t check right now. Try again shortly."
+    );
+    expect(unscheduledPollMessage(gmailSource, nowMs)).toContain(
+      "Waiting for cooldown. Next check at "
+    );
+    expect(
+      unscheduledPollMessage(
+        {
+          ...gmailSource,
+          next_poll: { kind: SIGNAL_TIMESTAMP.none },
+          connected: false
+        },
+        nowMs
+      )
+    ).toBe("Connection isn’t active. Reconnect and try again.");
+    expect(
+      unscheduledPollMessage(
+        {
+          ...gmailSource,
+          next_poll: { kind: SIGNAL_TIMESTAMP.none },
+          active: false
+        },
+        nowMs
+      )
+    ).toBe("Event watching is paused.");
+    expect(unscheduledPollMessage(sampleOverview.sources[2], nowMs)).toContain(
+      "Rate limit reached. Next check at "
+    );
+  });
+});
+
+describe("ConnectionEventsSection Check now", () => {
+  test("displays cooldown status when triggerSignalPoll returns scheduled=false", async () => {
+    const futureNextPoll = new Date(Date.now() + 10 * 60_000).toISOString();
+    const cooldownOverview: SignalsOverviewWire = {
+      ...sampleOverview,
+      sources: sampleOverview.sources.map((source) =>
+        source.source === SIGNAL_SOURCE.gmail
+          ? { ...source, next_poll: { kind: SIGNAL_TIMESTAMP.at, at: futureNextPoll } }
+          : source
+      )
+    };
+
+    queryClient.setQueryData<SignalsOverviewWire>(SIGNALS_QUERY_KEY, cooldownOverview);
+
+    fetchOverride = (req) => {
+      if (req.method === "POST" && req.path === "/signals/sources/gmail/poll") {
+        return new Response(
+          JSON.stringify({ source: SIGNAL_SOURCE.gmail, scheduled: false }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (req.method === "GET" && req.path === "/signals") {
+        return new Response(JSON.stringify(cooldownOverview), {
+          status: 200,
+          headers: { "content-type": "application/json" }
+        });
+      }
+      return undefined;
+    };
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => {
+        root.render(
+          createElement(ConnectionEventsSection, {
+            connectionId: SIGNAL_CONNECTION_ID.gmail,
+            connectionTitle: "Gmail"
+          })
+        );
+        await flushMicrotasks();
+      });
+
+      const checkButton = Array.from(host.querySelectorAll("button")).find(
+        (button) => button.textContent?.trim() === "Check now"
+      );
+      if (!checkButton) throw new Error("Missing Check now button");
+
+      await act(async () => {
+        checkButton.click();
+        await flushMicrotasks(8);
+      });
+
+      expect(host.textContent).toContain("Couldn’t check for events");
+      expect(host.textContent).toContain("Waiting for cooldown. Next check at ");
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      host.remove();
+    }
+  });
+
+  test("surfaces refetch errors when GET /signals fails after Check now", async () => {
+    queryClient.setQueryData<SignalsOverviewWire>(SIGNALS_QUERY_KEY, sampleOverview);
+
+    fetchOverride = (req) => {
+      if (req.method === "POST" && req.path === "/signals/sources/gmail/poll") {
+        return new Response(
+          JSON.stringify({ source: SIGNAL_SOURCE.gmail, scheduled: true }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (req.method === "GET" && req.path === "/signals") {
+        return new Response(JSON.stringify({ detail: "Signals service unavailable" }), {
+          status: 503,
+          headers: { "content-type": "application/json" }
+        });
+      }
+      return undefined;
+    };
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => {
+        root.render(
+          createElement(ConnectionEventsSection, {
+            connectionId: SIGNAL_CONNECTION_ID.gmail,
+            connectionTitle: "Gmail"
+          })
+        );
+        await flushMicrotasks();
+      });
+
+      const checkButton = Array.from(host.querySelectorAll("button")).find(
+        (button) => button.textContent?.trim() === "Check now"
+      );
+      if (!checkButton) throw new Error("Missing Check now button");
+
+      await act(async () => {
+        checkButton.click();
+        await flushMicrotasks(8);
+      });
+
+      expect(host.textContent).toContain("Couldn’t check for events");
+      expect(host.textContent).toContain("Signals service unavailable");
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      host.remove();
+    }
   });
 });

@@ -1,4 +1,4 @@
-import type { AppleAppsStateWire } from "@arden-hq/protocol/apple-apps";
+import type { AppleApp, AppleAppsStateWire } from "@arden-hq/protocol/apple-apps";
 import type { GoogleAccountListWire, GoogleServiceId } from "@arden-hq/protocol/google";
 import type {
   GitHubConnectionState,
@@ -8,7 +8,7 @@ import type {
 } from "@arden-hq/protocol/mcp";
 import type { SignalConnectionId } from "@arden-hq/protocol/signals";
 import { countOf, quoted } from "@arden-hq/std/count";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { resumePausedConnections } from "@/actions/connections";
 import { getAppleAppsState } from "@/api/appleApps";
 import { getSignalsOverview } from "@/api/signals";
@@ -43,7 +43,8 @@ import { isCustomServer, isServerOfPreset, serverDetailText } from "@/actions/mc
 import {
   APPLE_APPS_QUERY_KEY,
   deriveAppleAppsVisibility,
-  filterAppleApps
+  filterAppleApps,
+  mergeAppleAppModeState
 } from "@/features/settings/lib/appleApps";
 import {
   SIGNALS_QUERY_KEY,
@@ -121,10 +122,19 @@ export function ConnectionsTab(): React.JSX.Element {
     },
     queryClient
   );
+  const appleAppsRevisionRef = useRef(0);
   const appleAppsRead = useQuery(
     {
       queryKey: APPLE_APPS_QUERY_KEY,
-      queryFn: () => getAppleAppsState()
+      queryFn: async () => {
+        const rev = appleAppsRevisionRef.current + 1;
+        appleAppsRevisionRef.current = rev;
+        const next = await getAppleAppsState();
+        if (rev !== appleAppsRevisionRef.current) {
+          return queryClient.getQueryData<AppleAppsStateWire>(APPLE_APPS_QUERY_KEY) ?? next;
+        }
+        return next;
+      }
     },
     queryClient
   );
@@ -145,8 +155,21 @@ export function ConnectionsTab(): React.JSX.Element {
       ? null
       : userErrorText(appleAppsRead.error);
   const refreshAppleApps = async (): Promise<void> => {
+    const rev = appleAppsRevisionRef.current + 1;
+    appleAppsRevisionRef.current = rev;
     const next = await getAppleAppsState({ refresh: true });
+    if (rev !== appleAppsRevisionRef.current) return;
     queryClient.setQueryData<AppleAppsStateWire>(APPLE_APPS_QUERY_KEY, next);
+  };
+  const handleAppleAppsMutationStart = (): void => {
+    appleAppsRevisionRef.current += 1;
+    void queryClient.cancelQueries({ queryKey: APPLE_APPS_QUERY_KEY });
+  };
+  const handleAppleAppsStateChange = (next: AppleAppsStateWire, app: AppleApp): void => {
+    appleAppsRevisionRef.current += 1;
+    queryClient.setQueryData<AppleAppsStateWire>(APPLE_APPS_QUERY_KEY, (current) =>
+      mergeAppleAppModeState(current, app, next)
+    );
   };
   const refresh = () => read.refetch();
   const [view, setView] = useState<View>({ kind: "list" });
@@ -156,7 +179,9 @@ export function ConnectionsTab(): React.JSX.Element {
   const refreshWhenVisible = useLatest(() => {
     if (!isWindowPresented()) return;
     void refresh();
-    void refreshAppleApps().catch(() => undefined);
+    void refreshAppleApps().catch((refreshError: unknown) => {
+      console.warn("[arden] Apple apps refresh failed", refreshError);
+    });
   });
   useEventListener(window, "focus", () => refreshWhenVisible.current());
   useSubscription(
@@ -326,9 +351,8 @@ export function ConnectionsTab(): React.JSX.Element {
           <AppleAppsSection
             state={appleAppsRead.data}
             needle={needle}
-            onStateChange={(next) =>
-              queryClient.setQueryData<AppleAppsStateWire>(APPLE_APPS_QUERY_KEY, next)
-            }
+            onModeMutationStart={handleAppleAppsMutationStart}
+            onStateChange={handleAppleAppsStateChange}
             onRefresh={refreshAppleApps}
           />
         )}

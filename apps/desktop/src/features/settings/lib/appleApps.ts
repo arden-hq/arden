@@ -102,6 +102,41 @@ export function buildAppleAppModeUpdate(app: AppleApp, mode: AppleAppMode): Appl
   };
 }
 
+export function mergeAppleAppModeState(
+  current: AppleAppsStateWire | undefined,
+  app: AppleApp,
+  next: AppleAppsStateWire
+): AppleAppsStateWire {
+  if (current === undefined) return next;
+  switch (app) {
+    case APPLE_APP.calendar:
+      return {
+        modes: { ...current.modes, calendar: next.modes.calendar },
+        status: next.status
+      };
+    case APPLE_APP.reminders:
+      return {
+        modes: { ...current.modes, reminders: next.modes.reminders },
+        status: next.status
+      };
+    case APPLE_APP.contacts:
+      return {
+        modes: { ...current.modes, contacts: next.modes.contacts },
+        status: next.status
+      };
+    case APPLE_APP.notes:
+      return {
+        modes: { ...current.modes, notes: next.modes.notes },
+        status: next.status
+      };
+    case APPLE_APP.messages:
+      return {
+        modes: { ...current.modes, messages: next.modes.messages },
+        status: next.status
+      };
+  }
+}
+
 export function filterAppleApps(needle: string): ReadonlyArray<AppleApp> {
   const normalized = needle.trim().toLowerCase();
   if (normalized === "") return APPLE_APP_IDS;

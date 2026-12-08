@@ -1,8 +1,10 @@
 import type { Automation } from "@arden-hq/protocol/automations";
-import type {
-  ConnectionEventType,
-  SignalConnectionId,
-  SignalsOverviewWire
+import {
+  SIGNAL_ERROR_KIND,
+  SIGNAL_LAST_ERROR,
+  type ConnectionEventType,
+  type SignalConnectionId,
+  type SignalsOverviewWire
 } from "@arden-hq/protocol/signals";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, useState, type JSX, type ReactNode } from "react";
@@ -26,6 +28,7 @@ import {
   automationsListeningToEvent,
   deriveConnectionEventsView,
   eventTypesForConnection,
+  unscheduledPollMessage,
   type ConnectionEventActionError
 } from "@/features/settings/lib/connectionEvents";
 import { queryClient } from "@/lib/data/queryClient";
@@ -161,8 +164,21 @@ export function ConnectionEventsSection({
     setActionError(null);
     setChecking(true);
     void triggerSignalPoll(source.source)
-      .then(async () => {
-        await read.refetch();
+      .then((result) =>
+        read.refetch({ throwOnError: true }).then((refreshed) => ({ result, refreshed }))
+      )
+      .then(({ result, refreshed }) => {
+        if (result.scheduled) return;
+        const latestSource = refreshed.data?.sources.find(
+          (candidate) => candidate.source === source.source
+        );
+        const alreadyExplainedByBanner =
+          latestSource?.last_error.kind === SIGNAL_LAST_ERROR.error &&
+          latestSource.last_error.error_kind !== SIGNAL_ERROR_KIND.auth &&
+          latestSource.last_error.error_kind !== SIGNAL_ERROR_KIND.permission;
+        if (!alreadyExplainedByBanner) {
+          setActionError({ kind: "check", message: unscheduledPollMessage(latestSource) });
+        }
       })
       .catch((error: unknown) => {
         setActionError({ kind: "check", message: userErrorText(error) });

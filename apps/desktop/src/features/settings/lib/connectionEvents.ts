@@ -122,6 +122,40 @@ export function formatNextPollClock(timestamp: SignalTimestampWire): string | un
   return formatClock(at);
 }
 
+export function unscheduledPollMessage(
+  source: SignalSourceStatusWire | undefined,
+  nowMs: number = Date.now()
+): string {
+  if (source === undefined) {
+    return "Couldn’t check right now. Try again shortly.";
+  }
+  if (source.last_error.kind === SIGNAL_LAST_ERROR.error) {
+    if (source.last_error.error_kind === SIGNAL_ERROR_KIND.rateLimit) {
+      const nextPoll = formatNextPollClock(source.next_poll);
+      return nextPoll === undefined
+        ? "Rate limit reached. Try again later."
+        : `Rate limit reached. Next check at ${nextPoll}.`;
+    }
+    return source.last_error.message;
+  }
+  if (source.next_poll.kind === SIGNAL_TIMESTAMP.at) {
+    const nextPollAt = Date.parse(source.next_poll.at);
+    if (Number.isFinite(nextPollAt) && nextPollAt > nowMs) {
+      const nextPoll = formatNextPollClock(source.next_poll);
+      if (nextPoll !== undefined) {
+        return `Waiting for cooldown. Next check at ${nextPoll}.`;
+      }
+    }
+  }
+  if (!source.connected) {
+    return "Connection isn’t active. Reconnect and try again.";
+  }
+  if (!source.active) {
+    return "Event watching is paused.";
+  }
+  return "Couldn’t check right now. Try again shortly.";
+}
+
 export function applySignalEventToggle(
   overview: SignalsOverviewWire,
   update: SignalEventToggleResponseWire

@@ -1,5 +1,8 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { act, createElement, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { chatRoutes } from "@arden-hq/protocol/chat";
 import {
   APPLE_APP,
   APPLE_APP_CONTACTS_MODE,
@@ -11,11 +14,13 @@ import {
   APPLE_FDA_STATUS,
   APPLE_TCC_STATUS,
   DEFAULT_APPLE_APP_MODES,
+  type AppleApp,
   type AppleAppsStateWire
 } from "@arden-hq/protocol/apple-apps";
 import {
   CONNECTION_EVENT_TYPE,
   SIGNAL_CONNECTION_ID,
+  SIGNAL_ERROR_KIND,
   SIGNAL_HEALTH_STATUS,
   SIGNAL_LAST_ERROR,
   SIGNAL_SOURCE,
@@ -23,12 +28,16 @@ import {
   type SignalsOverviewWire
 } from "@arden-hq/protocol/signals";
 import {
+  APPLE_APPS_QUERY_KEY,
   appleAppModeOptions,
   buildAppleAppModeUpdate,
   deriveAppleAppsView,
   deriveAppleAppsVisibility,
-  filterAppleApps
+  filterAppleApps,
+  mergeAppleAppModeState
 } from "@/features/settings/lib/appleApps";
+import { SIGNALS_QUERY_KEY } from "@/features/settings/lib/connectionEvents";
+import { queryClient } from "@/lib/data/queryClient";
 
 const ORIGINAL_FETCH = globalThis.fetch;
 
@@ -40,6 +49,55 @@ interface CapturedRequest {
 
 const requests: CapturedRequest[] = [];
 const replies = new Map<string, unknown>();
+let fetchOverride:
+  | ((request: CapturedRequest) => Promise<Response> | Response | undefined)
+  | undefined;
+
+interface Deferred<T> {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+  readonly reject: (error: unknown) => void;
+}
+
+function createDeferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" }
+  });
+}
+
+function findSegmentedTab(container: HTMLElement, groupLabel: string, tabLabel: string): HTMLElement {
+  const group = container.querySelector<HTMLElement>(`[aria-label="${groupLabel}"]`);
+  if (!group) throw new Error(`Missing segmented control: ${groupLabel}`);
+  const tabs = Array.from(group.querySelectorAll<HTMLElement>("[role='tab']"));
+  const match = tabs.find((tab) => tab.textContent?.trim() === tabLabel);
+  if (!match) throw new Error(`Missing tab ${tabLabel} in ${groupLabel}`);
+  return match;
+}
+
+function selectedSegmentedLabel(container: HTMLElement, groupLabel: string): string | undefined {
+  const group = container.querySelector<HTMLElement>(`[aria-label="${groupLabel}"]`);
+  if (!group) return undefined;
+  const selected = group.querySelector<HTMLElement>("[role='tab'][aria-selected='true']");
+  return selected?.textContent?.trim();
+}
+
+async function flushMicrotasks(rounds = 4): Promise<void> {
+  for (let i = 0; i < rounds; i += 1) {
+    await Promise.resolve();
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 const readyStateWithoutFda: AppleAppsStateWire = {
   modes: DEFAULT_APPLE_APP_MODES,
@@ -122,6 +180,7 @@ function makeSignalsOverview(enabled: boolean): SignalsOverviewWire {
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost" });
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
   Reflect.set(window, "ardenDesktop", {
     service: {
       access: async () => ({
@@ -145,22 +204,33 @@ beforeAll(() => {
     const body = typeof init?.body === "string" ? init.body : null;
     const path = url.pathname.replace(/^\/api/, "");
     const pathWithQuery = `${path}${url.search}`;
-    requests.push({ method, pathWithQuery, body });
+    const captured = { method, pathWithQuery, body };
+    requests.push(captured);
+    if (fetchOverride !== undefined) {
+      const overridden = await fetchOverride(captured);
+      if (overridden !== undefined) return overridden;
+    }
     const reply = replies.get(`${method} ${pathWithQuery}`) ?? replies.get(`${method} ${path}`);
-    return new Response(JSON.stringify(reply ?? null), {
-      status: 200,
-      headers: { "content-type": "application/json" }
-    });
+    return jsonResponse(reply ?? null);
   });
+});
+
+beforeEach(() => {
+  fetchOverride = undefined;
+  requests.length = 0;
+  queryClient.clear();
 });
 
 afterAll(async () => {
   globalThis.fetch = ORIGINAL_FETCH;
   Reflect.deleteProperty(window, "ardenDesktop");
+  Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
   await GlobalRegistrator.unregister();
 });
 
 const { getAppleAppsState, updateAppleAppModes } = await import("@/api/appleApps");
+const { AppleAppsSection } = await import("@/features/settings/components/AppleAppsSection");
+const { ConnectionsTab } = await import("@/features/settings/components/ConnectionsTab");
 
 describe("appleApps api client", () => {
   test("decodes GET /apple-apps with and without refresh query", async () => {
@@ -412,5 +482,377 @@ describe("appleApps view model", () => {
     expect(filterAppleApps("messages")).toEqual([APPLE_APP.messages]);
     expect(filterAppleApps("imessage")).toEqual([APPLE_APP.messages]);
     expect(filterAppleApps("stripe")).toEqual([]);
+  });
+
+  test("mergeAppleAppModeState preserves other apps modes while applying the target app", () => {
+    const current: AppleAppsStateWire = {
+      ...readyStateWithFda,
+      modes: {
+        ...readyStateWithFda.modes,
+        notes: APPLE_APP_MODE.off,
+        messages: APPLE_APP_MODE.act
+      }
+    };
+    const staleOtherAppResponse: AppleAppsStateWire = {
+      ...readyStateWithFda,
+      modes: {
+        ...readyStateWithFda.modes,
+        notes: APPLE_APP_MODE.read,
+        messages: APPLE_APP_MODE.off
+      }
+    };
+    const merged = mergeAppleAppModeState(current, APPLE_APP.notes, staleOtherAppResponse);
+    expect(merged.modes).toEqual({
+      ...current.modes,
+      notes: APPLE_APP_MODE.read,
+      messages: APPLE_APP_MODE.act
+    });
+  });
+});
+
+describe("AppleAppsSection race guards and Check now", () => {
+  test("out-of-order fast clicks on an Apple app keep the latest mode", async () => {
+    const firstPut = createDeferred<Response>();
+    const secondPut = createDeferred<Response>();
+    let putCount = 0;
+
+    fetchOverride = (req) => {
+      if (req.method === "PUT" && req.pathWithQuery === "/apple-apps/modes") {
+        putCount += 1;
+        return putCount === 1 ? firstPut.promise : secondPut.promise;
+      }
+      if (req.method === "GET" && req.pathWithQuery === "/signals") {
+        return jsonResponse(makeSignalsOverview(false));
+      }
+      return undefined;
+    };
+
+    function Host() {
+      const [state, setState] = useState<AppleAppsStateWire>(readyStateWithoutFda);
+      return createElement(AppleAppsSection, {
+        state,
+        needle: "",
+        onStateChange: (next: AppleAppsStateWire, app: AppleApp) =>
+          setState((current) => mergeAppleAppModeState(current, app, next)),
+        onRefresh: async () => undefined
+      });
+    }
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => {
+        root.render(createElement(Host));
+        await flushMicrotasks();
+      });
+
+      expect(selectedSegmentedLabel(host, "Notes access")).toBe("Off");
+
+      await act(async () => {
+        findSegmentedTab(host, "Notes access", "Read only").click();
+      });
+      expect(selectedSegmentedLabel(host, "Notes access")).toBe("Read only");
+
+      await act(async () => {
+        findSegmentedTab(host, "Notes access", "Read and act").click();
+      });
+      expect(selectedSegmentedLabel(host, "Notes access")).toBe("Read and act");
+
+      const secondState: AppleAppsStateWire = {
+        ...readyStateWithoutFda,
+        modes: { ...readyStateWithoutFda.modes, notes: APPLE_APP_MODE.act }
+      };
+      const firstState: AppleAppsStateWire = {
+        ...readyStateWithoutFda,
+        modes: { ...readyStateWithoutFda.modes, notes: APPLE_APP_MODE.read }
+      };
+
+      await act(async () => {
+        secondPut.resolve(jsonResponse(secondState));
+        await flushMicrotasks();
+      });
+      expect(selectedSegmentedLabel(host, "Notes access")).toBe("Read and act");
+
+      await act(async () => {
+        firstPut.resolve(jsonResponse(firstState));
+        await flushMicrotasks();
+      });
+      expect(selectedSegmentedLabel(host, "Notes access")).toBe("Read and act");
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      host.remove();
+    }
+  });
+
+  test("earlier mode response settling first does not clear newer pending mode", async () => {
+    const firstPut = createDeferred<Response>();
+    const secondPut = createDeferred<Response>();
+    let putCount = 0;
+
+    fetchOverride = (req) => {
+      if (req.method === "PUT" && req.pathWithQuery === "/apple-apps/modes") {
+        putCount += 1;
+        return putCount === 1 ? firstPut.promise : secondPut.promise;
+      }
+      if (req.method === "GET" && req.pathWithQuery === "/signals") {
+        return jsonResponse(makeSignalsOverview(false));
+      }
+      return undefined;
+    };
+
+    function Host() {
+      const [state, setState] = useState<AppleAppsStateWire>(readyStateWithoutFda);
+      return createElement(AppleAppsSection, {
+        state,
+        needle: "",
+        onStateChange: (next: AppleAppsStateWire, app: AppleApp) =>
+          setState((current) => mergeAppleAppModeState(current, app, next)),
+        onRefresh: async () => undefined
+      });
+    }
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => {
+        root.render(createElement(Host));
+        await flushMicrotasks();
+      });
+
+      await act(async () => {
+        findSegmentedTab(host, "Notes access", "Read only").click();
+        findSegmentedTab(host, "Notes access", "Read and act").click();
+      });
+      expect(selectedSegmentedLabel(host, "Notes access")).toBe("Read and act");
+
+      const firstState: AppleAppsStateWire = {
+        ...readyStateWithoutFda,
+        modes: { ...readyStateWithoutFda.modes, notes: APPLE_APP_MODE.read }
+      };
+      const secondState: AppleAppsStateWire = {
+        ...readyStateWithoutFda,
+        modes: { ...readyStateWithoutFda.modes, notes: APPLE_APP_MODE.act }
+      };
+
+      await act(async () => {
+        firstPut.resolve(jsonResponse(firstState));
+        await flushMicrotasks();
+      });
+      expect(selectedSegmentedLabel(host, "Notes access")).toBe("Read and act");
+
+      await act(async () => {
+        secondPut.resolve(jsonResponse(secondState));
+        await flushMicrotasks();
+      });
+      expect(selectedSegmentedLabel(host, "Notes access")).toBe("Read and act");
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      host.remove();
+    }
+  });
+
+  test("delayed GET /apple-apps?refresh=1 does not overwrite a newer PUT /apple-apps/modes", async () => {
+    const delayedRefresh = createDeferred<Response>();
+    const updatedNotesState: AppleAppsStateWire = {
+      ...readyStateWithoutFda,
+      modes: { ...readyStateWithoutFda.modes, notes: APPLE_APP_MODE.read }
+    };
+
+    replies.set("GET /google/accounts", { accounts: [], oauth_configured: false, pending_oauth: [] });
+    replies.set("GET /mcp/presets", { presets: [] });
+    replies.set("GET /mcp/servers", { servers: [] });
+    replies.set("GET /mcp/github", { connection: { kind: "disconnected" } });
+    replies.set(`POST ${chatRoutes.connectionResume}`, { resumed: [] });
+    replies.set("GET /signals", makeSignalsOverview(false));
+    replies.set("GET /apple-apps", readyStateWithoutFda);
+    replies.set("PUT /apple-apps/modes", updatedNotesState);
+
+    let refreshRequested = false;
+    fetchOverride = (req) => {
+      if (req.method === "GET" && req.pathWithQuery === "/apple-apps?refresh=1") {
+        refreshRequested = true;
+        return delayedRefresh.promise;
+      }
+      return undefined;
+    };
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => {
+        root.render(createElement(ConnectionsTab));
+      });
+      await act(async () => {
+        await flushMicrotasks(12);
+      });
+
+      expect(queryClient.getQueryState(["connections"])?.status).toBe("success");
+      expect(queryClient.getQueryState(APPLE_APPS_QUERY_KEY)?.status).toBe("success");
+      expect(selectedSegmentedLabel(host, "Notes access")).toBe("Off");
+
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        await flushMicrotasks();
+      });
+      expect(refreshRequested).toBe(true);
+
+      await act(async () => {
+        findSegmentedTab(host, "Notes access", "Read only").click();
+        await flushMicrotasks(8);
+      });
+      expect(selectedSegmentedLabel(host, "Notes access")).toBe("Read only");
+
+      await act(async () => {
+        delayedRefresh.resolve(jsonResponse(readyStateWithoutFda));
+        await flushMicrotasks(8);
+      });
+
+      expect(selectedSegmentedLabel(host, "Notes access")).toBe("Read only");
+      expect(queryClient.getQueryData<AppleAppsStateWire>(APPLE_APPS_QUERY_KEY)?.modes.notes).toBe(
+        APPLE_APP_MODE.read
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      host.remove();
+    }
+  });
+
+  test("Check now awaits poll and refetch and shows cooldown status when unscheduled", async () => {
+    const futureNextPoll = new Date(Date.now() + 5 * 60_000).toISOString();
+    const baseOverview = makeSignalsOverview(true);
+    const cooldownOverview: SignalsOverviewWire = {
+      ...baseOverview,
+      sources: baseOverview.sources.map((source) => ({
+        ...source,
+        next_poll: { kind: SIGNAL_TIMESTAMP.at, at: futureNextPoll },
+        last_error: { kind: SIGNAL_LAST_ERROR.none }
+      }))
+    };
+    const pollDeferred = createDeferred<Response>();
+
+    queryClient.setQueryData<SignalsOverviewWire>(SIGNALS_QUERY_KEY, makeSignalsOverview(true));
+
+    fetchOverride = (req) => {
+      if (req.method === "POST" && req.pathWithQuery === "/signals/sources/imessage/poll") {
+        return pollDeferred.promise;
+      }
+      if (req.method === "GET" && req.pathWithQuery === "/signals") {
+        return jsonResponse(cooldownOverview);
+      }
+      return undefined;
+    };
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => {
+        root.render(
+          createElement(AppleAppsSection, {
+            state: readyStateWithFda,
+            needle: "",
+            onStateChange: () => undefined,
+            onRefresh: async () => undefined
+          })
+        );
+        await flushMicrotasks();
+      });
+
+      const checkButton = Array.from(host.querySelectorAll("button")).find(
+        (button) => button.textContent?.trim() === "Check now"
+      );
+      if (!checkButton) throw new Error("Missing Check now button");
+
+      await act(async () => {
+        checkButton.click();
+        await flushMicrotasks();
+      });
+      expect(host.textContent).toContain("Checking");
+
+      await act(async () => {
+        pollDeferred.resolve(jsonResponse({ source: SIGNAL_SOURCE.imessage, scheduled: false }));
+        await flushMicrotasks(8);
+      });
+
+      expect(host.textContent).toContain("Waiting for cooldown. Next check at ");
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      host.remove();
+    }
+  });
+
+  test("Check now surfaces iMessage source errors after refetch", async () => {
+    const baseOverview = makeSignalsOverview(true);
+    const failedOverview: SignalsOverviewWire = {
+      ...baseOverview,
+      sources: baseOverview.sources.map((source) => ({
+        ...source,
+        status: SIGNAL_HEALTH_STATUS.degraded,
+        consecutive_failures: 1,
+        last_error: {
+          kind: SIGNAL_LAST_ERROR.error,
+          error_kind: SIGNAL_ERROR_KIND.unavailable,
+          message: "Messages database is locked."
+        }
+      }))
+    };
+
+    queryClient.setQueryData<SignalsOverviewWire>(SIGNALS_QUERY_KEY, makeSignalsOverview(true));
+
+    fetchOverride = (req) => {
+      if (req.method === "POST" && req.pathWithQuery === "/signals/sources/imessage/poll") {
+        return jsonResponse({ source: SIGNAL_SOURCE.imessage, scheduled: true });
+      }
+      if (req.method === "GET" && req.pathWithQuery === "/signals") {
+        return jsonResponse(failedOverview);
+      }
+      return undefined;
+    };
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => {
+        root.render(
+          createElement(AppleAppsSection, {
+            state: readyStateWithFda,
+            needle: "",
+            onStateChange: () => undefined,
+            onRefresh: async () => undefined
+          })
+        );
+        await flushMicrotasks();
+      });
+
+      const checkButton = Array.from(host.querySelectorAll("button")).find(
+        (button) => button.textContent?.trim() === "Check now"
+      );
+      if (!checkButton) throw new Error("Missing Check now button");
+
+      await act(async () => {
+        checkButton.click();
+        await flushMicrotasks(8);
+      });
+
+      expect(host.textContent).toContain("Couldn’t check for messages");
+      expect(host.textContent).toContain("Messages database is locked.");
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      host.remove();
+    }
   });
 });
