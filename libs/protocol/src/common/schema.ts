@@ -2,6 +2,7 @@ import { DateTime, Option, Schema } from "effect"
 import {
   APP_DESTINATION,
   APP_SETTINGS_TAB,
+  APP_SETTINGS_TARGET,
   AUTOMATION_DESTINATION,
   MEMORY_DESTINATION,
   SESSION_DESTINATION_TURN,
@@ -100,6 +101,7 @@ export const ConnectionStateSchema = Schema.Literals(Object.values(CONNECTION_ST
 export const ConnectionActionSchema = Schema.Literals(Object.values(CONNECTION_ACTION))
 
 export const AppSettingsTabIdSchema = Schema.Literals(Object.values(APP_SETTINGS_TAB))
+export const AppSettingsTargetIdSchema = Schema.Literals(Object.values(APP_SETTINGS_TARGET))
 
 export const AppDestinationSchema = Schema.Union([
   withExtras({ kind: Schema.Literal(APP_DESTINATION.home) }),
@@ -121,6 +123,11 @@ export const AppDestinationSchema = Schema.Union([
       Schema.Struct({
         kind: Schema.Literal(SETTINGS_DESTINATION_TAB.tab),
         tab_id: AppSettingsTabIdSchema
+      }),
+      Schema.Struct({
+        kind: Schema.Literal(SETTINGS_DESTINATION_TAB.target),
+        tab_id: AppSettingsTabIdSchema,
+        target_id: AppSettingsTargetIdSchema
       })
     ])
   }),

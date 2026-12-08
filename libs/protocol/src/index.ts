@@ -19,8 +19,22 @@ export type {
 export type { CapabilityCandidate, CapabilityProposal } from "./chat/capability-proposal.js"
 export type { RuntimeRunStatus, ConnectionState, ConnectionAction } from "./chat/runtime.js"
 export type { SessionType, SessionListItem } from "./sessions/state-schema.js"
-export type { AppSettingsTabId, AppDestination } from "./common/navigation.js"
-export { APP_DESTINATION, APP_SETTINGS_TAB } from "./common/navigation.js"
+export type {
+  AppSettingsTabId,
+  AppSettingsTargetId,
+  AppSettingsTargetMeta,
+  AppDestination
+} from "./common/navigation.js"
+export { APP_DESTINATION, APP_SETTINGS_TAB, APP_SETTINGS_TARGET } from "./common/navigation.js"
+export {
+  APP_SETTINGS_TAB_LABELS,
+  APP_SETTINGS_TARGETS,
+  isAppSettingsTab,
+  isAppSettingsTarget,
+  resolveSettingsTab,
+  resolveSettingsTarget,
+  settingsTargetMeta
+} from "./common/settings-targets.js"
 export type { TodoStatus, TodoListItem } from "./common/schema.js"
 export type {
   AssistantTextPhase,

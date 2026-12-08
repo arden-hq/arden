@@ -2,6 +2,7 @@ import { Schema } from "effect"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import {
   AppSettingsTabIdSchema,
+  AppSettingsTargetIdSchema,
   RuntimeRunStatusSchema,
   TodoStatusSchema
 } from "../common/schema.js"
@@ -181,7 +182,15 @@ export const TranscriptDestinationRefSchema = Schema.Union([
     turn_id: NullableString
   }),
   Schema.Struct({ kind: Schema.Literal("memory"), path: NullableString }),
-  Schema.Struct({ kind: Schema.Literal("settings"), tab: nullable(AppSettingsTabIdSchema) })
+  Schema.Struct({
+    kind: Schema.Literal("settings"),
+    tab: AppSettingsTabIdSchema,
+    target: AppSettingsTargetIdSchema
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("settings"),
+    tab: nullable(AppSettingsTabIdSchema)
+  })
 ])
 export type TranscriptDestinationRef = typeof TranscriptDestinationRefSchema.Type
 

@@ -1,20 +1,25 @@
-export const APP_SETTINGS_TAB = {
-  integrations: "integrations",
-  models: "models",
-  usage: "usage",
-  tools: "tools",
-  skills: "skills",
-  permissions: "permissions",
-  appearance: "appearance",
-  storage: "storage",
-  archive: "archive",
-  iphone: "iphone"
-} as const
+import {
+  APP_SETTINGS_TAB,
+  APP_SETTINGS_TARGET,
+  type AppSettingsTabId,
+  type AppSettingsTargetId,
+  type AppSettingsTargetMeta
+} from "./settings-targets.js"
 
-export type AppSettingsTabId = (typeof APP_SETTINGS_TAB)[keyof typeof APP_SETTINGS_TAB]
+export {
+  APP_SETTINGS_TAB,
+  APP_SETTINGS_TARGET,
+  type AppSettingsTabId,
+  type AppSettingsTargetId,
+  type AppSettingsTargetMeta
+}
 
 export const SESSION_DESTINATION_TURN = { latest: "latest", turn: "turn" } as const
-export const SETTINGS_DESTINATION_TAB = { general: "general", tab: "tab" } as const
+export const SETTINGS_DESTINATION_TAB = {
+  general: "general",
+  tab: "tab",
+  target: "target"
+} as const
 export const AUTOMATION_DESTINATION = { list: "list", automation: "automation" } as const
 export const MEMORY_DESTINATION = { index: "index", page: "page" } as const
 
@@ -25,6 +30,11 @@ export type SessionDestinationTurn =
 export type SettingsDestinationTab =
   | { readonly kind: typeof SETTINGS_DESTINATION_TAB.general }
   | { readonly kind: typeof SETTINGS_DESTINATION_TAB.tab; readonly tab_id: AppSettingsTabId }
+  | {
+      readonly kind: typeof SETTINGS_DESTINATION_TAB.target
+      readonly tab_id: AppSettingsTabId
+      readonly target_id: AppSettingsTargetId
+    }
 
 export type AutomationDestinationTarget =
   | { readonly kind: typeof AUTOMATION_DESTINATION.list }

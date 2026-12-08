@@ -1,4 +1,15 @@
-import { APP_SETTINGS_TAB, type AppSettingsTabId } from "../common/navigation.js"
+import {
+  APP_SETTINGS_TAB_LABELS,
+  isAppSettingsTab,
+  isAppSettingsTarget,
+  resolveSettingsTab,
+  resolveSettingsTarget,
+  settingsTargetMeta,
+  type AppSettingsTabId,
+  type AppSettingsTargetId
+} from "../common/settings-targets.js"
+
+export { isAppSettingsTab, isAppSettingsTarget, resolveSettingsTab, resolveSettingsTarget }
 
 export const APP_DESTINATION_REF_KIND = {
   task: "task",
@@ -35,18 +46,21 @@ export type AppDestinationRef =
       readonly turn_id: string | null
     }
   | { readonly kind: Kinds["memory"]; readonly path: string | null }
-  | { readonly kind: Kinds["settings"]; readonly tab: AppSettingsTabId | null }
+  | {
+      readonly kind: Kinds["settings"]
+      readonly tab: AppSettingsTabId | null
+    }
+  | {
+      readonly kind: Kinds["settings"]
+      readonly tab: AppSettingsTabId
+      readonly target: AppSettingsTargetId
+    }
 
 const SCHEME = "arden:"
 export const LEGACY_APP_DESTINATION_WORK = "work"
 const TASK_FILE_SEGMENT = "file"
 const LEGACY_TASK_ID_PREFIX = "work:"
 const LEGACY_SPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-const LINKABLE_SETTINGS_TABS: ReadonlySet<string> = new Set<string>(Object.values(APP_SETTINGS_TAB))
-
-export const isAppSettingsTab = (tab: string): tab is AppSettingsTabId =>
-  LINKABLE_SETTINGS_TABS.has(tab)
 
 const spaceTargetOf = (address: string): SpaceTarget =>
   LEGACY_SPACE_ID.test(address) ? { space_id: address } : { space_ref: address }
@@ -99,8 +113,13 @@ export const appDestinationHref = (destination: AppDestinationRef): string => {
         : `${SCHEME}session/${encodePart(destination.session_ref)}/${encodePart(destination.turn_id)}`
     case APP_DESTINATION_REF_KIND.memory:
       return optionalPart("memory", destination.path ?? undefined)
-    case APP_DESTINATION_REF_KIND.settings:
+    case APP_DESTINATION_REF_KIND.settings: {
+      if ("target" in destination) {
+        const meta = settingsTargetMeta(destination.target)
+        return `${SCHEME}settings/${encodePart(meta.tab)}/${encodePart(meta.id)}`
+      }
       return optionalPart("settings", destination.tab ?? undefined)
+    }
   }
 }
 
@@ -149,6 +168,20 @@ export const parseAppDestinationHref = (href: string | undefined): AppDestinatio
         attachment_id: Number(id)
       }
     }
+    if (kind === APP_DESTINATION_REF_KIND.settings) {
+      const [first, second, ...extra] = body.slice(separator + 1).split("/")
+      if (!first || second === "" || extra.length > 0) return null
+      const decodedFirst = decodeURIComponent(first)
+      if (second === undefined) {
+        const tab = resolveSettingsTab(decodedFirst)
+        if (tab !== null) return { kind: "settings", tab }
+        const target = resolveSettingsTarget(decodedFirst)
+        return target === null ? null : { kind: "settings", tab: target.tab, target: target.id }
+      }
+      if (resolveSettingsTab(decodedFirst) === null) return null
+      const target = resolveSettingsTarget(decodeURIComponent(second))
+      return target === null ? null : { kind: "settings", tab: target.tab, target: target.id }
+    }
     rest = decodeURIComponent(body.slice(separator + 1))
   } catch {
     return null
@@ -165,8 +198,6 @@ export const parseAppDestinationHref = (href: string | undefined): AppDestinatio
       return { kind: "task", ...taskTargetOf(rest) }
     case APP_DESTINATION_REF_KIND.memory:
       return { kind: "memory", path: rest }
-    case APP_DESTINATION_REF_KIND.settings:
-      return isAppSettingsTab(rest) ? { kind: "settings", tab: rest } : null
     default:
       return null
   }
@@ -187,7 +218,8 @@ export const defaultDestinationLabel = (destination: AppDestinationRef): string 
     case APP_DESTINATION_REF_KIND.home:
       return "Home"
     case APP_DESTINATION_REF_KIND.settings:
-      return destination.tab ? `Settings (${destination.tab})` : "Settings"
+      if ("target" in destination) return settingsTargetMeta(destination.target).label
+      return destination.tab ? `${APP_SETTINGS_TAB_LABELS[destination.tab]} settings` : "Settings"
     case APP_DESTINATION_REF_KIND.memory: {
       if (!destination.path) return "Memory"
       const leaf = destination.path.split("/").at(-1) ?? destination.path
