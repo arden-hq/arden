@@ -26,7 +26,7 @@ import {
   type TranscriptSourceRef,
   type TranscriptToolApprovalFact
 } from "@arden-hq/protocol/chat"
-import type { AppSettingsTabId } from "@arden-hq/protocol/common"
+import { resolveSettingsTab, resolveSettingsTarget } from "@arden-hq/protocol/common"
 import { isComputerStep, type ComputerStep } from "@arden-hq/protocol/computer"
 import {
   TOOL_DISPLAY_CARD,
@@ -55,18 +55,6 @@ const SOURCE_REFS_MAX = 50
 const LOOPBACK_HTTP = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i
 const TRACE_STATUSES: ReadonlySet<unknown> = new Set(["running", "completed", "failed"])
 const AGENT_MODES: ReadonlySet<unknown> = new Set(["research", "code", "work", "unrecorded"])
-const SETTINGS_TABS: ReadonlySet<string> = new Set<AppSettingsTabId>([
-  "integrations",
-  "models",
-  "usage",
-  "tools",
-  "skills",
-  "permissions",
-  "appearance",
-  "storage",
-  "archive",
-  "iphone"
-])
 const RUN_STATUSES: ReadonlySet<unknown> = new Set(Object.values(RUN_STATUS))
 
 const textOpt = (v: unknown) => (typeof v === "string" && v.length > 0 ? v : undefined)
@@ -368,15 +356,17 @@ function decodeNavigationRequest(
   else if (kind === "automation")
     destination = { kind: "automation", automation_ref: textOpt(v["automation_ref"]) ?? null }
   else if (kind === "memory") destination = { kind: "memory", path: textOpt(v["path"]) ?? null }
-  else if (kind === "settings")
-    destination = {
-      kind: "settings",
-      tab:
-        typeof v["tab"] === "string" && SETTINGS_TABS.has(v["tab"])
-          ? (v["tab"] as AppSettingsTabId)
-          : null
+  else if (kind === "settings") {
+    const target = typeof v["target"] === "string" ? resolveSettingsTarget(v["target"]) : null
+    if (target !== null) {
+      destination = { kind: "settings", tab: target.tab, target: target.id }
+    } else {
+      destination = {
+        kind: "settings",
+        tab: typeof v["tab"] === "string" ? resolveSettingsTab(v["tab"]) : null
+      }
     }
-  else if (kind === "task" || kind === "work") {
+  } else if (kind === "task" || kind === "work") {
     const id = textOpt(v["item_id"])
     if (id) destination = { kind: "task", item_id: id }
     else if (kind === "work") destination = { kind: "home" }

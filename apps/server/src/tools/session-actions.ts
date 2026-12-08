@@ -10,10 +10,11 @@ import {
   MEMORY_DESTINATION,
   NAVIGATION_ASKED_BY,
   SESSION_DESTINATION_TURN,
-  SETTINGS_DESTINATION_TAB
+  SETTINGS_DESTINATION_TAB,
+  settingsTargetMeta
 } from "@arden-hq/protocol/common"
 import { INTERACTION_KIND, INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary"
-import { AppSettingsTabIdSchema } from "@arden-hq/protocol/effect/common"
+import { AppSettingsTabIdSchema, AppSettingsTargetIdSchema } from "@arden-hq/protocol/effect/common"
 import { WIKI_PAGE_LIFECYCLE } from "@arden-hq/protocol/wiki"
 import { Effect, Schema } from "effect"
 import type { ChatRunnerSendMessageRequest } from "../chat/runner-contract.js"
@@ -92,9 +93,16 @@ const ToolDestinationSchema = Schema.Union([
   }),
   Schema.Struct({
     kind: Schema.Literal("settings").annotate({
-      description: "Open Settings or one Settings tab."
+      description: "Open Settings, one Settings tab, or one exact setting target."
     }),
-    tab: optDesc(AppSettingsTabIdSchema, "Exact Settings tab id. Omit to open general Settings.")
+    tab: optDesc(
+      AppSettingsTabIdSchema,
+      "Exact Settings tab id. Optional when target is provided; omit both to open general Settings."
+    ),
+    target: optDesc(
+      AppSettingsTargetIdSchema,
+      "Exact Settings target id to focus (such as gmail-events, apple-messages-events, github-events, or usage-limits). Automatically opens its owning tab and sub-page."
+    )
   }),
   Schema.Struct({
     kind: Schema.Literal("automation").annotate({
@@ -146,6 +154,10 @@ const placeHref = (destination: ToolDestination): string => {
     case APP_DESTINATION.session:
       return part("session", destination.session_ref)
     case APP_DESTINATION.settings:
+      if (destination.target !== undefined) {
+        const meta = settingsTargetMeta(destination.target)
+        return `arden:settings/${encodeURIComponent(meta.tab)}/${encodeURIComponent(meta.id)}`
+      }
       return part("settings", destination.tab)
     case APP_DESTINATION.automation:
       return part("automation", destination.automation_ref)
@@ -192,6 +204,17 @@ const resolveDestination = async (
         turn: { kind: SESSION_DESTINATION_TURN.latest }
       }
     case "settings":
+      if (destination.target !== undefined) {
+        const meta = settingsTargetMeta(destination.target)
+        return {
+          kind: "settings",
+          tab: {
+            kind: SETTINGS_DESTINATION_TAB.target,
+            tab_id: meta.tab,
+            target_id: meta.id
+          }
+        }
+      }
       return {
         kind: "settings",
         tab:
@@ -453,7 +476,9 @@ const sourceRef = (sessionRef: string, name: string | undefined) => ({
   title: sessionName(name, sessionRef)
 })
 
-const makeSessionActionTools = (services: SessionActionToolServices): ReadonlyArray<ServerTool> => [
+export const makeSessionActionTools = (
+  services: SessionActionToolServices
+): ReadonlyArray<ServerTool> => [
   defineServerTool({
     name: "session_send_message",
     summary: "Sends a message to another chat.",
@@ -812,14 +837,23 @@ const makeSessionActionTools = (services: SessionActionToolServices): ReadonlyAr
         ctx.signal,
         "App request unavailable"
       )
+      const normalizedDestination: ToolDestination =
+        input.destination.kind === APP_DESTINATION.settings &&
+        input.destination.target !== undefined
+          ? {
+              kind: "settings",
+              tab: settingsTargetMeta(input.destination.target).tab,
+              target: input.destination.target
+            }
+          : input.destination
       return {
         result:
           mode === "open"
             ? `Asked Arden to open: ${input.label}.`
             : `Offered in chat: ${input.label}. The user opens it if they want to.`,
         preview: input.label,
-        data: { navigation: { destination: input.destination, label: input.label } },
-        host: appliedReceipt(ctx, placeResource(input.destination, input.label))
+        data: { navigation: { destination: normalizedDestination, label: input.label } },
+        host: appliedReceipt(ctx, placeResource(normalizedDestination, input.label))
       }
     }
   })
