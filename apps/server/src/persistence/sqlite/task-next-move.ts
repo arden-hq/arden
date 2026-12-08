@@ -216,10 +216,7 @@ const pendingOnTaskAttempt = (
     AND question_task.generation = json_extract(owner.metadata_json, '$.run_context.task.generation')
     AND (${pending}))`
 
-export const ordinaryTaskQuestionSql = (
-  sql: SqlClient.SqlClient,
-  alias: string
-): Statement.Fragment => {
+const ordinaryTaskQuestionSql = (sql: SqlClient.SqlClient, alias: string): Statement.Fragment => {
   const q = sql.literal(alias)
   return sql`${q}.resolution IS NULL AND ${q}.closed_at IS NULL
     AND ${q}.permission_offer_json IS NULL
@@ -243,7 +240,7 @@ export const hasPendingTaskQuestion = (
       OR ${awaitingApproval(sql, sql`owner.run_id`)}`
   )
 
-export const hasDeferredTaskWait = (
+const hasDeferredTaskWait = (
   sql: SqlClient.SqlClient,
   itemId: Statement.Fragment
 ): Statement.Statement<Row> =>

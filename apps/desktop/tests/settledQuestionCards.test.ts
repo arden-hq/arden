@@ -202,3 +202,38 @@ test("a timer that took its fallback shows the fallback choice alone", () => {
   });
   expect(questionGroupMark(timed, false).until).toBe(Date.parse("2026-12-07T10:05:00.000Z"));
 });
+
+test("an elapsed continue-without-answer timer shows a late answer instead of a fallback", () => {
+  const [q1] = onboarding;
+  const lateAnswered: RunQuestion = {
+    ...q1,
+    status: RUN_QUESTION_STATUS.resolved,
+    resolution: {
+      kind: QUESTION_RESOLUTION.resolved,
+      client_id: "client",
+      resolved_at: "2026-12-07T10:12:00.000Z",
+      answer: { kind: RUN_QUESTION_ANSWER.choice, choice_id: "skip" }
+    },
+    timer: {
+      kind: QUESTION_PART.present,
+      expires_at: "2026-12-07T10:03:00.000Z",
+      seconds: 180,
+      fallback: { kind: QUESTION_TIMER_FALLBACK.continue },
+      status: RUN_QUESTION_TIMER_STATUS.elapsed
+    }
+  };
+  expect(settledOutcome(lateAnswered)).toEqual({
+    kind: "picked",
+    labels: ["Skip for now"],
+    typed: null
+  });
+  expect(questionGroupMark(lateAnswered, false).until).toBe(Date.parse("2026-12-07T10:12:00.000Z"));
+
+  const closedUnanswered: RunQuestion = {
+    ...lateAnswered,
+    status: RUN_QUESTION_STATUS.closed,
+    resolution: { kind: QUESTION_RESOLUTION.unresolved }
+  };
+  expect(settledOutcome(closedUnanswered)).toEqual({ kind: "quiet", words: "Skipped" });
+  expect(questionGroupMark(closedUnanswered, false).until).toBeNull();
+});

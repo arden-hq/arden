@@ -8,6 +8,7 @@ import { useTimeTicker } from "@/hooks/useTimeTicker";
 import {
   QUESTION_PART,
   QUESTION_TEXT,
+  QUESTION_TIMER_FALLBACK,
   RUN_QUESTION_ANSWER as RUN_QUESTION_ANSWER_KIND,
   RUN_QUESTION_CONTINUATION as RUN_QUESTION_CONTINUATION_KIND,
   RUN_QUESTION_STATUS,
@@ -51,6 +52,7 @@ import { InlineError } from "@/components/ui/InlineError";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
 
 const CONTINUATION_IS_NEWS_MS = 10 * 60_000;
+const COUNTDOWN_SHOW_SECONDS = 60;
 const STATUS_CLASS =
   "flex-none text-[length:var(--text-body)] leading-[var(--leading-reading)] [&_svg]:flex-none";
 const RUN_CLASS =
@@ -107,6 +109,9 @@ export function AskBlock({
   const timed =
     question.status === RUN_QUESTION_STATUS.open &&
     timer?.status === RUN_QUESTION_TIMER_STATUS.pending;
+  const continuing =
+    question.status === RUN_QUESTION_STATUS.open &&
+    timer?.status === RUN_QUESTION_TIMER_STATUS.elapsed;
   const now = useTimeTicker(timed ? 1000 : null);
   const remaining =
     timer === undefined
@@ -115,6 +120,7 @@ export function AskBlock({
           timer.seconds,
           Math.max(0, Math.ceil((Date.parse(timer.expires_at) - now) / 1000))
         );
+  const countdownVisible = timed && remaining <= COUNTDOWN_SHOW_SECONDS;
   const countdown = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`;
   const busy = useQuestionStore((state) => state.busy.has(question.question_id));
   const draft = useQuestionStore((state) => state.drafts.get(question.question_id) ?? "");
@@ -129,6 +135,7 @@ export function AskBlock({
   );
   const { error, run } = useMutationState();
   const otherInput = useRef<HTMLInputElement>(null);
+  const heldTimer = useRef<string | null>(null);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const record = continuityRecordKey(question, continuity);
   const proposal =
@@ -167,23 +174,6 @@ export function AskBlock({
   const actionable = mutable && question.status === RUN_QUESTION_STATUS.open;
   const explained = choices.some((choice) => questionDetailText(choice.detail) !== null);
   const multiple = question.content.multiple === true && choices.length > 0;
-  const togglePick = (choiceId: string) => {
-    const next = new Set(picked);
-    if (!next.delete(choiceId)) next.add(choiceId);
-    setPicked(next);
-    if (answering && composer !== undefined)
-      answerInComposer({ sessionId: composer, questionId: question.question_id, picked: next });
-  };
-  const writeAnswer = () => {
-    if (composer === undefined) {
-      setEditing(true);
-      return;
-    }
-    answerInComposer(
-      answering ? null : { sessionId: composer, questionId: question.question_id, picked }
-    );
-    if (!answering) document.getElementById("message-input")?.focus({ preventScroll: true });
-  };
   const submit = async (answer: Answer) => {
     await run(
       async () => {
@@ -198,6 +188,30 @@ export function AskBlock({
           })
         )
     );
+  };
+  const holdTimer = () => {
+    if (!timed || !actionable || busy || heldTimer.current === question.question_id) return;
+    heldTimer.current = question.question_id;
+    void submit({ kind: "wait" });
+  };
+  const togglePick = (choiceId: string) => {
+    holdTimer();
+    const next = new Set(picked);
+    if (!next.delete(choiceId)) next.add(choiceId);
+    setPicked(next);
+    if (answering && composer !== undefined)
+      answerInComposer({ sessionId: composer, questionId: question.question_id, picked: next });
+  };
+  const writeAnswer = () => {
+    holdTimer();
+    if (composer === undefined) {
+      setEditing(true);
+      return;
+    }
+    answerInComposer(
+      answering ? null : { sessionId: composer, questionId: question.question_id, picked }
+    );
+    if (!answering) document.getElementById("message-input")?.focus({ preventScroll: true });
   };
   const inlineOther = composer === undefined && (explained || multiple);
   const words = editing || inlineOther ? draft : undefined;
@@ -269,7 +283,10 @@ export function AskBlock({
       aria-label="Your answer"
       disabled={!freeEnabled}
       autoFocus
-      onChange={(event) => setQuestionDraft(question.question_id, event.target.value)}
+      onChange={(event) => {
+        holdTimer();
+        setQuestionDraft(question.question_id, event.target.value);
+      }}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || onCancel === null) return;
         event.preventDefault();
@@ -323,7 +340,10 @@ export function AskBlock({
         placeholder="Something else…"
         aria-label="Something else"
         disabled={!freeEnabled}
-        onChange={(event) => setQuestionDraft(question.question_id, event.target.value)}
+        onChange={(event) => {
+          holdTimer();
+          setQuestionDraft(question.question_id, event.target.value);
+        }}
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
           event.preventDefault();
@@ -366,6 +386,15 @@ export function AskBlock({
     else void submit({ kind: "choice", choice_id: target });
   };
 
+  let openStatus: ReactNode = null;
+  if (error) openStatus = <InlineError>{error}</InlineError>;
+  else if (continuing)
+    openStatus = (
+      <p className={`${STATUS_CLASS} text-muted`} role="status">
+        Continuing without your answer.
+      </p>
+    );
+
   return (
     <AskShell
       state="open"
@@ -376,10 +405,10 @@ export function AskBlock({
           trail: (
             <>
               {openHead.trail}
-              {timed && (
+              {countdownVisible && (
                 <time className="flex-none text-muted type-meta tabular-nums">{countdown}</time>
               )}
-              {timed && (
+              {countdownVisible && (
                 <Button
                   size="sm"
                   variant="ghost"
@@ -394,7 +423,7 @@ export function AskBlock({
         }
       }
       heading={question.content.prompt}
-      status={error ? <InlineError>{error}</InlineError> : null}
+      status={openStatus}
       questionId={question.question_id}
       record={record}
       footer={
@@ -503,16 +532,20 @@ export function AskBlock({
           )}
         </AskPart>
       )}
-      {timed && timer !== undefined && (
+      {countdownVisible && timer !== undefined && (
         <AskPart kind="timer">
           <div className="ask-block__timer relative">
             <MeterField readout={openHead === null ? countdown : undefined}>
               <Meter
-                value={Math.min(remaining, timer.seconds)}
-                max={timer.seconds}
+                value={Math.min(remaining, Math.min(timer.seconds, COUNTDOWN_SHOW_SECONDS))}
+                max={Math.min(timer.seconds, COUNTDOWN_SHOW_SECONDS)}
                 tone="ink"
                 role="meter"
-                label="Time remaining before the first choice is used"
+                label={
+                  timer.fallback.kind === QUESTION_TIMER_FALLBACK.choice
+                    ? "Time remaining before the first choice is used"
+                    : "Time remaining before Arden continues without your answer"
+                }
               />
             </MeterField>
           </div>

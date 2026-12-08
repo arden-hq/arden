@@ -1,12 +1,13 @@
-import { QUESTION_PART } from "@arden-hq/protocol/runs";
-import type { ChatGroupMark } from "@/domain/chat/chatGroups";
-import { resolutionOf, timerOf } from "@/domain/run/runQuestion";
-import type { RunQuestion as Question } from "@arden-hq/protocol/runs";
 import {
+  QUESTION_PART,
+  QUESTION_TIMER_FALLBACK,
   RUN_QUESTION_ANSWER as RUN_QUESTION_ANSWER_KIND,
   RUN_QUESTION_STATUS,
-  RUN_QUESTION_TIMER_STATUS
+  RUN_QUESTION_TIMER_STATUS,
+  type RunQuestion as Question
 } from "@arden-hq/protocol/runs";
+import type { ChatGroupMark } from "@/domain/chat/chatGroups";
+import { resolutionOf, timerOf } from "@/domain/run/runQuestion";
 
 type QuestionPieceKind = "answered" | "cards";
 
@@ -20,7 +21,8 @@ export function timerTook(question: Question): boolean {
   return (
     question.status === RUN_QUESTION_STATUS.closed &&
     question.timer.kind === QUESTION_PART.present &&
-    question.timer.status === RUN_QUESTION_TIMER_STATUS.elapsed
+    question.timer.status === RUN_QUESTION_TIMER_STATUS.elapsed &&
+    question.timer.fallback.kind === QUESTION_TIMER_FALLBACK.choice
   );
 }
 

@@ -54,7 +54,7 @@ const thisChat = (
     )
   )
 
-export const DEFAULT_TASK_QUESTION_TIMEOUT_SECONDS = 180
+const DEFAULT_TASK_QUESTION_TIMEOUT_SECONDS = 180
 
 const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> => [
   defineServerTool({
