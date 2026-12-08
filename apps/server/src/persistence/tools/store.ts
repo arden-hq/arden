@@ -102,6 +102,11 @@ export interface ResolveToolApprovalResult {
   readonly ready: boolean
 }
 
+export interface ExpireToolApprovalsResult {
+  readonly readyRunIds: ReadonlyArray<string>
+  readonly nextExpiresAt: number | undefined
+}
+
 export const TOOL_STORE_FAILURE = {
   invalid: "invalid",
   not_found: "not_found",
@@ -201,6 +206,46 @@ export const rejectedToolResult = (
     }
   )
 
+export const deferredOnTimeoutToolResult = (
+  identity: Pick<ToolExecutionIdentity, "runId" | "toolCallId">,
+  connection: boolean
+): ToolResult =>
+  attachMutationReceipt(
+    {
+      content: connection
+        ? "No answer arrived before the timer elapsed, so this call did not run now. Its connection card stays open in this run's chat; reconnecting resumes it later. Do not repeat it: finish all remaining work that does not need this connection, and note in your report that it waits on reconnecting."
+        : "No answer arrived before the timer elapsed, so this call did not run now. Its approval card stays open in this run's chat, and approving it there runs this call later. Do not repeat it: finish all remaining independent work, and note in your report that it waits on the user's approval.",
+      preview: connection ? "Waits on connection" : "Waits on the user's approval",
+      is_error: true,
+      retryable: false,
+      data: { approval: { by: "timer", decision: "deferred" } }
+    },
+    {
+      identity,
+      outcome: "no_op",
+      resource: { kind: "none" }
+    }
+  )
+
+export const timedOutLiveStateToolResult = (
+  identity: Pick<ToolExecutionIdentity, "runId" | "toolCallId">
+): ToolResult =>
+  attachMutationReceipt(
+    {
+      content:
+        "No answer arrived before the timer elapsed, and this action acts on live state (a running command, an open page or window) that can change before the user returns, so it did not run and no card was kept. Skip this step, finish the rest of the work, and note in your report that this step must be done while the user is present.",
+      preview: "Timed out: no one to approve it",
+      is_error: true,
+      retryable: false,
+      data: { approval: { by: "timer", decision: "timed_out" } }
+    },
+    {
+      identity,
+      outcome: "no_op",
+      resource: { kind: "none" }
+    }
+  )
+
 export const confirmedToolOutcomeResult = (
   identity: Pick<ToolExecutionIdentity, "runId" | "toolCallId">,
   completed: boolean,
@@ -278,6 +323,10 @@ export class ToolExecutionStore extends Context.Service<
     readonly resolve: (
       input: ResolveToolApprovalInput
     ) => Effect.Effect<ResolveToolApprovalResult, ToolExecutionStoreError>
+    readonly expireApprovals: () => Effect.Effect<
+      ExpireToolApprovalsResult,
+      ToolExecutionStoreError
+    >
     readonly priorResults: (input: {
       readonly sessionId: string
       readonly toolName: string

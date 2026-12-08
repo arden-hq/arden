@@ -23,6 +23,7 @@ import { buildApprovalActions } from "../tools/approval-actions.js"
 import { decisionLineageSql } from "../schema/decision-visibility.js"
 import { decodeJson } from "./json.js"
 import { grantFolderOf } from "../permissions/grant-folder.js"
+import { makeToolApprovalExpire } from "./tool-approval-expire.js"
 import { makeToolApprovalResolve } from "./tool-approval-resolve.js"
 import { makeToolCoordinatorSuspend } from "./tool-approvals.js"
 import { makeToolDescends } from "./script-journal.js"
@@ -525,6 +526,7 @@ export const makeToolStores = (
       suspend: makeToolCoordinatorSuspend(deps),
       descends: makeToolDescends(deps),
       resolve: makeToolApprovalResolve(deps),
+      expireApprovals: makeToolApprovalExpire(deps),
       priorResults,
       pendingConnection,
       allPendingConnections

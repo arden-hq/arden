@@ -8,6 +8,7 @@ import { RUN_DELIVERY_KIND, type RunDelivery } from "../persistence/deliveries/m
 import { LIFECYCLE_DELIVERY, SessionLifecycleEvents } from "../persistence/sessions/events.js"
 import { INTERNAL_LIFECYCLE_EVENT } from "../persistence/sessions/internal-events.js"
 import type { StoredInteractionSender } from "../persistence/transcript/interaction.js"
+import { ToolExecutionStore } from "../persistence/tools/store.js"
 import { WorkStore, type WorkStoreError } from "../persistence/work/store.js"
 import { DELIVERY_OUTBOX, DeliveryScheduler } from "../runtime/delivery-scheduler.js"
 import { serializeOperationalCause } from "../runtime/operational-events.js"
@@ -136,9 +137,16 @@ export const workArrivals = (
   nextAttemptAt: work.nextDeliveryAttemptAt
 })
 
+const earliestTime = (left: number | undefined, right: number | undefined): number | undefined => {
+  if (left === undefined) return right
+  if (right === undefined) return left
+  return Math.min(left, right)
+}
+
 const cancelRevokedRuns = Effect.fn("WorkArrivals.cancelRevoked")(function* (
   work: WorkStore["Service"],
-  chat: ChatMessage["Service"]
+  chat: ChatMessage["Service"],
+  toolStore: ToolExecutionStore["Service"] | undefined
 ) {
   const nextTimerAt = yield* work
     .expireQuestions()
@@ -147,6 +155,21 @@ const cancelRevokedRuns = Effect.fn("WorkArrivals.cancelRevoked")(function* (
         Effect.logWarning("Could not expire question timers", cause).pipe(Effect.as(undefined))
       )
     )
+  const expiredApprovals =
+    toolStore === undefined
+      ? { readyRunIds: [], nextExpiresAt: undefined }
+      : yield* toolStore
+          .expireApprovals()
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not expire approval timers", cause).pipe(
+                Effect.as({ readyRunIds: [], nextExpiresAt: undefined })
+              )
+            )
+          )
+  yield* Effect.forEach(expiredApprovals.readyRunIds, (runId) => chat.resumeRun(runId), {
+    discard: true
+  })
   const revoked = yield* work.revokedRuns()
   yield* Effect.forEach(revoked, (run) =>
     chat
@@ -157,7 +180,7 @@ const cancelRevokedRuns = Effect.fn("WorkArrivals.cancelRevoked")(function* (
         )
       )
   )
-  return nextTimerAt
+  return earliestTime(nextTimerAt, expiredApprovals.nextExpiresAt)
 })
 
 const ARRIVAL_WAKE_EVENTS: ReadonlySet<string> = new Set([
@@ -178,12 +201,13 @@ export const WorkArrivalsRuntime: Layer.Layer<never, never, WorkStore | ChatMess
     Effect.gen(function* () {
       const work = yield* WorkStore
       const chat = yield* ChatMessage
+      const toolStore = Option.getOrUndefined(yield* Effect.serviceOption(ToolExecutionStore))
       const scheduler = yield* DeliveryScheduler
       yield* scheduler.register(DELIVERY_OUTBOX.workArrivals, workArrivals(work, chat))
       yield* scheduler.registerTask(
         DELIVERY_OUTBOX.revokedRuns,
         DELIVERY_OUTBOX.revokedRuns,
-        cancelRevokedRuns(work, chat)
+        cancelRevokedRuns(work, chat, toolStore)
       )
       const events = yield* Effect.serviceOption(SessionLifecycleEvents)
       if (Option.isSome(events)) {

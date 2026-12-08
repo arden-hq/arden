@@ -6,7 +6,7 @@ import {
   TOOL_APPROVAL_ALTERNATIVE
 } from "@arden-hq/protocol/chat"
 import { ApprovalPresentationSchema } from "@arden-hq/protocol/effect/chat"
-import { Effect, Predicate, Schema } from "effect"
+import { DateTime, Effect, Predicate, Schema } from "effect"
 import { PERMISSION_RULE_SUBJECT } from "@arden-hq/protocol/permissions"
 import { SqlClient } from "effect/unstable/sql"
 import { type ChatProjectionEvent, SERVER_EVENT_TYPE } from "@arden-hq/protocol"
@@ -71,6 +71,7 @@ import {
   draftPayload,
   wireApprovalPresentation
 } from "../tools/approval-draft.js"
+import { DELIVERY_OUTBOX, notifyDeliveryAfterCommit } from "../../runtime/delivery-scheduler.js"
 import { type DecisionRouteRef, loadPendingDecisionRoutes } from "./decision-route-journal.js"
 import { type JsonObject, JsonObjectSchema } from "../json.js"
 
@@ -377,9 +378,9 @@ const resumeToolCoordinator = Effect.fn("SqliteToolExecutionStore.resumeCoordina
     )
   const [decisions] = yield* sql<{ readonly total: number; readonly pending: number }>`
     SELECT COUNT(*) AS total,
-      COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) AS pending
+      COALESCE(SUM(CASE WHEN delivery_mode = 'pause' AND status = 'pending' THEN 1 ELSE 0 END), 0) AS pending
     FROM pending_approvals
-    WHERE run_id = ${id.runId} AND delivery_mode = 'pause'
+    WHERE run_id = ${id.runId}
       AND tool_call_id IN ${descendantCalls(sql, id.runId, id.toolCallId)}`
   if (decisions?.total === 0 || decisions?.pending !== 0)
     return yield* toolError(
@@ -392,6 +393,28 @@ const resumeToolCoordinator = Effect.fn("SqliteToolExecutionStore.resumeCoordina
     WHERE run_id = ${id.runId} AND tool_call_id = ${id.toolCallId} AND status = 'ready' RETURNING status`
   if (updated.length !== 1)
     return yield* toolError("begin", "conflict", "The coordinator changed before resume", id)
+})
+
+const DEFAULT_TASK_APPROVAL_TIMEOUT_SECONDS = 180
+
+const approvalExpiresAt = Effect.fn("SqliteToolExecutionStore.approvalExpiresAt")(function* (
+  sql: SqlClient.SqlClient,
+  input: Pick<PendingToolApprovalInput, "runId" | "kind">,
+  requestedAt: string
+) {
+  if (input.kind !== TOOL_APPROVAL_KIND.approval) return null
+  const [taskRun] = yield* sql<{ readonly present: number }>`
+    SELECT 1 AS present FROM chat_runs
+    WHERE run_id = ${input.runId}
+      AND json_extract(metadata_json, '$.run_context.task.item_id') IS NOT NULL
+    LIMIT 1`
+  if (taskRun === undefined) return null
+  const requested = yield* Schema.decodeUnknownEffect(Schema.DateTimeUtcFromString)(requestedAt)
+  return DateTime.formatIso(
+    DateTime.add(requested, {
+      seconds: DEFAULT_TASK_APPROVAL_TIMEOUT_SECONDS
+    })
+  )
 })
 
 export const ensurePendingToolApprovalInTransaction = Effect.fn(
@@ -424,6 +447,9 @@ export const ensurePendingToolApprovalInTransaction = Effect.fn(
     Effect.mapError(err("corrupt", "Tool approval payload is invalid"))
   )
   const existing = yield* loadApprovalRow(sql, input.runId, input.toolCallId, op)
+  const expiresAt = yield* approvalExpiresAt(sql, input, requestedAt).pipe(
+    Effect.mapError(err("storage", "Could not compute approval timeout"))
+  )
   if (existing !== null) {
     if (
       existing.kind === TOOL_APPROVAL_KIND.approval &&
@@ -437,7 +463,7 @@ export const ensurePendingToolApprovalInTransaction = Effect.fn(
             diff = ${input.diff ?? null}, status = 'pending',
             requested_at = CASE WHEN ${requestedAt} > requested_at THEN ${requestedAt}
               ELSE strftime('%Y-%m-%dT%H:%M:%fZ', requested_at, '+0.001 seconds') END,
-            resolved_at = NULL, expires_at = NULL, result_feedback = NULL,
+            resolved_at = NULL, expires_at = ${expiresAt}, result_feedback = NULL,
             kind = ${input.kind}, payload_json = ${payloadJson}, resolution_json = NULL
         WHERE run_id = ${input.runId} AND tool_call_id = ${input.toolCallId}
           AND delivery_mode = 'pause' AND kind = 'tool_approval' AND status = 'approved'
@@ -446,6 +472,7 @@ export const ensurePendingToolApprovalInTransaction = Effect.fn(
       )
       if (asking === undefined)
         return yield* toolError(op, "storage", "Could not record the next tool decision", input)
+      if (expiresAt !== null) yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.revokedRuns)
       return yield* announce(asking.requested_at)
     }
     const storedPayload = yield* decodeJson(JsonObjectSchema, existing.payload_json).pipe(
@@ -483,8 +510,9 @@ export const ensurePendingToolApprovalInTransaction = Effect.fn(
     ) VALUES (
       ${input.runId}, ${input.sessionId}, ${input.toolCallId}, 'pause', ${input.toolName},
       ${input.action}, ${input.scope}, ${input.preview}, ${input.diff ?? null}, 'pending',
-      ${requestedAt}, NULL, NULL, NULL, ${input.kind}, ${payloadJson}, NULL
+      ${requestedAt}, NULL, ${expiresAt}, NULL, ${input.kind}, ${payloadJson}, NULL
     )`.pipe(Effect.mapError(err("storage", "Could not record pending tool approval")))
+  if (expiresAt !== null) yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.revokedRuns)
   return yield* announce(requestedAt)
 })
 

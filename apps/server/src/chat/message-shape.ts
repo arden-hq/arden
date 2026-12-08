@@ -35,6 +35,7 @@ export interface ChatMessageShape {
       readonly alternative?: ApprovalAlternativeInput
     }
   ) => Effect.Effect<ChatAcknowledgementReceipt, ChatMessageFailure>
+  readonly resumeRun: (runId: string) => Effect.Effect<void>
   readonly continueTask: (input: TaskContinuationInput) => Effect.Effect<void>
   readonly detachedRun: (input: {
     readonly sessionId: string

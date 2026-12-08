@@ -234,7 +234,11 @@ export const makeApprovalGate =
           if (kept === "needs_review") throw taskDirectionReview()
           throw kept === "published" ? waitsInChat() : unattendedRefusal()
         }
-        throw new PauseRequested("approval", card.preview, card)
+        const pauseCard =
+          definition.metadata.refuse_unattended === true
+            ? { ...card, data: { ...card.data, refuse_unattended: true } }
+            : card
+        throw new PauseRequested("approval", pauseCard.preview, pauseCard)
       }
       ctx.signal.throwIfAborted()
       const result = await execute({ ...ctx, approval: helperApproval(prompt) }).catch(refused)

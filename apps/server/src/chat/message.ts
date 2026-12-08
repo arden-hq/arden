@@ -366,6 +366,25 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
           launch
         })
 
+        const resumeRun = Effect.fn("ChatMessage.resumeRun")(function* (runId: string) {
+          if (chatRunner.current() === undefined) return
+          const active = yield* FiberMap.get(fibers, runId)
+          if (Option.isSome(active)) yield* Fiber.await(active.value)
+          yield* Effect.uninterruptible(
+            lifecycle.withPermit(
+              Effect.gen(function* () {
+                if (draining || !serverLifecycle.isAccepting()) return
+                const claimed = yield* store.claimResume(runId).pipe(Effect.mapError(mapWriteError))
+                if (claimed !== null) yield* launch(claimed)
+              })
+            )
+          ).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not resume timed-out Run", { runId, cause })
+            )
+          )
+        })
+
         const toolHost: ToolHost = {
           lifecycle,
           launch,
@@ -476,6 +495,7 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
           cancel,
           stopRuns,
           resolveTool,
+          resumeRun,
           continueTask,
           detachedRun,
           drain

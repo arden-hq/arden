@@ -332,3 +332,156 @@ it("continue-without-answer question timer keeps the card open, unblocks Task wa
     taskId: result.taskId
   })
 })
+
+it("promotes a timed-out Task approval to deferred and lets the paused run resume while keeping the card actionable", async () => {
+  const result = await withTempDatabase(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const chat = yield* ChatWriteStore
+      const tools = yield* ToolExecutionStore
+      const deferred = yield* DeferredToolCalls
+      const { sessionId, taskId, runId } = yield* seedTaskRun
+
+      const direction = yield* readTaskDirection(sql, taskId)
+      if (direction === undefined) return yield* Effect.die("Expected Task direction")
+      const identity = {
+        runId,
+        sessionId,
+        toolCallId: "mail-1",
+        toolName: "gmail_send",
+        arguments: { to: "sam@example.com" },
+        changesState: true,
+        effect: "external" as const
+      }
+      yield* tools.begin(identity, {
+        plan: { kind: "turn", shown: taskDirectionReceipt(direction) }
+      })
+      yield* tools.pause(identity, { reason: "approval", preview: "Send email to Sam" })
+
+      const [beforeExpiry] = yield* sql<{
+        readonly delivery_mode: string
+        readonly expires_at: string | null
+      }>`SELECT delivery_mode, expires_at FROM pending_approvals WHERE run_id = ${runId} AND tool_call_id = 'mail-1'`
+
+      yield* sql`UPDATE pending_approvals
+        SET requested_at = '2019-12-31T23:55:00.000Z', expires_at = '2020-01-01T00:00:00.000Z'
+        WHERE run_id = ${runId} AND tool_call_id = 'mail-1'`
+
+      const expired = yield* tools.expireApprovals()
+      const [afterExpiry] = yield* sql<{
+        readonly delivery_mode: string
+        readonly status: string
+        readonly expires_at: string | null
+      }>`SELECT delivery_mode, status, expires_at FROM pending_approvals WHERE run_id = ${runId} AND tool_call_id = 'mail-1'`
+
+      const resumed = yield* chat.claimResume(runId)
+      const decided = yield* deferred.decide({
+        runId,
+        toolCallId: "mail-1",
+        approved: false,
+        result: ""
+      })
+
+      return {
+        beforeMode: beforeExpiry?.delivery_mode ?? null,
+        hadExpiry: beforeExpiry?.expires_at !== null,
+        readyRunIds: expired.readyRunIds,
+        afterExpiry,
+        resumedRunId: resumed?.runId ?? null,
+        decidedKind: decided.kind,
+        runId
+      }
+    })
+  )
+
+  expect(result).toEqual({
+    beforeMode: "pause",
+    hadExpiry: true,
+    readyRunIds: [result.runId],
+    afterExpiry: { delivery_mode: "deferred", status: "pending", expires_at: null },
+    resumedRunId: result.runId,
+    decidedKind: "settled",
+    runId: result.runId
+  })
+})
+
+it("times out live-state Task approvals without leaving a deferred card, and never expires ordinary chat approvals", async () => {
+  const result = await withTempDatabase(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const chat = yield* ChatWriteStore
+      const sessions = yield* SessionStore
+      const tools = yield* ToolExecutionStore
+      const { sessionId, runId } = yield* seedTaskRun
+
+      const liveIdentity = {
+        runId,
+        sessionId,
+        toolCallId: "click-1",
+        toolName: "browser_act",
+        arguments: { action: "click" },
+        changesState: true,
+        effect: "external" as const
+      }
+      yield* tools.begin(liveIdentity)
+      yield* tools.pause(liveIdentity, {
+        reason: "approval",
+        preview: "Click Submit",
+        data: { refuse_unattended: true }
+      })
+      yield* sql`UPDATE pending_approvals
+        SET requested_at = '2019-12-31T23:55:00.000Z', expires_at = '2020-01-01T00:00:00.000Z'
+        WHERE run_id = ${runId} AND tool_call_id = 'click-1'`
+
+      const expired = yield* tools.expireApprovals()
+      const [liveRow] = yield* sql<{
+        readonly delivery_mode: string
+        readonly status: string
+      }>`SELECT delivery_mode, status FROM pending_approvals WHERE run_id = ${runId} AND tool_call_id = 'click-1'`
+
+      const plainSession = yield* sessions.create({ name: "Plain chat" })
+      const plainRun = yield* chat.start({
+        sessionId: plainSession.sessionId,
+        clientId: "plain-1",
+        requestHash: "plain-1",
+        assistantMessageId: "plain-reply-1",
+        message: {
+          message_id: "plain-1",
+          client_id: "plain-1",
+          role: ROLE.user,
+          content: "Send this email",
+          created_at: AT
+        }
+      })
+      if (plainRun._tag !== "Started") return yield* Effect.die("Expected plain run")
+      const plainIdentity = {
+        runId: plainRun.runId,
+        sessionId: plainSession.sessionId,
+        toolCallId: "plain-mail-1",
+        toolName: "gmail_send",
+        arguments: { to: "sam@example.com" },
+        changesState: true,
+        effect: "external" as const
+      }
+      yield* tools.begin(plainIdentity)
+      yield* tools.pause(plainIdentity, { reason: "approval", preview: "Send email" })
+      const [plainApproval] = yield* sql<{
+        readonly expires_at: string | null
+      }>`SELECT expires_at FROM pending_approvals WHERE run_id = ${plainRun.runId} AND tool_call_id = 'plain-mail-1'`
+
+      return {
+        readyRunIds: expired.readyRunIds,
+        liveRow,
+        plainExpiresAt: plainApproval?.expires_at ?? null,
+        runId
+      }
+    })
+  )
+
+  expect(result).toEqual({
+    readyRunIds: [result.runId],
+    liveRow: { delivery_mode: "pause", status: "rejected" },
+    plainExpiresAt: null,
+    runId: result.runId
+  })
+})
