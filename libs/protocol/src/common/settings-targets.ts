@@ -224,8 +224,16 @@ export const APP_SETTINGS_TARGET_ALIASES: Readonly<Record<string, AppSettingsTar
   updates: "appearance-updates",
   "plan-limits": "usage-limits",
   providers: "models-providers",
+  "default-models": "models-defaults",
   voice: "models-voice",
-  "computer-control": "permissions-computer-control"
+  subagents: "advanced-subagents",
+  "sub-agents": "advanced-subagents",
+  "background-work": "advanced-background",
+  "computer-control": "permissions-computer-control",
+  passwords: "vault-passwords",
+  keys: "vault-keys",
+  cards: "vault-cards",
+  tidying: "storage-tidying"
 }
 
 const SETTINGS_TAB_SET: ReadonlySet<string> = new Set<string>(Object.values(APP_SETTINGS_TAB))

@@ -56,6 +56,11 @@ describe("settings deeplink destinations", () => {
       tab: "integrations",
       target: "apple-messages-events"
     })
+    expect(parseAppDestinationHref("arden:settings/subagents")).toEqual({
+      kind: "settings",
+      tab: "advanced",
+      target: "advanced-subagents"
+    })
     expect(parseAppDestinationHref("arden:settings/connections/email-events")).toEqual({
       kind: "settings",
       tab: "integrations",

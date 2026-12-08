@@ -761,7 +761,7 @@ export const makeSessionActionTools = (
     summary: "Opens a place in Arden for you.",
     discovery: { group: "arden_settings" },
     description:
-      "Offer or open a current Arden destination: Home, Session, Settings, Automation, Task, Memory, or Space. mode offer (default) shows a card the user may open; mode open moves the user now and is only for when they asked to be taken there. References are validated before one durable navigation request is emitted. Do not open Settings after capability_propose; its inline connection choice owns that decision.",
+      "Offer or open a current Arden destination: Home, Session, Settings, Automation, Task, Memory, or Space. mode offer (default) shows a card the user may open; mode open moves the user now and is only for when they asked to be taken there. For Settings pointers in answers, prefer an inline markdown link ([Label](arden:settings/<tab>/<target>)) in your reply instead of calling app_open with mode offer. References are validated before one durable navigation request is emitted. Do not open Settings after capability_propose; its inline connection choice owns that decision.",
     parameters: params({
       destination: ToolDestinationSchema,
       label: trimText(
