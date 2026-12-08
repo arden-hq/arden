@@ -106,7 +106,8 @@ export type HealthDailySummaryInput = typeof HealthDailySummaryInputSchema.Type
 export const HealthSyncPayloadSchema = Schema.Struct({
   version: Schema.Literal(1),
   enabled: Schema.Boolean,
-  days: Schema.Array(HealthDailySummaryInputSchema).check(Schema.isMaxLength(90))
+  days: Schema.Array(HealthDailySummaryInputSchema).check(Schema.isMaxLength(90)),
+  synced_at: Schema.optionalKey(ShortIdSchema)
 })
 
 export type HealthSyncPayload = typeof HealthSyncPayloadSchema.Type
@@ -115,7 +116,8 @@ export const MobileHealthSyncRequestSchema = Schema.Struct({
   device_id: ShortIdSchema,
   version: Schema.Literal(1),
   enabled: Schema.Boolean,
-  days: Schema.Array(HealthDailySummaryInputSchema).check(Schema.isMaxLength(90))
+  days: Schema.Array(HealthDailySummaryInputSchema).check(Schema.isMaxLength(90)),
+  synced_at: Schema.optionalKey(ShortIdSchema)
 })
 
 export type MobileHealthSyncRequest = typeof MobileHealthSyncRequestSchema.Type
@@ -129,8 +131,8 @@ export type MobileHealthSyncResponse = typeof MobileHealthSyncResponseSchema.Typ
 
 export class HealthStoreError extends Schema.TaggedError<HealthStoreError>()("HealthStoreError", {
   ...storeErrorFields({
-    operations: ["upsert_sync", "status", "list_days", "latest_day"],
-    reasons: ["invalid", "storage"]
+    operations: ["upsert_sync", "delete_device", "status", "list_days", "latest_day"],
+    reasons: ["invalid", "conflict", "storage"]
   })
 }) {}
 
@@ -196,7 +198,9 @@ export class HealthStore extends Context.Service<
       readonly deviceId: string
       readonly enabled: boolean
       readonly days: ReadonlyArray<HealthDailySummaryInput>
+      readonly syncedAt?: string | undefined
     }) => Effect.Effect<HealthSyncReceipt, HealthStoreError>
+    readonly deleteDevice: (deviceId: string) => Effect.Effect<void, HealthStoreError>
     readonly status: () => Effect.Effect<HealthSyncStatus, HealthStoreError>
     readonly listDays: (query: {
       readonly from: string

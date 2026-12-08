@@ -39,12 +39,38 @@ nonisolated struct HealthDailySummaryPayload: Codable, Sendable, Equatable {
     let body_mass_kg: Double?
     let workouts: [HealthWorkoutPayload]?
     let source_updated_at: String
+
+    var hasAnyMetric: Bool {
+        steps != nil
+            || active_energy_kcal != nil
+            || exercise_minutes != nil
+            || distance_km != nil
+            || flights_climbed != nil
+            || sleep_asleep_minutes != nil
+            || sleep_deep_minutes != nil
+            || sleep_rem_minutes != nil
+            || sleep_core_minutes != nil
+            || sleep_awake_minutes != nil
+            || sleep_in_bed_minutes != nil
+            || sleep_start_at != nil
+            || sleep_end_at != nil
+            || resting_heart_rate_bpm != nil
+            || hrv_sdnn_ms != nil
+            || heart_rate_min_bpm != nil
+            || heart_rate_avg_bpm != nil
+            || heart_rate_max_bpm != nil
+            || oxygen_saturation_pct != nil
+            || respiratory_rate_bpm != nil
+            || body_mass_kg != nil
+            || workouts?.isEmpty == false
+    }
 }
 
 nonisolated struct HealthSyncWirePayload: Codable, Sendable, Equatable {
     let version: Int
     let enabled: Bool
     let days: [HealthDailySummaryPayload]
+    let synced_at: String
 }
 
 @MainActor
@@ -54,6 +80,7 @@ final class HealthSyncController: ObservableObject {
     static let enabledKey = "settings.appleHealth.enabled"
     private static let lastSyncedKey = "settings.appleHealth.lastSyncedAt"
     private static let needsSyncKey = "settings.appleHealth.needsSync"
+    private static let scopeKey = "settings.appleHealth.scope"
     private static let anchorPrefix = "settings.appleHealth.anchor."
     private static let backfillDays = 30
     private static let refreshDays = 7
@@ -84,10 +111,13 @@ final class HealthSyncController: ObservableObject {
     private var observerQueries: [HKObserverQuery] = []
     private var observersRegistered = false
     private var stagedAnchors: [String: Data] = [:]
+    private var pairingScope: PairingScope?
+    private var generation: UInt64 = 0
     private var lastAttemptAt: Date?
     private var protectedDataObserver: NSObjectProtocol?
     private var syncTask: Task<Void, Never>?
     private var flushTask: Task<Void, Never>?
+    private var pendingFlushForce: Bool?
 
     private var canSend: () -> Bool = { false }
     private var sendPayload: ((HealthSyncWirePayload) async throws -> Void)?
@@ -101,6 +131,8 @@ final class HealthSyncController: ObservableObject {
         let synced = defaults.object(forKey: Self.lastSyncedKey) as? Date
         isEnabled = enabled
         lastSyncedAt = synced
+        pairingScope = Self.parseScopeKey(defaults.string(forKey: Self.scopeKey))
+            ?? PairingKeychain.load().map { PairingScope(macId: $0.macId, deviceId: $0.device.deviceId) }
         if !HKHealthStore.isHealthDataAvailable() {
             status = .unavailable
         } else if !enabled {
@@ -118,6 +150,33 @@ final class HealthSyncController: ObservableObject {
             Task { @MainActor [weak self] in
                 self?.handleProtectedDataAvailable()
             }
+        }
+    }
+
+    func setPairingScope(macId: String?, deviceId: String?) {
+        let nextScope: PairingScope? = if let macId, let deviceId {
+            PairingScope(macId: macId, deviceId: deviceId)
+        } else {
+            nil
+        }
+        let storedScope = Self.parseScopeKey(defaults.string(forKey: Self.scopeKey))
+        if let nextScope {
+            if let existing = storedScope ?? pairingScope, existing != nextScope {
+                clearForUnpair()
+            } else if pendingStore.hasMismatchedScope(for: nextScope) {
+                clearForUnpair()
+            }
+            pairingScope = nextScope
+            defaults.set(nextScope.storageKey, forKey: Self.scopeKey)
+        } else {
+            generation &+= 1
+            syncTask?.cancel()
+            syncTask = nil
+            flushTask?.cancel()
+            flushTask = nil
+            pendingFlushForce = nil
+            stagedAnchors = [:]
+            pairingScope = nil
         }
     }
 
@@ -147,16 +206,20 @@ final class HealthSyncController: ObservableObject {
             status = .unavailable
             return
         }
+        generation &+= 1
+        let gen = generation
         if enabled {
             isEnabled = true
             defaults.set(true, forKey: Self.enabledKey)
             status = .requesting
             do {
                 try await requestReadAuthorization()
+                guard gen == generation, isEnabled else { return }
                 status = .permissionRequested
                 registerObservers()
                 await syncRecentDays(count: Self.backfillDays, force: true)
             } catch {
+                guard gen == generation else { return }
                 if Self.isDatabaseInaccessible(error) {
                     markNeedsSyncDueToLock()
                 } else {
@@ -167,6 +230,7 @@ final class HealthSyncController: ObservableObject {
             }
         } else {
             isEnabled = false
+            isSyncing = false
             defaults.set(false, forKey: Self.enabledKey)
             defaults.set(false, forKey: Self.needsSyncKey)
             stopObservers()
@@ -174,8 +238,20 @@ final class HealthSyncController: ObservableObject {
             syncTask?.cancel()
             syncTask = nil
             status = .disabled
-            pendingStore.save(PendingHealthState(enabled: false, pendingDisabledSync: true, days: [:]))
-            await flushNow(force: true)
+            if let scope = pairingScope {
+                pendingStore.save(
+                    PendingHealthState(
+                        macId: scope.macId,
+                        deviceId: scope.deviceId,
+                        enabled: false,
+                        pendingDisabledSync: true,
+                        days: [:]
+                    )
+                )
+                await flushNow(force: true)
+            } else {
+                pendingStore.clear()
+            }
         }
     }
 
@@ -213,17 +289,27 @@ final class HealthSyncController: ObservableObject {
     }
 
     func clearForUnpair() {
+        generation &+= 1
+        syncTask?.cancel()
+        syncTask = nil
+        flushTask?.cancel()
+        flushTask = nil
+        pendingFlushForce = nil
         stopObservers()
         stagedAnchors = [:]
         pendingStore.clear()
+        pairingScope = nil
         defaults.set(false, forKey: Self.enabledKey)
         defaults.set(false, forKey: Self.needsSyncKey)
         defaults.removeObject(forKey: Self.lastSyncedKey)
+        defaults.removeObject(forKey: Self.scopeKey)
         for sampleType in Self.observerTypes {
             defaults.removeObject(forKey: Self.anchorKey(for: sampleType))
         }
         isEnabled = false
+        isSyncing = false
         lastSyncedAt = nil
+        lastAttemptAt = nil
         status = isAvailable ? .disabled : .unavailable
     }
 
@@ -283,7 +369,8 @@ final class HealthSyncController: ObservableObject {
         sampleType: HKSampleType,
         error: Error?
     ) async {
-        guard isEnabled else { return }
+        guard isEnabled, let scope = pairingScope else { return }
+        let gen = generation
         if let error {
             if Self.isDatabaseInaccessible(error) {
                 markNeedsSyncDueToLock()
@@ -297,13 +384,14 @@ final class HealthSyncController: ObservableObject {
                 sampleType: sampleType,
                 anchor: anchor
             )
-            if let anchorData = delta.anchorData {
-                stagedAnchors[sampleType.identifier] = anchorData
-            }
+            guard gen == generation, isEnabled, pairingScope == scope else { return }
             let affected = Self.affectedDays(from: delta.dates, hadDeletions: delta.deletedCount > 0)
             guard !affected.isEmpty else {
-                if !stagedAnchors.isEmpty, canSend(), pendingStore.load().days.isEmpty {
-                    commitStagedAnchors()
+                if let anchorData = delta.anchorData,
+                   stagedAnchors[sampleType.identifier] == nil,
+                   canSend(),
+                   pendingStore.load(for: scope).days.isEmpty {
+                    defaults.set(anchorData, forKey: Self.anchorKey(for: sampleType))
                 }
                 return
             }
@@ -312,9 +400,15 @@ final class HealthSyncController: ObservableObject {
                 days: affected,
                 maxWorkoutsPerDay: Self.maxWorkoutsPerDay
             )
-            mergePending(summaries: summaries, enabled: true)
+            guard gen == generation, isEnabled, pairingScope == scope else { return }
+            guard !summaries.isEmpty else { return }
+            mergePending(summaries: summaries, enabled: true, scope: scope)
+            if let anchorData = delta.anchorData {
+                stagedAnchors[sampleType.identifier] = anchorData
+            }
             await flushNow(force: false)
         } catch {
+            guard gen == generation, isEnabled else { return }
             if Self.isDatabaseInaccessible(error) {
                 markNeedsSyncDueToLock()
             }
@@ -322,13 +416,18 @@ final class HealthSyncController: ObservableObject {
     }
 
     private func syncRecentDays(count: Int, force: Bool) async {
-        guard isAvailable, isEnabled else { return }
+        guard isAvailable, isEnabled, let scope = pairingScope else { return }
         guard !isSyncing else { return }
+        let gen = generation
         isSyncing = true
         status = .syncing
-        defer { isSyncing = false }
+        defer {
+            if gen == generation {
+                isSyncing = false
+            }
+        }
 
-        let calendar = Calendar.current
+        let calendar = HealthKitQueryRunner.gregorianLocalCalendar()
         let today = calendar.startOfDay(for: Date.now)
         let days: [Date] = (0..<min(count, Self.maxDays)).compactMap { step in
             calendar.date(byAdding: .day, value: -step, to: today)
@@ -340,11 +439,14 @@ final class HealthSyncController: ObservableObject {
                 days: days,
                 maxWorkoutsPerDay: Self.maxWorkoutsPerDay
             )
-            guard !Task.isCancelled, isEnabled else { return }
+            guard gen == generation, !Task.isCancelled, isEnabled, pairingScope == scope else { return }
             defaults.set(false, forKey: Self.needsSyncKey)
-            mergePending(summaries: summaries, enabled: true)
+            if !summaries.isEmpty {
+                mergePending(summaries: summaries, enabled: true, scope: scope)
+            }
             await flushNow(force: force)
         } catch {
+            guard gen == generation else { return }
             if Self.isDatabaseInaccessible(error) {
                 markNeedsSyncDueToLock()
             } else {
@@ -353,8 +455,14 @@ final class HealthSyncController: ObservableObject {
         }
     }
 
-    private func mergePending(summaries: [HealthDailySummaryPayload], enabled: Bool) {
-        var state = pendingStore.load()
+    private func mergePending(
+        summaries: [HealthDailySummaryPayload],
+        enabled: Bool,
+        scope: PairingScope
+    ) {
+        var state = pendingStore.load(for: scope)
+        state.macId = scope.macId
+        state.deviceId = scope.deviceId
         state.enabled = enabled
         state.pendingDisabledSync = !enabled
         for summary in summaries {
@@ -368,17 +476,55 @@ final class HealthSyncController: ObservableObject {
     }
 
     private func flushPending(force: Bool) {
-        guard flushTask == nil else { return }
-        flushTask = Task { [weak self] in
-            defer { self?.flushTask = nil }
-            await self?.flushNow(force: force)
+        if flushTask != nil {
+            pendingFlushForce = (pendingFlushForce ?? false) || force
+            return
+        }
+        flushTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.runFlushLoop(initialForce: force)
         }
     }
 
     private func flushNow(force: Bool) async {
-        let state = pendingStore.load()
+        if let existing = flushTask {
+            pendingFlushForce = (pendingFlushForce ?? false) || force
+            await existing.value
+            return
+        }
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.runFlushLoop(initialForce: force)
+        }
+        flushTask = task
+        await task.value
+    }
+
+    private func runFlushLoop(initialForce: Bool) async {
+        defer {
+            flushTask = nil
+            pendingFlushForce = nil
+        }
+        var nextForce: Bool? = initialForce
+        while let force = nextForce, !Task.isCancelled {
+            pendingFlushForce = nil
+            await performSingleFlush(force: force)
+            nextForce = pendingFlushForce
+        }
+    }
+
+    private func performSingleFlush(force: Bool) async {
+        guard let scope = pairingScope else {
+            refreshIdleStatus()
+            return
+        }
+        let state = pendingStore.load(for: scope)
         let hasWork = !state.days.isEmpty || state.pendingDisabledSync
         guard hasWork else {
+            refreshIdleStatus()
+            return
+        }
+        if state.enabled && !isEnabled {
             refreshIdleStatus()
             return
         }
@@ -390,17 +536,21 @@ final class HealthSyncController: ObservableObject {
             if isEnabled { status = .pendingSync }
             return
         }
+        let sendGen = generation
+        let anchorsToCommit = state.enabled ? stagedAnchors : [:]
         lastAttemptAt = Date.now
         let sortedDays = state.days.keys.sorted().suffix(Self.maxDays).compactMap { state.days[$0] }
         let sentByDay = Dictionary(uniqueKeysWithValues: sortedDays.map { ($0.day, $0.source_updated_at) })
         let payload = HealthSyncWirePayload(
             version: 1,
             enabled: state.enabled,
-            days: state.enabled ? sortedDays : []
+            days: state.enabled ? sortedDays : [],
+            synced_at: HealthKitQueryRunner.isoString(Date.now)
         )
         do {
             try await sendPayload(payload)
-            var current = pendingStore.load()
+            guard sendGen == generation, pairingScope == scope else { return }
+            var current = pendingStore.load(for: scope)
             for (day, updatedAt) in sentByDay {
                 if current.days[day]?.source_updated_at == updatedAt {
                     current.days.removeValue(forKey: day)
@@ -411,7 +561,9 @@ final class HealthSyncController: ObservableObject {
                 current.days = [:]
             }
             pendingStore.save(current)
-            commitStagedAnchors()
+            if payload.enabled && current.days.isEmpty {
+                commitStagedAnchors(anchorsToCommit)
+            }
             defaults.set(false, forKey: Self.needsSyncKey)
             if payload.enabled {
                 let now = Date.now
@@ -422,6 +574,7 @@ final class HealthSyncController: ObservableObject {
                 status = .disabled
             }
         } catch {
+            guard sendGen == generation else { return }
             if isEnabled {
                 status = canSend() ? .failed(error.localizedDescription) : .pendingSync
             }
@@ -435,7 +588,7 @@ final class HealthSyncController: ObservableObject {
             status = .disabled
         } else if defaults.bool(forKey: Self.needsSyncKey) {
             status = .locked
-        } else if !pendingStore.load().days.isEmpty {
+        } else if let scope = pairingScope, !pendingStore.load(for: scope).days.isEmpty {
             status = .pendingSync
         } else if let lastSyncedAt {
             status = .synced(lastSyncedAt)
@@ -454,11 +607,20 @@ final class HealthSyncController: ObservableObject {
         return try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: data)
     }
 
-    private func commitStagedAnchors() {
-        for (identifier, data) in stagedAnchors {
+    private func commitStagedAnchors(_ snapshot: [String: Data]) {
+        for (identifier, data) in snapshot {
             defaults.set(data, forKey: Self.anchorPrefix + identifier)
+            if stagedAnchors[identifier] == data {
+                stagedAnchors.removeValue(forKey: identifier)
+            }
         }
-        stagedAnchors = [:]
+    }
+
+    private static func parseScopeKey(_ raw: String?) -> PairingScope? {
+        guard let raw else { return nil }
+        let parts = raw.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+        return PairingScope(macId: String(parts[0]), deviceId: String(parts[1]))
     }
 
     private static func anchorKey(for sampleType: HKSampleType) -> String {
@@ -474,7 +636,7 @@ final class HealthSyncController: ObservableObject {
     }
 
     private static func affectedDays(from dates: [Date], hadDeletions: Bool) -> [Date] {
-        let calendar = Calendar.current
+        let calendar = HealthKitQueryRunner.gregorianLocalCalendar()
         let today = calendar.startOfDay(for: Date.now)
         let earliest = calendar.date(byAdding: .day, value: -(maxDays - 1), to: today) ?? today
         var unique = Set<Date>()
@@ -537,7 +699,16 @@ private enum HealthSyncError: LocalizedError {
     }
 }
 
+private nonisolated struct PairingScope: Codable, Sendable, Equatable {
+    let macId: String
+    let deviceId: String
+
+    var storageKey: String { "\(macId):\(deviceId)" }
+}
+
 private nonisolated struct PendingHealthState: Codable, Sendable {
+    var macId: String?
+    var deviceId: String?
     var enabled: Bool
     var pendingDisabledSync: Bool
     var days: [String: HealthDailySummaryPayload]
@@ -545,26 +716,63 @@ private nonisolated struct PendingHealthState: Codable, Sendable {
 
 @MainActor
 private final class PendingHealthStore {
+    private let folder: URL
     private let file: CacheFile
 
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let folder = base.appending(path: "health")
+        folder = base.appending(path: "health")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        Self.excludeFromBackup(folder)
         file = CacheFile(url: folder.appending(path: "pending.json"))
     }
 
-    func load() -> PendingHealthState {
-        file.read(PendingHealthState.self) ?? PendingHealthState(enabled: false, pendingDisabledSync: false, days: [:])
+    func hasMismatchedScope(for scope: PairingScope) -> Bool {
+        guard let state = file.read(PendingHealthState.self) else { return false }
+        guard state.macId != nil || state.deviceId != nil else { return false }
+        return state.macId != scope.macId || state.deviceId != scope.deviceId
+    }
+
+    func load(for scope: PairingScope) -> PendingHealthState {
+        guard let state = file.read(PendingHealthState.self) else {
+            return PendingHealthState(
+                macId: scope.macId,
+                deviceId: scope.deviceId,
+                enabled: false,
+                pendingDisabledSync: false,
+                days: [:]
+            )
+        }
+        if (state.macId != nil || state.deviceId != nil)
+            && (state.macId != scope.macId || state.deviceId != scope.deviceId) {
+            clear()
+            return PendingHealthState(
+                macId: scope.macId,
+                deviceId: scope.deviceId,
+                enabled: false,
+                pendingDisabledSync: false,
+                days: [:]
+            )
+        }
+        return state
     }
 
     func save(_ state: PendingHealthState) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        Self.excludeFromBackup(folder)
         guard let data = try? JSONEncoder().encode(state) else { return }
         try? file.write(data)
     }
 
     func clear() {
         try? FileManager.default.removeItem(at: file.url)
+    }
+
+    private static func excludeFromBackup(_ url: URL) {
+        var target = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? target.setResourceValues(values)
     }
 }
 
@@ -617,12 +825,13 @@ private nonisolated enum HealthKitQueryRunner {
         maxWorkoutsPerDay: Int
     ) async throws -> [HealthDailySummaryPayload] {
         guard let firstDay = days.first, let lastDay = days.last else { return [] }
-        let calendar = Calendar.current
+        let calendar = gregorianLocalCalendar()
         let windowStart = calendar.startOfDay(for: firstDay)
         guard let windowEnd = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: lastDay)) else {
             return []
         }
         let sleepStart = calendar.date(byAdding: .day, value: -1, to: windowStart) ?? windowStart
+        let sleepEnd = calendar.date(byAdding: .day, value: 1, to: windowEnd) ?? windowEnd
 
         async let stepsMap = cumulativeCollection(store: store, identifier: .stepCount, unit: .count(), start: windowStart, end: windowEnd)
         async let energyMap = cumulativeCollection(store: store, identifier: .activeEnergyBurned, unit: .kilocalorie(), start: windowStart, end: windowEnd)
@@ -635,7 +844,7 @@ private nonisolated enum HealthKitQueryRunner {
         async let spo2Map = discreteAverageCollection(store: store, identifier: .oxygenSaturation, unit: .percent(), start: windowStart, end: windowEnd)
         async let respMap = discreteAverageCollection(store: store, identifier: .respiratoryRate, unit: bpmUnit, start: windowStart, end: windowEnd)
         async let massMap = mostRecentCollection(store: store, identifier: .bodyMass, unit: .gramUnit(with: .kilo), start: windowStart, end: windowEnd)
-        async let sleepMap = sleepByWakeDay(store: store, start: sleepStart, end: windowEnd, days: days)
+        async let sleepMap = sleepByWakeDay(store: store, start: sleepStart, end: sleepEnd, days: days)
         async let workoutsMap = workoutsByDay(store: store, start: windowStart, end: windowEnd, maxPerDay: maxWorkoutsPerDay)
 
         let steps = try await stepsMap
@@ -655,13 +864,13 @@ private nonisolated enum HealthKitQueryRunner {
         let timezone = TimeZone.current.identifier
         let updatedAt = isoString(Date.now)
 
-        return days.map { dayDate in
+        return days.compactMap { dayDate in
             let key = dayKey(dayDate, calendar: calendar)
             let daySleep = sleep[key]
             let dayHR = hrStats[key]
             let dayWorkouts = workouts[key]
             let spo2Pct = spo2[key].flatMap { bounded($0 * 100, min: 0, max: 100) }.map { round1($0) }
-            return HealthDailySummaryPayload(
+            let summary = HealthDailySummaryPayload(
                 day: key,
                 timezone: timezone,
                 steps: steps[key].map { max(0, Int($0.rounded())) },
@@ -688,6 +897,7 @@ private nonisolated enum HealthKitQueryRunner {
                 workouts: dayWorkouts?.isEmpty == false ? dayWorkouts : nil,
                 source_updated_at: updatedAt
             )
+            return summary.hasAnyMetric ? summary : nil
         }
     }
 
@@ -802,7 +1012,7 @@ private nonisolated enum HealthKitQueryRunner {
                     continuation.resume(returning: [:])
                     return
                 }
-                let calendar = Calendar.current
+                let calendar = gregorianLocalCalendar()
                 var output: [String: Value] = [:]
                 results.enumerateStatistics(from: start, to: end.addingTimeInterval(-1)) { stats, _ in
                     if let value = extract(stats) {
@@ -855,19 +1065,45 @@ private nonisolated enum HealthKitQueryRunner {
             store.execute(query)
         }
 
-        let calendar = Calendar.current
+        let sortedSamples = samples
+            .filter { $0.endDate > $0.startDate && HKCategoryValueSleepAnalysis(rawValue: $0.value) != nil }
+            .sorted { lhs, rhs in
+                if lhs.startDate != rhs.startDate { return lhs.startDate < rhs.startDate }
+                return lhs.endDate < rhs.endDate
+            }
+
+        let maxSessionGap: TimeInterval = 2 * 60 * 60
+        var sessions: [[HKCategorySample]] = []
+        var currentSession: [HKCategorySample] = []
+        var currentSessionEnd: Date?
+
+        for sample in sortedSamples {
+            if let sessionEnd = currentSessionEnd, sample.startDate.timeIntervalSince(sessionEnd) > maxSessionGap {
+                sessions.append(currentSession)
+                currentSession = [sample]
+                currentSessionEnd = sample.endDate
+            } else {
+                currentSession.append(sample)
+                currentSessionEnd = currentSessionEnd.map { max($0, sample.endDate) } ?? sample.endDate
+            }
+        }
+        if !currentSession.isEmpty {
+            sessions.append(currentSession)
+        }
+
+        let calendar = gregorianLocalCalendar()
         let allowedKeys = Set(days.map { dayKey($0, calendar: calendar) })
         var grouped: [String: [HKCategorySample]] = [:]
-        for sample in samples {
-            guard sample.endDate > sample.startDate else { continue }
-            let wakeKey = dayKey(sample.endDate, calendar: calendar)
+        for session in sessions {
+            let preferred = filterByPreferredSource(session)
+            guard let sessionWakeDate = preferred.map(\.endDate).max() else { continue }
+            let wakeKey = dayKey(sessionWakeDate, calendar: calendar)
             guard allowedKeys.contains(wakeKey) else { continue }
-            grouped[wakeKey, default: []].append(sample)
+            grouped[wakeKey, default: []].append(contentsOf: preferred)
         }
 
         var result: [String: SleepSummary] = [:]
         for (key, daySamples) in grouped {
-            let prioritized = filterByPreferredSource(daySamples)
             var asleepIntervals: [(Date, Date)] = []
             var deepIntervals: [(Date, Date)] = []
             var remIntervals: [(Date, Date)] = []
@@ -877,7 +1113,7 @@ private nonisolated enum HealthKitQueryRunner {
             var earliest: Date?
             var latest: Date?
 
-            for sample in prioritized {
+            for sample in daySamples {
                 guard let stage = HKCategoryValueSleepAnalysis(rawValue: sample.value) else { continue }
                 let span = (sample.startDate, sample.endDate)
                 switch stage {
@@ -977,7 +1213,7 @@ private nonisolated enum HealthKitQueryRunner {
             store.execute(query)
         }
 
-        let calendar = Calendar.current
+        let calendar = gregorianLocalCalendar()
         let energyType = HKQuantityType(.activeEnergyBurned)
         var byDay: [String: [HealthWorkoutPayload]] = [:]
         for workout in workouts {
@@ -1041,12 +1277,18 @@ private nonisolated enum HealthKitQueryRunner {
         return nsError.domain == HKErrorDomain && nsError.code == HKError.errorNoData.rawValue
     }
 
+    static func gregorianLocalCalendar() -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone.current
+        return calendar
+    }
+
     private static func dayKey(_ date: Date, calendar: Calendar) -> String {
         let comps = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 0, comps.day ?? 0)
     }
 
-    private static func isoString(_ date: Date) -> String {
+    static func isoString(_ date: Date) -> String {
         date.ISO8601Format()
     }
 

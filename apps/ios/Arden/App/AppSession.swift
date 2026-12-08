@@ -32,6 +32,7 @@ final class AppSession: ObservableObject {
     func startDemo(asleep: Bool = false, empty: Bool = false) {
         paired = nil
         isDemo = true
+        HealthSyncController.shared.setPairingScope(macId: nil, deviceId: nil)
         replaceMode(.running(AppModel(backend: DemoBackend(asleep: asleep, empty: empty), store: SnapshotStore(macId: "demo"))))
     }
 
@@ -41,20 +42,28 @@ final class AppSession: ObservableObject {
     }
 
     func unpair() {
+        clearPairedState()
+        replaceMode(.welcome, leaving: true)
+    }
+
+    private func clearPairedState() {
         if let paired { SnapshotStore.remove(macId: paired.macId) }
         HealthSyncController.shared.clearForUnpair()
         PairingKeychain.clear()
         paired = nil
         isDemo = false
-        replaceMode(.welcome, leaving: true)
     }
 
     private func start(_ paired: PairedMac) {
         self.paired = paired
         isDemo = false
+        HealthSyncController.shared.setPairingScope(
+            macId: paired.macId,
+            deviceId: paired.device.deviceId
+        )
         let model = AppModel(backend: RelayBackend(paired: paired), store: SnapshotStore(macId: paired.macId))
-        model.onRevoked = { [weak model] in
-            PairingKeychain.clear()
+        model.onRevoked = { [weak self, weak model] in
+            self?.clearPairedState()
             model?.shutdown()
         }
         replaceMode(.running(model))

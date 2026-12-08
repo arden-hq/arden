@@ -295,7 +295,8 @@ export const mobileRoutes = defineRoutes(
         .upsertSync({
           deviceId: payload.device_id,
           enabled: payload.enabled,
-          days: payload.days
+          days: payload.days,
+          syncedAt: payload.synced_at
         })
         .pipe(Effect.mapError(storeErrorToHttp))
       return {

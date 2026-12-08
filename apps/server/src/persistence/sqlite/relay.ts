@@ -153,6 +153,8 @@ export const makeRelayStore = Effect.fn("SqliteRelayStore.make")(function* ({
             const rows = yield* sql<{ readonly dev: string }>`
               UPDATE paired_devices SET revoked_at = ${at}
               WHERE dev = ${dev} AND revoked_at IS NULL RETURNING dev`
+            yield* sql`DELETE FROM health_daily_summaries WHERE device_id = ${dev}`
+            yield* sql`DELETE FROM health_sync_state WHERE device_id = ${dev}`
             const current = yield* document.read()
             if (Object.hasOwn(current.mutedSpacesByDevice, dev)) {
               const mutedSpacesByDevice = Object.fromEntries(

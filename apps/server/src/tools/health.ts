@@ -68,7 +68,19 @@ const DayStringSchema = Schema.String.check(
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/)
 )
 
-const todayUtcDay = (): string => new Date(currentMillis()).toISOString().slice(0, 10)
+const formatLocalDay = (epochMillis: number, timeZone?: string): string => {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    calendar: "gregory",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    ...(timeZone === undefined ? {} : { timeZone })
+  }).formatToParts(new Date(epochMillis))
+  const year = parts.find((part) => part.type === "year")?.value ?? "1970"
+  const month = parts.find((part) => part.type === "month")?.value ?? "01"
+  const day = parts.find((part) => part.type === "day")?.value ?? "01"
+  return `${year.padStart(4, "0")}-${month}-${day}`
+}
 
 const parseUtcDayMs = (day: string): number => {
   const [year, month, date] = day.split("-").map(Number)
@@ -103,13 +115,13 @@ const average = (values: ReadonlyArray<number>): number | undefined => {
   return round(total / values.length)
 }
 
-const isStaleSync = (lastSyncedAt: string | undefined): boolean => {
+const isStaleSync = (lastSyncedAt: string | undefined, nowMillis: number): boolean => {
   if (lastSyncedAt === undefined) return false
   const parsed = Date.parse(lastSyncedAt)
-  return Number.isFinite(parsed) && currentMillis() - parsed > STALE_SYNC_MS
+  return Number.isFinite(parsed) && nowMillis - parsed > STALE_SYNC_MS
 }
 
-const renderStatusMarkdown = (status: HealthSyncStatus): string => {
+const renderStatusMarkdown = (status: HealthSyncStatus, nowMillis: number): string => {
   if (status.devices.length === 0) {
     return [
       "# Apple Health status",
@@ -127,7 +139,7 @@ const renderStatusMarkdown = (status: HealthSyncStatus): string => {
     ...(status.earliestDay !== undefined && status.latestDay !== undefined
       ? [`- Date coverage: ${status.earliestDay} to ${status.latestDay}`]
       : []),
-    ...(isStaleSync(status.lastSyncedAt)
+    ...(isStaleSync(status.lastSyncedAt, nowMillis)
       ? ["- Notice: Last sync is more than 24 hours old. Open the Arden iOS app to refresh."]
       : []),
     "",
@@ -261,7 +273,15 @@ const summarizeWindow = (
   }
 }
 
-export const makeHealthTools = (health: HealthStore["Service"]): ReadonlyArray<ServerTool> => {
+export const makeHealthTools = (
+  health: HealthStore["Service"],
+  options?: {
+    readonly now?: () => number
+    readonly timeZone?: string
+  }
+): ReadonlyArray<ServerTool> => {
+  const now = options?.now ?? currentMillis
+  const todayLocalDay = (): string => formatLocalDay(now(), options?.timeZone)
   const statusTool = defineServerTool({
     name: "health_status",
     summary: "Checks whether Apple Health is syncing from iPhone.",
@@ -279,9 +299,10 @@ export const makeHealthTools = (health: HealthStore["Service"]): ReadonlyArray<S
     }),
     execute: async (_input, ctx) => {
       const status = await runTool(health.status(), ctx.signal, "Apple Health status not read")
-      const stale = isStaleSync(status.lastSyncedAt)
+      const nowMillis = now()
+      const stale = isStaleSync(status.lastSyncedAt, nowMillis)
       return {
-        result: renderStatusMarkdown(status),
+        result: renderStatusMarkdown(status, nowMillis),
         preview:
           status.devices.length === 0
             ? "Apple Health has not synced yet."
@@ -340,7 +361,7 @@ export const makeHealthTools = (health: HealthStore["Service"]): ReadonlyArray<S
       approval_preview: "Read synced daily Apple Health summaries."
     }),
     execute: async (input, ctx) => {
-      const to = input.to === undefined ? todayUtcDay() : assertCalendarDay(input.to, "to")
+      const to = input.to === undefined ? todayLocalDay() : assertCalendarDay(input.to, "to")
       const from =
         input.from === undefined ? shiftDay(to, -6) : assertCalendarDay(input.from, "from")
       if (from > to) {
@@ -364,7 +385,7 @@ export const makeHealthTools = (health: HealthStore["Service"]): ReadonlyArray<S
         runTool(health.listDays({ from, to }), ctx.signal, "Apple Health summaries not read")
       ])
       const missingDays = Math.max(0, span - days.length)
-      const stale = isStaleSync(status.lastSyncedAt)
+      const stale = isStaleSync(status.lastSyncedAt, now())
       const stepValues = days.flatMap((d) => (d.steps === undefined ? [] : [d.steps]))
       const energyValues = days.flatMap((d) =>
         d.activeEnergyKcal === undefined ? [] : [d.activeEnergyKcal]
@@ -472,7 +493,7 @@ export const makeHealthTools = (health: HealthStore["Service"]): ReadonlyArray<S
       const endDay =
         input.end_day !== undefined
           ? assertCalendarDay(input.end_day, "end_day")
-          : (latestSyncedDay ?? todayUtcDay())
+          : (latestSyncedDay ?? todayLocalDay())
       const currentFrom = shiftDay(endDay, -(input.days - 1))
       const previousTo = shiftDay(currentFrom, -1)
       const previousFrom = shiftDay(previousTo, -(input.days - 1))
@@ -501,7 +522,7 @@ export const makeHealthTools = (health: HealthStore["Service"]): ReadonlyArray<S
               1
             )
           : undefined
-      const stale = isStaleSync(status.lastSyncedAt)
+      const stale = isStaleSync(status.lastSyncedAt, now())
       const lines = [
         `# Apple Health trend: ${meta.label}`,
         "",

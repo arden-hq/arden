@@ -14,6 +14,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { HealthStore, type HealthDailySummaryInput } from "../src/persistence/health/store.js"
 import { LATEST_SCHEMA_VERSION } from "../src/persistence/migrations/index.js"
+import { RelayStore } from "../src/persistence/relay/store.js"
 import { PhoneSession } from "../src/relay/phone.js"
 import { relayLoopback } from "../src/relay/service.js"
 import { startServerWithLocalAccess } from "../src/server.js"
@@ -72,6 +73,15 @@ const makeDay = (
   ...overrides
 })
 
+const DEVICE_ONE = "iphone-test-device-001"
+const DEVICE_TWO = "iphone-test-device-002"
+const DEVICE_MAIN = "iphone-main-device-001"
+const TEST_ED_PUB = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+const TEST_X_PUB = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+
+const pairDevice = (relay: RelayStore["Service"], dev: string, name: string) =>
+  relay.addDevice({ dev, name, edPub: TEST_ED_PUB, xPub: TEST_X_PUB })
+
 const toolContext = (): ToolContext<ServerRunContext> => ({
   toolCallId: "call-health",
   signal: new AbortController().signal,
@@ -86,16 +96,20 @@ describe("Apple Health sync persistence, route, relay command, and built-in tool
     const result = await withTempDatabase(
       Effect.gen(function* () {
         const health = yield* HealthStore
+        const relay = yield* RelayStore
         const sql = yield* SqlClient.SqlClient
 
+        yield* pairDevice(relay, DEVICE_ONE, "iPhone One")
+        yield* pairDevice(relay, DEVICE_TWO, "iPhone Two")
+
         const first = yield* health.upsertSync({
-          deviceId: "iphone-1",
+          deviceId: DEVICE_ONE,
           enabled: true,
           days: [makeDay("2026-12-01", { steps: 7_500 }), makeDay("2026-12-02", { steps: 9_100 })]
         })
 
         yield* health.upsertSync({
-          deviceId: "iphone-1",
+          deviceId: DEVICE_ONE,
           enabled: true,
           days: [
             makeDay("2026-12-02", {
@@ -106,7 +120,7 @@ describe("Apple Health sync persistence, route, relay command, and built-in tool
         })
 
         yield* health.upsertSync({
-          deviceId: "iphone-2",
+          deviceId: DEVICE_TWO,
           enabled: true,
           days: [
             makeDay("2026-12-02", {
@@ -116,8 +130,10 @@ describe("Apple Health sync persistence, route, relay command, and built-in tool
           ]
         })
 
+        const bothDays = yield* health.listDays({ from: "2026-12-01", to: "2026-12-05" })
+
         yield* health.upsertSync({
-          deviceId: "iphone-1",
+          deviceId: DEVICE_ONE,
           enabled: false,
           days: []
         })
@@ -130,6 +146,13 @@ describe("Apple Health sync persistence, route, relay command, and built-in tool
 
         return {
           syncedFirst: first.syncedDays,
+          bothDays: bothDays.map((d) => ({
+            day: d.day,
+            deviceId: d.deviceId,
+            deviceCount: d.deviceCount,
+            steps: d.steps,
+            workouts: d.workouts.length
+          })),
           rawRows: rawCount?.count ?? 0,
           days: days.map((d) => ({
             day: d.day,
@@ -153,19 +176,274 @@ describe("Apple Health sync persistence, route, relay command, and built-in tool
 
     expect(result).toEqual({
       syncedFirst: 2,
-      rawRows: 3,
+      bothDays: [
+        { day: "2026-12-01", deviceId: DEVICE_ONE, deviceCount: 1, steps: 7_500, workouts: 1 },
+        { day: "2026-12-02", deviceId: DEVICE_TWO, deviceCount: 2, steps: 11_200, workouts: 1 }
+      ],
+      rawRows: 1,
       days: [
-        { day: "2026-12-01", deviceId: "iphone-1", deviceCount: 1, steps: 7_500, workouts: 1 },
-        { day: "2026-12-02", deviceId: "iphone-2", deviceCount: 2, steps: 11_200, workouts: 1 }
+        { day: "2026-12-02", deviceId: DEVICE_TWO, deviceCount: 1, steps: 11_200, workouts: 1 }
       ],
       latestDay: "2026-12-02",
-      totalDays: 2,
-      earliestDay: "2026-12-01",
+      totalDays: 1,
+      earliestDay: "2026-12-02",
       statusEnabled: true,
       deviceStates: [
-        { deviceId: "iphone-1", enabled: false, daysCount: 2 },
-        { deviceId: "iphone-2", enabled: true, daysCount: 1 }
+        { deviceId: DEVICE_ONE, enabled: false, daysCount: 0 },
+        { deviceId: DEVICE_TWO, enabled: true, daysCount: 1 }
       ]
+    })
+  })
+
+  it("deletes rows on opt-out, rejects stale enabled replay, and removes data on phone unpair", async () => {
+    const outcome = await withTempDatabase(
+      Effect.gen(function* () {
+        const health = yield* HealthStore
+        const relay = yield* RelayStore
+        const sql = yield* SqlClient.SqlClient
+
+        yield* pairDevice(relay, DEVICE_ONE, "iPhone One")
+
+        yield* health.upsertSync({
+          deviceId: DEVICE_ONE,
+          enabled: true,
+          syncedAt: "2026-12-05T10:00:00Z",
+          days: [
+            makeDay("2026-12-05", {
+              steps: 9_000,
+              source_updated_at: "2026-12-05T10:00:00Z"
+            })
+          ]
+        })
+
+        yield* health.upsertSync({
+          deviceId: DEVICE_ONE,
+          enabled: false,
+          syncedAt: "2026-12-05T11:00:00Z",
+          days: []
+        })
+
+        const captureReason = (
+          effect: Effect.Effect<unknown, { readonly reason: string }>
+        ): Effect.Effect<string | undefined> =>
+          effect.pipe(
+            Effect.as<string | undefined>(undefined),
+            Effect.catch((error) => Effect.succeed(error.reason))
+          )
+
+        const staleWithSyncedAtReason = yield* captureReason(
+          health.upsertSync({
+            deviceId: DEVICE_ONE,
+            enabled: true,
+            syncedAt: "2026-12-05T10:30:00Z",
+            days: [
+              makeDay("2026-12-05", {
+                steps: 9_500,
+                source_updated_at: "2026-12-05T10:30:00Z"
+              })
+            ]
+          })
+        )
+
+        const staleWithoutSyncedAtReason = yield* captureReason(
+          health.upsertSync({
+            deviceId: DEVICE_ONE,
+            enabled: true,
+            days: [
+              makeDay("2026-12-05", {
+                steps: 9_600,
+                source_updated_at: "2026-12-05T10:45:00Z"
+              })
+            ]
+          })
+        )
+
+        const daysAfterOptOut = yield* health.listDays({ from: "2026-12-01", to: "2026-12-10" })
+        const statusAfterOptOut = yield* health.status()
+
+        yield* health.upsertSync({
+          deviceId: DEVICE_ONE,
+          enabled: true,
+          syncedAt: "2026-12-05T12:00:00Z",
+          days: [
+            makeDay("2026-12-05", {
+              steps: 10_200,
+              source_updated_at: "2026-12-05T12:00:00Z"
+            })
+          ]
+        })
+
+        const daysAfterReenable = yield* health.listDays({ from: "2026-12-01", to: "2026-12-10" })
+
+        yield* relay.revokeDevice(DEVICE_ONE)
+
+        const [rawAfterRevoke] = yield* sql<{ readonly count: number }>`
+          SELECT COUNT(*) AS count FROM health_daily_summaries WHERE device_id = ${DEVICE_ONE}`
+        const daysAfterRevoke = yield* health.listDays({ from: "2026-12-01", to: "2026-12-10" })
+        const statusAfterRevoke = yield* health.status()
+        const uploadAfterRevokeReason = yield* captureReason(
+          health.upsertSync({
+            deviceId: DEVICE_ONE,
+            enabled: true,
+            syncedAt: "2026-12-05T13:00:00Z",
+            days: [makeDay("2026-12-05", { source_updated_at: "2026-12-05T13:00:00Z" })]
+          })
+        )
+
+        return {
+          staleWithSyncedAtReason,
+          staleWithoutSyncedAtReason,
+          daysAfterOptOutCount: daysAfterOptOut.length,
+          statusAfterOptOutEnabled: statusAfterOptOut.enabled,
+          statusAfterOptOutTotalDays: statusAfterOptOut.totalDays,
+          reenabledSteps: daysAfterReenable[0]?.steps,
+          rawAfterRevoke: rawAfterRevoke?.count ?? 0,
+          daysAfterRevokeCount: daysAfterRevoke.length,
+          devicesAfterRevokeCount: statusAfterRevoke.devices.length,
+          uploadAfterRevokeReason
+        }
+      })
+    )
+
+    expect(outcome).toEqual({
+      staleWithSyncedAtReason: "conflict",
+      staleWithoutSyncedAtReason: "conflict",
+      daysAfterOptOutCount: 0,
+      statusAfterOptOutEnabled: false,
+      statusAfterOptOutTotalDays: 0,
+      reenabledSteps: 10_200,
+      rawAfterRevoke: 0,
+      daysAfterRevokeCount: 0,
+      devicesAfterRevokeCount: 0,
+      uploadAfterRevokeReason: "conflict"
+    })
+  })
+
+  it("ignores older source_updated_at and preserves existing non-null metrics when incoming values are null", async () => {
+    const outcome = await withTempDatabase(
+      Effect.gen(function* () {
+        const health = yield* HealthStore
+        const relay = yield* RelayStore
+
+        yield* pairDevice(relay, DEVICE_ONE, "iPhone One")
+
+        yield* health.upsertSync({
+          deviceId: DEVICE_ONE,
+          enabled: true,
+          syncedAt: "2026-12-06T12:00:00Z",
+          days: [
+            makeDay("2026-12-06", {
+              steps: 1_000,
+              sleep_asleep_minutes: 450,
+              resting_heart_rate_bpm: 55,
+              source_updated_at: "2026-12-06T12:00:00Z"
+            })
+          ]
+        })
+
+        const staleDayReceipt = yield* health.upsertSync({
+          deviceId: DEVICE_ONE,
+          enabled: true,
+          syncedAt: "2026-12-06T12:05:00Z",
+          days: [
+            makeDay("2026-12-06", {
+              steps: 500,
+              sleep_asleep_minutes: 300,
+              source_updated_at: "2026-12-06T11:00:00Z"
+            })
+          ]
+        })
+
+        const afterStaleDay = yield* health.listDays({ from: "2026-12-06", to: "2026-12-06" })
+
+        yield* health.upsertSync({
+          deviceId: DEVICE_ONE,
+          enabled: true,
+          syncedAt: "2026-12-06T13:00:00Z",
+          days: [
+            {
+              day: "2026-12-06",
+              timezone: "America/Los_Angeles",
+              steps: 1_500,
+              sleep_asleep_minutes: null,
+              resting_heart_rate_bpm: null,
+              source_updated_at: "2026-12-06T13:00:00Z"
+            }
+          ]
+        })
+
+        const afterPartialNull = yield* health.listDays({ from: "2026-12-06", to: "2026-12-06" })
+
+        return {
+          staleDaySyncedCount: staleDayReceipt.syncedDays,
+          afterStaleSteps: afterStaleDay[0]?.steps,
+          afterStaleSleep: afterStaleDay[0]?.sleepAsleepMinutes,
+          afterNullSteps: afterPartialNull[0]?.steps,
+          afterNullSleep: afterPartialNull[0]?.sleepAsleepMinutes,
+          afterNullRhr: afterPartialNull[0]?.restingHeartRateBpm,
+          afterNullWorkouts: afterPartialNull[0]?.workouts.length
+        }
+      })
+    )
+
+    expect(outcome).toEqual({
+      staleDaySyncedCount: 0,
+      afterStaleSteps: 1_000,
+      afterStaleSleep: 450,
+      afterNullSteps: 1_500,
+      afterNullSleep: 450,
+      afterNullRhr: 55,
+      afterNullWorkouts: 1
+    })
+  })
+
+  it("defaults health_summary and health_trends end date to local timezone calendar day", async () => {
+    const outcome = await withTempDatabase(
+      Effect.gen(function* () {
+        const health = yield* HealthStore
+        const ctx = toolContext()
+
+        const laTools = makeHealthTools(health, {
+          now: () => Date.parse("2026-12-08T03:00:00Z"),
+          timeZone: "America/Los_Angeles"
+        })
+        const laByName = new Map(laTools.map((tool) => [tool.definition.name, tool]))
+        const laSummary = yield* Effect.promise(() =>
+          present(laByName.get("health_summary"), "health_summary").execute({}, ctx)
+        )
+        const laTrends = yield* Effect.promise(() =>
+          present(laByName.get("health_trends"), "health_trends").execute(
+            { metric: "steps", days: 7 },
+            ctx
+          )
+        )
+
+        const tokyoTools = makeHealthTools(health, {
+          now: () => Date.parse("2026-12-08T22:00:00Z"),
+          timeZone: "Asia/Tokyo"
+        })
+        const tokyoByName = new Map(tokyoTools.map((tool) => [tool.definition.name, tool]))
+        const tokyoSummary = yield* Effect.promise(() =>
+          present(tokyoByName.get("health_summary"), "health_summary").execute({}, ctx)
+        )
+
+        return {
+          laSummaryData: laSummary.data,
+          laTrendsData: laTrends.data,
+          tokyoSummaryData: tokyoSummary.data
+        }
+      })
+    )
+
+    expect(outcome.laSummaryData).toMatchObject({
+      from: "2026-12-01",
+      to: "2026-12-07"
+    })
+    expect(outcome.laTrendsData).toMatchObject({
+      current: { to: "2026-12-07" }
+    })
+    expect(outcome.tokyoSummaryData).toMatchObject({
+      to: "2026-12-09"
     })
   })
 
@@ -173,12 +451,15 @@ describe("Apple Health sync persistence, route, relay command, and built-in tool
     const outcome = await withTempDatabase(
       Effect.gen(function* () {
         const health = yield* HealthStore
+        const relay = yield* RelayStore
         const tools = makeHealthTools(health)
         const byName = new Map(tools.map((tool) => [tool.definition.name, tool]))
         const statusTool = present(byName.get("health_status"), "health_status")
         const summaryTool = present(byName.get("health_summary"), "health_summary")
         const trendsTool = present(byName.get("health_trends"), "health_trends")
         const ctx = toolContext()
+
+        yield* pairDevice(relay, DEVICE_MAIN, "Main iPhone")
 
         const emptyStatus = yield* Effect.promise(() => statusTool.execute({}, ctx))
 
@@ -203,7 +484,7 @@ describe("Apple Health sync persistence, route, relay command, and built-in tool
         ].map(({ day, steps }) => makeDay(day, { steps, sleep_asleep_minutes: 480 }))
 
         yield* health.upsertSync({
-          deviceId: "iphone-main",
+          deviceId: DEVICE_MAIN,
           enabled: true,
           days: [...previousWeek, ...currentWeek]
         })
