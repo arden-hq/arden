@@ -114,15 +114,17 @@ export function ToolsSection({ sources }: { sources: ReadonlyArray<string> }): J
     >
       <Stack gap="md">
         {tools !== null && tools.length > 6 && (
-          <SearchInput
-            value={query}
-            onChange={setQuery}
-            placeholder="Search tools"
-            trailing={
-              filtered.length === tools.length ? undefined : countOf(filtered.length, "tool")
-            }
-            fill
-          />
+          <Toolbar label="Find tools">
+            <SearchInput
+              value={query}
+              onChange={setQuery}
+              placeholder="Search tools"
+              trailing={
+                filtered.length === tools.length ? undefined : countOf(filtered.length, "tool")
+              }
+              fill
+            />
+          </Toolbar>
         )}
         {loadError !== null && (
           <SettingsError
