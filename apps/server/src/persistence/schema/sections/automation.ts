@@ -6,6 +6,7 @@ import {
   SCHEDULED_TASKS_INDEXES,
   SCHEDULED_TASKS_TABLE
 } from "../../migrations/0221_retire_task_proposals.js"
+import { AUTOMATION_DELIVERIES_QUESTION_INDEX } from "../../migrations/0227_question_timer_continue.js"
 import type { OperationalSchemaSection } from "../section.js"
 
 export const automationSchemaSection = {
@@ -130,9 +131,7 @@ export const automationSchemaSection = {
       attempt_count INTEGER NOT NULL DEFAULT 0 CHECK(attempt_count >= 0)`,
     "ALTER TABLE automation_deliveries ADD COLUMN next_attempt_at TEXT",
     "ALTER TABLE automation_deliveries ADD COLUMN last_error TEXT",
-    `CREATE UNIQUE INDEX idx_automation_deliveries_question
-      ON automation_deliveries(json_extract(payload, '$.questionId'))
-      WHERE json_extract(payload, '$.kind') = 'answer'`,
+    AUTOMATION_DELIVERIES_QUESTION_INDEX,
     `CREATE INDEX idx_automation_deliveries_task
       ON automation_deliveries(task_id, delivered_at DESC, delivery_id)`,
     `CREATE INDEX idx_automation_deliveries_pending

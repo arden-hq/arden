@@ -297,8 +297,13 @@ export const makeRunQuestionReader = (sql: SqlClient.SqlClient): RunQuestionRead
       })}) THEN 'closed'
       ELSE 'open' END AS status
     FROM run_questions AS q JOIN chat_runs AS r ON r.run_id = q.run_id
-    LEFT JOIN automation_deliveries AS delivery ON json_extract(delivery.payload, '$.questionId') = +q.question_id
-      AND json_extract(delivery.payload, '$.kind') = 'answer'
+    LEFT JOIN automation_deliveries AS delivery ON delivery.rowid = (
+      SELECT candidate.rowid FROM automation_deliveries AS candidate
+      WHERE json_extract(candidate.payload, '$.questionId') = +q.question_id
+        AND json_extract(candidate.payload, '$.kind') = 'answer'
+      ORDER BY CASE WHEN json_extract(candidate.payload, '$.timeout') = 1 THEN 0 ELSE 1 END DESC,
+        candidate.created_at DESC, candidate.rowid DESC LIMIT 1
+    )
     LEFT JOIN chat_idempotency_keys AS answer_receipt
       ON answer_receipt.session_id = json_extract(delivery.payload, '$.sessionId')
       AND answer_receipt.client_id = delivery.message_id

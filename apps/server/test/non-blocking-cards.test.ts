@@ -251,3 +251,84 @@ it("parks a Task on waiting_on you when no independent work remains while a defe
     afterDecide: { blocked: 0, waiting_on: null }
   })
 })
+
+it("continue-without-answer question timer keeps the card open, unblocks Task wakes, and accepts a late reply", async () => {
+  const result = await withTempDatabase(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const work = yield* WorkStore
+      const { sessionId, taskId, runId } = yield* seedTaskRun
+
+      const asked = yield* work.askQuestion({
+        runId,
+        toolCallId: "ask-free-1",
+        content: {
+          prompt: "Any extra recipients for the report?",
+          detail: null,
+          choices: []
+        },
+        timeout: { seconds: 180, fallbackChoiceId: null }
+      })
+
+      const runnableWhilePending = yield* work.nextInChat({ sessionId })
+
+      yield* sql`UPDATE run_question_timers
+        SET expires_at = '2020-01-01T00:00:00.000Z'
+        WHERE question_id = ${asked.question_id}`
+
+      yield* work.expireQuestions()
+
+      const afterExpiryList = yield* work.questions({
+        filter: { kind: "session", session_id: sessionId },
+        page: { kind: "first" },
+        limit: 10
+      })
+      const afterExpiry = afterExpiryList.questions.find(
+        (item) => item.question_id === asked.question_id
+      )
+      const runnableAfterExpiry = yield* work.nextInChat({ sessionId })
+      const timeoutDeliveries = yield* work.pendingDeliveries()
+
+      const lateAnswered = yield* work.resolveQuestion({
+        questionId: asked.question_id,
+        input: {
+          client_id: "late-1",
+          answer: { kind: "text", text: "Add alex@example.com too." }
+        }
+      })
+
+      const afterLateReplyList = yield* work.questions({
+        filter: { kind: "session", session_id: sessionId },
+        state: "all",
+        page: { kind: "first" },
+        limit: 10
+      })
+
+      return {
+        runnableWhilePending: runnableWhilePending?.itemId ?? null,
+        afterExpiryStatus: afterExpiry?.status ?? null,
+        afterExpiryTimerStatus: afterExpiry?.timer?.status ?? null,
+        afterExpiryFallback: afterExpiry?.timer?.fallback_choice_id,
+        runnableAfterExpiry: runnableAfterExpiry?.itemId ?? null,
+        timeoutDeliveryCount: timeoutDeliveries.length,
+        lateStatus: lateAnswered.status,
+        listedCount: afterLateReplyList.questions.filter(
+          (item) => item.question_id === asked.question_id
+        ).length,
+        taskId
+      }
+    })
+  )
+
+  expect(result).toEqual({
+    runnableWhilePending: null,
+    afterExpiryStatus: "open",
+    afterExpiryTimerStatus: "elapsed",
+    afterExpiryFallback: null,
+    runnableAfterExpiry: result.taskId,
+    timeoutDeliveryCount: 1,
+    lateStatus: "resolved",
+    listedCount: 1,
+    taskId: result.taskId
+  })
+})

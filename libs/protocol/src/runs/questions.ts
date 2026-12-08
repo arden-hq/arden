@@ -166,10 +166,20 @@ export const CONTRACT_PROPOSAL_CHANGE = {
   remove: "remove"
 } as const
 
+export const QUESTION_TIMER_FALLBACK = {
+  continue: "continue",
+  choice: "choice"
+} as const
+
+const timerFallbackSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(QUESTION_TIMER_FALLBACK.continue) }),
+  Schema.Struct({ kind: Schema.Literal(QUESTION_TIMER_FALLBACK.choice), choice_id: identity })
+])
+
 const timerSchema = optionalPart({
   expires_at: IsoDateTimeStringSchema,
   seconds: Schema.Int.check(Schema.isGreaterThan(0)),
-  fallback_choice_id: identity,
+  fallback: timerFallbackSchema,
   status: Schema.Literals(Object.values(RUN_QUESTION_TIMER_STATUS))
 })
 
@@ -201,15 +211,20 @@ export const RunQuestionSchema = Schema.Struct({
   created_at: IsoDateTimeStringSchema,
   timer: timerSchema
 }).check(
-  Schema.makeFilter((question) =>
-    question.timer.kind === QUESTION_PART.none ||
-    (question.content.choices[0]?.id === question.timer.fallback_choice_id &&
-      !question.content.multiple &&
-      question.focus_choice.kind === QUESTION_PART.none &&
-      question.permission_offer.kind === QUESTION_PART.none)
+  Schema.makeFilter((question) => {
+    if (question.timer.kind === QUESTION_PART.none) return undefined
+    if (
+      question.focus_choice.kind !== QUESTION_PART.none ||
+      question.permission_offer.kind !== QUESTION_PART.none ||
+      question.contract_proposal.kind !== QUESTION_PART.none
+    )
+      return "timers require an ordinary question"
+    if (question.timer.fallback.kind === QUESTION_TIMER_FALLBACK.continue) return undefined
+    return question.content.choices[0]?.id === question.timer.fallback.choice_id &&
+      !question.content.multiple
       ? undefined
       : "timers require an ordinary single-choice question and its first choice as fallback"
-  ),
+  }),
   Schema.makeFilter((question) =>
     (question.status === RUN_QUESTION_STATUS.resolved) ===
     (question.resolution.kind === QUESTION_RESOLUTION.resolved)

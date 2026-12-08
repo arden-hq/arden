@@ -52,6 +52,7 @@ import { retireSearchModelSettings } from "./0223_retire_search_model_settings.j
 import { wikiPageReads } from "./0224_wiki_page_reads.js"
 import { signalControlsAndHealth } from "./0225_signal_controls_and_health.js"
 import { healthDailySummaries } from "./0226_health_daily_summaries.js"
+import { questionTimerContinue } from "./0227_question_timer_continue.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -126,7 +127,8 @@ export const migrations: ReadonlyArray<Migration> = [
   retireSearchModelSettings,
   wikiPageReads,
   signalControlsAndHealth,
-  healthDailySummaries
+  healthDailySummaries,
+  questionTimerContinue
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

@@ -200,7 +200,7 @@ export class WorkStore extends Context.Service<
       readonly toolCallId: string
       readonly content: StoredRunQuestionContent
       readonly reuseOpenTaskQuestion?: true
-      readonly timeout?: { readonly seconds: number; readonly fallbackChoiceId: string }
+      readonly timeout?: { readonly seconds: number; readonly fallbackChoiceId: string | null }
       readonly focusTarget?: FocusQuestionTargetInput
       readonly permissionOffer?: PermissionOfferRecord
       readonly contractProposal?: ContractProposalRecord

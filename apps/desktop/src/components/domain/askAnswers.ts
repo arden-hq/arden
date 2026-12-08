@@ -4,6 +4,7 @@ import {
   OFFER_SAVED,
   QUESTION_PART,
   QUESTION_TEXT,
+  QUESTION_TIMER_FALLBACK,
   type RunQuestion as Question
 } from "@arden-hq/protocol/runs";
 import { timerTook } from "@/domain/run/answeredStretches";
@@ -24,9 +25,9 @@ const quiet = (words: string): SettledOutcome => ({ kind: "quiet", words });
 export function settledOutcome(question: Question): SettledOutcome {
   const timer = timerOf(question);
   if (timer !== undefined && timerTook(question)) {
-    const fallback = question.content.choices.find(
-      (choice) => choice.id === timer.fallback_choice_id
-    );
+    if (timer.fallback.kind !== QUESTION_TIMER_FALLBACK.choice) return quiet("Skipped");
+    const choiceId = timer.fallback.choice_id;
+    const fallback = question.content.choices.find((choice) => choice.id === choiceId);
     return fallback === undefined
       ? quiet("Skipped")
       : { kind: "picked", labels: [fallback.label], typed: null };

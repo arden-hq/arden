@@ -54,13 +54,15 @@ const thisChat = (
     )
   )
 
+export const DEFAULT_TASK_QUESTION_TIMEOUT_SECONDS = 180
+
 const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> => [
   defineServerTool({
     name: "ask_user",
     summary: "Asks you a question and waits for your answer.",
     discovery: "always_loaded",
     description:
-      'Ask one specific question in everyday language. Questions block by default. Only add timeout with an explicit first-choice fallback for work you already have authority to do; never time out a request for approval or permission. Ask for the concrete action or decision itself — "Reconnect Gmail for tim@example.com?", "Sign in to LinkedIn in the in-app browser, then answer Done" — never describe your own state ("I need some input"). When the answers are choices, the question names them: "Send the draft, or keep editing?", not "Still want this?"; put why you ask in detail. Keep answer labels short and concrete, such as \'Describe the task\' rather than \'Provide the specific objective\'. For a review or action on something outside the card, detail must include the actual material or a direct Markdown link labeled for the action. Reuse an exact destination returned by a tool; never ask the user to find the item or link only to its parent Task when a file link exists. The question stays open after this Run ends, in Chat, Task peek and the Inbox; a Task is optional. Never say where its card sits ("above", "below"). Do not poll or repeat the question. This records a question, never an approval to perform an external action; to offer a lasting permission change, use permission_offer.',
+      'Ask one specific question in everyday language. Ordinary chat questions block by default; Task questions automatically continue independent work after 180 seconds while keeping the card open for a late reply. Add timeout with an optional first-choice fallback for work you already have authority to do; never treat silence as approval or permission. Ask for the concrete action or decision itself — "Reconnect Gmail for tim@example.com?", "Sign in to LinkedIn in the in-app browser, then answer Done" — never describe your own state ("I need some input"). When the answers are choices, the question names them: "Send the draft, or keep editing?", not "Still want this?"; put why you ask in detail. Keep answer labels short and concrete, such as \'Describe the task\' rather than \'Provide the specific objective\'. For a review or action on something outside the card, detail must include the actual material or a direct Markdown link labeled for the action. Reuse an exact destination returned by a tool; never ask the user to find the item or link only to its parent Task when a file link exists. The question stays open after this Run ends, in Chat, Task peek and the Inbox; a Task is optional. Never say where its card sits ("above", "below"). Do not poll or repeat the question. This records a question, never an approval to perform an external action; to offer a lasting permission change, use permission_offer.',
     parameters: Schema.toStandardSchemaV1(AskUserParametersSchema),
     metadata: writeToolMeta({
       effect: "run_record",
@@ -74,24 +76,8 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
     execute: async (input, ctx, effects) => {
       const { content, focusTarget } = askUserQuestion(input)
       const first = content.choices[0]
-      if (input.timeout !== undefined && first === undefined)
-        throw toolRefusal("A timed question needs an explicit first choice")
-      const timeout =
-        input.timeout !== undefined && first !== undefined
-          ? { seconds: input.timeout.seconds ?? 120, fallbackChoiceId: first.id }
-          : undefined
-      const question = await applyTool(
-        effects,
-        services.work.askQuestion({
-          runId: ctx.run.runId,
-          toolCallId: ctx.toolCallId,
-          content,
-          ...(timeout === undefined ? {} : { timeout }),
-          ...(focusTarget === undefined ? {} : { focusTarget })
-        }),
-        ctx.signal,
-        "Question not asked"
-      )
+      if (input.timeout?.fallback !== undefined && first === undefined)
+        throw toolRefusal("A choice fallback timer needs an explicit first choice")
       const chat = await runEffect(
         services.sessions.loadHeaderSnapshot(ctx.run.sessionId).pipe(
           Effect.map((session) => ({
@@ -105,9 +91,41 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
         ),
         ctx.signal
       )
+      const timeout = (() => {
+        if (input.timeout !== undefined) {
+          if (input.timeout.fallback !== undefined && first !== undefined)
+            return { seconds: input.timeout.seconds ?? 120, fallbackChoiceId: first.id }
+          return {
+            seconds: input.timeout.seconds ?? DEFAULT_TASK_QUESTION_TIMEOUT_SECONDS,
+            fallbackChoiceId: null
+          }
+        }
+        if (
+          focusTarget === undefined &&
+          !chat.onboarding &&
+          ctx.run.authority.owns.task_item_id !== undefined
+        )
+          return { seconds: DEFAULT_TASK_QUESTION_TIMEOUT_SECONDS, fallbackChoiceId: null }
+        return undefined
+      })()
+      const question = await applyTool(
+        effects,
+        services.work.askQuestion({
+          runId: ctx.run.runId,
+          toolCallId: ctx.toolCallId,
+          content,
+          ...(timeout === undefined ? {} : { timeout }),
+          ...(focusTarget === undefined ? {} : { focusTarget })
+        }),
+        ctx.signal,
+        "Question not asked"
+      )
       const waitingNote = (() => {
-        if (timeout !== undefined)
-          return `If no answer arrives within ${timeout.seconds} seconds, your first-choice fallback resumes this work under existing authority. Do independent work or end this Run while waiting. Do not poll, repeat the question, or treat silence as consent.`
+        if (timeout !== undefined) {
+          if (timeout.fallbackChoiceId !== null)
+            return `If no answer arrives within ${timeout.seconds} seconds, your first-choice fallback resumes this work under existing authority. Do independent work or end this Run while waiting. Do not poll, repeat the question, or treat silence as consent.`
+          return `If no answer arrives within ${timeout.seconds} seconds, this work resumes without the answer while the question card stays open for a late reply. Do independent work or end this Run while waiting. Do not poll, repeat the question, or treat silence as consent.`
+        }
         if (focusTarget !== undefined)
           return "Wait for the user's choice: end this turn now with no text and do no work on the thread. Continue here, or any message the user types here, ends the wait: the thread's work then goes on in this chat in that turn, beside whatever else the message asks. The other chat, if chosen, receives the user's message and answers it there."
         return takesAnswersMidRun(ctx.run.authority.actor, chat.agentChat)

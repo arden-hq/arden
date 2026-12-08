@@ -11,6 +11,10 @@ import {
   RUN_QUESTIONS_SIDE_COLUMNS,
   RUN_QUESTIONS_SIDE_INDEXES
 } from "../../migrations/0209_collapse_ask_side_tables.js"
+import {
+  RUN_QUESTION_TIMERS_PENDING_INDEX,
+  RUN_QUESTION_TIMERS_TABLE
+} from "../../migrations/0227_question_timer_continue.js"
 
 export const workSchemaSection = {
   name: "work",
@@ -149,14 +153,8 @@ export const workSchemaSection = {
     )`,
     ...RUN_QUESTIONS_SIDE_COLUMNS,
     "CREATE INDEX idx_run_questions_run ON run_questions(run_id, created_at)",
-    `CREATE TABLE run_question_timers (
-      question_id TEXT PRIMARY KEY REFERENCES run_questions(question_id) ON DELETE CASCADE,
-      expires_at TEXT NOT NULL,
-      seconds INTEGER NOT NULL CHECK(seconds > 0),
-      fallback_choice_id TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'elapsed', 'cancelled'))
-    )`,
-    "CREATE INDEX idx_run_question_timers_pending ON run_question_timers(expires_at) WHERE status = 'pending'",
+    RUN_QUESTION_TIMERS_TABLE,
+    RUN_QUESTION_TIMERS_PENDING_INDEX,
     `CREATE TABLE space_task_events (
       event_id INTEGER PRIMARY KEY AUTOINCREMENT,
       space_id TEXT REFERENCES spaces(space_id) ON DELETE CASCADE,

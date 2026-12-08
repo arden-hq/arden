@@ -3,6 +3,7 @@ import {
   QUESTION_PART,
   QUESTION_RESOLUTION,
   QUESTION_TEXT,
+  QUESTION_TIMER_FALLBACK,
   RUN_ORIGIN,
   RUN_QUESTION_ANSWER,
   RUN_QUESTION_CONTINUATION,
@@ -190,7 +191,7 @@ test("a timer that took its fallback shows the fallback choice alone", () => {
       kind: QUESTION_PART.present,
       expires_at: "2026-12-07T10:05:00.000Z",
       seconds: 300,
-      fallback_choice_id: "look",
+      fallback: { kind: QUESTION_TIMER_FALLBACK.choice, choice_id: "look" },
       status: RUN_QUESTION_TIMER_STATUS.elapsed
     }
   };

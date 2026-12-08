@@ -179,7 +179,7 @@ export interface WorkQuestionSql {
     readonly toolCallId: string
     readonly content: StoredRunQuestionContent
     readonly reuseOpenTaskQuestion?: true
-    readonly timeout?: { readonly seconds: number; readonly fallbackChoiceId: string }
+    readonly timeout?: { readonly seconds: number; readonly fallbackChoiceId: string | null }
     readonly focusTarget?: FocusQuestionTargetInput
     readonly permissionOffer?: PermissionOfferRecord
     readonly contractProposal?: ContractProposalRecord
@@ -271,7 +271,7 @@ export const makeWorkQuestionSql = ({
                   Schema.isGreaterThan(0),
                   Schema.isLessThanOrEqualTo(2147483)
                 ),
-                fallbackChoiceId: Schema.NonEmptyString
+                fallbackChoiceId: Schema.NullOr(Schema.NonEmptyString)
               })
             )(request.timeout).pipe(
               Effect.mapError((cause) => workError("invalid", "Invalid question timer", cause))
@@ -280,13 +280,17 @@ export const makeWorkQuestionSql = ({
         timeout !== undefined &&
         (request.permissionOffer !== undefined ||
           request.contractProposal !== undefined ||
-          request.focusTarget !== undefined ||
-          content.multiple === true ||
-          content.choices[0]?.id !== timeout.fallbackChoiceId)
+          request.focusTarget !== undefined)
+      )
+        return yield* workError("invalid", "A timer requires an ordinary question")
+      if (
+        timeout !== undefined &&
+        timeout.fallbackChoiceId !== null &&
+        (content.multiple === true || content.choices[0]?.id !== timeout.fallbackChoiceId)
       )
         return yield* workError(
           "invalid",
-          "A timer requires an ordinary single-choice question and its first choice as fallback"
+          "A choice fallback timer requires an ordinary single-choice question and its first choice as fallback"
         )
       return yield* writer
         .transact(
@@ -316,7 +320,7 @@ export const makeWorkQuestionSql = ({
                 !sameContent ||
                 !sameTarget ||
                 (prior.seconds ?? undefined) !== timeout?.seconds ||
-                (prior.fallback_choice_id ?? undefined) !== timeout?.fallbackChoiceId
+                (prior.fallback_choice_id ?? null) !== (timeout?.fallbackChoiceId ?? null)
               )
                 return yield* workError(
                   "conflict",
@@ -484,14 +488,38 @@ export const makeWorkQuestionSql = ({
                 yield* journalQuestionChange(row.question_id)
                 continue
               }
+              if (question.permission_offer !== null || question.focus_choice !== null)
+                return yield* workError("storage", "Timed question has no ordinary fallback")
+              if (timer.fallback_choice_id === null) {
+                yield* sql`UPDATE run_question_timers SET status = 'elapsed'
+                  WHERE question_id = ${row.question_id} AND status = 'pending'`
+                yield* enqueueRunDelivery({
+                  sql,
+                  eventId: `question-timeout:${row.question_id}`,
+                  now,
+                  subject: "Question timer elapsed",
+                  body: `<question_timeout>${JSON.stringify({
+                    prompt: question.content.prompt,
+                    fallback: null,
+                    instruction:
+                      "The user has not answered yet. The question card stays open so they can still reply later. Finish all remaining authorized work that does not depend on this answer, and state any assumption clearly so a late reply can override it. Silence grants no approval or permission."
+                  })}</question_timeout>`,
+                  payload: {
+                    kind: "answer",
+                    timeout: true,
+                    sessionId: question.session_id,
+                    context: question.context,
+                    runIds: [question.run_id],
+                    questionId: question.question_id
+                  }
+                })
+                yield* journalQuestionChange(row.question_id)
+                continue
+              }
               const fallback = question.content.choices.find(
                 (choice) => choice.id === timer.fallback_choice_id
               )
-              if (
-                fallback === undefined ||
-                question.permission_offer !== null ||
-                question.focus_choice !== null
-              )
+              if (fallback === undefined)
                 return yield* workError("storage", "Timed question has no ordinary fallback")
               yield* closeQuestionInTransaction({
                 sql,

@@ -6,6 +6,7 @@ import {
   QUESTION_PART,
   QUESTION_RESOLUTION,
   QUESTION_TEXT,
+  QUESTION_TIMER_FALLBACK,
   RUN_QUESTION_ANSWER,
   RUN_QUESTION_CONTINUATION,
   RUN_QUESTION_STATUS,
@@ -125,20 +126,20 @@ export const StoredRunQuestionSchema = S.Struct({
     S.Struct({
       expires_at: Ts,
       seconds: S.Int.check(S.isGreaterThan(0)),
-      fallback_choice_id: id,
+      fallback_choice_id: Null(id),
       status: S.Literals(["pending", "elapsed", "cancelled"])
     })
   )
 }).check(
-  S.makeFilter((q) =>
-    q.timer === undefined ||
-    (q.content.choices[0]?.id === q.timer.fallback_choice_id &&
-      q.content.multiple !== true &&
-      q.focus_choice === null &&
-      q.permission_offer === null)
+  S.makeFilter((q) => {
+    if (q.timer === undefined) return undefined
+    if (q.focus_choice !== null || q.permission_offer !== null || q.contract_proposal !== undefined)
+      return "timers require an ordinary question"
+    if (q.timer.fallback_choice_id === null) return undefined
+    return q.content.choices[0]?.id === q.timer.fallback_choice_id && q.content.multiple !== true
       ? undefined
       : "timers require an ordinary single-choice question and its first choice as fallback"
-  ),
+  }),
   S.makeFilter((q) =>
     (q.status === RUN_QUESTION_STATUS.resolved) === (q.resolution !== null)
       ? undefined
@@ -235,7 +236,19 @@ export const wireRunQuestion = (q: StoredRunQuestion): RunQuestion => ({
   source_title: part(q.source_title === undefined ? undefined : { title: q.source_title }),
   continuity: part(q.continuity_revision === null ? null : { revision: q.continuity_revision }),
   created_at: q.created_at,
-  timer: part(q.timer)
+  timer: part(
+    q.timer === undefined
+      ? undefined
+      : {
+          expires_at: q.timer.expires_at,
+          seconds: q.timer.seconds,
+          fallback:
+            q.timer.fallback_choice_id === null
+              ? { kind: QUESTION_TIMER_FALLBACK.continue }
+              : { kind: QUESTION_TIMER_FALLBACK.choice, choice_id: q.timer.fallback_choice_id },
+          status: q.timer.status
+        }
+  )
 })
 
 export const wireRunQuestionList = (list: StoredRunQuestionList): RunQuestionList => ({

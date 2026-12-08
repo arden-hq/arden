@@ -77,30 +77,37 @@ export const AskUserParametersSchema = Schema.Struct({
   ),
   timeout: optDesc(
     Schema.Struct({
-      fallback: trimField(
-        "Exact label of the first choice: your explicit fallback if the user is away. Only use an action already authorized; never use silence as permission.",
-        1,
-        160
+      fallback: optDesc(
+        trimField(
+          "Exact label of the first choice: your explicit fallback if the user is away. Omit to continue remaining independent work without an answer while keeping the card open. Only use an action already authorized; never use silence as permission.",
+          1,
+          160
+        ),
+        "Optional exact label of the first choice. Omit to keep the card open and continue independent work when the timer elapses."
       ),
       seconds: optInt(
-        "Seconds to wait. Defaults to 120 (2 minutes); choose longer when useful.",
+        "Seconds to wait. Defaults to 180 (3 minutes); choose longer when useful.",
         1,
         2147483
       )
     }),
-    "Optional timer. Omit for a blocking decision, approval, or permission. Expiry continues with the first choice under existing authority."
+    "Optional timer. Omit for a blocking decision in ordinary chats. Task questions default to a 180-second continue-without-answer timer; expiry never grants approval or permission."
   ),
   focus_target: opt(FocusTargetSchema)
 }).check(
   Schema.makeFilter((input) => {
     const choices = (input.choices ?? []).length
     if (input.timeout !== undefined) {
-      if (input.focus_target !== undefined || input.multiple === true)
-        return "Timers require an ordinary single-choice question, never a focus decision"
-      const first = input.choices?.[0]
-      const label = typeof first === "string" ? first : first?.label
-      if (label !== input.timeout.fallback)
-        return "timeout.fallback must name the first choice exactly"
+      if (input.focus_target !== undefined)
+        return "Timers require an ordinary question, never a focus decision"
+      if (input.timeout.fallback !== undefined) {
+        if (input.multiple === true)
+          return "Choice fallback timers require a single-choice question"
+        const first = input.choices?.[0]
+        const label = typeof first === "string" ? first : first?.label
+        if (label !== input.timeout.fallback)
+          return "timeout.fallback must name the first choice exactly"
+      }
     }
     if (input.focus_target !== undefined && choices > 0)
       return "Send focus_target without choices: it brings its own answers (Continue here, Continue in <chat>). To offer your own answers instead, send choices without focus_target"
