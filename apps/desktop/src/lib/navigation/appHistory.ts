@@ -21,6 +21,18 @@ function sameDestination(left: AppDestination, right: AppDestination): boolean {
       (left.target.kind === "index" ||
         (right.target.kind === "page" && left.target.path === right.target.path))
     );
+  if (left.kind === "settings" && right.kind === "settings") {
+    if (left.tab.kind !== right.tab.kind) return false;
+    if (left.tab.kind === "general") return true;
+    if (left.tab.kind === "tab" && right.tab.kind === "tab")
+      return left.tab.tab_id === right.tab.tab_id;
+    return (
+      left.tab.kind === "target" &&
+      right.tab.kind === "target" &&
+      left.tab.tab_id === right.tab.tab_id &&
+      left.tab.target_id === right.tab.target_id
+    );
+  }
   return true;
 }
 

@@ -37,6 +37,7 @@ import { StorageTab } from "@/features/settings/components/StorageTab";
 import { ToolsTab } from "@/features/settings/components/ToolsTab";
 import { UsageTab } from "@/features/settings/components/UsageTab";
 import { VaultTab } from "@/features/settings/components/VaultTab";
+import { SettingsFocusProvider } from "@/features/settings/lib/settingsFocus";
 import { StageGrain } from "@/components/workspace/StageGrain";
 import { readStoredText, writeStoredText } from "@/lib/data/storage";
 import { copyLinkEntry } from "@/lib/menu/menuEntries";
@@ -113,23 +114,44 @@ function loadLastTab(): TabId | null {
 }
 
 export function SettingsModal(): React.JSX.Element {
-  const requestedTab = useStore((s) => panelOf(s.workspace, "settings")?.tab ?? null);
-  const open = useStore((s) => s.workspace?.panel === "settings");
+  const settingsPanel = useStore((s) => panelOf(s.workspace, "settings"));
+  const requestedTab = settingsPanel?.tab ?? null;
+  const requestedTarget = settingsPanel?.target ?? null;
+  const requestedArrival = settingsPanel?.arrival ?? 0;
+  const open = settingsPanel !== null;
   const closePanel = useStore((s) => s.closePanel);
   const closeSettings = useCallback(() => closePanel("settings"), [closePanel]);
   const contentRef = useRef<HTMLElement>(null);
+  const [contentElement, setContentElement] = useState<HTMLElement | null>(null);
+  const bindContentRef = useCallback((node: HTMLElement | null) => {
+    contentRef.current = node;
+    setContentElement(node);
+  }, []);
 
   const [active, setActive] = useState<TabId>(() => loadLastTab() ?? FIRST_RUN_TAB);
+  const [dismissedArrival, setDismissedArrival] = useState(0);
   const [navMenu, setNavMenu] = useState<(ContextMenuPosition & { tab: TabId }) | null>(null);
   const direction = useTabDirection(SETTINGS_TAB_IDS, active);
   const activeTab = SETTINGS_TABS[active];
   const ActivePanel = activeTab.Panel;
+  const focusActive = open && requestedArrival > dismissedArrival;
+  const activeFocusTarget = focusActive ? requestedTarget : null;
+  const activeFocusArrival = focusActive ? requestedArrival : 0;
+
+  const selectTab = useCallback(
+    (nextTab: TabId) => {
+      setDismissedArrival(requestedArrival);
+      setActive(nextTab);
+    },
+    [requestedArrival]
+  );
 
   useAsyncWork(() => (open ? fetchServerConfig() : undefined), [open]);
   useAfterFrames(() => contentRef.current?.focus(), open ? 1 : null);
   useAfterLayout(() => {
     if (open) setActive(requestedTab ?? loadLastTab() ?? FIRST_RUN_TAB);
-  }, [open, requestedTab]);
+    else setDismissedArrival(0);
+  }, [open, requestedTab, requestedArrival]);
   useMirror(open ? active : null, (tab) => {
     if (tab !== null) writeStoredText(LAST_TAB_KEY, tab);
   });
@@ -137,7 +159,7 @@ export function SettingsModal(): React.JSX.Element {
   return (
     <PageModal open={open} onClose={closeSettings} ariaLabel="Settings" size="xxl" fullHeight>
       <PaneSplit
-        contentRef={contentRef}
+        contentRef={bindContentRef}
         ground={<StageGrain centered={false} dimmed />}
         nav={
           <>
@@ -145,7 +167,7 @@ export function SettingsModal(): React.JSX.Element {
             <EdgeScroll look="navigation" data-surface-line="surface">
               <Tabs
                 value={active}
-                onChange={setActive}
+                onChange={selectTab}
                 variant="sidebar"
                 orientation="vertical"
                 label="Settings sections"
@@ -181,7 +203,7 @@ export function SettingsModal(): React.JSX.Element {
           entries={
             navMenu
               ? [
-                  { id: "open-section", label: "Open", run: () => setActive(navMenu.tab) },
+                  { id: "open-section", label: "Open", run: () => selectTab(navMenu.tab) },
                   ...(isAppSettingsTab(navMenu.tab)
                     ? [
                         { id: "divider:copy", type: "separator" as const },
@@ -193,11 +215,19 @@ export function SettingsModal(): React.JSX.Element {
           }
         />
 
-        <TabPanels value={active} direction={direction} axis="y" size="height">
-          <SettingsPage title={activeTab.label} onClose={closeSettings}>
-            <ActivePanel />
-          </SettingsPage>
-        </TabPanels>
+        <SettingsFocusProvider
+          container={contentElement}
+          open={open}
+          tab={active}
+          target={activeFocusTarget}
+          arrival={activeFocusArrival}
+        >
+          <TabPanels value={active} direction={direction} axis="y" size="height">
+            <SettingsPage title={activeTab.label} onClose={closeSettings}>
+              <ActivePanel />
+            </SettingsPage>
+          </TabPanels>
+        </SettingsFocusProvider>
       </PaneSplit>
     </PageModal>
   );

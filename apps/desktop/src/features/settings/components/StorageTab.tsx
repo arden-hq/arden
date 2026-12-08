@@ -255,8 +255,14 @@ export function StorageTab(): React.JSX.Element {
           section.scrollIntoView({ block: "start" });
         }
       },
-      chats: { label: "Manage chats", run: () => openPanel({ panel: "settings", tab: "archive" }) },
-      skills: { label: "Manage skills", run: () => openPanel({ panel: "settings", tab: "skills" }) }
+      chats: {
+        label: "Manage chats",
+        run: () => openPanel({ panel: "settings", tab: "archive", target: null })
+      },
+      skills: {
+        label: "Manage skills",
+        run: () => openPanel({ panel: "settings", tab: "skills", target: null })
+      }
     };
     const entry = actionMap[id];
     return entry ? (
@@ -282,7 +288,11 @@ export function StorageTab(): React.JSX.Element {
         </Button>
       </SettingsPageAction>
 
-      <Section label="Space used" meta={measuredLine(measuring, overview?.status.checked_at, now)}>
+      <Section
+        label="Space used"
+        meta={measuredLine(measuring, overview?.status.checked_at, now)}
+        anchor="storage-space"
+      >
         {measureError !== null && overview === undefined ? (
           <SettingsError
             title="Couldn’t measure storage"
@@ -641,7 +651,7 @@ function StorageRetentionSettings() {
 
   if (retention.status.kind === "unavailable") {
     return (
-      <Section label="Automatic tidying">
+      <Section label="Automatic tidying" anchor="storage-tidying">
         <SettingsError
           title="Couldn’t load automatic tidying"
           message={retention.status.error}
@@ -657,7 +667,7 @@ function StorageRetentionSettings() {
   if (view !== null) meta = enabled ? "On" : "Off";
 
   return (
-    <Section label="Automatic tidying" meta={meta}>
+    <Section label="Automatic tidying" meta={meta} anchor="storage-tidying">
       <Stack gap="md">
         <SettingsRows>
           {RETENTION_RULES.map((rule) => {

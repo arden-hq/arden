@@ -297,7 +297,7 @@ export function useEntries(): CommandEntry[] {
       section: "open",
       label: "Archive",
       icon: Archive,
-      run: () => openPanel({ panel: "settings", tab: "archive" }),
+      run: () => openPanel({ panel: "settings", tab: "archive", target: null }),
       search: "archive archived chats spaces"
     });
     entries.push({
@@ -306,7 +306,7 @@ export function useEntries(): CommandEntry[] {
       label: "Settings",
       icon: SettingsIcon,
       shortcut: shortcutLabel("openSettings"),
-      run: () => openPanel({ panel: "settings", tab: null }),
+      run: () => openPanel({ panel: "settings", tab: null, target: null }),
       search: "settings preferences config mcp models"
     });
 

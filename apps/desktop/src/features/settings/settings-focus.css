@@ -1,0 +1,44 @@
+[data-setting-anchor] {
+  scroll-margin-block: var(--space-5);
+}
+
+section[data-setting-anchor] > .layout-section__body > .layout-card,
+section[data-setting-anchor] > .layout-section__body > .layout-stack > .layout-card,
+[data-settings-row][data-setting-anchor],
+.layout-stack[data-setting-anchor] {
+  position: relative;
+}
+
+section[data-setting-anchor] > .layout-section__body > .layout-card::after,
+section[data-setting-anchor] > .layout-section__body > .layout-stack > .layout-card::after,
+[data-settings-row][data-setting-anchor]::after,
+.layout-stack[data-setting-anchor]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background-color: transparent;
+  box-shadow: inset 0 0 0 var(--border-width) transparent;
+  transition:
+    background-color var(--motion-base) var(--smooth-out),
+    box-shadow var(--motion-base) var(--smooth-out);
+}
+
+.layout-stack[data-setting-anchor]::after {
+  inset: calc(var(--space-2) * -1);
+  border-radius: var(--r-card);
+}
+
+section[data-setting-anchor][data-setting-focused="true"]
+  > .layout-section__body
+  > .layout-card::after,
+section[data-setting-anchor][data-setting-focused="true"]
+  > .layout-section__body
+  > .layout-stack
+  > .layout-card::after,
+[data-settings-row][data-setting-anchor][data-setting-focused="true"]::after,
+.layout-stack[data-setting-anchor][data-setting-focused="true"]::after {
+  background-color: var(--source-focus-tint);
+  box-shadow: inset 0 0 0 var(--border-width) color-mix(in oklab, var(--accent) 45%, transparent);
+}

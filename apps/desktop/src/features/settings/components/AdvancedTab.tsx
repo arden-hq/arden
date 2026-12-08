@@ -61,7 +61,7 @@ export function AdvancedTab(): React.JSX.Element {
           />
         </SettingsPageAction>
       )}
-      <Section label="Sub-agents">
+      <Section label="Sub-agents" anchor="advanced-subagents">
         <SettingsRows>
           <SettingsSliderRow
             title="Depth"
@@ -81,7 +81,7 @@ export function AdvancedTab(): React.JSX.Element {
           />
         </SettingsRows>
       </Section>
-      <Section label="Background work">
+      <Section label="Background work" anchor="advanced-background">
         <SettingsRows>
           <SettingsSliderRow
             title="Background jobs at once"

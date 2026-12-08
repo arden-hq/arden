@@ -503,7 +503,7 @@ export function ArchiveTab(): React.JSX.Element {
           <Button
             size="sm"
             variant="quiet"
-            onClick={() => openPanel({ panel: "settings", tab: "storage" })}
+            onClick={() => openPanel({ panel: "settings", tab: "storage", target: null })}
           >
             <span
               className={clsx(
@@ -891,6 +891,7 @@ function ArchiveSection({
       label={kind.heading}
       meta={countLabel}
       foot={foot}
+      anchor={kind.id === "chats" ? "archive-chats" : undefined}
       end={{
         kind: "value",
         node: (

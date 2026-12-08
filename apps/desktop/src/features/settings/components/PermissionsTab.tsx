@@ -536,7 +536,11 @@ function ComputerControlSection() {
   }
 
   return (
-    <Section label="Computer control" foot={error ?? control.error}>
+    <Section
+      label="Computer control"
+      foot={error ?? control.error}
+      anchor="permissions-computer-control"
+    >
       <SettingsRows>
         <SettingsSettingRow
           title="Native helper"
@@ -570,7 +574,11 @@ function ImageSitesSection() {
   const sites = useStore((s) => s.prefs.imageSites);
   const setPref = useStore((s) => s.setPref);
   return (
-    <Section label="Images that show by themselves" meta={`${sites.length}`}>
+    <Section
+      label="Images that show by themselves"
+      meta={`${sites.length}`}
+      anchor="permissions-images"
+    >
       {sites.length === 0 ? (
         <SettingsEmpty title="None yet" />
       ) : (

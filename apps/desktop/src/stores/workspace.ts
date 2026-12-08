@@ -1,3 +1,4 @@
+import { settingsTargetMeta, type AppSettingsTargetId } from "@arden-hq/protocol/destinations";
 import type { SettingsTabId } from "@/stores/pref-types";
 import type { State } from "@/stores/types";
 
@@ -13,13 +14,17 @@ interface MemoryTarget {
 }
 
 interface Panels {
-  settings: { readonly tab: SettingsTabId | null };
+  settings: {
+    readonly tab: SettingsTabId | null;
+    readonly target: AppSettingsTargetId | null;
+    readonly arrival: number;
+  };
   automations: { readonly target: AutomationTarget | null; readonly current: string | null };
   memory: { readonly target: MemoryTarget | null; readonly current: string | null };
 }
 
 interface Opens {
-  settings: Panels["settings"];
+  settings: Pick<Panels["settings"], "tab" | "target">;
   automations: Pick<Panels["automations"], "target">;
   memory: Pick<Panels["memory"], "target">;
 }
@@ -54,8 +59,12 @@ export function reduceOpenPanel(
 ): Pick<State, "workspace"> {
   const previous = state.workspace;
   switch (open.panel) {
-    case "settings":
-      return { workspace: open };
+    case "settings": {
+      const target = open.target;
+      const tab = target !== null ? settingsTargetMeta(target).tab : open.tab;
+      const arrival = previous?.panel === "settings" ? previous.arrival + 1 : 1;
+      return { workspace: { panel: "settings", tab, target, arrival } };
+    }
     case "automations":
       return {
         workspace: {

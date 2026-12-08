@@ -66,7 +66,7 @@ export function useShellShortcuts({
   });
   useShortcut(
     "openSettings",
-    act(() => openPanel({ panel: "settings", tab: null }))
+    act(() => openPanel({ panel: "settings", tab: null, target: null }))
   );
   useShortcut("historyBack", (event) => {
     if (hasBlockingOverlay()) return false;

@@ -170,7 +170,7 @@ export function ServerForm({
       )}
       {isEdit && <ConnectionSwitch title={server.name} servers={[server]} onChanged={onSaved} />}
 
-      <Stack gap="md">
+      <Stack gap="md" anchor={mode === DIALOG_MODE.add ? "add-connection" : undefined}>
         <MonoInput
           label="Name"
           value={name}

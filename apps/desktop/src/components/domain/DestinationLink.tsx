@@ -19,6 +19,7 @@ import { SpaceStateMark } from "./space-mark/SpaceName";
 import { ICON } from "@/lib/theme/icons";
 import {
   appDestinationHref,
+  settingsTargetMeta,
   type AppDestinationRef,
   APP_DESTINATION_REF_KIND
 } from "@/lib/navigation/appDestination";
@@ -106,6 +107,10 @@ export function DestinationLink({
               candidate.task_id === destinationRef.automation_ref
           )?.name
       : undefined;
+  const settingsTarget =
+    destinationRef.kind === APP_DESTINATION_REF_KIND.settings && "target" in destinationRef
+      ? settingsTargetMeta(destinationRef.target)
+      : undefined;
   const genericLabel =
     typeof children === "string" && GENERIC_DESTINATION_LABELS.has(children.trim().toLowerCase());
   let resolvedLabel: ReactNode = children;
@@ -114,7 +119,8 @@ export function DestinationLink({
       sessionTitle?.trim() ||
       loadedTask?.text.trim() ||
       spaceRecord?.name.trim() ||
-      automationTitle?.trim();
+      automationTitle?.trim() ||
+      settingsTarget?.label;
     if (liveTitle) resolvedLabel = liveTitle;
   }
   const glyph =
@@ -144,6 +150,11 @@ export function DestinationLink({
         href={href}
         className={clsx("wikilink", "destination-link", className)}
         data-destination-kind={destinationRef.kind}
+        title={
+          settingsTarget !== undefined
+            ? `Settings › ${settingsTarget.section} › ${settingsTarget.label}`
+            : undefined
+        }
         onClick={(event) => {
           event.preventDefault();
           void navigateToAppDestinationRef(destinationRef).then((result) => {

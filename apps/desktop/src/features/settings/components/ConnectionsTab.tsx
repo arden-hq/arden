@@ -1,11 +1,6 @@
 import type { AppleApp, AppleAppsStateWire } from "@arden-hq/protocol/apple-apps";
-import type { GoogleAccountListWire, GoogleServiceId } from "@arden-hq/protocol/google";
-import type {
-  GitHubConnectionState,
-  McpPreset,
-  McpPresetId,
-  McpServer
-} from "@arden-hq/protocol/mcp";
+import type { GoogleAccountListWire } from "@arden-hq/protocol/google";
+import type { GitHubConnectionState, McpPreset, McpServer } from "@arden-hq/protocol/mcp";
 import type { SignalConnectionId } from "@arden-hq/protocol/signals";
 import { countOf, quoted } from "@arden-hq/std/count";
 import { useRef, useState, type ReactNode } from "react";
@@ -61,23 +56,23 @@ import {
   shouldShowCategoryTabs,
   type CatalogCategoryFilter
 } from "@/features/settings/lib/connectionsCatalog";
+import { useSettingsFocus } from "@/features/settings/lib/settingsFocusContext";
+import {
+  connectionsViewForTarget,
+  type ConnectionsView
+} from "@/features/settings/lib/settingsTarget";
 import { useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/data/queryClient";
 import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
 import { userErrorText } from "@/lib/format/userErrorText";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useLatest } from "@/lib/react/useLatest";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { ICON } from "@/lib/theme/icons";
 import { mcpServersRemote } from "@/stores/server-lists";
 
-type View =
-  | { kind: "list" }
-  | { kind: "add" }
-  | { kind: "edit"; name: string }
-  | { kind: "google"; service: GoogleServiceId }
-  | { kind: "googleClient" }
-  | { kind: "preset"; id: McpPresetId };
+type View = ConnectionsView;
 
 interface Connections {
   google: GoogleAccountListWire;
@@ -172,9 +167,28 @@ export function ConnectionsTab(): React.JSX.Element {
     );
   };
   const refresh = () => read.refetch();
-  const [view, setView] = useState<View>({ kind: "list" });
+  const settingsFocus = useSettingsFocus();
+  const [view, setView] = useState<View>(
+    () => connectionsViewForTarget(settingsFocus.target) ?? { kind: "list" }
+  );
+  const lastFocusArrivalRef = useRef<number>(
+    settingsFocus.target !== null ? settingsFocus.arrival : 0
+  );
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<CatalogCategoryFilter>(CATALOG_CATEGORY_ALL);
+
+  useAfterLayout(() => {
+    if (settingsFocus.arrival === 0) {
+      lastFocusArrivalRef.current = 0;
+      return;
+    }
+    if (settingsFocus.arrival === lastFocusArrivalRef.current) return;
+    const nextView = connectionsViewForTarget(settingsFocus.target);
+    if (nextView === null) return;
+    lastFocusArrivalRef.current = settingsFocus.arrival;
+    if (nextView.kind === "list") setQuery("");
+    setView(nextView);
+  }, [settingsFocus.arrival, settingsFocus.target]);
 
   const refreshWhenVisible = useLatest(() => {
     if (!isWindowPresented()) return;

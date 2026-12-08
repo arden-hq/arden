@@ -10,7 +10,7 @@ test("automatic navigation yields to an open panel, Settings included; the perso
   const intent = new AbortController().signal;
   setState({ workspace: null });
   expect(navigationYields(intent, "automatic")).toBe(false);
-  getState().openPanel({ panel: "settings", tab: null });
+  getState().openPanel({ panel: "settings", tab: null, target: null });
   expect(navigationYields(intent, "automatic")).toBe(true);
   expect(navigationYields(intent, "person")).toBe(false);
   setState({ workspace: null });

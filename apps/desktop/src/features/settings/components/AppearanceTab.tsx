@@ -87,7 +87,7 @@ export function AppearanceTab(): React.JSX.Element {
         />
       </SettingsPageAction>
 
-      <Section label="Look">
+      <Section label="Look" anchor="appearance-theme">
         <SettingsRows>
           <SettingsSegmentRow
             title="Theme"
@@ -148,7 +148,7 @@ export function AppearanceTab(): React.JSX.Element {
         </SettingsRows>
       </Section>
 
-      <Section label="While Arden works">
+      <Section label="While Arden works" anchor="appearance-notifications">
         <SettingsRows>
           <SettingsSegmentRow
             title="Notifications"
@@ -159,7 +159,7 @@ export function AppearanceTab(): React.JSX.Element {
         </SettingsRows>
       </Section>
 
-      <Section label="Links and shortcuts">
+      <Section label="Links and shortcuts" anchor="appearance-links">
         <SettingsRows>
           <SettingsSegmentRow
             title="Open links in"
@@ -176,7 +176,7 @@ export function AppearanceTab(): React.JSX.Element {
         </SettingsRows>
       </Section>
 
-      <Section label="Updates">
+      <Section label="Updates" anchor="appearance-updates">
         <SettingsRows>
           <SettingsSwitchRow
             title="Automatic updates"

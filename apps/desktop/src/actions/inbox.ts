@@ -101,7 +101,7 @@ export async function openInboxItem(item: InboxItem): Promise<void> {
         await navigateToRun(item.source_run_id, { position: "latest" });
       return;
     case "plan_limit":
-      useStore.getState().openPanel({ panel: "settings", tab: "usage" });
+      useStore.getState().openPanel({ panel: "settings", tab: "usage", target: null });
       return;
   }
 }

@@ -58,7 +58,7 @@ export function ConnectionRequest({
           <Button
             size="sm"
             disabled={busy || !mutable}
-            onClick={() => openPanel({ panel: "settings", tab: "integrations" })}
+            onClick={() => openPanel({ panel: "settings", tab: "integrations", target: null })}
           >
             Open Settings
           </Button>

@@ -20,6 +20,7 @@ import {
 } from "@/features/settings/components/SettingsPage";
 import { ToolsSection } from "@/features/settings/components/ToolsTab";
 import { googleSignalConnectionId } from "@/features/settings/lib/connectionEvents";
+import { GOOGLE_SERVICE_ANCHOR } from "@/features/settings/lib/settingsTarget";
 import {
   accountsForGoogleService,
   GOOGLE_SERVICE_META,
@@ -185,6 +186,7 @@ export function GoogleConnectionManage({
         <Section
           label={clientSettings ? "Connect Google" : "Accounts"}
           meta={clientSettings ? undefined : `${bound.length}`}
+          anchor={clientSettings ? "google-client" : GOOGLE_SERVICE_ANCHOR[service]}
         >
           <Stack gap="md">
             {!clientSettings && error !== null && (
@@ -249,7 +251,10 @@ export function GoogleConnectionManage({
         />
       )}
       {oauthConfigured && (
-        <Section label={clientSettings ? "Client settings" : "Google sign-in"}>
+        <Section
+          label={clientSettings ? "Client settings" : "Google sign-in"}
+          anchor={clientSettings && !showSetup && !clientUpdated ? "google-client" : undefined}
+        >
           <SettingsRows>
             <SettingsSettingRow title="Google client" control={clientControl} />
           </SettingsRows>

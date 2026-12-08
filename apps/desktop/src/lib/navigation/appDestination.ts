@@ -1,32 +1,48 @@
 import { defaultUrlTransform } from "react-markdown";
 import {
   APP_DESTINATION_REF_KIND,
+  APP_SETTINGS_TARGET,
+  APP_SETTINGS_TARGETS,
   appDestinationBody,
   appDestinationHref,
   isAppDestinationHref,
   isAppSettingsTab,
+  isAppSettingsTarget,
   LEGACY_APP_DESTINATION_WORK,
   parseAppDestinationHref,
+  resolveSettingsTab,
+  resolveSettingsTarget,
+  settingsTargetMeta,
   spaceTargetAddress,
   taskTargetAddress,
   taskTargetOf,
   type AppDestinationRef,
+  type AppSettingsTargetId,
+  type AppSettingsTargetMeta,
   type SpaceTarget,
   type TaskTarget
 } from "@arden-hq/protocol/destinations";
 
 export {
   APP_DESTINATION_REF_KIND,
+  APP_SETTINGS_TARGET,
+  APP_SETTINGS_TARGETS,
   appDestinationBody,
   appDestinationHref,
   isAppDestinationHref,
   isAppSettingsTab,
+  isAppSettingsTarget,
   LEGACY_APP_DESTINATION_WORK,
   parseAppDestinationHref,
+  resolveSettingsTab,
+  resolveSettingsTarget,
+  settingsTargetMeta,
   spaceTargetAddress,
   taskTargetAddress,
   taskTargetOf,
   type AppDestinationRef,
+  type AppSettingsTargetId,
+  type AppSettingsTargetMeta,
   type SpaceTarget,
   type TaskTarget
 };

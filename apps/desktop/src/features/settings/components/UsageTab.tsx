@@ -389,7 +389,7 @@ export function UsageTab(): React.JSX.Element {
         </SettingsRows>
       </Section>
 
-      <Section label="Top chats">
+      <Section label="Top chats" anchor="usage-top-chats">
         <SettingsRows>
           <UsageDataTable
             label="Top chats by usage"
@@ -428,7 +428,7 @@ export function UsageTab(): React.JSX.Element {
         </SettingsRows>
       </Section>
 
-      <Section label="Background work">
+      <Section label="Background work" anchor="usage-background">
         <SettingsRows>
           <UsageDataTable
             label="Background work usage"
@@ -580,6 +580,7 @@ function PlanLimitsSection(): JSX.Element | null {
   return (
     <Section
       label="Plan and credits"
+      anchor="usage-limits"
       meta={
         plan?.plan.kind === PLAN_NAME.named
           ? `ChatGPT ${upperFirst(plan.plan.name)} through Codex`

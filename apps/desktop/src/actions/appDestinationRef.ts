@@ -5,6 +5,7 @@ import { spaceRecordIn } from "@/actions/linkRecords";
 import {
   type AppDestinationRef,
   APP_DESTINATION_REF_KIND,
+  settingsTargetMeta,
   type TaskTarget
 } from "@/lib/navigation/appDestination";
 import { sessionByRef } from "@/stores/session-sets";
@@ -22,6 +23,13 @@ export function resolveAppDestinationRefIn(
     case APP_DESTINATION_REF_KIND.home:
       return { kind: "home" };
     case APP_DESTINATION_REF_KIND.settings:
+      if ("target" in reference) {
+        const meta = settingsTargetMeta(reference.target);
+        return {
+          kind: "settings",
+          tab: { kind: "target", tab_id: meta.tab, target_id: meta.id }
+        };
+      }
       return {
         kind: "settings",
         tab: reference.tab == null ? { kind: "general" } : { kind: "tab", tab_id: reference.tab }

@@ -42,6 +42,7 @@ import {
   SettingsSkeleton
 } from "@/features/settings/components/SettingsPage";
 import { buildAppleAppModeUpdate, deriveAppleAppsView } from "@/features/settings/lib/appleApps";
+import { APPLE_APP_ANCHOR } from "@/features/settings/lib/settingsTarget";
 import {
   SIGNALS_QUERY_KEY,
   applySignalEventToggle,
@@ -201,7 +202,7 @@ export function AppleAppsSection({
 
   if (view.visibility.kind === "unavailable") {
     return (
-      <Section label="Apple apps" meta="Unavailable">
+      <Section label="Apple apps" meta="Unavailable" anchor="apple-apps">
         <SettingsEmpty title="Apple apps helper isn’t available on this Mac" />
       </Section>
     );
@@ -386,6 +387,7 @@ export function AppleAppsSection({
     <Section
       label="Apple apps"
       meta={view.meta}
+      anchor="apple-apps"
       foot={
         showRecheckFoot ? (
           <Stack row gap="sm">
@@ -465,6 +467,7 @@ export function AppleAppsSection({
             return (
               <Fragment key={row.id}>
                 <SettingRow
+                  anchor={APPLE_APP_ANCHOR[row.id]}
                   lead={<Icon size={ICON.MD} aria-hidden />}
                   title={row.title}
                   detail={row.detail}
@@ -480,6 +483,7 @@ export function AppleAppsSection({
                 />
                 {row.id === APPLE_APP.messages && view.messagesEvent.visible && (
                   <DependentSettingRow
+                    anchor="apple-messages-events"
                     title={messagesEventLabel}
                     quiet={view.messagesEvent.disabled}
                     tag={

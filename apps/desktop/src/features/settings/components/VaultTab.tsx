@@ -120,7 +120,7 @@ function PasswordsSection() {
   const reread = () => void read.refetch();
 
   return (
-    <Section label="Passwords">
+    <Section label="Passwords" anchor="vault-passwords">
       <VaultSection
         failed={!read.isFetching && read.error !== null ? "the passwords" : undefined}
         loading={read.data === undefined}
@@ -186,7 +186,7 @@ function KeysSection() {
   const reread = () => void read.refetch();
 
   return (
-    <Section label="Keys">
+    <Section label="Keys" anchor="vault-keys">
       <VaultSection
         failed={!read.isFetching && read.error !== null ? "the keys" : undefined}
         loading={read.data === undefined}
@@ -208,7 +208,7 @@ function KeysSection() {
           <SettingsDataRow
             key={server.id}
             columns="model"
-            onOpen={() => openPanel({ panel: "settings", tab: "models" })}
+            onOpen={() => openPanel({ panel: "settings", tab: "models", target: null })}
             title={server.title}
             sub="Model server. Only Arden uses it."
           />
@@ -243,7 +243,7 @@ function CardsSection() {
   const reread = () => void read.refetch();
 
   return (
-    <Section label="Cards">
+    <Section label="Cards" anchor="vault-cards">
       <VaultSection
         failed={!read.isFetching && read.error !== null ? "the cards" : undefined}
         loading={read.data === undefined}
@@ -283,7 +283,7 @@ function ContactsSection() {
   const reread = () => void read.refetch();
 
   return (
-    <Section label="Contact details">
+    <Section label="Contact details" anchor="vault-contact">
       <VaultSection
         failed={!read.isFetching && read.error !== null ? "the contact details" : undefined}
         loading={read.data === undefined}

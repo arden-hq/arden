@@ -6,7 +6,8 @@ import type {
 import {
   APP_DESTINATION_REF_KIND,
   LEGACY_APP_DESTINATION_WORK,
-  isAppSettingsTab
+  resolveSettingsTab,
+  resolveSettingsTarget
 } from "@/lib/navigation/appDestination";
 import { isRecord } from "@arden-hq/std/json";
 
@@ -52,10 +53,15 @@ function destinationRefFromData(value: unknown): TranscriptDestinationRef | unde
       return spaceId ? { kind: "space", space_id: spaceId } : undefined;
     }
     case APP_DESTINATION_REF_KIND.settings: {
+      const target =
+        typeof value["target"] === "string" ? resolveSettingsTarget(value["target"]) : null;
+      if (target !== null) {
+        return { kind: "settings", tab: target.tab, target: target.id };
+      }
       const tab = value["tab"];
       return {
         kind: "settings",
-        tab: typeof tab === "string" && isAppSettingsTab(tab) ? tab : null
+        tab: typeof tab === "string" ? resolveSettingsTab(tab) : null
       };
     }
     case APP_DESTINATION_REF_KIND.automation:

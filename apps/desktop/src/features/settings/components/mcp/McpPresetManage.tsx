@@ -30,6 +30,8 @@ import {
 } from "@/features/settings/components/SettingsPage";
 import { ToolsSection } from "@/features/settings/components/ToolsTab";
 import { presetSignalConnectionId } from "@/features/settings/lib/connectionEvents";
+import { MCP_PRESET_ANCHOR } from "@/features/settings/lib/settingsTarget";
+import type { AppSettingsTargetId } from "@/lib/navigation/appDestination";
 import {
   connectedGitHub,
   connectionFailure,
@@ -44,6 +46,7 @@ const TOKEN_PATTERN = /^[A-Za-z0-9_]{20,512}$/;
 
 function PresetAccountSection({
   sectionLabel,
+  anchor,
   errorTitle,
   error,
   title,
@@ -59,6 +62,7 @@ function PresetAccountSection({
   extraRows
 }: {
   sectionLabel: string;
+  anchor: AppSettingsTargetId;
   errorTitle: string;
   error: string | null;
   title: string;
@@ -74,7 +78,7 @@ function PresetAccountSection({
   extraRows?: ReactNode;
 }) {
   return (
-    <Section label={sectionLabel}>
+    <Section label={sectionLabel} anchor={anchor}>
       {error !== null && <SettingsError title={errorTitle} message={error} />}
       <SettingsRows>
         <SettingsDataRow
@@ -140,6 +144,7 @@ export function McpPresetManage({
   const account = (signIn: ReactNode) => (
     <PresetAccountSection
       sectionLabel={preset.id === "slack" ? "Workspace" : "Account"}
+      anchor={MCP_PRESET_ANCHOR[preset.id]}
       errorTitle="Couldn’t update connection"
       error={error}
       title={(server && serverAccountIdentity(server)) ?? `${preset.title} account`}
@@ -263,6 +268,7 @@ export function GitHubManage({
         {(signIn) => (
           <PresetAccountSection
             sectionLabel="Account"
+            anchor={MCP_PRESET_ANCHOR[preset.id]}
             errorTitle="Couldn’t update GitHub"
             error={error}
             title={login ?? "GitHub account"}

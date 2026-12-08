@@ -2,6 +2,7 @@ import "./layout.css";
 import "./push.css";
 import "./plate.css";
 import "./inset.css";
+import type { AppSettingsTargetId } from "@arden-hq/protocol/destinations";
 import type { ComponentPropsWithRef, FormEventHandler, ReactNode, Ref } from "react";
 import { use, useId, useState } from "react";
 import clsx from "clsx";
@@ -390,6 +391,7 @@ export function Section({
   foot,
   ref,
   variant,
+  anchor,
   children
 }: {
   label: string;
@@ -399,6 +401,7 @@ export function Section({
   foot?: ReactNode;
   ref?: Ref<HTMLElement> | undefined;
   variant?: SectionVariant | undefined;
+  anchor?: AppSettingsTargetId | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const labelId = useId();
@@ -438,6 +441,7 @@ export function Section({
         ref={ref}
         className={sectionClass}
         data-variant={variant}
+        data-setting-anchor={anchor}
         data-reveal-scope
         aria-label={label}
       >
@@ -463,6 +467,7 @@ export function Section({
       ref={ref}
       className={sectionClass}
       data-variant={variant}
+      data-setting-anchor={anchor}
       data-reveal-scope
       aria-labelledby={labelId}
     >
@@ -679,6 +684,7 @@ export function FieldPair({
 type StackContent = StackLayout &
   Pick<ComponentPropsWithRef<"div">, "children" | "hidden" | "role" | "aria-label"> & {
     "data-inspect-ui"?: boolean;
+    anchor?: AppSettingsTargetId | undefined;
   };
 type StackProps = StackContent &
   (
@@ -700,7 +706,8 @@ export function Stack(props: StackProps): React.JSX.Element {
     hidden,
     role,
     "aria-label": props["aria-label"],
-    "data-inspect-ui": props["data-inspect-ui"]
+    "data-inspect-ui": props["data-inspect-ui"],
+    "data-setting-anchor": props.anchor
   };
   if (as === STACK_ELEMENT.ul)
     return (

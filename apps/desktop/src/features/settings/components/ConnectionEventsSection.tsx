@@ -31,6 +31,7 @@ import {
   unscheduledPollMessage,
   type ConnectionEventActionError
 } from "@/features/settings/lib/connectionEvents";
+import { CONNECTION_EVENTS_ANCHOR } from "@/features/settings/lib/settingsTarget";
 import { queryClient } from "@/lib/data/queryClient";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { useAutomations } from "@/stores/server-lists";
@@ -81,13 +82,14 @@ export function ConnectionEventsSection({
   const knownEvents = eventTypesForConnection(connectionId);
   if (knownEvents.length === 0) return null;
 
+  const eventsAnchor = CONNECTION_EVENTS_ANCHOR[connectionId];
   const loadError = read.isFetching || read.error === null ? null : userErrorText(read.error);
   const overview = read.data;
 
   if (overview === undefined) {
     if (loadError !== null) {
       return (
-        <Section label="Events">
+        <Section label="Events" anchor={eventsAnchor}>
           <SettingsError
             title="Couldn’t load events"
             message={loadError}
@@ -203,7 +205,7 @@ export function ConnectionEventsSection({
   }
 
   return (
-    <Section label="Events" meta={view.meta} foot={foot}>
+    <Section label="Events" meta={view.meta} foot={foot} anchor={eventsAnchor}>
       <Stack gap="md">
         {view.banner.kind === "rate_limit" && (
           <Callout

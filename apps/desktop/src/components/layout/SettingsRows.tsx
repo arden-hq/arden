@@ -1,3 +1,4 @@
+import type { AppSettingsTargetId } from "@arden-hq/protocol/destinations";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { ChevronRight } from "@/components/icons";
 import { ListRow } from "@/components/ui/ListRow";
@@ -12,17 +13,20 @@ export function SettingRow({
   detail,
   control,
   lead,
-  progress
+  progress,
+  anchor
 }: {
   title: ReactNode;
   detail?: ReactNode;
   control: ReactNode;
   lead?: ReactNode;
   progress?: ReactNode;
+  anchor?: AppSettingsTargetId | undefined;
 }): React.JSX.Element {
   return (
     <ListRow
       data-settings-row="setting"
+      data-setting-anchor={anchor}
       data-lead={lead == null ? undefined : ""}
       data-progress={progress == null ? undefined : ""}
       lead={lead}
@@ -48,7 +52,8 @@ export function DependentSettingRow({
   detail,
   control,
   lead,
-  quiet
+  quiet,
+  anchor
 }: {
   title: string;
   tag?: ReactNode;
@@ -56,10 +61,12 @@ export function DependentSettingRow({
   control: ReactNode;
   lead?: ReactNode;
   quiet?: boolean;
+  anchor?: AppSettingsTargetId | undefined;
 }): React.JSX.Element {
   return (
     <ListRow
       data-settings-row="dependent"
+      data-setting-anchor={anchor}
       data-row-joined=""
       data-lead={lead == null ? undefined : ""}
       lead={lead}

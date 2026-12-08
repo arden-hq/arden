@@ -49,6 +49,7 @@ import {
 } from "@/stores/mcp-connections";
 import { UI_ROLE } from "@/stores/message-types";
 import { useOpenedNavigationStore, type NavigationRequest } from "@/stores/navigation-request";
+import { settingsTargetMeta } from "@/lib/navigation/appDestination";
 import { mcpServersRemote, useMcpServers } from "@/stores/server-lists";
 import type { ConversationExtensionKey } from "@/stores/tool-result-extensions";
 import { transcriptDisplayMeta } from "@/stores/transcript-display";
@@ -153,7 +154,8 @@ function CapabilityCard({
     setJustDeclined(true);
     void declineMcpOffer(sessionId, toolCallId).catch(() => setJustDeclined(false));
   };
-  const openIntegrations = () => openPanel({ panel: "settings", tab: "integrations" });
+  const openIntegrations = () =>
+    openPanel({ panel: "settings", tab: "integrations", target: null });
   return (
     <section
       className="board-capability surface-panel"
@@ -341,6 +343,10 @@ function RedirectOfferCard({
   const phaseMotion = usePhaseMotion();
   const isPresent = useIsPresent();
   const Icon = DESTINATION_ICONS[request.destination.kind];
+  const settingsMeta =
+    request.destination.kind === "settings" && "target" in request.destination
+      ? settingsTargetMeta(request.destination.target)
+      : undefined;
   return (
     <motion.section
       className="@container"
@@ -353,7 +359,14 @@ function RedirectOfferCard({
         <span className="grid h-4 w-4 place-items-center rounded-icon bg-surface-soft text-muted">
           <Icon size={ICON.XS} aria-hidden />
         </span>
-        <span className="chat-card-title col-start-2 min-w-0 break-words">{request.label}</span>
+        <div className="col-start-2 min-w-0">
+          <span className="chat-card-title block min-w-0 break-words">{request.label}</span>
+          {settingsMeta !== undefined && (
+            <span className="block text-muted text-[length:var(--text-label)]">
+              Settings › {settingsMeta.section}
+            </span>
+          )}
+        </div>
         {error && (
           <div className="col-[2/-1] [overflow-wrap:anywhere]">
             <InlineError tone="muted">{error}</InlineError>

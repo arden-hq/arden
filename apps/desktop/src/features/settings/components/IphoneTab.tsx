@@ -99,7 +99,11 @@ export function IphoneTab(): React.JSX.Element {
 
   return (
     <>
-      <Section label="iPhone" meta={status === undefined ? undefined : connectionWord(status)}>
+      <Section
+        label="iPhone"
+        meta={status === undefined ? undefined : connectionWord(status)}
+        anchor="iphone-pairing"
+      >
         {unavailable ? (
           <SettingsError title="Not available" message="This Mac has no secure storage for keys." />
         ) : (

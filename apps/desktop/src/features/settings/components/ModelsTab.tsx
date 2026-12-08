@@ -188,7 +188,7 @@ function ProvidersSection({
   else if (status?.canReset) actionLabel = "Clear saved login";
 
   return (
-    <Section label="Providers">
+    <Section label="Providers" anchor="models-providers">
       <SettingsRows>
         <SettingsSettingRow
           title="ChatGPT"
@@ -266,7 +266,7 @@ function VoiceSection({
   const setPref = useStore((s) => s.setPref);
 
   return (
-    <Section label="Voice & Aside">
+    <Section label="Voice & Aside" anchor="models-voice">
       <SettingsRows>
         <SettingsSegmentRow
           title="Dictation"
@@ -500,7 +500,7 @@ function ModelDefaults(): React.JSX.Element {
   }
   if (!config || !models) {
     return (
-      <Section label="Default models">
+      <Section label="Default models" anchor="models-defaults">
         <SettingsError
           title="Couldn’t load your models"
           message={loadError ?? ""}
@@ -514,7 +514,7 @@ function ModelDefaults(): React.JSX.Element {
   const chatModel = cfg.chat.modelId;
   if (!chatModel && models.providers.length === 0) {
     return (
-      <Section label="Default models">
+      <Section label="Default models" anchor="models-defaults">
         <SettingsEmpty title="No models yet" detail="Sign in to ChatGPT or add a provider above." />
       </Section>
     );
@@ -577,7 +577,7 @@ function ModelDefaults(): React.JSX.Element {
           }}
         />
       </SettingsPageAction>
-      <Section label="Default models">
+      <Section label="Default models" anchor="models-defaults">
         <SettingsRows>
           {slots.map((slot) => (
             <SettingsSettingRow

@@ -105,7 +105,7 @@ function isMcpPresetId(id: string): id is McpPresetId {
 export async function connectMcpPreset(presetId: string): Promise<void> {
   if (!isMcpPresetId(presetId)) throw new Error(`Unknown MCP preset: ${presetId}`);
   if (presetId === "github") {
-    getState().openPanel({ panel: "settings", tab: "integrations" });
+    getState().openPanel({ panel: "settings", tab: "integrations", target: null });
     return;
   }
   const installed = await installMcpPreset(presetId);
@@ -184,7 +184,7 @@ export async function connectMcpServer(server: {
   const existing = serverForUrl(known, server.url);
   if (existing !== undefined) {
     if (existing.transport.type !== "http" || existing.transport.auth !== "oauth") {
-      getState().openPanel({ panel: "settings", tab: "integrations" });
+      getState().openPanel({ panel: "settings", tab: "integrations", target: null });
       return;
     }
     if (!existing.enabled) await setMcpServerEnabled(existing.name, true);

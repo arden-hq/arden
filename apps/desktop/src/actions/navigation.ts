@@ -159,10 +159,19 @@ async function applyDestination(destination: AppDestination): Promise<AppNavigat
       }
       return { ok: true };
     case "settings":
-      state.openPanel({
-        panel: "settings",
-        tab: destination.tab.kind === "tab" ? destination.tab.tab_id : null
-      });
+      state.openPanel(
+        destination.tab.kind === "target"
+          ? {
+              panel: "settings",
+              tab: destination.tab.tab_id,
+              target: destination.tab.target_id
+            }
+          : {
+              panel: "settings",
+              tab: destination.tab.kind === "tab" ? destination.tab.tab_id : null,
+              target: null
+            }
+      );
       return { ok: true };
     case "automation":
       if (destination.target.kind === "automation") {

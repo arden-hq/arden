@@ -180,7 +180,7 @@ export function AppMenu(): React.JSX.Element {
           <AppMenuPlan
             onOpen={() => {
               setOpen(false);
-              openPanel({ panel: "settings", tab: "usage" });
+              openPanel({ panel: "settings", tab: "usage", target: null });
             }}
           />
           <ContextMenuItem
@@ -225,7 +225,7 @@ export function AppMenu(): React.JSX.Element {
             shortcut="⌘,"
             onClick={() => {
               setOpen(false);
-              openPanel({ panel: "settings", tab: null });
+              openPanel({ panel: "settings", tab: null, target: null });
             }}
           >
             Settings

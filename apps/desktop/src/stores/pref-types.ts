@@ -3,7 +3,7 @@ import type { NotificationLevel } from "@arden-hq/protocol/notifications";
 import type { AppSettingsTabId } from "@arden-hq/protocol";
 import { REDUCE_MOTION_PREF, type ReduceMotionPref } from "@/lib/motion/reduceMotion";
 
-export type SettingsTabId = AppSettingsTabId | "advanced" | "vault";
+export type SettingsTabId = AppSettingsTabId;
 
 export const THEME_CHOICE = { light: "light", dark: "dark", system: "system" } as const;
 export type ThemeChoice = (typeof THEME_CHOICE)[keyof typeof THEME_CHOICE];
