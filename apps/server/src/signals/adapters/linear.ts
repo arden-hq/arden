@@ -3,7 +3,7 @@ import { MCP_CONNECTION_STATUS, MCP_PRESET_ID } from "@arden-hq/protocol/mcp"
 import { SIGNAL_ERROR_KIND, SIGNAL_SOURCE } from "@arden-hq/protocol/signals"
 import { parseRetryAfter, retryAfterHints } from "@arden-hq/std/retry"
 import { clipLine } from "@arden-hq/std/text"
-import { DateTime, Effect, Schema } from "effect"
+import { DateTime, Effect, Option, Schema } from "effect"
 import { connectionItemUrl } from "../../persistence/connections/item-url.js"
 import type { FetchedConnectionItem } from "../../persistence/connections/store.js"
 import { iso } from "../../runtime/clock.js"
@@ -18,7 +18,7 @@ import {
 const LINEAR_ACCOUNT = "linear"
 const LINEAR_GRAPHQL_URL = "https://api.linear.app/graphql"
 const REQUEST_TIMEOUT_MS = 15_000
-const MAX_PAGES = 3
+const DEFAULT_MAX_PAGES = 10
 
 const BASELINE_QUERY = `query ArdenLinearBaseline {
   viewer { id name }
@@ -123,27 +123,58 @@ const responseEnvelope = <S extends Schema.Top>(data: S) =>
 
 const BaselineResponseSchema = responseEnvelope(BaselineDataSchema)
 const PollResponseSchema = responseEnvelope(PollDataSchema)
+const ErrorEnvelopeSchema = Schema.Struct({
+  errors: Schema.Array(GraphQLErrorSchema)
+})
+
+const LinearCursorSchema = Schema.fromJsonString(
+  Schema.Struct({
+    after: Schema.String,
+    headSince: Schema.String
+  })
+)
+
+interface LinearContinuationCursor {
+  readonly after: string
+  readonly headSince: string
+}
+
+const parseLinearCursor = (raw: string | undefined): LinearContinuationCursor | undefined => {
+  if (raw === undefined || raw.trim() === "") return undefined
+  return Option.getOrUndefined(Schema.decodeUnknownOption(LinearCursorSchema)(raw))
+}
 
 const words = (value: string): string =>
   value.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ")
 
 const later = (left: string, right: string): boolean => Date.parse(left) > Date.parse(right)
 
-const parseResetMs = (headers: Headers, nowMs: number): number | undefined => {
-  const retryAfter = parseRetryAfter(retryAfterHints(headers), nowMs)
-  if (retryAfter !== undefined) return retryAfter
-  const raw = headers.get("x-ratelimit-reset")
+const parseResetHeaderValue = (raw: string | null, nowMs: number): number | undefined => {
   if (raw === null) return undefined
-  const value = Number(raw)
+  const value = Number(raw.trim())
   if (!Number.isFinite(value) || value <= 0) return undefined
   const resetAtMs = value > 1e12 ? value : value * 1_000
   return Math.max(0, resetAtMs - nowMs)
 }
 
+const parseResetMs = (headers: Headers, nowMs: number): number | undefined => {
+  const retryAfter = parseRetryAfter(retryAfterHints(headers), nowMs)
+  if (retryAfter !== undefined) return retryAfter
+  const candidates = [
+    parseResetHeaderValue(headers.get("x-ratelimit-requests-reset"), nowMs),
+    parseResetHeaderValue(headers.get("x-ratelimit-complexity-reset"), nowMs),
+    parseResetHeaderValue(headers.get("x-ratelimit-reset"), nowMs)
+  ].filter((ms): ms is number => ms !== undefined)
+  if (candidates.length === 0) return undefined
+  return Math.max(...candidates)
+}
+
+const isRateLimitedByHeaders = (headers: Headers): boolean =>
+  headers.get("x-ratelimit-requests-remaining") === "0" ||
+  headers.get("x-ratelimit-complexity-remaining") === "0"
+
 const pollAfterFromHeaders = (headers: Headers, nowMs: number): string | undefined => {
-  const reqRemaining = headers.get("x-ratelimit-requests-remaining")
-  const compRemaining = headers.get("x-ratelimit-complexity-remaining")
-  if (reqRemaining !== "0" && compRemaining !== "0") return undefined
+  if (!isRateLimitedByHeaders(headers)) return undefined
   const resetMs = parseResetMs(headers, nowMs)
   return resetMs === undefined ? undefined : iso(nowMs + resetMs)
 }
@@ -158,7 +189,8 @@ const classifyGraphQLErrors = (
     errors.map((e) => e.extensions?.code).filter((c): c is string => c !== undefined)
   )
   const firstMessage = errors[0]?.message ?? "Linear GraphQL request failed"
-  if (codes.has("RATELIMITED")) {
+  const mentionsRateLimit = errors.some((e) => /rate.?limit/iu.test(e.message))
+  if (codes.has("RATELIMITED") || mentionsRateLimit || isRateLimitedByHeaders(headers)) {
     return new SignalFetchError({
       source: SIGNAL_SOURCE.linear,
       kind: SIGNAL_ERROR_KIND.rateLimit,
@@ -187,7 +219,29 @@ const classifyGraphQLErrors = (
   })
 }
 
-const classifyHttpError = (response: Response, nowMs: number): SignalFetchError => {
+const classifyHttpError = Effect.fnUntraced(function* (response: Response, nowMs: number) {
+  if (response.status === 400) {
+    const raw = yield* Effect.tryPromise({
+      try: () => parseJsonBody(response),
+      catch: () => undefined
+    }).pipe(Effect.catch(() => Effect.succeed(undefined)))
+    const decoded =
+      raw === undefined
+        ? undefined
+        : Option.getOrUndefined(Schema.decodeUnknownOption(ErrorEnvelopeSchema)(raw))
+    if (decoded !== undefined && decoded.errors.length > 0) {
+      return classifyGraphQLErrors(decoded.errors, response.headers, nowMs)
+    }
+    if (isRateLimitedByHeaders(response.headers)) {
+      const retryAfterMs = parseResetMs(response.headers, nowMs)
+      return new SignalFetchError({
+        source: SIGNAL_SOURCE.linear,
+        kind: SIGNAL_ERROR_KIND.rateLimit,
+        publicMessage: "Linear rate limit reached (HTTP 400).",
+        ...(retryAfterMs === undefined ? {} : { retryAfterMs })
+      })
+    }
+  }
   if (response.status === 401) {
     return new SignalFetchError({
       source: SIGNAL_SOURCE.linear,
@@ -211,12 +265,14 @@ const classifyHttpError = (response: Response, nowMs: number): SignalFetchError 
       ...(retryAfterMs === undefined ? {} : { retryAfterMs })
     })
   }
+  const retryAfterMs = response.status >= 500 ? parseResetMs(response.headers, nowMs) : undefined
   return new SignalFetchError({
     source: SIGNAL_SOURCE.linear,
     kind: SIGNAL_ERROR_KIND.network,
-    publicMessage: `Linear answered ${response.status} for notifications`
+    publicMessage: `Linear answered ${response.status} for notifications`,
+    ...(retryAfterMs === undefined ? {} : { retryAfterMs })
   })
-}
+})
 
 const runGraphQL = Effect.fnUntraced(function* <S extends Schema.Top>(input: {
   readonly token: string
@@ -252,7 +308,7 @@ const runGraphQL = Effect.fnUntraced(function* <S extends Schema.Top>(input: {
         cause
       })
   })
-  if (!response.ok) return yield* classifyHttpError(response, input.nowMs)
+  if (!response.ok) return yield* yield* classifyHttpError(response, input.nowMs)
   const raw = yield* Effect.tryPromise({
     try: () => parseJsonBody(response),
     catch: (cause) =>
@@ -279,11 +335,14 @@ const runGraphQL = Effect.fnUntraced(function* <S extends Schema.Top>(input: {
 
 export const fetchLinearNotifications = Effect.fn("Signals.fetchLinear")(function* (input: {
   readonly token: string
+  readonly cursor?: string | undefined
   readonly since: string | undefined
   readonly baseline?: boolean
+  readonly maxPages?: number
   readonly fetch?: typeof globalThis.fetch
 }): Effect.fn.Return<SignalFetchOutcome, SignalFetchError> {
   const fetcher = input.fetch ?? globalThis.fetch
+  const maxPages = input.maxPages ?? DEFAULT_MAX_PAGES
   const now = yield* DateTime.now
   const nowMs = DateTime.toEpochMillis(now)
   const nowIso = DateTime.formatIso(now)
@@ -309,13 +368,15 @@ export const fetchLinearNotifications = Effect.fn("Signals.fetchLinear")(functio
     }
   }
 
+  const continuation = parseLinearCursor(input.cursor)
   const cutoff = input.since ?? nowIso
   const collected: Array<typeof LinearNotificationNodeSchema.Type> = []
-  let after: string | undefined
+  let after: string | undefined = continuation?.after
   let pollAfter: string | undefined
   let reachedCutoff = false
+  let hasMorePages = false
 
-  for (let page = 0; page < MAX_PAGES && !reachedCutoff; page += 1) {
+  for (let page = 0; page < maxPages && !reachedCutoff; page += 1) {
     const { decoded, headers } = yield* runGraphQL({
       token: input.token,
       query: POLL_QUERY,
@@ -338,13 +399,17 @@ export const fetchLinearNotifications = Effect.fn("Signals.fetchLinear")(functio
       }
       collected.push(node)
     }
-    if (!notifications.pageInfo.hasNextPage || !notifications.pageInfo.endCursor) break
+    if (reachedCutoff || !notifications.pageInfo.hasNextPage || !notifications.pageInfo.endCursor) {
+      hasMorePages = false
+      break
+    }
     after = notifications.pageInfo.endCursor
+    hasMorePages = true
   }
 
-  const nextSince = collected.reduce(
+  const headSince = collected.reduce(
     (newest, node) => (later(node.updatedAt, newest) ? node.updatedAt : newest),
-    cutoff
+    continuation?.headSince ?? cutoff
   )
   const items: ReadonlyArray<FetchedConnectionItem> = collected.map((node) => {
     const issue = node.issue ?? undefined
@@ -362,7 +427,7 @@ export const fetchLinearNotifications = Effect.fn("Signals.fetchLinear")(functio
     return {
       source: "linear",
       account: LINEAR_ACCOUNT,
-      externalId: `${node.id}@${node.updatedAt}`,
+      externalId: node.id,
       threadKey: identifier ?? project?.id ?? `notification:${node.id}`,
       title: clipLine(
         redactText(
@@ -386,11 +451,22 @@ export const fetchLinearNotifications = Effect.fn("Signals.fetchLinear")(functio
     }
   })
 
+  if (hasMorePages && after !== undefined) {
+    return {
+      cursor: JSON.stringify({ after, headSince }),
+      since: cutoff,
+      pollAfter,
+      items,
+      hasMore: true
+    }
+  }
+
   return {
     cursor: undefined,
-    since: nextSince,
+    since: headSince,
     pollAfter,
-    items
+    items,
+    hasMore: false
   }
 })
 
@@ -398,7 +474,7 @@ const readLinearToken = (mcp: {
   readonly presetAccessToken: (presetId: "linear") => Effect.Effect<
     | {
         readonly token: string
-        readonly source: "token" | "oauth"
+        readonly source: "token" | "oauth" | "app"
         readonly account: string | undefined
       }
     | undefined,
@@ -478,6 +554,7 @@ export const linearSignalAdapter: SignalSourceAdapter<"linear"> = {
     }
     return yield* fetchLinearNotifications({
       token: access.token,
+      cursor: cursor.cursor,
       since: cursor.since,
       fetch: deps.fetch
     })

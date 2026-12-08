@@ -3,7 +3,7 @@ import { MCP_CONNECTION_STATUS, MCP_PRESET_ID } from "@arden-hq/protocol/mcp"
 import { SIGNAL_ERROR_KIND, SIGNAL_SOURCE } from "@arden-hq/protocol/signals"
 import { parseRetryAfter, retryAfterHints } from "@arden-hq/std/retry"
 import { clipLine } from "@arden-hq/std/text"
-import { DateTime, Effect, Predicate, Schema } from "effect"
+import { DateTime, Effect, Option, Predicate, Schema } from "effect"
 import { connectionItemUrl } from "../../persistence/connections/item-url.js"
 import type { FetchedConnectionItem } from "../../persistence/connections/store.js"
 import { iso } from "../../runtime/clock.js"
@@ -18,6 +18,26 @@ import {
 const STRIPE_ACCOUNT = "stripe"
 const DEFAULT_STRIPE_BASE_URL = "https://api.stripe.com"
 const REQUEST_TIMEOUT_MS = 15_000
+const DEFAULT_MAX_PAGES = 10
+const MAX_SEEN_IDS = 200
+const ZERO_DECIMAL_CURRENCIES = new Set([
+  "BIF",
+  "CLP",
+  "DJF",
+  "GNF",
+  "JPY",
+  "KMF",
+  "KRW",
+  "MGA",
+  "PYG",
+  "RWF",
+  "UGX",
+  "VND",
+  "VUV",
+  "XAF",
+  "XOF",
+  "XPF"
+])
 
 export const STRIPE_ACTIONABLE_EVENT_TYPES = [
   "payment_intent.payment_failed",
@@ -60,23 +80,84 @@ const StripeEventsResponseSchema = Schema.Struct({
   has_more: opt(Schema.Boolean)
 })
 
+const StripeCursorSchema = Schema.fromJsonString(
+  Schema.Struct({
+    created: Schema.Number,
+    seenIds: opt(Schema.Array(Schema.String)),
+    startingAfter: opt(Schema.String),
+    pendingCreated: opt(Schema.Number),
+    pendingSeenIds: opt(Schema.Array(Schema.String))
+  })
+)
+
+interface StripeCursor {
+  readonly created: number
+  readonly seenIds: ReadonlyArray<string>
+  readonly startingAfter: string | undefined
+  readonly pendingCreated: number | undefined
+  readonly pendingSeenIds: ReadonlyArray<string> | undefined
+}
+
 const stripTrailingSlash = (value: string): string => value.replace(/\/+$/u, "")
 
-const parseCursorUnix = (
-  cursor: string | undefined,
+const parseStripeCursor = (
+  raw: string | undefined,
   since: string | undefined,
   fallbackUnix: number
-): number => {
-  if (cursor !== undefined) {
-    const numeric = Number(cursor)
-    if (Number.isFinite(numeric) && numeric > 0) return Math.floor(numeric)
+): StripeCursor => {
+  if (raw !== undefined && raw.trim() !== "") {
+    const decoded = Option.getOrUndefined(Schema.decodeUnknownOption(StripeCursorSchema)(raw))
+    if (decoded !== undefined) {
+      return {
+        created: Math.floor(decoded.created),
+        seenIds: decoded.seenIds ?? [],
+        startingAfter: decoded.startingAfter,
+        pendingCreated: decoded.pendingCreated,
+        pendingSeenIds: decoded.pendingSeenIds
+      }
+    }
+    const numeric = Number(raw)
+    if (Number.isFinite(numeric) && numeric > 0) {
+      return {
+        created: Math.floor(numeric),
+        seenIds: [],
+        startingAfter: undefined,
+        pendingCreated: undefined,
+        pendingSeenIds: undefined
+      }
+    }
   }
   if (since !== undefined) {
     const parsed = Date.parse(since)
-    if (Number.isFinite(parsed)) return Math.floor(parsed / 1_000)
+    if (Number.isFinite(parsed)) {
+      return {
+        created: Math.floor(parsed / 1_000),
+        seenIds: [],
+        startingAfter: undefined,
+        pendingCreated: undefined,
+        pendingSeenIds: undefined
+      }
+    }
   }
-  return fallbackUnix
+  return {
+    created: fallbackUnix,
+    seenIds: [],
+    startingAfter: undefined,
+    pendingCreated: undefined,
+    pendingSeenIds: undefined
+  }
 }
+
+const serializeStripeCursor = (cursor: StripeCursor): string =>
+  JSON.stringify({
+    created: cursor.created,
+    ...(cursor.seenIds.length === 0 ? {} : { seenIds: cursor.seenIds.slice(-MAX_SEEN_IDS) }),
+    ...(cursor.startingAfter === undefined ? {} : { startingAfter: cursor.startingAfter }),
+    ...(cursor.pendingCreated === undefined ? {} : { pendingCreated: cursor.pendingCreated }),
+    ...(cursor.pendingSeenIds === undefined || cursor.pendingSeenIds.length === 0
+      ? {}
+      : { pendingSeenIds: cursor.pendingSeenIds.slice(-MAX_SEEN_IDS) })
+  })
 
 const classifyStripeResponseError = (response: Response, nowMs: number): SignalFetchError => {
   if (response.status === 401) {
@@ -102,10 +183,13 @@ const classifyStripeResponseError = (response: Response, nowMs: number): SignalF
       ...(retryAfterMs === undefined ? {} : { retryAfterMs })
     })
   }
+  const retryAfterMs =
+    response.status >= 500 ? parseRetryAfter(retryAfterHints(response.headers), nowMs) : undefined
   return new SignalFetchError({
     source: SIGNAL_SOURCE.stripe,
     kind: SIGNAL_ERROR_KIND.network,
-    publicMessage: `Stripe answered ${response.status} for events`
+    publicMessage: `Stripe answered ${response.status} for events`,
+    ...(retryAfterMs === undefined ? {} : { retryAfterMs })
   })
 }
 
@@ -138,7 +222,11 @@ const formatAmount = (
   currency: string | undefined
 ): string | undefined => {
   if (amount === undefined) return undefined
-  const code = currency === undefined ? "" : `${currency.toUpperCase()} `
+  const upper = currency?.toUpperCase()
+  const code = upper === undefined ? "" : `${upper} `
+  if (upper !== undefined && ZERO_DECIMAL_CURRENCIES.has(upper)) {
+    return `${code}${Math.round(amount)}`
+  }
   return `${code}${(amount / 100).toFixed(2)}`
 }
 
@@ -162,84 +250,137 @@ export const fetchStripeEvents = Effect.fn("Signals.fetchStripe")(function* (inp
   readonly cursor: string | undefined
   readonly since: string | undefined
   readonly baseline?: boolean
+  readonly maxPages?: number
   readonly baseUrl?: string
   readonly fetch?: typeof globalThis.fetch
 }): Effect.fn.Return<SignalFetchOutcome, SignalFetchError> {
   const fetcher = input.fetch ?? globalThis.fetch
   const baseUrl = stripTrailingSlash(input.baseUrl ?? DEFAULT_STRIPE_BASE_URL)
+  const maxPages = input.maxPages ?? DEFAULT_MAX_PAGES
   const now = yield* DateTime.now
   const nowMs = DateTime.toEpochMillis(now)
   const nowUnix = Math.floor(nowMs / 1_000)
-  const cutoffUnix = parseCursorUnix(input.cursor, input.since, nowUnix)
 
-  const query = new URLSearchParams({
-    limit: input.baseline === true ? "1" : "25"
-  })
-  if (input.baseline !== true) {
-    query.set("created[gt]", String(cutoffUnix))
-  }
-  for (const type of STRIPE_ACTIONABLE_EVENT_TYPES) {
-    query.append("types[]", type)
-  }
-
-  const response = yield* Effect.tryPromise({
-    try: (signal) =>
-      fetcher(`${baseUrl}/v1/events?${query}`, {
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${input.token}`,
-          "User-Agent": "Arden"
-        },
-        signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
-      }),
-    catch: (cause) =>
-      new SignalFetchError({
-        source: SIGNAL_SOURCE.stripe,
-        kind:
-          cause instanceof Error && cause.name === "TimeoutError"
-            ? SIGNAL_ERROR_KIND.timeout
-            : SIGNAL_ERROR_KIND.network,
-        publicMessage: "Stripe could not be reached",
-        cause
-      })
-  })
-  if (!response.ok) return yield* classifyStripeResponseError(response, nowMs)
-  const body = yield* Effect.tryPromise({
-    try: () => parseJsonBody(response),
-    catch: (cause) =>
-      new SignalFetchError({
-        source: SIGNAL_SOURCE.stripe,
-        kind: SIGNAL_ERROR_KIND.parse,
-        publicMessage: "Stripe sent invalid JSON",
-        cause
-      })
-  })
-  const decoded = yield* Schema.decodeUnknownEffect(StripeEventsResponseSchema)(body).pipe(
-    Effect.mapError(
-      (cause) =>
+  const fetchPage = Effect.fnUntraced(function* (params: {
+    readonly limit: number
+    readonly createdGte?: number
+    readonly startingAfter?: string
+  }) {
+    const query = new URLSearchParams({ limit: String(params.limit) })
+    if (params.createdGte !== undefined) query.set("created[gte]", String(params.createdGte))
+    if (params.startingAfter !== undefined) query.set("starting_after", params.startingAfter)
+    for (const type of STRIPE_ACTIONABLE_EVENT_TYPES) {
+      query.append("types[]", type)
+    }
+    const response = yield* Effect.tryPromise({
+      try: (signal) =>
+        fetcher(`${baseUrl}/v1/events?${query}`, {
+          headers: {
+            Accept: "application/json",
+            Authorization: `Bearer ${input.token}`,
+            "User-Agent": "Arden"
+          },
+          signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+        }),
+      catch: (cause) =>
+        new SignalFetchError({
+          source: SIGNAL_SOURCE.stripe,
+          kind:
+            cause instanceof Error && cause.name === "TimeoutError"
+              ? SIGNAL_ERROR_KIND.timeout
+              : SIGNAL_ERROR_KIND.network,
+          publicMessage: "Stripe could not be reached",
+          cause
+        })
+    })
+    if (!response.ok) return yield* classifyStripeResponseError(response, nowMs)
+    const body = yield* Effect.tryPromise({
+      try: () => parseJsonBody(response),
+      catch: (cause) =>
         new SignalFetchError({
           source: SIGNAL_SOURCE.stripe,
           kind: SIGNAL_ERROR_KIND.parse,
-          publicMessage: "Stripe sent unexpected event data",
+          publicMessage: "Stripe sent invalid JSON",
           cause
         })
+    })
+    return yield* Schema.decodeUnknownEffect(StripeEventsResponseSchema)(body).pipe(
+      Effect.mapError(
+        (cause) =>
+          new SignalFetchError({
+            source: SIGNAL_SOURCE.stripe,
+            kind: SIGNAL_ERROR_KIND.parse,
+            publicMessage: "Stripe sent unexpected event data",
+            cause
+          })
+      )
     )
-  )
+  })
 
   if (input.baseline === true) {
+    const decoded = yield* fetchPage({ limit: 25 })
     const headUnix = decoded.data[0]?.created ?? nowUnix
+    const seenAtHead = decoded.data
+      .filter((event) => event.created === headUnix)
+      .map((event) => event.id)
     return {
-      cursor: String(headUnix),
+      cursor: serializeStripeCursor({
+        created: headUnix,
+        seenIds: seenAtHead,
+        startingAfter: undefined,
+        pendingCreated: undefined,
+        pendingSeenIds: undefined
+      }),
       since: iso(headUnix * 1_000),
       pollAfter: undefined,
       items: []
     }
   }
 
-  const actionable = decoded.data.filter(
-    (event) => ACTIONABLE_SET.has(event.type) && event.created > cutoffUnix
+  const parsedCursor = parseStripeCursor(input.cursor, input.since, nowUnix)
+  const seenAtCutoff = new Set(parsedCursor.seenIds)
+  const collected: Array<typeof StripeEventSchema.Type> = []
+  let startingAfter: string | undefined = parsedCursor.startingAfter
+  let hasMorePages = false
+
+  for (let page = 0; page < maxPages; page += 1) {
+    const decoded = yield* fetchPage({
+      limit: 25,
+      createdGte: parsedCursor.created,
+      ...(startingAfter === undefined ? {} : { startingAfter })
+    })
+    collected.push(...decoded.data)
+    const lastId = decoded.data.at(-1)?.id
+    if (decoded.has_more !== true || lastId === undefined) {
+      hasMorePages = false
+      startingAfter = undefined
+      break
+    }
+    startingAfter = lastId
+    hasMorePages = true
+  }
+
+  const actionable = collected.filter(
+    (event) =>
+      ACTIONABLE_SET.has(event.type) &&
+      (event.created > parsedCursor.created ||
+        (event.created === parsedCursor.created && !seenAtCutoff.has(event.id)))
   )
-  const nextUnix = actionable.reduce((max, event) => Math.max(max, event.created), cutoffUnix)
+
+  let pendingCreated = parsedCursor.pendingCreated ?? parsedCursor.created
+  const pendingSeenSet = new Set<string>(
+    parsedCursor.pendingSeenIds ??
+      (pendingCreated === parsedCursor.created ? parsedCursor.seenIds : [])
+  )
+  for (const event of actionable) {
+    if (event.created > pendingCreated) {
+      pendingCreated = event.created
+      pendingSeenSet.clear()
+      pendingSeenSet.add(event.id)
+    } else if (event.created === pendingCreated) {
+      pendingSeenSet.add(event.id)
+    }
+  }
 
   const items: ReadonlyArray<FetchedConnectionItem> = actionable.map((event) => {
     const obj = event.data?.object ?? undefined
@@ -283,11 +424,34 @@ export const fetchStripeEvents = Effect.fn("Signals.fetchStripe")(function* (inp
     }
   })
 
+  if (hasMorePages && startingAfter !== undefined) {
+    return {
+      cursor: serializeStripeCursor({
+        created: parsedCursor.created,
+        seenIds: parsedCursor.seenIds,
+        startingAfter,
+        pendingCreated,
+        pendingSeenIds: [...pendingSeenSet]
+      }),
+      since: iso(parsedCursor.created * 1_000),
+      pollAfter: undefined,
+      items,
+      hasMore: true
+    }
+  }
+
   return {
-    cursor: String(nextUnix),
-    since: iso(nextUnix * 1_000),
+    cursor: serializeStripeCursor({
+      created: pendingCreated,
+      seenIds: [...pendingSeenSet],
+      startingAfter: undefined,
+      pendingCreated: undefined,
+      pendingSeenIds: undefined
+    }),
+    since: iso(pendingCreated * 1_000),
     pollAfter: undefined,
-    items
+    items,
+    hasMore: false
   }
 })
 
@@ -295,7 +459,7 @@ const readStripeToken = (mcp: {
   readonly presetAccessToken: (presetId: "stripe") => Effect.Effect<
     | {
         readonly token: string
-        readonly source: "token" | "oauth"
+        readonly source: "token" | "oauth" | "app"
         readonly account: string | undefined
       }
     | undefined,

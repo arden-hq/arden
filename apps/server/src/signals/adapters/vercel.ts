@@ -3,7 +3,7 @@ import { MCP_CONNECTION_STATUS, MCP_PRESET_ID } from "@arden-hq/protocol/mcp"
 import { SIGNAL_ERROR_KIND, SIGNAL_SOURCE } from "@arden-hq/protocol/signals"
 import { parseRetryAfter, retryAfterHints } from "@arden-hq/std/retry"
 import { clipLine } from "@arden-hq/std/text"
-import { DateTime, Effect, Schema } from "effect"
+import { DateTime, Effect, Option, Schema } from "effect"
 import { connectionItemUrl } from "../../persistence/connections/item-url.js"
 import type { FetchedConnectionItem } from "../../persistence/connections/store.js"
 import { iso } from "../../runtime/clock.js"
@@ -18,7 +18,12 @@ import {
 const VERCEL_ACCOUNT = "vercel"
 const DEFAULT_VERCEL_BASE_URL = "https://api.vercel.com"
 const REQUEST_TIMEOUT_MS = 15_000
+const DEFAULT_MAX_PAGES = 10
+const LOOKBACK_MS = 60 * 60_000
+const IN_FLIGHT_MAX_AGE_MS = 24 * 60 * 60_000
+const MAX_SEEN_IDS = 500
 const ACTIONABLE_STATES = new Set(["ERROR", "READY"])
+const TERMINAL_STATES = new Set(["ERROR", "READY", "CANCELED"])
 
 const opt = Schema.optionalKey
 const nullStr = Schema.NullOr(Schema.String)
@@ -45,8 +50,109 @@ const VercelDeploymentSchema = Schema.Struct({
 })
 
 const VercelDeploymentsResponseSchema = Schema.Struct({
-  deployments: Schema.Array(VercelDeploymentSchema)
+  deployments: Schema.Array(VercelDeploymentSchema),
+  pagination: opt(
+    Schema.NullOr(
+      Schema.Struct({
+        count: opt(Schema.Number),
+        next: opt(Schema.NullOr(Schema.Number)),
+        prev: opt(Schema.NullOr(Schema.Number))
+      })
+    )
+  )
 })
+
+const VercelInFlightSchema = Schema.Struct({
+  uid: Schema.String,
+  created: Schema.Number
+})
+
+const VercelCursorSchema = Schema.fromJsonString(
+  Schema.Struct({
+    watermarkMs: Schema.Number,
+    seenIds: opt(Schema.Array(Schema.String)),
+    inFlight: opt(Schema.Array(VercelInFlightSchema)),
+    until: opt(Schema.Number),
+    pendingWatermarkMs: opt(Schema.Number)
+  })
+)
+
+interface VercelCursor {
+  readonly watermarkMs: number
+  readonly seenIds: ReadonlyArray<string>
+  readonly inFlight: ReadonlyArray<{ readonly uid: string; readonly created: number }>
+  readonly until: number | undefined
+  readonly pendingWatermarkMs: number | undefined
+}
+
+const parseVercelCursor = (
+  raw: string | undefined,
+  since: string | undefined,
+  fallbackMs: number
+): VercelCursor => {
+  if (raw !== undefined && raw.trim() !== "") {
+    const decoded = Option.getOrUndefined(Schema.decodeUnknownOption(VercelCursorSchema)(raw))
+    if (decoded !== undefined) {
+      return {
+        watermarkMs: decoded.watermarkMs,
+        seenIds: decoded.seenIds ?? [],
+        inFlight: decoded.inFlight ?? [],
+        until: decoded.until,
+        pendingWatermarkMs: decoded.pendingWatermarkMs
+      }
+    }
+    const numeric = Number(raw)
+    if (Number.isFinite(numeric) && numeric > 0) {
+      return {
+        watermarkMs: numeric,
+        seenIds: [],
+        inFlight: [],
+        until: undefined,
+        pendingWatermarkMs: undefined
+      }
+    }
+    const parsed = Date.parse(raw)
+    if (Number.isFinite(parsed)) {
+      return {
+        watermarkMs: parsed,
+        seenIds: [],
+        inFlight: [],
+        until: undefined,
+        pendingWatermarkMs: undefined
+      }
+    }
+  }
+  if (since !== undefined) {
+    const parsed = Date.parse(since)
+    if (Number.isFinite(parsed)) {
+      return {
+        watermarkMs: parsed,
+        seenIds: [],
+        inFlight: [],
+        until: undefined,
+        pendingWatermarkMs: undefined
+      }
+    }
+  }
+  return {
+    watermarkMs: fallbackMs,
+    seenIds: [],
+    inFlight: [],
+    until: undefined,
+    pendingWatermarkMs: undefined
+  }
+}
+
+const serializeVercelCursor = (cursor: VercelCursor): string =>
+  JSON.stringify({
+    watermarkMs: cursor.watermarkMs,
+    ...(cursor.seenIds.length === 0 ? {} : { seenIds: cursor.seenIds.slice(-MAX_SEEN_IDS) }),
+    ...(cursor.inFlight.length === 0 ? {} : { inFlight: cursor.inFlight }),
+    ...(cursor.until === undefined ? {} : { until: cursor.until }),
+    ...(cursor.pendingWatermarkMs === undefined
+      ? {}
+      : { pendingWatermarkMs: cursor.pendingWatermarkMs })
+  })
 
 const stripTrailingSlash = (value: string): string => value.replace(/\/+$/u, "")
 
@@ -63,24 +169,6 @@ const normalizeDeploymentUrl = (raw: string | null | undefined): string | undefi
   const trimmed = raw.trim()
   if (trimmed === "") return undefined
   return /^https?:\/\//iu.test(trimmed) ? trimmed : `https://${trimmed}`
-}
-
-const parseCursorMs = (
-  cursor: string | undefined,
-  since: string | undefined,
-  fallbackMs: number
-): number => {
-  if (cursor !== undefined) {
-    const numeric = Number(cursor)
-    if (Number.isFinite(numeric) && numeric > 0) return numeric
-    const parsed = Date.parse(cursor)
-    if (Number.isFinite(parsed)) return parsed
-  }
-  if (since !== undefined) {
-    const parsed = Date.parse(since)
-    if (Number.isFinite(parsed)) return parsed
-  }
-  return fallbackMs
 }
 
 const parseResetMs = (headers: Headers, nowMs: number): number | undefined => {
@@ -125,10 +213,12 @@ const classifyVercelResponseError = (response: Response, nowMs: number): SignalF
       ...(retryAfterMs === undefined ? {} : { retryAfterMs })
     })
   }
+  const retryAfterMs = response.status >= 500 ? parseResetMs(response.headers, nowMs) : undefined
   return new SignalFetchError({
     source: SIGNAL_SOURCE.vercel,
     kind: SIGNAL_ERROR_KIND.network,
-    publicMessage: `Vercel answered ${response.status} for deployments`
+    publicMessage: `Vercel answered ${response.status} for deployments`,
+    ...(retryAfterMs === undefined ? {} : { retryAfterMs })
   })
 }
 
@@ -149,88 +239,175 @@ export const fetchVercelDeployments = Effect.fn("Signals.fetchVercel")(function*
   readonly cursor: string | undefined
   readonly since: string | undefined
   readonly baseline?: boolean
+  readonly maxPages?: number
   readonly baseUrl?: string
   readonly fetch?: typeof globalThis.fetch
 }): Effect.fn.Return<SignalFetchOutcome, SignalFetchError> {
   const fetcher = input.fetch ?? globalThis.fetch
   const baseUrl = stripTrailingSlash(input.baseUrl ?? DEFAULT_VERCEL_BASE_URL)
+  const maxPages = input.maxPages ?? DEFAULT_MAX_PAGES
   const now = yield* DateTime.now
   const nowMs = DateTime.toEpochMillis(now)
 
-  const cutoffMs = parseCursorMs(input.cursor, input.since, nowMs)
-  const query = new URLSearchParams({
-    limit: "25",
-    ...(input.baseline === true ? {} : { since: String(cutoffMs) })
-  })
-
-  const response = yield* Effect.tryPromise({
-    try: (signal) =>
-      fetcher(`${baseUrl}/v6/deployments?${query}`, {
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${input.token}`,
-          "User-Agent": "Arden"
-        },
-        signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
-      }),
-    catch: (cause) =>
-      new SignalFetchError({
-        source: SIGNAL_SOURCE.vercel,
-        kind:
-          cause instanceof Error && cause.name === "TimeoutError"
-            ? SIGNAL_ERROR_KIND.timeout
-            : SIGNAL_ERROR_KIND.network,
-        publicMessage: "Vercel could not be reached",
-        cause
-      })
-  })
-  if (!response.ok) return yield* classifyVercelResponseError(response, nowMs)
-  const body = yield* Effect.tryPromise({
-    try: () => parseJsonBody(response),
-    catch: (cause) =>
-      new SignalFetchError({
-        source: SIGNAL_SOURCE.vercel,
-        kind: SIGNAL_ERROR_KIND.parse,
-        publicMessage: "Vercel sent invalid JSON",
-        cause
-      })
-  })
-  const decoded = yield* Schema.decodeUnknownEffect(VercelDeploymentsResponseSchema)(body).pipe(
-    Effect.mapError(
-      (cause) =>
+  const fetchPage = Effect.fnUntraced(function* (params: {
+    readonly sinceMs?: number
+    readonly untilMs?: number
+  }) {
+    const query = new URLSearchParams({
+      limit: "25",
+      ...(params.sinceMs === undefined ? {} : { since: String(params.sinceMs) }),
+      ...(params.untilMs === undefined ? {} : { until: String(params.untilMs) })
+    })
+    const response = yield* Effect.tryPromise({
+      try: (signal) =>
+        fetcher(`${baseUrl}/v6/deployments?${query}`, {
+          headers: {
+            Accept: "application/json",
+            Authorization: `Bearer ${input.token}`,
+            "User-Agent": "Arden"
+          },
+          signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+        }),
+      catch: (cause) =>
+        new SignalFetchError({
+          source: SIGNAL_SOURCE.vercel,
+          kind:
+            cause instanceof Error && cause.name === "TimeoutError"
+              ? SIGNAL_ERROR_KIND.timeout
+              : SIGNAL_ERROR_KIND.network,
+          publicMessage: "Vercel could not be reached",
+          cause
+        })
+    })
+    if (!response.ok) return yield* classifyVercelResponseError(response, nowMs)
+    const body = yield* Effect.tryPromise({
+      try: () => parseJsonBody(response),
+      catch: (cause) =>
         new SignalFetchError({
           source: SIGNAL_SOURCE.vercel,
           kind: SIGNAL_ERROR_KIND.parse,
-          publicMessage: "Vercel sent unexpected deployment data",
+          publicMessage: "Vercel sent invalid JSON",
           cause
         })
+    })
+    const decoded = yield* Schema.decodeUnknownEffect(VercelDeploymentsResponseSchema)(body).pipe(
+      Effect.mapError(
+        (cause) =>
+          new SignalFetchError({
+            source: SIGNAL_SOURCE.vercel,
+            kind: SIGNAL_ERROR_KIND.parse,
+            publicMessage: "Vercel sent unexpected deployment data",
+            cause
+          })
+      )
     )
-  )
-  const pollAfter = pollAfterFromHeaders(response.headers, nowMs)
+    return { decoded, pollAfter: pollAfterFromHeaders(response.headers, nowMs) }
+  })
 
   if (input.baseline === true) {
+    const { decoded, pollAfter } = yield* fetchPage({})
     const headMs = decoded.deployments.reduce(
       (max, deployment) => Math.max(max, deploymentTimestampMs(deployment)),
       0
     )
     const baselineMs = headMs > 0 ? headMs : nowMs
+    const seenIds: Array<string> = []
+    const inFlight: Array<{ readonly uid: string; readonly created: number }> = []
+    for (const deployment of decoded.deployments) {
+      const state = deploymentStateOf(deployment)
+      if (TERMINAL_STATES.has(state)) {
+        seenIds.push(`${deployment.uid}@${state}`)
+      } else {
+        inFlight.push({ uid: deployment.uid, created: deployment.created })
+      }
+    }
     return {
-      cursor: String(baselineMs),
+      cursor: serializeVercelCursor({
+        watermarkMs: baselineMs,
+        seenIds,
+        inFlight,
+        until: undefined,
+        pendingWatermarkMs: undefined
+      }),
       since: iso(baselineMs),
       pollAfter,
       items: []
     }
   }
 
-  const actionable = decoded.deployments.filter((deployment) => {
-    const state = deploymentStateOf(deployment)
-    return ACTIONABLE_STATES.has(state) && deploymentTimestampMs(deployment) > cutoffMs
-  })
-
-  const nextMs = actionable.reduce(
-    (max, deployment) => Math.max(max, deploymentTimestampMs(deployment)),
-    cutoffMs
+  const parsedCursor = parseVercelCursor(input.cursor, input.since, nowMs)
+  const activeInFlight = parsedCursor.inFlight.filter(
+    (entry) => nowMs - entry.created <= IN_FLIGHT_MAX_AGE_MS
   )
+  const oldestInFlight = activeInFlight.reduce<number | undefined>(
+    (min, entry) => (min === undefined ? entry.created : Math.min(min, entry.created)),
+    undefined
+  )
+  const lookbackStart = Math.max(0, parsedCursor.watermarkMs - LOOKBACK_MS)
+  const sinceMs =
+    oldestInFlight === undefined
+      ? lookbackStart
+      : Math.min(lookbackStart, Math.max(0, oldestInFlight - 1))
+
+  const allDeployments: Array<typeof VercelDeploymentSchema.Type> = []
+  let pollAfter: string | undefined
+  let untilMs: number | undefined = parsedCursor.until
+  let hasMorePages = false
+
+  for (let page = 0; page < maxPages; page += 1) {
+    const result = yield* fetchPage({
+      sinceMs,
+      ...(untilMs === undefined ? {} : { untilMs })
+    })
+    if (result.pollAfter !== undefined) pollAfter = result.pollAfter
+    allDeployments.push(...result.decoded.deployments)
+    const nextCursor = result.decoded.pagination?.next ?? undefined
+    if (
+      nextCursor === undefined ||
+      nextCursor <= sinceMs ||
+      result.decoded.deployments.length === 0
+    ) {
+      hasMorePages = false
+      untilMs = undefined
+      break
+    }
+    untilMs = nextCursor
+    hasMorePages = true
+  }
+
+  const seenSet = new Set(parsedCursor.seenIds)
+  const previouslyInFlight = new Set(activeInFlight.map((entry) => entry.uid))
+  const nextInFlight = new Map<string, number>(
+    activeInFlight.map((entry) => [entry.uid, entry.created])
+  )
+  const actionable: Array<typeof VercelDeploymentSchema.Type> = []
+  let pendingWatermarkMs = parsedCursor.pendingWatermarkMs ?? parsedCursor.watermarkMs
+
+  for (const deployment of allDeployments) {
+    const state = deploymentStateOf(deployment)
+    const key = `${deployment.uid}@${state}`
+    const eventMs = deploymentTimestampMs(deployment)
+    if (ACTIONABLE_STATES.has(state)) {
+      nextInFlight.delete(deployment.uid)
+      if (
+        !seenSet.has(key) &&
+        (previouslyInFlight.has(deployment.uid) ||
+          eventMs > parsedCursor.watermarkMs ||
+          deployment.created > parsedCursor.watermarkMs)
+      ) {
+        seenSet.add(key)
+        actionable.push(deployment)
+        pendingWatermarkMs = Math.max(pendingWatermarkMs, eventMs)
+      }
+      continue
+    }
+    if (TERMINAL_STATES.has(state)) {
+      nextInFlight.delete(deployment.uid)
+      seenSet.add(key)
+      continue
+    }
+    nextInFlight.set(deployment.uid, deployment.created)
+  }
 
   const items: ReadonlyArray<FetchedConnectionItem> = actionable.map((deployment) => {
     const state = deploymentStateOf(deployment)
@@ -278,11 +455,35 @@ export const fetchVercelDeployments = Effect.fn("Signals.fetchVercel")(function*
     }
   })
 
+  const nextInFlightList = [...nextInFlight.entries()].map(([uid, created]) => ({ uid, created }))
+  if (hasMorePages && untilMs !== undefined) {
+    return {
+      cursor: serializeVercelCursor({
+        watermarkMs: parsedCursor.watermarkMs,
+        seenIds: [...seenSet],
+        inFlight: nextInFlightList,
+        until: untilMs,
+        pendingWatermarkMs
+      }),
+      since: iso(parsedCursor.watermarkMs),
+      pollAfter,
+      items,
+      hasMore: true
+    }
+  }
+
   return {
-    cursor: String(nextMs),
-    since: iso(nextMs),
+    cursor: serializeVercelCursor({
+      watermarkMs: pendingWatermarkMs,
+      seenIds: [...seenSet],
+      inFlight: nextInFlightList,
+      until: undefined,
+      pendingWatermarkMs: undefined
+    }),
+    since: iso(pendingWatermarkMs),
     pollAfter,
-    items
+    items,
+    hasMore: false
   }
 })
 
@@ -290,7 +491,7 @@ const readVercelToken = (mcp: {
   readonly presetAccessToken: (presetId: "vercel") => Effect.Effect<
     | {
         readonly token: string
-        readonly source: "token" | "oauth"
+        readonly source: "token" | "oauth" | "app"
         readonly account: string | undefined
       }
     | undefined,

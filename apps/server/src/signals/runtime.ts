@@ -11,6 +11,7 @@ import { backoffDelayMs } from "@arden-hq/std/retry"
 import {
   Clock,
   DateTime,
+  Deferred,
   Duration,
   Effect,
   Exit,
@@ -25,6 +26,7 @@ import {
 import type { PowerHost } from "../config/options.js"
 import { GoogleConnections } from "../google/service.js"
 import { timerSleep } from "../lib/timer-sleep.js"
+import { APPLE_APPS_SERVER_NAME } from "../mcp/apple-apps.js"
 import { McpConnections } from "../mcp/service.js"
 import { AppleAppsStore } from "../persistence/apple-apps/store.js"
 import { AutomationTriggers } from "../persistence/automations/triggers.js"
@@ -48,9 +50,15 @@ const REMOTE_CONCURRENCY = 4
 const RATE_LIMIT_BUFFER_MS = 10_000
 const MIN_SLEEP_MS = 1_000
 const MAX_HAS_MORE_PAGES = 5
+const MAX_PUBLISH_BATCHES = 100
+const PUBLISH_RETRY_DELAY_MS = 5_000
 const DEFAULT_STARTUP_DELAY_MS = 5_000
 const DEFAULT_WAKE_SETTLE_MS = 15_000
 const DEFAULT_WAKE_STAGGER_MS = 1_500
+const CONNECTION_ITEMS_CURSOR_REF = {
+  eventType: "email.received" as const,
+  source: "connection_items"
+}
 
 type SourceWakeReason =
   | "manual_poll"
@@ -58,6 +66,11 @@ type SourceWakeReason =
   | "connection_changed"
   | "power_resume"
   | "local_change"
+
+interface SourceWakeItem {
+  readonly reason: SourceWakeReason
+  readonly done?: Deferred.Deferred<void>
+}
 
 const parseMs = (value: string | undefined): number | undefined => {
   if (value === undefined) return undefined
@@ -127,6 +140,7 @@ export const signalRuntimeLayer = (
         appleMessages:
           options.appleMessages ??
           makeArdenAppleMessagesReader({
+            readModes: () => appleApps.modes().pipe(Effect.orElseSucceed(() => undefined)),
             isAllowed: () =>
               appleApps.modes().pipe(
                 Effect.map((modes) => modes.messages !== APPLE_APP_MODE.off),
@@ -140,17 +154,28 @@ export const signalRuntimeLayer = (
       const publishQueue = yield* Queue.dropping<"publish">(1)
       const powerQueue = yield* Queue.unbounded<"sleep" | "resume">()
       const activeRemoteFibers = new Set<Fiber.Fiber<unknown, unknown>>()
-      const sourceQueues = new Map<SignalSource, Queue.Queue<SourceWakeReason>>()
+      const sourceQueues = new Map<SignalSource, Queue.Queue<SourceWakeItem>>()
       for (const source of SIGNAL_SOURCE_IDS) {
-        sourceQueues.set(source, yield* Queue.unbounded<SourceWakeReason>())
+        sourceQueues.set(source, yield* Queue.unbounded<SourceWakeItem>())
       }
+
+      yield* wakeBus.attachRuntime()
 
       let powerState: "awake" | "asleep" | "settling" = "awake"
       let wakeSettleFiber: Fiber.Fiber<void, never> | undefined
+      let publishRetryScheduled = false
 
-      const notifySource = (source: SignalSource, reason: SourceWakeReason): void => {
+      const notifySource = (
+        source: SignalSource,
+        reason: SourceWakeReason,
+        done?: Deferred.Deferred<void>
+      ): void => {
         const queue = sourceQueues.get(source)
-        if (queue !== undefined) Queue.offerUnsafe(queue, reason)
+        if (queue !== undefined) {
+          Queue.offerUnsafe(queue, done === undefined ? { reason } : { reason, done })
+        } else if (done !== undefined) {
+          Deferred.doneUnsafe(done, Exit.void)
+        }
       }
 
       const wakeOrder: ReadonlyArray<SignalSource> = [
@@ -165,18 +190,74 @@ export const signalRuntimeLayer = (
         const source = sourceForPreset(presetId)
         if (source !== undefined) notifySource(source, "connection_changed")
       })
+      const unsubscribeMcpChanged =
+        "onChanged" in mcp && typeof mcp.onChanged === "function"
+          ? mcp.onChanged((name) => {
+              if (name === APPLE_APPS_SERVER_NAME) {
+                notifySource(SIGNAL_SOURCE.imessage, "connection_changed")
+              }
+            })
+          : undefined
+      const unsubscribeGoogle =
+        "onConnected" in google && typeof google.onConnected === "function"
+          ? google.onConnected((service) => {
+              if (service === "gmail") {
+                notifySource(SIGNAL_SOURCE.gmail, "connection_changed")
+              } else if (service === "calendar") {
+                invalidateWatchedCalendarsCache()
+                notifySource(SIGNAL_SOURCE.calendar, "connection_changed")
+              }
+            })
+          : undefined
 
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           unsubscribePower?.()
           unsubscribeConnected()
+          unsubscribeMcpChanged?.()
+          unsubscribeGoogle?.()
         })
       )
 
-      const runPublishCycle = triggers.publishConnectionItems().pipe(
-        Effect.asVoid,
+      const schedulePublishRetry = Effect.gen(function* () {
+        if (publishRetryScheduled) return
+        publishRetryScheduled = true
+        yield* Effect.forkIn(
+          timerSleep(Duration.millis(PUBLISH_RETRY_DELAY_MS)).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                publishRetryScheduled = false
+                Queue.offerUnsafe(publishQueue, "publish")
+              })
+            ),
+            Effect.onInterrupt(() =>
+              Effect.sync(() => {
+                publishRetryScheduled = false
+              })
+            )
+          ),
+          scope
+        )
+      })
+
+      const runPublishCycle = Effect.gen(function* () {
+        const canReadCursor =
+          "readSourceCursor" in triggers && typeof triggers.readSourceCursor === "function"
+        for (let batch = 0; batch < MAX_PUBLISH_BATCHES; batch += 1) {
+          const before = canReadCursor
+            ? yield* triggers.readSourceCursor(CONNECTION_ITEMS_CURSOR_REF)
+            : undefined
+          yield* triggers.publishConnectionItems()
+          if (!canReadCursor) return
+          const after = yield* triggers.readSourceCursor(CONNECTION_ITEMS_CURSOR_REF)
+          if (after === undefined || after === before) return
+        }
+        Queue.offerUnsafe(publishQueue, "publish")
+      }).pipe(
         Effect.catchCause((cause) =>
-          Effect.logWarning("Connection item event publication failed", cause)
+          Effect.logWarning("Connection item event publication failed", cause).pipe(
+            Effect.andThen(schedulePublishRetry)
+          )
         )
       )
 
@@ -238,7 +319,7 @@ export const signalRuntimeLayer = (
             switch (event.kind) {
               case "manual_poll":
                 if (event.source === SIGNAL_SOURCE.calendar) invalidateWatchedCalendarsCache()
-                notifySource(event.source, "manual_poll")
+                notifySource(event.source, "manual_poll", event.done)
                 return
               case "switch_changed":
                 notifySource(event.source, "switch_changed")
@@ -314,23 +395,32 @@ export const signalRuntimeLayer = (
         const afterMs = yield* Clock.currentTimeMillis
         const failures = previousFailures + 1
         let nextPollAt: string | undefined
+        let pollAfter: string | undefined
         if (!isCircuitPaused(error.kind)) {
-          const delay =
-            error.kind === SIGNAL_ERROR_KIND.rateLimit
-              ? Math.max(
-                  adapter.policy.minBackoffMs,
-                  (error.retryAfterMs ?? adapter.policy.minBackoffMs) + RATE_LIMIT_BUFFER_MS
-                )
-              : backoffDelayMs(
-                  {
-                    initialMs: adapter.policy.minBackoffMs,
-                    maxMs: adapter.policy.maxBackoffMs,
-                    jitter: adapter.policy.jitter
-                  },
-                  failures,
-                  random()
-                )
-          nextPollAt = iso(afterMs + delay)
+          if (error.kind === SIGNAL_ERROR_KIND.rateLimit) {
+            const delay = Math.max(
+              adapter.policy.minBackoffMs,
+              (error.retryAfterMs ?? adapter.policy.minBackoffMs) + RATE_LIMIT_BUFFER_MS
+            )
+            nextPollAt = iso(afterMs + delay)
+            pollAfter = nextPollAt
+          } else {
+            const backoff = backoffDelayMs(
+              {
+                initialMs: adapter.policy.minBackoffMs,
+                maxMs: adapter.policy.maxBackoffMs,
+                jitter: adapter.policy.jitter
+              },
+              failures,
+              random()
+            )
+            const retryAfterMs = error.retryAfterMs
+            const delay = retryAfterMs === undefined ? backoff : Math.max(backoff, retryAfterMs)
+            nextPollAt = iso(afterMs + delay)
+            if (retryAfterMs !== undefined && retryAfterMs > 0) {
+              pollAfter = iso(afterMs + retryAfterMs)
+            }
+          }
         }
         yield* store.recordFailure({
           source,
@@ -339,9 +429,7 @@ export const signalRuntimeLayer = (
           errorKind: error.kind,
           consecutiveFailures: failures,
           nextPollAt,
-          ...(error.kind === SIGNAL_ERROR_KIND.rateLimit && nextPollAt !== undefined
-            ? { pollAfter: nextPollAt }
-            : {})
+          ...(pollAfter === undefined ? {} : { pollAfter })
         })
         yield* Effect.logWarning("Signal source poll failed", {
           source,
@@ -385,7 +473,13 @@ export const signalRuntimeLayer = (
             return
           }
           const nowMs = yield* Clock.currentTimeMillis
-          const dueMs = parseMs(cursorRow?.nextPollAt) ?? parseMs(cursorRow?.pollAfter)
+          const vendorCooldownMs = adapter.policy.respectsRetryAfter
+            ? parseMs(cursorRow?.pollAfter)
+            : undefined
+          if (page === 0 && vendorCooldownMs !== undefined && vendorCooldownMs > nowMs) {
+            return
+          }
+          const dueMs = parseMs(cursorRow?.nextPollAt)
           const pendingReenable =
             (cursorRow?.needsBaseline ?? false) && (cursorRow?.consecutiveFailures ?? 0) === 0
           if (
@@ -432,6 +526,8 @@ export const signalRuntimeLayer = (
             since: outcome.since,
             nextPollAt: iso(nextPollMs),
             advanceWatchedFrom: ranBaseline,
+            expectedNeedsBaseline: cursorRow?.needsBaseline ?? false,
+            expectedWatchedFrom: cursorRow?.watchedFrom,
             items: outcome.items
           })
           if (saved.inserted > 0) Queue.offerUnsafe(publishQueue, "publish")
@@ -465,21 +561,40 @@ export const signalRuntimeLayer = (
           )
         })
 
-        yield* Effect.addFinalizer(() => closeWatch)
+        const pendingManualDones: Array<Deferred.Deferred<void>> = []
 
-        const initialDelay = startupDelayMs > 0 ? startupDelayMs + index * 1_000 : 0
-        if (initialDelay > 0) {
-          yield* Effect.raceFirst(Queue.take(queue), timerSleep(Duration.millis(initialDelay)))
+        const completeManualDones = (dones: ReadonlyArray<Deferred.Deferred<void>>): void => {
+          for (const done of dones) Deferred.doneUnsafe(done, Exit.void)
         }
+
+        yield* Effect.addFinalizer(() =>
+          closeWatch.pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                completeManualDones(pendingManualDones.splice(0))
+              })
+            )
+          )
+        )
 
         let manualWake = false
         let connectionChanged = false
 
-        const absorbReasons = (reasons: ReadonlyArray<SourceWakeReason>): void => {
-          for (const reason of reasons) {
-            if (reason === "manual_poll") manualWake = true
-            if (reason === "connection_changed") connectionChanged = true
+        const absorbReasons = (items: ReadonlyArray<SourceWakeItem>): void => {
+          for (const item of items) {
+            if (item.reason === "manual_poll") manualWake = true
+            if (item.reason === "connection_changed") connectionChanged = true
+            if (item.done !== undefined) pendingManualDones.push(item.done)
           }
+        }
+
+        const initialDelay = startupDelayMs > 0 ? startupDelayMs + index * 1_000 : 0
+        if (initialDelay > 0) {
+          const earlyWake = yield* Effect.raceFirst(
+            Queue.take(queue).pipe(Effect.map(Option.some)),
+            timerSleep(Duration.millis(initialDelay)).pipe(Effect.as(Option.none<SourceWakeItem>()))
+          )
+          if (Option.isSome(earlyWake)) absorbReasons([earlyWake.value])
         }
 
         while (true) {
@@ -487,8 +602,9 @@ export const signalRuntimeLayer = (
           absorbReasons(drained)
 
           if (powerState !== "awake" && adapter.policy.transport === "remote") {
-            const reason = yield* Queue.take(queue)
-            absorbReasons([reason])
+            completeManualDones(pendingManualDones.splice(0))
+            const item = yield* Queue.take(queue)
+            absorbReasons([item])
             continue
           }
 
@@ -505,8 +621,9 @@ export const signalRuntimeLayer = (
             yield* closeWatch
             manualWake = false
             connectionChanged = false
-            const reason = yield* Queue.take(queue)
-            absorbReasons([reason])
+            completeManualDones(pendingManualDones.splice(0))
+            const item = yield* Queue.take(queue)
+            absorbReasons([item])
             continue
           }
 
@@ -533,10 +650,11 @@ export const signalRuntimeLayer = (
           if (enabledTargets.length === 0) {
             manualWake = false
             connectionChanged = false
+            completeManualDones(pendingManualDones.splice(0))
             const waitMs = applyJitter(adapter.policy.baseIntervalMs, adapter.policy.jitter, random)
             const woke = yield* Effect.raceFirst(
               Queue.take(queue).pipe(Effect.map(Option.some)),
-              timerSleep(Duration.millis(waitMs)).pipe(Effect.as(Option.none<SourceWakeReason>()))
+              timerSleep(Duration.millis(waitMs)).pipe(Effect.as(Option.none<SourceWakeItem>()))
             )
             if (Option.isSome(woke)) absorbReasons([woke.value])
             continue
@@ -545,6 +663,7 @@ export const signalRuntimeLayer = (
           const flags = { manualWake, connectionChanged }
           manualWake = false
           connectionChanged = false
+          const cycleDones = pendingManualDones.splice(0)
 
           yield* Effect.forEach(
             enabledTargets,
@@ -559,6 +678,12 @@ export const signalRuntimeLayer = (
                 )
               ),
             { concurrency: adapter.policy.maxTargetConcurrency, discard: true }
+          ).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                completeManualDones(cycleDones)
+              })
+            )
           )
 
           if (powerState !== "awake" && adapter.policy.transport === "remote") continue
@@ -574,17 +699,21 @@ export const signalRuntimeLayer = (
               continue
             }
             hasActiveTarget = true
+            const nextPollMs = parseMs(cursor?.nextPollAt)
+            const pollAfterMs = adapter.policy.respectsRetryAfter
+              ? parseMs(cursor?.pollAfter)
+              : undefined
             const nextMs =
-              parseMs(cursor?.nextPollAt) ??
-              parseMs(cursor?.pollAfter) ??
-              nowMs + adapter.policy.baseIntervalMs
+              nextPollMs !== undefined && pollAfterMs !== undefined
+                ? Math.max(nextPollMs, pollAfterMs)
+                : (nextPollMs ?? pollAfterMs ?? nowMs + adapter.policy.baseIntervalMs)
             earliestNextMs =
               earliestNextMs === undefined ? nextMs : Math.min(earliestNextMs, nextMs)
           }
 
           if (!hasActiveTarget) {
-            const reason = yield* Queue.take(queue)
-            absorbReasons([reason])
+            const item = yield* Queue.take(queue)
+            absorbReasons([item])
             continue
           }
 
@@ -593,7 +722,7 @@ export const signalRuntimeLayer = (
           const sleepMs = Math.min(adapter.policy.maxBackoffMs, Math.max(MIN_SLEEP_MS, rawSleep))
           const woke = yield* Effect.raceFirst(
             Queue.take(queue).pipe(Effect.map(Option.some)),
-            timerSleep(Duration.millis(sleepMs)).pipe(Effect.as(Option.none<SourceWakeReason>()))
+            timerSleep(Duration.millis(sleepMs)).pipe(Effect.as(Option.none<SourceWakeItem>()))
           )
           if (Option.isSome(woke)) absorbReasons([woke.value])
         }

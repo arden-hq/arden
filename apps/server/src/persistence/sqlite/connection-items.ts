@@ -51,6 +51,13 @@ const decodeErrorKind = Schema.decodeUnknownOption(SignalErrorKindSchema)
 export const itemDetailOf = (detail: string | null): ConnectionItem["detail"] =>
   detail === null ? undefined : Option.getOrUndefined(decodeDetail(detail))
 
+export const strictlyLaterIso = (existing: string | null, nowMs: number): string => {
+  if (existing === null) return iso(nowMs)
+  const existingMs = Date.parse(existing)
+  if (!Number.isFinite(existingMs)) return iso(nowMs)
+  return iso(Math.max(nowMs, existingMs + 1))
+}
+
 const connFailure =
   (operation: ConnectionItemStoreError["operation"], message: string) =>
   (cause: unknown): ConnectionItemStoreError =>
@@ -146,6 +153,21 @@ export const makeConnectionItemStore = ({
             const now = yield* DateTime.now
             const nowMs = DateTime.toEpochMillis(now)
             const at = DateTime.formatIso(now)
+            const [existing] = yield* sql<{
+              readonly needs_baseline: number
+              readonly watched_from: string | null
+            }>`SELECT needs_baseline, watched_from FROM connection_cursors
+              WHERE source = ${input.source} AND account = ${input.account}`
+            const hasNewerBaselineRequest =
+              existing !== undefined &&
+              existing.needs_baseline === 1 &&
+              (input.advanceWatchedFrom !== true ||
+                (input.expectedNeedsBaseline !== undefined &&
+                  (!input.expectedNeedsBaseline ||
+                    (existing.watched_from ?? undefined) !== input.expectedWatchedFrom)))
+            if (hasNewerBaselineRequest) {
+              return { inserted: 0 }
+            }
             let inserted = 0
             let newestItemMs: number | undefined
             for (const [index, item] of input.items.entries()) {
@@ -238,6 +260,31 @@ export const makeConnectionItemStore = ({
           Effect.asVoid,
           Effect.mapError(connFailure("cursor", "Could not clear next poll time"))
         ),
+    requestBaseline: Effect.fn("ConnectionItems.requestBaseline")(
+      function* (source) {
+        yield* writer.transact(
+          Effect.gen(function* () {
+            const nowMs = DateTime.toEpochMillis(yield* DateTime.now)
+            const rows = yield* sql<{
+              readonly account: string
+              readonly watched_from: string | null
+            }>`SELECT account, watched_from FROM connection_cursors WHERE source = ${source}`
+            for (const row of rows) {
+              const watchedFrom = strictlyLaterIso(row.watched_from, nowMs)
+              yield* sql`UPDATE connection_cursors
+                SET needs_baseline = 1,
+                    watched_from = ${watchedFrom},
+                    next_poll_at = NULL,
+                    consecutive_failures = 0,
+                    last_error = NULL,
+                    last_error_kind = NULL
+                WHERE source = ${source} AND account = ${row.account}`
+            }
+          })
+        )
+      },
+      Effect.mapError(connFailure("cursor", "Could not request baseline"))
+    ),
     get,
     availability: (given) => {
       const token = connectionItemRefToken(given)

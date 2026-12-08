@@ -83,13 +83,13 @@ export interface SignalFetchOutcome {
 export interface AppleMessageSinceRow {
   readonly rowid: number
   readonly guid?: string | undefined
-  readonly chat_ref: string
+  readonly chat_ref?: string | null | undefined
   readonly chat_name?: string | null | undefined
   readonly is_group: boolean
   readonly sender?: string | null | undefined
   readonly sender_name?: string | null | undefined
   readonly text: string
-  readonly timestamp: string
+  readonly timestamp?: string | null | undefined
   readonly attachments_count: number
   readonly is_reaction: boolean
 }

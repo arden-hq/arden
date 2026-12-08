@@ -17,11 +17,21 @@ const isValidUnicodeRegExp = (pattern: string): boolean => {
   }
 }
 
-const sanitizeSchemaNode = (value: unknown): unknown => {
-  if (Array.isArray(value)) return value.map(sanitizeSchemaNode)
-  if (!isRecord(value)) return value
-  return sanitizeSchemaObject(value)
-}
+const SUBSCHEMA_MAP_KEYWORDS = new Set(["properties", "$defs", "definitions", "dependentSchemas"])
+
+const SUBSCHEMA_ARRAY_KEYWORDS = new Set(["prefixItems", "anyOf", "oneOf", "allOf"])
+
+const SUBSCHEMA_SINGLE_KEYWORDS = new Set([
+  "additionalProperties",
+  "contains",
+  "not",
+  "if",
+  "then",
+  "else"
+])
+
+const sanitizeSubschema = (value: unknown): unknown =>
+  isRecord(value) ? sanitizeSchemaObject(value) : value
 
 const sanitizeSchemaObject = (record: Readonly<Record<string, unknown>>): JsonSchemaType => {
   const out: Record<string, unknown> = {}
@@ -32,12 +42,32 @@ const sanitizeSchemaObject = (record: Readonly<Record<string, unknown>>): JsonSc
     if (key === "patternProperties" && isRecord(entry)) {
       const cleaned: Record<string, unknown> = {}
       for (const [pattern, subschema] of Object.entries(entry)) {
-        if (isValidUnicodeRegExp(pattern)) cleaned[pattern] = sanitizeSchemaNode(subschema)
+        if (isValidUnicodeRegExp(pattern)) cleaned[pattern] = sanitizeSubschema(subschema)
       }
       if (Object.keys(cleaned).length > 0) out[key] = cleaned
       continue
     }
-    out[key] = sanitizeSchemaNode(entry)
+    if (SUBSCHEMA_MAP_KEYWORDS.has(key) && isRecord(entry)) {
+      const mapped: Record<string, unknown> = {}
+      for (const [prop, subschema] of Object.entries(entry)) {
+        mapped[prop] = sanitizeSubschema(subschema)
+      }
+      out[key] = mapped
+      continue
+    }
+    if (SUBSCHEMA_ARRAY_KEYWORDS.has(key) && Array.isArray(entry)) {
+      out[key] = entry.map(sanitizeSubschema)
+      continue
+    }
+    if (SUBSCHEMA_SINGLE_KEYWORDS.has(key)) {
+      out[key] = sanitizeSubschema(entry)
+      continue
+    }
+    if (key === "items") {
+      out[key] = Array.isArray(entry) ? entry.map(sanitizeSubschema) : sanitizeSubschema(entry)
+      continue
+    }
+    out[key] = entry
   }
   return out
 }

@@ -1,4 +1,5 @@
 import { SIGNAL_ERROR_KIND, SIGNAL_SOURCES, type SignalSource } from "@arden-hq/protocol/signals"
+import type { GoogleServiceId } from "@arden-hq/protocol/google"
 import { sleep } from "@arden-hq/std/sleep"
 import { Clock, Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
@@ -18,7 +19,7 @@ import {
   type SignalPollPolicy,
   type SignalSourceAdapter
 } from "../src/signals/adapter.js"
-import { signalsControlLayer } from "../src/signals/control.js"
+import { signalsControlLayer, SignalsService } from "../src/signals/control.js"
 import { signalRuntimeLayer } from "../src/signals/runtime.js"
 import { eventTrigger, newAutomation } from "./fixtures/automation-input.js"
 import { partialService } from "./kit.js"
@@ -484,5 +485,234 @@ describe("signal runtime supervision, backoff, circuit breaker, and wake coalesc
     expect(outcome.pollsAfterSettle).toBe(2)
     expect(outcome.storedItems).toBe(1)
     expect(outcome.eventsLog).toEqual(["baseline:initial", "poll:1", "poll:2", "baseline:reenable"])
+  })
+
+  it("drains >200 items, enforces 503 Retry-After across manual wakes, wakes paused Google targets on reconnect, and awaits bounded Check now", async () => {
+    let githubPollCount = 0
+    let githubMode: "503" | "ok" = "503"
+    let gmailAuthFailed = true
+    let gmailCalls = 0
+    const googleListeners = new Set<(service: GoogleServiceId) => void>()
+
+    const googleService = partialService<GoogleConnections["Service"]>("GoogleConnections", {
+      list: () =>
+        Effect.succeed({
+          oauthConfigured: true,
+          pendingOAuth: [],
+          accounts: [
+            {
+              id: "g-1",
+              email: "me@example.com",
+              authorizations: [{ service: "gmail", scopes: [], status: "ready" }]
+            }
+          ]
+        }),
+      onConnected: (listener) => {
+        googleListeners.add(listener)
+        return () => googleListeners.delete(listener)
+      }
+    })
+
+    const mcpService = partialService<McpConnections["Service"]>("McpConnections", {
+      snapshot: () => Effect.succeed([]),
+      onConnected: () => () => undefined,
+      github: {
+        state: () =>
+          Effect.succeed({
+            connection: { kind: "connected", readOnly: true, source: "token" }
+          }),
+        connect: () => Effect.die("unused"),
+        setReadOnly: () => Effect.die("unused"),
+        disconnect: () => Effect.die("unused"),
+        token: () => Effect.succeed("ghp_test")
+      }
+    })
+
+    const bulkItems = Array.from({ length: 230 }, (_, index) => ({
+      source: "github" as const,
+      account: "github",
+      externalId: `bulk-${index}`,
+      threadKey: `org/repo#${index}`,
+      title: `org/repo: Item ${index}`,
+      sender: "org/repo",
+      receivedAt: "2099-01-01T00:00:00.000Z",
+      snippet: "Issue, mention.",
+      detail: undefined
+    }))
+
+    const adapters = makeStubAdapters({
+      gmail: {
+        policy: basePolicy({ baseIntervalMs: 60_000 }),
+        available: () => true,
+        listTargets: () =>
+          Effect.succeed([{ accountKey: "g-1", cursorAccount: "g-1", label: "me@example.com" }]),
+        baseline: () => {
+          gmailCalls += 1
+          if (gmailAuthFailed) {
+            return Effect.fail(
+              new SignalFetchError({
+                source: "gmail",
+                kind: SIGNAL_ERROR_KIND.auth,
+                publicMessage: "Gmail auth expired"
+              })
+            )
+          }
+          return Effect.succeed({
+            cursor: "gm-1",
+            since: undefined,
+            pollAfter: undefined,
+            items: []
+          })
+        }
+      },
+      github: {
+        policy: basePolicy({
+          baseIntervalMs: 300_000,
+          minBackoffMs: 10_000,
+          maxBackoffMs: 300_000
+        }),
+        available: () => true,
+        listTargets: () =>
+          Effect.succeed([{ accountKey: "github", cursorAccount: "github", label: "GitHub" }]),
+        baseline: () => {
+          githubPollCount += 1
+          if (githubMode === "503") {
+            return Effect.fail(
+              new SignalFetchError({
+                source: "github",
+                kind: SIGNAL_ERROR_KIND.network,
+                publicMessage: "GitHub 503",
+                retryAfterMs: 45_000
+              })
+            )
+          }
+          return Effect.succeed({
+            cursor: "gh-base",
+            since: "2026-01-01T00:00:00.000Z",
+            pollAfter: undefined,
+            items: []
+          })
+        },
+        poll: () => {
+          githubPollCount += 1
+          return Effect.succeed({
+            cursor: `gh-poll-${githubPollCount}`,
+            since: "2099-01-01T00:00:00.000Z",
+            pollAfter: undefined,
+            items: bulkItems
+          })
+        }
+      }
+    })
+
+    const { power } = makePower()
+
+    const outcome = await withTempDatabase(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const catalog = yield* AutomationCatalog
+          const triggers = yield* AutomationTriggers
+          const store = yield* ConnectionItemStore
+          const sql = yield* SqlClient.SqlClient
+
+          yield* catalog.create(
+            newAutomation({
+              name: "Bulk GitHub watcher",
+              prompt: "Check items",
+              history: "fresh",
+              triggers: [eventTrigger("github.received")],
+              idempotency_key: "1a3d1f0e-9b7c-4d2a-8e5f-1c2b3a4d5e99"
+            }),
+            "owner"
+          )
+          yield* triggers.publishConnectionItems()
+
+          const control = signalsControlLayer({ manualPollTimeoutMs: 5_000 }).pipe(
+            Layer.provide(Layer.succeed(GoogleConnections, googleService)),
+            Layer.provide(Layer.succeed(McpConnections, mcpService))
+          )
+          const runtime = signalRuntimeLayer({
+            power,
+            adapters,
+            startupDelayMs: 0,
+            random: () => 0.5
+          }).pipe(
+            Layer.provide(control),
+            Layer.provide(Layer.succeed(GoogleConnections, googleService)),
+            Layer.provide(Layer.succeed(McpConnections, mcpService))
+          )
+          const built = yield* Layer.build(Layer.merge(control, runtime))
+          const signals = yield* Effect.service(SignalsService).pipe(Effect.provide(built))
+
+          yield* waitUntil(
+            "initial 503 and gmail auth pause",
+            Effect.gen(function* () {
+              const gh = yield* store.cursor("github", "github")
+              const gm = yield* store.cursor("gmail", "g-1")
+              return gh?.pollAfter !== undefined && gm?.lastErrorKind === "auth"
+            })
+          )
+          const pollsAfter503 = githubPollCount
+
+          yield* signals.triggerPoll("github")
+          const pollsAfterManualDuringCooldown = githubPollCount
+
+          githubMode = "ok"
+          yield* TestClock.adjust("50 seconds")
+          yield* waitUntil(
+            "github baseline after cooldown",
+            store.cursor("github", "github").pipe(Effect.map((c) => c?.cursor === "gh-base"))
+          )
+
+          const syncCheckResult = yield* signals.triggerPoll("github")
+          const cursorRightAfterTriggerPoll = yield* store.cursor("github", "github")
+
+          const [lastInserted] = yield* sql<{ readonly item_id: string }>`
+            SELECT item_id FROM connection_items
+            ORDER BY fetched_at DESC, item_id DESC LIMIT 1`
+          const [storedCount] = yield* sql<{ readonly count: number }>`
+            SELECT COUNT(*) AS count FROM connection_items`
+          yield* waitUntil(
+            "all 230 bulk items drained past 200-item batch cap",
+            triggers
+              .readSourceCursor({ eventType: "email.received", source: "connection_items" })
+              .pipe(
+                Effect.map(
+                  (raw) =>
+                    raw !== undefined &&
+                    lastInserted !== undefined &&
+                    raw.includes(lastInserted.item_id)
+                )
+              )
+          )
+
+          gmailAuthFailed = false
+          const gmailCallsBeforeReconnect = gmailCalls
+          for (const listener of googleListeners) listener("gmail")
+          yield* waitUntil(
+            "gmail recovered after google onConnected",
+            store.cursor("gmail", "g-1").pipe(Effect.map((c) => c?.consecutiveFailures === 0))
+          )
+
+          return {
+            pollsAfter503,
+            pollsAfterManualDuringCooldown,
+            syncCheckResult,
+            cursorRightAfterTriggerPoll: cursorRightAfterTriggerPoll?.cursor,
+            storedBulkCount: storedCount?.count ?? 0,
+            gmailCallsBeforeReconnect,
+            gmailCallsAfterReconnect: gmailCalls
+          }
+        })
+      ).pipe(Effect.provide(TestClock.layer()))
+    )
+
+    expect(outcome.pollsAfter503).toBe(1)
+    expect(outcome.pollsAfterManualDuringCooldown).toBe(1)
+    expect(outcome.syncCheckResult).toEqual({ source: "github", scheduled: true })
+    expect(outcome.cursorRightAfterTriggerPoll).toBe("gh-poll-3")
+    expect(outcome.storedBulkCount).toBe(230)
+    expect(outcome.gmailCallsBeforeReconnect).toBe(1)
+    expect(outcome.gmailCallsAfterReconnect).toBe(2)
   })
 })

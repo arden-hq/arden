@@ -145,7 +145,7 @@ describe("Linear GraphQL notifications adapter and preset OAuth token reuse", ()
     expect(item).toEqual({
       source: "linear",
       account: "linear",
-      externalId: "ln-2@2026-12-07T10:05:00.000Z",
+      externalId: "ln-2",
       threadKey: "ENG-42",
       title: "ENG-42: Ship signal switches",
       sender: "Sam Lee",
@@ -228,5 +228,104 @@ describe("Linear GraphQL notifications adapter and preset OAuth token reuse", ()
     expect(error.kind).toBe("rate_limit")
     expect(error.retryAfterMs).toBeGreaterThan(80_000)
     expect(error.retryAfterMs).toBeLessThanOrEqual(95_000)
+  })
+
+  it("classifies HTTP 400 RATELIMITED with x-ratelimit-requests-reset as rate_limit and drains pages before advancing watermark", async () => {
+    const resetAtMs = Date.now() + 65_000
+    const rateErr = await Effect.runPromise(
+      fetchLinearNotifications({
+        token: "lin_token",
+        since: "2026-12-07T10:00:00.000Z",
+        fetch: async () =>
+          new Response(
+            JSON.stringify({
+              errors: [
+                {
+                  message: "Too many requests",
+                  extensions: { code: "RATELIMITED" }
+                }
+              ]
+            }),
+            {
+              status: 400,
+              headers: {
+                "x-ratelimit-requests-remaining": "0",
+                "x-ratelimit-requests-reset": String(resetAtMs)
+              }
+            }
+          )
+      }).pipe(Effect.flip)
+    )
+    expect(rateErr.kind).toBe("rate_limit")
+    expect(rateErr.retryAfterMs).toBeGreaterThan(55_000)
+    expect(rateErr.retryAfterMs).toBeLessThanOrEqual(70_000)
+
+    const pageFetcher: typeof globalThis.fetch = async (_url, init) => {
+      const payload = JSON.parse(String(init?.body ?? "{}")) as {
+        readonly variables?: { readonly after?: string }
+      }
+      if (payload.variables?.after === undefined) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              notifications: {
+                pageInfo: { hasNextPage: true, endCursor: "c-page-2" },
+                nodes: [
+                  {
+                    id: "ln-new",
+                    type: "issueMention",
+                    updatedAt: "2026-12-07T10:20:00.000Z"
+                  }
+                ]
+              }
+            }
+          }),
+          { status: 200 }
+        )
+      }
+      return new Response(
+        JSON.stringify({
+          data: {
+            notifications: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [
+                {
+                  id: "ln-older-unread",
+                  type: "issueMention",
+                  updatedAt: "2026-12-07T10:10:00.000Z"
+                }
+              ]
+            }
+          }
+        }),
+        { status: 200 }
+      )
+    }
+
+    const batch1 = await Effect.runPromise(
+      fetchLinearNotifications({
+        token: "lin_token",
+        since: "2026-12-07T10:00:00.000Z",
+        maxPages: 1,
+        fetch: pageFetcher
+      })
+    )
+    expect(batch1.hasMore).toBe(true)
+    expect(batch1.since).toBe("2026-12-07T10:00:00.000Z")
+    expect(batch1.items.map((item) => item.externalId)).toEqual(["ln-new"])
+
+    const batch2 = await Effect.runPromise(
+      fetchLinearNotifications({
+        token: "lin_token",
+        cursor: batch1.cursor,
+        since: batch1.since,
+        maxPages: 1,
+        fetch: pageFetcher
+      })
+    )
+    expect(batch2.hasMore).toBe(false)
+    expect(batch2.cursor).toBeUndefined()
+    expect(batch2.since).toBe("2026-12-07T10:20:00.000Z")
+    expect(batch2.items.map((item) => item.externalId)).toEqual(["ln-older-unread"])
   })
 })

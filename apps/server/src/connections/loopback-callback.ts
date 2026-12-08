@@ -16,7 +16,9 @@ export const LOOPBACK_HOST = {
 export type LoopbackHost = (typeof LOOPBACK_HOST)[keyof typeof LOOPBACK_HOST]
 
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(Object.values(LOOPBACK_HOST))
-const OPTIONAL_IPV6_ERROR_CODES = new Set(["EAFNOSUPPORT", "EADDRNOTAVAIL", "EPROTONOSUPPORT"])
+const IPV6_UNAVAILABLE_ERROR_CODES = new Set(["EAFNOSUPPORT", "EADDRNOTAVAIL", "EPROTONOSUPPORT"])
+const OPTIONAL_IPV6_ERROR_CODES = new Set([...IPV6_UNAVAILABLE_ERROR_CODES, "EADDRINUSE"])
+const MAX_EPHEMERAL_IPV6_RETRIES = 3
 
 export const isLoopbackMethod = (method: string | undefined): method is "GET" => method === "GET"
 
@@ -29,6 +31,8 @@ export interface LoopbackRequest {
 export interface LoopbackListener {
   readonly port: number
   readonly redirectUri: string
+  readonly ipv6Bound: boolean
+  readonly ensureIpv6: () => Promise<void>
   readonly close: () => Promise<void>
 }
 
@@ -87,6 +91,52 @@ export const loopbackRedirectUri = (
   host: LoopbackHost = LOOPBACK_HOST.ipv4
 ): string => `http://${requireLoopbackHost(host)}:${port}${path}`
 
+const bindIpv4AndOptionalIpv6 = async ({
+  numericPort,
+  requireIpv6,
+  tryIpv6,
+  handleRequest
+}: {
+  readonly numericPort: number
+  readonly requireIpv6: boolean
+  readonly tryIpv6: boolean
+  readonly handleRequest: (request: IncomingMessage, response: ServerResponse) => void
+}): Promise<{
+  readonly boundPort: number
+  readonly ipv4Server: Server
+  readonly ipv6Server: Server | undefined
+}> => {
+  const maxAttempts = numericPort === 0 && requireIpv6 ? MAX_EPHEMERAL_IPV6_RETRIES : 1
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const ipv4Server = createServer(handleRequest)
+    await bindServer(ipv4Server, { port: numericPort, host: "127.0.0.1" })
+    const address = ipv4Server.address()
+    if (address === null || typeof address === "string") {
+      await closeServer(ipv4Server)
+      throw new Error("Loopback callback could not start")
+    }
+    const boundPort = address.port
+    if (!tryIpv6) return { boundPort, ipv4Server, ipv6Server: undefined }
+
+    const ipv6Server = createServer(handleRequest)
+    try {
+      await bindServer(ipv6Server, { port: boundPort, host: "::1", ipv6Only: true })
+      return { boundPort, ipv4Server, ipv6Server }
+    } catch (cause) {
+      const code = errorCode(cause)
+      if (code !== undefined && IPV6_UNAVAILABLE_ERROR_CODES.has(code)) {
+        return { boundPort, ipv4Server, ipv6Server: undefined }
+      }
+      if (!requireIpv6 && code !== undefined && OPTIONAL_IPV6_ERROR_CODES.has(code)) {
+        return { boundPort, ipv4Server, ipv6Server: undefined }
+      }
+      await closeServer(ipv4Server)
+      if (attempt + 1 >= maxAttempts || code !== "EADDRINUSE") throw cause
+    }
+  }
+  throw new Error("Loopback callback could not start")
+}
+
 export const listenLoopback = async ({
   port,
   path,
@@ -132,32 +182,38 @@ export const listenLoopback = async ({
     })()
   }
 
-  const ipv4Server = createServer(handleRequest)
-  await bindServer(ipv4Server, { port: numericPort, host: "127.0.0.1" })
-  const address = ipv4Server.address()
-  if (address === null || typeof address === "string") {
-    await closeServer(ipv4Server)
-    throw new Error("Loopback callback could not start")
-  }
-  boundPort = address.port
+  const bound = await bindIpv4AndOptionalIpv6({
+    numericPort,
+    requireIpv6: resolvedHost === LOOPBACK_HOST.localhost,
+    tryIpv6: acceptedHosts.has(LOOPBACK_HOST.localhost),
+    handleRequest
+  })
+  boundPort = bound.boundPort
 
-  const servers: Array<Server> = [ipv4Server]
-  if (acceptedHosts.has(LOOPBACK_HOST.localhost)) {
-    const ipv6Server = createServer(handleRequest)
-    try {
-      await bindServer(ipv6Server, { port: boundPort, host: "::1", ipv6Only: true })
-      servers.push(ipv6Server)
-    } catch (cause) {
-      const code = errorCode(cause)
-      if (code === undefined || !OPTIONAL_IPV6_ERROR_CODES.has(code)) {
-        await closeServer(ipv4Server)
-        throw cause
-      }
-    }
+  const servers: Array<Server> = [bound.ipv4Server]
+  let ipv6Bound = false
+  if (bound.ipv6Server !== undefined) {
+    servers.push(bound.ipv6Server)
+    ipv6Bound = true
   }
 
   if (onError !== undefined) {
     for (const server of servers) server.on("error", onError)
+  }
+
+  const ensureIpv6 = async (): Promise<void> => {
+    if (ipv6Bound || !acceptedHosts.has(LOOPBACK_HOST.localhost)) return
+    const ipv6Server = createServer(handleRequest)
+    try {
+      await bindServer(ipv6Server, { port: boundPort, host: "::1", ipv6Only: true })
+      if (onError !== undefined) ipv6Server.on("error", onError)
+      servers.push(ipv6Server)
+      ipv6Bound = true
+    } catch (cause) {
+      const code = errorCode(cause)
+      if (code !== undefined && IPV6_UNAVAILABLE_ERROR_CODES.has(code)) return
+      throw cause
+    }
   }
 
   const close = async (): Promise<void> => {
@@ -167,6 +223,10 @@ export const listenLoopback = async ({
   return {
     port: boundPort,
     redirectUri: loopbackRedirectUri(boundPort, path, resolvedHost),
+    get ipv6Bound() {
+      return ipv6Bound
+    },
+    ensureIpv6,
     close
   }
 }

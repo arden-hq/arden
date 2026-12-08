@@ -253,4 +253,163 @@ describe("signal event switches and safe re-baseline", () => {
       ]
     })
   })
+
+  it("guards saveFetch against clearing a newer needs_baseline, skips clock switches, preserves explicit ON accounts on global toggle, and escapes LIKE wildcards", async () => {
+    const result = await withTempDatabase(
+      Effect.gen(function* () {
+        const switches = yield* SignalSwitchStore
+        const items = yield* ConnectionItemStore
+
+        yield* items.saveFetch({
+          source: "gmail",
+          account: "acct_1",
+          cursor: "g-1",
+          pollAfter: undefined,
+          since: undefined,
+          advanceWatchedFrom: true,
+          items: []
+        })
+        yield* items.saveFetch({
+          source: "gmail",
+          account: "acctX1",
+          cursor: "g-2",
+          pollAfter: undefined,
+          since: undefined,
+          advanceWatchedFrom: true,
+          items: []
+        })
+        yield* items.saveFetch({
+          source: "calendar",
+          account: "acct_1:primary",
+          cursor: "c-1",
+          pollAfter: undefined,
+          since: undefined,
+          advanceWatchedFrom: true,
+          items: []
+        })
+        yield* items.saveFetch({
+          source: "calendar",
+          account: "acctX1:primary",
+          cursor: "c-2",
+          pollAfter: undefined,
+          since: undefined,
+          advanceWatchedFrom: true,
+          items: []
+        })
+
+        yield* switches.setEventEnabled({ eventType: "event_approaching", enabled: false })
+        yield* switches.setEventEnabled({ eventType: "event_approaching", enabled: true })
+        const calAfterClockToggle = yield* items.cursor("calendar", "acct_1:primary")
+
+        yield* switches.setEventEnabled({
+          eventType: "calendar.changed",
+          account: "acct_1",
+          enabled: false
+        })
+        yield* switches.setEventEnabled({
+          eventType: "calendar.changed",
+          account: "acct_1",
+          enabled: true
+        })
+        const calUnderscore = yield* items.cursor("calendar", "acct_1:primary")
+        const calWildcardSibling = yield* items.cursor("calendar", "acctX1:primary")
+
+        yield* switches.setEventEnabled({ eventType: "email.received", enabled: false })
+        yield* switches.setEventEnabled({
+          eventType: "email.received",
+          account: "acct_1",
+          enabled: true
+        })
+        yield* items.saveFetch({
+          source: "gmail",
+          account: "acct_1",
+          cursor: "g-1-rebaselined",
+          pollAfter: undefined,
+          since: undefined,
+          advanceWatchedFrom: true,
+          items: []
+        })
+        yield* switches.setEventEnabled({ eventType: "email.received", enabled: true })
+        const explicitOnCursor = yield* items.cursor("gmail", "acct_1")
+        const inheritedCursor = yield* items.cursor("gmail", "acctX1")
+
+        const stalePollInsert = yield* items.saveFetch({
+          source: "gmail",
+          account: "acctX1",
+          cursor: "g-2-stale-poll",
+          pollAfter: undefined,
+          since: undefined,
+          advanceWatchedFrom: false,
+          expectedNeedsBaseline: false,
+          expectedWatchedFrom: undefined,
+          items: [
+            {
+              source: "gmail",
+              account: "acctX1",
+              externalId: "stale-item",
+              threadKey: "t-stale",
+              title: "Stale pre-toggle poll item",
+              sender: "x@example.com",
+              receivedAt: "2099-01-01T00:00:00.000Z",
+              snippet: "Should not clear needs_baseline",
+              detail: undefined
+            }
+          ]
+        })
+        const cursorAfterStalePoll = yield* items.cursor("gmail", "acctX1")
+
+        const staleBaselineInsert = yield* items.saveFetch({
+          source: "gmail",
+          account: "acctX1",
+          cursor: "g-2-stale-baseline",
+          pollAfter: undefined,
+          since: undefined,
+          advanceWatchedFrom: true,
+          expectedNeedsBaseline: true,
+          expectedWatchedFrom: "1999-01-01T00:00:00.000Z",
+          items: []
+        })
+        const cursorAfterStaleBaseline = yield* items.cursor("gmail", "acctX1")
+
+        yield* items.saveFetch({
+          source: "gmail",
+          account: "acctX1",
+          cursor: "g-2-fresh-baseline",
+          pollAfter: undefined,
+          since: undefined,
+          advanceWatchedFrom: true,
+          expectedNeedsBaseline: true,
+          expectedWatchedFrom: inheritedCursor?.watchedFrom,
+          items: []
+        })
+        const cursorAfterMatchingBaseline = yield* items.cursor("gmail", "acctX1")
+
+        return {
+          calNeedsBaselineAfterClockToggle: calAfterClockToggle?.needsBaseline,
+          calUnderscoreNeedsBaseline: calUnderscore?.needsBaseline,
+          calWildcardSiblingNeedsBaseline: calWildcardSibling?.needsBaseline,
+          explicitOnNeedsBaseline: explicitOnCursor?.needsBaseline,
+          inheritedNeedsBaseline: inheritedCursor?.needsBaseline,
+          stalePollInsert,
+          needsBaselineAfterStalePoll: cursorAfterStalePoll?.needsBaseline,
+          staleBaselineInsert,
+          needsBaselineAfterStaleBaseline: cursorAfterStaleBaseline?.needsBaseline,
+          needsBaselineAfterMatchingBaseline: cursorAfterMatchingBaseline?.needsBaseline
+        }
+      })
+    )
+
+    expect(result).toEqual({
+      calNeedsBaselineAfterClockToggle: false,
+      calUnderscoreNeedsBaseline: true,
+      calWildcardSiblingNeedsBaseline: false,
+      explicitOnNeedsBaseline: false,
+      inheritedNeedsBaseline: true,
+      stalePollInsert: { inserted: 0 },
+      needsBaselineAfterStalePoll: true,
+      staleBaselineInsert: { inserted: 0 },
+      needsBaselineAfterStaleBaseline: true,
+      needsBaselineAfterMatchingBaseline: false
+    })
+  })
 })

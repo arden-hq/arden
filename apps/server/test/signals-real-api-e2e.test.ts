@@ -323,7 +323,7 @@ describe("simulated real-API adapters: GitLab, Sentry, Vercel, Stripe, Linear, G
       })
     )
     expect(base.items).toEqual([])
-    expect(base.cursor).toBe(String(VERCEL_T0))
+    expect(base.since).toBe(new Date(VERCEL_T0).toISOString())
 
     phase = "poll"
     const polled = await Effect.runPromise(
@@ -335,9 +335,10 @@ describe("simulated real-API adapters: GitLab, Sentry, Vercel, Stripe, Linear, G
         fetch: fetcher
       })
     )
-    expect(requestedUrls[1]).toContain(`since=${VERCEL_T0}`)
+    const pollSinceParam = Number(new URL(requestedUrls[1] ?? "").searchParams.get("since"))
+    expect(pollSinceParam).toBeLessThanOrEqual(VERCEL_T0)
     expect(polled.items).toHaveLength(2)
-    expect(polled.cursor).toBe(String(VERCEL_T2))
+    expect(polled.since).toBe(new Date(VERCEL_T2).toISOString())
 
     const errItem = polled.items.find((item) => item.externalId === "dpl_err@ERROR")
     const readyItem = polled.items.find((item) => item.externalId === "dpl_ready@READY")
@@ -412,7 +413,7 @@ describe("simulated real-API adapters: GitLab, Sentry, Vercel, Stripe, Linear, G
       })
     )
     expect(base.items).toEqual([])
-    expect(base.cursor).toBe(String(STRIPE_U0))
+    expect(base.since).toBe(new Date(STRIPE_U0 * 1_000).toISOString())
     expect(requestedUrls[0]?.searchParams.getAll("types[]")).toEqual([
       ...STRIPE_ACTIONABLE_EVENT_TYPES
     ])
@@ -427,9 +428,9 @@ describe("simulated real-API adapters: GitLab, Sentry, Vercel, Stripe, Linear, G
         fetch: fetcher
       })
     )
-    expect(requestedUrls[1]?.searchParams.get("created[gt]")).toBe(String(STRIPE_U0))
+    expect(requestedUrls[1]?.searchParams.get("created[gte]")).toBe(String(STRIPE_U0))
     expect(polled.items).toHaveLength(2)
-    expect(polled.cursor).toBe(String(STRIPE_U2))
+    expect(polled.since).toBe(new Date(STRIPE_U2 * 1_000).toISOString())
 
     const dispute = polled.items[0]
     if (dispute === undefined) throw new Error("expected stripe dispute item")

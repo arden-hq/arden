@@ -379,13 +379,19 @@ export const makeMcpRuntime = ({
     )
   }
 
+  const latestConfig = (fallback: McpStoredServer): McpStoredServer => {
+    if (!bundledTitles.has(fallback.name)) return fallback
+    return runtimes.get(fallback.name)?.config ?? fallback
+  }
+
   const reconnectAfterLoss = (active: RuntimeEntry): void => {
+    const config = latestConfig(active.config)
     const attempt = active.retryAttempt + 1
     if (!canReconnect(attempt)) {
       const local = active.transport instanceof McpStdioTransport ? active.transport : undefined
       const diagnostics = local?.stderrTail()
       publish(
-        emptyEntry(active.config, active.generation, "failed", attempt, {
+        emptyEntry(config, active.generation, "failed", attempt, {
           detail:
             local === undefined
               ? publicFailure("failed")
@@ -396,11 +402,11 @@ export const makeMcpRuntime = ({
       return
     }
     const retryTimer = after(reconnectDelayMs(attempt), () => {
-      void connect(active.config, { status: "reconnecting", retryAttempt: attempt }).catch(
+      void connect(latestConfig(config), { status: "reconnecting", retryAttempt: attempt }).catch(
         () => undefined
       )
     })
-    publish(emptyEntry(active.config, active.generation, "reconnecting", attempt, { retryTimer }))
+    publish(emptyEntry(config, active.generation, "reconnecting", attempt, { retryTimer }))
   }
 
   const superseded = (name: string, generation: number): RuntimeEntry | undefined => {
@@ -412,15 +418,17 @@ export const makeMcpRuntime = ({
   }
 
   const connectNow = async (
-    config: McpStoredServer,
+    initialConfig: McpStoredServer,
     { status = "starting", retryAttempt = 0, refreshPath = false }: ConnectOptions = {}
   ): Promise<RuntimeEntry> => {
+    let config = latestConfig(initialConfig)
     if (shuttingDown) return requireRuntime(config.name, "reconnect")
     const previous = runtimes.get(config.name)
     previous?.retryTimer?.cancel()
     const generation = nextGeneration++
     publish(emptyEntry(config, generation, config.enabled ? status : "disabled", retryAttempt))
     await closeMcpClient(previous)
+    config = latestConfig(config)
     if (!config.enabled) return requireRuntime(config.name, "reconnect")
 
     let authorizationUrl: URL | undefined
@@ -429,6 +437,7 @@ export const makeMcpRuntime = ({
       await assertMcpSignInSetUp(config, vault)
       const tokenIdentity = usesPresetToken(config) ? await tokenAuth.identify() : undefined
       const transportSecrets = await secrets.read(config)
+      config = latestConfig(config)
       const channel = new McpChannel(config.transport.type)
       const transport = await makeMcpTransport(config, {
         ...(vault === undefined ? {} : { vault }),
@@ -445,6 +454,7 @@ export const makeMcpRuntime = ({
       channel.attach(transport)
       const client = makeMcpClient()
       closable = { client, transport }
+      config = latestConfig(config)
       publish(emptyEntry(config, generation, status, retryAttempt, { client, transport, channel }))
       await connectMcpClient(
         client,
@@ -480,6 +490,7 @@ export const makeMcpRuntime = ({
         await closeMcpClient({ client, transport })
         return replaced
       }
+      config = latestConfig(config)
       assertToolNamesUnclaimed(config.name, tools)
       const connected = publish(
         emptyEntry(config, generation, "connected", 0, {
@@ -540,6 +551,7 @@ export const makeMcpRuntime = ({
       await closeMcpClient(closable)
       const replaced = superseded(config.name, generation)
       if (replaced !== undefined) return replaced
+      config = latestConfig(config)
       const fatal = fatalConnectFailure(cause, config, local)
       if (fatal !== undefined) {
         if (fatal.kind === "credential_unavailable") accountIdentities.set(config.name, null)
@@ -563,7 +575,9 @@ export const makeMcpRuntime = ({
       if (retryMs !== undefined) {
         const nextAttempt = retryAttempt + 1
         const retryTimer = after(retryMs, () => {
-          void connect(config, { status, retryAttempt: nextAttempt }).catch(() => undefined)
+          void connect(latestConfig(config), { status, retryAttempt: nextAttempt }).catch(
+            () => undefined
+          )
         })
         return publish(emptyEntry(config, generation, status, nextAttempt, { ...diag, retryTimer }))
       }
@@ -589,9 +603,11 @@ export const makeMcpRuntime = ({
       const current = runtimes.get(config.name)
       if (current === undefined)
         throw mcpError("reconnect", "not_found", "MCP server was removed before connecting")
-      return current.config !== config || !config.enabled
-        ? Promise.resolve(current)
-        : connectNow(config, options)
+      const isBundledServer = bundledTitles.has(config.name)
+      if ((!isBundledServer && current.config !== config) || !current.config.enabled) {
+        return Promise.resolve(current)
+      }
+      return connectNow(isBundledServer ? current.config : config, options)
     })
 
   const reset = (config: McpStoredServer, status: RuntimeStatus): RuntimeEntry =>

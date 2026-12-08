@@ -1,3 +1,8 @@
+import {
+  APPLE_APP_MODE,
+  DEFAULT_APPLE_APP_MODES,
+  type AppleAppModes
+} from "@arden-hq/protocol/apple-apps"
 import { SIGNAL_ERROR_KIND, SIGNAL_SOURCE } from "@arden-hq/protocol/signals"
 import { PLATFORM } from "@arden-hq/std/process"
 import { clipLine } from "@arden-hq/std/text"
@@ -26,13 +31,13 @@ const DEFAULT_LIMIT = 50
 const AppleMessageSinceRowSchema = Schema.Struct({
   rowid: Schema.Int,
   guid: Schema.optionalKey(Schema.String),
-  chat_ref: Schema.String,
+  chat_ref: Schema.optionalKey(Schema.NullOr(Schema.String)),
   chat_name: Schema.optionalKey(Schema.NullOr(Schema.String)),
   is_group: Schema.Boolean,
   sender: Schema.optionalKey(Schema.NullOr(Schema.String)),
   sender_name: Schema.optionalKey(Schema.NullOr(Schema.String)),
   text: Schema.String,
-  timestamp: Schema.String,
+  timestamp: Schema.optionalKey(Schema.NullOr(Schema.String)),
   attachments_count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   is_reaction: Schema.Boolean
 })
@@ -142,6 +147,7 @@ export const makeArdenAppleMessagesReader = (options?: {
   readonly helperPath?: string | undefined
   readonly platform?: NodeJS.Platform
   readonly isAllowed?: () => Effect.Effect<boolean>
+  readonly readModes?: () => Effect.Effect<AppleAppModes | undefined>
 }): AppleMessagesReader => {
   const platform = options?.platform ?? process.platform
   const resolveHelper = (): string | undefined => {
@@ -161,28 +167,64 @@ export const makeArdenAppleMessagesReader = (options?: {
     }
     return Effect.succeed(helper)
   }
+  const resolveModesArg = (): Effect.Effect<ReadonlyArray<string>> => {
+    if (options?.readModes !== undefined) {
+      return options
+        .readModes()
+        .pipe(Effect.map((modes) => ["--modes", JSON.stringify(modes ?? DEFAULT_APPLE_APP_MODES)]))
+    }
+    const allowedEffect =
+      options?.isAllowed === undefined ? Effect.succeed(true) : options.isAllowed()
+    return allowedEffect.pipe(
+      Effect.map((allowed) => [
+        "--modes",
+        JSON.stringify(
+          allowed
+            ? { ...DEFAULT_APPLE_APP_MODES, messages: APPLE_APP_MODE.read }
+            : DEFAULT_APPLE_APP_MODES
+        )
+      ])
+    )
+  }
 
   return {
     isEnabled: () => {
       if (platform !== PLATFORM.darwin || resolveHelper() === undefined)
         return Effect.succeed(false)
-      return options?.isAllowed === undefined ? Effect.succeed(true) : options.isAllowed()
+      if (options?.isAllowed !== undefined) return options.isAllowed()
+      if (options?.readModes !== undefined) {
+        return options
+          .readModes()
+          .pipe(Effect.map((modes) => modes !== undefined && modes.messages !== APPLE_APP_MODE.off))
+      }
+      return Effect.succeed(true)
     },
     head: () =>
       requireHelper().pipe(
-        Effect.flatMap((helper) => runHelper(helper, ["messages", "since", "--head"]))
+        Effect.flatMap((helper) =>
+          resolveModesArg().pipe(
+            Effect.flatMap((modesArg) =>
+              runHelper(helper, ["messages", "since", "--head", ...modesArg])
+            )
+          )
+        )
       ),
     since: (rowid, limit) =>
       requireHelper().pipe(
         Effect.flatMap((helper) =>
-          runHelper(helper, [
-            "messages",
-            "since",
-            "--rowid",
-            String(rowid),
-            "--limit",
-            String(limit)
-          ])
+          resolveModesArg().pipe(
+            Effect.flatMap((modesArg) =>
+              runHelper(helper, [
+                "messages",
+                "since",
+                "--rowid",
+                String(rowid),
+                "--limit",
+                String(limit),
+                ...modesArg
+              ])
+            )
+          )
         )
       )
   }
@@ -193,7 +235,17 @@ const fallbackMessageText = (msg: AppleMessageSinceRow): string => {
   return msg.is_reaction ? "Reacted to a message" : ""
 }
 
-const mapMessageToItem = (msg: AppleMessageSinceRow): FetchedConnectionItem => {
+const mapMessageToItem = (msg: AppleMessageSinceRow): FetchedConnectionItem | undefined => {
+  const chatRef = msg.chat_ref?.trim()
+  const timestamp = msg.timestamp?.trim()
+  if (
+    chatRef === undefined ||
+    chatRef.length === 0 ||
+    timestamp === undefined ||
+    timestamp.length === 0
+  ) {
+    return undefined
+  }
   const chatName = msg.chat_name ?? undefined
   const senderName = msg.sender_name ?? undefined
   const senderHandle = msg.sender ?? undefined
@@ -206,14 +258,14 @@ const mapMessageToItem = (msg: AppleMessageSinceRow): FetchedConnectionItem => {
     source: "imessage",
     account: IMESSAGE_ACCOUNT,
     externalId: String(msg.rowid),
-    threadKey: msg.chat_ref,
+    threadKey: chatRef,
     title: clipLine(redactText(chatName ?? senderName ?? senderHandle ?? "iMessage", 300), 300),
     sender: clipLine(sender, 200),
-    receivedAt: msg.timestamp,
+    receivedAt: timestamp,
     snippet: redactText(rawSnippet, 280),
     detail: {
       rowid: msg.rowid,
-      chat_ref: msg.chat_ref,
+      chat_ref: chatRef,
       is_group: msg.is_group,
       ...(senderHandle === undefined ? {} : { handle: senderHandle }),
       ...(msg.attachments_count > 0 ? { attachments_count: msg.attachments_count } : {}),
@@ -268,7 +320,10 @@ export const imessageSignalAdapter: SignalSourceAdapter<"imessage"> = {
       cursor: String(res.head_rowid),
       since: undefined,
       pollAfter: undefined,
-      items: res.messages.map(mapMessageToItem),
+      items: res.messages.flatMap((msg) => {
+        const item = mapMessageToItem(msg)
+        return item === undefined ? [] : [item]
+      }),
       hasMore: res.more
     }
   }),

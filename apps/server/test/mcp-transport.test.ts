@@ -663,6 +663,68 @@ it("handles 127.0.0.1 and localhost OAuth callbacks end-to-end and enforces loop
   }
 })
 
+it("keeps the working 127.0.0.1 listener alive when optional ::1 hits EADDRINUSE and only requires ::1 for localhost", async () => {
+  const ipv6Blocker = createServer((_req, res) => res.writeHead(200).end("blocker"))
+  let blockedPort: number | undefined
+  try {
+    await new Promise<void>((resolve, reject) => {
+      ipv6Blocker.once("error", reject)
+      ipv6Blocker.listen({ port: 0, host: "::1", ipv6Only: true }, () => {
+        ipv6Blocker.off("error", reject)
+        resolve()
+      })
+    })
+    const address = ipv6Blocker.address()
+    if (address !== null && typeof address !== "string") blockedPort = address.port
+  } catch {
+    return
+  }
+  if (blockedPort === undefined) return
+
+  const callbacks = new McpOAuthCallbacks({ port: blockedPort })
+  const completed: Array<string> = []
+  try {
+    await callbacks.start(MCP_OAUTH_LOOPBACK_HOST.ipv4)
+    expect(callbacks.port).toBe(blockedPort)
+
+    callbacks.register(
+      "state-ipv4-only",
+      "ipv4-provider",
+      async (code) => {
+        completed.push(code)
+      },
+      async () => undefined,
+      MCP_OAUTH_LOOPBACK_HOST.ipv4
+    )
+
+    const ipv4Res = await fetch(
+      `http://127.0.0.1:${blockedPort}/mcp/oauth/callback?state=state-ipv4-only&code=ok-ipv4`
+    )
+    expect(ipv4Res.status).toBe(200)
+    expect(completed).toEqual(["ok-ipv4"])
+
+    await expect(callbacks.start(MCP_OAUTH_LOOPBACK_HOST.localhost)).rejects.toThrow()
+
+    callbacks.register(
+      "state-ipv4-after-localhost-fail",
+      "ipv4-provider",
+      async (code) => {
+        completed.push(code)
+      },
+      async () => undefined,
+      MCP_OAUTH_LOOPBACK_HOST.ipv4
+    )
+    const stillAlive = await fetch(
+      `http://127.0.0.1:${blockedPort}/mcp/oauth/callback?state=state-ipv4-after-localhost-fail&code=still-alive`
+    )
+    expect(stillAlive.status).toBe(200)
+    expect(completed).toEqual(["ok-ipv4", "still-alive"])
+  } finally {
+    await callbacks.close()
+    await new Promise<void>((resolve) => ipv6Blocker.close(() => resolve()))
+  }
+})
+
 it("exposes all 12 curated MCP presets with valid HTTPS URLs and auth configs", () => {
   const catalog = mcpPresetCatalog()
   expect(catalog.map((preset) => preset.id)).toEqual([

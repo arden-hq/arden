@@ -8,6 +8,7 @@ import {
   SIGNAL_ERROR_KIND,
   SIGNAL_HEALTH_STATUS,
   SIGNAL_LAST_ERROR,
+  SIGNAL_SOURCE,
   SIGNAL_SOURCES,
   SIGNAL_SOURCE_IDS,
   SIGNAL_TIMESTAMP,
@@ -24,7 +25,7 @@ import {
   type SignalTargetHealthWire,
   type SignalTimestampWire
 } from "@arden-hq/protocol/signals"
-import { Context, Effect, Layer, PubSub, Schema, Stream } from "effect"
+import { Context, Deferred, Duration, Effect, Layer, PubSub, Schema, Scope, Stream } from "effect"
 import { GoogleConnections } from "../google/service.js"
 import { McpConnections } from "../mcp/service.js"
 import { AppleAppsStore } from "../persistence/apple-apps/store.js"
@@ -41,8 +42,14 @@ import type { AppleMessagesReader, SignalAvailabilityContext } from "./adapter.j
 import { makeArdenAppleMessagesReader } from "./adapters/imessage.js"
 import { SIGNAL_ADAPTERS } from "./registry.js"
 
+const DEFAULT_MANUAL_POLL_TIMEOUT_MS = 10_000
+
 export type SignalWakeEvent =
-  | { readonly kind: "manual_poll"; readonly source: SignalSource }
+  | {
+      readonly kind: "manual_poll"
+      readonly source: SignalSource
+      readonly done?: Deferred.Deferred<void>
+    }
   | { readonly kind: "switch_changed"; readonly source: SignalSource }
   | { readonly kind: "connection_changed"; readonly source: SignalSource }
   | { readonly kind: "power_resume" }
@@ -61,6 +68,8 @@ export class SignalWakeBus extends Context.Service<
   {
     readonly publish: (event: SignalWakeEvent) => Effect.Effect<void>
     readonly stream: Stream.Stream<SignalWakeEvent>
+    readonly attachRuntime: () => Effect.Effect<void, never, Scope.Scope>
+    readonly hasRuntime: () => boolean
   }
 >()("@arden-hq/server/signals/SignalWakeBus") {}
 
@@ -139,6 +148,29 @@ const pickEarlierIso = (
   return Date.parse(right) < Date.parse(left) ? right : left
 }
 
+const isActiveCursorForSource = (
+  source: SignalSource,
+  cursor: ConnectionCursorRecord,
+  avail: SignalAvailabilityContext
+): boolean => {
+  if (source === SIGNAL_SOURCE.gmail) {
+    return avail.googleAccounts.some(
+      (account) =>
+        account.id === cursor.account &&
+        account.authorizations.some((auth) => auth.service === "gmail")
+    )
+  }
+  if (source === SIGNAL_SOURCE.calendar) {
+    const accountId = cursor.account.split(":", 1)[0]
+    return avail.googleAccounts.some(
+      (account) =>
+        account.id === accountId &&
+        account.authorizations.some((auth) => auth.service === "calendar")
+    )
+  }
+  return true
+}
+
 const buildSourceStatus = (
   source: SignalSource,
   avail: SignalAvailabilityContext,
@@ -151,7 +183,9 @@ const buildSourceStatus = (
   const connected = adapter.available(avail)
   const active =
     effectiveSwitchEnabled(switchMap, spec.eventType) || overrides.some((entry) => entry.enabled)
-  const sourceCursors = cursors.filter((cursor) => cursor.source === source)
+  const sourceCursors = cursors.filter(
+    (cursor) => cursor.source === source && isActiveCursorForSource(source, cursor, avail)
+  )
   const targets: ReadonlyArray<SignalTargetHealthWire> = sourceCursors.map((cursor) => ({
     account: cursor.account,
     status: deriveTargetStatus(cursor, connected, active),
@@ -236,6 +270,7 @@ const indexSwitches = (records: ReadonlyArray<SignalEventSwitchRecord>) => {
 
 export const signalsControlLayer = (options?: {
   readonly appleMessages?: AppleMessagesReader
+  readonly manualPollTimeoutMs?: number
 }): Layer.Layer<
   SignalsService | SignalWakeBus,
   never,
@@ -248,9 +283,11 @@ export const signalsControlLayer = (options?: {
       const appleApps = yield* AppleAppsStore
       const google = yield* GoogleConnections
       const mcp = yield* McpConnections
+      const manualPollTimeoutMs = options?.manualPollTimeoutMs ?? DEFAULT_MANUAL_POLL_TIMEOUT_MS
       const appleMessages =
         options?.appleMessages ??
         makeArdenAppleMessagesReader({
+          readModes: () => appleApps.modes().pipe(Effect.orElseSucceed(() => undefined)),
           isAllowed: () =>
             appleApps.modes().pipe(
               Effect.map((modes) => modes.messages !== APPLE_APP_MODE.off),
@@ -258,10 +295,22 @@ export const signalsControlLayer = (options?: {
             )
         })
       const bus = yield* PubSub.unbounded<SignalWakeEvent>()
+      let activeRuntimes = 0
 
       const wakeBus = SignalWakeBus.of({
         publish: (event) => PubSub.publish(bus, event).pipe(Effect.asVoid),
-        stream: Stream.fromPubSub(bus)
+        stream: Stream.fromPubSub(bus),
+        attachRuntime: () =>
+          Effect.acquireRelease(
+            Effect.sync(() => {
+              activeRuntimes += 1
+            }),
+            () =>
+              Effect.sync(() => {
+                activeRuntimes = Math.max(0, activeRuntimes - 1)
+              })
+          ),
+        hasRuntime: () => activeRuntimes > 0
       })
 
       const availability = Effect.fn("SignalsService.availability")(function* () {
@@ -364,7 +413,15 @@ export const signalsControlLayer = (options?: {
         yield* store
           .clearNextPoll(source)
           .pipe(Effect.mapError(storageError("Could not clear next poll schedule")))
-        yield* wakeBus.publish({ kind: "manual_poll", source })
+        if (wakeBus.hasRuntime()) {
+          const done = yield* Deferred.make<void>()
+          yield* wakeBus.publish({ kind: "manual_poll", source, done })
+          yield* Deferred.await(done).pipe(
+            Effect.timeoutOption(Duration.millis(manualPollTimeoutMs))
+          )
+        } else {
+          yield* wakeBus.publish({ kind: "manual_poll", source })
+        }
         return { source, scheduled: true } satisfies SignalPollTriggerResponseWire
       })
 

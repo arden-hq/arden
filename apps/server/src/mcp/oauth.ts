@@ -416,21 +416,34 @@ export class McpOAuthCallbacks {
     return this.listener?.port
   }
 
-  async start(): Promise<void> {
-    if (this.listener !== undefined) return
-    const run = (this.startPromise ??= this.listen())
+  private activeListener(): LoopbackListener | undefined {
+    return this.listener
+  }
+
+  async start(loopbackHost: McpOAuthLoopbackHost = MCP_OAUTH_LOOPBACK_HOST.ipv4): Promise<void> {
+    const existing = this.activeListener()
+    if (existing !== undefined) {
+      if (loopbackHost === MCP_OAUTH_LOOPBACK_HOST.localhost) await existing.ensureIpv6()
+      return
+    }
+    const run = (this.startPromise ??= this.listen(loopbackHost))
     try {
       await run
     } finally {
       if (this.startPromise === run) this.startPromise = undefined
     }
+    const started = this.activeListener()
+    if (loopbackHost === MCP_OAUTH_LOOPBACK_HOST.localhost && started !== undefined) {
+      await started.ensureIpv6()
+    }
   }
 
-  private async listen(): Promise<void> {
+  private async listen(loopbackHost: McpOAuthLoopbackHost): Promise<void> {
     let listener: LoopbackListener | undefined = undefined
     listener = await listenLoopback({
       port: this.configuredPort,
       path: MCP_OAUTH_CALLBACK_PATH,
+      host: loopbackHost,
       allowedHosts: [LOOPBACK_HOST.ipv4, LOOPBACK_HOST.localhost],
       respond: ({ host, params }) => {
         const state = params.get("state")

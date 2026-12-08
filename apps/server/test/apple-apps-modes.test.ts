@@ -24,6 +24,7 @@ import { APPLE_APPS_SERVER_NAME } from "../src/mcp/apple-apps.js"
 import { McpConnectionError } from "../src/mcp/errors.js"
 import { McpConnections, mcpConnectionsLayer } from "../src/mcp/service.js"
 import { AppleAppsStore } from "../src/persistence/apple-apps/store.js"
+import { ConnectionItemStore } from "../src/persistence/connections/store.js"
 import { APPLE_APPS_SETTINGS_NAMESPACE } from "../src/persistence/sqlite/apple-apps.js"
 import { startServerWithLocalAccess } from "../src/server.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
@@ -403,10 +404,102 @@ describe("Apple Apps per-app mode persistence, MCP enforcement, and HTTP routes"
           "event" in entry &&
           entry.event === "setAppModes"
       )
-      expect(setModeEvents.length).toBeGreaterThanOrEqual(1)
-      expect(setModeEvents[0]).toEqual({
+      expect(setModeEvents).toContainEqual({
         event: "setAppModes",
         params: { modes: { ...DEFAULT_APPLE_APP_MODES, notes: "read" } }
+      })
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it("delivers mode updates made while apple_apps is starting and requests an imessage baseline when Messages transitions from off to read", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "arden-apple-modes-starting-"))
+    const scriptPath = join(directory, "slow-arden-apple.mjs")
+    const tracePath = join(directory, "trace.jsonl")
+    const slowScript = makeFakeAppleMcpScript(tracePath)
+      .replace(
+        'if (req.method === "initialize") {',
+        'if (req.method === "initialize") { setTimeout(() => {'
+      )
+      .replace(
+        'serverInfo: { name: "arden-apple", version: "1" }\n      }\n    })',
+        'serverInfo: { name: "arden-apple", version: "1" }\n      }\n    }) }, 180); return'
+      )
+    await writeFile(scriptPath, slowScript, "utf8")
+    await chmod(scriptPath, 0o755)
+
+    try {
+      const outcome = await withTempDatabase(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const mcp = yield* McpConnections
+            const items = yield* ConnectionItemStore
+
+            yield* items.saveFetch({
+              source: "imessage",
+              account: "local",
+              cursor: "100",
+              pollAfter: undefined,
+              since: undefined,
+              advanceWatchedFrom: true,
+              items: []
+            })
+
+            yield* mcp.appleApps.updateModes({
+              kind: APPLE_APP_MODES_UPDATE.app,
+              app: APPLE_APP.messages,
+              mode: APPLE_APP_MODE.read
+            })
+
+            const imessageCursorAfterEnable = yield* items.cursor("imessage", "local")
+
+            yield* Effect.promise(() =>
+              waitFor(
+                () =>
+                  mcp.bindings().some((binding) => binding.fullName === "mac_messages_read_chat"),
+                "apple_apps connected with messages=read"
+              )
+            )
+            yield* Effect.promise(() =>
+              waitFor(async () => {
+                const text = await readFile(tracePath, "utf8").catch(() => "")
+                return text.includes('"messages":"read"')
+              }, "setAppModes delivered after connect")
+            )
+
+            const trace = (yield* Effect.promise(() => readFile(tracePath, "utf8")))
+              .trim()
+              .split("\n")
+              .filter(Boolean)
+              .map((line): unknown => JSON.parse(line))
+
+            return {
+              needsBaselineAfterEnable: imessageCursorAfterEnable?.needsBaseline,
+              trace
+            }
+          }).pipe(
+            Effect.provide(
+              mcpConnectionsLayer(undefined, {
+                bundled: [
+                  {
+                    name: APPLE_APPS_SERVER_NAME,
+                    title: "Apple Apps",
+                    command: scriptPath,
+                    args: ["mcp"]
+                  }
+                ],
+                appleAppsStatusProbe: () => Effect.succeed(READY_STATUS)
+              })
+            )
+          )
+        )
+      )
+
+      expect(outcome.needsBaselineAfterEnable).toBe(true)
+      expect(outcome.trace).toContainEqual({
+        event: "setAppModes",
+        params: { modes: { ...DEFAULT_APPLE_APP_MODES, messages: "read" } }
       })
     } finally {
       await rm(directory, { recursive: true, force: true })

@@ -186,4 +186,107 @@ describe("GitHub OAuth token reuse and notifications adapter", () => {
       }
     })
   })
+
+  it("classifies GitHub App 401/403 as unavailable and drains pages past maxPages without advancing watermark prematurely", async () => {
+    const app403 = await Effect.runPromise(
+      fetchGitHubNotifications({
+        token: "ghu_app_tok",
+        tokenSource: "app",
+        cursor: undefined,
+        since: undefined,
+        fetch: async () =>
+          new Response(JSON.stringify({ message: "Resource not accessible by integration" }), {
+            status: 403
+          })
+      }).pipe(Effect.flip)
+    )
+    expect(app403.kind).toBe("unavailable")
+    expect(app403.publicMessage).toContain("classic personal access token")
+
+    const app401 = await Effect.runPromise(
+      fetchGitHubNotifications({
+        token: "ghu_app_tok",
+        tokenSource: "app",
+        cursor: undefined,
+        since: undefined,
+        fetch: async () =>
+          new Response(JSON.stringify({ message: "Bad credentials" }), { status: 401 })
+      }).pipe(Effect.flip)
+    )
+    expect(app401.kind).toBe("unavailable")
+    expect(app401.publicMessage).toContain("classic personal access token")
+
+    const pageFetcher: typeof globalThis.fetch = async (input) => {
+      const url = typeof input === "string" || input instanceof URL ? String(input) : input.url
+      if (url.includes("page=2")) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: "n-older",
+              reason: "mention",
+              updated_at: "2026-12-07T11:30:00Z",
+              subject: {
+                title: "Older unread item",
+                url: "https://api.github.com/repos/acme/arden/issues/1",
+                type: "Issue"
+              },
+              repository: { full_name: "acme/arden" }
+            }
+          ]),
+          { status: 200, headers: { "x-poll-interval": "60" } }
+        )
+      }
+      return new Response(
+        JSON.stringify([
+          {
+            id: "n-newer",
+            reason: "mention",
+            updated_at: "2026-12-07T12:00:00Z",
+            subject: {
+              title: "Newer unread item",
+              url: "https://api.github.com/repos/acme/arden/issues/2",
+              type: "Issue"
+            },
+            repository: { full_name: "acme/arden" }
+          }
+        ]),
+        {
+          status: 200,
+          headers: {
+            "x-poll-interval": "60",
+            etag: '"etag-new"',
+            link: '<https://api.github.com/notifications?page=2>; rel="next"'
+          }
+        }
+      )
+    }
+
+    const batch1 = await Effect.runPromise(
+      fetchGitHubNotifications({
+        token: "ghp_pat",
+        tokenSource: "token",
+        cursor: undefined,
+        since: "2026-12-07T11:00:00Z",
+        maxPages: 1,
+        fetch: pageFetcher
+      })
+    )
+    expect(batch1.hasMore).toBe(true)
+    expect(batch1.since).toBe("2026-12-07T11:00:00Z")
+    expect(batch1.items.map((item) => item.externalId)).toEqual(["n-newer@2026-12-07T12:00:00Z"])
+
+    const batch2 = await Effect.runPromise(
+      fetchGitHubNotifications({
+        token: "ghp_pat",
+        tokenSource: "token",
+        cursor: batch1.cursor,
+        since: batch1.since,
+        maxPages: 1,
+        fetch: pageFetcher
+      })
+    )
+    expect(batch2.hasMore).toBe(false)
+    expect(batch2.since).toBe("2026-12-07T12:00:00Z")
+    expect(batch2.items.map((item) => item.externalId)).toEqual(["n-older@2026-12-07T11:30:00Z"])
+  })
 })

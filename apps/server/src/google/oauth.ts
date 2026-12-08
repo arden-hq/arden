@@ -321,13 +321,15 @@ export const makeGoogleOAuth = ({
   clientConfiguration,
   fetcher,
   endpoints,
-  now
+  now,
+  onConnected
 }: {
   readonly store: GoogleAccountStore
   readonly clientConfiguration: ReturnType<typeof createGoogleClientConfiguration>
   readonly fetcher: typeof globalThis.fetch
   readonly endpoints: GoogleEndpoints
   readonly now: () => number
+  readonly onConnected?: (service: GoogleServiceId) => void
 }): GoogleOAuth => {
   const pending = new Map<GoogleServiceId, PendingAuthorization>()
 
@@ -433,6 +435,7 @@ export const makeGoogleOAuth = ({
         accounts: [...state.accounts.filter((account) => account.id !== id), nextAccount]
       })
     })
+    onConnected?.(service)
   }
 
   return {

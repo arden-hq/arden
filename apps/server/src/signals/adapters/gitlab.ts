@@ -18,7 +18,7 @@ import {
 const GITLAB_ACCOUNT = "gitlab"
 const DEFAULT_GITLAB_BASE_URL = "https://gitlab.com"
 const REQUEST_TIMEOUT_MS = 15_000
-const MAX_PAGES = 3
+const DEFAULT_MAX_PAGES = 10
 
 const opt = Schema.optionalKey
 const nullStr = Schema.NullOr(Schema.String)
@@ -62,13 +62,19 @@ const GitLabTodoSchema = Schema.Struct({
 const GitLabCursorSchema = Schema.fromJsonString(
   Schema.Struct({
     createdAt: Schema.String,
-    lastId: opt(Schema.Number)
+    lastId: opt(Schema.Number),
+    nextPage: opt(Schema.Number),
+    pendingCreatedAt: opt(Schema.String),
+    pendingLastId: opt(Schema.Number)
   })
 )
 
 interface GitLabCursor {
   readonly createdAt: string | undefined
   readonly lastId: number | undefined
+  readonly nextPage: number | undefined
+  readonly pendingCreatedAt: string | undefined
+  readonly pendingLastId: number | undefined
 }
 
 const stripTrailingSlash = (value: string): string => value.replace(/\/+$/u, "")
@@ -77,20 +83,44 @@ const parseGitLabCursor = (raw: string | undefined, since: string | undefined): 
   if (raw !== undefined && raw.trim() !== "") {
     const decoded = Option.getOrUndefined(Schema.decodeUnknownOption(GitLabCursorSchema)(raw))
     if (decoded !== undefined) {
-      return { createdAt: decoded.createdAt, lastId: decoded.lastId }
+      return {
+        createdAt: decoded.createdAt,
+        lastId: decoded.lastId,
+        nextPage: decoded.nextPage,
+        pendingCreatedAt: decoded.pendingCreatedAt,
+        pendingLastId: decoded.pendingLastId
+      }
     }
-    return { createdAt: raw, lastId: undefined }
+    return {
+      createdAt: raw,
+      lastId: undefined,
+      nextPage: undefined,
+      pendingCreatedAt: undefined,
+      pendingLastId: undefined
+    }
   }
-  return { createdAt: since, lastId: undefined }
+  return {
+    createdAt: since,
+    lastId: undefined,
+    nextPage: undefined,
+    pendingCreatedAt: undefined,
+    pendingLastId: undefined
+  }
 }
 
 const serializeGitLabCursor = (cursor: {
   readonly createdAt: string
   readonly lastId: number | undefined
+  readonly nextPage?: number | undefined
+  readonly pendingCreatedAt?: string | undefined
+  readonly pendingLastId?: number | undefined
 }): string =>
   JSON.stringify({
     createdAt: cursor.createdAt,
-    ...(cursor.lastId === undefined ? {} : { lastId: cursor.lastId })
+    ...(cursor.lastId === undefined ? {} : { lastId: cursor.lastId }),
+    ...(cursor.nextPage === undefined ? {} : { nextPage: cursor.nextPage }),
+    ...(cursor.pendingCreatedAt === undefined ? {} : { pendingCreatedAt: cursor.pendingCreatedAt }),
+    ...(cursor.pendingLastId === undefined ? {} : { pendingLastId: cursor.pendingLastId })
   })
 
 const words = (value: string): string =>
@@ -147,21 +177,22 @@ const pollAfterFromHeaders = (headers: Headers, nowMs: number): string | undefin
   return resetMs === undefined ? undefined : iso(nowMs + resetMs)
 }
 
-const classifyGitLabResponseError = (response: Response, nowMs: number): SignalFetchError => {
-  if (response.status === 401) {
-    return new SignalFetchError({
-      source: SIGNAL_SOURCE.gitlab,
-      kind: SIGNAL_ERROR_KIND.auth,
-      publicMessage: "GitLab authorization expired. Reconnect GitLab in Settings."
-    })
-  }
-  if (response.status === 403) {
-    return new SignalFetchError({
-      source: SIGNAL_SOURCE.gitlab,
-      kind: SIGNAL_ERROR_KIND.permission,
-      publicMessage: "GitLab authorization does not allow reading to-dos."
-    })
-  }
+const isScopeIncompatibility = (headers: Headers, bodyText: string): boolean => {
+  const wwwAuth = (headers.get("www-authenticate") ?? "").toLowerCase()
+  const lowerBody = bodyText.toLowerCase()
+  return (
+    wwwAuth.includes("insufficient_scope") ||
+    lowerBody.includes("insufficient_scope") ||
+    lowerBody.includes("required scope") ||
+    lowerBody.includes("read_api") ||
+    lowerBody.includes("mcp")
+  )
+}
+
+const classifyGitLabResponseError = Effect.fnUntraced(function* (
+  response: Response,
+  nowMs: number
+) {
   if (response.status === 429) {
     const retryAfterMs = parseResetMs(response.headers, nowMs)
     return new SignalFetchError({
@@ -171,23 +202,46 @@ const classifyGitLabResponseError = (response: Response, nowMs: number): SignalF
       ...(retryAfterMs === undefined ? {} : { retryAfterMs })
     })
   }
+  if (response.status === 401 || response.status === 403) {
+    const bodyText = yield* Effect.tryPromise({
+      try: () => response.text(),
+      catch: () => ""
+    }).pipe(Effect.catch(() => Effect.succeed("")))
+    if (response.status === 403 || isScopeIncompatibility(response.headers, bodyText)) {
+      return new SignalFetchError({
+        source: SIGNAL_SOURCE.gitlab,
+        kind: SIGNAL_ERROR_KIND.unavailable,
+        publicMessage:
+          "GitLab MCP sign-in does not grant API scope to read to-dos. GitLab events are unavailable with an MCP-only token."
+      })
+    }
+    return new SignalFetchError({
+      source: SIGNAL_SOURCE.gitlab,
+      kind: SIGNAL_ERROR_KIND.auth,
+      publicMessage: "GitLab authorization expired. Reconnect GitLab in Settings."
+    })
+  }
+  const retryAfterMs = response.status >= 500 ? parseResetMs(response.headers, nowMs) : undefined
   return new SignalFetchError({
     source: SIGNAL_SOURCE.gitlab,
     kind: SIGNAL_ERROR_KIND.network,
-    publicMessage: `GitLab answered ${response.status} for to-dos`
+    publicMessage: `GitLab answered ${response.status} for to-dos`,
+    ...(retryAfterMs === undefined ? {} : { retryAfterMs })
   })
-}
+})
 
 export const fetchGitLabTodos = Effect.fn("Signals.fetchGitLab")(function* (input: {
   readonly token: string
   readonly cursor: string | undefined
   readonly since: string | undefined
   readonly baseline?: boolean
+  readonly maxPages?: number
   readonly baseUrl?: string
   readonly fetch?: typeof globalThis.fetch
 }): Effect.fn.Return<SignalFetchOutcome, SignalFetchError> {
   const fetcher = input.fetch ?? globalThis.fetch
   const baseUrl = stripTrailingSlash(input.baseUrl ?? DEFAULT_GITLAB_BASE_URL)
+  const maxPages = input.maxPages ?? DEFAULT_MAX_PAGES
   const now = yield* DateTime.now
   const nowMs = DateTime.toEpochMillis(now)
   const nowIso = DateTime.formatIso(now)
@@ -219,7 +273,7 @@ export const fetchGitLabTodos = Effect.fn("Signals.fetchGitLab")(function* (inpu
           cause
         })
     })
-    if (!response.ok) return yield* classifyGitLabResponseError(response, nowMs)
+    if (!response.ok) return yield* yield* classifyGitLabResponseError(response, nowMs)
     const body = yield* Effect.tryPromise({
       try: () => parseJsonBody(response),
       catch: (cause) =>
@@ -261,14 +315,24 @@ export const fetchGitLabTodos = Effect.fn("Signals.fetchGitLab")(function* (inpu
 
   const parsedCursor = parseGitLabCursor(input.cursor, input.since)
   const cutoff: GitLabCursor =
-    parsedCursor.createdAt === undefined ? { createdAt: nowIso, lastId: undefined } : parsedCursor
+    parsedCursor.createdAt === undefined
+      ? {
+          createdAt: nowIso,
+          lastId: undefined,
+          nextPage: undefined,
+          pendingCreatedAt: undefined,
+          pendingLastId: undefined
+        }
+      : parsedCursor
 
   const collected: Array<typeof GitLabTodoSchema.Type> = []
   let pollAfter: string | undefined
   let reachedCutoff = false
+  let currentPage = cutoff.nextPage ?? 1
+  let nextPageNum: number | undefined
 
-  for (let page = 1; page <= MAX_PAGES && !reachedCutoff; page += 1) {
-    const { todos, headers } = yield* fetchPage(50, page)
+  for (let fetched = 0; fetched < maxPages && !reachedCutoff; fetched += 1) {
+    const { todos, headers } = yield* fetchPage(50, currentPage)
     const headerPollAfter = pollAfterFromHeaders(headers, nowMs)
     if (headerPollAfter !== undefined) pollAfter = headerPollAfter
     for (const todo of todos) {
@@ -279,12 +343,24 @@ export const fetchGitLabTodos = Effect.fn("Signals.fetchGitLab")(function* (inpu
       collected.push(todo)
     }
     const nextPageHeader = headers.get("x-next-page")?.trim() ?? ""
-    if (nextPageHeader === "" || todos.length === 0) break
+    const parsedNext = Number(nextPageHeader)
+    if (
+      reachedCutoff ||
+      nextPageHeader === "" ||
+      todos.length === 0 ||
+      !Number.isInteger(parsedNext) ||
+      parsedNext <= currentPage
+    ) {
+      nextPageNum = undefined
+      break
+    }
+    currentPage = parsedNext
+    nextPageNum = parsedNext
   }
 
-  const nextCursor = collected.reduce((newest, todo) => compareNewest(newest, todo), {
-    createdAt: cutoff.createdAt ?? nowIso,
-    lastId: cutoff.lastId
+  const pendingHead = collected.reduce((newest, todo) => compareNewest(newest, todo), {
+    createdAt: cutoff.pendingCreatedAt ?? cutoff.createdAt ?? nowIso,
+    lastId: cutoff.pendingCreatedAt !== undefined ? cutoff.pendingLastId : cutoff.lastId
   })
 
   const items: ReadonlyArray<FetchedConnectionItem> = collected.map((todo) => {
@@ -327,11 +403,28 @@ export const fetchGitLabTodos = Effect.fn("Signals.fetchGitLab")(function* (inpu
     }
   })
 
+  if (nextPageNum !== undefined) {
+    return {
+      cursor: serializeGitLabCursor({
+        createdAt: cutoff.createdAt ?? nowIso,
+        lastId: cutoff.lastId,
+        nextPage: nextPageNum,
+        pendingCreatedAt: pendingHead.createdAt,
+        pendingLastId: pendingHead.lastId
+      }),
+      since: cutoff.createdAt ?? nowIso,
+      pollAfter,
+      items,
+      hasMore: true
+    }
+  }
+
   return {
-    cursor: serializeGitLabCursor(nextCursor),
-    since: nextCursor.createdAt,
+    cursor: serializeGitLabCursor(pendingHead),
+    since: pendingHead.createdAt,
     pollAfter,
-    items
+    items,
+    hasMore: false
   }
 })
 
@@ -339,7 +432,7 @@ const readGitLabToken = (mcp: {
   readonly presetAccessToken: (presetId: "gitlab") => Effect.Effect<
     | {
         readonly token: string
-        readonly source: "token" | "oauth"
+        readonly source: "token" | "oauth" | "app"
         readonly account: string | undefined
       }
     | undefined,

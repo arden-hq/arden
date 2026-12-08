@@ -99,6 +99,8 @@ export class ConnectionItemStore extends Context.Service<
       readonly since: string | undefined
       readonly nextPollAt?: string | undefined
       readonly advanceWatchedFrom?: boolean
+      readonly expectedNeedsBaseline?: boolean
+      readonly expectedWatchedFrom?: string | undefined
       readonly items: ReadonlyArray<FetchedConnectionItem>
     }) => Result<{ readonly inserted: number }>
     readonly recordFailure: (input: {
@@ -111,6 +113,7 @@ export class ConnectionItemStore extends Context.Service<
       readonly pollAfter?: string | undefined
     }) => Result<void>
     readonly clearNextPoll: (source: ConnectionSource) => Result<void>
+    readonly requestBaseline: (source: ConnectionSource) => Result<void>
     readonly get: (itemId: string) => Result<ConnectionItem | undefined>
     readonly availability: (given: string) => Result<ConnectionItemAvailability>
     readonly recent: (since: string, limit: number) => Result<ReadonlyArray<ConnectionItem>>

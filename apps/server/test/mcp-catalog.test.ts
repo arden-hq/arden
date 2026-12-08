@@ -71,4 +71,44 @@ describe("listMcpTools schema validation resilience", () => {
     expect(tool.validate({ count: 3 }).valid).toBe(true)
     expect(tool.validate({ count: "not-a-number" }).valid).toBe(false)
   })
+
+  it("never mutates literal value keywords such as const objects containing a pattern property", async () => {
+    const tools = await listMcpTools(
+      {
+        listTools: async () => ({
+          tools: [
+            {
+              name: "literal_const_tool",
+              description: "Tool with object-valued const containing pattern.",
+              inputSchema: {
+                type: "object",
+                required: ["email", "filter"],
+                properties: {
+                  email: {
+                    type: "string",
+                    pattern: VERCEL_EMAIL_PATTERN
+                  },
+                  filter: {
+                    const: { pattern: "[a-z]]" }
+                  }
+                }
+              }
+            }
+          ]
+        })
+      },
+      { serverName: "vercel", serverTitle: "Vercel" }
+    )
+
+    expect(tools).toHaveLength(1)
+    const [tool] = tools
+    if (tool === undefined) throw new Error("expected one tool")
+    expect(tool.validate({ email: "user@example.com", filter: { pattern: "[a-z]]" } }).valid).toBe(
+      true
+    )
+    expect(tool.validate({ email: "user@example.com", filter: {} }).valid).toBe(false)
+    expect(
+      tool.validate({ email: "user@example.com", filter: { pattern: "different" } }).valid
+    ).toBe(false)
+  })
 })

@@ -3,7 +3,7 @@ import { MCP_CONNECTION_STATUS, MCP_PRESET_ID } from "@arden-hq/protocol/mcp"
 import { SIGNAL_ERROR_KIND, SIGNAL_SOURCE } from "@arden-hq/protocol/signals"
 import { parseRetryAfter, retryAfterHints } from "@arden-hq/std/retry"
 import { clipLine } from "@arden-hq/std/text"
-import { DateTime, Effect, Schema } from "effect"
+import { DateTime, Effect, Option, Schema } from "effect"
 import { connectionItemUrl } from "../../persistence/connections/item-url.js"
 import type { FetchedConnectionItem } from "../../persistence/connections/store.js"
 import { iso } from "../../runtime/clock.js"
@@ -19,6 +19,7 @@ const SENTRY_ACCOUNT = "sentry"
 const DEFAULT_SENTRY_BASE_URL = "https://sentry.io"
 const REQUEST_TIMEOUT_MS = 15_000
 const MAX_ORGS = 5
+const DEFAULT_MAX_PAGES_PER_ORG = 10
 
 const opt = Schema.optionalKey
 const nullStr = Schema.NullOr(Schema.String)
@@ -81,21 +82,47 @@ const pollAfterFromHeaders = (headers: Headers, nowMs: number): string | undefin
   return resetMs === undefined ? undefined : iso(nowMs + resetMs)
 }
 
-const classifySentryResponseError = (response: Response, nowMs: number): SignalFetchError => {
-  if (response.status === 401) {
-    return new SignalFetchError({
-      source: SIGNAL_SOURCE.sentry,
-      kind: SIGNAL_ERROR_KIND.auth,
-      publicMessage: "Sentry authorization expired. Reconnect Sentry in Settings."
-    })
+const SentryContinuationSchema = Schema.fromJsonString(
+  Schema.Struct({
+    since: Schema.String,
+    orgIndex: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    nextUrl: Schema.String,
+    pendingSince: Schema.String
+  })
+)
+
+const parseSentryContinuation = (raw: string | undefined) =>
+  raw === undefined || raw.trim() === ""
+    ? undefined
+    : Option.getOrUndefined(Schema.decodeUnknownOption(SentryContinuationSchema)(raw))
+
+const nextSentryPage = (linkHeader: string | null): string | undefined => {
+  if (linkHeader === null || linkHeader.trim() === "") return undefined
+  for (const part of linkHeader.split(",")) {
+    if (!/rel="next"/u.test(part)) continue
+    if (/results="false"/u.test(part)) continue
+    const match = /<([^>]+)>/u.exec(part)
+    if (match?.[1] !== undefined) return match[1]
   }
-  if (response.status === 403) {
-    return new SignalFetchError({
-      source: SIGNAL_SOURCE.sentry,
-      kind: SIGNAL_ERROR_KIND.permission,
-      publicMessage: "Sentry authorization does not allow reading issues."
-    })
-  }
+  return undefined
+}
+
+const isSentryScopeIncompatibility = (headers: Headers, bodyText: string): boolean => {
+  const wwwAuth = (headers.get("www-authenticate") ?? "").toLowerCase()
+  const lowerBody = bodyText.toLowerCase()
+  return (
+    wwwAuth.includes("insufficient_scope") ||
+    lowerBody.includes("insufficient_scope") ||
+    lowerBody.includes("permission") ||
+    lowerBody.includes("scope") ||
+    lowerBody.includes("mcp")
+  )
+}
+
+const classifySentryResponseError = Effect.fnUntraced(function* (
+  response: Response,
+  nowMs: number
+) {
   if (response.status === 429) {
     const retryAfterMs = parseResetMs(response.headers, nowMs)
     return new SignalFetchError({
@@ -105,23 +132,46 @@ const classifySentryResponseError = (response: Response, nowMs: number): SignalF
       ...(retryAfterMs === undefined ? {} : { retryAfterMs })
     })
   }
+  if (response.status === 401 || response.status === 403) {
+    const bodyText = yield* Effect.tryPromise({
+      try: () => response.text(),
+      catch: () => ""
+    }).pipe(Effect.catch(() => Effect.succeed("")))
+    if (response.status === 403 || isSentryScopeIncompatibility(response.headers, bodyText)) {
+      return new SignalFetchError({
+        source: SIGNAL_SOURCE.sentry,
+        kind: SIGNAL_ERROR_KIND.unavailable,
+        publicMessage:
+          "Sentry MCP sign-in does not grant API scope to read issues. Sentry events are unavailable with an MCP-only token."
+      })
+    }
+    return new SignalFetchError({
+      source: SIGNAL_SOURCE.sentry,
+      kind: SIGNAL_ERROR_KIND.auth,
+      publicMessage: "Sentry authorization expired. Reconnect Sentry in Settings."
+    })
+  }
+  const retryAfterMs = response.status >= 500 ? parseResetMs(response.headers, nowMs) : undefined
   return new SignalFetchError({
     source: SIGNAL_SOURCE.sentry,
     kind: SIGNAL_ERROR_KIND.network,
-    publicMessage: `Sentry answered ${response.status} for issues`
+    publicMessage: `Sentry answered ${response.status} for issues`,
+    ...(retryAfterMs === undefined ? {} : { retryAfterMs })
   })
-}
+})
 
 export const fetchSentryIssues = Effect.fn("Signals.fetchSentry")(function* (input: {
   readonly token: string
   readonly cursor: string | undefined
   readonly since: string | undefined
   readonly baseline?: boolean
+  readonly maxPagesPerOrg?: number
   readonly baseUrl?: string
   readonly fetch?: typeof globalThis.fetch
 }): Effect.fn.Return<SignalFetchOutcome, SignalFetchError> {
   const fetcher = input.fetch ?? globalThis.fetch
   const baseUrl = stripTrailingSlash(input.baseUrl ?? DEFAULT_SENTRY_BASE_URL)
+  const maxPagesPerOrg = input.maxPagesPerOrg ?? DEFAULT_MAX_PAGES_PER_ORG
   const now = yield* DateTime.now
   const nowMs = DateTime.toEpochMillis(now)
   const nowIso = DateTime.formatIso(now)
@@ -148,7 +198,7 @@ export const fetchSentryIssues = Effect.fn("Signals.fetchSentry")(function* (inp
           cause
         })
     })
-    if (!response.ok) return yield* classifySentryResponseError(response, nowMs)
+    if (!response.ok) return yield* yield* classifySentryResponseError(response, nowMs)
     const body = yield* Effect.tryPromise({
       try: () => parseJsonBody(response),
       catch: (cause) =>
@@ -208,33 +258,56 @@ export const fetchSentryIssues = Effect.fn("Signals.fetchSentry")(function* (inp
     }
   }
 
-  const cutoff = input.since ?? input.cursor ?? nowIso
+  const continuation = parseSentryContinuation(input.cursor)
+  const cutoff = continuation?.since ?? input.since ?? input.cursor ?? nowIso
+  const startOrgIndex = continuation?.orgIndex ?? 0
   const collected: Array<{
     readonly orgSlug: string
     readonly issue: typeof SentryIssueSchema.Type
   }> = []
+  let incomplete: { readonly orgIndex: number; readonly nextUrl: string } | undefined
 
-  for (const org of boundedOrgs) {
+  for (let orgIndex = startOrgIndex; orgIndex < boundedOrgs.length; orgIndex += 1) {
+    const org = boundedOrgs[orgIndex]
+    if (org === undefined) continue
     const query = new URLSearchParams({
       query: "is:unresolved",
       sort: "date",
       limit: "25"
     })
-    const { decoded: issues, headers } = yield* getJson(
-      `${baseUrl}/api/0/organizations/${encodeURIComponent(org.slug)}/issues/?${query}`,
-      Schema.Array(SentryIssueSchema)
-    )
-    const nextPollAfter = pollAfterFromHeaders(headers, nowMs)
-    if (nextPollAfter !== undefined) pollAfter = nextPollAfter
-    for (const issue of issues) {
-      if (!later(issue.lastSeen, cutoff)) continue
-      collected.push({ orgSlug: org.slug, issue })
+    let url: string | undefined =
+      orgIndex === startOrgIndex && continuation !== undefined
+        ? continuation.nextUrl
+        : `${baseUrl}/api/0/organizations/${encodeURIComponent(org.slug)}/issues/?${query}`
+    let reachedCutoff = false
+
+    for (let page = 0; page < maxPagesPerOrg && url !== undefined && !reachedCutoff; page += 1) {
+      const { decoded: issues, headers } = yield* getJson(url, Schema.Array(SentryIssueSchema))
+      const nextPollAfter = pollAfterFromHeaders(headers, nowMs)
+      if (nextPollAfter !== undefined) pollAfter = nextPollAfter
+      for (const issue of issues) {
+        if (!later(issue.lastSeen, cutoff)) {
+          reachedCutoff = true
+          break
+        }
+        collected.push({ orgSlug: org.slug, issue })
+      }
+      if (reachedCutoff || issues.length === 0) {
+        url = undefined
+        break
+      }
+      url = nextSentryPage(headers.get("link"))
+    }
+
+    if (!reachedCutoff && url !== undefined) {
+      incomplete = { orgIndex, nextUrl: url }
+      break
     }
   }
 
-  const nextSince = collected.reduce(
+  const pendingSince = collected.reduce(
     (newest, entry) => (later(entry.issue.lastSeen, newest) ? entry.issue.lastSeen : newest),
-    cutoff
+    continuation?.pendingSince ?? cutoff
   )
 
   const items: ReadonlyArray<FetchedConnectionItem> = collected.map(({ orgSlug, issue }) => {
@@ -272,11 +345,27 @@ export const fetchSentryIssues = Effect.fn("Signals.fetchSentry")(function* (inp
     }
   })
 
+  if (incomplete !== undefined) {
+    return {
+      cursor: JSON.stringify({
+        since: cutoff,
+        orgIndex: incomplete.orgIndex,
+        nextUrl: incomplete.nextUrl,
+        pendingSince
+      }),
+      since: cutoff,
+      pollAfter,
+      items,
+      hasMore: true
+    }
+  }
+
   return {
-    cursor: nextSince,
-    since: nextSince,
+    cursor: pendingSince,
+    since: pendingSince,
     pollAfter,
-    items
+    items,
+    hasMore: false
   }
 })
 
@@ -284,7 +373,7 @@ const readSentryToken = (mcp: {
   readonly presetAccessToken: (presetId: "sentry") => Effect.Effect<
     | {
         readonly token: string
-        readonly source: "token" | "oauth"
+        readonly source: "token" | "oauth" | "app"
         readonly account: string | undefined
       }
     | undefined,

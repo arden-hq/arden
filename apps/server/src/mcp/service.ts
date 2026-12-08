@@ -20,6 +20,7 @@ import {
   type McpPresetId,
   type McpServer as PublicMcpServer
 } from "@arden-hq/protocol/mcp"
+import { SIGNAL_SOURCE } from "@arden-hq/protocol/signals"
 import { PLATFORM } from "@arden-hq/std/process"
 import { WEB_PROTOCOL } from "@arden-hq/std/url"
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js"
@@ -27,10 +28,11 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js"
 import { ErrorCode, McpError, type CallToolResult } from "@modelcontextprotocol/sdk/types.js"
-import { Context, Effect, Layer, Scope } from "effect"
+import { Context, Effect, Layer, Scope, Semaphore } from "effect"
 
 import { VAULT_ERROR_REASON, VaultError } from "../credentials/vault.js"
 import { AppleAppsStore, type AppleAppsStoreError } from "../persistence/apple-apps/store.js"
+import { ConnectionItemStore } from "../persistence/connections/store.js"
 import { McpStore, McpStoreError, type McpStoredServer } from "../persistence/mcp/store.js"
 import {
   allowsAppleBinding,
@@ -298,7 +300,7 @@ const runServerOperations = <A>(
 
 export interface McpPresetAccessToken {
   readonly token: string
-  readonly source: "token" | "oauth"
+  readonly source: "token" | "oauth" | "app"
   readonly account: string | undefined
 }
 
@@ -380,11 +382,16 @@ export const mcpConnectionsLayer = (
     readonly bundled?: ReadonlyArray<BundledMcpServer>
     readonly appleAppsStatusProbe?: AppleAppsStatusProbe
   }
-): Layer.Layer<McpConnections | McpEvents, McpStoreError, McpStore | AppleAppsStore> =>
+): Layer.Layer<
+  McpConnections | McpEvents,
+  McpStoreError,
+  McpStore | AppleAppsStore | ConnectionItemStore
+> =>
   Layer.effectContext(
     Effect.gen(function* () {
       const store = yield* McpStore
       const appleAppsStore = yield* AppleAppsStore
+      const connectionItems = yield* ConnectionItemStore
       const scope = yield* Scope.Scope
       const configs = yield* store.list()
       let currentAppleModes = yield* appleAppsStore.modes().pipe(
@@ -401,6 +408,8 @@ export const mcpConnectionsLayer = (
       const statusProbe = options?.appleAppsStatusProbe ?? makeAppleAppsStatusProbe()
       const operations = new KeyedSerialQueue()
       const credentials = new KeyedSerialQueue()
+      const appleModeOps = new KeyedSerialQueue()
+      const appleModeLock = yield* Semaphore.make(1)
       const secrets = makeMcpServerSecrets(vault)
       const callbacks = new McpOAuthCallbacks()
       const pendingOAuth = new Map<
@@ -464,15 +473,15 @@ export const mcpConnectionsLayer = (
       ): Promise<McpAuthorizationStart> => {
         const { name } = current.config
         await assertMcpSignInSetUp(current.config, vault)
-        await callbacks.start()
+        const staticOAuth = mcpStaticOAuth(current.config)
+        const loopbackHost = mcpOAuthLoopbackHost(current.config)
+        await callbacks.start(loopbackHost)
         cancelAuth(name)
         cancelRetry(current)
         const authorizationEntry = runtime.reset(current.config, "needs_auth")
         await closeMcpClient(current)
 
         let authorizationUrl: URL | undefined
-        const staticOAuth = mcpStaticOAuth(current.config)
-        const loopbackHost = mcpOAuthLoopbackHost(current.config)
         const provider = new McpOAuthProvider({
           target: mcpOAuthVaultTarget(current.config),
           ...(vault === undefined ? {} : { vault }),
@@ -534,6 +543,24 @@ export const mcpConnectionsLayer = (
         return { name, authorization_url: authorizationUrl.toString(), status: "pending" }
       }
 
+      const syncAppleModesToHelper = (): Promise<void> =>
+        appleModeOps.run("send", async () => {
+          const active = runtime.get(APPLE_APPS_SERVER_NAME)
+          const channel = active?.channel
+          if (active?.status !== MCP_CONNECTION_STATUS.connected || channel === undefined) return
+          await channel
+            .send({
+              jsonrpc: "2.0",
+              method: APPLE_APPS_SET_MODES_METHOD,
+              params: { modes: currentAppleModes }
+            })
+            .catch(() => undefined)
+        })
+
+      const unsubscribeAppleConnected = runtime.onConnected((config) => {
+        if (config.name === APPLE_APPS_SERVER_NAME) void syncAppleModesToHelper()
+      })
+
       yield* Effect.forkScoped(
         Effect.promise(() => Promise.all(configs.map(runtime.refreshAccountIdentity)))
       )
@@ -552,6 +579,7 @@ export const mcpConnectionsLayer = (
       yield* Scope.addFinalizer(
         scope,
         Effect.promise(async () => {
+          unsubscribeAppleConnected()
           const stopped = runtime.shutdown()
           githubOAuth.cancel()
           await callbacks.close()
@@ -842,25 +870,29 @@ export const mcpConnectionsLayer = (
       const updateAppleAppsModes = Effect.fn("McpConnections.updateAppleAppsModes")(function* (
         update: AppleAppModesUpdate
       ): Effect.fn.Return<AppleAppsStateWire, McpConnectionError> {
-        const nextModes = yield* appleAppsStore
-          .updateModes(update)
-          .pipe(Effect.mapError(appleAppsStoreFailure))
-        currentAppleModes = nextModes
-        runtime.updateBundledArgs(APPLE_APPS_SERVER_NAME, appleAppsLaunchArgs(nextModes))
-        const active = runtime.get(APPLE_APPS_SERVER_NAME)
-        const channel = active?.channel
-        if (active?.status === MCP_CONNECTION_STATUS.connected && channel !== undefined) {
-          yield* Effect.tryPromise({
-            try: () =>
-              channel.send({
-                jsonrpc: "2.0",
-                method: APPLE_APPS_SET_MODES_METHOD,
-                params: { modes: nextModes }
-              }),
-            catch: () => undefined
-          }).pipe(Effect.catch(() => Effect.void))
-        }
-        runtime.notifyChanged(APPLE_APPS_SERVER_NAME)
+        const nextModes = yield* appleModeLock.withPermit(
+          Effect.gen(function* () {
+            const previousModes = yield* appleAppsStore
+              .modes()
+              .pipe(Effect.mapError(appleAppsStoreFailure))
+            const updated = yield* appleAppsStore
+              .updateModes(update)
+              .pipe(Effect.mapError(appleAppsStoreFailure))
+            currentAppleModes = updated
+            runtime.updateBundledArgs(APPLE_APPS_SERVER_NAME, appleAppsLaunchArgs(updated))
+            if (
+              previousModes.messages === APPLE_APP_MODE.off &&
+              updated.messages !== APPLE_APP_MODE.off
+            ) {
+              yield* connectionItems
+                .requestBaseline(SIGNAL_SOURCE.imessage)
+                .pipe(Effect.catchCause(() => Effect.void))
+            }
+            yield* Effect.promise(() => syncAppleModesToHelper())
+            runtime.notifyChanged(APPLE_APPS_SERVER_NAME)
+            return updated
+          })
+        )
         const status = yield* statusProbe()
         return { modes: nextModes, status } satisfies AppleAppsStateWire
       })
@@ -964,7 +996,7 @@ export const mcpConnectionsLayer = (
                 const snapshot = runtime.snapshotOne(enabledEntry)
                 return {
                   token: access.token,
-                  source: access.source === "app" ? "oauth" : "token",
+                  source: access.source,
                   account:
                     snapshot.account.kind === "identified" ? snapshot.account.identity : undefined
                 }

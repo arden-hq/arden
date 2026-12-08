@@ -1,6 +1,7 @@
 import {
   CONNECTION_EVENTS,
   GLOBAL_EVENT_ACCOUNT,
+  ITEM_EVENT_TYPE,
   isConnectionEventType,
   SIGNAL_SOURCES
 } from "@arden-hq/protocol/signals"
@@ -13,7 +14,15 @@ import {
   type SignalSwitchChange
 } from "../connections/switches.js"
 import { UnitOfWork } from "../unit-of-work.js"
+import { strictlyLaterIso } from "./connection-items.js"
 import type { PersistenceDeps } from "./deps.js"
+
+const ITEM_EVENT_TYPES: ReadonlySet<string> = new Set(Object.values(ITEM_EVENT_TYPE))
+
+const escapeLike = (value: string): string => value.replace(/[\\%_]/g, "\\$&")
+
+const matchesAccountScope = (cursorAccount: string, account: string): boolean =>
+  cursorAccount === account || cursorAccount.startsWith(`${account}:`)
 
 interface SwitchRow {
   readonly event_type: string
@@ -90,11 +99,14 @@ export const makeSignalSwitchStore = Effect.fn("SqliteSignalSwitchStore.make")(f
         return yield* writer.transact(
           Effect.gen(function* () {
             const unit = yield* UnitOfWork
-            const now = DateTime.formatIso(yield* DateTime.now)
+            const nowDate = yield* DateTime.now
+            const nowMs = DateTime.toEpochMillis(nowDate)
+            const now = DateTime.formatIso(nowDate)
             const existing = yield* sql<SwitchRow>`SELECT event_type, account, enabled, updated_at
               FROM signal_event_switches WHERE event_type = ${input.eventType}`
+            const beforeMap = toSwitchMap(existing)
             const wasEnabled = effectiveSwitchEnabled(
-              toSwitchMap(existing),
+              beforeMap,
               input.eventType,
               account === GLOBAL_EVENT_ACCOUNT ? undefined : account
             )
@@ -103,26 +115,58 @@ export const makeSignalSwitchStore = Effect.fn("SqliteSignalSwitchStore.make")(f
               ON CONFLICT(event_type, account) DO UPDATE SET
                 enabled = excluded.enabled,
                 updated_at = excluded.updated_at`
-            if (input.enabled && !wasEnabled && spec.signalSource !== undefined) {
+            if (
+              input.enabled &&
+              !wasEnabled &&
+              ITEM_EVENT_TYPES.has(input.eventType) &&
+              spec.signalSource !== undefined
+            ) {
               if (account === GLOBAL_EVENT_ACCOUNT) {
-                yield* sql`UPDATE connection_cursors
-                  SET needs_baseline = 1,
-                      watched_from = ${now},
-                      next_poll_at = NULL,
-                      consecutive_failures = 0,
-                      last_error = NULL,
-                      last_error_kind = NULL
+                const explicitAccounts = existing
+                  .filter((row) => row.account !== GLOBAL_EVENT_ACCOUNT)
+                  .map((row) => row.account)
+                const cursors = yield* sql<{
+                  readonly account: string
+                  readonly watched_from: string | null
+                }>`SELECT account, watched_from FROM connection_cursors
                   WHERE source = ${spec.signalSource}`
+                for (const cursor of cursors) {
+                  if (
+                    explicitAccounts.some((explicit) =>
+                      matchesAccountScope(cursor.account, explicit)
+                    )
+                  ) {
+                    continue
+                  }
+                  const watchedFrom = strictlyLaterIso(cursor.watched_from, nowMs)
+                  yield* sql`UPDATE connection_cursors
+                    SET needs_baseline = 1,
+                        watched_from = ${watchedFrom},
+                        next_poll_at = NULL,
+                        consecutive_failures = 0,
+                        last_error = NULL,
+                        last_error_kind = NULL
+                    WHERE source = ${spec.signalSource} AND account = ${cursor.account}`
+                }
               } else {
-                yield* sql`UPDATE connection_cursors
-                  SET needs_baseline = 1,
-                      watched_from = ${now},
-                      next_poll_at = NULL,
-                      consecutive_failures = 0,
-                      last_error = NULL,
-                      last_error_kind = NULL
+                const pattern = `${escapeLike(account)}:%`
+                const cursors = yield* sql<{
+                  readonly account: string
+                  readonly watched_from: string | null
+                }>`SELECT account, watched_from FROM connection_cursors
                   WHERE source = ${spec.signalSource}
-                    AND (account = ${account} OR account LIKE ${`${account}:%`})`
+                    AND (account = ${account} OR account LIKE ${pattern} ESCAPE '\\')`
+                for (const cursor of cursors) {
+                  const watchedFrom = strictlyLaterIso(cursor.watched_from, nowMs)
+                  yield* sql`UPDATE connection_cursors
+                    SET needs_baseline = 1,
+                        watched_from = ${watchedFrom},
+                        next_poll_at = NULL,
+                        consecutive_failures = 0,
+                        last_error = NULL,
+                        last_error_kind = NULL
+                    WHERE source = ${spec.signalSource} AND account = ${cursor.account}`
+                }
               }
             }
             yield* unit.afterCommit(

@@ -111,6 +111,7 @@ export interface GoogleConnectionsShape {
     { readonly account: GoogleAccount; readonly value: unknown },
     GoogleConnectionError
   >
+  readonly onConnected?: (listener: (service: GoogleServiceId) => void) => () => void
   readonly close: () => Promise<void>
 }
 
@@ -224,7 +225,21 @@ const makeGoogleConnections = (options: GoogleServiceOptions): GoogleConnections
   const retrySleep =
     options.retrySleep ?? ((ms: number, signal: AbortSignal | undefined) => sleep(ms, signal))
   const store = makeGoogleAccountStore(options.vault)
-  const oauth = makeGoogleOAuth({ store, clientConfiguration, fetcher, endpoints, now })
+  const connectedListeners = new Set<(service: GoogleServiceId) => void>()
+  const oauth = makeGoogleOAuth({
+    store,
+    clientConfiguration,
+    fetcher,
+    endpoints,
+    now,
+    onConnected: (service) => {
+      for (const listener of connectedListeners) {
+        try {
+          listener(service)
+        } catch {}
+      }
+    }
+  })
 
   const accessToken = async ({
     service,
@@ -505,6 +520,10 @@ const makeGoogleConnections = (options: GoogleServiceOptions): GoogleConnections
           }),
         wrapGoogleError("provider", "Google API request failed")
       ),
+    onConnected: (listener) => {
+      connectedListeners.add(listener)
+      return () => connectedListeners.delete(listener)
+    },
     close: oauth.close
   }
 }
