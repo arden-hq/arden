@@ -1,3 +1,4 @@
+import { parseJsonBody } from "@arden-hq/protocol/common"
 import {
   MCP_OAUTH_LOOPBACK_HOST,
   mcpOAuthRedirectUri,
@@ -6,11 +7,19 @@ import {
 } from "@arden-hq/protocol/mcp"
 import { after, type Timer } from "@arden-hq/std/timer"
 import { serverUrlIssue, type ServerUrlIssue } from "@arden-hq/std/url"
-import type {
-  AuthResult,
-  OAuthClientProvider,
-  OAuthDiscoveryState
+import {
+  discoverOAuthServerInfo,
+  refreshAuthorization,
+  selectResourceURL,
+  type AuthResult,
+  type OAuthClientProvider,
+  type OAuthDiscoveryState
 } from "@modelcontextprotocol/sdk/client/auth.js"
+import {
+  InvalidClientError,
+  InvalidGrantError,
+  UnauthorizedClientError
+} from "@modelcontextprotocol/sdk/server/auth/errors.js"
 import {
   OAuthClientInformationFullSchema,
   OAuthMetadataSchema,
@@ -21,7 +30,8 @@ import {
   type OAuthClientMetadata,
   type OAuthTokens
 } from "@modelcontextprotocol/sdk/shared/auth.js"
-import { Schema, type SchemaAST } from "effect"
+import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js"
+import { Predicate, Schema, type SchemaAST } from "effect"
 import { randomBytes } from "node:crypto"
 
 import {
@@ -52,6 +62,238 @@ const JsonRecordSchema = Schema.Record(Schema.String, Schema.Json)
 const decodeJsonRecord = Schema.decodeUnknownSync(JsonRecordSchema)
 const STRICT: SchemaAST.ParseOptions = { onExcessProperty: "error" }
 const TOKEN_ISSUER_KEY = "_arden_issuer"
+export const MCP_OAUTH_REFRESH_SKEW_SECONDS = 60
+
+const PERMANENT_GRANT_ERRORS = new Set([
+  "invalid_grant",
+  "invalid_refresh_token",
+  "bad_refresh_token",
+  "token_revoked",
+  "account_inactive"
+])
+const PERMANENT_CLIENT_ERRORS = new Set([
+  "invalid_client",
+  "unauthorized_client",
+  "incorrect_client_credentials",
+  "bad_client_secret"
+])
+
+const issuersMatch = (left: string, right: string): boolean => {
+  try {
+    return (
+      secureUrl(left, "MCP OAuth issuer").toString() ===
+      secureUrl(right, "MCP OAuth issuer").toString()
+    )
+  } catch {
+    return false
+  }
+}
+
+const normalizeHttp200OAuthErrorFetch =
+  (fetchFn: FetchLike): FetchLike =>
+  async (input, init) => {
+    const response = await fetchFn(input, init)
+    if (!response.ok) return response
+    const contentType = response.headers.get("content-type")
+    if (contentType === null || !contentType.includes("json")) return response
+    let body: unknown
+    try {
+      body = await parseJsonBody(response.clone())
+    } catch {
+      return response
+    }
+    if (!Predicate.isObject(body) || typeof body["access_token"] === "string") return response
+    const error = body["error"]
+    if (typeof error !== "string") return response
+    const description =
+      typeof body["error_description"] === "string" ? body["error_description"] : error
+    if (PERMANENT_GRANT_ERRORS.has(error)) {
+      await response.body?.cancel().catch(() => undefined)
+      return Response.json(
+        { error: "invalid_grant", error_description: description },
+        { status: 400 }
+      )
+    }
+    if (PERMANENT_CLIENT_ERRORS.has(error)) {
+      await response.body?.cancel().catch(() => undefined)
+      return Response.json(
+        { error: "invalid_client", error_description: description },
+        { status: 400 }
+      )
+    }
+    return response
+  }
+
+export const resolveMcpOAuthScope = ({
+  configuredScope,
+  discovery
+}: {
+  readonly configuredScope?: string | undefined
+  readonly discovery: OAuthDiscoveryState | undefined
+}): string | undefined => {
+  if (configuredScope !== undefined && configuredScope.trim().length > 0) return configuredScope
+  const resourceScopes = discovery?.resourceMetadata?.scopes_supported
+  if (resourceScopes === undefined || resourceScopes.length === 0) return undefined
+  const authServer = discovery?.authorizationServerMetadata
+  const supportsRefresh =
+    authServer?.grant_types_supported === undefined ||
+    authServer.grant_types_supported.includes("refresh_token")
+  const supportsOfflineAccess = authServer?.scopes_supported?.includes("offline_access") === true
+  const scopes = [...resourceScopes]
+  if (supportsRefresh && supportsOfflineAccess && !scopes.includes("offline_access")) {
+    scopes.push("offline_access")
+  }
+  return scopes.join(" ")
+}
+
+export const prepareInteractiveMcpOAuth = async ({
+  provider,
+  serverUrl,
+  configuredScope,
+  fetchFn
+}: {
+  readonly provider: McpOAuthProvider
+  readonly serverUrl: string
+  readonly configuredScope?: string | undefined
+  readonly fetchFn: FetchLike
+}): Promise<string | undefined> => {
+  const existingDiscovery = await provider.discoveryState()
+  const existingResourceMetadataUrl =
+    existingDiscovery?.resourceMetadataUrl === undefined
+      ? undefined
+      : new URL(existingDiscovery.resourceMetadataUrl)
+  const needsDiscovery =
+    existingDiscovery?.authorizationServerMetadata === undefined ||
+    (configuredScope === undefined && existingDiscovery.resourceMetadata === undefined)
+  const discovered = needsDiscovery
+    ? await discoverOAuthServerInfo(serverUrl, {
+        ...(existingResourceMetadataUrl === undefined
+          ? {}
+          : { resourceMetadataUrl: existingResourceMetadataUrl }),
+        fetchFn
+      })
+    : undefined
+  const discovery: OAuthDiscoveryState | undefined =
+    discovered === undefined
+      ? existingDiscovery
+      : {
+          authorizationServerUrl: String(discovered.authorizationServerUrl),
+          ...(existingDiscovery?.resourceMetadataUrl === undefined
+            ? {}
+            : { resourceMetadataUrl: existingDiscovery.resourceMetadataUrl }),
+          ...(discovered.resourceMetadata === undefined
+            ? {}
+            : { resourceMetadata: discovered.resourceMetadata }),
+          ...(discovered.authorizationServerMetadata === undefined
+            ? {}
+            : { authorizationServerMetadata: discovered.authorizationServerMetadata })
+        }
+  const scope = resolveMcpOAuthScope({ configuredScope, discovery })
+  await provider.prepareInteractiveAuthorization(scope)
+  if (discovered !== undefined && discovery !== undefined) {
+    await provider.saveDiscoveryState(discovery)
+  }
+  return scope
+}
+
+export type McpOAuthRefreshOutcome =
+  | { readonly kind: "authorized"; readonly accessToken: string }
+  | { readonly kind: "needs_auth" }
+
+export const ensureFreshMcpOAuthToken = ({
+  provider,
+  credentials,
+  credentialKey,
+  serverUrl,
+  resourceMetadataUrl,
+  fetchFn,
+  forceRefreshIfToken
+}: {
+  readonly provider: McpOAuthProvider
+  readonly credentials: KeyedSerialQueue
+  readonly credentialKey: string
+  readonly serverUrl: string | URL
+  readonly resourceMetadataUrl?: URL
+  readonly fetchFn: FetchLike
+  readonly forceRefreshIfToken?: string
+}): Promise<McpOAuthRefreshOutcome> =>
+  credentials.run(`${credentialKey}:refresh`, async () => {
+    const tokens = await provider.tokens()
+    if (tokens === undefined) return { kind: "needs_auth" }
+    if (forceRefreshIfToken !== undefined) {
+      if (tokens.access_token !== forceRefreshIfToken) {
+        return { kind: "authorized", accessToken: tokens.access_token }
+      }
+    } else if (
+      tokens.expires_in === undefined ||
+      tokens.expires_in > MCP_OAUTH_REFRESH_SKEW_SECONDS
+    ) {
+      return { kind: "authorized", accessToken: tokens.access_token }
+    }
+    if (tokens.refresh_token === undefined) return { kind: "needs_auth" }
+
+    let state = await provider.discoveryState()
+    if (state?.authorizationServerMetadata === undefined) {
+      const discovered = await discoverOAuthServerInfo(serverUrl, {
+        ...(resourceMetadataUrl === undefined ? {} : { resourceMetadataUrl }),
+        fetchFn
+      })
+      await provider.saveDiscoveryState({
+        authorizationServerUrl: String(discovered.authorizationServerUrl),
+        ...(resourceMetadataUrl === undefined
+          ? {}
+          : { resourceMetadataUrl: resourceMetadataUrl.toString() }),
+        ...(discovered.resourceMetadata === undefined
+          ? {}
+          : { resourceMetadata: discovered.resourceMetadata }),
+        ...(discovered.authorizationServerMetadata === undefined
+          ? {}
+          : { authorizationServerMetadata: discovered.authorizationServerMetadata })
+      })
+      state = await provider.discoveryState()
+    }
+    if (state?.authorizationServerMetadata === undefined) {
+      throw new Error("MCP OAuth discovery did not provide authorization server metadata")
+    }
+
+    const clientInformation = await provider.clientInformation()
+    if (clientInformation === undefined) return { kind: "needs_auth" }
+    const issuer = state.authorizationServerUrl
+    if (
+      (clientInformation.issuer !== undefined && !issuersMatch(clientInformation.issuer, issuer)) ||
+      (tokens.issuer !== undefined && !issuersMatch(tokens.issuer, issuer))
+    ) {
+      return { kind: "needs_auth" }
+    }
+
+    const selectedResource = await selectResourceURL(serverUrl, provider, state.resourceMetadata)
+    const resource =
+      selectedResource !== undefined && state.resourceMetadata !== undefined
+        ? state.resourceMetadata.resource
+        : selectedResource
+
+    try {
+      const refreshed = await refreshAuthorization(issuer, {
+        metadata: state.authorizationServerMetadata,
+        clientInformation,
+        refreshToken: tokens.refresh_token,
+        ...(resource === undefined ? {} : { resource }),
+        fetchFn: normalizeHttp200OAuthErrorFetch(fetchFn)
+      })
+      await provider.saveTokens({ ...refreshed, issuer })
+      return { kind: "authorized", accessToken: refreshed.access_token }
+    } catch (cause) {
+      if (cause instanceof InvalidClientError || cause instanceof UnauthorizedClientError) {
+        await provider.invalidateCredentials("all")
+        return { kind: "needs_auth" }
+      }
+      if (cause instanceof InvalidGrantError) {
+        await provider.invalidateCredentials("tokens")
+        return { kind: "needs_auth" }
+      }
+      throw cause
+    }
+  })
 
 const SECURE_URL_ISSUE: Record<ServerUrlIssue, string> = {
   invalid: "must be an absolute URL",
@@ -280,17 +522,32 @@ export class McpOAuthProvider implements OAuthClientProvider {
     })
   }
 
-  async prepareInteractiveAuthorization(): Promise<void> {
+  async prepareInteractiveAuthorization(requiredScope?: string): Promise<void> {
     const credentials = await this.read()
     const parsed =
       credentials.client_information === undefined
         ? undefined
         : OAuthClientInformationFullSchema.safeParse(credentials.client_information)
+    const neededScopes =
+      requiredScope === undefined ? [] : requiredScope.split(/\s+/u).filter(Boolean)
+    const registeredScope = parsed?.success === true ? parsed.data.scope : undefined
+    const registeredScopes =
+      registeredScope === undefined ? undefined : new Set(registeredScope.split(/\s+/u))
+    const needsOfflineUpgrade =
+      neededScopes.includes("offline_access") &&
+      registeredScopes === undefined &&
+      typeof credentials.tokens?.refresh_token !== "string"
+    const scopeMatches =
+      neededScopes.length === 0 ||
+      (registeredScopes !== undefined
+        ? neededScopes.every((scope) => registeredScopes.has(scope))
+        : !needsOfflineUpgrade)
     const keepClient =
       this.options.staticOAuth === undefined &&
       parsed?.success === true &&
       parsed.data.issuer !== undefined &&
-      parsed.data.redirect_uris.map(String).includes(this.redirectUrl)
+      parsed.data.redirect_uris.map(String).includes(this.redirectUrl) &&
+      scopeMatches
     this.pendingCredentials = {
       ...(keepClient ? { client_information: credentials.client_information } : {}),
       ...(credentials.discovery === undefined ? {} : { discovery: credentials.discovery })

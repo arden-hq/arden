@@ -1,8 +1,7 @@
 import { MCP_AUTH, MCP_TRANSPORT } from "@arden-hq/protocol/mcp"
-import { auth } from "@modelcontextprotocol/sdk/client/auth.js"
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js"
 import type { McpStoredServer } from "../persistence/mcp/store.js"
-import { isAuthorized, McpOAuthProvider } from "./oauth.js"
+import { ensureFreshMcpOAuthToken, McpOAuthProvider } from "./oauth.js"
 import type { KeyedSerialQueue } from "./serial.js"
 import {
   createSameOriginFetch,
@@ -11,8 +10,6 @@ import {
   mcpStaticOAuth
 } from "./transport.js"
 import type { McpOAuthVault } from "./vault.js"
-
-const REFRESH_SKEW_SECONDS = 60
 
 export const readPresetOAuthToken = async ({
   config,
@@ -44,20 +41,12 @@ export const readPresetOAuthToken = async ({
     onAuthorization: () => undefined,
     beforeIdentityReplacement: async () => undefined
   })
-  return credentials.run(`${target.credentialKey}:refresh`, async () => {
-    const tokens = await provider.tokens()
-    if (tokens === undefined) return undefined
-    if (tokens.expires_in === undefined || tokens.expires_in > REFRESH_SKEW_SECONDS) {
-      return tokens.access_token
-    }
-    if (tokens.refresh_token === undefined) return undefined
-    const authorized = isAuthorized(
-      await auth(provider, {
-        serverUrl,
-        ...(staticOAuth === undefined ? {} : { scope: staticOAuth.scopes.join(" ") }),
-        fetchFn
-      })
-    )
-    return authorized ? (await provider.tokens())?.access_token : undefined
+  const result = await ensureFreshMcpOAuthToken({
+    provider,
+    credentials,
+    credentialKey: target.credentialKey,
+    serverUrl,
+    fetchFn
   })
+  return result.kind === "authorized" ? result.accessToken : undefined
 }

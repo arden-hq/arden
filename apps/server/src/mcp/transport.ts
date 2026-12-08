@@ -10,6 +10,10 @@ import { HTTP_METHOD } from "@arden-hq/relay-protocol"
 import { formatBytes } from "@arden-hq/std/count"
 import { errorMessage } from "@arden-hq/std/errors"
 import { cutText } from "@arden-hq/std/text"
+import {
+  extractWWWAuthenticateParams,
+  UnauthorizedError
+} from "@modelcontextprotocol/sdk/client/auth.js"
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import type {
@@ -27,7 +31,11 @@ import { withSafeGit } from "../runtime/git-environment.js"
 import { mergePath, resolveLoginShellPath } from "../runtime/login-shell-path.js"
 import { locateExecutable } from "../runtime/which.js"
 import { MCP_FAILURE_REASON, MCP_PATH_SOURCE, McpStartFailure } from "./errors.js"
-import { McpOAuthProvider } from "./oauth.js"
+import {
+  ensureFreshMcpOAuthToken,
+  MCP_OAUTH_REFRESH_SKEW_SECONDS,
+  McpOAuthProvider
+} from "./oauth.js"
 import {
   MCP_PRESETS,
   resolveMcpPresetServer,
@@ -307,6 +315,85 @@ export const assertMcpSignInSetUp = async (
   }
 }
 
+const isServerEndpointRequest = (input: string | URL, serverUrl: URL): boolean => {
+  const url = new URL(String(input))
+  return url.origin === serverUrl.origin && url.pathname === serverUrl.pathname
+}
+
+const bearerToken = (headers: Headers): string | undefined => {
+  const value = headers.get("authorization")
+  if (value === null) return undefined
+  const match = /^Bearer\s+(\S+)$/iu.exec(value.trim())
+  return match?.[1]
+}
+
+export const createOAuthRefreshFetch =
+  ({
+    serverUrl,
+    provider,
+    credentials,
+    credentialKey,
+    baseFetch
+  }: {
+    readonly serverUrl: URL
+    readonly provider: McpOAuthProvider
+    readonly credentials: KeyedSerialQueue
+    readonly credentialKey: string
+    readonly baseFetch: FetchLike
+  }): FetchLike =>
+  async (input, init) => {
+    if (!isServerEndpointRequest(input, serverUrl)) return baseFetch(input, init)
+
+    const headers = new Headers(init?.headers)
+    let sentToken = bearerToken(headers)
+
+    if (sentToken !== undefined) {
+      const current = await provider.tokens()
+      if (
+        current !== undefined &&
+        current.expires_in !== undefined &&
+        current.expires_in <= MCP_OAUTH_REFRESH_SKEW_SECONDS &&
+        current.refresh_token !== undefined
+      ) {
+        const refreshed = await ensureFreshMcpOAuthToken({
+          provider,
+          credentials,
+          credentialKey,
+          serverUrl,
+          fetchFn: baseFetch
+        })
+        if (refreshed.kind === "needs_auth") throw new UnauthorizedError()
+        sentToken = refreshed.accessToken
+        headers.set("Authorization", `Bearer ${sentToken}`)
+      }
+    }
+
+    const response = await baseFetch(input, { ...init, headers })
+    if (response.status !== 401 || sentToken === undefined) return response
+
+    const { resourceMetadataUrl } = extractWWWAuthenticateParams(response)
+    await response.body?.cancel().catch(() => undefined)
+    const refreshed = await ensureFreshMcpOAuthToken({
+      provider,
+      credentials,
+      credentialKey,
+      serverUrl,
+      ...(resourceMetadataUrl === undefined ? {} : { resourceMetadataUrl }),
+      fetchFn: baseFetch,
+      forceRefreshIfToken: sentToken
+    })
+    if (refreshed.kind === "needs_auth") throw new UnauthorizedError()
+
+    const retryHeaders = new Headers(headers)
+    retryHeaders.set("Authorization", `Bearer ${refreshed.accessToken}`)
+    const retried = await baseFetch(input, { ...init, headers: retryHeaders })
+    if (retried.status === 401) {
+      await retried.body?.cancel().catch(() => undefined)
+      throw new UnauthorizedError()
+    }
+    return retried
+  }
+
 export const makeMcpTransport = async (
   config: McpStoredServer,
   options: McpTransportOptions
@@ -322,8 +409,9 @@ export const makeMcpTransport = async (
     )
   }
   const baseFetch = createSameOriginFetch()
+  const serverUrl = new URL(value.url)
   if (usesPresetToken(config)) {
-    return new StreamableHTTPClientTransport(new URL(value.url), {
+    return new StreamableHTTPClientTransport(serverUrl, {
       fetch: options.wrapFetch(async (input, init) => {
         const merged = new Headers(init?.headers)
         for (const [k, v] of Object.entries(await options.presetHeaders())) merged.set(k, v)
@@ -333,10 +421,12 @@ export const makeMcpTransport = async (
   }
   const staticOAuth = mcpStaticOAuth(config)
   const loopbackHost = mcpOAuthLoopbackHost(config)
+  const target = value.auth === MCP_AUTH.oauth ? mcpOAuthVaultTarget(config) : undefined
   const oauth =
-    value.auth === MCP_AUTH.oauth
-      ? new McpOAuthProvider({
-          target: mcpOAuthVaultTarget(config),
+    target === undefined
+      ? undefined
+      : new McpOAuthProvider({
+          target,
           ...(options.vault === undefined ? {} : { vault: options.vault }),
           ...(staticOAuth === undefined ? {} : { staticOAuth }),
           loopbackHost,
@@ -344,9 +434,18 @@ export const makeMcpTransport = async (
           onAuthorization: options.onAuthorization,
           beforeIdentityReplacement: options.beforeIdentityReplacement
         })
-      : undefined
-  return new StreamableHTTPClientTransport(new URL(value.url), {
-    fetch: options.wrapFetch(baseFetch),
+  const httpFetch =
+    oauth === undefined || target === undefined
+      ? baseFetch
+      : createOAuthRefreshFetch({
+          serverUrl,
+          provider: oauth,
+          credentials: options.credentials,
+          credentialKey: target.credentialKey,
+          baseFetch
+        })
+  return new StreamableHTTPClientTransport(serverUrl, {
+    fetch: options.wrapFetch(httpFetch),
     ...(oauth === undefined ? {} : { authProvider: oauth }),
     ...(value.auth === MCP_AUTH.headers
       ? { requestInit: { headers: options.transportSecrets } }

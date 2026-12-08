@@ -365,7 +365,9 @@ export const makeMcpRuntime = ({
   const clearOAuth = async (config: McpStoredServer): Promise<void> => {
     if (!usesOAuth(config)) return
     const target = mcpOAuthVaultTarget(config)
-    await credentials.run(target.credentialKey, () => clearMcpOAuthCredentials(vault, target))
+    await credentials.run(`${target.credentialKey}:refresh`, () =>
+      credentials.run(target.credentialKey, () => clearMcpOAuthCredentials(vault, target))
+    )
     accountIdentities.set(config.name, null)
   }
 
