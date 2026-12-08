@@ -1,17 +1,21 @@
+import { APPROVAL_MODE } from "@arden-hq/protocol/permissions"
 import { INTERACTION_KIND, INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary"
 import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { expect, it } from "vitest"
+import { ACTOR } from "../src/execution/authority.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import type { OfferChoice } from "../src/persistence/permissions/offer.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
-import { readTaskDirection } from "../src/persistence/sqlite/task-next-move.js"
+import { BUDGET_SPENT, readTaskDirection } from "../src/persistence/sqlite/task-next-move.js"
 import { DeferredToolCalls } from "../src/persistence/tools/deferred.js"
 import { ToolExecutionStore } from "../src/persistence/tools/store.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import { taskDirectionReceipt } from "../src/persistence/work/task-direction.js"
+import { workTools } from "../src/tools/work.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
+import { runAuthority, serverRunContext } from "./kit.js"
 
 const AT = "2026-12-08T10:00:00.000Z"
 
@@ -241,14 +245,17 @@ it("parks a Task on waiting_on you when no independent work remains while a defe
         readonly blocked: number
         readonly waiting_on: string | null
       }>`SELECT blocked, waiting_on FROM space_tasks WHERE item_id = ${taskId}`
+      const [queuedWake] = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM automation_event_queue WHERE task_id = ${`task:${taskId}`}`
 
-      return { parked, afterDecide }
+      return { parked, afterDecide, queuedWakeCount: queuedWake?.count ?? 0 }
     })
   )
 
   expect(result).toEqual({
     parked: { blocked: 1, waiting_on: "you", next_attempt_at: null },
-    afterDecide: { blocked: 0, waiting_on: null }
+    afterDecide: { blocked: 0, waiting_on: null },
+    queuedWakeCount: 1
   })
 })
 
@@ -289,6 +296,17 @@ it("continue-without-answer question timer keeps the card open, unblocks Task wa
       const runnableAfterExpiry = yield* work.nextInChat({ sessionId })
       const timeoutDeliveries = yield* work.pendingDeliveries()
 
+      const freshBlocking = yield* work.askQuestion({
+        runId,
+        toolCallId: "ask-blocking-after-elapsed",
+        reuseOpenTaskQuestion: true,
+        content: {
+          prompt: "Confirm recipient list before sending?",
+          detail: null,
+          choices: [{ id: "confirm", label: "Confirm" }]
+        }
+      })
+
       const lateAnswered = yield* work.resolveQuestion({
         questionId: asked.question_id,
         input: {
@@ -297,6 +315,7 @@ it("continue-without-answer question timer keeps the card open, unblocks Task wa
         }
       })
 
+      const pendingAfterAnswer = yield* work.pendingDeliveries()
       const afterLateReplyList = yield* work.questions({
         filter: { kind: "session", session_id: sessionId },
         state: "all",
@@ -311,7 +330,14 @@ it("continue-without-answer question timer keeps the card open, unblocks Task wa
         afterExpiryFallback: afterExpiry?.timer?.fallback_choice_id,
         runnableAfterExpiry: runnableAfterExpiry?.itemId ?? null,
         timeoutDeliveryCount: timeoutDeliveries.length,
+        reusedElapsedQuestion: freshBlocking.question_id === asked.question_id,
         lateStatus: lateAnswered.status,
+        pendingTimeoutsAfterAnswer: pendingAfterAnswer.filter(
+          (item) => item.payload.kind === "answer" && item.payload.timeout === true
+        ).length,
+        pendingAnswersAfterAnswer: pendingAfterAnswer.filter(
+          (item) => item.payload.kind === "answer" && item.payload.timeout !== true
+        ).length,
         listedCount: afterLateReplyList.questions.filter(
           (item) => item.question_id === asked.question_id
         ).length,
@@ -327,7 +353,10 @@ it("continue-without-answer question timer keeps the card open, unblocks Task wa
     afterExpiryFallback: null,
     runnableAfterExpiry: result.taskId,
     timeoutDeliveryCount: 1,
+    reusedElapsedQuestion: false,
     lateStatus: "resolved",
+    pendingTimeoutsAfterAnswer: 0,
+    pendingAnswersAfterAnswer: 1,
     listedCount: 1,
     taskId: result.taskId
   })
@@ -357,6 +386,13 @@ it("promotes a timed-out Task approval to deferred and lets the paused run resum
         plan: { kind: "turn", shown: taskDirectionReceipt(direction) }
       })
       yield* tools.pause(identity, { reason: "approval", preview: "Send email to Sam" })
+      yield* sql`UPDATE pending_approvals
+        SET payload_json = json_set(
+          payload_json,
+          '$.rule_places', json('[{"kind":"everywhere"}]'),
+          '$.can_attach_folder_to_space', json('true')
+        )
+        WHERE run_id = ${runId} AND tool_call_id = 'mail-1'`
 
       const [beforeExpiry] = yield* sql<{
         readonly delivery_mode: string
@@ -372,7 +408,12 @@ it("promotes a timed-out Task approval to deferred and lets the paused run resum
         readonly delivery_mode: string
         readonly status: string
         readonly expires_at: string | null
-      }>`SELECT delivery_mode, status, expires_at FROM pending_approvals WHERE run_id = ${runId} AND tool_call_id = 'mail-1'`
+        readonly has_rule_places: number
+        readonly has_attach_folder: number
+      }>`SELECT delivery_mode, status, expires_at,
+          json_extract(payload_json, '$.rule_places') IS NOT NULL AS has_rule_places,
+          json_extract(payload_json, '$.can_attach_folder_to_space') IS NOT NULL AS has_attach_folder
+        FROM pending_approvals WHERE run_id = ${runId} AND tool_call_id = 'mail-1'`
 
       const resumed = yield* chat.claimResume(runId)
       const decided = yield* deferred.decide({
@@ -398,7 +439,13 @@ it("promotes a timed-out Task approval to deferred and lets the paused run resum
     beforeMode: "pause",
     hadExpiry: true,
     readyRunIds: [result.runId],
-    afterExpiry: { delivery_mode: "deferred", status: "pending", expires_at: null },
+    afterExpiry: {
+      delivery_mode: "deferred",
+      status: "pending",
+      expires_at: null,
+      has_rule_places: 0,
+      has_attach_folder: 0
+    },
     resumedRunId: result.runId,
     decidedKind: "settled",
     runId: result.runId
@@ -483,5 +530,121 @@ it("times out live-state Task approvals without leaving a deferred card, and nev
     liveRow: { delivery_mode: "pause", status: "rejected" },
     plainExpiresAt: null,
     runId: result.runId
+  })
+})
+
+it("keeps ordinary chat questions untimed, keeps focus choices blocking, and preserves budget-stop blocks", async () => {
+  const result = await withTempDatabase(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const chat = yield* ChatWriteStore
+      const sessions = yield* SessionStore
+      const work = yield* WorkStore
+      const tools = yield* workTools
+      const askUser = tools.find((tool) => tool.definition.name === "ask_user")
+      if (askUser === undefined) return yield* Effect.die("Expected ask_user tool")
+
+      const plainSession = yield* sessions.create({ name: "Plain chat" })
+      const plainRun = yield* chat.start({
+        sessionId: plainSession.sessionId,
+        clientId: "plain-ask-1",
+        requestHash: "plain-ask-1",
+        assistantMessageId: "plain-ask-reply-1",
+        message: {
+          message_id: "plain-ask-1",
+          client_id: "plain-ask-1",
+          role: ROLE.user,
+          content: "Help me pick a title",
+          created_at: AT
+        }
+      })
+      if (plainRun._tag !== "Started") return yield* Effect.die("Expected plain run")
+
+      const plainAuthority = runAuthority({
+        owns: {
+          session_id: plainSession.sessionId,
+          space_id: null,
+          automation_id: null,
+          chain_depth: 0,
+          task_item_id: null
+        }
+      })
+      yield* Effect.tryPromise(() =>
+        askUser.execute(
+          {
+            prompt: "Which title do you prefer?",
+            choices: [{ label: "Short" }, { label: "Long" }]
+          },
+          {
+            run: serverRunContext({
+              runId: plainRun.runId,
+              sessionId: plainSession.sessionId,
+              authority: plainAuthority,
+              approvalMode: APPROVAL_MODE.safe
+            }),
+            toolCallId: "plain-q-1",
+            messages: [],
+            signal: new AbortController().signal
+          }
+        )
+      )
+      const [plainQuestion] = (yield* work.questions({
+        filter: { kind: "session", session_id: plainSession.sessionId },
+        page: { kind: "first" },
+        limit: 10
+      })).questions
+
+      const { sessionId, spaceId, taskId, runId } = yield* seedTaskRun
+      yield* work.askQuestion({
+        runId,
+        toolCallId: "focus-1",
+        content: {
+          prompt: "Continue here or in Other thread?",
+          detail: null,
+          choices: []
+        },
+        focusTarget: {
+          kind: "create",
+          name: "Other thread"
+        }
+      })
+      const runnableWithFocus = yield* work.nextInChat({ sessionId })
+
+      const budgetQuestion = yield* work.askQuestion({
+        runId,
+        toolCallId: "budget-q-1",
+        content: {
+          prompt: "Need extra notes?",
+          detail: null,
+          choices: [{ id: "no", label: "No" }]
+        }
+      })
+      yield* sql`UPDATE space_tasks SET blocked = 1, waiting_on = 'you' WHERE item_id = ${taskId}`
+      yield* sql`INSERT INTO space_task_events (space_id, item_id, run_ref, operation_index, event_type, summary, created_at)
+        VALUES (${spaceId}, ${taskId}, ${runId}, NULL, 'blocked', ${BUDGET_SPENT}, ${AT})`
+
+      yield* work.resolveQuestion({
+        questionId: budgetQuestion.question_id,
+        input: { client_id: "budget-ans-1", answer: { kind: "choice", choice_id: "no" } }
+      })
+      const [budgetTask] = yield* sql<{
+        readonly blocked: number
+        readonly waiting_on: string | null
+      }>`SELECT blocked, waiting_on FROM space_tasks WHERE item_id = ${taskId}`
+
+      return {
+        plainHasTimer: plainQuestion?.timer !== undefined,
+        plainActor: plainAuthority.actor.kind === ACTOR.person,
+        runnableWithFocus: runnableWithFocus?.itemId ?? null,
+        budgetTask
+      }
+    })
+  )
+
+  expect(result).toEqual({
+    plainHasTimer: false,
+    plainActor: true,
+    runnableWithFocus: null,
+    budgetTask: { blocked: 1, waiting_on: "you" }
   })
 })

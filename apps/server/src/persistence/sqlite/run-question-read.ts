@@ -124,6 +124,7 @@ export const readOpenTaskQuestionIds = Effect.fn("QuestionEvents.readOpenTask")(
     SELECT question.question_id
     FROM run_questions AS question
     JOIN chat_runs AS run ON run.run_id = question.run_id
+    LEFT JOIN run_question_timers AS timer ON timer.question_id = question.question_id
     WHERE ${questionVisiblePredicate({
       sql,
       run: runColumns(sql, "run"),
@@ -133,6 +134,7 @@ export const readOpenTaskQuestionIds = Effect.fn("QuestionEvents.readOpenTask")(
       AND json_extract(run.metadata_json, '$.run_context.task.item_id') = ${itemId}
       AND question.permission_offer_json IS NULL
       AND question.focus_choice_json IS NULL
+      AND (timer.status IS NULL OR timer.status <> 'elapsed')
       AND NOT EXISTS (SELECT 1 FROM task_contract_proposals AS proposal
         WHERE proposal.question_id = question.question_id)
     ORDER BY question.question_id`

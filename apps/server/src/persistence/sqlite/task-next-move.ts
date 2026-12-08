@@ -220,7 +220,6 @@ const ordinaryTaskQuestionSql = (sql: SqlClient.SqlClient, alias: string): State
   const q = sql.literal(alias)
   return sql`${q}.resolution IS NULL AND ${q}.closed_at IS NULL
     AND ${q}.permission_offer_json IS NULL
-    AND ${q}.focus_choice_json IS NULL
     AND NOT EXISTS (SELECT 1 FROM task_contract_proposals AS proposal
       WHERE proposal.question_id = ${q}.question_id)`
 }
@@ -265,6 +264,7 @@ export const hasPendingTaskApproval = (
   pendingOnTaskAttempt(sql, itemId, awaitingApproval(sql, sql`owner.run_id`))
 
 export const BUDGET_SPENT = "Arden used the whole token budget. Raise the cap to let it go on."
+const OPEN_CARD_PARKED = "Finished independent work. Waiting on open cards."
 
 export const blockTaskOnYou = (
   sql: SqlClient.SqlClient,
@@ -439,8 +439,12 @@ export const unblockTaskWaitingOnYou = Effect.fn("TaskNextMove.unblockWaitingOnY
     UPDATE space_tasks SET blocked = 0, waiting_on = NULL, updated_at = MAX(updated_at, ${now})
     WHERE item_id = ${itemId} AND blocked = 1 AND waiting_on = 'you'
       AND NOT EXISTS (SELECT 1 FROM space_task_holds AS hold WHERE hold.item_id = space_tasks.item_id)
+      AND (SELECT event.summary FROM space_task_events AS event
+        WHERE event.item_id = space_tasks.item_id AND event.event_type = 'blocked'
+        ORDER BY event.event_id DESC LIMIT 1) = ${OPEN_CARD_PARKED}
     RETURNING space_id, item_id`
   for (const task of ended) yield* insertEvent(writer, task, null, "unblocked", summary, null, now)
+  return ended.length > 0
 })
 
 export const endExternalWaitAtCheck = Effect.fn("TaskNextMove.endExternalWaitAtCheck")(function* (
@@ -561,15 +565,7 @@ export const keepTaskMoving = Effect.fn("TaskNextMove.keepMoving")(function* (
       at: input.now,
       fence: false
     })
-    yield* insertEvent(
-      writer,
-      item,
-      input.chatRunId,
-      "blocked",
-      "Finished independent work. Waiting on open cards.",
-      null,
-      input.now
-    )
+    yield* insertEvent(writer, item, input.chatRunId, "blocked", OPEN_CARD_PARKED, null, input.now)
     return
   }
   const delay = ladderStepMs(TASK_STILL_LADDER_MS, item.stalls + 1)

@@ -38,6 +38,8 @@ import { recordCommandResult } from "./relay.js"
 import { detachedWorkflowCalls, requireLiveWorkflowOwner } from "./run-cause.js"
 import { assertRunTaskBinding, readRunAuthority, RUN_AUTHORITY_STATE } from "./run-context.js"
 import { announceRunAskChange, journalAskChange } from "./run-question-read.js"
+import { makeSpaceJobSql } from "./space-jobs.js"
+import { TASK_WAKER } from "./space-row.js"
 import { followUpRecordableStatusList, TOOL_STATUS } from "./status-sets.js"
 import { CALL_PLAN, needsReview, readCallPlan, unblockTaskWaitingOnYou } from "./task-next-move.js"
 import {
@@ -334,15 +336,27 @@ export const makeDeferredDecisionInTransaction = ({
     const [taskRow] = yield* sql<{ readonly item_id: string | null }>`
       SELECT json_extract(metadata_json, '$.run_context.task.item_id') AS item_id
       FROM chat_runs WHERE run_id = ${row.run_id} LIMIT 1`
-    if (taskRow?.item_id != null)
-      yield* unblockTaskWaitingOnYou(
+    if (taskRow?.item_id != null) {
+      const taskItemId = String(taskRow.item_id)
+      const unblocked = yield* unblockTaskWaitingOnYou(
         { sql, sessionEvents },
-        String(taskRow.item_id),
+        taskItemId,
         at,
         input.approved
           ? "Approval received; no longer waiting."
           : "Approval denied; no longer waiting."
       )
+      if (unblocked && !input.approved)
+        yield* makeSpaceJobSql(sql, sessionEvents)
+          .queueTaskWake(taskItemId, at, {
+            kind: TASK_WAKER.continuation
+          })
+          .pipe(
+            Effect.mapError((cause) =>
+              fail("storage", "Could not queue the Task continuation", cause)
+            )
+          )
+    }
     yield* markSessionActivity(sql, sessionEvents, row.session_id, at)
     if (!input.approved) return { kind: "settled" } satisfies DeferredDecision
     const nextRow = { ...row, resolution_json: resolutionJson }

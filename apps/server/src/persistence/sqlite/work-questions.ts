@@ -433,6 +433,13 @@ export const makeWorkQuestionSql = ({
               answer,
               now
             })
+            yield* sql`UPDATE automation_deliveries
+              SET status = 'discarded',
+                  payload = json_set(payload, '$.withdrawal', json_object('at', ${now}, 'reason', 'answered'))
+              WHERE status = 'pending'
+                AND json_extract(payload, '$.kind') = 'answer'
+                AND json_extract(payload, '$.questionId') = ${question.question_id}
+                AND COALESCE(json_extract(payload, '$.timeout'), 0) = 1`
             if (answer.kind === RUN_QUESTION_ANSWER.hold)
               yield* holdQuestionTask({ sql, sessionEvents, question, now })
             else if (

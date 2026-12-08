@@ -2,6 +2,7 @@ import { DateTime, Effect, Option, Schema } from "effect"
 
 import { isConnectionRequiredData } from "../../connections/recovery.js"
 import { JsonObjectSchema } from "../json.js"
+import { COMMAND_TOOL } from "../permissions/command-policy.js"
 import {
   deferredOnTimeoutToolResult,
   timedOutLiveStateToolResult,
@@ -22,6 +23,42 @@ import {
 const EXPIRE_BATCH = 50
 const optJsonObj = Schema.decodeUnknownOption(Schema.fromJsonString(JsonObjectSchema))
 const optObj = Schema.decodeUnknownOption(JsonObjectSchema)
+
+const deferredPayloadJson = (toolName: string, rawPayload: string): string => {
+  const payload = Option.getOrUndefined(optJsonObj(rawPayload))
+  if (payload === undefined) return rawPayload
+  const {
+    can_attach_folder_to_space: _attach,
+    rule_places: rulePlaces,
+    grant_principal: grantPrincipal,
+    tool_source: toolSource,
+    mcp_updated_at: mcpUpdatedAt,
+    approval_data: rawApprovalData,
+    ...rest
+  } = payload
+  const approvalData = Option.getOrUndefined(optObj(rawApprovalData))
+  const cleanedData =
+    approvalData === undefined
+      ? rawApprovalData
+      : (() => {
+          const { refuse_unattended: _refuse, tool_grant: toolGrant, ...dataRest } = approvalData
+          return toolName === COMMAND_TOOL && toolGrant !== undefined
+            ? { ...dataRest, tool_grant: toolGrant }
+            : dataRest
+        })()
+  return JSON.stringify({
+    ...rest,
+    ...(cleanedData === undefined ? {} : { approval_data: cleanedData }),
+    ...(toolName === COMMAND_TOOL
+      ? {
+          ...(rulePlaces === undefined ? {} : { rule_places: rulePlaces }),
+          ...(grantPrincipal === undefined ? {} : { grant_principal: grantPrincipal }),
+          ...(toolSource === undefined ? {} : { tool_source: toolSource }),
+          ...(mcpUpdatedAt === undefined ? {} : { mcp_updated_at: mcpUpdatedAt })
+        }
+      : {})
+  })
+}
 
 interface DuePauseApprovalRow {
   readonly run_id: string
@@ -117,6 +154,7 @@ export const makeToolApprovalExpire = ({
               yield* sql`DELETE FROM pending_approvals
                 WHERE run_id = ${row.run_id} AND tool_call_id = ${row.tool_call_id}
                   AND delivery_mode = 'pause' AND status = 'pending'`
+              const nextPayloadJson = deferredPayloadJson(row.tool_name, row.payload_json)
               yield* sql`INSERT INTO pending_approvals (
                   run_id, session_id, tool_call_id, delivery_mode, tool_name, action, scope,
                   preview, diff, status, requested_at, resolved_at, expires_at,
@@ -126,7 +164,7 @@ export const makeToolApprovalExpire = ({
                   ${row.run_id}, ${row.session_id}, ${row.tool_call_id}, 'deferred',
                   ${row.tool_name}, ${row.action}, ${row.scope}, ${row.preview}, ${row.diff},
                   'pending', ${row.requested_at}, NULL, NULL, NULL, 'tool_approval',
-                  ${row.payload_json}, NULL, ${row.arguments_json}, ${row.changes_state}, NULL
+                  ${nextPayloadJson}, NULL, ${row.arguments_json}, ${row.changes_state}, NULL
                 )`
               yield* journalAskChange(sql, sessionEvents, {
                 kind: "approval_opened",

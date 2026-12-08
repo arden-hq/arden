@@ -103,7 +103,7 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
         if (
           focusTarget === undefined &&
           !chat.onboarding &&
-          ctx.run.authority.owns.task_item_id !== undefined
+          ctx.run.authority.owns.task_item_id !== null
         )
           return { seconds: DEFAULT_TASK_QUESTION_TIMEOUT_SECONDS, fallbackChoiceId: null }
         return undefined

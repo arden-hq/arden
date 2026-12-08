@@ -136,6 +136,7 @@ export function AskBlock({
   const { error, run } = useMutationState();
   const otherInput = useRef<HTMLInputElement>(null);
   const heldTimer = useRef<string | null>(null);
+  const [holdingTimer, setHoldingTimer] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const record = continuityRecordKey(question, continuity);
   const proposal =
@@ -192,7 +193,10 @@ export function AskBlock({
   const holdTimer = () => {
     if (!timed || !actionable || busy || heldTimer.current === question.question_id) return;
     heldTimer.current = question.question_id;
-    void submit({ kind: "wait" });
+    setHoldingTimer(true);
+    void submit({ kind: "wait" }).finally(() => {
+      setHoldingTimer(false);
+    });
   };
   const togglePick = (choiceId: string) => {
     holdTimer();
@@ -412,8 +416,8 @@ export function AskBlock({
                 <Button
                   size="sm"
                   variant="ghost"
-                  disabled={!freeEnabled}
-                  onClick={() => void submit({ kind: "wait" })}
+                  disabled={!freeEnabled || holdingTimer}
+                  onClick={holdTimer}
                 >
                   Wait for me
                 </Button>
