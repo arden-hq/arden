@@ -38,6 +38,14 @@ import {
   AutomationSkipRunWithEventSchema,
   SystemAutomationChatSchema
 } from "@arden-hq/protocol/effect/automations"
+import {
+  CONNECTION_EVENTS,
+  isConnectionEventType,
+  SIGNAL_SOURCES,
+  type ConnectionEventType,
+  type SignalEventStatusWire,
+  type SignalsOverviewWire
+} from "@arden-hq/protocol/signals"
 import { oldConditions } from "../persistence/automations/event-words.js"
 import { lastRunAt, nextRunAt } from "./automation-tool-data.js"
 import type { CardTrigger } from "./automation-tool-triggers.js"
@@ -310,4 +318,57 @@ export const automationRunLines = (run: AutomationRun): string => {
     `  Held back: ${AUTOMATION_EVENTS[event.event_type].name} ${JSON.stringify(clipLine(event.title, 200))} (untrusted data)${ranByUserWords(run.skip.run_with_event)}.`,
     ...(open === undefined ? [] : [`  Open it with ${open}.`])
   ].join("\n")
+}
+
+const isEventSwitchOn = (event: SignalEventStatusWire): boolean =>
+  event.enabled || event.account_overrides.some((override) => override.enabled)
+
+const formatEventEntry = (event: SignalEventStatusWire): string =>
+  `${event.event_type} (${event.label})`
+
+export const connectionEventsSummaryLines = (
+  overview: SignalsOverviewWire
+): ReadonlyArray<string> => {
+  const enabled = overview.events.filter((event) => event.available && isEventSwitchOn(event))
+  const switchedOff = overview.events.filter((event) => event.available && !isEventSwitchOn(event))
+  const disconnected = overview.events.filter((event) => !event.available)
+  return [
+    "Connection events:",
+    `  Enabled: ${enabled.length === 0 ? "none" : enabled.map(formatEventEntry).join(", ")}`,
+    `  Switched off: ${switchedOff.length === 0 ? "none" : switchedOff.map(formatEventEntry).join(", ")}`,
+    `  Not connected: ${disconnected.length === 0 ? "none" : disconnected.map(formatEventEntry).join(", ")}`
+  ]
+}
+
+export const connectionEventTriggerNotes = (
+  triggers: ReadonlyArray<AutomationTrigger>,
+  overview: SignalsOverviewWire
+): ReadonlyArray<string> => {
+  const eventTypes: Array<ConnectionEventType> = []
+  for (const trigger of triggers) {
+    if (trigger.type !== TRIGGER_TYPE.event) continue
+    if (!isConnectionEventType(trigger.event_type)) continue
+    if (!eventTypes.includes(trigger.event_type)) eventTypes.push(trigger.event_type)
+  }
+  const notes: Array<string> = []
+  for (const eventType of eventTypes) {
+    const status = overview.events.find((entry) => entry.event_type === eventType)
+    if (status === undefined) continue
+    const label = SIGNAL_SOURCES[CONNECTION_EVENTS[eventType].signalSource].label
+    const switchOn = isEventSwitchOn(status)
+    if (!status.available && !switchOn) {
+      notes.push(
+        `Note: ${eventType} (${label}) is currently not connected and its event switch is turned off in Settings. Events will not arrive until you connect ${label} and turn the switch on.`
+      )
+    } else if (!status.available) {
+      notes.push(
+        `Note: ${eventType} (${label}) is currently not connected. Events will not arrive until you connect ${label} in Settings.`
+      )
+    } else if (!switchOn) {
+      notes.push(
+        `Note: ${eventType} (${label}) is currently switched off in Settings. Turn its event switch on in Settings so this Automation receives new events.`
+      )
+    }
+  }
+  return notes
 }

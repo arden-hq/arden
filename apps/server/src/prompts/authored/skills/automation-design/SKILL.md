@@ -22,6 +22,13 @@ Load this Skill before creating or revising an Automation (`automation_create`, 
 - Prefer event triggers over frequent polling when an event exists; set `cooldown_minutes` for bursty sources.
 - Choose `fresh` context for routine scans and briefings; choose `continue` only when the Automation genuinely needs prior chat turns.
 
+## Unified connection events and switches
+
+- Arden exposes unified connection event triggers across connected services: `email.received` (Gmail), `calendar.changed`, `event_approaching`, and `event_ended` (Google Calendar), `github.received` (GitHub), `gitlab.received` (GitLab pending to-dos), `linear.received` (Linear notifications), `sentry.received` (unresolved Sentry issues), `vercel.received` (Vercel deployments reaching `ERROR` or `READY`), `stripe.received` (actionable Stripe payment, dispute, invoice, subscription, and checkout events), and `imessage.received` (Apple Messages).
+- Call `automation_list` to check which connection events are currently connected and enabled versus switched off or not connected before choosing an event trigger.
+- Per-connection event switches in Settings gate delivery: when a switch is off, Arden does not poll or dispatch that event, and turning it back on baselines the cursor at the head so old history is never replayed.
+- Creating or updating an Automation with a disconnected or switched-off connection event still succeeds and returns a note telling you what the user needs to connect or switch on in Settings—surface that clearly to the user instead of claiming the trigger is active.
+
 ## Reusable scripts and state (build the lever)
 
 - Whenever an Automation repeats structured fetching, parsing, deduplication, cursors, or state tracking across runs, save a reusable `code_mode` script with `script_save` instead of asking the model to rewrite scraping logic or cram raw state into a capped Memory page every run.

@@ -47,7 +47,11 @@ export const AUTOMATION_EVENT_TYPE = {
   chat_quiet: "chat.quiet",
   email_received: "email.received",
   github_received: "github.received",
+  gitlab_received: "gitlab.received",
   linear_received: "linear.received",
+  sentry_received: "sentry.received",
+  vercel_received: "vercel.received",
+  stripe_received: "stripe.received",
   imessage_received: "imessage.received",
   task_changed: "task.changed",
   capture_arrived: "capture.arrived",
@@ -303,6 +307,39 @@ export const AUTOMATION_EVENTS: {
       }
     ]
   },
+  "gitlab.received": {
+    event_type: "gitlab.received",
+    audience: "user",
+    label: "New GitLab to-do",
+    name: "GitLab to-do",
+    sentence:
+      "Runs for each new pending GitLab to-do (assigned merge request or issue, mention, review request, or build failure) Arden fetches from a connected GitLab account.",
+    each: "GitLab to-do",
+    fields: [
+      { field: "item.title", label: "Title", hint: "", type: "str", operators: TEXT_OPERATORS },
+      {
+        field: "item.sender",
+        label: "Project",
+        hint: "group/project",
+        type: "str",
+        operators: TEXT_OPERATORS
+      },
+      {
+        field: "item.action",
+        label: "Action",
+        hint: "assigned, mentioned, review_requested, or build_failed",
+        type: "str",
+        operators: TEXT_OPERATORS
+      },
+      {
+        field: "item.target_type",
+        label: "Target type",
+        hint: "MergeRequest or Issue",
+        type: "str",
+        operators: TEXT_OPERATORS
+      }
+    ]
+  },
   "linear.received": {
     event_type: "linear.received",
     audience: "user",
@@ -321,6 +358,99 @@ export const AUTOMATION_EVENTS: {
         hint: "",
         type: "str",
         operators: TEXT_OPERATORS
+      }
+    ]
+  },
+  "sentry.received": {
+    event_type: "sentry.received",
+    audience: "user",
+    label: "New Sentry issue",
+    name: "Sentry issue",
+    sentence:
+      "Runs for each new or newly seen unresolved Sentry issue Arden fetches from a connected Sentry account.",
+    each: "Sentry issue",
+    fields: [
+      { field: "item.title", label: "Issue", hint: "", type: "str", operators: TEXT_OPERATORS },
+      { field: "item.sender", label: "Project", hint: "", type: "str", operators: TEXT_OPERATORS },
+      {
+        field: "item.level",
+        label: "Level",
+        hint: "fatal, error, warning, or info",
+        type: "str",
+        operators: TEXT_OPERATORS
+      },
+      {
+        field: "item.organization",
+        label: "Organization",
+        hint: "",
+        type: "str",
+        operators: TEXT_OPERATORS
+      }
+    ]
+  },
+  "vercel.received": {
+    event_type: "vercel.received",
+    audience: "user",
+    label: "Vercel deployment status",
+    name: "Vercel deployment",
+    sentence:
+      "Runs when a Vercel deployment reaches ERROR or READY state on a connected Vercel account.",
+    each: "Vercel deployment",
+    fields: [
+      {
+        field: "item.title",
+        label: "Deployment",
+        hint: "",
+        type: "str",
+        operators: TEXT_OPERATORS
+      },
+      { field: "item.sender", label: "Project", hint: "", type: "str", operators: TEXT_OPERATORS },
+      {
+        field: "item.state",
+        label: "State",
+        hint: "ERROR or READY",
+        type: "str",
+        operators: TEXT_OPERATORS
+      },
+      {
+        field: "item.target",
+        label: "Target",
+        hint: "production or preview",
+        type: "str",
+        operators: TEXT_OPERATORS
+      }
+    ]
+  },
+  "stripe.received": {
+    event_type: "stripe.received",
+    audience: "user",
+    label: "New Stripe event",
+    name: "Stripe event",
+    sentence:
+      "Runs for each new actionable Stripe event (payment_intent.payment_failed, charge.dispute.created, invoice.payment_failed, customer.subscription.created, customer.subscription.deleted, or checkout.session.completed) Arden fetches from a connected Stripe account.",
+    each: "Stripe event",
+    fields: [
+      { field: "item.title", label: "Event", hint: "", type: "str", operators: TEXT_OPERATORS },
+      {
+        field: "item.sender",
+        label: "Event type",
+        hint: "e.g. payment_intent.payment_failed",
+        type: "str",
+        operators: TEXT_OPERATORS
+      },
+      {
+        field: "item.type",
+        label: "Stripe event type",
+        hint: "",
+        type: "str",
+        operators: TEXT_OPERATORS
+      },
+      {
+        field: "item.livemode",
+        label: "Live mode",
+        hint: "",
+        type: "bool",
+        operators: BOOLEAN_OPERATORS
       }
     ]
   },

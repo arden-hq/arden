@@ -4,7 +4,11 @@ export const SIGNAL_SOURCE = {
   gmail: "gmail",
   calendar: "calendar",
   github: "github",
+  gitlab: "gitlab",
   linear: "linear",
+  sentry: "sentry",
+  vercel: "vercel",
+  stripe: "stripe",
   imessage: "imessage"
 } as const
 
@@ -23,7 +27,11 @@ export const SIGNAL_CONNECTION_ID = {
   gmail: "gmail",
   calendar: "calendar",
   github: "github",
+  gitlab: "gitlab",
   linear: "linear",
+  sentry: "sentry",
+  vercel: "vercel",
+  stripe: "stripe",
   appleMessages: "apple_messages"
 } as const
 
@@ -40,7 +48,11 @@ export const ITEM_EVENT_TYPE = {
   emailReceived: "email.received",
   calendarChanged: "calendar.changed",
   githubReceived: "github.received",
+  gitlabReceived: "gitlab.received",
   linearReceived: "linear.received",
+  sentryReceived: "sentry.received",
+  vercelReceived: "vercel.received",
+  stripeReceived: "stripe.received",
   imessageReceived: "imessage.received"
 } as const
 

@@ -291,7 +291,11 @@ export const describe = (event: BatchedEvent): EventLines => {
       )
     case E.email_received:
     case E.github_received:
+    case E.gitlab_received:
     case E.linear_received:
+    case E.sentry_received:
+    case E.vercel_received:
+    case E.stripe_received:
     case E.imessage_received: {
       const source = signalSourceByEventType(event.event_type)
       const spec = source === undefined ? undefined : SIGNAL_SOURCES[source]
@@ -407,7 +411,11 @@ export const sourceListing = (eventType: string): ReadonlyArray<string> => {
       return ["calendar events with calendar_search(time_min=..., time_max=...)"]
     case E.email_received:
     case E.github_received:
+    case E.gitlab_received:
     case E.linear_received:
+    case E.sentry_received:
+    case E.vercel_received:
+    case E.stripe_received:
     case E.imessage_received:
       return ["recent connection items with connection_items_state()"]
     default:

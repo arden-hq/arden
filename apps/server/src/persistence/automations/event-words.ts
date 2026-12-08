@@ -76,7 +76,11 @@ export const skippedEventOf = (
       return res(text("chat.name") ?? "Untitled chat", chatLink("chat"))
     case E.email_received:
     case E.github_received:
+    case E.gitlab_received:
     case E.linear_received:
+    case E.sentry_received:
+    case E.vercel_received:
+    case E.stripe_received:
     case E.imessage_received: {
       const [item_id, url] = [text("item.item_id"), text("item.url")]
       let link: AutomationEventLink = NO_LINK
@@ -137,9 +141,27 @@ const FIELD_WORDS: Readonly<Record<string, FieldWords>> = {
   "item.title": { subject: "the title" },
   "item.sender": { subject: "the sender" },
   "github.received:item.sender": { subject: "the repository" },
+  "gitlab.received:item.sender": { subject: "the project" },
+  "gitlab.received:item.action": { subject: "the to-do action" },
+  "gitlab.received:item.target_type": { subject: "the target type" },
   "linear.received:item.sender": { subject: "the actor" },
   "linear.received:item.team": { subject: "the team" },
   "linear.received:item.type": { subject: "the notification type" },
+  "sentry.received:item.title": { subject: "the issue" },
+  "sentry.received:item.sender": { subject: "the project" },
+  "sentry.received:item.level": { subject: "the issue level" },
+  "sentry.received:item.organization": { subject: "the organization" },
+  "vercel.received:item.title": { subject: "the deployment" },
+  "vercel.received:item.sender": { subject: "the project" },
+  "vercel.received:item.state": { subject: "the deployment state" },
+  "vercel.received:item.target": { subject: "the deployment target" },
+  "stripe.received:item.title": { subject: "the Stripe event" },
+  "stripe.received:item.sender": { subject: "the event type" },
+  "stripe.received:item.type": { subject: "the Stripe event type" },
+  "stripe.received:item.livemode": {
+    subject: "it is in live mode",
+    flag: ["it is in live mode", "it is in test mode"]
+  },
   "imessage.received:item.title": { subject: "the chat" },
   "imessage.received:item.snippet": { subject: "the message text" },
   "task.change": { subject: "what happened to the Task" },

@@ -96,7 +96,11 @@ describe("SignalsService overview, toggle, manual poll, and event catalog gating
         { source: "gmail", connected: true, active: true, status: "idle" },
         { source: "calendar", connected: false, active: true, status: "disconnected" },
         { source: "github", connected: false, active: true, status: "disconnected" },
+        { source: "gitlab", connected: false, active: true, status: "disconnected" },
         { source: "linear", connected: false, active: true, status: "disconnected" },
+        { source: "sentry", connected: false, active: true, status: "disconnected" },
+        { source: "vercel", connected: false, active: true, status: "disconnected" },
+        { source: "stripe", connected: false, active: true, status: "disconnected" },
         { source: "imessage", connected: false, active: false, status: "disconnected" }
       ],
       hasEmailBefore: true,

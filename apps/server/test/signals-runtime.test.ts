@@ -62,7 +62,11 @@ const makeStubAdapters = (
   gmail: makeStubAdapter("gmail", overrides.gmail),
   calendar: makeStubAdapter("calendar", overrides.calendar),
   github: makeStubAdapter("github", overrides.github),
+  gitlab: makeStubAdapter("gitlab", overrides.gitlab),
   linear: makeStubAdapter("linear", overrides.linear),
+  sentry: makeStubAdapter("sentry", overrides.sentry),
+  vercel: makeStubAdapter("vercel", overrides.vercel),
+  stripe: makeStubAdapter("stripe", overrides.stripe),
   imessage: makeStubAdapter("imessage", overrides.imessage)
 })
 

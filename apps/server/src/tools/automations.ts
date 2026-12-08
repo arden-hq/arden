@@ -1,6 +1,5 @@
 import { countOf } from "@arden-hq/std/count"
 import { clipLine } from "@arden-hq/std/text"
-import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv"
 import { randomUUID } from "node:crypto"
 import {
   AUTOMATION_EVENT_TYPE,
@@ -30,9 +29,10 @@ import {
   effectiveBackgroundLimit,
   type AutomationLimit
 } from "@arden-hq/protocol/settings"
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import type { AutomationRuntime } from "../automations/runtime.js"
 import type { CallEffects } from "../execution/tool-effect.js"
+import { SafeMcpJsonSchemaValidator } from "../mcp/schema-validator.js"
 import { McpConnections } from "../mcp/service.js"
 import { capTokens, stopPercent } from "../models/plan-limits.js"
 import { AutomationCatalog } from "../persistence/automations/catalog.js"
@@ -48,6 +48,7 @@ import {
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { SessionStore } from "../persistence/sessions/store.js"
 import { LimitSettingsStore } from "../persistence/settings/store.js"
+import { SignalsService } from "../signals/control.js"
 import {
   CREATE_APPROVAL_EDITS,
   createCardOf,
@@ -76,6 +77,8 @@ import {
   SYSTEM_ACCEPTS,
   automationRunLines,
   chatLabel,
+  connectionEventTriggerNotes,
+  connectionEventsSummaryLines,
   droppedTriggerLines,
   formatAutomation,
   historyLabel,
@@ -108,6 +111,7 @@ interface AutomationToolServices {
   readonly policy: ApprovalPolicyStore["Service"]
   readonly limits: LimitSettingsStore["Service"]
   readonly apps: McpConnections["Service"]["snapshot"]
+  readonly signals: SignalsService["Service"] | undefined
 }
 
 const automationGuards = AutomationSchema.guards
@@ -166,7 +170,7 @@ const assertAppEvents = async (
   )
   if (!mcpTriggers?.length) return
   const servers = await runEffect(apps())
-  const validator = new AjvJsonSchemaValidator()
+  const validator = new SafeMcpJsonSchemaValidator()
   const fail = (message: string) => toolRefusal(message, "App event unavailable")
   for (const trigger of mcpTriggers) {
     if (trigger.type !== TRIGGER_TYPE.event) continue
@@ -331,6 +335,14 @@ const chosenChat = async (
   }
 }
 
+const readSignalsOverview = (
+  signals: SignalsService["Service"] | undefined,
+  signal: AbortSignal
+) =>
+  signals === undefined
+    ? Promise.resolve(undefined)
+    : runEffect(signals.overview().pipe(Effect.orElseSucceed(() => undefined)), signal)
+
 const makeAutomationTools = (services: AutomationToolServices): ReadonlyArray<ServerTool> => [
   defineServerTool({
     name: AUTOMATION_WRITE_TOOL.create,
@@ -380,7 +392,14 @@ const makeAutomationTools = (services: AutomationToolServices): ReadonlyArray<Se
         ),
         ctx.signal
       )
-      const modelInfo = await automationModelInfo(automation, services, ctx.signal)
+      const [modelInfo, signalsOverview] = await Promise.all([
+        automationModelInfo(automation, services, ctx.signal),
+        readSignalsOverview(services.signals, ctx.signal)
+      ])
+      const eventNotes =
+        signalsOverview === undefined
+          ? []
+          : connectionEventTriggerNotes(automation.triggers, signalsOverview)
       return {
         result: [
           `Created Automation: ${automation.name}`,
@@ -392,6 +411,7 @@ const makeAutomationTools = (services: AutomationToolServices): ReadonlyArray<Se
           `History: ${historyLabel(automation)}`,
           `Model: ${modelLabel(modelInfo)}`,
           `Next run: ${nextRunAt(automation) ?? "not scheduled"}`,
+          ...eventNotes,
           "It is saved; do not create it again."
         ].join("\n"),
         preview: `Created (${automation.automation_ref})`,
@@ -404,11 +424,15 @@ const makeAutomationTools = (services: AutomationToolServices): ReadonlyArray<Se
     summary: "Looks at your automations.",
     discovery: { group: "automations" },
     description:
-      "List every user and built-in system Automation by stable ref, with no limit. Each entry has its full instructions, schedule, chat, history, effective model, action mode and current status. A system Automation also shows the settings it accepts and those changed from their default.",
+      "List every user and built-in system Automation by stable ref, with no limit, plus available connection events and whether their switches are enabled or turned off. Each Automation entry has its full instructions, schedule, chat, history, effective model, action mode and current status. A system Automation also shows the settings it accepts and those changed from their default.",
     parameters: EMPTY_PARAMS,
     metadata: autoRead({ display_name: "List Automations", approval_preview: "List Automations." }),
     execute: async (_input, ctx) => {
-      const automations = [...(await runStore(services.store.list(), ctx.signal))].sort((a, b) =>
+      const [listed, signalsOverview] = await Promise.all([
+        runStore(services.store.list(), ctx.signal),
+        readSignalsOverview(services.signals, ctx.signal)
+      ])
+      const automations = [...listed].sort((a, b) =>
         a.automation_ref.localeCompare(b.automation_ref)
       )
       const entries = await Promise.all(
@@ -417,20 +441,35 @@ const makeAutomationTools = (services: AutomationToolServices): ReadonlyArray<Se
           modelInfo: await automationModelInfo(automation, services, ctx.signal)
         }))
       )
+      const automationsText =
+        entries.length === 0
+          ? "No Automations."
+          : entries
+              .map(({ automation, modelInfo }) =>
+                formatAutomation(automation, modelInfo, ctx.run.sessionId)
+              )
+              .join("\n\n")
+      const eventsText =
+        signalsOverview === undefined
+          ? undefined
+          : connectionEventsSummaryLines(signalsOverview).join("\n")
       return {
-        result:
-          entries.length === 0
-            ? "No Automations."
-            : entries
-                .map(({ automation, modelInfo }) =>
-                  formatAutomation(automation, modelInfo, ctx.run.sessionId)
-                )
-                .join("\n\n"),
+        result: eventsText === undefined ? automationsText : `${automationsText}\n\n${eventsText}`,
         preview: `${countOf(entries.length, "Automation")}`,
         data: {
           automations: entries.map(({ automation, modelInfo }) =>
             automationData(automation, modelInfo)
-          )
+          ),
+          ...(signalsOverview === undefined
+            ? {}
+            : {
+                connection_events: signalsOverview.events.map((event) => ({
+                  event_type: event.event_type,
+                  label: event.label,
+                  available: event.available,
+                  enabled: event.enabled
+                }))
+              })
         }
       }
     }
@@ -613,11 +652,18 @@ const makeAutomationTools = (services: AutomationToolServices): ReadonlyArray<Se
                 ctx.signal
               )
             )
-      const modelInfo = await automationModelInfo(updated, services, ctx.signal)
+      const [modelInfo, signalsOverview] = await Promise.all([
+        automationModelInfo(updated, services, ctx.signal),
+        readSignalsOverview(services.signals, ctx.signal)
+      ])
       const dropped =
         changes.triggers === undefined || updated === current
           ? []
           : droppedTriggerLines(current, updateTriggersOf(changes.triggers), "  ")
+      const eventNotes =
+        signalsOverview === undefined
+          ? []
+          : connectionEventTriggerNotes(updated.triggers, signalsOverview)
       return {
         result: [
           `Updated Automation: ${updated.name}`,
@@ -636,7 +682,8 @@ const makeAutomationTools = (services: AutomationToolServices): ReadonlyArray<Se
               ]
             : []),
           `Model: ${modelLabel(modelInfo)}`,
-          ...systemLines(updated)
+          ...systemLines(updated),
+          ...eventNotes
         ].join("\n"),
         preview: `Updated (${updated.automation_ref})`,
         data: automationData(updated, modelInfo)
@@ -816,6 +863,7 @@ export const automationTools = Effect.gen(function* () {
     models: yield* ModelStore,
     policy: yield* ApprovalPolicyStore,
     limits: yield* LimitSettingsStore,
-    apps: (yield* McpConnections).snapshot
+    apps: (yield* McpConnections).snapshot,
+    signals: Option.getOrUndefined(yield* Effect.serviceOption(SignalsService))
   })
 })

@@ -68,11 +68,17 @@ const parseMs = (value: string | undefined): number | undefined => {
 const isCircuitPaused = (errorKind: string | undefined): boolean =>
   errorKind === SIGNAL_ERROR_KIND.auth || errorKind === SIGNAL_ERROR_KIND.permission
 
-const sourceForPreset = (presetId: string | undefined): SignalSource | undefined => {
-  if (presetId === MCP_PRESET_ID.github) return SIGNAL_SOURCE.github
-  if (presetId === MCP_PRESET_ID.linear) return SIGNAL_SOURCE.linear
-  return undefined
+const PRESET_TO_SOURCE: Readonly<Record<string, SignalSource>> = {
+  [MCP_PRESET_ID.github]: SIGNAL_SOURCE.github,
+  [MCP_PRESET_ID.gitlab]: SIGNAL_SOURCE.gitlab,
+  [MCP_PRESET_ID.linear]: SIGNAL_SOURCE.linear,
+  [MCP_PRESET_ID.sentry]: SIGNAL_SOURCE.sentry,
+  [MCP_PRESET_ID.vercel]: SIGNAL_SOURCE.vercel,
+  [MCP_PRESET_ID.stripe]: SIGNAL_SOURCE.stripe
 }
+
+const sourceForPreset = (presetId: string | undefined): SignalSource | undefined =>
+  presetId === undefined ? undefined : PRESET_TO_SOURCE[presetId]
 
 export interface SignalRuntimeOptions {
   readonly power: PowerHost | undefined

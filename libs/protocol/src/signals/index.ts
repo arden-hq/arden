@@ -137,6 +137,20 @@ export const SIGNAL_SOURCES = {
     defaultEnabled: true,
     payloadShape: "item"
   },
+  gitlab: {
+    source: "gitlab",
+    eventType: "gitlab.received",
+    connectionId: "gitlab",
+    connectionKind: "mcp_preset",
+    label: "GitLab",
+    brand: "gitlab",
+    itemNoun: "GitLab to-do",
+    arrivedSentence: "A GitLab to-do arrived",
+    titleFieldLabel: "Title",
+    senderFieldLabel: "Project",
+    defaultEnabled: true,
+    payloadShape: "item"
+  },
   linear: {
     source: "linear",
     eventType: "linear.received",
@@ -148,6 +162,48 @@ export const SIGNAL_SOURCES = {
     arrivedSentence: "A Linear notification arrived",
     titleFieldLabel: "Title",
     senderFieldLabel: "Actor",
+    defaultEnabled: true,
+    payloadShape: "item"
+  },
+  sentry: {
+    source: "sentry",
+    eventType: "sentry.received",
+    connectionId: "sentry",
+    connectionKind: "mcp_preset",
+    label: "Sentry",
+    brand: "sentry",
+    itemNoun: "Sentry issue",
+    arrivedSentence: "A Sentry issue arrived",
+    titleFieldLabel: "Issue",
+    senderFieldLabel: "Project",
+    defaultEnabled: true,
+    payloadShape: "item"
+  },
+  vercel: {
+    source: "vercel",
+    eventType: "vercel.received",
+    connectionId: "vercel",
+    connectionKind: "mcp_preset",
+    label: "Vercel",
+    brand: "vercel",
+    itemNoun: "Vercel deployment",
+    arrivedSentence: "A Vercel deployment finished",
+    titleFieldLabel: "Deployment",
+    senderFieldLabel: "Project",
+    defaultEnabled: true,
+    payloadShape: "item"
+  },
+  stripe: {
+    source: "stripe",
+    eventType: "stripe.received",
+    connectionId: "stripe",
+    connectionKind: "mcp_preset",
+    label: "Stripe",
+    brand: "stripe",
+    itemNoun: "Stripe event",
+    arrivedSentence: "A Stripe event arrived",
+    titleFieldLabel: "Event",
+    senderFieldLabel: "Event type",
     defaultEnabled: true,
     payloadShape: "item"
   },
@@ -228,11 +284,43 @@ export const CONNECTION_EVENTS = {
     kind: "item",
     defaultEnabled: true
   },
+  "gitlab.received": {
+    eventType: "gitlab.received",
+    connectionId: "gitlab",
+    connectionKind: "mcp_preset",
+    signalSource: "gitlab",
+    kind: "item",
+    defaultEnabled: true
+  },
   "linear.received": {
     eventType: "linear.received",
     connectionId: "linear",
     connectionKind: "mcp_preset",
     signalSource: "linear",
+    kind: "item",
+    defaultEnabled: true
+  },
+  "sentry.received": {
+    eventType: "sentry.received",
+    connectionId: "sentry",
+    connectionKind: "mcp_preset",
+    signalSource: "sentry",
+    kind: "item",
+    defaultEnabled: true
+  },
+  "vercel.received": {
+    eventType: "vercel.received",
+    connectionId: "vercel",
+    connectionKind: "mcp_preset",
+    signalSource: "vercel",
+    kind: "item",
+    defaultEnabled: true
+  },
+  "stripe.received": {
+    eventType: "stripe.received",
+    connectionId: "stripe",
+    connectionKind: "mcp_preset",
+    signalSource: "stripe",
     kind: "item",
     defaultEnabled: true
   },

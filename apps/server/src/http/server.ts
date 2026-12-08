@@ -195,6 +195,7 @@ const composeServer = (
       Layer.provide(computer),
       Layer.provide(google),
       Layer.provide(mcp),
+      Layer.provide(signals),
       Layer.provide(skills),
       Layer.provide(wiki)
     )
