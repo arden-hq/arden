@@ -19,10 +19,14 @@ import {
 const GITHUB_ACCOUNT = "github"
 const REQUEST_TIMEOUT_MS = 15_000
 const DEFAULT_MAX_PAGES = 5
+const APP_SEARCH_PER_PAGE = 50
+const APP_SEARCH_POLL_SECONDS = 60
+const SEARCH_OVERLAP_MS = 5 * 60_000
+const DEFAULT_RATE_LIMIT_RETRY_MS = 60_000
+const ERROR_BODY_READ_LIMIT = 4_096
+const SECONDARY_RATE_LIMIT_RE = /secondary rate limit|abuse detection|rate limit exceeded/i
 const SUBJECT_URL = /^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)\/(?:issues|pulls)\/(\d+)$/
 const REPOSITORY_URL = /^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)$/
-const APP_SEARCH_PER_PAGE = 30
-const APP_SEARCH_POLL_SECONDS = 60
 
 const NotificationSchema = Schema.Struct({
   id: Schema.String,
@@ -44,13 +48,23 @@ const SearchIssueItemSchema = Schema.Struct({
   html_url: Schema.String,
   repository_url: Schema.String,
   updated_at: Schema.String,
-  pull_request: Schema.optionalKey(Schema.Unknown),
-  user: Schema.optionalKey(Schema.NullOr(Schema.Struct({ login: Schema.String })))
+  pull_request: Schema.optionalKey(Schema.Unknown)
 })
 
-const SearchIssuesResponseSchema = Schema.Struct({
-  items: Schema.Array(SearchIssueItemSchema)
+const SearchIssuesEnvelopeSchema = Schema.Struct({
+  incomplete_results: Schema.optionalKey(Schema.Boolean),
+  items: Schema.Array(Schema.Unknown)
 })
+
+const SearchQueryStateSchema = Schema.Struct({
+  since: Schema.optionalKey(Schema.String),
+  etag: Schema.optionalKey(Schema.String),
+  etagUrl: Schema.optionalKey(Schema.String),
+  nextUrl: Schema.optionalKey(Schema.String),
+  pendingSince: Schema.optionalKey(Schema.String)
+})
+
+type SearchQueryState = typeof SearchQueryStateSchema.Type
 
 const GitHubCursorSchema = Schema.fromJsonString(
   Schema.Struct({
@@ -60,7 +74,7 @@ const GitHubCursorSchema = Schema.fromJsonString(
     pendingSince: Schema.optionalKey(Schema.String),
     pendingEtag: Schema.optionalKey(Schema.String),
     pendingLastModified: Schema.optionalKey(Schema.String),
-    searchEtags: Schema.optionalKey(Schema.Record(Schema.String, Schema.String))
+    search: Schema.optionalKey(Schema.Record(Schema.String, SearchQueryStateSchema))
   })
 )
 
@@ -71,21 +85,21 @@ interface GitHubCursor {
   readonly pendingSince: string | undefined
   readonly pendingEtag: string | undefined
   readonly pendingLastModified: string | undefined
-  readonly searchEtags: Readonly<Record<string, string>> | undefined
+  readonly search: Readonly<Record<string, SearchQueryState>> | undefined
+}
+
+const EMPTY_CURSOR: GitHubCursor = {
+  etag: undefined,
+  lastModified: undefined,
+  nextUrl: undefined,
+  pendingSince: undefined,
+  pendingEtag: undefined,
+  pendingLastModified: undefined,
+  search: undefined
 }
 
 const parseGitHubCursor = (raw: string | undefined): GitHubCursor => {
-  if (raw === undefined || raw.trim() === "") {
-    return {
-      etag: undefined,
-      lastModified: undefined,
-      nextUrl: undefined,
-      pendingSince: undefined,
-      pendingEtag: undefined,
-      pendingLastModified: undefined,
-      searchEtags: undefined
-    }
-  }
+  if (raw === undefined || raw.trim() === "") return EMPTY_CURSOR
   const decoded = Option.getOrUndefined(Schema.decodeUnknownOption(GitHubCursorSchema)(raw))
   if (decoded !== undefined) {
     return {
@@ -95,30 +109,46 @@ const parseGitHubCursor = (raw: string | undefined): GitHubCursor => {
       pendingSince: decoded.pendingSince,
       pendingEtag: decoded.pendingEtag,
       pendingLastModified: decoded.pendingLastModified,
-      searchEtags: decoded.searchEtags
+      search: decoded.search
     }
   }
-  return {
-    etag: undefined,
-    lastModified: raw,
-    nextUrl: undefined,
-    pendingSince: undefined,
-    pendingEtag: undefined,
-    pendingLastModified: undefined,
-    searchEtags: undefined
+  return { ...EMPTY_CURSOR, lastModified: raw }
+}
+
+const compactSearchState = (state: SearchQueryState): SearchQueryState | undefined => {
+  const out: {
+    since?: string
+    etag?: string
+    etagUrl?: string
+    nextUrl?: string
+    pendingSince?: string
+  } = {}
+  if (state.since !== undefined) out.since = state.since
+  if (state.etag !== undefined && state.etagUrl !== undefined) {
+    out.etag = state.etag
+    out.etagUrl = state.etagUrl
   }
+  if (state.nextUrl !== undefined) out.nextUrl = state.nextUrl
+  if (state.pendingSince !== undefined) out.pendingSince = state.pendingSince
+  return Object.keys(out).length === 0 ? undefined : out
 }
 
 const serializeGitHubCursor = (cursor: GitHubCursor): string | undefined => {
-  const hasSearchEtags =
-    cursor.searchEtags !== undefined && Object.keys(cursor.searchEtags).length > 0
+  const searchEntries: Record<string, SearchQueryState> = {}
+  if (cursor.search !== undefined) {
+    for (const [key, state] of Object.entries(cursor.search)) {
+      const compacted = compactSearchState(state)
+      if (compacted !== undefined) searchEntries[key] = compacted
+    }
+  }
+  const hasSearch = Object.keys(searchEntries).length > 0
   return cursor.etag === undefined &&
     cursor.lastModified === undefined &&
     cursor.nextUrl === undefined &&
     cursor.pendingSince === undefined &&
     cursor.pendingEtag === undefined &&
     cursor.pendingLastModified === undefined &&
-    !hasSearchEtags
+    !hasSearch
     ? undefined
     : JSON.stringify({
         ...(cursor.etag === undefined ? {} : { etag: cursor.etag }),
@@ -129,7 +159,7 @@ const serializeGitHubCursor = (cursor: GitHubCursor): string | undefined => {
         ...(cursor.pendingLastModified === undefined
           ? {}
           : { pendingLastModified: cursor.pendingLastModified }),
-        ...(hasSearchEtags ? { searchEtags: cursor.searchEtags } : {})
+        ...(hasSearch ? { search: searchEntries } : {})
       })
 }
 
@@ -151,13 +181,17 @@ const APP_SEARCH_QUERIES = [
   }
 ] as const
 
+type AppSearchReason = (typeof APP_SEARCH_QUERIES)[number]["reason"]
+
 const usesActivitySearch = (tokenSource: "token" | "oauth" | "app", token: string): boolean =>
   tokenSource === "app" || token.startsWith("github_pat_")
 
-const formatSearchSince = (iso: string, fallbackMs: number): string => {
+const formatSearchTimestamp = (ms: number): string =>
+  new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z")
+
+const toWholeSecondIso = (iso: string, fallbackMs: number): string => {
   const ms = Date.parse(iso)
-  const date = new Date(Number.isFinite(ms) ? ms : fallbackMs)
-  return date.toISOString().replace(/\.\d{3}Z$/, "Z")
+  return formatSearchTimestamp(Number.isFinite(ms) ? ms : fallbackMs)
 }
 
 const repositoryNameOf = (repositoryUrl: string): string | undefined =>
@@ -187,23 +221,36 @@ const rateLimitRetryAfterMs = (headers: Headers, nowMs: number): number | undefi
   return undefined
 }
 
-const classifyGitHubResponseError = (
+const readErrorBodySnippet = (response: Response): Effect.Effect<string> =>
+  Effect.tryPromise({
+    try: () => response.text(),
+    catch: () => ""
+  }).pipe(
+    Effect.map((text) => text.slice(0, ERROR_BODY_READ_LIMIT)),
+    Effect.orElseSucceed(() => "")
+  )
+
+const isRateLimitedResponse = (response: Response, bodyText: string): boolean =>
+  response.status === 429 ||
+  ((response.status === 403 || response.status === 422) &&
+    (response.headers.get("x-ratelimit-remaining") === "0" ||
+      response.headers.get("retry-after") !== null ||
+      SECONDARY_RATE_LIMIT_RE.test(bodyText)))
+
+const classifyGitHubResponseError = Effect.fn("Signals.classifyGitHubResponseError")(function* (
   response: Response,
   tokenSource: "token" | "oauth" | "app",
   nowMs: number
-): SignalFetchError => {
-  const hasRateLimit =
-    response.status === 429 ||
-    (response.status === 403 &&
-      (response.headers.get("x-ratelimit-remaining") === "0" ||
-        response.headers.get("retry-after") !== null))
-  if (hasRateLimit) {
+): Effect.fn.Return<SignalFetchError> {
+  const bodyText =
+    response.status === 403 || response.status === 429 ? yield* readErrorBodySnippet(response) : ""
+  if (isRateLimitedResponse(response, bodyText)) {
     const retryAfterMs = rateLimitRetryAfterMs(response.headers, nowMs)
     return new SignalFetchError({
       source: SIGNAL_SOURCE.github,
       kind: SIGNAL_ERROR_KIND.rateLimit,
       publicMessage: `GitHub rate limit reached (HTTP ${response.status}).`,
-      ...(retryAfterMs === undefined ? {} : { retryAfterMs })
+      retryAfterMs: retryAfterMs ?? DEFAULT_RATE_LIMIT_RETRY_MS
     })
   }
   if (response.status === 401) {
@@ -231,21 +278,23 @@ const classifyGitHubResponseError = (
     publicMessage: `GitHub answered ${response.status} for notifications`,
     ...(retryAfterMs === undefined ? {} : { retryAfterMs })
   })
-}
+})
 
-const classifyGitHubSearchError = (response: Response, nowMs: number): SignalFetchError => {
-  const hasRateLimit =
-    response.status === 429 ||
-    (response.status === 403 &&
-      (response.headers.get("x-ratelimit-remaining") === "0" ||
-        response.headers.get("retry-after") !== null))
-  if (hasRateLimit) {
+const classifyGitHubSearchError = Effect.fn("Signals.classifyGitHubSearchError")(function* (
+  response: Response,
+  nowMs: number
+): Effect.fn.Return<SignalFetchError> {
+  const bodyText =
+    response.status === 403 || response.status === 422 || response.status === 429
+      ? yield* readErrorBodySnippet(response)
+      : ""
+  if (isRateLimitedResponse(response, bodyText)) {
     const retryAfterMs = rateLimitRetryAfterMs(response.headers, nowMs)
     return new SignalFetchError({
       source: SIGNAL_SOURCE.github,
       kind: SIGNAL_ERROR_KIND.rateLimit,
       publicMessage: `GitHub rate limit reached (HTTP ${response.status}).`,
-      ...(retryAfterMs === undefined ? {} : { retryAfterMs })
+      retryAfterMs: retryAfterMs ?? DEFAULT_RATE_LIMIT_RETRY_MS
     })
   }
   if (response.status === 401) {
@@ -262,13 +311,6 @@ const classifyGitHubSearchError = (response: Response, nowMs: number): SignalFet
       publicMessage: "GitHub connection doesn’t include Issues and Pull requests read permission."
     })
   }
-  if (response.status === 422) {
-    return new SignalFetchError({
-      source: SIGNAL_SOURCE.github,
-      kind: SIGNAL_ERROR_KIND.unavailable,
-      publicMessage: "GitHub could not query issues or pull requests for this connection."
-    })
-  }
   const retryAfterMs =
     response.status >= 500 ? rateLimitRetryAfterMs(response.headers, nowMs) : undefined
   return new SignalFetchError({
@@ -277,6 +319,16 @@ const classifyGitHubSearchError = (response: Response, nowMs: number): SignalFet
     publicMessage: `GitHub answered ${response.status} for activity search`,
     ...(retryAfterMs === undefined ? {} : { retryAfterMs })
   })
+})
+
+const buildSearchUrl = (query: string, perPage: number): string => {
+  const params = new URLSearchParams({
+    q: query,
+    sort: "updated",
+    order: "desc",
+    per_page: String(perPage)
+  })
+  return `https://api.github.com/search/issues?${params}`
 }
 
 const fetchGitHubActivitySearch = Effect.fn("Signals.fetchGitHubActivitySearch")(function* (input: {
@@ -284,28 +336,32 @@ const fetchGitHubActivitySearch = Effect.fn("Signals.fetchGitHubActivitySearch")
   readonly cursor: string | undefined
   readonly since: string | undefined
   readonly baseline?: boolean
+  readonly maxPages?: number
   readonly fetch?: typeof globalThis.fetch
 }): Effect.fn.Return<SignalFetchOutcome, SignalFetchError> {
   const fetcher = input.fetch ?? globalThis.fetch
+  const maxPages = input.maxPages ?? DEFAULT_MAX_PAGES
   const now = yield* DateTime.now
   const nowMs = DateTime.toEpochMillis(now)
-  const nowIso = DateTime.formatIso(now)
+  const nowWholeIso = formatSearchTimestamp(nowMs)
   const parsedCursor = parseGitHubCursor(input.cursor)
-  const oldest = DateTime.formatIso(DateTime.subtract(now, { days: CONNECTION_ITEM_KEEP_DAYS }))
-  const asked = input.since ?? DateTime.formatIso(DateTime.subtract(now, { days: 3 }))
-  const since = later(asked, oldest) ? asked : oldest
+  const oldestMs = DateTime.toEpochMillis(
+    DateTime.subtract(now, { days: CONNECTION_ITEM_KEEP_DAYS })
+  )
+  const oldestIso = formatSearchTimestamp(oldestMs)
+  const defaultSinceIso = formatSearchTimestamp(
+    DateTime.toEpochMillis(DateTime.subtract(now, { days: 3 }))
+  )
+  const clampSince = (raw: string | undefined): string => {
+    const candidate = raw === undefined ? defaultSinceIso : toWholeSecondIso(raw, nowMs)
+    return later(candidate, oldestIso) ? candidate : oldestIso
+  }
   const pollAfter = DateTime.formatIso(DateTime.add(now, { seconds: APP_SEARCH_POLL_SECONDS }))
 
-  const requestSearch = (query: string, perPage: number, etag: string | undefined) => {
-    const params = new URLSearchParams({
-      q: query,
-      sort: "updated",
-      order: "desc",
-      per_page: String(perPage)
-    })
-    return Effect.tryPromise({
+  const requestUrl = (url: string, etag: string | undefined) =>
+    Effect.tryPromise({
       try: (signal) =>
-        fetcher(`https://api.github.com/search/issues?${params}`, {
+        fetcher(url, {
           headers: {
             Accept: "application/vnd.github+json",
             Authorization: `Bearer ${input.token}`,
@@ -326,91 +382,196 @@ const fetchGitHubActivitySearch = Effect.fn("Signals.fetchGitHubActivitySearch")
           cause
         })
     })
-  }
 
   if (input.baseline === true) {
-    let probe = yield* requestSearch("is:pull-request involves:@me", 1, undefined)
-    if (probe.status === 403 && probe.headers.get("x-ratelimit-remaining") !== "0") {
-      probe = yield* requestSearch("is:issue involves:@me", 1, undefined)
-    }
+    let probe = yield* requestUrl(buildSearchUrl("is:pull-request involves:@me", 1), undefined)
     if (!probe.ok && probe.status !== 304) {
-      return yield* classifyGitHubSearchError(probe, nowMs)
+      const firstError = yield* classifyGitHubSearchError(probe, nowMs)
+      if (firstError.kind !== SIGNAL_ERROR_KIND.permission) {
+        return yield* firstError
+      }
+      probe = yield* requestUrl(buildSearchUrl("is:issue involves:@me", 1), undefined)
+      if (!probe.ok && probe.status !== 304) {
+        return yield* yield* classifyGitHubSearchError(probe, nowMs)
+      }
+    }
+    const initialSearch: Record<string, SearchQueryState> = {}
+    for (const spec of APP_SEARCH_QUERIES) {
+      initialSearch[spec.key] = { since: nowWholeIso }
     }
     return {
-      cursor: serializeGitHubCursor({
-        etag: undefined,
-        lastModified: undefined,
-        nextUrl: undefined,
-        pendingSince: undefined,
-        pendingEtag: undefined,
-        pendingLastModified: undefined,
-        searchEtags: {}
-      }),
-      since: nowIso,
+      cursor: serializeGitHubCursor({ ...EMPTY_CURSOR, search: initialSearch }),
+      since: nowWholeIso,
       pollAfter,
       items: []
     }
   }
 
-  const searchSince = formatSearchSince(since, nowMs)
-  const previousEtags = parsedCursor.searchEtags ?? {}
-  const nextEtags: Record<string, string> = {}
-  const seenById = new Map<
+  const fallbackSince = clampSince(input.since)
+  const previousSearch = parsedCursor.search ?? {}
+  const nextSearch: Record<string, SearchQueryState> = {}
+  const mergedById = new Map<
     number,
     {
       readonly item: typeof SearchIssueItemSchema.Type
-      readonly reason: (typeof APP_SEARCH_QUERIES)[number]["reason"]
+      readonly reason: AppSearchReason
     }
   >()
   let succeededQueries = 0
+  let anyHasMore = false
   let softFailure: SignalFetchError | undefined
 
+  const mergeItem = (item: typeof SearchIssueItemSchema.Type, reason: AppSearchReason): void => {
+    const existing = mergedById.get(item.id)
+    if (existing === undefined) {
+      mergedById.set(item.id, { item, reason })
+      return
+    }
+    const nextReason: AppSearchReason =
+      existing.reason === "review_requested" || reason === "review_requested"
+        ? "review_requested"
+        : existing.reason
+    if (later(item.updated_at, existing.item.updated_at)) {
+      mergedById.set(item.id, { item, reason: nextReason })
+    } else if (nextReason !== existing.reason) {
+      mergedById.set(item.id, { item: existing.item, reason: nextReason })
+    }
+  }
+
   for (const spec of APP_SEARCH_QUERIES) {
-    const query = `${spec.qualifier} updated:>=${searchSince}`
-    const response = yield* requestSearch(query, APP_SEARCH_PER_PAGE, previousEtags[spec.key])
-    const responseEtag = response.headers.get("etag") ?? previousEtags[spec.key]
-    if (response.status === 304) {
+    const prev = previousSearch[spec.key]
+    const queryWatermark = clampSince(prev?.since ?? fallbackSince)
+    const watermarkMs = Date.parse(queryWatermark)
+    const overlapSince = formatSearchTimestamp(
+      Math.max(
+        oldestMs,
+        (Number.isFinite(watermarkMs) ? watermarkMs : oldestMs) - SEARCH_OVERLAP_MS
+      )
+    )
+    const resuming = prev?.nextUrl !== undefined
+    const firstUrl =
+      resuming && prev.nextUrl !== undefined
+        ? prev.nextUrl
+        : buildSearchUrl(`${spec.qualifier} updated:>=${overlapSince}`, APP_SEARCH_PER_PAGE)
+    const conditionalEtag =
+      !resuming && prev?.etag !== undefined && prev.etagUrl === firstUrl ? prev.etag : undefined
+
+    const firstResponse = yield* requestUrl(firstUrl, conditionalEtag)
+    if (!resuming && firstResponse.status === 304) {
       succeededQueries += 1
-      if (responseEtag !== undefined) nextEtags[spec.key] = responseEtag
+      const keptEtag = firstResponse.headers.get("etag") ?? prev?.etag
+      nextSearch[spec.key] = {
+        since: queryWatermark,
+        ...(keptEtag === undefined ? {} : { etag: keptEtag, etagUrl: firstUrl })
+      }
       continue
     }
-    if (!response.ok) {
-      const error = classifyGitHubSearchError(response, nowMs)
-      if (
-        error.kind === SIGNAL_ERROR_KIND.permission ||
-        error.kind === SIGNAL_ERROR_KIND.unavailable
-      ) {
+    if (!firstResponse.ok) {
+      const error = yield* classifyGitHubSearchError(firstResponse, nowMs)
+      if (error.kind === SIGNAL_ERROR_KIND.permission) {
         softFailure ??= error
+        nextSearch[spec.key] = prev ?? { since: queryWatermark }
         continue
       }
       return yield* error
     }
+
     succeededQueries += 1
-    if (responseEtag !== undefined) nextEtags[spec.key] = responseEtag
-    const body = yield* Effect.tryPromise({
-      try: () => parseJsonBody(response),
-      catch: (cause) =>
-        new SignalFetchError({
-          source: SIGNAL_SOURCE.github,
-          kind: SIGNAL_ERROR_KIND.parse,
-          publicMessage: "GitHub sent invalid data",
-          cause
-        })
-    })
-    const decoded = yield* Schema.decodeUnknownEffect(SearchIssuesResponseSchema)(body).pipe(
-      Effect.mapError(
-        (cause) =>
+    const firstEtag = firstResponse.headers.get("etag") ?? undefined
+    let incomplete = false
+    let queryNewest = prev?.pendingSince ?? queryWatermark
+    let pagesRead = 0
+    let currentResponse: Response | undefined = firstResponse
+    let nextUrl: string | undefined
+
+    while (currentResponse !== undefined) {
+      const pageResponse = currentResponse
+      pagesRead += 1
+      const body = yield* Effect.tryPromise({
+        try: () => parseJsonBody(pageResponse),
+        catch: (cause) =>
           new SignalFetchError({
             source: SIGNAL_SOURCE.github,
             kind: SIGNAL_ERROR_KIND.parse,
             publicMessage: "GitHub sent invalid data",
             cause
           })
+      })
+      const envelope = yield* Schema.decodeUnknownEffect(SearchIssuesEnvelopeSchema)(body).pipe(
+        Effect.mapError(
+          (cause) =>
+            new SignalFetchError({
+              source: SIGNAL_SOURCE.github,
+              kind: SIGNAL_ERROR_KIND.parse,
+              publicMessage: "GitHub sent invalid data",
+              cause
+            })
+        )
       )
-    )
-    for (const item of decoded.items) {
-      if (!seenById.has(item.id)) {
-        seenById.set(item.id, { item, reason: spec.reason })
+      if (envelope.incomplete_results === true) incomplete = true
+
+      let malformedCount = 0
+      for (const rawItem of envelope.items) {
+        const decoded = Option.getOrUndefined(
+          Schema.decodeUnknownOption(SearchIssueItemSchema)(rawItem)
+        )
+        if (decoded === undefined || !Number.isFinite(Date.parse(decoded.updated_at))) {
+          malformedCount += 1
+          continue
+        }
+        const normalizedUpdatedAt = toWholeSecondIso(decoded.updated_at, nowMs)
+        const normalizedItem = { ...decoded, updated_at: normalizedUpdatedAt }
+        if (!later(overlapSince, normalizedUpdatedAt)) {
+          mergeItem(normalizedItem, spec.reason)
+        }
+        if (later(normalizedUpdatedAt, queryNewest)) {
+          queryNewest = normalizedUpdatedAt
+        }
+      }
+      if (malformedCount > 0) {
+        incomplete = true
+        yield* Effect.logWarning("Skipped malformed GitHub search item", {
+          query: spec.key,
+          malformedCount
+        })
+      }
+
+      nextUrl = nextPage(currentResponse.headers.get("link"))
+      if (nextUrl === undefined || pagesRead >= maxPages) {
+        currentResponse = undefined
+        break
+      }
+      const nextResponse = yield* requestUrl(nextUrl, undefined)
+      if (!nextResponse.ok) {
+        const error = yield* classifyGitHubSearchError(nextResponse, nowMs)
+        if (error.kind === SIGNAL_ERROR_KIND.permission) {
+          softFailure ??= error
+          incomplete = true
+          nextUrl = undefined
+          currentResponse = undefined
+          break
+        }
+        return yield* error
+      }
+      currentResponse = nextResponse
+    }
+
+    if (nextUrl !== undefined) {
+      anyHasMore = true
+      nextSearch[spec.key] = {
+        since: queryWatermark,
+        nextUrl,
+        ...(incomplete ? {} : { pendingSince: queryNewest })
+      }
+    } else if (incomplete) {
+      nextSearch[spec.key] = { since: queryWatermark }
+    } else {
+      const advanced = later(queryNewest, queryWatermark)
+      nextSearch[spec.key] = {
+        since: queryNewest,
+        ...(!advanced && !resuming && firstEtag !== undefined
+          ? { etag: firstEtag, etagUrl: firstUrl }
+          : {})
       }
     }
   }
@@ -419,23 +580,20 @@ const fetchGitHubActivitySearch = Effect.fn("Signals.fetchGitHubActivitySearch")
     return yield* softFailure
   }
 
-  const fresh = [...seenById.values()].filter(({ item }) => !later(since, item.updated_at))
-  const batchNewest = fresh.reduce(
-    (newest, { item }) => (later(item.updated_at, newest) ? item.updated_at : newest),
-    since
-  )
-  const items = fresh.map(({ item, reason }): FetchedConnectionItem => {
+  const items = [...mergedById.values()].map(({ item, reason }): FetchedConnectionItem => {
     const isPr = item.pull_request !== undefined
     const subjectType = isPr ? "PullRequest" : "Issue"
-    const repo = repositoryNameOf(item.repository_url) ?? "GitHub"
-    const reasonPhrase = reason === "review_requested" ? "review requested" : `${words(item.state)}`
+    const repo = repositoryNameOf(item.repository_url)
+    const repoLabel = repo ?? "GitHub"
+    const threadKey = repo === undefined ? item.html_url : `${repo}#${item.number}`
+    const reasonPhrase = reason === "review_requested" ? "review requested" : words(item.state)
     return {
       source: "github",
       account: GITHUB_ACCOUNT,
       externalId: `activity:${item.id}@${item.updated_at}`,
-      threadKey: `${repo}#${item.number}`,
-      title: clipLine(`${repo}: ${redactText(item.title, 300)}`, 300),
-      sender: clipLine(repo, 200),
+      threadKey,
+      title: clipLine(`${repoLabel}: ${redactText(item.title, 300)}`, 300),
+      sender: clipLine(repoLabel, 200),
       receivedAt: item.updated_at,
       snippet: clipLine(`${words(subjectType)}, ${reasonPhrase}.`, 280),
       detail: {
@@ -446,21 +604,19 @@ const fetchGitHubActivitySearch = Effect.fn("Signals.fetchGitHubActivitySearch")
     }
   })
 
-  const sinceAdvanced = later(batchNewest, since)
+  const queryWatermarks = APP_SEARCH_QUERIES.map(
+    (spec) => nextSearch[spec.key]?.since ?? fallbackSince
+  )
+  const oldestWatermark = queryWatermarks.reduce((min, candidate) =>
+    later(min, candidate) ? candidate : min
+  )
+
   return {
-    cursor: serializeGitHubCursor({
-      etag: undefined,
-      lastModified: undefined,
-      nextUrl: undefined,
-      pendingSince: undefined,
-      pendingEtag: undefined,
-      pendingLastModified: undefined,
-      searchEtags: sinceAdvanced ? {} : nextEtags
-    }),
-    since: batchNewest,
+    cursor: serializeGitHubCursor({ ...EMPTY_CURSOR, search: nextSearch }),
+    since: oldestWatermark,
     pollAfter,
     items,
-    hasMore: false
+    hasMore: anyHasMore
   }
 })
 
@@ -479,6 +635,7 @@ export const fetchGitHubNotifications = Effect.fn("Signals.fetchGitHub")(functio
       cursor: input.cursor,
       since: input.since,
       ...(input.baseline === undefined ? {} : { baseline: input.baseline }),
+      ...(input.maxPages === undefined ? {} : { maxPages: input.maxPages }),
       ...(input.fetch === undefined ? {} : { fetch: input.fetch })
     })
   }
@@ -524,7 +681,9 @@ export const fetchGitHubNotifications = Effect.fn("Signals.fetchGitHub")(functio
     })
 
   const decodePage = Effect.fnUntraced(function* (response: Response) {
-    if (!response.ok) return yield* classifyGitHubResponseError(response, input.tokenSource, nowMs)
+    if (!response.ok) {
+      return yield* yield* classifyGitHubResponseError(response, input.tokenSource, nowMs)
+    }
     const body = yield* Effect.tryPromise({
       try: () => parseJsonBody(response),
       catch: (cause) =>
@@ -570,17 +729,13 @@ export const fetchGitHubNotifications = Effect.fn("Signals.fetchGitHub")(functio
 
   if (input.baseline === true) {
     if (!response.ok && response.status !== 304) {
-      return yield* classifyGitHubResponseError(response, input.tokenSource, nowMs)
+      return yield* yield* classifyGitHubResponseError(response, input.tokenSource, nowMs)
     }
     return {
       cursor: serializeGitHubCursor({
+        ...EMPTY_CURSOR,
         etag: responseEtag,
-        lastModified: responseLastModified,
-        nextUrl: undefined,
-        pendingSince: undefined,
-        pendingEtag: undefined,
-        pendingLastModified: undefined,
-        searchEtags: undefined
+        lastModified: responseLastModified
       }),
       since: nowIso,
       pollAfter,
@@ -591,13 +746,9 @@ export const fetchGitHubNotifications = Effect.fn("Signals.fetchGitHub")(functio
   if (!resuming && response.status === 304) {
     return {
       cursor: serializeGitHubCursor({
+        ...EMPTY_CURSOR,
         etag: responseEtag,
-        lastModified: responseLastModified,
-        nextUrl: undefined,
-        pendingSince: undefined,
-        pendingEtag: undefined,
-        pendingLastModified: undefined,
-        searchEtags: undefined
+        lastModified: responseLastModified
       }),
       since: input.since,
       pollAfter,
@@ -644,13 +795,13 @@ export const fetchGitHubNotifications = Effect.fn("Signals.fetchGitHub")(functio
   if (next !== undefined) {
     return {
       cursor: serializeGitHubCursor({
+        ...EMPTY_CURSOR,
         etag: parsedCursor.etag,
         lastModified: parsedCursor.lastModified,
         nextUrl: next,
         pendingSince: batchNewest,
         pendingEtag: responseEtag,
-        pendingLastModified: responseLastModified,
-        searchEtags: undefined
+        pendingLastModified: responseLastModified
       }),
       since: input.since ?? since,
       pollAfter,
@@ -661,13 +812,9 @@ export const fetchGitHubNotifications = Effect.fn("Signals.fetchGitHub")(functio
 
   return {
     cursor: serializeGitHubCursor({
+      ...EMPTY_CURSOR,
       etag: responseEtag,
-      lastModified: responseLastModified,
-      nextUrl: undefined,
-      pendingSince: undefined,
-      pendingEtag: undefined,
-      pendingLastModified: undefined,
-      searchEtags: undefined
+      lastModified: responseLastModified
     }),
     since: batchNewest,
     pollAfter,

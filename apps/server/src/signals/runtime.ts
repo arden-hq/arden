@@ -457,6 +457,10 @@ export const signalRuntimeLayer = (
         return { effect: adapter.poll(deps, target, cursorRow), ranBaseline: false }
       }
 
+      const startupProbedTargets = new Set<string>()
+      const targetProbeKey = (source: SignalSource, cursorAccount: string): string =>
+        `${source}:${cursorAccount}`
+
       const pollTarget = Effect.fn("Signals.runtime.pollTarget")(function* (
         source: SignalSource,
         adapter: SignalSourceAdapter,
@@ -464,14 +468,16 @@ export const signalRuntimeLayer = (
         flags: {
           readonly manualWake: boolean
           readonly connectionChanged: boolean
-          readonly startupProbe: boolean
         }
       ) {
         for (let page = 0; page < MAX_HAS_MORE_PAGES; page += 1) {
           if (powerState !== "awake" && adapter.policy.transport === "remote") return
           const cursorRow = yield* store.cursor(source, target.cursorAccount)
+          const probeKey = targetProbeKey(source, target.cursorAccount)
           const recoverUnavailableOnStartup =
-            flags.startupProbe && cursorRow?.lastErrorKind === SIGNAL_ERROR_KIND.unavailable
+            page === 0 &&
+            cursorRow?.lastErrorKind === SIGNAL_ERROR_KIND.unavailable &&
+            !startupProbedTargets.has(probeKey)
           if (
             page === 0 &&
             isCircuitPaused(cursorRow?.lastErrorKind) &&
@@ -496,12 +502,22 @@ export const signalRuntimeLayer = (
             dueMs !== undefined &&
             dueMs > nowMs &&
             !flags.manualWake &&
-            !pendingReenable
+            !pendingReenable &&
+            !recoverUnavailableOnStartup
           ) {
             return
           }
 
-          const { effect: attempt, ranBaseline } = selectAttempt(adapter, target, cursorRow)
+          const { effect: attempt, ranBaseline } = recoverUnavailableOnStartup
+            ? {
+                effect: adapter.baseline(
+                  deps,
+                  target,
+                  cursorRow?.lastFetchedAt === undefined ? "initial" : "reenable"
+                ),
+                ranBaseline: true
+              }
+            : selectAttempt(adapter, target, cursorRow)
 
           const outcomeOption = yield* runWithDeadline(source, adapter, attempt).pipe(
             Effect.matchEffect({
@@ -512,12 +528,19 @@ export const signalRuntimeLayer = (
                   target,
                   cursorRow?.consecutiveFailures ?? 0,
                   error
+                ).pipe(
+                  Effect.tap(() =>
+                    Effect.sync(() => {
+                      startupProbedTargets.add(probeKey)
+                    })
+                  )
                 ),
               onSuccess: Effect.succeed
             })
           )
 
           if (Option.isNone(outcomeOption)) return
+          startupProbedTargets.add(probeKey)
           const outcome = outcomeOption.value
           const afterMs = yield* Clock.currentTimeMillis
           const baseDelay = applyJitter(
@@ -588,7 +611,6 @@ export const signalRuntimeLayer = (
 
         let manualWake = false
         let connectionChanged = false
-        let startupProbe = true
 
         const absorbReasons = (items: ReadonlyArray<SourceWakeItem>): void => {
           for (const item of items) {
@@ -670,10 +692,9 @@ export const signalRuntimeLayer = (
             continue
           }
 
-          const flags = { manualWake, connectionChanged, startupProbe }
+          const flags = { manualWake, connectionChanged }
           manualWake = false
           connectionChanged = false
-          startupProbe = false
           const cycleDones = pendingManualDones.splice(0)
 
           yield* Effect.forEach(

@@ -413,6 +413,78 @@ describe("connectionEvents view model", () => {
     expect(view.foot).toEqual({ kind: "none" });
   });
 
+  test("shows permission required banner with retry and hides retry on unavailable error", () => {
+    const permissionOverview: SignalsOverviewWire = {
+      ...sampleOverview,
+      sources: sampleOverview.sources.map((source) =>
+        source.source === SIGNAL_SOURCE.github
+          ? {
+              ...source,
+              status: SIGNAL_HEALTH_STATUS.permissionRequired,
+              consecutive_failures: 1,
+              last_error: {
+                kind: SIGNAL_LAST_ERROR.error,
+                error_kind: SIGNAL_ERROR_KIND.permission,
+                message: "GitHub connection doesn’t include Issues and Pull requests read permission."
+              }
+            }
+          : source
+      )
+    };
+    const permissionView = deriveConnectionEventsView({
+      connectionId: SIGNAL_CONNECTION_ID.github,
+      connectionTitle: "GitHub",
+      overview: permissionOverview,
+      pendingToggles: {},
+      authLapsed: false,
+      connectionDisabled: false,
+      actionError: null,
+      nowMs
+    });
+    expect(permissionView.banner).toEqual({
+      kind: "error",
+      title: "Permission required",
+      message: "GitHub connection doesn’t include Issues and Pull requests read permission.",
+      retryable: true
+    });
+    expect(permissionView.foot).toEqual({ kind: "none" });
+
+    const unavailableOverview: SignalsOverviewWire = {
+      ...sampleOverview,
+      sources: sampleOverview.sources.map((source) =>
+        source.source === SIGNAL_SOURCE.github
+          ? {
+              ...source,
+              status: SIGNAL_HEALTH_STATUS.degraded,
+              consecutive_failures: 1,
+              last_error: {
+                kind: SIGNAL_LAST_ERROR.error,
+                error_kind: SIGNAL_ERROR_KIND.unavailable,
+                message: "Events are unavailable for this connection."
+              }
+            }
+          : source
+      )
+    };
+    const unavailableView = deriveConnectionEventsView({
+      connectionId: SIGNAL_CONNECTION_ID.github,
+      connectionTitle: "GitHub",
+      overview: unavailableOverview,
+      pendingToggles: {},
+      authLapsed: false,
+      connectionDisabled: false,
+      actionError: null,
+      nowMs
+    });
+    expect(unavailableView.banner).toEqual({
+      kind: "error",
+      title: "Couldn’t check for events",
+      message: "Events are unavailable for this connection.",
+      retryable: false
+    });
+    expect(unavailableView.foot).toEqual({ kind: "none" });
+  });
+
   test("disables switches and shows reconnect note when auth lapsed", () => {
     const view = deriveConnectionEventsView({
       connectionId: SIGNAL_CONNECTION_ID.gmail,

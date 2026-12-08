@@ -807,4 +807,162 @@ describe("signal runtime supervision, backoff, circuit breaker, and wake coalesc
     expect(outcome.callsWhilePaused).toBe(1)
     expect(outcome.callsAfterReconnect).toBe(2)
   })
+
+  it("recovers persisted unavailable source via reenable baseline on startup even after sleep interruption, while keeping auth and permission paused", async () => {
+    const githubBaselineReasons: Array<string> = []
+    let githubLists = 0
+    let githubPollCalls = 0
+    let linearBaselineCalls = 0
+    let sentryBaselineCalls = 0
+    const { power, emitSleep } = makePower()
+
+    const adapters = makeStubAdapters({
+      github: {
+        policy: basePolicy({ baseIntervalMs: 30_000, minBackoffMs: 5_000 }),
+        available: () => true,
+        listTargets: () =>
+          Effect.gen(function* () {
+            githubLists += 1
+            if (githubLists === 1) {
+              emitSleep(true)
+              yield* Effect.sleep("20 millis")
+            }
+            return [{ accountKey: "github", cursorAccount: "github", label: "GitHub" }]
+          }),
+        baseline: (_deps, _target, reason) =>
+          Effect.sync(() => {
+            githubBaselineReasons.push(reason)
+            return {
+              cursor: "gh-recovered",
+              since: "2026-12-08T12:00:00Z",
+              pollAfter: undefined,
+              items: []
+            }
+          }),
+        poll: () =>
+          Effect.sync(() => {
+            githubPollCalls += 1
+            return {
+              cursor: "gh-recovered",
+              since: "2026-12-08T12:00:00Z",
+              pollAfter: undefined,
+              items: []
+            }
+          })
+      },
+      linear: {
+        policy: basePolicy({ baseIntervalMs: 30_000, minBackoffMs: 5_000 }),
+        available: () => true,
+        listTargets: () =>
+          Effect.succeed([{ accountKey: "linear", cursorAccount: "linear", label: "Linear" }]),
+        baseline: () =>
+          Effect.sync(() => {
+            linearBaselineCalls += 1
+            return { cursor: "l", since: undefined, pollAfter: undefined, items: [] }
+          })
+      },
+      sentry: {
+        policy: basePolicy({ baseIntervalMs: 30_000, minBackoffMs: 5_000 }),
+        available: () => true,
+        listTargets: () =>
+          Effect.succeed([{ accountKey: "sentry", cursorAccount: "sentry", label: "Sentry" }]),
+        baseline: () =>
+          Effect.sync(() => {
+            sentryBaselineCalls += 1
+            return { cursor: "s", since: undefined, pollAfter: undefined, items: [] }
+          })
+      }
+    })
+    const mcp = makeStubMcp()
+
+    const outcome = await withTempDatabase(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const store = yield* ConnectionItemStore
+          yield* store.saveFetch({
+            source: "github",
+            account: "github",
+            cursor: "old",
+            since: "2026-12-01T00:00:00Z",
+            pollAfter: undefined,
+            nextPollAt: undefined,
+            items: []
+          })
+          yield* store.recordFailure({
+            source: "github",
+            account: "github",
+            error: "GitHub notifications require a classic personal access token.",
+            errorKind: SIGNAL_ERROR_KIND.unavailable,
+            consecutiveFailures: 1,
+            nextPollAt: undefined
+          })
+          yield* store.recordFailure({
+            source: "linear",
+            account: "linear",
+            error: "Token expired",
+            errorKind: SIGNAL_ERROR_KIND.auth,
+            consecutiveFailures: 1,
+            nextPollAt: undefined
+          })
+          yield* store.recordFailure({
+            source: "sentry",
+            account: "sentry",
+            error: "Missing scope",
+            errorKind: SIGNAL_ERROR_KIND.permission,
+            consecutiveFailures: 1,
+            nextPollAt: undefined
+          })
+
+          const control = signalsControlLayer().pipe(
+            Layer.provide(Layer.succeed(GoogleConnections, stubGoogle)),
+            Layer.provide(Layer.succeed(McpConnections, mcp.service))
+          )
+          const runtime = signalRuntimeLayer({
+            power,
+            adapters,
+            startupDelayMs: 0,
+            wakeSettleMs: 0,
+            wakeStaggerMs: 0,
+            random: () => 0.5
+          }).pipe(
+            Layer.provide(control),
+            Layer.provide(Layer.succeed(GoogleConnections, stubGoogle)),
+            Layer.provide(Layer.succeed(McpConnections, mcp.service))
+          )
+          yield* Layer.build(Layer.merge(control, runtime))
+
+          yield* waitUntil(
+            "first github target list triggered sleep",
+            Effect.sync(() => githubLists === 1)
+          )
+          yield* TestClock.adjust("50 millis")
+          yield* Effect.yieldNow
+          emitSleep(false)
+          yield* waitUntil(
+            "github recovered after resume",
+            store
+              .cursor("github", "github")
+              .pipe(
+                Effect.map(
+                  (cursor) =>
+                    cursor?.lastErrorKind === undefined && cursor?.cursor === "gh-recovered"
+                )
+              )
+          )
+          yield* TestClock.adjust("2 minutes")
+          yield* Effect.yieldNow
+          return {
+            githubBaselineReasons,
+            githubPollCalls,
+            linearBaselineCalls,
+            sentryBaselineCalls
+          }
+        })
+      ).pipe(Effect.provide(TestClock.layer()))
+    )
+
+    expect(outcome.githubBaselineReasons).toEqual(["reenable"])
+    expect(outcome.linearBaselineCalls).toBe(0)
+    expect(outcome.sentryBaselineCalls).toBe(0)
+  })
 })

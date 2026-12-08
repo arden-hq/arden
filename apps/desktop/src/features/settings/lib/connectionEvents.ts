@@ -247,11 +247,16 @@ function deriveBanner(input: {
           : `Rate limit reached. Next check at ${nextPoll}.`
     };
   }
-  if (
-    input.source.last_error.error_kind === SIGNAL_ERROR_KIND.auth ||
-    input.source.last_error.error_kind === SIGNAL_ERROR_KIND.permission
-  ) {
+  if (input.source.last_error.error_kind === SIGNAL_ERROR_KIND.auth) {
     return { kind: "none" };
+  }
+  if (input.source.last_error.error_kind === SIGNAL_ERROR_KIND.permission) {
+    return {
+      kind: "error",
+      title: "Permission required",
+      message: input.source.last_error.message,
+      retryable: true
+    };
   }
   return {
     kind: "error",
