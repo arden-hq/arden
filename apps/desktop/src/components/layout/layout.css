@@ -326,36 +326,59 @@
   }
 }
 
-:where(
-    .toolbar[data-align="text"],
-    .content-line[data-line],
-    .content-line [data-line]:not(:is(.arden-callout, .list-row, .list-row-line, .layout-card) *)
-  )
-  > :first-child:not(.contents),
-:where(
-    .toolbar[data-align="text"],
-    .content-line[data-line],
-    .content-line [data-line]:not(:is(.arden-callout, .list-row, .list-row-line, .layout-card) *)
-  )
-  > .contents:first-child
-  > :first-child,
+:where(.toolbar[data-align="text"]) > :first-child:not(.contents),
+:where(.toolbar[data-align="text"]) > .contents:first-child > :first-child,
 :where(.toolbar[data-align="text"][data-wrap]) > * {
   margin-inline-start: calc(var(--line-text-inset, var(--card-inset)) - var(--hang-start));
 }
+:where(.toolbar[data-align="text"]) > :last-child:not(.contents),
+:where(.toolbar[data-align="text"]) > .contents:last-child > :last-child {
+  margin-inline-end: calc(var(--line-text-inset, var(--card-inset)) - var(--hang-end));
+}
 :where(
-    .toolbar[data-align="text"],
-    .content-line[data-line],
-    .content-line [data-line]:not(:is(.arden-callout, .list-row, .list-row-line, .layout-card) *)
+    .content-line[data-line]:not([data-align="text"]),
+    .content-line
+      [data-line]:not(
+        [data-align="text"],
+        :is(.arden-callout, .list-row, .list-row-line, .layout-card) *
+      )
+  )
+  > :first-child:not(.contents),
+:where(
+    .content-line[data-line]:not([data-align="text"]),
+    .content-line
+      [data-line]:not(
+        [data-align="text"],
+        :is(.arden-callout, .list-row, .list-row-line, .layout-card) *
+      )
+  )
+  > .contents:first-child
+  > :first-child {
+  margin-inline-start: max(
+    0px,
+    calc(var(--line-text-inset, var(--card-inset)) - var(--hang-start))
+  );
+}
+:where(
+    .content-line[data-line]:not([data-align="text"]),
+    .content-line
+      [data-line]:not(
+        [data-align="text"],
+        :is(.arden-callout, .list-row, .list-row-line, .layout-card) *
+      )
   )
   > :last-child:not(.contents),
 :where(
-    .toolbar[data-align="text"],
-    .content-line[data-line],
-    .content-line [data-line]:not(:is(.arden-callout, .list-row, .list-row-line, .layout-card) *)
+    .content-line[data-line]:not([data-align="text"]),
+    .content-line
+      [data-line]:not(
+        [data-align="text"],
+        :is(.arden-callout, .list-row, .list-row-line, .layout-card) *
+      )
   )
   > .contents:last-child
   > :last-child {
-  margin-inline-end: calc(var(--line-text-inset, var(--card-inset)) - var(--hang-end));
+  margin-inline-end: max(0px, calc(var(--line-text-inset, var(--card-inset)) - var(--hang-end)));
 }
 :where(.content-line [data-line], .layout-card > [data-line])
   > :where(.arden-field, .arden-field-shell):only-child {

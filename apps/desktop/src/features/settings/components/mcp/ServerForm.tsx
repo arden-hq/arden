@@ -185,15 +185,6 @@ export function ServerForm({
               }
             />
 
-            <LabeledField label="Transport">
-              <SettingsSegmented
-                label="Transport"
-                value={transport}
-                options={TRANSPORT_OPTIONS}
-                onChange={setTransport}
-              />
-            </LabeledField>
-
             {transport === "stdio" ? (
               <>
                 <MonoInput
@@ -236,34 +227,52 @@ export function ServerForm({
                 </LabeledField>
               </>
             ) : (
-              <>
-                <MonoInput
-                  label="URL"
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  placeholder="https://mcp.example.com/mcp"
-                />
-                <LabeledField label="Auth">
-                  <SettingsSegmented
-                    label="Auth"
-                    value={auth}
-                    options={AUTH_OPTIONS}
-                    onChange={setAuth}
-                  />
-                </LabeledField>
-                {auth === "headers" && (
-                  <LabeledField label="Headers">
-                    <SecretEditor
-                      drafts={headers}
-                      onChange={setHeaders}
-                      addLabel="Add header"
-                      valuePlaceholder="Header value"
-                    />
-                  </LabeledField>
-                )}
-              </>
+              <MonoInput
+                label="URL"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder="https://mcp.example.com/mcp"
+              />
             )}
           </CardBlock>
+          <SettingsSettingRow
+            title="Transport"
+            control={
+              <SettingsSegmented
+                label="Transport"
+                size="sm"
+                value={transport}
+                options={TRANSPORT_OPTIONS}
+                onChange={setTransport}
+              />
+            }
+          />
+          {transport === "http" && (
+            <SettingsSettingRow
+              title="Auth"
+              control={
+                <SettingsSegmented
+                  label="Auth"
+                  size="sm"
+                  value={auth}
+                  options={AUTH_OPTIONS}
+                  onChange={setAuth}
+                />
+              }
+            />
+          )}
+          {transport === "http" && auth === "headers" && (
+            <CardBlock>
+              <LabeledField label="Headers">
+                <SecretEditor
+                  drafts={headers}
+                  onChange={setHeaders}
+                  addLabel="Add header"
+                  valuePlaceholder="Header value"
+                />
+              </LabeledField>
+            </CardBlock>
+          )}
           {transport === "http" && auth === "oauth" && isEdit && (
             <OAuthStatus server={server} busy={busy} onReauthenticate={authenticate} />
           )}

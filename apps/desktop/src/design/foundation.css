@@ -348,6 +348,9 @@ img:is(.site-favicon, .external-link__favicon, .browser-mark) {
 .arden-field-group > :is(label, .arden-field-help, .arden-field-error) {
   padding-inline: calc(var(--field-pad-inline) + var(--field-border-inset));
 }
+.layout-card-block .arden-field-group > :is(label, .arden-field-help, .arden-field-error) {
+  padding-inline: 0;
+}
 .arden-field-host[data-editing] {
   --field-border-inset: var(--border-width);
   --row-field-border: var(--field-border-inset);
