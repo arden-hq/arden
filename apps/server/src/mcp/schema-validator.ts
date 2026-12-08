@@ -72,6 +72,27 @@ const sanitizeSchemaObject = (record: Readonly<Record<string, unknown>>): JsonSc
   return out
 }
 
+export const sanitizeMcpListToolsResult = (raw: Readonly<Record<string, unknown>>): unknown => {
+  const tools = raw["tools"]
+  if (!Array.isArray(tools)) return raw
+  return {
+    ...raw,
+    tools: tools.map((entry: unknown) => {
+      if (!isRecord(entry)) return entry
+      const outputSchema = entry["outputSchema"]
+      const dropOutputSchema =
+        outputSchema !== undefined && (!isRecord(outputSchema) || outputSchema["type"] !== "object")
+      const inputSchema = entry["inputSchema"]
+      const patchInputType = isRecord(inputSchema) && inputSchema["type"] === undefined
+      if (!dropOutputSchema && !patchInputType) return entry
+      const copy: Record<string, unknown> = { ...entry }
+      if (patchInputType) copy["inputSchema"] = { ...inputSchema, type: "object" }
+      if (dropOutputSchema) delete copy["outputSchema"]
+      return copy
+    })
+  }
+}
+
 export class SafeMcpJsonSchemaValidator implements jsonSchemaValidator {
   private readonly inner = new AjvJsonSchemaValidator()
 

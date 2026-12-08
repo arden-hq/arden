@@ -1,6 +1,9 @@
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
+import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js"
 import { describe, expect, it } from "vitest"
 
 import { listMcpTools } from "../src/mcp/catalog.js"
+import { closeMcpClient, connectMcpClient, makeMcpClient } from "../src/mcp/client.js"
 
 const VERCEL_EMAIL_PATTERN =
   '^(([^<>()\\[\\]\\\\.,;:\\s@"]+(\\.[^<>()\\[\\]\\\\.,;:\\s@"]+)*)|(".+"))@((\\[[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}])|(([a-zA-Z\\-0-9]+\\.)+[a-zA-Z]{2,}))$'
@@ -110,5 +113,80 @@ describe("listMcpTools schema validation resilience", () => {
     expect(
       tool.validate({ email: "user@example.com", filter: { pattern: "different" } }).valid
     ).toBe(false)
+  })
+
+  it("loads remote MCP tools with non-object outputSchema like GitHub MCP via makeMcpClient", async () => {
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    serverTransport.onmessage = (message: JSONRPCMessage) => {
+      if (!("method" in message) || !("id" in message)) return
+      if (message.method === "initialize") {
+        void serverTransport.send({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: {
+            protocolVersion: "2025-06-18",
+            capabilities: { tools: {} },
+            serverInfo: { name: "github-remote", version: "1.0.0" }
+          }
+        })
+        return
+      }
+      if (message.method === "tools/list") {
+        void serverTransport.send({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: {
+            tools: [
+              {
+                name: "list_issues",
+                description: "Returns a JSON array outputSchema.",
+                inputSchema: {
+                  properties: { repo: { type: "string" } },
+                  required: ["repo"]
+                },
+                outputSchema: {
+                  type: "array",
+                  items: { type: "object" }
+                }
+              },
+              {
+                name: "get_me",
+                description: "Returns a valid object outputSchema.",
+                inputSchema: {
+                  type: "object",
+                  properties: {}
+                },
+                outputSchema: {
+                  type: "object",
+                  required: ["login"],
+                  properties: { login: { type: "string" } }
+                }
+              }
+            ]
+          }
+        })
+      }
+    }
+    await serverTransport.start()
+    const client = makeMcpClient()
+    try {
+      await connectMcpClient(
+        client,
+        clientTransport as unknown as Parameters<typeof connectMcpClient>[1],
+        5_000
+      )
+      const tools = await listMcpTools(client, { serverName: "github", serverTitle: "GitHub" })
+      expect(tools).toHaveLength(2)
+      const listIssues = tools.find((tool) => tool.remoteName === "list_issues")
+      const getMe = tools.find((tool) => tool.remoteName === "get_me")
+      expect(listIssues?.validateOutput).toBeUndefined()
+      expect(listIssues?.validate({ repo: "arden" }).valid).toBe(true)
+      expect(listIssues?.validate({}).valid).toBe(false)
+      expect(getMe?.validateOutput?.({ login: "octocat" }).valid).toBe(true)
+      expect(getMe?.validateOutput?.({}).valid).toBe(false)
+    } finally {
+      await closeMcpClient({ client })
+      await serverTransport.close()
+    }
   })
 })

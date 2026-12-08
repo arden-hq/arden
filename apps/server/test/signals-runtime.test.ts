@@ -715,4 +715,96 @@ describe("signal runtime supervision, backoff, circuit breaker, and wake coalesc
     expect(outcome.gmailCallsBeforeReconnect).toBe(1)
     expect(outcome.gmailCallsAfterReconnect).toBe(2)
   })
+
+  it("pauses unavailable signal sources until connection changes instead of looping retries", async () => {
+    let calls = 0
+    let unavailable = true
+    const adapters = makeStubAdapters({
+      github: {
+        policy: basePolicy({ baseIntervalMs: 30_000, minBackoffMs: 5_000 }),
+        available: () => true,
+        listTargets: () =>
+          Effect.succeed([{ accountKey: "github", cursorAccount: "github", label: "GitHub" }]),
+        baseline: () => {
+          calls += 1
+          if (unavailable) {
+            return Effect.fail(
+              new SignalFetchError({
+                source: "github",
+                kind: SIGNAL_ERROR_KIND.unavailable,
+                publicMessage: "GitHub notifications require a classic personal access token."
+              })
+            )
+          }
+          return Effect.succeed({
+            cursor: "gh-ok",
+            since: "2026-01-01T00:00:00.000Z",
+            pollAfter: undefined,
+            items: []
+          })
+        },
+        poll: () =>
+          Effect.succeed({
+            cursor: "gh-ok",
+            since: "2026-01-01T00:00:00.000Z",
+            pollAfter: undefined,
+            items: []
+          })
+      }
+    })
+    const mcp = makeStubMcp()
+    const { power } = makePower()
+
+    const outcome = await withTempDatabase(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const store = yield* ConnectionItemStore
+          const control = signalsControlLayer().pipe(
+            Layer.provide(Layer.succeed(GoogleConnections, stubGoogle)),
+            Layer.provide(Layer.succeed(McpConnections, mcp.service))
+          )
+          const runtime = signalRuntimeLayer({
+            power,
+            adapters,
+            startupDelayMs: 0,
+            random: () => 0.5
+          }).pipe(
+            Layer.provide(control),
+            Layer.provide(Layer.succeed(GoogleConnections, stubGoogle)),
+            Layer.provide(Layer.succeed(McpConnections, mcp.service))
+          )
+          yield* Layer.build(Layer.merge(control, runtime))
+
+          yield* waitUntil(
+            "github unavailable recorded",
+            store
+              .cursor("github", "github")
+              .pipe(Effect.map((cursor) => cursor?.lastErrorKind === "unavailable"))
+          )
+          const pausedCursor = yield* store.cursor("github", "github")
+          yield* TestClock.adjust("5 minutes")
+          yield* Effect.yieldNow
+          const callsWhilePaused = calls
+
+          unavailable = false
+          mcp.emitConnected("github")
+          yield* waitUntil(
+            "github recovered after reconnect",
+            store
+              .cursor("github", "github")
+              .pipe(Effect.map((cursor) => cursor?.consecutiveFailures === 0))
+          )
+          return {
+            pausedNextPoll: pausedCursor?.nextPollAt,
+            callsWhilePaused,
+            callsAfterReconnect: calls
+          }
+        })
+      ).pipe(Effect.provide(TestClock.layer()))
+    )
+
+    expect(outcome.pausedNextPoll).toBeUndefined()
+    expect(outcome.callsWhilePaused).toBe(1)
+    expect(outcome.callsAfterReconnect).toBe(2)
+  })
 })

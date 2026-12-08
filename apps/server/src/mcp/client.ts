@@ -1,12 +1,17 @@
 import { after, type Timer } from "@arden-hq/std/timer"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js"
-import { CallToolResultSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js"
+import {
+  CallToolResultSchema,
+  ListToolsResultSchema,
+  ResultSchema,
+  type CallToolResult
+} from "@modelcontextprotocol/sdk/types.js"
 
 import type { McpToolBinding } from "./catalog.js"
 import type { McpChannel } from "./channel.js"
 import { mcpError, McpTimeoutError } from "./errors.js"
-import { SafeMcpJsonSchemaValidator } from "./schema-validator.js"
+import { SafeMcpJsonSchemaValidator, sanitizeMcpListToolsResult } from "./schema-validator.js"
 import type { McpOwnedTransport } from "./transport.js"
 
 const CALL_TIMEOUT_MS = 60_000
@@ -58,8 +63,22 @@ const promiseWithTimeout = async <A>(
   }
 }
 
+class ArdenMcpClient extends Client {
+  override async listTools(
+    params?: Parameters<Client["listTools"]>[0],
+    options?: Parameters<Client["listTools"]>[1]
+  ): ReturnType<Client["listTools"]> {
+    const raw = await this.request(
+      { method: "tools/list", ...(params === undefined ? {} : { params }) },
+      ResultSchema,
+      options
+    )
+    return ListToolsResultSchema.parse(sanitizeMcpListToolsResult(raw))
+  }
+}
+
 export const makeMcpClient = (): Client =>
-  new Client(
+  new ArdenMcpClient(
     { name: "arden", version: "0.1.0" },
     { capabilities: {}, jsonSchemaValidator: new SafeMcpJsonSchemaValidator() }
   )

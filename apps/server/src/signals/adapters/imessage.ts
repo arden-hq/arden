@@ -89,7 +89,7 @@ const parseHelperError = (stderr: string, cause: unknown): SignalFetchError => {
   }
   return new SignalFetchError({
     source: SIGNAL_SOURCE.imessage,
-    kind: SIGNAL_ERROR_KIND.unavailable,
+    kind: SIGNAL_ERROR_KIND.timeout,
     publicMessage: decoded?.message ?? "Apple Messages could not be read",
     cause
   })
@@ -121,7 +121,7 @@ const runHelper = (
         ? cause
         : new SignalFetchError({
             source: SIGNAL_SOURCE.imessage,
-            kind: SIGNAL_ERROR_KIND.unavailable,
+            kind: SIGNAL_ERROR_KIND.timeout,
             publicMessage: "Apple Messages helper failed",
             cause
           })

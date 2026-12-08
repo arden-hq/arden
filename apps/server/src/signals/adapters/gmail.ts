@@ -124,7 +124,7 @@ const toItem = Effect.fn("Signals.gmailItem")(function* (
           (cause) =>
             new SignalFetchError({
               source: SIGNAL_SOURCE.gmail,
-              kind: SIGNAL_ERROR_KIND.unavailable,
+              kind: SIGNAL_ERROR_KIND.timeout,
               publicMessage: "Could not read Gmail thread ownership",
               cause
             })

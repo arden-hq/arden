@@ -79,7 +79,9 @@ const parseMs = (value: string | undefined): number | undefined => {
 }
 
 const isCircuitPaused = (errorKind: string | undefined): boolean =>
-  errorKind === SIGNAL_ERROR_KIND.auth || errorKind === SIGNAL_ERROR_KIND.permission
+  errorKind === SIGNAL_ERROR_KIND.auth ||
+  errorKind === SIGNAL_ERROR_KIND.permission ||
+  errorKind === SIGNAL_ERROR_KIND.unavailable
 
 const PRESET_TO_SOURCE: Readonly<Record<string, SignalSource>> = {
   [MCP_PRESET_ID.github]: SIGNAL_SOURCE.github,
