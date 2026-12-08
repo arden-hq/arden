@@ -26,7 +26,11 @@ describe("triggerChoicesForScope", () => {
         AUTOMATION_EVENT_TYPE.calendar_changed,
         AUTOMATION_EVENT_TYPE.email_received,
         AUTOMATION_EVENT_TYPE.github_received,
+        AUTOMATION_EVENT_TYPE.gitlab_received,
         AUTOMATION_EVENT_TYPE.linear_received,
+        AUTOMATION_EVENT_TYPE.sentry_received,
+        AUTOMATION_EVENT_TYPE.vercel_received,
+        AUTOMATION_EVENT_TYPE.stripe_received,
         AUTOMATION_EVENT_TYPE.imessage_received
       ],
       internal: [],
@@ -44,7 +48,11 @@ describe("triggerChoicesForScope", () => {
     const grouped = triggerMenuGroups([
       AUTOMATION_EVENT_TYPE.email_received,
       AUTOMATION_EVENT_TYPE.github_received,
+      AUTOMATION_EVENT_TYPE.gitlab_received,
       AUTOMATION_EVENT_TYPE.linear_received,
+      AUTOMATION_EVENT_TYPE.sentry_received,
+      AUTOMATION_EVENT_TYPE.vercel_received,
+      AUTOMATION_EVENT_TYPE.stripe_received,
       AUTOMATION_EVENT_TYPE.imessage_received
     ]);
     expect(grouped).toEqual({
@@ -55,7 +63,11 @@ describe("triggerChoicesForScope", () => {
           events: [
             AUTOMATION_EVENT_TYPE.email_received,
             AUTOMATION_EVENT_TYPE.github_received,
+            AUTOMATION_EVENT_TYPE.gitlab_received,
             AUTOMATION_EVENT_TYPE.linear_received,
+            AUTOMATION_EVENT_TYPE.sentry_received,
+            AUTOMATION_EVENT_TYPE.vercel_received,
+            AUTOMATION_EVENT_TYPE.stripe_received,
             AUTOMATION_EVENT_TYPE.imessage_received
           ]
         }

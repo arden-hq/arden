@@ -79,6 +79,20 @@ export function McpPresetRow({
       run: () => void run(() => reconnectEnabledServers(servers, onChanged))
     };
 
+  const rowAction =
+    action === undefined
+      ? { onOpen: onManage }
+      : {
+          end: (
+            <ConnectionActions
+              title={preset.title}
+              action={action}
+              disabled={busy}
+              onManage={servers.length > 0 ? onManage : undefined}
+            />
+          )
+        };
+
   return (
     <SettingsDataRow
       columns="connection"
@@ -86,14 +100,7 @@ export function McpPresetRow({
       title={preset.title}
       sub={error ?? connectionSummary(servers, preset.description)}
       cell={<ConnectionStatus servers={servers} eventsSummary={eventsSummary} />}
-      end={
-        <ConnectionActions
-          title={preset.title}
-          action={action}
-          disabled={busy}
-          onManage={servers.length > 0 ? onManage : undefined}
-        />
-      }
+      {...rowAction}
     />
   );
 }
@@ -134,6 +141,20 @@ export function GitHubRow({
       run: onManage
     };
 
+  const rowAction =
+    action === undefined
+      ? { onOpen: onManage }
+      : {
+          end: (
+            <ConnectionActions
+              title={preset.title}
+              disabled={busy}
+              action={action}
+              onManage={connected ? onManage : undefined}
+            />
+          )
+        };
+
   return (
     <SettingsDataRow
       columns="connection"
@@ -143,14 +164,7 @@ export function GitHubRow({
       cell={
         connected ? <ConnectionStatus servers={servers} eventsSummary={eventsSummary} /> : undefined
       }
-      end={
-        <ConnectionActions
-          title={preset.title}
-          disabled={busy}
-          action={action}
-          onManage={connected ? onManage : undefined}
-        />
-      }
+      {...rowAction}
     />
   );
 }

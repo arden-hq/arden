@@ -1,7 +1,9 @@
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import { ChevronRight } from "@/components/icons";
 import { ListRow } from "@/components/ui/ListRow";
 import { Badge } from "@/components/ui/Badge";
-import type { EndKind } from "@/components/ui/lineEnd";
+import type { EndKind, LineEnd } from "@/components/ui/lineEnd";
+import { ICON } from "@/lib/theme/icons";
 
 export { SettingsRows } from "./Layout";
 
@@ -146,6 +148,12 @@ export function SettingsDataRow({
     columns !== DATA_COLUMNS.model &&
     columns !== DATA_COLUMNS.place &&
     columns !== DATA_COLUMNS.tool;
+  let rowEnd: LineEnd | undefined;
+  if (onOpen !== undefined && columns === DATA_COLUMNS.connection) {
+    rowEnd = { kind: "chevron", node: <ChevronRight size={ICON.SM} aria-hidden /> };
+  } else if (end !== undefined || keepsEnd) {
+    rowEnd = { kind: endKind, node: end };
+  }
   return (
     <ListRow
       as={onOpen === undefined ? "div" : "button"}
@@ -164,7 +172,7 @@ export function SettingsDataRow({
       tag={tag == null ? undefined : <Badge variant="ghost">{tag}</Badge>}
       detail={sub}
       cell={hasCell ? <>{cell}</> : undefined}
-      end={end !== undefined || keepsEnd ? { kind: endKind, node: end } : undefined}
+      end={rowEnd}
     />
   );
 }

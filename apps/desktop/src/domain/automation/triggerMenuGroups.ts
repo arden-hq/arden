@@ -22,7 +22,16 @@ const GROUPS: readonly TriggerMenuGroup[] = [
   {
     id: "inbox",
     label: "Messages and notifications",
-    events: ["email.received", "github.received", "linear.received", "imessage.received"]
+    events: [
+      "email.received",
+      "github.received",
+      "gitlab.received",
+      "linear.received",
+      "sentry.received",
+      "vercel.received",
+      "stripe.received",
+      "imessage.received"
+    ]
   },
   {
     id: "work",

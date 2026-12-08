@@ -258,8 +258,12 @@ describe("connectionEvents view model", () => {
     expect(googleSignalConnectionId("calendar")).toBe(SIGNAL_CONNECTION_ID.calendar);
     expect(googleSignalConnectionId("google_drive")).toBeUndefined();
     expect(presetSignalConnectionId("github")).toBe(SIGNAL_CONNECTION_ID.github);
+    expect(presetSignalConnectionId("gitlab")).toBe(SIGNAL_CONNECTION_ID.gitlab);
     expect(presetSignalConnectionId("linear")).toBe(SIGNAL_CONNECTION_ID.linear);
-    expect(presetSignalConnectionId("stripe")).toBeUndefined();
+    expect(presetSignalConnectionId("sentry")).toBe(SIGNAL_CONNECTION_ID.sentry);
+    expect(presetSignalConnectionId("vercel")).toBe(SIGNAL_CONNECTION_ID.vercel);
+    expect(presetSignalConnectionId("stripe")).toBe(SIGNAL_CONNECTION_ID.stripe);
+    expect(presetSignalConnectionId("notion")).toBeUndefined();
   });
 
   test("formats relative last-checked timestamps with spaces before units", () => {
@@ -423,6 +427,73 @@ describe("connectionEvents view model", () => {
     );
     expect(connectionEventsSummary(sampleOverview, SIGNAL_CONNECTION_ID.linear)).toBeUndefined();
     expect(connectionEventsSummary(undefined, SIGNAL_CONNECTION_ID.gmail)).toBeUndefined();
+
+    const expandedOverview: SignalsOverviewWire = {
+      sources: sampleOverview.sources,
+      events: [
+        ...sampleOverview.events,
+        {
+          event_type: "gitlab.received",
+          connection_id: SIGNAL_CONNECTION_ID.gitlab,
+          signal_source: SIGNAL_SOURCE.gitlab,
+          kind: "item",
+          label: "New GitLab to-do",
+          enabled: true,
+          default_enabled: true,
+          available: true,
+          updated: { kind: SIGNAL_TIMESTAMP.none },
+          account_overrides: []
+        },
+        {
+          event_type: "sentry.received",
+          connection_id: SIGNAL_CONNECTION_ID.sentry,
+          signal_source: SIGNAL_SOURCE.sentry,
+          kind: "item",
+          label: "New Sentry issue",
+          enabled: true,
+          default_enabled: true,
+          available: true,
+          updated: { kind: SIGNAL_TIMESTAMP.none },
+          account_overrides: []
+        },
+        {
+          event_type: "vercel.received",
+          connection_id: SIGNAL_CONNECTION_ID.vercel,
+          signal_source: SIGNAL_SOURCE.vercel,
+          kind: "item",
+          label: "Vercel deployment status",
+          enabled: true,
+          default_enabled: true,
+          available: true,
+          updated: { kind: SIGNAL_TIMESTAMP.none },
+          account_overrides: []
+        },
+        {
+          event_type: "stripe.received",
+          connection_id: SIGNAL_CONNECTION_ID.stripe,
+          signal_source: SIGNAL_SOURCE.stripe,
+          kind: "item",
+          label: "New Stripe event",
+          enabled: true,
+          default_enabled: true,
+          available: true,
+          updated: { kind: SIGNAL_TIMESTAMP.none },
+          account_overrides: []
+        }
+      ]
+    };
+    expect(connectionEventsSummary(expandedOverview, SIGNAL_CONNECTION_ID.gitlab)).toBe(
+      "New to-do on"
+    );
+    expect(connectionEventsSummary(expandedOverview, SIGNAL_CONNECTION_ID.sentry)).toBe(
+      "New issue on"
+    );
+    expect(connectionEventsSummary(expandedOverview, SIGNAL_CONNECTION_ID.vercel)).toBe(
+      "New deployment on"
+    );
+    expect(connectionEventsSummary(expandedOverview, SIGNAL_CONNECTION_ID.stripe)).toBe(
+      "New event on"
+    );
   });
 
   test("applies event toggle responses to cached overview", () => {

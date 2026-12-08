@@ -26,7 +26,11 @@ export const CONNECTION_EVENT_ROW_LABEL: Record<ConnectionEventType, string> = {
   event_approaching: "Event approaching",
   event_ended: "Event ended",
   "github.received": "New notification",
+  "gitlab.received": "New to-do",
   "linear.received": "Assigned or mentioned",
+  "sentry.received": "New issue",
+  "vercel.received": "New deployment",
+  "stripe.received": "New event",
   "imessage.received": "New message"
 };
 
@@ -45,18 +49,22 @@ export function presetSignalConnectionId(presetId: McpPresetId): SignalConnectio
   switch (presetId) {
     case "github":
       return SIGNAL_CONNECTION_ID.github;
+    case "gitlab":
+      return SIGNAL_CONNECTION_ID.gitlab;
     case "linear":
       return SIGNAL_CONNECTION_ID.linear;
+    case "sentry":
+      return SIGNAL_CONNECTION_ID.sentry;
+    case "vercel":
+      return SIGNAL_CONNECTION_ID.vercel;
+    case "stripe":
+      return SIGNAL_CONNECTION_ID.stripe;
     case "cloudflare":
-    case "gitlab":
     case "granola":
     case "notion":
     case "posthog":
-    case "sentry":
     case "slack":
-    case "stripe":
     case "supabase":
-    case "vercel":
       return undefined;
   }
 }

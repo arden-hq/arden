@@ -26,7 +26,6 @@ import { Toolbar } from "@/components/ui/Toolbar";
 import { AppleAppsSection } from "@/features/settings/components/AppleAppsSection";
 import { GoogleConnectionManage } from "@/features/settings/components/GoogleConnectionManage";
 import { GoogleServiceRow } from "@/features/settings/components/GoogleServiceCard";
-import { ConnectionActions } from "@/features/settings/components/mcp/connectionStatus";
 import { GitHubManage, McpPresetManage } from "@/features/settings/components/mcp/McpPresetManage";
 import { GitHubRow, McpPresetRow } from "@/features/settings/components/mcp/McpPresetRow";
 import { McpServerRow } from "@/features/settings/components/mcp/McpServerRow";
@@ -318,13 +317,7 @@ export function ConnectionsTab(): React.JSX.Element {
               <SettingsDataRow
                 columns="connection"
                 title="Google client"
-                end={
-                  <ConnectionActions
-                    title="Google client"
-                    disabled={false}
-                    onManage={() => setView({ kind: "googleClient" })}
-                  />
-                }
+                onOpen={() => setView({ kind: "googleClient" })}
               />
             </SettingsRows>
           </Section>

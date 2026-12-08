@@ -63,6 +63,19 @@ export function GoogleServiceRow({
           })
       : onManage;
 
+  const rowAction =
+    action === "Manage"
+      ? { onOpen: onManage }
+      : {
+          end: (
+            <ConnectionActions
+              title={meta.label}
+              disabled={busy}
+              action={{ label: action, run: act }}
+            />
+          )
+        };
+
   return (
     <SettingsDataRow
       columns="connection"
@@ -70,14 +83,7 @@ export function GoogleServiceRow({
       title={meta.label}
       sub={error ?? accountsLine(bound) ?? meta.subtitle}
       cell={status}
-      end={
-        <ConnectionActions
-          title={meta.label}
-          disabled={busy}
-          action={action === "Manage" ? undefined : { label: action, run: act }}
-          onManage={action === "Manage" ? onManage : undefined}
-        />
-      }
+      {...rowAction}
     />
   );
 }
