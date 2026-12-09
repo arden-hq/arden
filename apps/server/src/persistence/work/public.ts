@@ -205,7 +205,6 @@ export const publicTask = (t: TaskRecord): SpaceTask => {
     updated_at: t.updated_at,
     created_by: tag(t.created_by, TASK_CREATOR.unrecorded, TASK_CREATOR.recorded, (by) => ({ by })),
     seq: tag(t.seq, TASK_SEQ.unnumbered, TASK_SEQ.numbered, (seq) => ({ seq })),
-    block_count: t.block_count,
     sources: t.sources.map(publicSource),
     capture: t.capture,
     contract: t.contract.map(publicLine),

@@ -215,7 +215,7 @@ export const makeWorkCaptureSql = ({
         INSERT INTO space_tasks (
           item_id, task_ref, space_id, home_session_id, stable_key, text, body, status, owner,
           runs_in, work_mode, token_budget, blocked, waiting_on, due_at, next_attempt_at, created_at,
-          updated_at, completed_at, created_by, seq, block_count, capture,
+          updated_at, completed_at, created_by, seq, capture,
           origin_message_id, original_body
         ) VALUES (
           ${itemId}, ${taskRef}, ${scope.kind === TASK_SCOPE.space ? scope.spaceId : null},
@@ -224,7 +224,7 @@ export const makeWorkCaptureSql = ({
           ${runsIn}, ${workMode}, ${validInput.token_budget ?? null},
           0, NULL, NULL, NULL, ${now}, ${now}, NULL, ${actor},
           (SELECT COALESCE(MAX(item.seq), 0) + 1 FROM space_tasks AS item WHERE ${taskScopeSql(sql, scope)}),
-          0, ${JSON.stringify(validCapture)}, ${originMessageId ?? null}, ${originalBody}
+          ${JSON.stringify(validCapture)}, ${originMessageId ?? null}, ${originalBody}
         ) RETURNING ${workItemColumns(sql)}`
       if (row === undefined) return yield* workError("storage", "Could not create Space task")
 

@@ -5,7 +5,8 @@ import {
   INBOX_ITEM_LIMIT,
   INBOX_SCOPE,
   INBOX_SPACE,
-  type InboxSpace
+  type InboxSpace,
+  type InboxTaskReason
 } from "@arden-hq/protocol/inbox"
 import { SPACE_TASK_WAITING_ON } from "@arden-hq/protocol/spaces/work"
 import { SqlClient } from "effect/unstable/sql"
@@ -33,6 +34,7 @@ import {
   type QuestionRow
 } from "./run-question-read.js"
 import { outcomeSql } from "./automation-run-outcome.js"
+import { OPEN_CARD_PARKED } from "./task-next-move.js"
 import { taskHasHold } from "./work-records.js"
 import { taskOpenSql } from "./task-status-sql.js"
 import {
@@ -59,6 +61,7 @@ interface TaskRow {
   readonly text: string
   readonly waiting_on: string
   readonly updated_at: string
+  readonly block_reason: string | null
 }
 
 interface CommentRow {
@@ -405,7 +408,10 @@ const makeSnapshotLoader = (sql: SqlClient.SqlClient) => {
         yield* sql<SpaceRow>`SELECT space_id, name FROM spaces WHERE archived_at IS NULL`
       const tasks = yield* sql<TaskRow>`
         SELECT item.item_id, item.space_id, item.stable_key, item.seq,
-               item.text, item.waiting_on, item.updated_at
+               item.text, item.waiting_on, item.updated_at,
+               (SELECT event.summary FROM space_task_events AS event
+                WHERE event.item_id = item.item_id AND event.event_type = 'blocked'
+                ORDER BY event.event_id DESC LIMIT 1) AS block_reason
         FROM space_tasks AS item
         LEFT JOIN spaces AS space ON space.space_id = item.space_id
         WHERE (item.space_id IS NULL OR space.archived_at IS NULL)
@@ -473,6 +479,12 @@ const makeSnapshotLoader = (sql: SqlClient.SqlClient) => {
     }).pipe(Effect.mapError(preserveInbox(operation, "Could not read Inbox data")))
 }
 
+const statedBlockReason = (raw: string | null): InboxTaskReason => {
+  if (raw === null) return { kind: "none" }
+  const text = raw.trim()
+  return text === "" || text === OPEN_CARD_PARKED ? { kind: "none" } : { kind: "stated", text }
+}
+
 const observedWindow = Effect.map(DateTime.now, (observedAt) => ({
   now: DateTime.formatIso(observedAt),
   cutoff: DateTime.formatIso(DateTime.subtract(observedAt, { days: FAILURE_WINDOW_DAYS }))
@@ -535,7 +547,8 @@ export const makeInboxStore = ({
           ask:
             comment === undefined
               ? { kind: "unasked" }
-              : { kind: "asked", text: comment.body, at: comment.created_at }
+              : { kind: "asked", text: comment.body, at: comment.created_at },
+          reason: statedBlockReason(task.block_reason)
         }
       })
     )

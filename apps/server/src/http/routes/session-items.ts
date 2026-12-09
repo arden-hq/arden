@@ -100,7 +100,8 @@ const inboxEntryToWire = (entry: InboxEntry): InboxItem => {
         numbering: entry.numbering,
         text: entry.text,
         waiting_on: entry.waitingOn,
-        ask: entry.ask
+        ask: entry.ask,
+        reason: entry.reason
       }
     case INBOX_ITEM_SOURCE.approval:
       return { ...entry.approval, ...base, source: entry.source }

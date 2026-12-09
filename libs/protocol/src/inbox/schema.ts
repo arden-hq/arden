@@ -39,6 +39,11 @@ const InboxTaskAskSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("asked"), text: Schema.String, at: Schema.String })
 ])
 
+const InboxTaskReasonSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("none") }),
+  Schema.Struct({ kind: Schema.Literal("stated"), text: Schema.String })
+])
+
 const InboxFailureRunSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("unstarted") }),
   Schema.Struct({ kind: Schema.Literal("started"), run_id: Schema.String })
@@ -84,7 +89,8 @@ const InboxBlockedTaskItemSchema = Schema.Struct({
   numbering: InboxTaskNumberingSchema,
   text: Schema.String,
   waiting_on: TaskWaitingOnSchema,
-  ask: InboxTaskAskSchema
+  ask: InboxTaskAskSchema,
+  reason: InboxTaskReasonSchema
 })
 
 const InboxApprovalItemSchema = Schema.Struct({
@@ -170,6 +176,7 @@ export const InboxViewSchema = Schema.Struct({
 export type InboxSpace = typeof InboxSpaceSchema.Type
 export type InboxTaskNumbering = typeof InboxTaskNumberingSchema.Type
 export type InboxTaskAsk = typeof InboxTaskAskSchema.Type
+export type InboxTaskReason = typeof InboxTaskReasonSchema.Type
 export type InboxFailureRun = typeof InboxFailureRunSchema.Type
 export type InboxFailureOrigin = typeof InboxFailureOriginSchema.Type
 export type InboxPlanLimitReached = typeof InboxPlanLimitReachedSchema.Type
