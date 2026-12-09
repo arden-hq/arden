@@ -144,6 +144,17 @@ for (const mode of modes)
         "# Zephyr\n\nProject Zephyr uses port 7419 for its local status server.\n"
       )
     }
+    let prompts
+    if (mode === "compaction") {
+      prompts = Array.from({ length: 8 }, (_, index) => `Turn ${index}: reply fixture-ok`)
+    } else if (withWiki) {
+      prompts = ["What port does project Zephyr use? Reply fixture-ok"]
+    } else {
+      prompts = [
+        "Reply fixture-ok",
+        ...(["restart", "budget"].includes(mode) ? ["Reply again"] : [])
+      ]
+    }
     await writeFile(join(directory, "profile.json"), JSON.stringify(profile))
     await writeFile(
       join(directory, "job.json"),
@@ -151,15 +162,7 @@ for (const mode of modes)
         id: "smoke",
         workspace: join(directory, "workspace"),
         output: join(directory, "output"),
-        prompts:
-          mode === "compaction"
-            ? Array.from({ length: 8 }, (_, index) => `Turn ${index}: reply fixture-ok`)
-            : withWiki
-              ? ["What port does project Zephyr use? Reply fixture-ok"]
-              : [
-                  "Reply fixture-ok",
-                  ...(["restart", "budget"].includes(mode) ? ["Reply again"] : [])
-                ],
+        prompts,
         ...(mode === "restart" ? { restartAfter: [0] } : {}),
         ...(withWiki ? { wiki: join(directory, "seed-wiki") } : {}),
         ...(withHistory
