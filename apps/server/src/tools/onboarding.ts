@@ -80,6 +80,11 @@ interface OnboardingToolServices {
   readonly home?: string
 }
 
+export const ONBOARDING_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  "onboarding_finish",
+  "approval_mode_set"
+])
+
 const requireOnboardingSession = async (
   sessions: SessionQueries["Service"],
   sessionId: string,

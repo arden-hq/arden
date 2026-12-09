@@ -183,18 +183,41 @@ describe("tool search ranking and tokenization", () => {
     )
     expect(tsAnswered.call.loaded_tool_names).toEqual(["mail_send", "contacts_search"])
 
-    const hugeCatalog = Array.from({ length: 400 }, (_, i) => ({
+    const hugeCatalog = Array.from({ length: 1_000 }, (_, i) => ({
       name: `very_long_deferred_tool_name_${String(i).padStart(4, "0")}`,
       group: `group_${i % 5}`
     }))
     expect(formatDeferredCatalog(hugeCatalog)).toBe(
       [
-        "- group_0: 80 tools",
-        "- group_1: 80 tools",
-        "- group_2: 80 tools",
-        "- group_3: 80 tools",
-        "- group_4: 80 tools"
+        "- group_0: 200 tools",
+        "- group_1: 200 tools",
+        "- group_2: 200 tools",
+        "- group_3: 200 tools",
+        "- group_4: 200 tools"
       ].join("\n")
+    )
+
+    const tiedOverflow = Array.from({ length: 200 }, (_, i) => ({
+      name: `operation_${String(i).padStart(3, "0")}_some_long_name`,
+      group: `group_${i % 5}`
+    }))
+    const tiedLines = formatDeferredCatalog(tiedOverflow).split("\n")
+    expect(tiedLines.filter((line) => line.endsWith("40 tools"))).toEqual(["- group_0: 40 tools"])
+    expect(tiedLines.filter((line) => line.includes("operation_"))).toHaveLength(4)
+
+    const mixedCatalog = [
+      { name: "email_read", group: "email" },
+      { name: "email_send", group: "email" },
+      { name: "vault_list", group: "vault" },
+      ...Array.from({ length: 200 }, (_, i) => ({
+        name: `mcp_github_operation_with_long_name_${String(i).padStart(4, "0")}`,
+        group: "mcp_github"
+      }))
+    ]
+    expect(formatDeferredCatalog(mixedCatalog)).toBe(
+      ["- email: email_read, email_send", "- mcp_github: 200 tools", "- vault: vault_list"].join(
+        "\n"
+      )
     )
   })
 

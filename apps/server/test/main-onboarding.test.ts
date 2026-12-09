@@ -1,4 +1,7 @@
+import { messageInput, receiptRunId } from "./fixtures/chat-requests.js"
 import { newChat } from "./fixtures/new-chat.js"
+import { chatDecoders, chatRequests, chatRoutes } from "@arden-hq/protocol/chat"
+import { runDecoders, runRoutes } from "@arden-hq/protocol/runs"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -17,7 +20,11 @@ import { SessionStore } from "../src/persistence/sessions/store.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 import { startServer } from "../src/index.js"
-import { MODEL_PROVIDER_PROTOCOL, type ModelProvider } from "@arden-hq/loop"
+import {
+  MODEL_PROVIDER_PROTOCOL,
+  type ModelProvider,
+  type ModelProviderRequest
+} from "@arden-hq/loop"
 import type { ModelHost } from "../src/models/host.js"
 
 const AT = "2026-11-22T00:00:00.000Z"
@@ -257,3 +264,159 @@ it("the onboarding route starts once in Main, answers 404 for an unknown chat an
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+it(
+  "ordinary chats omit onboarding-only tools from both the tool catalog and code_mode, while onboarding keeps them",
+  { timeout: 30_000 },
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), "arden-onboarding-omit-"))
+    const requests: Array<ModelProviderRequest> = []
+    let regularStep = 0
+    let regularSessionId = ""
+    const recordingProvider: ModelProvider = {
+      protocolVersion: MODEL_PROVIDER_PROTOCOL,
+      capabilities: () => ({ hostedTools: [], structuredOutput: "native" }),
+      stream: (request) => {
+        if (request.cacheScope === undefined) {
+          return [
+            {
+              _tag: "Completed",
+              message: {
+                role: ROLE.assistant,
+                content: "Ok.",
+                tool_calls: null,
+                reasoning_content: null
+              },
+              finish_reason: "stop",
+              usage: { prompt_tokens: 1, completion_tokens: 1 },
+              model: request.model
+            }
+          ]
+        }
+        requests.push(request)
+        if (request.cacheScope === regularSessionId && regularStep === 0) {
+          regularStep += 1
+          return [
+            {
+              _tag: "Completed",
+              message: {
+                role: ROLE.assistant,
+                content: "",
+                tool_calls: [
+                  {
+                    id: "call_cm_1",
+                    type: "function",
+                    function: {
+                      name: "code_mode",
+                      arguments: JSON.stringify({
+                        code: `return await tools.list("onboarding")`
+                      })
+                    }
+                  }
+                ],
+                reasoning_content: null
+              },
+              finish_reason: "tool_calls",
+              usage: { prompt_tokens: 2, completion_tokens: 1 },
+              model: request.model
+            }
+          ]
+        }
+        return [
+          {
+            _tag: "Completed",
+            message: {
+              role: ROLE.assistant,
+              content: "Done.",
+              tool_calls: null,
+              reasoning_content: null
+            },
+            finish_reason: "stop",
+            usage: { prompt_tokens: 2, completion_tokens: 1 },
+            model: request.model
+          }
+        ]
+      }
+    }
+    const server = await startServer({
+      port: 0,
+      databasePath: join(directory, "arden.db"),
+      provider: recordingProvider,
+      modelHost,
+      sharedSkillRoots: [],
+      memory: false,
+      idleCompactionAfterMs: 0
+    })
+    const headers = { "content-type": "application/json" }
+    const post = async (path: string, body: unknown) =>
+      (await server.fetch(path, { method: "POST", headers, body: JSON.stringify(body) })).json()
+    try {
+      const spaces = (await (await server.fetch("/spaces")).json()) as {
+        readonly spaces: ReadonlyArray<{ readonly space_id: string; readonly kind: string }>
+      }
+      const main = spaces.spaces.find((space) => space.kind === "main")?.space_id
+      const regular = (await post("/sessions", newChat({ spaceId: main }))) as {
+        readonly session_id: string
+      }
+      regularSessionId = regular.session_id
+      const receipt = chatDecoders.receipt(
+        await (
+          await server.fetch(chatRoutes.message, {
+            method: "POST",
+            headers,
+            body: chatRequests.message(messageInput(regular.session_id, "Check tools")).body
+          })
+        ).json()
+      )
+      const regularRunId = receiptRunId(receipt)
+      await expect
+        .poll(
+          async () =>
+            runDecoders.detail(await (await server.fetch(runRoutes.detail(regularRunId))).json())
+              .status,
+          { timeout: 15_000 }
+        )
+        .toBe("completed")
+
+      const onboardingChat = (await post("/sessions", newChat({ spaceId: main }))) as {
+        readonly session_id: string
+      }
+      const kickoff = (await (
+        await server.fetch(`/sessions/${onboardingChat.session_id}/onboarding`, { method: "POST" })
+      ).json()) as { readonly started: boolean }
+      expect(kickoff.started).toBe(true)
+      await expect
+        .poll(() => requests.some((req) => req.cacheScope === onboardingChat.session_id), {
+          timeout: 15_000
+        })
+        .toBe(true)
+
+      const regularRequests = requests.filter((req) => req.cacheScope === regular.session_id)
+      expect(regularRequests.length).toBeGreaterThanOrEqual(2)
+      const firstRegular = regularRequests[0]
+      const secondRegular = regularRequests[1]
+      expect(firstRegular).toBeDefined()
+      expect(secondRegular).toBeDefined()
+      const regularToolNames = (firstRegular?.tools ?? []).map((tool) => tool.name)
+      expect(regularToolNames).not.toContain("onboarding_finish")
+      expect(regularToolNames).not.toContain("approval_mode_set")
+      const regularMessagesText = JSON.stringify(firstRegular?.messages ?? [])
+      expect(regularMessagesText).not.toContain("onboarding_finish")
+      expect(regularMessagesText).not.toContain("approval_mode_set")
+      const toolOutput = secondRegular?.messages.find(
+        (message) => message.role === ROLE.tool && message.tool_call_id === "call_cm_1"
+      )
+      expect(toolOutput?.content).toContain("show_tour")
+      expect(toolOutput?.content).not.toContain("onboarding_finish")
+      expect(toolOutput?.content).not.toContain("approval_mode_set")
+
+      const onboardingRequest = requests.find((req) => req.cacheScope === onboardingChat.session_id)
+      expect(onboardingRequest).toBeDefined()
+      const onboardingNames = (onboardingRequest?.tools ?? []).map((tool) => tool.name)
+      expect(onboardingNames).toContain("onboarding_finish")
+    } finally {
+      await server.stop()
+      await rm(directory, { recursive: true, force: true })
+    }
+  }
+)

@@ -77,6 +77,8 @@ const withInputHints = (doc: ToolSearchDocument): ToolDeclaration => {
   }
 }
 
+const CATALOG_LISTING_MAX_CHARS = 6_000
+
 export const formatDeferredCatalog = (
   tools: ReadonlyArray<Pick<ToolDeclaration, "name" | "group">>
 ): string => {
@@ -87,11 +89,29 @@ export const formatDeferredCatalog = (
     names.push(tool.name)
     groups.set(group, names)
   }
-  const sorted = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))
-  const full = sorted.map(([g, names]) => `- ${g}: ${[...names].sort().join(", ")}`).join("\n")
-  return full.length <= 6_000
-    ? full
-    : sorted.map(([g, names]) => `- ${g}: ${names.length} tools`).join("\n")
+  const rows = [...groups.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([group, names]) => ({
+      group,
+      expanded: `- ${group}: ${[...names].sort().join(", ")}`,
+      compact: `- ${group}: ${names.length} tools`
+    }))
+  const totalWith = (collapsed: ReadonlySet<string>): number =>
+    rows.reduce((sum, row, index) => {
+      const line = collapsed.has(row.group) ? row.compact : row.expanded
+      return sum + line.length + (index > 0 ? 1 : 0)
+    }, 0)
+  const collapsed = new Set<string>()
+  if (totalWith(collapsed) > CATALOG_LISTING_MAX_CHARS) {
+    const bySavings = [...rows]
+      .map((row) => ({ ...row, savings: row.expanded.length - row.compact.length }))
+      .sort((a, b) => b.savings - a.savings || a.group.localeCompare(b.group))
+    for (const row of bySavings) {
+      if (totalWith(collapsed) <= CATALOG_LISTING_MAX_CHARS || row.savings <= 0) break
+      collapsed.add(row.group)
+    }
+  }
+  return rows.map((row) => (collapsed.has(row.group) ? row.compact : row.expanded)).join("\n")
 }
 
 const stem = (word: string): string => {

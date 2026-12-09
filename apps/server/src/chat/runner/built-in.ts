@@ -59,6 +59,7 @@ import {
   sessionPathPolicy
 } from "../../storage/local-paths.js"
 import { makeToolApprovalPolicy } from "../../tools/approval-policy.js"
+import { ONBOARDING_ONLY_TOOLS } from "../../tools/onboarding.js"
 import { ServerToolRegistry } from "../../tools/registry.js"
 import { SPACE_CHAT_PRELOAD, SPECIAL_CHAT_PRELOAD } from "../../tools/tool-catalog.js"
 import { RULES_PAGE_PATH } from "../../wiki/code-owned-pages.js"
@@ -242,10 +243,14 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
               const policy = yield* services.runs.get(run.runId).pipe(Effect.flatMap(runPolicyOf))
               const origin = yield* sessionOrigin(run.sessionId, run.automationId)
               const authority = yield* boundAuthority(services.runs, run)
+              const isOnboarding =
+                origin.source === SESSION_ORIGIN_SOURCE.personal &&
+                origin.special?.kind === SPECIAL_CHAT_KIND.onboarding
               const scoped = yield* registry.runToolset(
                 { ...run, policy, authority },
                 {
                   omitSkills: omittedSkills(origin),
+                  ...(isOnboarding ? {} : { omitTools: ONBOARDING_ONLY_TOOLS }),
                   declareTree:
                     origin.source === SESSION_ORIGIN_SOURCE.agent ||
                     (origin.source === SESSION_ORIGIN_SOURCE.personal &&

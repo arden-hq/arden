@@ -74,6 +74,7 @@ import { makeApprovalReview } from "./approval-review.js"
 import { makeCodeModeHost } from "./code-mode-host.js"
 import { summaryOf, type ServerTool } from "./define.js"
 import { makePermissionOffers } from "./permission-offer.js"
+import { ONBOARDING_ONLY_TOOLS } from "./onboarding.js"
 import {
   builtinTools,
   catalogEntry,
@@ -374,7 +375,8 @@ export class ServerToolRegistry extends Context.Service<
         const runTools = providers.flatMap((provider) => provider.forRun(run))
         const current = [...builtins, ...runTools]
         const scopes = scopedToolNames(current)
-        const scopeNames = scopedRunToolNames(
+        const omitTools = options.omitTools
+        const rawScopeNames = scopedRunToolNames(
           current,
           scopes,
           scope,
@@ -382,6 +384,10 @@ export class ServerToolRegistry extends Context.Service<
           { kind: "run", actor: run.authority.actor },
           options.shellByRules ?? false
         )
+        const scopeNames =
+          omitTools === undefined || omitTools.size === 0
+            ? rawScopeNames
+            : new Set([...rawScopeNames].filter((name) => !omitTools.has(name)))
         const byName = new Map(current.map((tool) => [tool.definition.name, tool]))
         const approvals = async (_run: unknown, names: ReadonlyArray<string>) =>
           runEffect(
@@ -560,7 +566,11 @@ export class ServerToolRegistry extends Context.Service<
           options.declareTree === true
             ? async () => {
                 const names = treeToolNames(current, scopes)
-                const treeTools = current.filter((tool) => names.has(tool.definition.name))
+                const treeTools = current.filter(
+                  (tool) =>
+                    names.has(tool.definition.name) &&
+                    !(omitTools?.has(tool.definition.name) ?? false)
+                )
                 const live = treeTools.some((tool) => tool.meta.hosted === true)
                   ? await runEffect(
                       approvalPolicy.live({ runId: run.runId, authority: run.authority })
@@ -614,7 +624,9 @@ export class ServerToolRegistry extends Context.Service<
             const shellByRules = yield* readJobShell(rules, run.authority)
             return bindRun(scope, { ...options, intersectScopes, shellByRules })(run)
           }),
-          workflowHost: (scope, run) => bindTools(scope, {}, run, observedState()).workflowHost,
+          workflowHost: (scope, run) =>
+            bindTools(scope, { omitTools: ONBOARDING_ONLY_TOOLS }, run, observedState())
+              .workflowHost,
           ownedTools: (scopes) => ownedToolNames(builtins, scopes),
           preloadTools: (preload) => preloadToolNames(builtins, preload),
           applyApprovalEdits: ({ toolName, requested, patch }) => {

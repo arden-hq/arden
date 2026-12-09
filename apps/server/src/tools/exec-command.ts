@@ -491,7 +491,7 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
   return defineServerTool({
     name: "write_stdin",
     summary: "Types into a command that is already running.",
-    discovery: { group: "terminal" },
+    discovery: "always_loaded",
     description: [
       "Type into, read, or stop a command that exec_command left running, by its session ID.",
       "Returns the output since your last read and whether the process is still running.",
