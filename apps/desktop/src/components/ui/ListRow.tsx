@@ -123,6 +123,7 @@ export function ListRow({
   ...rest
 }: ListRowProps): React.JSX.Element {
   const rowRef = useRef<HTMLElement>(null);
+  const lineRef = useRef<HTMLSpanElement>(null);
   const titleRef = useRef<HTMLSpanElement>(null);
   const detailRef = useRef<HTMLSpanElement>(null);
   const pointerFocusRef = useRef(false);
@@ -131,8 +132,18 @@ export function ListRow({
   const attachRow = useMergedRef(boundRef, ref);
 
   const checkTruncated = (instant: boolean) => {
+    let truncatedTag: string | null = null;
+    if (lineRef.current !== null) {
+      for (const child of lineRef.current.children) {
+        if (child === titleRef.current || !(child instanceof HTMLElement)) continue;
+        truncatedTag = truncatedTextWithin(child);
+        if (truncatedTag !== null) break;
+      }
+    }
     const measured =
-      truncatedTextWithin(titleRef.current) ?? truncatedTextWithin(detailRef.current);
+      truncatedTextWithin(titleRef.current) ??
+      truncatedTag ??
+      truncatedTextWithin(detailRef.current);
     setTruncatedTip((prev) => {
       if (measured === null) return prev === null ? prev : null;
       if (prev !== null && prev.text === measured && prev.instant === instant) return prev;
@@ -172,16 +183,20 @@ export function ListRow({
 
   const staticTooltip = has(tooltip);
   const whole = truncatedTip?.text ?? null;
-  const hint =
-    whole && staticTooltip ? (
-      <>
-        {whole}
-        <br />
-        {tooltip}
-      </>
-    ) : (
-      (whole ?? tooltip)
-    );
+  let hint: ReactNode = tooltip;
+  if (whole !== null) {
+    if (!staticTooltip) {
+      hint = whole;
+    } else if (typeof tooltip !== "string" || !tooltip.includes(whole)) {
+      hint = (
+        <>
+          {whole}
+          <br />
+          {tooltip}
+        </>
+      );
+    }
+  }
   const acts = as === "button" || as === "a" || onClick !== undefined || interactive === true;
   const beside = end?.place !== undefined;
   const inRow = beside ? undefined : end;
@@ -237,11 +252,11 @@ export function ListRow({
         (has(label) || has(detail) ? (
           <span className="list-row__body">
             {has(tag) ? (
-              <span className="list-row__line">
+              <span ref={lineRef} className="list-row__line">
                 <span ref={titleRef} className="list-row__title">
                   {label}
                 </span>
-                {tag}
+                {typeof tag === "string" || typeof tag === "number" ? <span>{tag}</span> : tag}
               </span>
             ) : (
               has(label) && (

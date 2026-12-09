@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import { useRef, type ComponentPropsWithoutRef } from "react";
+import { CORNER } from "@/components/layout/corners";
 import { useScrollFade } from "@/components/ui/scrollFade";
 import { withCssVars } from "@/lib/dom/cssVars";
 
@@ -61,9 +62,12 @@ export function CodeWell({
     <div
       data-code-presentation={presentation}
       data-code-size={size}
+      data-hangs={padded ? "" : undefined}
+      {...CORNER.row}
       style={size === "compact" ? COMPACT_EDGE_STYLE : undefined}
       className={clsx(
-        "arden-code-well scroll-frame min-w-0 max-w-full my-0 rounded-house type-code [overflow-wrap:anywhere] whitespace-pre-wrap bg-[var(--well)]",
+        "arden-code-well scroll-frame min-w-0 max-w-full my-0 type-code [overflow-wrap:anywhere] whitespace-pre-wrap bg-[var(--well)]",
+        padded && "[--hang-start:var(--space-3)] [--hang-end:var(--space-3)]",
         toneClass,
         sizeClass,
         className

@@ -58,7 +58,8 @@ describe("peekChanges", () => {
         domain: "file",
         made: "created",
         name: "data.md",
-        detail: "interaction › docs",
+        detail: null,
+        tooltip: `${DOCS}/data.md`,
         open: { kind: "file", path: `${DOCS}/data.md` }
       },
       {
@@ -66,8 +67,29 @@ describe("peekChanges", () => {
         domain: "file",
         made: "edited",
         name: "README.md",
-        detail: "interaction",
+        detail: null,
+        tooltip: "/Users/me/src/interaction/README.md",
         open: { kind: "file", path: "/Users/me/src/interaction/README.md" }
+      }
+    ]);
+  });
+
+  test("non-file changes keep their place as detail and omit a file tooltip", () => {
+    const note = entry({
+      resource_ref: "memory:plan",
+      domain: "memory",
+      title: { kind: "titled", text: "Plan" },
+      place: { kind: "placed", place: "Workspace" }
+    });
+    expect(peekChanges([step("a", note)])).toEqual([
+      {
+        ref: "memory:plan",
+        domain: "memory",
+        made: "edited",
+        name: "Plan",
+        detail: "Workspace",
+        tooltip: null,
+        open: null
       }
     ]);
   });

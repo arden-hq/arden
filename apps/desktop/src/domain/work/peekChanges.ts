@@ -1,6 +1,6 @@
 import type { ChangeEntry, ChangeEvidence } from "@arden-hq/protocol/chat";
 import { parseAppDestinationHref, type AppDestinationRef } from "@/lib/navigation/appDestination";
-import { filePlace } from "@/lib/navigation/fileLocation";
+import { fileName } from "@/lib/navigation/fileLocation";
 import { parseLocalFileHref } from "@/lib/navigation/localFileHref";
 import type { ActivityItem } from "@/stores/activity-types";
 
@@ -35,6 +35,7 @@ export interface PeekChange {
   readonly made: ChangeMade;
   readonly name: string;
   readonly detail: string | null;
+  readonly tooltip: string | null;
   readonly open: ChangeOpen | null;
 }
 
@@ -63,12 +64,12 @@ function described(
   if (entry.domain === CHANGED_DOMAIN.file) {
     const path = parseLocalFileHref(entry.resource_ref);
     if (path === null) return null;
-    const place = filePlace(path);
     return {
       ref: entry.resource_ref,
       domain: entry.domain,
-      name: place.name,
-      detail: place.where,
+      name: fileName(path),
+      detail: null,
+      tooltip: path,
       open: linked ?? { kind: "file", path }
     };
   }
@@ -78,6 +79,7 @@ function described(
     domain: entry.domain,
     name: entry.title.text,
     detail: entry.place.kind === "placed" ? entry.place.place : null,
+    tooltip: null,
     open: linked
   };
 }

@@ -217,6 +217,7 @@ function ChangeRow({
       as={onOpen === undefined ? "div" : "button"}
       lead={<Icon size={ICON.XS} />}
       label={change.name}
+      tooltip={change.tooltip ?? undefined}
       tag={change.detail === null ? undefined : <span className="text-muted">{change.detail}</span>}
       onClick={onOpen}
     />
