@@ -337,15 +337,17 @@ export function Chat({
       {...CHAT_BOTTOM_READER}
       className="board-chat__bottom-stack absolute bottom-0 left-0 right-0 z-[var(--z-popover)]"
     >
-      {sessionId && !runCopy && <QuestionDock key={sessionId} sessionId={sessionId} />}
+      {sessionId && !runCopy && (
+        <QuestionDock key={`questions:${sessionId}`} sessionId={sessionId} />
+      )}
       {hostStatus}
-      {sessionId && <ChatSyncStatus key={sessionId} sessionId={sessionId} />}
+      {sessionId && <ChatSyncStatus key={`sync:${sessionId}`} sessionId={sessionId} />}
       <ChatLoadErrors />
       <TriageChip />
       <WorkflowReconcilers />
       <ConnectionBanner />
       {sessionId && runCopy ? (
-        <Fragment key={sessionId}>
+        <Fragment key={`run-copy:${sessionId}`}>
           <ApprovalBanner />
           <RunCopyBar sessionId={sessionId} />
         </Fragment>

@@ -245,6 +245,47 @@ export const baselinedRules = [
     }
   },
   {
+    rule: "no-shared-sibling-key",
+    files: [`apps/desktop/src/**/*.tsx`],
+    ignores: [],
+    message:
+      "Two siblings in one JSX list share this key, so React cannot tell them apart. Wrap the parts that reset together in one keyed Fragment, or key each part on its own",
+    description: "Siblings in one JSX list never share a key expression.",
+    collect: (context, found) => {
+      const keyOf = (node) => {
+        if (node?.type !== "JSXElement") return undefined
+        const attribute = node.openingElement.attributes.find(
+          (item) => item.type === "JSXAttribute" && item.name.name === "key"
+        )
+        return attribute?.value?.type === "JSXExpressionContainer"
+          ? attribute.value.expression
+          : attribute?.value
+      }
+      const keysIn = (node) => {
+        if (node?.type === "JSXExpressionContainer") return keysIn(node.expression)
+        if (node?.type === "LogicalExpression") return keysIn(node.right)
+        if (node?.type === "ConditionalExpression")
+          return [...keysIn(node.consequent), ...keysIn(node.alternate)]
+        const key = keyOf(node)
+        return key === undefined ? [] : [key]
+      }
+      const check = (node) => {
+        const seen = new Map()
+        for (const child of node.children) {
+          const texts = new Set()
+          for (const key of keysIn(child)) {
+            const text = context.sourceCode.getText(key)
+            if (texts.has(text)) continue
+            texts.add(text)
+            if (seen.has(text)) found.push({ node: key })
+            else seen.set(text, key)
+          }
+        }
+      }
+      return { JSXElement: check, JSXFragment: check }
+    }
+  },
+  {
     rule: "no-raw-json",
     files: [`**/*.${sources}`],
     ignores: [
