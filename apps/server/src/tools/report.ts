@@ -11,6 +11,14 @@ import type { ServerRunContext } from "./run-context.js"
 import { toolFailure, toolRefusal } from "./tool-failure.js"
 import { applyTool, enc, params, runEffect, trimField, writeToolMeta } from "./tool-kit.js"
 
+const ReportIssueCategorySchema = Schema.Literals([
+  "tool_error",
+  "auth",
+  "environment",
+  "capability",
+  "data"
+] as const)
+
 const ReportToolInputSchema = Schema.Union([
   Schema.Struct({
     event: Schema.Literal(RUN_VERDICT.blocked),
@@ -35,6 +43,17 @@ const ReportToolInputSchema = Schema.Union([
     evidence: enc(
       Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2_000)),
       "Evidence checked and why it adds no meaningful change."
+    )
+  }),
+  Schema.Struct({
+    event: Schema.Literal(RUN_VERDICT.issue),
+    category: ReportIssueCategorySchema.annotate({
+      description:
+        "tool_error: a tool failed or behaved unexpectedly. auth: a login, token, or permission was missing or expired. environment: a local, network, or rate-limit snag. capability: a missing tool or workflow gap forced a workaround. data: unexpected or incomplete source data."
+    }),
+    detail: enc(
+      Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2_000)),
+      "Concrete diagnostic note for later inspection: what went wrong, which source or step hit it, and how the run continued."
     )
   })
 ]).pipe(Schema.toTaggedUnion("event"))
@@ -72,10 +91,11 @@ export const reportTools = Effect.gen(function* () {
       summary: "Reports back what a piece of work found, or that it could not finish.",
       discovery: { group: "run_outcome" },
       description: [
-        "Record a verdict on this Run: news, no_change or blocked. Your final reply is how the user hears what this Run did; a question or approval waiting on the user is its own record and needs no report.",
+        "Record a verdict or non-terminal diagnostic issue on this Run: news, no_change, blocked, or issue. Your final reply is how the user hears what this Run did; a question or approval waiting on the user is its own record and needs no report.",
         RUN_VERDICTS.news,
         RUN_VERDICTS.no_change,
         RUN_VERDICTS.blocked,
+        RUN_VERDICTS.issue,
         "A report does not update a Task or settle a question."
       ].join(" "),
       parameters: Schema.toStandardSchemaV1(ReportToolInputSchema),
@@ -115,6 +135,15 @@ export const reportTools = Effect.gen(function* () {
             result: "News recorded. Say it in your final reply; the user sees this Run's line.",
             preview: "News recorded",
             host: await verdictReceipt(sessions, ctx, `News: ${input.line}`)
+          }
+        }
+        if (input.event === RUN_VERDICT.issue) {
+          effects.applied()
+          return {
+            result: "Issue recorded for post-run inspection. Continue the run.",
+            preview: `Issue noted (${input.category})`,
+            data: { status: "issue", category: input.category, detail: input.detail },
+            host: await verdictReceipt(sessions, ctx, `Issue (${input.category}): ${input.detail}`)
           }
         }
         const { quiet } = await applyTool(

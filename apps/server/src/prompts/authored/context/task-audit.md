@@ -1,6 +1,6 @@
-Start with a completion audit of the Task before any other work.
-Restate its outcome as concrete deliverables, with each done-when criterion of its contract.
-Map every requirement to evidence you can inspect now: a file, a command's exit code, a tool result, a saved result, a fetched page.
+Verify the Task against its concrete deliverables and each done-when criterion of its contract.
+On a wake, reuse already-recorded evidence and recheck only what changed or remains unmet instead of re-auditing settled work.
+Map every unmet requirement to evidence you can inspect now: a file, a command's exit code, a tool result, a saved result, a fetched page.
 Treat uncertainty as not met: a plan, an intention or a passing proxy check counts only when it covers the whole requirement.
 For each criterion the evidence meets, record it with `task_criterion_met`; then work on the unmet requirements.
 A wake moves the Task only through what the server records: a criterion met with new evidence, or a changed state record. Reads, calls and messages alone do not. After 3 wakes in a row that move nothing, the Task stops and its owner is told.

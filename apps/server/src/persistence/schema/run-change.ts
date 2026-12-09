@@ -36,16 +36,16 @@ export const quietRunSql = (runId: string, metadata: string): string => `(
     AND news.started_at >= COALESCE((SELECT MAX(declared.started_at) FROM tool_calls AS declared
       WHERE declared.run_id = ${runId} AND declared.effect = 'run_record'
         AND COALESCE(json_extract(declared.result_json, '$.is_error'), 0) = 0
-        AND 'no_change' IN (json_extract(declared.arguments_json, '$.event'),
-          json_extract(declared.arguments_json, '$.kind'))), ''))
+        AND COALESCE(json_extract(declared.arguments_json, '$.event'),
+          json_extract(declared.arguments_json, '$.kind')) = 'no_change'), ''))
   AND NOT EXISTS (SELECT 1 FROM tool_calls AS failed WHERE failed.run_id = ${runId}
     AND json_extract(failed.result_json, '$.is_error') = 1
     AND COALESCE(json_extract(failed.result_json, '$.data.outcome'), '') != 'invalid_arguments'
     AND COALESCE(failed.ended_at, '9') >= COALESCE((SELECT MAX(declared.started_at) FROM tool_calls AS declared
       WHERE declared.run_id = ${runId} AND declared.effect = 'run_record'
         AND COALESCE(json_extract(declared.result_json, '$.is_error'), 0) = 0
-        AND 'no_change' IN (json_extract(declared.arguments_json, '$.event'),
-          json_extract(declared.arguments_json, '$.kind'))), ''))
+        AND COALESCE(json_extract(declared.arguments_json, '$.event'),
+          json_extract(declared.arguments_json, '$.kind')) = 'no_change'), ''))
   AND NOT EXISTS (SELECT 1 FROM run_questions AS question WHERE question.run_id = ${runId})
 )`
 

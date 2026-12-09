@@ -39,7 +39,7 @@ Load this Skill before creating or revising an Automation (`automation_create`, 
 
 ## Fan out across sources
 
-- For three or more independent read-only sources or large feeds, instruct the run to load `fan-out` and use `code_mode` (`parallel` with `research` `agent()` workers and a compact `schema`), then merge and write once in the parent.
+- For a large batch or four or more independent read-only sources where parallelism speeds up coverage, instruct the run to load `fan-out` and use `code_mode` (`parallel` with `research` `agent()` workers and a compact `schema`), then merge and write once in the parent. Handle two or three quick sources directly instead of spawning workers.
 - Name each parallel branch by source and isolate source-local errors so one failing source never aborts the rest. Do not run parallel writes to the same Memory page or compete over one browser session.
 
 ## State, filtering, and idempotency

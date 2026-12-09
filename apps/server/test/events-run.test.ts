@@ -502,6 +502,21 @@ it("a no-change verdict counts only while it still holds", async () => {
         observed !== null && "noChange" in observed ? observed.noChange : undefined
       )
       expect(yield* verdict).toBe("A newsletter.")
+      yield* report("issue", "issue", "2026-11-20T00:00:01.500Z")
+      expect(yield* verdict).toBe("A newsletter.")
+      yield* sql`INSERT INTO tool_calls (run_id, session_id, tool_call_id, tool_name, arguments_json,
+          changes_state, status, result_json, started_at, ended_at, effect)
+        VALUES (${started.runId}, ${sessionId}, 'failed-call', 'web_fetch', '{}',
+          0, 'completed', '{"content":"Failed.","is_error":true}', '2026-11-20T00:00:01.600Z',
+          '2026-11-20T00:00:01.600Z', 'none')`
+      yield* sql`INSERT INTO tool_calls (run_id, session_id, tool_call_id, tool_name, arguments_json,
+          changes_state, status, result_json, started_at, ended_at, effect)
+        VALUES (${started.runId}, ${sessionId}, 'issue-with-kind', 'report',
+          ${JSON.stringify({ event: "issue", kind: "no_change", category: "environment", detail: "Retry failed." })},
+          0, 'completed', '{"content":"Recorded.","preview":"Recorded"}', '2026-11-20T00:00:01.800Z',
+          '2026-11-20T00:00:01.800Z', 'run_record')`
+      expect(yield* verdict).toBeNull()
+      yield* sql`DELETE FROM tool_calls WHERE tool_call_id IN ('failed-call', 'issue-with-kind')`
       yield* report("news", "news", "2026-11-20T00:00:02.000Z")
       expect(yield* verdict).toBeNull()
     })

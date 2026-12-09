@@ -53,6 +53,7 @@ import { wikiPageReads } from "./0224_wiki_page_reads.js"
 import { signalControlsAndHealth } from "./0225_signal_controls_and_health.js"
 import { healthDailySummaries } from "./0226_health_daily_summaries.js"
 import { questionTimerContinue } from "./0227_question_timer_continue.js"
+import { quietRunEventPrecedence } from "./0228_quiet_run_event_precedence.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -128,7 +129,8 @@ export const migrations: ReadonlyArray<Migration> = [
   wikiPageReads,
   signalControlsAndHealth,
   healthDailySummaries,
-  questionTimerContinue
+  questionTimerContinue,
+  quietRunEventPrecedence
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

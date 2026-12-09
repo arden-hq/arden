@@ -1,4 +1,4 @@
-import { WORKER_ATTEMPT_STATE_TRIGGER } from "../../migrations/0212_task_call_argument_refs.js"
+import { WORKER_ATTEMPT_STATE_TRIGGER } from "../../migrations/0228_quiet_run_event_precedence.js"
 import {
   AUTOMATION_RUNS_IMMUTABLE_TRIGGER,
   AUTOMATION_RUNS_INDEXES,

@@ -315,13 +315,11 @@ export const makeLocalInstructionRuntime = ({
 
 export const OWNER_INSTRUCTIONS_SOURCE = "owner_instructions"
 
-const OWNER_RECITAL_TURNS = 10
 const MAX_OWNER_MESSAGES = 5
 const MAX_OWNER_MESSAGE_CHARS = 500
 const MAX_OWNER_TOTAL_CHARS = 2_000
 
 export const ownerInstructionsDue = (messages: ReadonlyArray<ChatMessage>): boolean => {
-  let turns = 0
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]
     if (message === undefined) continue
@@ -331,9 +329,6 @@ export const ownerInstructionsDue = (messages: ReadonlyArray<ChatMessage>): bool
     )
       return false
     if (message.role === ROLE.handoff) return true
-    if (message.role !== ROLE.assistant) continue
-    turns += 1
-    if (turns >= OWNER_RECITAL_TURNS) return true
   }
   return false
 }

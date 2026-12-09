@@ -18,7 +18,8 @@ import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
 import {
   DEVELOPER_CONTEXT_SOURCE,
-  OWNER_INSTRUCTIONS_SOURCE
+  OWNER_INSTRUCTIONS_SOURCE,
+  ownerInstructionsDue
 } from "../src/chat/local-instruction-runtime.js"
 import { makeLoopChatRunner } from "../src/chat/loop-runner.js"
 import { LOOP_COMPACTION_RESULT } from "../src/chat/loop-runner-options.js"
@@ -27,7 +28,7 @@ import type { GlobalInstructionSnapshot } from "../src/context/global-instructio
 import type { LocalInstructionManifestEntry } from "../src/context/local-instructions.js"
 import { TIME_SINCE_LAST_MESSAGE_CONTEXT } from "../src/context/idle-gap.js"
 import { RUNTIME_SECTION, SECTION_LIFETIME } from "../src/context/runtime-update.js"
-import { TODO_REMINDER_SOURCE } from "../src/context/todo-reminder.js"
+import { TODO_REMINDER_SOURCE, todoReminderDue } from "../src/context/todo-reminder.js"
 import { COMPACTION_KIND } from "../src/persistence/transcript/model.js"
 
 const emptyToolset: Toolset = {
@@ -903,5 +904,39 @@ describe("2-phase loop pipeline", () => {
     expect(String(tokenNotices(requests[3]).at(-1)?.content)).toContain("5% or less")
     expect(timeNotices(requests[3])).toHaveLength(1)
     expect(timeTick).toBe(1)
+  })
+
+  it("does not re-inject todo or owner reminders mid-run after many turns, only after handoff compaction", () => {
+    const twelveTurns: ReadonlyArray<ChatRunnerMessage> = [
+      { role: ROLE.user, message_id: "u-1", content: "Do the work." },
+      {
+        role: ROLE.developer,
+        content: "Todo reminder",
+        arden_context_source: TODO_REMINDER_SOURCE
+      },
+      {
+        role: ROLE.developer,
+        content: "Owner instructions",
+        arden_context_source: OWNER_INSTRUCTIONS_SOURCE
+      },
+      ...Array.from({ length: 12 }, (_, index) => ({
+        role: ROLE.assistant,
+        content: `Step ${index + 1}`
+      }))
+    ]
+    expect(todoReminderDue(twelveTurns)).toBe(false)
+    expect(ownerInstructionsDue(twelveTurns)).toBe(false)
+
+    const afterHandoff: ReadonlyArray<ChatRunnerMessage> = [
+      ...twelveTurns,
+      {
+        role: ROLE.handoff,
+        message_id: "handoff-1",
+        compaction: { kind: COMPACTION_KIND.sessionHandoff },
+        content: "Summary"
+      }
+    ]
+    expect(todoReminderDue(afterHandoff)).toBe(true)
+    expect(ownerInstructionsDue(afterHandoff)).toBe(true)
   })
 })

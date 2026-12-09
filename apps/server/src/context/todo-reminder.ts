@@ -8,20 +8,18 @@ const TODO_UPDATE_TOOL = "todo_update"
 
 export const TODO_REMINDER_SOURCE = "todo_reminder"
 
-const TODO_REMINDER_TURNS = 10
-
 export const todoReminderDue = (messages: ReadonlyArray<ChatMessage>): boolean => {
-  let turns = 0
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]
     if (message === undefined) continue
     if (message.role === ROLE.developer && message.arden_context_source === TODO_REMINDER_SOURCE)
       return false
-    if (message.role !== ROLE.assistant) continue
-    if ((message.tool_calls ?? []).some((call) => call.function.name === TODO_UPDATE_TOOL))
+    if (message.role === ROLE.handoff) return true
+    if (
+      message.role === ROLE.assistant &&
+      (message.tool_calls ?? []).some((call) => call.function.name === TODO_UPDATE_TOOL)
+    )
       return false
-    turns += 1
-    if (turns >= TODO_REMINDER_TURNS) return true
   }
   return true
 }
