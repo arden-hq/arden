@@ -9,6 +9,11 @@ from pathlib import Path
 from harbor.agents.installed.base import BaseInstalledAgent
 from harbor.agents.installed.node_install import nvm_node_install_snippet
 
+try:
+    from harbor.agents.capabilities import AgentCapabilities
+except ImportError:  # Harbor < 0.24
+    AgentCapabilities = None
+
 from ..profile_env import profile_environment
 from .openclaw_transcript import to_jsonl
 from .trace import from_observations
@@ -17,6 +22,8 @@ OPENCLAW_TRANSCRIPT = "/root/.openclaw/agents/main/sessions/chat.jsonl"
 
 
 class Arden(BaseInstalledAgent):
+    if AgentCapabilities is not None:
+        capabilities = AgentCapabilities(atif=True, mcp_servers=True)
     def __init__(
         self,
         *args,
@@ -63,13 +70,21 @@ class Arden(BaseInstalledAgent):
         if self.prebuilt:
             # A Linux runtime exported from the arden-bench image (README): no
             # package manager or network, for tasks whose setup cannot reach one.
-            await environment.upload_file(self.archive, "/opt/arden-runtime.tar.gz")
+            archive = self.archive
+            arch_res = await environment.exec("uname -m", user="root")
+            arch = (arch_res.stdout or "").strip()
+            if arch in ("x86_64", "amd64") and archive.name.endswith(".tar.gz"):
+                alt = archive.with_name(archive.name[:-7] + "-amd64.tar.gz")
+                if alt.is_file():
+                    archive = alt
+            await environment.upload_file(archive, "/opt/arden-runtime.tar.gz")
             await environment.upload_file(self.profile_path, "/opt/arden-profile.json")
             await self.exec_as_root(
                 environment,
                 command=(
                     "set -eu; tar -xzf /opt/arden-runtime.tar.gz -C /; "
-                    "/usr/local/bin/arden-bench-node --version; command -v python3"
+                    "/usr/local/bin/arden-bench-node --version; "
+                    "command -v python3 || (command -v apt-get >/dev/null && apt-get update -qq && apt-get install -y -qq --no-install-recommends python3)"
                 ),
             )
             return
@@ -166,6 +181,11 @@ class Arden(BaseInstalledAgent):
             found = await environment.exec(f"test -d {shlex.quote(self.skills_dir)}")
             if found.return_code == 0:
                 skills = f" --skills {shlex.quote(self.skills_dir)}"
+        wiki = ""
+        if getattr(self, "wiki_dir", None):
+            found = await environment.exec(f"test -d {shlex.quote(self.wiki_dir)}")
+            if found.return_code == 0:
+                wiki = f" --wiki {shlex.quote(self.wiki_dir)}"
         # One folder per run: a second run in the same container starts clean.
         self.trial = f"/tmp/arden-trial-{uuid.uuid4().hex}"
         try:
@@ -179,6 +199,7 @@ class Arden(BaseInstalledAgent):
                     f"--output {self.trial} --id {shlex.quote(self.case_id)} "
                     "--keep-home --allow-model-calls"
                     + skills
+                    + wiki
                     + mcp_arg
                     + (" --patch" if self.patch else "")
                 ),

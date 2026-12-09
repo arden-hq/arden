@@ -34,6 +34,7 @@ import { ERRNO, errorMessage, isErrnoCode } from "../libs/std/dist/errors.js"
 import { parseJsonText } from "../libs/std/dist/json-text.js"
 import { sleep } from "../libs/std/dist/sleep.js"
 import { importHistory } from "./history.mjs"
+import { seedWiki } from "./wiki-seed.mjs"
 
 const resultText = (run) =>
   run?.result?.kind === RUN_RESULT.none ? "" : (run?.result?.result?.text ?? "")
@@ -64,6 +65,7 @@ const Job = Schema.Struct({
   output: Schema.NonEmptyString,
   prompts: Schema.NonEmptyArray(Schema.NonEmptyString),
   skills: Schema.optionalKey(Schema.NonEmptyString),
+  wiki: Schema.optionalKey(Schema.NonEmptyString),
   mcpServers: Schema.optionalKey(Schema.Array(McpServerEntry)),
   restartAfter: Schema.optionalKey(Schema.Array(Schema.Natural)),
   history: Schema.optionalKey(
@@ -172,6 +174,8 @@ async function main() {
     ? await importHistory({ databasePath, models, history: job.history })
     : []
   await save(join(output, "history-import.json"), imported)
+  const seededWiki = job.wiki ? await seedWiki({ stateRoot, sourceDir: job.wiki }) : []
+  await save(join(output, "wiki-seed.json"), seededWiki)
   const MEMORY_CAPTURE = "builtin-memory-capture"
   const rawMcpServers = [...(profile.mcpServers ?? []), ...(job.mcpServers ?? [])]
   const mcpProxies = await Promise.all(rawMcpServers.map(proxyHttpMcp))
@@ -296,6 +300,7 @@ async function main() {
       await sleep(100, signal)
     }
   }
+  let primaryError = undefined
   try {
     const toggle = (id) => request(`/automations/${encodeURIComponent(id)}/toggle`, "POST")
     if (resolvedMcpServers.length)
@@ -363,6 +368,7 @@ async function main() {
       runs
     })
   } catch (error) {
+    primaryError = error
     const listed = await client.listRuns({ active: true }).catch(() => ({ runs: [] }))
     for (const active of listed.runs)
       await client.cancel({ runId: active.run_id }).catch(() => undefined)
@@ -422,13 +428,22 @@ async function main() {
         await save(join(output, `${run.run_id}-events.json`), events)
       }
     } catch (error) {
+      if (primaryError === undefined) {
+        await save(join(output, "result.json"), {
+          id: job.id,
+          status: "error",
+          error: `Evidence export failed: ${String(error)}`,
+          runs
+        })
+        throw error
+      }
       await save(join(output, "result.json"), {
         id: job.id,
         status: "error",
-        error: `Evidence export failed: ${String(error)}`,
+        error: errorMessage(primaryError),
+        exportError: errorMessage(error),
         runs
       })
-      throw error
     } finally {
       try {
         await save(

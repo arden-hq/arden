@@ -158,6 +158,61 @@ class TraceExport(unittest.TestCase):
             self.assertEqual(len(rows), 2)
             self.assertEqual(rows[0]["schema_version"], SCHEMA_VERSION)
 
+    def test_from_observations_groups_parallel_assistant_items_into_one_step(self):
+        first = _record(
+            1,
+            role="assistant",
+            content="",
+            tool_calls=[
+                {
+                    "id": "call-a",
+                    "type": "function",
+                    "function": {"name": "file_read", "arguments": '{"path": "a.txt"}'},
+                }
+            ],
+        )
+        first["message_id"] = "resp-1-turn-1"
+        first["envelope"]["message_id"] = "resp-1-turn-1"
+        second = _record(
+            2,
+            role="assistant",
+            content="",
+            tool_calls=[
+                {
+                    "id": "call-b",
+                    "type": "function",
+                    "function": {"name": "file_read", "arguments": '{"path": "b.txt"}'},
+                }
+            ],
+        )
+        second["message_id"] = "resp-1-turn-1-item-1"
+        second["envelope"]["message_id"] = "resp-1-turn-1-item-1"
+        archive = _archive(
+            "sess-parallel",
+            [
+                _record(0, role="user", content="Read both files"),
+                first,
+                second,
+                _record(3, role="tool", tool_call_id="call-a", content="alpha"),
+                _record(4, role="tool", tool_call_id="call-b", content="beta"),
+                _record(5, role="assistant", content="Both read."),
+            ],
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            obs = Path(temporary) / "observations"
+            obs.mkdir()
+            (obs / "session.json").write_text(json.dumps(archive))
+            trace = from_observations(obs)
+            self.assertEqual(len(trace["steps"]), 3)
+            self.assertEqual(
+                [c["tool_call_id"] for c in trace["steps"][1]["tool_calls"]],
+                ["call-a", "call-b"],
+            )
+            self.assertEqual(
+                [r["source_call_id"] for r in trace["steps"][1]["observation"]["results"]],
+                ["call-a", "call-b"],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

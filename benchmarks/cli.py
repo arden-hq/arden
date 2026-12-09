@@ -369,6 +369,8 @@ def single(args):
     }
     if getattr(args, "skills", None):
         job["skills"] = str(Path(args.skills).resolve())
+    if getattr(args, "wiki", None):
+        job["wiki"] = str(Path(args.wiki).resolve())
     if getattr(args, "mcp_servers", None):
         job["mcpServers"] = json.loads(Path(args.mcp_servers).read_text())
     write_json(directory / "job.json", job)
@@ -471,6 +473,7 @@ def main():
         one.add_argument("--" + field, required=True)
     one.add_argument("--patch", action="store_true")
     one.add_argument("--skills", help="folder of Skills the task ships")
+    one.add_argument("--wiki", help="folder of Markdown Wiki pages to seed into Memory")
     one.add_argument("--mcp-servers", help="JSON file of task MCP server entries")
     one.add_argument(
         "--keep-home",

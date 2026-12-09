@@ -14,6 +14,7 @@ export const ProfileSchema = Schema.Struct({
     Schema.Literals([
       SERVE_PROVIDER.responses,
       SERVE_PROVIDER.codex,
+      SERVE_PROVIDER.anthropic,
       SERVE_PROVIDER.chatCompletions
     ])
   ),
@@ -86,6 +87,12 @@ function providerSettings(profile) {
         accessTokenEnv: profile.apiKeyEnv,
         ...(profile.accountIdEnv ? { accountIdEnv: profile.accountIdEnv } : {})
       }
+    case SERVE_PROVIDER.anthropic:
+      return {
+        kind: SERVE_PROVIDER.anthropic,
+        baseUrl: profile.baseUrl,
+        apiKeyEnv: profile.apiKeyEnv
+      }
     case SERVE_PROVIDER.chatCompletions:
       return {
         kind: SERVE_PROVIDER.chatCompletions,
@@ -105,6 +112,7 @@ function providerSettings(profile) {
 const HOSTS = {
   [SERVE_PROVIDER.responses]: { id: "benchmark-responses", name: "Benchmark Responses" },
   [SERVE_PROVIDER.codex]: { id: "openai-codex", name: "OpenAI Codex" },
+  [SERVE_PROVIDER.anthropic]: { id: "anthropic", name: "Anthropic" },
   [SERVE_PROVIDER.chatCompletions]: {
     id: "benchmark-chat-completions",
     name: "Benchmark Chat Completions"

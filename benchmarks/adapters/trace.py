@@ -63,6 +63,13 @@ def _tool_calls(envelope):
     return calls
 
 
+def _assistant_group(envelope):
+    message_id = envelope.get("message_id")
+    if not isinstance(message_id, str) or not message_id:
+        return None
+    return re.sub(r"-item-\d+$", "", message_id)
+
+
 def _steps_from_archive(archive, children_by_call=None):
     children_by_call = children_by_call or {}
     records = archive["transcript"]["records"]
@@ -77,6 +84,7 @@ def _steps_from_archive(archive, children_by_call=None):
     steps = []
     call_to_step = {}
     last_agent_step = None
+    last_agent_group = None
 
     for record in records:
         envelope = record["envelope"]
@@ -105,6 +113,7 @@ def _steps_from_archive(archive, children_by_call=None):
             if role == "interaction":
                 step["extra"] = {"role": role}
             steps.append(step)
+            last_agent_group = None
 
         elif role in ("system", "developer", "handoff"):
             text = _text(envelope.get("content"))
@@ -119,12 +128,35 @@ def _steps_from_archive(archive, children_by_call=None):
             if isinstance(timestamp, str):
                 step["timestamp"] = timestamp
             steps.append(step)
+            last_agent_group = None
 
         elif role == "assistant":
             text = _text(envelope.get("content"))
             reasoning = _reasoning(envelope)
             calls = _tool_calls(envelope)
             if not text and not reasoning and not calls:
+                continue
+            group = _assistant_group(envelope)
+            if (
+                last_agent_step is not None
+                and group is not None
+                and group == last_agent_group
+            ):
+                if text:
+                    last_agent_step["message"] = (
+                        f'{last_agent_step["message"]}\n{text}'
+                        if last_agent_step["message"]
+                        else text
+                    )
+                if reasoning:
+                    prev_reasoning = last_agent_step.get("reasoning_content")
+                    last_agent_step["reasoning_content"] = (
+                        f"{prev_reasoning}\n{reasoning}" if prev_reasoning else reasoning
+                    )
+                if calls:
+                    last_agent_step.setdefault("tool_calls", []).extend(calls)
+                    for call in calls:
+                        call_to_step[call["tool_call_id"]] = last_agent_step
                 continue
             step = {
                 "step_id": len(steps) + 1,
@@ -139,10 +171,12 @@ def _steps_from_archive(archive, children_by_call=None):
                 step["tool_calls"] = calls
             steps.append(step)
             last_agent_step = step
+            last_agent_group = group
             for call in calls:
                 call_to_step[call["tool_call_id"]] = step
 
         elif role == "tool":
+            last_agent_group = None
             call_id = envelope.get("tool_call_id")
             if not isinstance(call_id, str):
                 continue

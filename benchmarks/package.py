@@ -38,6 +38,7 @@ def package(destination):
         for name in (
             "candidate.mjs",
             "history.mjs",
+            "wiki-seed.mjs",
             "profile.mjs",
             "cli.py",
             "datasets.py",

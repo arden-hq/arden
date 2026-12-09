@@ -7,10 +7,21 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
 const root = resolve(import.meta.dirname, "../..")
-const modes = ["plain", "memory", "tool", "decline", "restart", "budget", "compaction", "timeout"]
+const modes = [
+  "plain",
+  "memory",
+  "wiki",
+  "tool",
+  "decline",
+  "restart",
+  "budget",
+  "compaction",
+  "timeout"
+]
 for (const mode of modes)
   test(`real candidate: ${mode}`, { timeout: mode === "timeout" ? 120000 : 60000 }, async () => {
     const withHistory = mode === "memory"
+    const withWiki = mode === "wiki"
     const directory = await mkdtemp(join(tmpdir(), "arden-benchmark-"))
     const requests = []
     const upstream = createServer(async (req, res) => {
@@ -109,10 +120,30 @@ for (const mode of modes)
       contextLimit: 32000,
       timeoutMs: 40000,
       maxModelRequests: mode === "budget" ? 1 : 30,
-      tools: { tool: ["spawn_agent", "exec_command"], decline: ["space_create"] }[mode] ?? [],
-      memory: withHistory
+      tools:
+        {
+          tool: ["spawn_agent", "exec_command"],
+          decline: ["space_create"],
+          wiki: ["wiki_search", "wiki_read_page", "wiki_list_pages"]
+        }[mode] ?? [],
+      memory: withHistory || withWiki
     }
     await mkdir(join(directory, "workspace"))
+    if (withWiki) {
+      await mkdir(join(directory, "seed-wiki/projects"), { recursive: true })
+      await writeFile(
+        join(directory, "seed-wiki/me.md"),
+        "---\npage_id: me-core-id\ntitle: Core Profile\naliases: []\nlifecycle: active\n---\n\nAlways prefer concise technical summaries.\n"
+      )
+      await writeFile(
+        join(directory, "seed-wiki/projects/README.md"),
+        "# Projects\n\nActive engineering projects.\n"
+      )
+      await writeFile(
+        join(directory, "seed-wiki/projects/zephyr.md"),
+        "# Zephyr\n\nProject Zephyr uses port 7419 for its local status server.\n"
+      )
+    }
     await writeFile(join(directory, "profile.json"), JSON.stringify(profile))
     await writeFile(
       join(directory, "job.json"),
@@ -123,11 +154,14 @@ for (const mode of modes)
         prompts:
           mode === "compaction"
             ? Array.from({ length: 8 }, (_, index) => `Turn ${index}: reply fixture-ok`)
-            : [
-                "Reply fixture-ok",
-                ...(["restart", "budget"].includes(mode) ? ["Reply again"] : [])
-              ],
+            : withWiki
+              ? ["What port does project Zephyr use? Reply fixture-ok"]
+              : [
+                  "Reply fixture-ok",
+                  ...(["restart", "budget"].includes(mode) ? ["Reply again"] : [])
+                ],
         ...(mode === "restart" ? { restartAfter: [0] } : {}),
+        ...(withWiki ? { wiki: join(directory, "seed-wiki") } : {}),
         ...(withHistory
           ? {
               history: [
@@ -246,9 +280,21 @@ for (const mode of modes)
           )
         )
       const settings = JSON.parse(await readFile(join(directory, "output/settings.json"), "utf8"))
-      assert.equal(settings.memory, withHistory)
+      assert.equal(settings.memory, withHistory || withWiki)
       const serializedRequests = JSON.stringify(requests)
       assert.equal(serializedRequests.includes("My project is Alpha."), withHistory)
+      if (withWiki) {
+        assert.ok(serializedRequests.includes("Core Memory"), "Core Memory missing from request")
+        assert.ok(
+          serializedRequests.includes("Always prefer concise technical summaries."),
+          "Seeded me.md missing from Core Memory"
+        )
+        assert.ok(serializedRequests.includes("Memory Index"), "Memory Index missing from request")
+        assert.ok(
+          serializedRequests.includes("projects/zephyr.md"),
+          "Seeded projects/zephyr.md missing from Memory Index"
+        )
+      }
       assert.ok(requests.length > 0)
       assert.ok(
         requests.some((request) => JSON.stringify(request.input).includes("Your working folder is"))
