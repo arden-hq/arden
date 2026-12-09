@@ -19,7 +19,11 @@ import {
 } from "@arden-hq/protocol/model-endpoints"
 import { errorMessage } from "@arden-hq/std/errors"
 import { BASE_URL_ISSUE, baseUrlIssue } from "@arden-hq/std/url"
-import { anthropicProvider, discoverAnthropic } from "../../providers/anthropic/route.js"
+import {
+  anthropicProvider,
+  anthropicReasoningEfforts,
+  discoverAnthropic
+} from "../../providers/anthropic/route.js"
 import {
   discoverOpenRouter,
   DISCOVERY_FAILURE,
@@ -271,7 +275,7 @@ export const checkChatEndpoint = async (
       service: target.service,
       connection: connectionOf(target),
       providerId: target.service,
-      models: [discoveredOf(first)]
+      models: [discoveredOf(first, target.service)]
     }),
     model: first,
     declareTool: target.service === CHAT_ENDPOINT_SERVICE.custom
@@ -298,7 +302,7 @@ export const serverModels = (input: {
     key: input.key,
     fetch: input.fetch
   })
-  const discovered = stored.models.map(discoveredOf)
+  const discovered = stored.models.map((model) => discoveredOf(model, stored.service))
   return {
     provider: observed(
       buildProviderFor({
@@ -309,8 +313,12 @@ export const serverModels = (input: {
       }),
       input.report
     ),
-    models: stored.models.map((model) =>
-      chatCompletionsDefinition({ group, model: discoveredOf(model), window: model.window })
+    models: stored.models.map((model, index) =>
+      chatCompletionsDefinition({
+        group,
+        model: discovered[index] ?? discoveredOf(model, stored.service),
+        window: model.window
+      })
     )
   }
 }
@@ -461,11 +469,14 @@ const addressMessage = (issue: NonNullable<ReturnType<typeof baseUrlIssue>>): st
   }
 }
 
-const discoveredOf = (model: StoredChatModel): DiscoveredModel => ({
+const discoveredOf = (model: StoredChatModel, service?: ChatEndpointService): DiscoveredModel => ({
   id: model.id,
   contextLimit: model.window,
   outputCap: model.outputCap ?? undefined,
-  reasoningEfforts: model.reasoningEfforts,
+  reasoningEfforts:
+    service === CHAT_ENDPOINT_SERVICE.anthropic
+      ? anthropicReasoningEfforts(model.id)
+      : model.reasoningEfforts,
   compat: model.compat
 })
 

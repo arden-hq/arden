@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest"
 import { Effect } from "effect"
-import { checkChatEndpoint, providerCapabilities } from "../src/models/endpoints/chat.js"
+import {
+  checkChatEndpoint,
+  providerCapabilities,
+  serverModels
+} from "../src/models/endpoints/chat.js"
 import {
   makeOpenAiApiTranscription,
   OPENAI_API_BASE_URL
@@ -140,8 +144,37 @@ describe("unified providers", () => {
 
     expect(result.result).toBe("works")
     if (result.result === "works") {
-      expect(result.models.map((m) => m.id)).toEqual(["claude-opus-5-5", "claude-sonnet-4-6"])
+      expect(
+        result.models.map((m) => ({ id: m.id, reasoningEfforts: m.reasoningEfforts }))
+      ).toEqual([
+        { id: "claude-opus-5-5", reasoningEfforts: ["low", "medium", "high", "max"] },
+        { id: "claude-sonnet-4-6", reasoningEfforts: ["none", "low", "medium", "high", "max"] }
+      ])
     }
+
+    const loaded = serverModels({
+      stored: {
+        id: "anthropic-saved",
+        name: "Anthropic",
+        service: "anthropic",
+        baseUrl: ANTHROPIC_BASE_URL,
+        hasKey: true,
+        models: [
+          {
+            id: "claude-opus-5-5",
+            window: 200_000,
+            outputCap: 16_384,
+            reasoningEfforts: ["none", "low", "medium", "high", "max"],
+            compat: { imageInput: true, structuredOutput: "json_schema" }
+          }
+        ]
+      },
+      group: { id: "anthropic-saved", label: "Anthropic" },
+      key: "sk-ant-test",
+      fetch,
+      report: () => undefined
+    })
+    expect(loaded.models[0]?.reasoningEfforts).toEqual(["low", "medium", "high", "max"])
   })
 
   it("logs a structured warning when Anthropic reports thinking_dropped input_transformations", async () => {

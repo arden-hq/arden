@@ -5,7 +5,9 @@ import type { ModelProviderRequest, ToolDeclaration, ToolSearch } from "../src/c
 import { ToolChoice } from "../src/contracts/index.js"
 import {
   ANTHROPIC_THINKING_MODE,
+  anthropicThinkingMode,
   API,
+  hasMandatoryThinking,
   makeAnthropicMessagesProvider,
   supportsThinkingBlockBinding,
   supportsToolReference,
@@ -265,6 +267,17 @@ describe("Anthropic Messages provider", () => {
     expect(supportsThinkingBlockBinding("claude-opus-5")).toBe(false)
     expect(supportsThinkingBlockBinding("claude-sonnet-4-6")).toBe(false)
     expect(supportsThinkingBlockBinding("custom-proxy-model")).toBe(false)
+    expect(hasMandatoryThinking("claude-opus-5-5")).toBe(true)
+    expect(hasMandatoryThinking("claude-opus-5.5")).toBe(true)
+    expect(hasMandatoryThinking("claude-sonnet-5-5[1m]")).toBe(true)
+    expect(hasMandatoryThinking("claude-opus-6[1m]")).toBe(true)
+    expect(hasMandatoryThinking("claude-haiku-5-5")).toBe(false)
+    expect(hasMandatoryThinking("claude-opus-5-0")).toBe(false)
+    expect(hasMandatoryThinking("claude-sonnet-4-6")).toBe(false)
+    expect(anthropicThinkingMode("claude-opus-5.5")).toBe(ANTHROPIC_THINKING_MODE.adaptive)
+    expect(anthropicThinkingMode("claude-opus-6[1m]")).toBe(ANTHROPIC_THINKING_MODE.adaptive)
+    expect(anthropicThinkingMode("claude-sonnet-4-5")).toBe(ANTHROPIC_THINKING_MODE.budget)
+    expect(anthropicThinkingMode("claude-3-5-sonnet")).toBe(ANTHROPIC_THINKING_MODE.none)
 
     expect(await adaptiveProvider.capabilities?.("claude-sonnet-5-5")).toMatchObject({
       toolSearch: "client"

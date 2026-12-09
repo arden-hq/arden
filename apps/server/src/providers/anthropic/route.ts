@@ -5,8 +5,9 @@ import {
 } from "@arden-hq/loop"
 import {
   ANTHROPIC_THINKING_MODE,
-  makeAnthropicMessagesProvider,
-  type AnthropicThinkingMode
+  anthropicThinkingMode,
+  hasMandatoryThinking,
+  makeAnthropicMessagesProvider
 } from "@arden-hq/loop/providers/anthropic-messages"
 import { ProviderError, unreachableMessage } from "@arden-hq/loop/provider-kit"
 import { parseJsonBody } from "@arden-hq/protocol/common"
@@ -34,38 +35,28 @@ const ModelsListSchema = Schema.Struct({
 })
 const decodeModelsList = Schema.decodeUnknownOption(ModelsListSchema)
 
-const ADAPTIVE_THINKING_CLAUDE = /^claude-(?:[a-z]+-)?(?:[5-9]|[1-9]\d|4-(?:[6-9]|[1-9]\d))(?:$|-)/u
-const BUDGET_THINKING_CLAUDE = /^claude-(?:[a-z]+-)?(?:4|3-7)(?:$|-)/u
-
-const thinkingModeFor = (modelName: string): AnthropicThinkingMode => {
-  if (ADAPTIVE_THINKING_CLAUDE.test(modelName)) return ANTHROPIC_THINKING_MODE.adaptive
-  if (BUDGET_THINKING_CLAUDE.test(modelName)) return ANTHROPIC_THINKING_MODE.budget
-  return ANTHROPIC_THINKING_MODE.none
+export const anthropicReasoningEfforts = (modelName: string): ReadonlyArray<string> => {
+  if (anthropicThinkingMode(modelName) === ANTHROPIC_THINKING_MODE.none) return []
+  return hasMandatoryThinking(modelName)
+    ? ["low", "medium", "high", "max"]
+    : ["none", "low", "medium", "high", "max"]
 }
-
-const effortsFor = (mode: AnthropicThinkingMode): ReadonlyArray<string> =>
-  mode === ANTHROPIC_THINKING_MODE.none ? [] : ["none", "low", "medium", "high", "max"]
 
 const toDiscovered = (entry: {
   readonly id: string
   readonly max_input_tokens?: number
   readonly max_tokens?: number
-}): DiscoveredModel => {
-  const mode = thinkingModeFor(entry.id)
-  return {
-    id: entry.id,
-    contextLimit:
-      entry.max_input_tokens !== undefined && entry.max_input_tokens > 0
-        ? Math.floor(entry.max_input_tokens)
-        : 200_000,
-    outputCap:
-      entry.max_tokens !== undefined && entry.max_tokens > 0
-        ? Math.floor(entry.max_tokens)
-        : 16_384,
-    reasoningEfforts: effortsFor(mode),
-    compat: { imageInput: true, structuredOutput: "json_schema" }
-  }
-}
+}): DiscoveredModel => ({
+  id: entry.id,
+  contextLimit:
+    entry.max_input_tokens !== undefined && entry.max_input_tokens > 0
+      ? Math.floor(entry.max_input_tokens)
+      : 200_000,
+  outputCap:
+    entry.max_tokens !== undefined && entry.max_tokens > 0 ? Math.floor(entry.max_tokens) : 16_384,
+  reasoningEfforts: anthropicReasoningEfforts(entry.id),
+  compat: { imageInput: true, structuredOutput: "json_schema" }
+})
 
 const CLAUDE_MODEL = /^claude-/u
 
@@ -157,7 +148,7 @@ export const anthropicProvider = (input: {
         baseUrl: input.baseUrl,
         fetch: input.fetch,
         auth,
-        thinkingMode: thinkingModeFor(model.id),
+        thinkingMode: anthropicThinkingMode(model.id),
         structuredOutput: true,
         imageInput: true,
         onThinkingDropped: (drops) => {

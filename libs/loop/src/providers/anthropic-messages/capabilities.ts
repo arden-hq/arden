@@ -37,6 +37,21 @@ export const supportsToolReference = (model: string): boolean => {
   return version.major >= 4
 }
 
+export const hasMandatoryThinking = (model: string): boolean => {
+  if (/haiku/iu.test(model)) return false
+  const version = claudeVersion(model)
+  if (version === undefined) return false
+  return version.major > 5 || (version.major === 5 && version.minor >= 5)
+}
+
+export const anthropicThinkingMode = (model: string): "adaptive" | "budget" | "none" => {
+  const version = claudeVersion(model)
+  if (version === undefined) return "none"
+  if (version.major >= 5 || (version.major === 4 && version.minor >= 6)) return "adaptive"
+  if (version.major === 4 || (version.major === 3 && version.minor >= 7)) return "budget"
+  return "none"
+}
+
 const INVALID_THINKING_PROSE =
   /invalid\s+[`'"]?signature[`'"]?\s+in\s+[`'"]?(?:redacted_)?thinking[`'"]?\s+block|[`'"]?(?:redacted_)?thinking[`'"]?\s+block\b.{0,120}\b(?:invalid|signature|different conversation|cannot be modified|corrupt)/i
 const UNSUPPORTED_BLOCK_BINDING_PROSE =

@@ -55,7 +55,12 @@ import {
   type AnthropicThinkingDrop
 } from "./stream.js"
 
-export { supportsThinkingBlockBinding, supportsToolReference } from "./capabilities.js"
+export {
+  anthropicThinkingMode,
+  hasMandatoryThinking,
+  supportsThinkingBlockBinding,
+  supportsToolReference
+} from "./capabilities.js"
 export { API, errorFrameFailure, statusFailureCode, type AnthropicThinkingDrop } from "./stream.js"
 export type { ProviderAuth, ProviderAuthHeadersOptions } from "../kit/index.js"
 
