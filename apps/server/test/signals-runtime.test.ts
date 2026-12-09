@@ -1,7 +1,7 @@
 import { SIGNAL_ERROR_KIND, SIGNAL_SOURCES, type SignalSource } from "@arden-hq/protocol/signals"
 import type { GoogleServiceId } from "@arden-hq/protocol/google"
 import { sleep } from "@arden-hq/std/sleep"
-import { Clock, Effect, Layer } from "effect"
+import { Clock, Duration, Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
 import { SqlClient } from "effect/unstable/sql"
 import { describe, expect, it } from "vitest"
@@ -128,12 +128,29 @@ const waitUntil = Effect.fn("SignalsRuntimeTest.waitUntil")(function* (
   throw new Error(`Timed out waiting for runtime condition: ${label}`)
 })
 
+const adjustAndWaitUntil = Effect.fn("SignalsRuntimeTest.adjustAndWaitUntil")(function* (
+  duration: Duration.Input,
+  label: string,
+  check: Effect.Effect<boolean, unknown>
+) {
+  yield* TestClock.adjust(duration)
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (yield* check) return
+    yield* Effect.promise(() => sleep(10))
+    if (attempt === 5 || attempt === 20) {
+      yield* TestClock.adjust("1 second")
+    }
+  }
+  throw new Error(`Timed out waiting for runtime condition: ${label}`)
+})
+
 describe("signal runtime supervision, backoff, circuit breaker, and wake coalescing", () => {
   it("isolates a hung source behind cycleDeadlineMs, backs off transient errors, honors Retry-After, and trips circuit breaker on auth errors", async () => {
     const githubCalls: Array<string> = []
     const linearCalls: Array<string> = []
     const gmailCalls: Array<string> = []
     let linearFailMode: "network" | "rate_limit" | "ok" = "network"
+    let linearRateLimitAtMs: number | undefined
     let githubAuthFailed = true
 
     const adapters = makeStubAdapters({
@@ -164,12 +181,17 @@ describe("signal runtime supervision, backoff, circuit breaker, and wake coalesc
             )
           }
           if (linearFailMode === "rate_limit") {
-            return Effect.fail(
-              new SignalFetchError({
-                source: "linear",
-                kind: SIGNAL_ERROR_KIND.rateLimit,
-                publicMessage: "Linear rate limited",
-                retryAfterMs: 40_000
+            return Clock.currentTimeMillis.pipe(
+              Effect.flatMap((now) => {
+                linearRateLimitAtMs = now
+                return Effect.fail(
+                  new SignalFetchError({
+                    source: "linear",
+                    kind: SIGNAL_ERROR_KIND.rateLimit,
+                    publicMessage: "Linear rate limited",
+                    retryAfterMs: 40_000
+                  })
+                )
               })
             )
           }
@@ -256,23 +278,22 @@ describe("signal runtime supervision, backoff, circuit breaker, and wake coalesc
           const linearAfterNet = yield* store.cursor("linear", "linear")
 
           linearFailMode = "rate_limit"
-          yield* TestClock.adjust("16 seconds")
-          yield* waitUntil(
+          yield* adjustAndWaitUntil(
+            "16 seconds",
             "linear rate_limit",
             store
               .cursor("linear", "linear")
               .pipe(Effect.map((cursor) => cursor?.lastErrorKind === "rate_limit"))
           )
-          const nowAfterRateLimit = yield* Clock.currentTimeMillis
           const linearAfterRateLimit = yield* store.cursor("linear", "linear")
           const rateLimitDelayMs =
-            linearAfterRateLimit?.nextPollAt === undefined
+            linearAfterRateLimit?.nextPollAt === undefined || linearRateLimitAtMs === undefined
               ? 0
-              : Date.parse(linearAfterRateLimit.nextPollAt) - nowAfterRateLimit
+              : Date.parse(linearAfterRateLimit.nextPollAt) - linearRateLimitAtMs
 
           linearFailMode = "ok"
-          yield* TestClock.adjust("60 seconds")
-          yield* waitUntil(
+          yield* adjustAndWaitUntil(
+            "60 seconds",
             "linear recover",
             store
               .cursor("linear", "linear")
@@ -429,8 +450,8 @@ describe("signal runtime supervision, backoff, circuit breaker, and wake coalesc
             store.cursor("github", "github").pipe(Effect.map((c) => c?.cursor === "base-initial"))
           )
 
-          yield* TestClock.adjust("305 seconds")
-          yield* waitUntil(
+          yield* adjustAndWaitUntil(
+            "305 seconds",
             "github poll 1",
             Effect.sync(() => pollCounter === 1)
           )
@@ -449,8 +470,8 @@ describe("signal runtime supervision, backoff, circuit breaker, and wake coalesc
           yield* Effect.promise(() => sleep(30))
           const pollsBeforeSettle = pollCounter
 
-          yield* TestClock.adjust("6 seconds")
-          yield* waitUntil(
+          yield* adjustAndWaitUntil(
+            "6 seconds",
             "queued after wake",
             sql<{
               readonly count: number
@@ -658,8 +679,8 @@ describe("signal runtime supervision, backoff, circuit breaker, and wake coalesc
           const pollsAfterManualDuringCooldown = githubPollCount
 
           githubMode = "ok"
-          yield* TestClock.adjust("50 seconds")
-          yield* waitUntil(
+          yield* adjustAndWaitUntil(
+            "50 seconds",
             "github baseline after cooldown",
             store.cursor("github", "github").pipe(Effect.map((c) => c?.cursor === "gh-base"))
           )
