@@ -137,7 +137,7 @@ const adjustAndWaitUntil = Effect.fn("SignalsRuntimeTest.adjustAndWaitUntil")(fu
   for (let attempt = 0; attempt < 200; attempt += 1) {
     if (yield* check) return
     yield* Effect.promise(() => sleep(10))
-    if (attempt === 5 || attempt === 20) {
+    if (attempt > 0 && attempt % 5 === 0) {
       yield* TestClock.adjust("1 second")
     }
   }

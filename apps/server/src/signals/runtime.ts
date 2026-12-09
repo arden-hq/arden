@@ -749,8 +749,11 @@ export const signalRuntimeLayer = (
             continue
           }
 
+          const sleepNowMs = yield* Clock.currentTimeMillis
           const rawSleep =
-            earliestNextMs === undefined ? adapter.policy.baseIntervalMs : earliestNextMs - nowMs
+            earliestNextMs === undefined
+              ? adapter.policy.baseIntervalMs
+              : earliestNextMs - sleepNowMs
           const sleepMs = Math.min(adapter.policy.maxBackoffMs, Math.max(MIN_SLEEP_MS, rawSleep))
           const woke = yield* Effect.raceFirst(
             Queue.take(queue).pipe(Effect.map(Option.some)),
