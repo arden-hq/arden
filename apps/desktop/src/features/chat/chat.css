@@ -418,7 +418,6 @@
   flex-direction: column;
   --strip-rim-strength: 42%;
   --composer-lift: var(--shadow-4);
-  --composer-motion-duration: var(--motion-snap);
   overflow: hidden;
   border-radius: var(--r-panel);
   background: var(--card);
@@ -428,6 +427,21 @@
   transition:
     box-shadow var(--motion-base) var(--smooth-out),
     outline-color var(--motion-snap) var(--smooth-out);
+}
+
+#message-input[data-sent][data-empty="true"]::before {
+  animation: placeholderReturn var(--motion-base) var(--smooth-out);
+}
+
+@keyframes placeholderReturn {
+  0%,
+  40% {
+    opacity: 0;
+  }
+}
+
+:where(:root[data-reduce-motion="true"]) #message-input[data-sent]::before {
+  animation: none;
 }
 
 .board-composer:focus-within {
