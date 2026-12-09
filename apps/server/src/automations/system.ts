@@ -23,6 +23,7 @@ import {
   checkInHandler,
   eventsHandler,
   memoryCaptureHandler,
+  memoryDreamHandler,
   wikiMaintenanceHandler
 } from "./handlers/system-handlers.js"
 import {
@@ -37,6 +38,7 @@ import {
 
 export const SYSTEM_HANDLERS: { readonly [Id in SystemHandlerId]: SystemAutomationHandler<Id> } = {
   memory_capture: memoryCaptureHandler,
+  memory_dream: memoryDreamHandler,
   daily_summary: dailySummaryHandler,
   wiki_maintenance: wikiMaintenanceHandler,
   chat_summaries: chatSummariesHandler,

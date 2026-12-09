@@ -94,7 +94,7 @@ export type HandlerItemOwnerId = Extract<
 export type AutomationJobHandler =
   | { readonly handler: null }
   | { readonly handler: HandlerItemOwnerId; readonly handlerItem?: HandlerItem }
-  | { readonly handler: "chat_summaries" }
+  | { readonly handler: "chat_summaries" | "memory_dream" }
   | {
       readonly handler: "events" | "check_in"
       readonly itemIds: ReadonlyArray<string>

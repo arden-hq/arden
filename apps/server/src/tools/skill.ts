@@ -121,7 +121,8 @@ export const skillTools = Effect.gen(function* () {
         display_name: "Load Skill",
         kind: "skill",
         approval_preview: "Load this Skill.",
-        source: "_skills"
+        source: "_skills",
+        scopes: ["memory_capture"]
       }),
       execute: async (input, ctx) => {
         const {
@@ -168,7 +169,8 @@ export const skillTools = Effect.gen(function* () {
         display_name: "Find Skills",
         kind: "skill",
         source: "_skills",
-        approval_preview: "Find available Skills."
+        approval_preview: "Find available Skills.",
+        scopes: ["memory_capture"]
       }),
       execute: async (input, ctx) => {
         const query = (input.query ?? "").toLowerCase()

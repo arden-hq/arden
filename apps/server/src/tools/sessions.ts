@@ -371,7 +371,8 @@ const makeSessionTools = (services: SessionToolServices): ReadonlyArray<ServerTo
       display_name: "List Chats",
       approval_preview: "List your chats.",
       source: "_sessions",
-      permissions: ["session"]
+      permissions: ["session"],
+      scopes: ["memory_capture"]
     }),
     execute: async (input, ctx) => {
       const range = resolveDateRange({

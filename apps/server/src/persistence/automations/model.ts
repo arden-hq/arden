@@ -27,6 +27,7 @@ import type { HandlerItemKind } from "./handler-item.js"
 
 export const SYSTEM_HANDLER = {
   memoryCapture: "memory_capture",
+  memoryDream: "memory_dream",
   dailySummary: "daily_summary",
   wikiMaintenance: "wiki_maintenance",
   chatSummaries: "chat_summaries",
@@ -42,6 +43,7 @@ export const AutomationId = Schema.NonEmptyString.pipe(Schema.brand("AutomationI
 export type AutomationId = typeof AutomationId.Type
 
 export const DAILY_SUMMARY_AUTOMATION_ID = AutomationId.make("builtin-daily-summary")
+export const MEMORY_DREAM_AUTOMATION_ID = AutomationId.make("builtin-memory-dream")
 export const EVENTS_AUTOMATION_ID = AutomationId.make("builtin-urgent-events")
 export const CHECK_IN_AUTOMATION_ID = AutomationId.make("builtin-check-in")
 

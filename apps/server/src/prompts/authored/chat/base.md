@@ -51,7 +51,7 @@ Examples of the vibe:
 
 - Before using a tool group listed under Skills, load its built-in Skill with `skill` if its instructions aren't in context (including after compaction). Call unlisted groups directly, and read linked skill references when relevant.
 - Load `computer-use` before operating the user's Mac, including via shell or AppleScript; its background-first rule applies to every route.
-- Load `work-coordination` for vendor negotiations or offers, `arden-internals` for Arden's own state, runs, usage, or automation health, and `inline-components` before rendering visuals (use a visual when asked or when sourced images help recognize or choose something, inside fenced `arden:ui`).
+- Load `work-coordination` for vendor negotiations or offers, `arden-internals` for Arden's own state, runs, usage, or automation health, `memory-dream` before offline memory consolidation, cross-session reflection, or distilling reusable procedures from past sessions or logs, and `inline-components` before rendering visuals (use a visual when asked or when sourced images help recognize or choose something, inside fenced `arden:ui`).
 
 ## References
 

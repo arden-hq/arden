@@ -97,6 +97,7 @@ interface CommitView {
   readonly origin: WikiCommitOrigin
   readonly folders: Effect.Effect<RecordFolders, RevisionError>
   readonly occupied: Effect.Effect<ReadonlyMap<string, string>, RevisionError>
+  readonly sameCommitDirs: ReadonlySet<string>
   readonly guarded: Effect.Effect<ReadonlyMap<string, OpenRetraction>, RevisionError>
   readonly spaceOwns: (pageId: string, path: string) => Effect.Effect<boolean, SpaceStoreError>
   readonly snapshot: Effect.Effect<Snapshot, WikiError>
@@ -175,7 +176,10 @@ const readmeBesideItsPage = (one: string, other: string): boolean => {
 const pageBody = (bytes: Uint8Array): Effect.Effect<string> => {
   const text = decoder.decode(bytes)
   return parseWikiPage(text).pipe(
-    Effect.map((p) => p.body),
+    Effect.map((p) => {
+      const summary = typeof p.metadata["summary"] === "string" ? p.metadata["summary"] : ""
+      return summary === "" ? p.body : `${summary}\n${p.body}`
+    }),
     Effect.orElseSucceed(() => text)
   )
 }
@@ -248,9 +252,18 @@ const COMMIT_RULES: ReadonlyArray<CommitRule> = [
     })
   },
   {
-    check: Effect.fn("Wiki.requirePlacedNewPage")(function* ({ snapshot, boundary, spaceOwns }, w) {
+    check: Effect.fn("Wiki.requirePlacedNewPage")(function* (
+      { snapshot, boundary, spaceOwns, sameCommitDirs },
+      w
+    ) {
       if (w.action === "new_page" && w.path.after !== undefined)
-        yield* requireNewPagePlace(yield* snapshot, yield* boundary, spaceOwns, w.path.after)
+        yield* requireNewPagePlace(
+          yield* snapshot,
+          yield* boundary,
+          spaceOwns,
+          w.path.after,
+          sameCommitDirs
+        )
     })
   },
   {
@@ -508,6 +521,14 @@ export const requireCommitRules = Effect.fn("Wiki.requireCommitRules")(function*
     folders: yield* Effect.cached(currentRecordFolders(repository, active)),
     occupied: yield* Effect.cached(
       active.pipe(Effect.map((list) => occupiedAfter(list, resolved)))
+    ),
+    sameCommitDirs: new Set(
+      resolved
+        .filter((w) => w.path.after !== undefined && isReadme(w.path.after))
+        .map((w) => {
+          const dir = posix.dirname(w.path.after ?? "")
+          return dir === "." ? "" : dir.toLowerCase()
+        })
     ),
     guarded: yield* Effect.cached(openRetractions(repository).pipe(Effect.map(guardedLines))),
     spaceOwns: yield* spacePageCheck(spaces),

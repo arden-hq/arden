@@ -31,6 +31,7 @@ const BUILT_IN_SKILL_NAMES = [
   "automation-design",
   "work-coordination",
   "fan-out",
+  "memory-dream",
   "visualize",
   "inline-components",
   "skill-creator"

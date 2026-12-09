@@ -11,6 +11,7 @@ import {
   CHECK_IN_AUTOMATION_ID,
   EVENTS_AUTOMATION_ID,
   ITEM_EVENTS,
+  MEMORY_DREAM_AUTOMATION_ID,
   SYSTEM_HANDLER
 } from "../../persistence/automations/model.js"
 import {
@@ -75,8 +76,11 @@ const DEFAULT_CHECK_IN_CAPTURE_RULE =
 const CHECK_IN_MAX_POSTS = 2
 
 const TIDY_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  "session_list",
   "session_read",
   "session_search_transcripts",
+  "skill",
+  "skill_list",
   "wiki_archive_page",
   "wiki_merge_page"
 ])
@@ -798,5 +802,50 @@ export const wikiMaintenanceHandler: SystemAutomationHandler<"wiki_maintenance">
       hygienePosition: services.positions.maintenanceHygiene,
       handlerItems: services.handlerItems,
       runItem: services.runItem
+    })
+}
+
+export const memoryDreamHandler: SystemAutomationHandler<"memory_dream"> = {
+  spec: {
+    automationId: MEMORY_DREAM_AUTOMATION_ID,
+    name: "Memory Dream",
+    description:
+      "Reflect across recent chats during idle time to consolidate cross-session rules, prune stale Memory, and distill reusable Skills.",
+    prompt: PROMPTS.memoryDream,
+    handler: "memory_dream",
+    triggers: [{ type: "time", schedule: { kind: "daily", at: "04:00", days: "daily" } }],
+    enabled: true,
+    cooldownMinutes: 360,
+    toolScope: "memory_capture",
+    contextMode: "fresh",
+    chatSession: true,
+    manualRun: true,
+    promptEdit: "owner",
+    triggerScope: "any",
+    rearmOnSeed: false
+  },
+  run: (services) =>
+    Effect.fn("MemoryDreamRunner")(function* (
+      job: AutomationJobLease
+    ): Effect.fn.Return<AutomationJobResult, Error> {
+      const sessionId =
+        job.payload.chatRun?.sessionId ?? (yield* services.queue.prepareRunSession(job))
+      const observed = yield* runByRule(services, job, {
+        sessionId,
+        prompt: job.payload.prompt,
+        name: job.payload.name
+      })
+      const run = { chatRunId: observed.runId, chatSessionId: sessionId }
+      if (observed.status !== OBSERVED_RUN.completed)
+        return jobResult.failed(observed.error, observed.result, run)
+      if (observed.blocked !== null)
+        return jobResult.blocked(observed.blocked, observed.result, run)
+      if (observed.noChange !== null)
+        return jobResult.completed("no_change", observed.noChange, run)
+      return jobResult.completed(
+        observed.wrote ? "finished" : "no_change",
+        observed.result ?? "Memory Dream consolidation complete",
+        run
+      )
     })
 }

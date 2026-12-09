@@ -11,7 +11,7 @@ import {
   type WikiArchiveResponse,
   type WikiPage
 } from "@arden-hq/protocol/wiki"
-import { type Array as Arr, Effect, Schema, Semaphore } from "effect"
+import { Array as Arr, Effect, Schema, Semaphore } from "effect"
 import { randomUUID } from "node:crypto"
 import { posix } from "node:path"
 
@@ -69,7 +69,7 @@ import {
   type PageRecord,
   type Snapshot
 } from "./snapshot.js"
-import { spaceOwnsWikiPath } from "./space-index.js"
+import { spaceOwnsPath, spaceOwnsWikiPath } from "./space-index.js"
 import {
   SPACE_PAGE_ENSURED,
   ensureWikiSpacePage,
@@ -312,10 +312,27 @@ type WikiArchiveInput = WikiWriteAuth & {
   readonly expectedHead: string
 }
 
+interface WikiCreatePageEntry {
+  readonly path: string
+  readonly title: string
+  readonly body: string
+  readonly summary?: string
+  readonly aliases?: ReadonlyArray<string>
+}
+
 export interface WikiMutationMethods {
   readonly create: (
-    input: WikiWriteAuth & { readonly path: string; readonly title: string; readonly body: string }
+    input: WikiWriteAuth &
+      WikiCreatePageEntry & {
+        readonly autoCreateDirectories?: boolean
+      }
   ) => Effect.Effect<WikiPage, WikiError>
+  readonly createMany: (
+    input: WikiWriteAuth & {
+      readonly pages: Arr.NonEmptyReadonlyArray<WikiCreatePageEntry>
+      readonly autoCreateDirectories?: boolean
+    }
+  ) => Effect.Effect<Arr.NonEmptyArray<WikiPage>, WikiError>
   readonly createDirectory: (
     input: WikiWriteAuth & {
       readonly path: string
@@ -380,14 +397,151 @@ export const makeWikiMutationMethods = (
     extra?: { readonly pageId?: string; readonly cause?: unknown }
   ) => wikiError("create", reason, msg, extra)
 
-  const create: WikiMutationMethods["create"] = Effect.fn("Wiki.create")(function* (input) {
-    const pageId = randomUUID()
-    const content = formatActivePage({ pageId, title: input.title, body: input.body })
-    yield* parseValidPage("create", content, pageId)
-    yield* changes.change(writerOf("create", input), () =>
-      Effect.succeed({ writes: [newPage(pageId, input.path, content)], value: undefined })
+  const autoDirectoryBody = (directory: string): string => {
+    const label = directory
+      .slice(directory.lastIndexOf("/") + 1)
+      .split(/[-_]/)
+      .filter((part) => part.length > 0)
+      .map((part) => `${part[0]?.toUpperCase() ?? ""}${part.slice(1)}`)
+      .join(" ")
+    return [
+      `# ${label}`,
+      "",
+      "## Purpose",
+      "",
+      `Dedicated per-topic Memory notes under ${directory}/.`,
+      "",
+      "## Producers",
+      "",
+      "Users and agents maintaining Memory.",
+      "",
+      "## Consumers",
+      "",
+      "Future chats and Spaces reading relevant Memory notes.",
+      "",
+      "## Boundaries",
+      "",
+      "Keep one focused page per distinct subject; link related pages instead of duplicating facts.",
+      "",
+      "## Retention",
+      "",
+      "Keep current state updated in place; merge duplicates and archive obsolete pages.",
+      ""
+    ].join("\n")
+  }
+
+  const autoDirectoryAllowed = (directory: string): boolean => {
+    const low = directory.toLowerCase()
+    return (
+      low !== "sources" &&
+      !low.startsWith("sources/") &&
+      low !== "imported" &&
+      !low.startsWith("imported/")
     )
-    return yield* changes.saved("create", pageId)
+  }
+
+  const ancestorDirectories = (path: string): ReadonlyArray<string> => {
+    const dir = posix.dirname(path)
+    if (dir === "." || dir === "") return []
+    const parts = dir.split("/").filter((part) => part.length > 0)
+    return parts.map((_, index) => parts.slice(0, index + 1).join("/"))
+  }
+
+  const pageMetadata = (entry: WikiCreatePageEntry): WikiPage["metadata"] => {
+    const trimmed = entry.summary?.trim()
+    return trimmed ? { summary: trimmed } : {}
+  }
+
+  const createMany: WikiMutationMethods["createMany"] = Effect.fn("Wiki.createMany")(
+    function* (input) {
+      const planned = yield* Effect.forEach(input.pages, (entry) => {
+        const pageId = randomUUID()
+        const content = formatActivePage({
+          pageId,
+          title: entry.title,
+          body: entry.body,
+          ...(entry.aliases === undefined ? {} : { aliases: entry.aliases }),
+          metadata: pageMetadata(entry)
+        })
+        return parseValidPage("create", content, pageId).pipe(
+          Effect.as({ pageId, path: entry.path, content })
+        )
+      })
+      yield* changes.change(
+        writerOf("create", input),
+        Effect.fn("Wiki.planCreateMany")(function* (snapshot) {
+          const writes: Array<WikiWrite> = []
+          if (input.autoCreateDirectories === true) {
+            const boundary = yield* resolveWikiWriteBoundary(
+              spaces,
+              input.authority,
+              snapshot,
+              "create"
+            )
+            const folders = recordFolders(snapshot.wholeSet)
+            const createdDirs = new Set<string>()
+            for (const entry of planned) {
+              for (const dir of ancestorDirectories(entry.path)) {
+                const key = dir.toLowerCase()
+                if (createdDirs.has(key)) continue
+                if (directoryReadme(snapshot.wholeSet, dir) !== undefined) continue
+                if (!autoDirectoryAllowed(dir)) continue
+                const readmePath = `${dir}/README.md`
+                if (pageKind(folders, readmePath).kind !== PAGE_KIND.knowledge) continue
+                const sameNamePage = `${dir}.md`.toLowerCase()
+                if (
+                  snapshot.wholeSet.some(
+                    (record) =>
+                      record.resource.state === RESOURCE_STATE.active &&
+                      record.page.lifecycle === WIKI_PAGE_LIFECYCLE.active &&
+                      record.resource.path.toLowerCase() === sameNamePage
+                  )
+                )
+                  return yield* err(
+                    "conflict",
+                    `Cannot auto-create folder ${dir}/ because ${dir}.md already exists; use wiki_create_directory to open it as a folder.`
+                  )
+                if (boundary !== undefined && !spaceOwnsPath(boundary.pagePath, readmePath))
+                  continue
+                if (boundary === undefined) {
+                  const owned = yield* spaceOwnsWikiPath(spaces, readmePath).pipe(
+                    Effect.mapError((cause) =>
+                      err("storage", "Could not validate Space Memory ownership", { cause })
+                    )
+                  )
+                  if (owned) continue
+                }
+                const readmeId = randomUUID()
+                const readmeContent = formatActivePage({
+                  pageId: readmeId,
+                  title: directoryTitle(dir),
+                  body: autoDirectoryBody(dir)
+                })
+                writes.push(createPage(readmeId, readmePath, readmeContent))
+                createdDirs.add(key)
+              }
+            }
+          }
+          for (const entry of planned) writes.push(newPage(entry.pageId, entry.path, entry.content))
+          return { writes, value: undefined }
+        })
+      )
+      const saved = yield* Effect.forEach(planned, (entry) => changes.saved("create", entry.pageId))
+      if (!Arr.isArrayNonEmpty(saved)) return yield* err("storage", "No Memory pages were created")
+      return saved
+    }
+  )
+
+  const create: WikiMutationMethods["create"] = Effect.fn("Wiki.create")(function* (input) {
+    const [created] = yield* createMany({
+      authority: input.authority,
+      commit: input.commit,
+      pages: [input],
+      ...(input.autoCreateDirectories === undefined
+        ? {}
+        : { autoCreateDirectories: input.autoCreateDirectories })
+    })
+    return created
   })
 
   const createDirectory: WikiMutationMethods["createDirectory"] = Effect.fn("Wiki.createDirectory")(
@@ -678,6 +832,7 @@ export const makeWikiMutationMethods = (
 
   return {
     create,
+    createMany,
     createDirectory,
     ensureSpacePage,
     ensureSpacePages,

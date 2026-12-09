@@ -116,6 +116,7 @@ export const jobHandler = (
         ? { handler: id }
         : { handler: id, handlerItem: context.handler_item }
     case SYSTEM_HANDLER.chatSummaries:
+    case SYSTEM_HANDLER.memoryDream:
       return { handler: id }
     case SYSTEM_HANDLER.events:
     case SYSTEM_HANDLER.checkIn: {

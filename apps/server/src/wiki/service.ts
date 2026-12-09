@@ -243,6 +243,7 @@ const make = Effect.fn("Wiki.make")(function* (
     outsideEditState: outsideEdits.state,
     prepareMaintenance: maintenance.prepare,
     create: notifyAfter(mutations.create),
+    createMany: notifyAfter(mutations.createMany),
     createDirectory: notifyAfter(mutations.createDirectory),
     ensureSpacePage: notifyAfter(mutations.ensureSpacePage),
     ensureSpacePages: notifyAfter(mutations.ensureSpacePages),

@@ -146,9 +146,9 @@ export const writeIdentity = async (
   }
   const cause = await readRunCause(runs, input)
   if (cause.automationId !== undefined) {
+    const handler = systemHandlerForAutomation(AutomationId.make(cause.automationId))?.spec.handler
     const upkeep =
-      systemHandlerForAutomation(AutomationId.make(cause.automationId))?.spec.handler ===
-      SYSTEM_HANDLER.wikiMaintenance
+      handler === SYSTEM_HANDLER.wikiMaintenance || handler === SYSTEM_HANDLER.memoryDream
     return {
       actor: `Automation ${cause.automationId}`,
       origin: upkeep

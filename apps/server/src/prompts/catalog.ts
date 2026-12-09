@@ -75,6 +75,7 @@ export const PROMPTS = Object.freeze({
   automationDescription: fixedPrompt("auxiliary/automation-description.md", withUntrusted),
   spaceInstructions: fixedPrompt("auxiliary/space-instructions.md", withUntrusted),
   memoryCapture: fixedPrompt("memory/capture.md", { memory_filing_rule: memoryFilingRule }),
+  memoryDream: fixedPrompt("memory/dream.md", { memory_filing_rule: memoryFilingRule }),
   chatSummary: fixedPrompt("memory/chat-summary.md"),
   dailySummary: fixedPrompt("memory/daily-summary.md"),
   events: fixedPrompt("memory/events.md"),

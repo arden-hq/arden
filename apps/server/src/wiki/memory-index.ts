@@ -6,6 +6,7 @@ import { extractCalendarDay } from "./dated.js"
 import { activeRunPages, type PageRecord, type RunPage } from "./snapshot.js"
 
 const MAX_TITLE_CHARS = 48
+const MAX_SUMMARY_CHARS = 140
 const MAX_EXPAND_FOLDER_PAGES = 40
 const MAX_RECENT_DAYS = 7
 const DORMANT_INDEX_DAYS = 30
@@ -72,8 +73,23 @@ const clipTitle = (title: string): string => {
 
 const isReadmePath = (path: string): boolean => posix.basename(path).toLowerCase() === "readme.md"
 
+const clipSummary = (value: string): string => {
+  const clean = value.trim().replace(/\s+/gu, " ")
+  if (clean.length <= MAX_SUMMARY_CHARS) return clean
+  return `${clean.slice(0, MAX_SUMMARY_CHARS - 1).trimEnd()}…`
+}
+
+const pageSummary = (record: PageRecord): string | undefined => {
+  const raw = record.page.metadata["summary"]
+  if (typeof raw !== "string") return undefined
+  const clean = clipSummary(raw)
+  return clean.length > 0 ? clean : undefined
+}
+
 const formatVerbosePageLine = (record: PageRecord): string => {
   const path = record.resource.path
+  const summary = pageSummary(record)
+  if (summary !== undefined) return `- ${path} — ${summary}`
   const title = clipTitle(record.page.title)
   if (title.length === 0) return `- ${path}`
   const baseSlug = normalizedSlug(basenameNoExt(path))

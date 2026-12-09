@@ -90,22 +90,26 @@ export const requireNewPagePlace = Effect.fn("Wiki.requireNewPagePlace")(functio
   snapshot: Snapshot,
   boundary: WikiWriteBoundary | undefined,
   spaceOwns: (pageId: string, path: string) => Effect.Effect<boolean, SpaceStoreError>,
-  path: string
+  path: string,
+  sameCommitDirs?: ReadonlySet<string>
 ): Effect.fn.Return<void, WikiError | SpaceStoreError> {
   const dir = posix.dirname(path)
   const readme = directoryReadme(snapshot.wholeSet, dir)
-  if (readme === undefined)
+  const dirKey = dir === "." ? "" : dir.toLowerCase()
+  if (readme === undefined && sameCommitDirs?.has(dirKey) !== true)
     return yield* wikiError("create", "blocked", `Memory folder is not mapped: ${dir}`)
-  const { pageId } = readme.page
-  if (
-    (yield* spaceOwns(pageId, readme.resource.path)) &&
-    !authorityOwnsBoundaryPage(boundary, pageId, readme.resource.path)
-  )
-    return yield* wikiError(
-      "create",
-      "blocked",
-      "Pages cannot be created inside a Space-owned folder"
+  if (readme !== undefined) {
+    const { pageId } = readme.page
+    if (
+      (yield* spaceOwns(pageId, readme.resource.path)) &&
+      !authorityOwnsBoundaryPage(boundary, pageId, readme.resource.path)
     )
+      return yield* wikiError(
+        "create",
+        "blocked",
+        "Pages cannot be created inside a Space-owned folder"
+      )
+  }
   const existing = nameTakenBy(snapshot, path)
   if (existing !== undefined)
     return yield* wikiError(

@@ -97,6 +97,7 @@ export type WikiPageContent = Omit<ParsedWikiPage, "content">
 
 export interface WikiPageChanges {
   readonly title?: string
+  readonly summary?: string
   readonly aliases?: ReadonlyArray<string>
   readonly body?: string
   readonly observation_period?: ObservationPeriod
@@ -306,8 +307,13 @@ export const reviseWikiPage = Effect.fn("WikiPage.revise")(function* (
   const sourceRefsChange =
     changes.source_refs !== undefined &&
     (existingSources === undefined || !sameNames(changes.source_refs, existingSources))
+  const nextSummary = changes.summary === undefined ? undefined : foldSpace(changes.summary)
+  const existingSummary =
+    typeof page.metadata["summary"] === "string" ? foldSpace(page.metadata["summary"]) : undefined
+  const summaryChange = nextSummary !== undefined && nextSummary !== existingSummary
   if (
     changes.title === undefined &&
+    !summaryChange &&
     !aliasesChange &&
     changes.observation_period === undefined &&
     !sourceRefsChange
@@ -320,6 +326,10 @@ export const reviseWikiPage = Effect.fn("WikiPage.revise")(function* (
   if (changes.observation_period !== undefined)
     doc.set("observation_period", formatObservationPeriod(changes.observation_period))
   if (changes.title !== undefined) doc.set("title", changes.title)
+  if (summaryChange && nextSummary !== undefined) {
+    if (nextSummary === "") doc.delete("summary")
+    else doc.set("summary", nextSummary)
+  }
   if (aliasesChange) doc.set("aliases", [...aliases])
   if (sourceRefsChange && changes.source_refs !== undefined)
     doc.set("source_refs", [...changes.source_refs])

@@ -132,6 +132,7 @@ interface TurnContextInput {
 const isMemoryAutomation = (actor: Actor): boolean =>
   actor.kind === ACTOR.automation &&
   (actor.handler === SYSTEM_HANDLER.memoryCapture ||
+    actor.handler === SYSTEM_HANDLER.memoryDream ||
     actor.handler === SYSTEM_HANDLER.wikiMaintenance)
 
 const memoryReaderOf = (actor: Actor): RunMemoryReader | undefined => {
@@ -141,6 +142,7 @@ const memoryReaderOf = (actor: Actor): RunMemoryReader | undefined => {
     (actor.handler === SYSTEM_HANDLER.events ||
       actor.handler === SYSTEM_HANDLER.checkIn ||
       actor.handler === SYSTEM_HANDLER.memoryCapture ||
+      actor.handler === SYSTEM_HANDLER.memoryDream ||
       actor.handler === SYSTEM_HANDLER.wikiMaintenance)
   )
     return "worker"
@@ -155,7 +157,7 @@ const standingPageLimitChars = Math.max(
   })
 )
 
-const MEMORY_INDEX_MAX_BYTES = 4_500
+const MEMORY_INDEX_MAX_BYTES = 8_000
 
 const MEMORY_BUDGET = {
   kind: MEMORY_BUDGET_STATE.recorded,
