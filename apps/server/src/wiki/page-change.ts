@@ -32,9 +32,8 @@ import {
   pageKind,
   recordFolders
 } from "./collections.js"
-import { commitWiki, requireCommitRules } from "./commit.js"
+import { archiveWithRedirects, commitWiki, requireCommitRules } from "./commit.js"
 import {
-  archivePage,
   createPage,
   mergePage,
   movePage,
@@ -874,7 +873,10 @@ export const makeWikiMutationMethods = (
       changes
         .change(writerOf("archive", input, input.expectedHead, [input]), (snapshot) =>
           pageIn("archive", snapshot, input.pageId).pipe(
-            Effect.map((current) => ({ writes: [archivePage(current.resource)], value: undefined }))
+            Effect.map((current) => ({
+              writes: archiveWithRedirects(snapshot.wholeSet, [current.resource]),
+              value: undefined
+            }))
           )
         )
         .pipe(

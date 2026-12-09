@@ -1,3 +1,4 @@
+import { APP_DESTINATION_REF_KIND, collectBareArdenRefs } from "@arden-hq/protocol/destinations"
 import { PATH_SEGMENT } from "@arden-hq/revisions/effect"
 import { WIKI_PAGE_LIFECYCLE } from "@arden-hq/protocol/wiki"
 import { sha256Hex } from "@arden-hq/std/hash"
@@ -19,6 +20,7 @@ import { isReadme, normal, pageWikiLinks } from "./page.js"
 import {
   activeRunPages,
   pageNameIndex,
+  redirectTargetAt,
   resolveWikiLinkTarget,
   type PageRecord,
   type Snapshot
@@ -241,12 +243,6 @@ export const scanWikiHygiene = (
   const redirectCount = snapshot.pages.filter(
     (r) => r.page.lifecycle === WIKI_PAGE_LIFECYCLE.redirect
   ).length
-  const redirectTargets = new Set(
-    snapshot.pages
-      .filter((r) => r.page.lifecycle === WIKI_PAGE_LIFECYCLE.redirect)
-      .map((r) => r.page.redirectTo)
-      .filter((id): id is string => id !== null)
-  )
   const spacePageIds = options.spacePageIds ?? new Set<string>()
   const folders = recordFolders(active)
   const byId = new Map(snapshot.pages.map((r) => [r.page.pageId, r] as const))
@@ -271,6 +267,13 @@ export const scanWikiHygiene = (
         inboundCount.set(resolved, (inboundCount.get(resolved) ?? 0) + 1)
       }
     }
+    const countMemoryPath = (rawPath: string) => {
+      const targetId =
+        pageIdByNormalPath.get(normal(rawPath)) ?? redirectTargetAt(snapshot, rawPath)?.page.pageId
+      if (targetId !== undefined && targetId !== record.page.pageId) {
+        inboundCount.set(targetId, (inboundCount.get(targetId) ?? 0) + 1)
+      }
+    }
     for (const match of record.page.body.matchAll(MEMORY_HREF_LINK)) {
       const rawTarget = match[1]
       if (rawTarget === undefined) continue
@@ -280,16 +283,20 @@ export const scanWikiHygiene = (
       } catch {
         decoded = rawTarget
       }
-      const targetId = pageIdByNormalPath.get(normal(decoded))
-      if (targetId !== undefined && targetId !== record.page.pageId) {
-        inboundCount.set(targetId, (inboundCount.get(targetId) ?? 0) + 1)
+      countMemoryPath(decoded)
+    }
+    for (const bare of collectBareArdenRefs(record.page.body)) {
+      if (
+        bare.destination.kind === APP_DESTINATION_REF_KIND.memory &&
+        typeof bare.destination.path === "string"
+      ) {
+        countMemoryPath(bare.destination.path)
       }
     }
   }
 
   const isArchivableProducerRecord = (record: PageRecord): boolean => {
     if (spacePageIds.has(record.page.pageId)) return false
-    if (redirectTargets.has(record.page.pageId)) return false
     if ((inboundCount.get(record.page.pageId) ?? 0) > 0) return false
     const kind = pageKind(folders, record.resource.path)
     if (kind.kind !== PAGE_KIND.record || kind.folder.producer.kind !== RECORD_PRODUCER.automation)

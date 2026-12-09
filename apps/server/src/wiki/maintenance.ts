@@ -18,7 +18,7 @@ import {
   recordFolders,
   type RecordFolders
 } from "./collections.js"
-import { archivePage, commitWiki } from "./commit.js"
+import { archiveWithRedirects, commitWiki } from "./commit.js"
 import type { WikiCommitPoint } from "./commit-write-types.js"
 import { isContentStepOrigin } from "./content-steps.js"
 import { mapRev, wikiError, type WikiError } from "./errors.js"
@@ -292,7 +292,7 @@ export const makeWikiMaintenanceMethods = (
         reason: `Archive ${targets.length} duplicate or retention-expired record page(s)`,
         expectedRevision: baseHead
       },
-      targets.map((resource) => archivePage(resource))
+      archiveWithRedirects(snapshot.wholeSet, targets)
     ).pipe(
       Effect.mapError((cause) =>
         wikiError("archive", "conflict", "Could not archive retention-expired pages", { cause })
