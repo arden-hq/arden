@@ -42,6 +42,7 @@ def package(destination):
             "cli.py",
             "datasets.py",
             "profile_env.py",
+            "stats.py",
             "install.sh",
             "adapters/openclaw_transcript.py",
             "adapters/trace.py",

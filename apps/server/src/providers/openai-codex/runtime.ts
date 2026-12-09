@@ -42,7 +42,8 @@ const CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex"
 export const CODEX_MODEL_PREFIX = "openai-codex/"
 const PROVIDER_ID = "openai-codex"
 const PROVIDER = Object.freeze({ id: PROVIDER_ID, name: "OpenAI Codex" })
-const CATALOG_TIMEOUT_MS = 5_000
+const CATALOG_TIMEOUT_MS = 15_000
+const STARTUP_MAX_ATTEMPTS = 3
 const WINDOWS = ["primary", "secondary"] as const
 const HISTORY_MS = 8 * 24 * 3_600_000
 const HISTORY_LIMIT = 2_000
@@ -88,7 +89,43 @@ const VersionSchema = Schema.String.check(Schema.isPattern(/^\d+\.\d+\.\d+(?:-[0
 const CacheVersionSchema = Schema.fromJsonString(Schema.Struct({ client_version: VersionSchema }))
 const PackageVersionSchema = Schema.Struct({ version: VersionSchema })
 
-const resolveCodexClientVersion = async (httpGet: HttpGet): Promise<string> => {
+const isTimeoutError = (error: unknown): boolean =>
+  error instanceof Error &&
+  (error.name === "TimeoutError" || /aborted due to timeout/i.test(error.message))
+
+const startupGet = (
+  httpGet: HttpGet,
+  url: string,
+  headers: Readonly<Record<string, string>> | undefined,
+  timeoutMs: number
+): Promise<Response> =>
+  retrying(
+    async () => {
+      try {
+        const response = await httpGet(url, {
+          ...(headers === undefined ? {} : { headers }),
+          signal: AbortSignal.timeout(timeoutMs)
+        })
+        if (response.status === 429 || response.status >= 500) {
+          throw new HttpStatusError(`Codex startup request failed (HTTP ${response.status})`, {
+            status: response.status,
+            ...retryAfterHints(response.headers),
+            code: "provider_unavailable"
+          })
+        }
+        return response
+      } catch (error) {
+        if (isTimeoutError(error)) {
+          throw new Error("Request timeout", { cause: error })
+        }
+        throw error
+      }
+    },
+    undefined,
+    STARTUP_MAX_ATTEMPTS
+  )
+
+const resolveCodexClientVersion = async (httpGet: HttpGet, timeoutMs: number): Promise<string> => {
   const cached = await readFile(join(codexHome(), "models_cache.json"), "utf8").catch(
     (cause: unknown) => {
       if (isErrnoCode(cause, "ENOENT")) return undefined
@@ -97,9 +134,12 @@ const resolveCodexClientVersion = async (httpGet: HttpGet): Promise<string> => {
   )
   if (cached !== undefined)
     return Schema.decodeUnknownSync(CacheVersionSchema)(cached).client_version
-  const response = await httpGet("https://registry.npmjs.org/@openai/codex/latest", {
-    signal: AbortSignal.timeout(5_000)
-  })
+  const response = await startupGet(
+    httpGet,
+    "https://registry.npmjs.org/@openai/codex/latest",
+    undefined,
+    timeoutMs
+  )
   if (!response.ok)
     throw new Error(`Could not discover Codex client version (HTTP ${response.status})`)
   return Schema.decodeUnknownSync(PackageVersionSchema)(await parseJsonBody(response)).version
@@ -462,27 +502,34 @@ const fetchLiveCatalog = async (
   baseUrl: string,
   clientVersion: string
 ): Promise<ReadonlyArray<CatalogModel>> => {
-  const signal = AbortSignal.timeout(options.catalogTimeoutMs ?? CATALOG_TIMEOUT_MS)
+  const timeoutMs = options.catalogTimeoutMs ?? CATALOG_TIMEOUT_MS
   const httpGet = options.httpGet ?? nodeHttpGet
   const url = new URL(`${baseUrl}/models`)
   url.searchParams.set("client_version", clientVersion)
   let credential = options.initialCredential
-  let response = await httpGet(url.href, {
-    headers: requestHeaders(credential, options.appVersion, clientVersion),
-    signal
-  })
+  let response = await startupGet(
+    httpGet,
+    url.href,
+    requestHeaders(credential, options.appVersion, clientVersion),
+    timeoutMs
+  )
   if (response.status === 403) throw new CodexAuthenticationError()
   if (response.status === 401) {
     try {
-      credential = await options.credentials.get({ signal, forceRefresh: true })
+      credential = await options.credentials.get({
+        signal: AbortSignal.timeout(timeoutMs),
+        forceRefresh: true
+      })
       if (!nonEmpty(credential?.accessToken)) throw new Error("Invalid credential")
     } catch {
       throw new CodexAuthenticationError()
     }
-    response = await httpGet(url.href, {
-      headers: requestHeaders(credential, options.appVersion, clientVersion),
-      signal
-    })
+    response = await startupGet(
+      httpGet,
+      url.href,
+      requestHeaders(credential, options.appVersion, clientVersion),
+      timeoutMs
+    )
     if (response.status === 401 || response.status === 403) throw new CodexAuthenticationError()
   }
   if (!response.ok) throw new Error("Codex model catalog request failed")
@@ -550,7 +597,9 @@ export const makeOpenAiCodexRuntime = async (
 ): Promise<OpenAiCodexRuntime | null> => {
   const baseUrl = (options.baseUrl ?? CODEX_BASE_URL).replace(/\/+$/, "")
   const httpGet = options.httpGet ?? nodeHttpGet
-  const resolveVersion = options.resolveClientVersion ?? (() => resolveCodexClientVersion(httpGet))
+  const timeoutMs = options.catalogTimeoutMs ?? CATALOG_TIMEOUT_MS
+  const resolveVersion =
+    options.resolveClientVersion ?? (() => resolveCodexClientVersion(httpGet, timeoutMs))
   let clientVersion: string | undefined
   const planLimits = makeCodexPlanLimits(async (signal) => {
     const response = await sendSignedIn(

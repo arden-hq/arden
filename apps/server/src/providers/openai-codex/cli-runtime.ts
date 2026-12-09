@@ -9,7 +9,7 @@ export const loadCodexCliRuntime = async (): Promise<OpenAiCodexRuntime | undefi
   try {
     const runtime = await makeOpenAiCodexRuntime({
       credentials,
-      initialCredential: await credentials.get({ signal: AbortSignal.timeout(5_000) })
+      initialCredential: await credentials.get({ signal: AbortSignal.timeout(15_000) })
     })
     if (runtime === null) console.error(NO_LOGIN)
     return runtime ?? undefined
