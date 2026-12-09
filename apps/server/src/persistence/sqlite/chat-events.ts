@@ -11,6 +11,9 @@ import {
   answerBlockBodies,
   ARRIVAL_EVENT,
   COMMUNICATION_DOOR,
+  providerSentence,
+  RUN_FAILURE_TEXT,
+  runFailureText,
   TOOL_APPROVAL_ALTERNATIVE
 } from "@arden-hq/protocol/chat"
 import { firstLine } from "@arden-hq/std/text"
@@ -420,8 +423,13 @@ const failedTurns = Effect.fn("SqliteChatEvents.failedTurns")(function* (ctx: Ev
 })
 
 const plainReason = (message: string | null, code: string | null): string => {
-  const quoted = message?.match(/"message":\s*"((?:[^"\\]|\\.)*)"/)?.[1]
-  const line = firstLine(quoted ?? message ?? "")
+  if (message !== null && message.trim().length > 0) {
+    const explained = runFailureText(code, message)
+    if (explained.kind === RUN_FAILURE_TEXT.explained) return firstLine(explained.text)
+    const quoted = providerSentence(message)
+    if (quoted !== undefined) return firstLine(quoted)
+  }
+  const line = firstLine(message ?? "")
   return line.length > 0 ? line : (code ?? "the run failed")
 }
 

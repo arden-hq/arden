@@ -81,6 +81,7 @@ export const chatCompletionsDefinition = (input: {
 export const chatCompletionsProvider = (input: {
   readonly connection: ChatCompletionsConnection
   readonly providerId: string
+  readonly label?: string
   readonly models: ReadonlyArray<DiscoveredModel>
 }): ModelProvider => {
   const { connection } = input
@@ -90,6 +91,7 @@ export const chatCompletionsProvider = (input: {
       model.id,
       makeChatCompletionsProvider({
         providerId: input.providerId,
+        ...(input.label === undefined ? {} : { label: input.label }),
         baseUrl: connection.baseUrl,
         fetch: connection.fetch,
         ...(connection.key === undefined ? {} : { auth: { headers: async () => headers } }),

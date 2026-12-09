@@ -10,6 +10,7 @@ import {
   type AsideStatus,
   type AsideStopResponse
 } from "@arden-hq/protocol/aside"
+import { runFailureText } from "@arden-hq/protocol/chat"
 import { MODEL_ROLE } from "@arden-hq/protocol/models"
 import { isActiveRunStatus, RUN_STATUS } from "@arden-hq/protocol/runs"
 import { SPACE_KIND } from "@arden-hq/protocol/spaces"
@@ -365,7 +366,9 @@ export class AsideService extends Context.Service<AsideService, AsideServiceShap
                   if (record.status === RUN_STATUS.error) {
                     return yield* new AsideError({
                       reason: ASIDE_ERROR_REASON.upstream,
-                      message: record.errorMessage || "Could not get an answer."
+                      message: record.errorMessage
+                        ? runFailureText(record.errorCode ?? undefined, record.errorMessage).text
+                        : "Could not get an answer."
                     })
                   }
                   if (record.status === RUN_STATUS.cancelled) {

@@ -21,10 +21,17 @@ import {
   errorFrameFailure,
   statusFailureCode as chatCompletionsStatusCode
 } from "../src/providers/chat-completions/provider.js"
-import { statusFailureCode as anthropicStatusCode } from "../src/providers/anthropic-messages/provider.js"
+import {
+  errorFrameFailure as anthropicErrorFrame,
+  statusFailureCode as anthropicStatusCode
+} from "../src/providers/anthropic-messages/provider.js"
 import { statusFailureCode as geminiStatusCode } from "../src/providers/google-gemini/provider.js"
-import { statusFailureCode as interactionsStatusCode } from "../src/providers/google-interactions/provider.js"
+import {
+  errorFrameFailure as interactionsErrorFrame,
+  statusFailureCode as interactionsStatusCode
+} from "../src/providers/google-interactions/provider.js"
 import { statusFailureCode as responsesStatusCode } from "../src/providers/openai-responses/provider.js"
+import { responseStreamError } from "../src/providers/openai-responses/response.js"
 
 const REJECTIONS: ReadonlyArray<
   readonly [name: string, status: number, body: string | undefined, expected: ProviderErrorCode]
@@ -172,7 +179,31 @@ const REJECTIONS: ReadonlyArray<
     `{"detail":"The 'gpt-6.1-sol-pro' model is not supported when using Codex with a ChatGPT account."}`,
     "model_unavailable"
   ],
-  ["forbidden key", 403, '{"error":{"message":"Forbidden","code":403}}', "provider_auth"]
+  ["forbidden key", 403, '{"error":{"message":"Forbidden","code":403}}', "provider_auth"],
+  [
+    "403 permission_error for missing model",
+    403,
+    '{"error":{"type":"permission_error","message":"The model foo does not exist or you do not have access to it."}}',
+    "model_unavailable"
+  ],
+  [
+    "Gemini array-wrapped 503",
+    503,
+    '[{"error":{"code":503,"message":"The model is overloaded. Please try again later.","status":"UNAVAILABLE"}}]',
+    "provider_unavailable"
+  ],
+  [
+    "Gemini Interactions 503 service_unavailable",
+    503,
+    '{"error":{"message":"gemini-4-neon is currently experiencing high demand, spikes in demand are usually temporary. Please try again later.","code":"service_unavailable"}}',
+    "provider_unavailable"
+  ],
+  [
+    "Anthropic 529 overloaded",
+    529,
+    '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}',
+    "provider_unavailable"
+  ]
 ]
 
 describe("rejection classification", () => {
@@ -263,6 +294,85 @@ describe("rejection classification", () => {
         frames.map(([name, frame]) => [name, errorFrameFailure("test", frame).code])
       )
     ).toEqual(Object.fromEntries(frames.map(([name, , code]) => [name, code])))
+
+    const geminiBusy = interactionsErrorFrame("Gemini", {
+      error: {
+        message: "gemini-4-neon is currently experiencing high demand.",
+        code: "service_unavailable"
+      }
+    })
+    expect({ code: geminiBusy.code, retryable: geminiBusy.retryable }).toEqual({
+      code: "provider_unavailable",
+      retryable: true
+    })
+
+    const chatBusy = errorFrameFailure("OpenRouter", {
+      error: { message: "Busy", code: "service_unavailable" }
+    })
+    expect({ code: chatBusy.code, retryable: chatBusy.retryable }).toEqual({
+      code: "provider_unavailable",
+      retryable: true
+    })
+
+    const anthropicBusy = anthropicErrorFrame("Anthropic", {
+      type: "error",
+      error: { type: "service_unavailable", message: "Busy" }
+    })
+    expect({ code: anthropicBusy.code, retryable: anthropicBusy.retryable }).toEqual({
+      code: "provider_unavailable",
+      retryable: true
+    })
+
+    const openAiRateLimited = responseStreamError({
+      type: "response.failed",
+      response: { error: { code: "rate_limit_exceeded", message: "Slow down" } }
+    })
+    expect({ code: openAiRateLimited.code, retryable: openAiRateLimited.retryable }).toEqual({
+      code: "rate_limited",
+      retryable: true
+    })
+
+    const openAiAuth = responseStreamError({
+      type: "response.failed",
+      response: { error: { code: "authentication_error", message: "Invalid key" } }
+    })
+    expect({ code: openAiAuth.code, retryable: openAiAuth.retryable }).toEqual({
+      code: "provider_auth",
+      retryable: false
+    })
+  })
+
+  it("uses the human label in errors while keeping providerId as origin identity", async () => {
+    const provider = makeGoogleInteractionsProvider({
+      providerId: "model-server-bfcf7d2b-0b39-40b9-a925-c9d1792245ae",
+      label: "Gemini",
+      maxAttempts: 1,
+      fetch: async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              message: "gemini-4-neon is currently experiencing high demand.",
+              code: "service_unavailable"
+            }
+          }),
+          { status: 503, headers: { "content-type": "application/json" } }
+        )
+    })
+    await expect(
+      collect(
+        provider.stream({
+          messages: [{ role: ROLE.user, content: "Hi" }],
+          renderInteraction: () => "",
+          model: "gemini-4-neon",
+          tools: [],
+          deferredTools: [],
+          toolChoice: "auto"
+        })
+      )
+    ).rejects.toMatchObject({
+      code: "provider_unavailable",
+      message: expect.stringMatching(/^Gemini request failed with status 503:/)
+    })
   })
 })
 

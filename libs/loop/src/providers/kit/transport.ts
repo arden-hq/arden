@@ -124,26 +124,32 @@ export const isContextOverflow = (r: Rejection): boolean => {
 }
 
 export const rejectionFields = (body: unknown): Omit<Rejection, "status"> => {
-  const rec = isRecord(body) ? body : undefined
+  const root = Array.isArray(body) ? body[0] : body
+  const rec = isRecord(root) ? root : undefined
   const err = isRecord(rec?.error) ? rec.error : undefined
   const meta = isRecord(err?.metadata) ? err.metadata : undefined
   let upstream: UpstreamRejection | undefined
   if (meta !== undefined) {
     const raw = tryJson(str(meta.raw))
-    const rb = isRecord(raw) ? raw : undefined
+    const rawRoot = Array.isArray(raw) ? raw[0] : raw
+    const rb = isRecord(rawRoot) ? rawRoot : undefined
     const re = isRecord(rb?.error) ? rb.error : undefined
     const cand: UpstreamRejection = {
-      code: str(meta.provider_error_code) ?? str(meta.provider_code) ?? str(re?.code),
-      type: str(re?.type),
+      code:
+        str(meta.provider_error_code) ??
+        str(meta.provider_code) ??
+        str(re?.code) ??
+        str(re?.status),
+      type: str(re?.type) ?? str(rb?.type),
       message: str(re?.message) ?? str(rb?.message)
     }
     if (Object.values(cand).some((v) => v !== undefined)) upstream = cand
   }
   return {
-    code: str(err?.code) ?? str(err?.status),
-    type: str(err?.type),
+    code: str(err?.code) ?? str(err?.status) ?? str(rec?.code),
+    type: str(err?.type) ?? str(rec?.type),
     errorType: str(meta?.error_type),
-    message: str(err?.message) ?? str(rec?.error) ?? str(rec?.detail),
+    message: str(err?.message) ?? str(rec?.error) ?? str(rec?.detail) ?? str(rec?.message),
     upstream
   }
 }
@@ -152,6 +158,51 @@ export const httpRejection = (status: number, detail: string | undefined): Rejec
   status,
   ...rejectionFields(tryJson(detail))
 })
+
+const UNIVERSAL_CODES: Readonly<Record<string, ProviderErrorCode>> = {
+  service_unavailable: "provider_unavailable",
+  SERVICE_UNAVAILABLE: "provider_unavailable",
+  unavailable: "provider_unavailable",
+  UNAVAILABLE: "provider_unavailable",
+  overloaded: "provider_unavailable",
+  OVERLOADED: "provider_unavailable",
+  overloaded_error: "provider_unavailable",
+  server_error: "provider_unavailable",
+  SERVER_ERROR: "provider_unavailable",
+  internal: "provider_unavailable",
+  INTERNAL: "provider_unavailable",
+  internal_error: "provider_unavailable",
+  INTERNAL_ERROR: "provider_unavailable",
+  api_error: "provider_unavailable",
+  deadline_exceeded: "provider_unavailable",
+  DEADLINE_EXCEEDED: "provider_unavailable",
+  rate_limit_exceeded: "rate_limited",
+  RATE_LIMIT_EXCEEDED: "rate_limited",
+  rate_limit_error: "rate_limited",
+  resource_exhausted: "rate_limited",
+  RESOURCE_EXHAUSTED: "rate_limited",
+  too_many_requests: "rate_limited",
+  TOO_MANY_REQUESTS: "rate_limited",
+  insufficient_quota: "rate_limited",
+  quota_exceeded: "rate_limited",
+  authentication_error: "provider_auth",
+  permission_error: "provider_auth",
+  invalid_api_key: "provider_auth",
+  unauthenticated: "provider_auth",
+  UNAUTHENTICATED: "provider_auth",
+  permission_denied: "provider_auth",
+  PERMISSION_DENIED: "provider_auth",
+  model_not_found: "model_unavailable"
+}
+
+const universalCode = (r: Rejection): ProviderErrorCode | undefined => {
+  for (const candidate of [r.code, r.type, r.upstream?.code, r.upstream?.type]) {
+    if (candidate === undefined) continue
+    const mapped = UNIVERSAL_CODES[candidate]
+    if (mapped !== undefined) return mapped
+  }
+  return undefined
+}
 
 export const classifyRejection = (
   r: Rejection,
@@ -162,10 +213,11 @@ export const classifyRejection = (
   if (isContextOverflow(r)) return PROVIDER_ERROR_CODE.contextLengthExceeded
   if (
     (r.status === 400 || r.status === 403 || r.status === 404) &&
-    r.message !== undefined &&
-    MODEL_UNAVAILABLE_PROSE.test(r.message)
+    [r.message, r.upstream?.message].some((m) => m !== undefined && MODEL_UNAVAILABLE_PROSE.test(m))
   )
     return PROVIDER_ERROR_CODE.modelUnavailable
+  const universal = universalCode(r)
+  if (universal !== undefined) return universal
   if (
     r.status === 400 &&
     (r.type === "invalid_request_error" || r.upstream?.type === "invalid_request_error")

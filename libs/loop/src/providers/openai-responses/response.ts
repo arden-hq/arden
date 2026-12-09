@@ -18,6 +18,7 @@ import { toolCallPart } from "../../contracts/helpers.js"
 import { PROVIDER_ERROR_CODE } from "../../errors.js"
 import {
   answerToolSearch,
+  classifyRejection,
   MAX_STATUS_DETAIL_CHARS,
   pendingToolSearch,
   ProviderError,
@@ -343,32 +344,57 @@ export const responseErrorType = (event: RawResponseEvent): string | null =>
 export const responseMessage = (event: RawResponseEvent): string | null =>
   errorField(event, "message")
 
-export const responseFailureMessage = (event: RawResponseEvent): string => {
+export const responseFailureMessage = (event: RawResponseEvent, label = "OpenAI"): string => {
   const code = responseCode(event)
   const raw = responseMessage(event)
   const message = raw === null ? "" : clipLine(raw, MAX_STATUS_DETAIL_CHARS)
-  const label =
-    code === null ? "OpenAI could not complete the response" : `OpenAI response failed (${code})`
-  return message.length === 0 ? label : `${label}: ${message}`
+  const head =
+    code === null
+      ? `${label} could not complete the response`
+      : `${label} response failed (${code})`
+  return message.length === 0 ? head : `${head}: ${message}`
 }
 
-export const responseStreamError = (event: RawResponseEvent): ProviderError => {
-  const message = responseFailureMessage(event)
-  const declared = TERMINAL_RESPONSE_CODES[responseCode(event) ?? ""]
+export const responseStreamError = (event: RawResponseEvent, label = "OpenAI"): ProviderError => {
+  const message = responseFailureMessage(event, label)
+  const errCode = responseCode(event)
+  const errType = responseErrorType(event)
+  const declared = TERMINAL_RESPONSE_CODES[errCode ?? ""]
   if (declared !== undefined) return new SemanticResponseError(message, declared)
-  if (responseErrorType(event) === INVALID_REQUEST_ERROR_TYPE)
+  const classified = classifyRejection(
+    {
+      status: undefined,
+      code: errCode ?? undefined,
+      type: errType ?? undefined,
+      errorType: undefined,
+      message: responseMessage(event) ?? undefined,
+      upstream: undefined
+    },
+    TERMINAL_RESPONSE_CODES
+  )
+  if (errType === INVALID_REQUEST_ERROR_TYPE || classified === PROVIDER_ERROR_CODE.requestInvalid)
     return new SemanticResponseError(message, PROVIDER_ERROR_CODE.requestInvalid)
-  return new RetryableProviderError(message)
+  if (
+    classified === PROVIDER_ERROR_CODE.providerAuth ||
+    classified === PROVIDER_ERROR_CODE.modelUnavailable ||
+    classified === PROVIDER_ERROR_CODE.contextLengthExceeded
+  )
+    return new SemanticResponseError(message, classified)
+  if (classified === PROVIDER_ERROR_CODE.rateLimited)
+    return new RetryableProviderError(message, PROVIDER_ERROR_CODE.rateLimited)
+  return new RetryableProviderError(message, PROVIDER_ERROR_CODE.providerUnavailable)
 }
 
 export const makeEventMapper = ({
   requestedModel,
   toolSearch,
-  providerId
+  providerId,
+  label = "OpenAI"
 }: {
   readonly requestedModel: string
   readonly toolSearch: ToolSearch | undefined
   readonly providerId: string
+  readonly label?: string
 }): ((event: RawResponseEvent) => ReadonlyArray<ModelStreamItem>) => {
   let answeredBy = requestedModel
   const origin = (): MessageOrigin => ({
@@ -596,11 +622,11 @@ export const makeEventMapper = ({
             )
           ]
         }
-        throw new SemanticResponseError("OpenAI returned an incomplete response")
+        throw new SemanticResponseError(`${label} returned an incomplete response`)
       }
       case "response.failed":
       case "error":
-        throw responseStreamError(event)
+        throw responseStreamError(event, label)
       default:
         return []
     }

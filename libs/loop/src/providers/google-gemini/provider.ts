@@ -547,6 +547,7 @@ export const makePayload = (
 
 export interface GoogleGeminiProviderOptions {
   readonly providerId?: string
+  readonly label?: string
   readonly baseUrl?: string
   readonly auth?: ProviderAuth
   readonly fetch?: typeof globalThis.fetch
@@ -571,8 +572,9 @@ export const makeGoogleGeminiProvider = (
   const providerId = options.providerId ?? "gemini"
   if (providerId.trim().length === 0)
     throw new GoogleGeminiProviderError("A Google Gemini provider needs a provider id")
+  const label = options.label?.trim() ? options.label : providerId
   checkTransportOptions({
-    label: providerId,
+    label,
     idleTimeoutMs: options.idleTimeoutMs,
     maxAttempts: options.maxAttempts,
     errorClass: GoogleGeminiProviderError
@@ -582,7 +584,7 @@ export const makeGoogleGeminiProvider = (
   const imageInput = options.imageInput ?? true
   const context: PayloadContext = Object.freeze({
     providerId,
-    label: providerId,
+    label,
     thinkingMode: options.thinkingMode ?? GEMINI_THINKING_MODE.budget,
     structuredOutput,
     imageInput
@@ -614,14 +616,14 @@ export const makeGoogleGeminiProvider = (
         idleTimeoutMs: options.idleTimeoutMs ?? 120_000,
         maxAttempts: options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
         signal: request.signal,
-        label: providerId,
+        label,
         errorClass: GoogleGeminiProviderError,
         classifyStatus: statusFailureCode,
         mapper: () =>
           makeGeminiStreamMapper({
             requestedModel: request.model,
             providerId,
-            label: providerId,
+            label,
             generateId,
             toolSearch: request.toolSearch,
             callsAllowed: request.toolChoice !== ToolChoice.NONE

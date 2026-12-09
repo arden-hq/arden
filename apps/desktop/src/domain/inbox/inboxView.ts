@@ -157,8 +157,10 @@ function blockedTitle(item: InboxBlockedTaskItem): string {
 
 const LEGACY_BLOCKER_PREFIXES = ["capability: ", "dependency: ", "needs_input: ", "transient: "];
 
+const RAW_PROVIDER_STATUS_FAILURE = /^.+ request failed with status \d+/i;
+
 function failureTitle(cause: string): string {
-  if (cause.startsWith("OpenAI request failed with status ")) return "Model request failed";
+  if (RAW_PROVIDER_STATUS_FAILURE.test(cause)) return "Model request failed";
   if (cause.startsWith("structured output failed validation"))
     return "Worker returned an invalid result";
   const title = oneLine(cause);

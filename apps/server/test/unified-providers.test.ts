@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { Effect } from "effect"
 import {
+  chatGroups,
   checkChatEndpoint,
   providerCapabilities,
   serverModels
@@ -487,5 +488,69 @@ describe("unified providers", () => {
       fetch: gemFetch
     })
     expect(gemRoute.provider).toBeDefined()
+  })
+
+  it("uses the provider display name in errors rather than the internal model-server UUID", async () => {
+    const serverId = "bfcf7d2b-0b39-40b9-a925-c9d1792245ae"
+    const group = chatGroups([{ id: serverId, service: "gemini", baseUrl: GEMINI_BASE_URL }]).get(
+      serverId
+    )
+    expect(group).toEqual({ id: `model-server-${serverId}`, name: "Gemini" })
+    if (group === undefined) return
+
+    let attempts = 0
+    const built = serverModels({
+      stored: {
+        id: serverId,
+        service: "gemini",
+        baseUrl: GEMINI_BASE_URL,
+        models: [
+          {
+            id: "gemini-4-neon",
+            window: 1_048_576,
+            outputCap: 65_536,
+            reasoningEfforts: ["low", "medium", "high", "xhigh"],
+            compat: { imageInput: true, structuredOutput: "json_schema" }
+          }
+        ]
+      },
+      group,
+      key: "AIza-test",
+      fetch: async () => {
+        attempts += 1
+        return new Response(
+          JSON.stringify({
+            error: {
+              message: "gemini-4-neon is currently experiencing high demand.",
+              code: "service_unavailable"
+            }
+          }),
+          {
+            status: 503,
+            headers: { "content-type": "application/json", "retry-after-ms": "0" }
+          }
+        )
+      },
+      report: () => undefined
+    })
+
+    const run = async () => {
+      for await (const _ of await built.provider.stream({
+        messages: [{ role: "user", content: "Hi" }],
+        renderInteraction: () => "",
+        model: "gemini-4-neon",
+        tools: [],
+        deferredTools: [],
+        toolChoice: "auto",
+        signal: AbortSignal.timeout(10_000)
+      }))
+        void _
+    }
+
+    await expect(run()).rejects.toMatchObject({
+      code: "provider_unavailable",
+      message: expect.stringMatching(/^Gemini request failed with status 503:/)
+    })
+    expect(attempts).toBe(5)
   })
 })

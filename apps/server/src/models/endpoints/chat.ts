@@ -138,6 +138,7 @@ const buildProviderFor = (input: {
   readonly service: ChatEndpointService
   readonly connection: ChatCompletionsConnection
   readonly providerId: string
+  readonly label: string
   readonly models: ReadonlyArray<DiscoveredModel>
 }): ModelProvider => {
   switch (input.service) {
@@ -146,7 +147,8 @@ const buildProviderFor = (input: {
         baseUrl: input.connection.baseUrl,
         key: input.connection.key,
         fetch: input.connection.fetch,
-        providerId: input.providerId
+        providerId: input.providerId,
+        label: input.label
       })
     case CHAT_ENDPOINT_SERVICE.anthropic:
       return anthropicProvider({
@@ -154,6 +156,7 @@ const buildProviderFor = (input: {
         key: input.connection.key,
         fetch: input.connection.fetch,
         providerId: input.providerId,
+        label: input.label,
         models: input.models
       })
     case CHAT_ENDPOINT_SERVICE.gemini:
@@ -162,6 +165,7 @@ const buildProviderFor = (input: {
         key: input.connection.key,
         fetch: input.connection.fetch,
         providerId: input.providerId,
+        label: input.label,
         models: input.models
       })
     case CHAT_ENDPOINT_SERVICE.openrouter:
@@ -170,6 +174,7 @@ const buildProviderFor = (input: {
       return chatCompletionsProvider({
         connection: input.connection,
         providerId: input.providerId,
+        label: input.label,
         models: input.models
       })
   }
@@ -275,6 +280,7 @@ export const checkChatEndpoint = async (
       service: target.service,
       connection: connectionOf(target),
       providerId: target.service,
+      label: SERVICE_GROUP_NAME[target.service] ?? new URL(target.baseUrl).host,
       models: [discoveredOf(first, target.service)]
     }),
     model: first,
@@ -309,6 +315,7 @@ export const serverModels = (input: {
         service: stored.service,
         connection,
         providerId: group.id,
+        label: group.name,
         models: discovered
       }),
       input.report

@@ -116,10 +116,12 @@ export const openAiApiProvider = (input: {
   readonly key: string | undefined
   readonly fetch: typeof globalThis.fetch
   readonly providerId: string
+  readonly label?: string
 }): ModelProvider =>
   makeOpenAiResponsesProvider({
     baseUrl: input.baseUrl,
     providerId: input.providerId,
+    ...(input.label === undefined ? {} : { label: input.label }),
     fetch: input.fetch,
     credentials: {
       get: async () => {

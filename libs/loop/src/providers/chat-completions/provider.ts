@@ -527,6 +527,7 @@ export const makePayload = (
 
 export interface ChatCompletionsProviderOptions {
   readonly providerId: string
+  readonly label?: string
   readonly baseUrl: string
   readonly auth?: ProviderAuth
   readonly fetch?: typeof globalThis.fetch
@@ -542,9 +543,9 @@ export interface ChatCompletionsProviderOptions {
 export const makeChatCompletionsProvider = (
   options: ChatCompletionsProviderOptions
 ): ModelProvider => {
-  const label = options.providerId
-  if (label.trim().length === 0)
+  if (options.providerId.trim().length === 0)
     throw new ChatCompletionsProviderError("A Chat Completions provider needs a provider id")
+  const label = options.label?.trim() ? options.label : options.providerId
   checkTransportOptions({
     label,
     idleTimeoutMs: options.idleTimeoutMs,

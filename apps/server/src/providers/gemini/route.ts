@@ -185,6 +185,7 @@ export const geminiProvider = (input: {
   readonly key: string | undefined
   readonly fetch: typeof globalThis.fetch
   readonly providerId: string
+  readonly label?: string
   readonly models: ReadonlyArray<DiscoveredModel>
 }): ModelProvider => {
   const auth = {
@@ -204,6 +205,7 @@ export const geminiProvider = (input: {
       allowInteractions && usesInteractionsApi(model.id)
         ? makeGoogleInteractionsProvider({
             providerId: input.providerId,
+            ...(input.label === undefined ? {} : { label: input.label }),
             baseUrl: input.baseUrl,
             fetch: input.fetch,
             auth,
@@ -212,6 +214,7 @@ export const geminiProvider = (input: {
           })
         : makeGoogleGeminiProvider({
             providerId: input.providerId,
+            ...(input.label === undefined ? {} : { label: input.label }),
             baseUrl: input.baseUrl,
             fetch: input.fetch,
             auth,

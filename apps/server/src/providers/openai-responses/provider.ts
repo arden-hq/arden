@@ -32,6 +32,7 @@ export interface OpenAiResponsesProviderOptions {
   readonly capabilities?: ModelProvider["capabilities"]
   readonly baseUrl: string
   readonly providerId?: string
+  readonly label?: string
   readonly credentials: OpenAiCredentialSource
   readonly headers?: Readonly<Record<string, string>>
   readonly idleTimeoutMs?: number

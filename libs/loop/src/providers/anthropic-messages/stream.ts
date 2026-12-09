@@ -17,7 +17,7 @@ import {
   type Usage
 } from "../../contracts/index.js"
 import { toolCallPart } from "../../contracts/helpers.js"
-import type { ProviderErrorCode } from "../../errors.js"
+import { PROVIDER_ERROR_CODE, type ProviderErrorCode } from "../../errors.js"
 import {
   answerToolSearch,
   classifyRejection,
@@ -36,11 +36,7 @@ import {
 export const API = "anthropic-messages"
 
 const DECLARED_CODES: Readonly<Record<string, ProviderErrorCode>> = {
-  authentication_error: "provider_auth",
-  permission_error: "provider_auth",
-  not_found_error: "model_unavailable",
-  rate_limit_error: "rate_limited",
-  overloaded_error: "provider_unavailable"
+  not_found_error: "model_unavailable"
 }
 
 export const statusFailureCode = (
@@ -48,22 +44,22 @@ export const statusFailureCode = (
   detail: string | undefined
 ): ProviderErrorCode => {
   const rejection = httpRejection(status, detail)
-  if (rejection.type !== undefined) {
-    const mapped = DECLARED_CODES[rejection.type]
-    if (mapped !== undefined) return mapped
-  }
-  return classifyRejection(rejection, DECLARED_CODES)
+  return classifyRejection({ ...rejection, code: rejection.code ?? rejection.type }, DECLARED_CODES)
 }
 
 export const errorFrameFailure = (label: string, payload: unknown): ProviderError => {
   const fields = rejectionFields(payload)
-  const mappedType = fields.type === undefined ? undefined : DECLARED_CODES[fields.type]
-  const code = mappedType ?? classifyRejection({ status: undefined, ...fields }, DECLARED_CODES)
+  const code = classifyRejection(
+    { status: undefined, ...fields, code: fields.code ?? fields.type },
+    DECLARED_CODES
+  )
   const named = fields.type ?? fields.code
   const head = named === undefined ? `${label} stream failed` : `${label} stream failed (${named})`
   const said = fields.message === undefined ? "" : clipLine(fields.message, MAX_STATUS_DETAIL_CHARS)
   const message = said.length === 0 ? head : `${head}: ${said}`
   const retryable =
+    code === PROVIDER_ERROR_CODE.providerUnavailable ||
+    code === PROVIDER_ERROR_CODE.rateLimited ||
     fields.type === "overloaded_error" ||
     fields.type === "rate_limit_error" ||
     fields.type === "api_error"

@@ -898,6 +898,7 @@ const streamWithRecovery = async function* (input: {
 
 export interface AnthropicMessagesProviderOptions {
   readonly providerId?: string
+  readonly label?: string
   readonly baseUrl?: string
   readonly auth?: ProviderAuth
   readonly fetch?: typeof globalThis.fetch
@@ -920,8 +921,9 @@ export const makeAnthropicMessagesProvider = (
   const providerId = options.providerId ?? "anthropic"
   if (providerId.trim().length === 0)
     throw new AnthropicMessagesProviderError("An Anthropic Messages provider needs a provider id")
+  const label = options.label?.trim() ? options.label : providerId
   checkTransportOptions({
-    label: providerId,
+    label,
     idleTimeoutMs: options.idleTimeoutMs,
     maxAttempts: options.maxAttempts,
     errorClass: AnthropicMessagesProviderError
@@ -932,7 +934,7 @@ export const makeAnthropicMessagesProvider = (
   const imageInput = options.imageInput ?? true
   const context: PayloadContext = Object.freeze({
     providerId,
-    label: providerId,
+    label,
     thinkingMode: options.thinkingMode ?? ANTHROPIC_THINKING_MODE.adaptive,
     structuredOutput,
     imageInput,
@@ -988,14 +990,14 @@ export const makeAnthropicMessagesProvider = (
             idleTimeoutMs: options.idleTimeoutMs ?? 120_000,
             maxAttempts: options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
             signal: request.signal,
-            label: providerId,
+            label,
             errorClass: AnthropicMessagesProviderError,
             classifyStatus: statusFailureCode,
             mapper: () =>
               makeAnthropicStreamMapper({
                 requestedModel: request.model,
                 providerId,
-                label: providerId,
+                label,
                 generateId,
                 toolSearch: request.toolSearch,
                 callsAllowed: request.toolChoice !== ToolChoice.NONE,

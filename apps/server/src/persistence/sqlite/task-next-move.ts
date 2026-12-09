@@ -10,6 +10,7 @@ import {
   CHAT_RUN_ERROR_CODE,
   inTaskWords,
   providerSentence,
+  RUN_FAILURE_TEXT,
   runFailureText,
   TRANSIENT_RUN_ERROR_CODES,
   type TransientRunErrorCode
@@ -337,13 +338,11 @@ const words = (value: string): string => value.trim().replaceAll(/\s+/g, " ")
 export const failureWords = (error: string | null, errorCode: string | null = null): string => {
   const text = error === null ? "" : words(inArdenWords(error))
   if (text.length === 0) return "The run gave up after repeated failures."
-  if (
-    errorCode === CHAT_RUN_ERROR_CODE.requestInvalid ||
-    errorCode === CHAT_RUN_ERROR_CODE.modelUnavailable
-  )
-    return inTaskWords(runFailureText(errorCode, text).text)
+  const explained = runFailureText(errorCode, text)
+  if (explained.kind === RUN_FAILURE_TEXT.explained)
+    return inTaskWords(explained.text).slice(0, 2_000)
   const refusal = providerSentence(text)
-  const status = /^(\w+) request failed with status (\d+)/.exec(text)
+  const status = /^(.+?) request failed with status (\d+)/.exec(text)
   return refusal !== undefined && status !== null
     ? `${status[1]} refused the run (HTTP ${status[2]}): ${words(refusal)}`.slice(0, 2_000)
     : text.slice(0, 2_000)

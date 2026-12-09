@@ -128,6 +128,7 @@ export const anthropicProvider = (input: {
   readonly key: string | undefined
   readonly fetch: typeof globalThis.fetch
   readonly providerId: string
+  readonly label?: string
   readonly models: ReadonlyArray<DiscoveredModel>
 }): ModelProvider => {
   const auth = {
@@ -145,6 +146,7 @@ export const anthropicProvider = (input: {
       model.id,
       makeAnthropicMessagesProvider({
         providerId: input.providerId,
+        ...(input.label === undefined ? {} : { label: input.label }),
         baseUrl: input.baseUrl,
         fetch: input.fetch,
         auth,

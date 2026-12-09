@@ -1,4 +1,4 @@
-import { CHAT_RUN_ERROR_CODE, providerSentence } from "@arden-hq/protocol/chat"
+import { RUN_FAILURE_TEXT, runFailureText } from "@arden-hq/protocol/chat"
 import type { InboxFailureEntry } from "../inbox/store.js"
 import type { InboxFailureRun } from "@arden-hq/protocol/inbox"
 import { SPACE_ARCHIVED_PAUSE_LINE } from "./automation-auto-pause.js"
@@ -53,12 +53,13 @@ const PROVIDER_CAUSE: Readonly<Record<string, string>> = {
 }
 
 export const failureCause = (error: string | null, code: string | null = null): string => {
+  if (error !== null && error.trim().length > 0) {
+    const explained = runFailureText(code, error)
+    if (explained.kind === RUN_FAILURE_TEXT.explained)
+      return collapseWhitespace(explained.text).slice(0, FAILURE_CAUSE_LIMIT)
+  }
   const said = code === null ? undefined : PROVIDER_CAUSE[code]
   if (said !== undefined) return said
-  if (code === CHAT_RUN_ERROR_CODE.modelUnavailable) {
-    const sentence = providerSentence(error ?? "")
-    if (sentence !== undefined) return sentence.slice(0, FAILURE_CAUSE_LIMIT)
-  }
   for (const line of (error ?? "").split("\n")) {
     const normalized = collapseWhitespace(line).replace(ERROR_CLASS_PREFIX, "")
     if (normalized.length > 0) return normalized.slice(0, FAILURE_CAUSE_LIMIT)

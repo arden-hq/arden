@@ -54,6 +54,7 @@ export interface OpenAiResponsesProviderOptions {
   readonly fetch?: typeof globalThis.fetch
   readonly baseUrl?: string
   readonly providerId?: string
+  readonly label?: string
   readonly idleTimeoutMs?: number
   readonly maxAttempts?: number
   readonly modelPrefix?: string
@@ -76,6 +77,7 @@ interface ResolvedOptions {
   readonly url: string
   readonly baseUrl: string
   readonly providerId: string
+  readonly label: string
   readonly idleTimeoutMs: number
   readonly maxAttempts: number
   readonly cacheScopeHeader: string | undefined
@@ -97,14 +99,16 @@ const streamResponse = (
     idleTimeoutMs: options.idleTimeoutMs,
     maxAttempts: options.maxAttempts,
     signal: request.signal,
-    label: LABEL,
+    label: options.label,
     errorClass: OpenAiResponsesProviderError,
     classifyStatus: (status, detail) => statusFailureCode(status, detail ?? null),
     mapStreamError: (error) => {
       const record = asRecord(error.error)
-      if (record === null) return responseStreamError({ type: "error", message: error.message })
+      if (record === null)
+        return responseStreamError({ type: "error", message: error.message }, options.label)
       return responseStreamError(
-        "error" in record || "type" in record ? record : { type: "error", error: record }
+        "error" in record || "type" in record ? record : { type: "error", error: record },
+        options.label
       )
     },
     open: ({ headers, signal }) => options.client.responses.create(body, { headers, signal }),
@@ -112,13 +116,14 @@ const streamResponse = (
       const map = makeEventMapper({
         requestedModel: request.model,
         toolSearch: request.toolSearch,
-        providerId: options.providerId
+        providerId: options.providerId,
+        label: options.label
       })
       return {
         chunk: (event) => {
           const record = asRecord(event)
           if (record === null)
-            throw new SemanticResponseError("OpenAI returned an invalid SSE event")
+            throw new SemanticResponseError(`${options.label} returned an invalid SSE event`)
           return map(record)
         },
         end: () => []
@@ -162,8 +167,9 @@ const streamWithEncryptedReasoningRecovery = async function* (
 export const makeOpenAiResponsesProvider = (
   options: OpenAiResponsesProviderOptions
 ): ModelProvider => {
+  const label = options.label?.trim() ? options.label : LABEL
   checkTransportOptions({
-    label: LABEL,
+    label,
     idleTimeoutMs: options.idleTimeoutMs,
     maxAttempts: options.maxAttempts,
     errorClass: OpenAiResponsesProviderError
@@ -180,6 +186,7 @@ export const makeOpenAiResponsesProvider = (
     url: client.buildURL("/responses", null),
     baseUrl,
     providerId: options.providerId ?? DEFAULT_PROVIDER_ID,
+    label,
     idleTimeoutMs: options.idleTimeoutMs ?? 120_000,
     maxAttempts: options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
     cacheScopeHeader: options.cacheScopeHeader

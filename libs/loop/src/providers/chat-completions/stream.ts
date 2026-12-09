@@ -55,7 +55,11 @@ export const errorFrameFailure = (label: string, chunk: unknown): ProviderError 
   const said = fields.message === undefined ? "" : clipLine(fields.message, MAX_STATUS_DETAIL_CHARS)
   const message = said.length === 0 ? head : `${head}: ${said}`
   const retryable =
-    status === undefined ? code === PROVIDER_ERROR_CODE.providerError : retryableStatus(status)
+    status === undefined
+      ? code === PROVIDER_ERROR_CODE.providerUnavailable ||
+        code === PROVIDER_ERROR_CODE.rateLimited ||
+        code === PROVIDER_ERROR_CODE.providerError
+      : retryableStatus(status)
   return retryable
     ? new RetryableProviderError(message, code)
     : new SemanticResponseError(message, code)
