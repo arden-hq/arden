@@ -14,6 +14,7 @@ export const SCRIPT_RPC_STATE = "__script_state"
 export const SCRIPT_RPC_SCRATCH = "__script_scratch"
 export const SCRIPT_RPC_SUBSCRIPT = "__script_subscript"
 export const SCRIPT_RPC_LOG = "__script_log"
+export const SCRIPT_RPC_BUDGET = "__script_budget"
 
 export const CONTROL_RPCS: ReadonlySet<string> = new Set([
   SCRIPT_RPC_PHASE,
@@ -22,16 +23,27 @@ export const CONTROL_RPCS: ReadonlySet<string> = new Set([
   SCRIPT_RPC_LIST,
   SCRIPT_RPC_STATE,
   SCRIPT_RPC_SCRATCH,
-  SCRIPT_RPC_LOG
+  SCRIPT_RPC_LOG,
+  SCRIPT_RPC_BUDGET
 ])
 
-export const buildScript = (userCode: string, maxAgents: number, argsJson: string): string => `
+export const buildScript = (
+  userCode: string,
+  limits: {
+    readonly maxAgents: number
+    readonly maxToolCalls: number
+    readonly timeoutMs: number
+  },
+  argsJson: string
+): string => `
     const __rpc = globalThis.tools.call;
     delete globalThis.tools;
     const __AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
     const __userCode = ${JSON.stringify(userCode)};
-    const __state = { phase: undefined, phaseId: null, phaseCount: 0, logCount: 0, logsDone: false, phases: [], calls: 0, launches: 0, occurrences: new Map() };
-    const __limit = ${maxAgents};
+    const __state = { phase: undefined, phaseId: null, phaseCount: 0, logCount: 0, logsDone: false, phases: [], calls: 0, toolCalls: 0, launches: 0, occurrences: new Map() };
+    const __limit = ${limits.maxAgents};
+    const __maxToolCalls = ${limits.maxToolCalls};
+    const __timeoutMs = ${limits.timeoutMs};
     const __maxItems = ${MAX_PARALLEL_ITEMS};
     const __maxBranchName = ${MAX_BRANCH_NAME};
     const args = Object.freeze(JSON.parse(${JSON.stringify(argsJson)}));
@@ -87,6 +99,7 @@ export const buildScript = (userCode: string, maxAgents: number, argsJson: strin
           phase: __state.phase === undefined ? null : __state.phase
         });
         if (response && response.kind === "script_tool_result") {
+          if (typeof response.toolCalls === "number") __state.toolCalls = response.toolCalls;
           if (response.status === "succeeded") return response.value;
           const error = new Error(response.message);
           if (typeof response.preview === "string") error.preview = response.preview;
@@ -215,7 +228,16 @@ export const buildScript = (userCode: string, maxAgents: number, argsJson: strin
         } catch (error) { return __branchFailed(error, name); }
       });
     };
-    const budget = Object.freeze({ total: __limit, spent: () => __state.launches, remaining: () => __limit - __state.launches });
+    const budget = Object.freeze({
+      total: __limit,
+      spent: () => __state.launches,
+      remaining: () => __limit - __state.launches,
+      maxToolCalls: __maxToolCalls,
+      toolCallsSpent: () => __state.toolCalls,
+      toolCallsRemaining: () => Math.max(0, __maxToolCalls - __state.toolCalls),
+      timeoutMs: __timeoutMs,
+      time: () => __rpc("${SCRIPT_RPC_BUDGET}", {})
+    });
     const __stateCall = async (op, payload = {}) => {
       const response = await __rpc("${SCRIPT_RPC_STATE}", { op, ...payload });
       if (response && response.kind === "script_state_result") {

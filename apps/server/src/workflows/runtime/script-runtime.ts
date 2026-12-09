@@ -34,6 +34,7 @@ import {
   CONTROL_RPCS,
   MAX_PARALLEL_ITEMS,
   SCRIPT_RPC_AGENT,
+  SCRIPT_RPC_BUDGET,
   SCRIPT_RPC_DESCRIBE,
   SCRIPT_RPC_LIST,
   SCRIPT_RPC_LOG,
@@ -86,6 +87,7 @@ export interface ScriptOptions {
   readonly executionProfileHash: string
   readonly startedAtMs?: number | undefined
   readonly timeoutMs?: number
+  readonly deadlineMs?: number | undefined
   readonly maxSyncSliceMs?: number
   readonly maxTotalCpuMs?: number
   readonly maxToolCalls?: number
@@ -127,6 +129,7 @@ export interface ScriptOptions {
         readonly ref: string
         readonly args: Readonly<Record<string, Schema.Json>>
         readonly signal: AbortSignal
+        readonly deadlineMs: number
       }) => Promise<Schema.Json>)
     | undefined
 }
@@ -146,12 +149,13 @@ const optionalBoundedText = (
   return normalized
 }
 
-const toolFailure = (message: string, preview?: string) =>
+const toolFailure = (message: string, preview?: string, toolCalls?: number) =>
   ({
     kind: "script_tool_result",
     status: "failed",
     message,
-    ...(preview === undefined ? {} : { preview })
+    ...(preview === undefined ? {} : { preview }),
+    ...(toolCalls === undefined ? {} : { toolCalls })
   }) as const
 
 const scriptFailure = (
@@ -209,6 +213,13 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
   const scratchRun = options.scratch?.beginRun()
   const maxAgents = options.maxAgents ?? DEFAULT_MAX_AGENTS
   const maxToolCalls = options.maxToolCalls ?? MAX_TOOL_CALLS
+  const configuredTimeoutMs = options.timeoutMs ?? SCRIPT_TIMEOUT_MS
+  const clockStartMs = performance.now()
+  const timeoutMs =
+    options.deadlineMs === undefined
+      ? configuredTimeoutMs
+      : Math.max(0, Math.min(configuredTimeoutMs, Math.round(options.deadlineMs - clockStartMs)))
+  const deadlineMs = clockStartMs + timeoutMs
   const argsJson = JSON.stringify(options.args)
   const logCollector = createLogCollector()
   let localLaunches = 0
@@ -327,15 +338,21 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
   ): Promise<Schema.Json> => {
     const { name, args, phase } = request
     if (typeof name !== "string" || name.length === 0)
-      return Promise.resolve(toolFailure("Tool name must not be empty"))
+      return Promise.resolve(
+        toolFailure("Tool name must not be empty", undefined, toolCalls.length)
+      )
     if (!isJsonObject(args))
-      return Promise.resolve(toolFailure("Tool arguments must be a JSON object"))
-    if (stickyLimitError !== undefined) return Promise.resolve(toolFailure(stickyLimitError))
-    if (signal.aborted) return Promise.resolve(toolFailure("Code Mode was cancelled"))
+      return Promise.resolve(
+        toolFailure("Tool arguments must be a JSON object", undefined, toolCalls.length)
+      )
+    if (stickyLimitError !== undefined)
+      return Promise.resolve(toolFailure(stickyLimitError, undefined, toolCalls.length))
+    if (signal.aborted)
+      return Promise.resolve(toolFailure("Code Mode was cancelled", undefined, toolCalls.length))
     if (toolCalls.length >= maxToolCalls) {
       const message = `Code Mode allows at most ${maxToolCalls} tool calls`
       tripStickyLimit(message)
-      return Promise.resolve(toolFailure(message))
+      return Promise.resolve(toolFailure(message, undefined, toolCalls.length))
     }
     const toolCallId = nestedCallId(name, args)
     let entry: ScriptProgressTool = {
@@ -384,7 +401,12 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         })
         unreported.add(entry.tool_call_id)
         emitProgress()
-        return { kind: "script_tool_result", status: "succeeded", value } as const
+        return {
+          kind: "script_tool_result",
+          status: "succeeded",
+          value,
+          toolCalls: toolCalls.length
+        } as const
       },
       (cause: unknown) => {
         progressTools.set(toolCallId, {
@@ -401,7 +423,8 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         }
         return toolFailure(
           errorMessage(cause, "Tool call failed"),
-          cause instanceof ToolExecutionError ? cause.preview : undefined
+          cause instanceof ToolExecutionError ? cause.preview : undefined,
+          toolCalls.length
         )
       }
     )
@@ -688,7 +711,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       }
     }
     try {
-      const value = await options.subScript({ ref: ref.trim(), args, signal })
+      const value = await options.subScript({ ref: ref.trim(), args, signal, deadlineMs })
       return { kind: "script_subscript_result", status: "succeeded", value }
     } catch (cause: unknown) {
       if (cause instanceof PauseRequested) {
@@ -780,12 +803,12 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     }
   }
 
-  const harness = buildScript(prepared.code, maxAgents, argsJson)
+  const harness = buildScript(prepared.code, { maxAgents, maxToolCalls, timeoutMs }, argsJson)
   const outcome = await executeCodeMode({
     harness,
     nowMs: options.startedAtMs ?? currentMillis(),
     signal: AbortSignal.any([options.signal, halt.signal]),
-    timeoutMs: options.timeoutMs ?? SCRIPT_TIMEOUT_MS,
+    timeoutMs,
     ...(options.maxSyncSliceMs === undefined ? {} : { maxSyncSliceMs: options.maxSyncSliceMs }),
     ...(options.maxTotalCpuMs === undefined ? {} : { maxTotalCpuMs: options.maxTotalCpuMs }),
     maxCalls: maxAgents + maxToolCalls + MAX_PARALLEL_ITEMS,
@@ -807,6 +830,15 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         const message = args["message"]
         if (typeof message === "string") logCollector.add(message)
         return Promise.resolve({ truncated: logCollector.isTruncated() })
+      }
+      if (name === SCRIPT_RPC_BUDGET) {
+        const now = performance.now()
+        const elapsedMs = Math.max(0, Math.round(now - clockStartMs))
+        return Promise.resolve({
+          elapsedMs,
+          remainingMs: Math.max(0, Math.round(deadlineMs - now)),
+          timeoutMs
+        })
       }
       if (name === SCRIPT_RPC_DESCRIBE) return runDescribe(args)
       if (name === SCRIPT_RPC_SEARCH) return runSearch(args)

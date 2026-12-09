@@ -49,6 +49,8 @@ import {
   developerContextBody,
   developerContextUpdate,
   makeLocalInstructionRuntime,
+  makeLocalTimeStep,
+  makeTokenBudgetStep,
   ownerInstructionsDue,
   renderOwnerInstructions,
   repairOrphanToolOutputs
@@ -522,7 +524,7 @@ const makeSystemContextStep = (
 
 export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
   async function* loopChatRunner(originalInput: ChatRunnerInput): AsyncIterable<AgentStreamEvent> {
-    await originalInput.executionBudget()
+    const initialBudget = await originalInput.executionBudget()
     const input = originalInput
     let latestGlobalSources: ReadonlyArray<LocalInstructionManifestEntry> = []
     let latestLocalSources: ReadonlyArray<LocalInstructionManifestEntry> = []
@@ -650,6 +652,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
     const todoReminder = config.todoReminder
     const ownerWords = config.ownerWords
     const maxSteps = config.config?.maxIterations
+    const tokenBudgetStep = makeTokenBudgetStep(input, initialBudget)
     const preloadTools = await config.preloadTools?.({
       sessionId: input.sessionId,
       runId: input.runId,
@@ -707,17 +710,8 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
             ? []
             : [makeSystemContextStep(config.systemContext, input, () => directionReviews)]),
           ...(maxSteps === undefined ? [] : [makeStepLimitStep(input, maxSteps)]),
-          ...(localTime === undefined
-            ? []
-            : [
-                (stepContext: CanonicalHistoryContext) =>
-                  developerContextUpdate({
-                    messages: stepContext.messages,
-                    input,
-                    source: DEVELOPER_CONTEXT_SOURCE.localTime,
-                    content: localTime()
-                  })
-              ]),
+          tokenBudgetStep,
+          ...(localTime === undefined ? [] : [makeLocalTimeStep(localTime, input)]),
           ...(todoReminder === undefined ? [] : [makeTodoReminderStep(todoReminder, input)]),
           ...(ownerWords === undefined ? [] : [makeOwnerInstructionsStep(ownerWords, input)]),
           ...(config.config?.prepareCanonicalHistory ?? [])

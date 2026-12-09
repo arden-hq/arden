@@ -1,6 +1,12 @@
 import { randomBytes } from "node:crypto"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { createTool, PauseRequested, type ModelRequestProjection, type Tool } from "@arden-hq/loop"
+import {
+  createTool,
+  PauseRequested,
+  ToolExecutionError,
+  type ModelRequestProjection,
+  type Tool
+} from "@arden-hq/loop"
 import { Effect, Predicate, Schema } from "effect"
 
 import { BrowserProcedures } from "../browser/procedures/service.js"
@@ -69,7 +75,7 @@ const PAGE_BUDGET_CHARS = 120_000
 const DROPPED_PAGE =
   "[An earlier page, dropped to keep this context small. Act on the latest page.]"
 const WORKER_SYSTEM =
-  'You carry out one browser goal on one tab for the agent that called you, through browser_open, browser_steps, browser_act, browser_snapshot, and browser_wait, then call finish once. The initial message already includes the current interactive page and its Snapshot ref when available: act on it right away without calling browser_snapshot first. Each browser_open, browser_act, and browser_steps result ends with the page after it and its new Snapshot ref; act on that next. Use browser_open to navigate this tab to another web URL when the goal needs another page. Use browser_snapshot(mode: "interactive") only when no initial page was provided, or to recover if a step reports a stale snapshot, missing ref, or unknown outcome. Use browser_snapshot(mode: "text") when reading page text is needed to accomplish the goal. On a page with two or more actions (such as a form), use browser_steps: every field, every answer, then the button, in one call built from that page. Use browser_act for a single action or when filling a saved secret. When signing in on a page that shows both the email or username field and the password field together, pass both target (the password field) and username_target (the email or username field) with secret in a single browser_act fill call to fill both saved credentials atomically. If there are other non-secret fields on the same page, ALWAYS fill them first before calling browser_act with secret: once a saved secret is typed on a page, Arden blocks further text typing on that page until it navigates. Type only the values you were given, exactly; never invent a name, an answer, or any other value. When a field needs a value you do not have, finish with decide and name the field. Stay on the goal: do not submit, pay, send, delete, or accept anything the goal does not say to. Stop at the point the goal names. If a call is refused because it needs the user\'s approval, or the page asks for a person (a captcha, a sign-in, a code), call finish immediately with blocked and name that step in one sentence. If an action fails twice, finish with blocked. Do not repeat a failed action unchanged. If browser control belongs to the user (they took control), finish with blocked at once.'
+  'You carry out one browser goal on one tab for the agent that called you, through browser_open, browser_steps, browser_act, browser_snapshot, and browser_wait, then call finish once. The initial message already includes the current interactive page and its Snapshot ref when available: act on it right away without calling browser_snapshot first. Each browser_open, browser_act, and browser_steps result ends with the page after it and its new Snapshot ref; act on that next. Use browser_open to navigate this tab to another web URL when the goal needs another page. Use browser_snapshot(mode: "interactive") only when no initial page was provided, or to recover if a step reports a stale snapshot, missing ref, or unknown outcome. Use browser_snapshot(mode: "text") when reading page text is needed to accomplish the goal. On a page with two or more actions (such as a form), use browser_steps: every field, every answer, then the button, in one call built from that page. Use browser_act for a single action or when filling a saved secret. When signing in on a page that shows both the email or username field and the password field together, pass both target (the password field) and username_target (the email or username field) with secret in a single browser_act fill call to fill both saved credentials atomically. If there are other non-secret fields on the same page, ALWAYS fill them first before calling browser_act with secret: once a saved secret is typed on a page, Arden blocks further text typing on that page until it navigates. Type only the values you were given, exactly; never invent a name, an answer, or any other value. When a field needs a value you do not have, finish with decide and name the field. Stay on the goal: do not submit, pay, send, delete, or accept anything the goal does not say to. Stop at the point the goal names. If a call is refused because it needs the user\'s approval, or the page asks for a person (a captcha, a sign-in, a code), call finish immediately with blocked and name that step in one sentence. Do not repeat a failed action unchanged; if you cannot make progress, finish with blocked. If browser control belongs to the user (they took control), finish with blocked at once.'
 
 const ParametersSchema = Schema.Struct({
   tab_ref: opt(
@@ -296,7 +302,9 @@ type TaskState = {
   readonly blockForApproval: (blocked: BlockedApprovalCall) => void
   readonly spend: (
     count: number
-  ) => { readonly ok: true } | { readonly ok: false; readonly left: number }
+  ) =>
+    | { readonly ok: true; readonly left: number; readonly total: number }
+    | { readonly ok: false; readonly left: number }
   readonly signal: AbortSignal
 }
 
@@ -374,7 +382,8 @@ const runNested = async (
     })
     task.trail.set({ ...entry, ...facts, status: "completed", preview: resultPreview(result) })
     const content = Predicate.isObject(result) ? result.content : undefined
-    return typeof content === "string" ? content : "Done."
+    const body = typeof content === "string" ? content : "Done."
+    return `${body}\n\n[Browser task budget: ${spent.left} of ${spent.total} steps remaining.]`
   } catch (cause) {
     task.trail.set({
       ...entry,
@@ -390,6 +399,13 @@ const runNested = async (
         args: sanitized.args,
         reason: cause.message,
         strippedRefs: sanitized.strippedRefs
+      })
+    } else if (cause instanceof ToolExecutionError) {
+      const budgetNote = `[Browser task budget: ${spent.left} of ${spent.total} steps remaining.]`
+      throw new ToolExecutionError(`${cause.message}\n\n${budgetNote}`, {
+        ...(cause.preview === undefined ? {} : { preview: cause.preview }),
+        ...(cause.retryable === undefined ? {} : { retryable: cause.retryable }),
+        ...(cause.host === undefined ? {} : { host: cause.host })
       })
     }
     throw cause
@@ -648,7 +664,7 @@ export const browserTaskTools = Effect.gen(function* () {
               spend: (count) => {
                 if (ran + count > maxSteps) return { ok: false, left: Math.max(0, maxSteps - ran) }
                 ran += count
-                return { ok: true }
+                return { ok: true, left: maxSteps - ran, total: maxSteps }
               },
               tabRef: activeTabRef,
               origin: activeTab.origin,
@@ -767,11 +783,12 @@ export const browserTaskTools = Effect.gen(function* () {
                   )?.result
                 }
               }
+              const remaining = Math.max(0, maxSteps - ran)
+              const budgetLine = `Browser call budget: ${remaining} of ${maxSteps} steps remaining.`
               const workerUser =
                 initialPageText === undefined
-                  ? brief
-                  : `${brief}\n\nCurrent page:\n${initialPageText}`
-              const remaining = Math.max(0, maxSteps - ran)
+                  ? `${brief}\n\n${budgetLine}`
+                  : `${brief}\n\n${budgetLine}\n\nCurrent page:\n${initialPageText}`
               finished = await runEffect(
                 completion
                   .runTool({

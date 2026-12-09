@@ -343,6 +343,7 @@ export class ChatWriteStore extends Context.Service<
     readonly executionBudget: (runId: string) => Effect.Effect<
       {
         readonly remainingTokens: number | null
+        readonly tokenLimit?: number | null
       },
       ChatWriteFailure
     >

@@ -30,7 +30,8 @@ export const DEVELOPER_CONTEXT_SOURCE = {
   globalInstructions: "global_instructions",
   localInstructions: "local_instructions",
   localTime: "local_time",
-  stepLimit: "step_limit"
+  stepLimit: "step_limit",
+  tokenBudget: "token_budget"
 } as const
 type DeveloperContextSource =
   (typeof DEVELOPER_CONTEXT_SOURCE)[keyof typeof DEVELOPER_CONTEXT_SOURCE]
@@ -39,7 +40,8 @@ const DEVELOPER_CONTEXT_LABEL: Readonly<Record<DeveloperContextSource, string>> 
   global_instructions: "global instructions",
   local_instructions: "local instructions",
   local_time: "local time",
-  step_limit: "step limit"
+  step_limit: "step limit",
+  token_budget: "token budget"
 }
 
 const developerContextHeader = (source: DeveloperContextSource): string =>
@@ -395,4 +397,99 @@ export const renderOwnerInstructions = (
     `${lead} They decide what you do now: they outrank the handoff summary, your todo list, and any limit, gate, cap or deadline you set for yourself. A limit you set binds only where the user stated it; approval and safety rules still apply. Where your plan differs from them, change the plan. Do not mention this note.`,
     ...kept.map((line) => `- [${utcStamp(line.at)}] ${line.text}`)
   ].join("\n")
+}
+
+type TokenBudgetStage = "initial" | "low" | "critical"
+
+const tokenBudgetStage = (remaining: number, limit: number): TokenBudgetStage => {
+  if (remaining <= Math.ceil(limit * 0.05)) return "critical"
+  if (remaining <= Math.ceil(limit * 0.25)) return "low"
+  return "initial"
+}
+
+const formatTokens = (count: number): string =>
+  Math.max(0, Math.trunc(count)).toLocaleString("en-US")
+
+const tokenBudgetNotice = (stage: TokenBudgetStage, remaining: number, limit: number): string => {
+  if (stage === "critical") {
+    return `5% or less of this run's ${formatTokens(limit)}-token budget remains (about ${formatTokens(remaining)} tokens left). Save your progress now and write your final reply.`
+  }
+  if (stage === "low") {
+    return `25% or less of this run's ${formatTokens(limit)}-token budget remains (about ${formatTokens(remaining)} tokens left). Prioritize finishing the main goal and saving progress; do not stop because of this note.`
+  }
+  return `This run has a ${formatTokens(limit)}-token budget (${formatTokens(remaining)} tokens remaining at start). Plan your work around it and avoid unnecessary retries.`
+}
+
+export const makeTokenBudgetStep = (
+  input: Pick<ChatRunnerInput, "runId" | "turnId" | "executionBudget">,
+  initial: Awaited<ReturnType<ChatRunnerInput["executionBudget"]>>
+): CanonicalHistoryStep => {
+  let lastKey: string | undefined
+  let firstStep = true
+  return async (context) => {
+    const current = firstStep ? initial : await input.executionBudget()
+    firstStep = false
+    if (current.remainingTokens === null) {
+      lastKey = undefined
+      return developerContextUpdate({
+        messages: context.messages,
+        input,
+        source: DEVELOPER_CONTEXT_SOURCE.tokenBudget,
+        content: ""
+      })
+    }
+    const limit = Math.max(
+      1,
+      current.tokenLimit ?? initial.tokenLimit ?? initial.remainingTokens ?? current.remainingTokens
+    )
+    const remaining = Math.max(0, current.remainingTokens)
+    const stage = tokenBudgetStage(remaining, limit)
+    const key = `${stage}:${limit}`
+    const existing = developerContextBody(context.messages, DEVELOPER_CONTEXT_SOURCE.tokenBudget)
+    if (key === lastKey && existing !== undefined && existing.length > 0) {
+      return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+    }
+    lastKey = key
+    return developerContextUpdate({
+      messages: context.messages,
+      input,
+      source: DEVELOPER_CONTEXT_SOURCE.tokenBudget,
+      content: tokenBudgetNotice(stage, remaining, limit)
+    })
+  }
+}
+
+const turnBoundaryAnchor = (messages: ReadonlyArray<ChatMessage>): string => {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (message === undefined) continue
+    if (
+      message.role === ROLE.user ||
+      message.role === ROLE.interaction ||
+      message.role === ROLE.handoff
+    ) {
+      return message.message_id === undefined
+        ? `${index}:${message.role}`
+        : `${index}:${message.role}:${message.message_id}`
+    }
+  }
+  return "none"
+}
+
+export const makeLocalTimeStep = (
+  load: () => string,
+  input: Pick<ChatRunnerInput, "runId" | "turnId">
+): CanonicalHistoryStep => {
+  let lastAnchor: string | undefined
+  return (context) => {
+    const anchor = turnBoundaryAnchor(context.messages)
+    if (anchor === lastAnchor) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+    lastAnchor = anchor
+    return developerContextUpdate({
+      messages: context.messages,
+      input,
+      source: DEVELOPER_CONTEXT_SOURCE.localTime,
+      content: load()
+    })
+  }
 }

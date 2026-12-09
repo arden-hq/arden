@@ -278,6 +278,7 @@ export const makeSubScriptRunner = (input: {
         parentToolCallId: input.parentToolCallId,
         callIdPrefix: childPrefix,
         signal: request.signal,
+        deadlineMs: request.deadlineMs,
         maxAgents: input.maxAgents,
         sharedLaunchBudget: input.sharedLaunchBudget,
         executionProfileHash: input.executionProfileHash,

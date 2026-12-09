@@ -53,7 +53,10 @@ export const readBudgetRemaining = Effect.fn("ExecutionBudget.remaining")(functi
   if (!row) return yield* failure("This Run's token budget is missing")
   if (row.token_limit !== null && row.tokens_used >= row.token_limit)
     return yield* failure("The shared token allowance has been spent")
-  return { remainingTokens: row.token_limit === null ? null : row.token_limit - row.tokens_used }
+  return {
+    remainingTokens: row.token_limit === null ? null : row.token_limit - row.tokens_used,
+    tokenLimit: row.token_limit
+  }
 })
 
 export const readExecutionBudget = Effect.fn("ExecutionBudget.read")(function* (

@@ -471,7 +471,9 @@ describe("browser_task overhaul", () => {
     expect(seenRole).toBe("background")
     expect(run.browserObservations.openedHere("tab-new")).toBe(true)
     expect(localFileRefusal).toContain("HTTP or HTTPS")
-    expect(crossOriginOpenResult).toBe("Opened docs guide.")
+    expect(crossOriginOpenResult).toBe(
+      "Opened docs guide.\n\n[Browser task budget: 24 of 25 steps remaining.]"
+    )
     expect(nestedCalls).toEqual([
       {
         name: "browser_open",

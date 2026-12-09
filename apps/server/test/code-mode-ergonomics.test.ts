@@ -243,6 +243,57 @@ it("routes console.log/info/warn/error/debug into bounded script logs", async ()
   expect(noisy.logs.at(-1)).toBe(LOG_TRUNCATED_MARKER)
 })
 
+it("exposes tool-call and host wall-clock budgets inside scripts", async () => {
+  const outcome = await executeScript({
+    code: `
+      const before = {
+        maxToolCalls: budget.maxToolCalls,
+        spent: budget.toolCallsSpent(),
+        remaining: budget.toolCallsRemaining(),
+        timeoutMs: budget.timeoutMs
+      };
+      try { await tools.call("", {}); } catch (_) {}
+      const afterRejected = budget.toolCallsRemaining();
+      await tools.call("ping", {});
+      const after = {
+        afterRejected,
+        spent: budget.toolCallsSpent(),
+        remaining: budget.toolCallsRemaining(),
+        time: await budget.time()
+      };
+      return { before, after };
+    `,
+    args: {},
+    parentToolCallId: "call-budget",
+    signal: signal(),
+    maxToolCalls: 10,
+    timeoutMs: 60_000,
+    executionProfileHash: "profile",
+    agent: async () => null,
+    tool: async () => ({ content: "ok", preview: "ok", data: { ok: true } })
+  })
+  expect(outcome.status).toBe("completed")
+  if (outcome.status !== "completed") return
+  expect(outcome.value).toEqual({
+    before: {
+      maxToolCalls: 10,
+      spent: 0,
+      remaining: 10,
+      timeoutMs: 60_000
+    },
+    after: {
+      afterRejected: 10,
+      spent: 1,
+      remaining: 9,
+      time: {
+        elapsedMs: expect.any(Number),
+        remainingMs: expect.any(Number),
+        timeoutMs: 60_000
+      }
+    }
+  })
+})
+
 it("provides deterministic Date pinned to startedAtMs across repeated runs", async () => {
   const fixedStart = Date.UTC(2026, 5, 10, 14, 22, 33, 456)
   const code = `

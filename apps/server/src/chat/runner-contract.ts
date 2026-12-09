@@ -135,7 +135,10 @@ export interface ChatRunnerContextReport {
 
 export interface ChatRunnerInput {
   readonly reportModelTiming?: (timing: ModelPhaseTiming) => void
-  readonly executionBudget: () => Promise<{ readonly remainingTokens: number | null }>
+  readonly executionBudget: () => Promise<{
+    readonly remainingTokens: number | null
+    readonly tokenLimit?: number | null
+  }>
   readonly admitModelRequest: (sampleId: string) => Promise<void>
   readonly sessionId: string
   readonly treeRootSessionId: string

@@ -842,4 +842,66 @@ describe("2-phase loop pipeline", () => {
       total: 121_000
     })
   })
+
+  it("surfaces shared token budget thresholds and emits local time once per turn without mid-run repeats", async () => {
+    const requests: Array<ModelProviderRequest> = []
+    const provider: ModelProvider = {
+      protocolVersion: MODEL_PROVIDER_PROTOCOL,
+      stream: (request) => {
+        requests.push(request)
+        if (requests.length <= 3) return [completedToolCall(`call-${requests.length}`, "lookup")]
+        return [completedText("Done.")]
+      }
+    }
+
+    const budgets = [
+      { remainingTokens: 10_000, tokenLimit: 10_000 },
+      { remainingTokens: 6_000, tokenLimit: 10_000 },
+      { remainingTokens: 2_000, tokenLimit: 10_000 },
+      { remainingTokens: 400, tokenLimit: 10_000 }
+    ]
+    let budgetCall = 0
+    let timeTick = 0
+    const runner = makeLoopChatRunner({
+      provider,
+      toolset: lookupToolset,
+      systemPrompt: "System prompt.",
+      localTime: () => `2026-11-26T12:0${timeTick++}:00Z`
+    })
+
+    const result = await runToResult(
+      runner({
+        ...makeRunnerInput({
+          messages: [{ role: ROLE.user, message_id: "u-1", content: "Do work." }],
+          onCheckpoint: () => undefined
+        }),
+        executionBudget: async () =>
+          budgets[Math.min(budgetCall++, budgets.length - 1)] ?? {
+            remainingTokens: 400,
+            tokenLimit: 10_000
+          }
+      })
+    )
+
+    expect(result.text).toBe("Done.")
+    expect(requests).toHaveLength(4)
+    const tokenNotices = (req: ModelProviderRequest | undefined) =>
+      (req?.messages ?? []).filter(
+        (m) =>
+          m.role === ROLE.developer &&
+          m.arden_context_source === DEVELOPER_CONTEXT_SOURCE.tokenBudget
+      )
+    const timeNotices = (req: ModelProviderRequest | undefined) =>
+      (req?.messages ?? []).filter(
+        (m) =>
+          m.role === ROLE.developer && m.arden_context_source === DEVELOPER_CONTEXT_SOURCE.localTime
+      )
+    expect(tokenNotices(requests[0])).toHaveLength(1)
+    expect(tokenNotices(requests[1])).toHaveLength(1)
+    expect(tokenNotices(requests[2])).toHaveLength(2)
+    expect(tokenNotices(requests[3])).toHaveLength(3)
+    expect(String(tokenNotices(requests[3]).at(-1)?.content)).toContain("5% or less")
+    expect(timeNotices(requests[3])).toHaveLength(1)
+    expect(timeTick).toBe(1)
+  })
 })
