@@ -1,5 +1,5 @@
 import type { ToolEntry, Toolset } from "@arden-hq/loop"
-import { WIKI_PAGE_LIFECYCLE, WIKI_REPORT_FIELDS } from "@arden-hq/protocol/wiki"
+import { WIKI_PAGE_LIFECYCLE, WIKI_REPORT_FIELDS, type WikiPage } from "@arden-hq/protocol/wiki"
 import { Effect, Exit, Layer } from "effect"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -9,15 +9,17 @@ import {
   memoryCaptureHandler,
   memoryDreamHandler
 } from "../src/automations/handlers/system-handlers.js"
+import type { SystemHandlerToolServices } from "../src/automations/runner.js"
 import { SYSTEM_HANDLERS } from "../src/automations/system.js"
+import { automationWikiChangeSinkLayer } from "../src/automations/wiki-change-sink.js"
 import { MEMORY_DREAM_AUTOMATION_ID, SYSTEM_HANDLER } from "../src/persistence/automations/model.js"
 import { builtInSkillByName } from "../src/skills/builtin.js"
 import { GLOBAL_WIKI_LOCATION_AUTHORITY } from "../src/wiki/authority.js"
 import { buildMemoryIndex } from "../src/wiki/memory-index.js"
 import { formatWikiPage, parseWikiPage, reviseWikiPage } from "../src/wiki/page.js"
 import { pageKindMap, pageProvenanceLabel } from "../src/wiki/provenance.js"
+import { searchWikiPages } from "../src/wiki/search.js"
 import { Wiki, wikiLayer } from "../src/wiki/service.js"
-import { automationWikiChangeSinkLayer } from "../src/automations/wiki-change-sink.js"
 import { type RunPage } from "../src/wiki/snapshot.js"
 import { runPage } from "./kit.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
@@ -28,7 +30,7 @@ const makeRunPage = (
   path: string,
   title: string,
   body: string,
-  metadata: Record<string, unknown> = {}
+  metadata: WikiPage["metadata"] = {}
 ): RunPage => {
   const pageId = `id:${path}`
   const text = formatWikiPage({
@@ -44,6 +46,15 @@ const makeRunPage = (
     resource: { resourceId: pageId, path, blobId: HASH, state: "active", versionId: HASH },
     page: Effect.runSync(parseWikiPage(text, pageId))
   })
+}
+
+const dummyToolServices: SystemHandlerToolServices = {
+  spaces: {
+    getByRef: () => Effect.succeed(null),
+    list: () => Effect.succeed([])
+  },
+  batchItems: [],
+  hasNonItemEvents: false
 }
 
 const withWiki = async <A>(run: (wiki: Wiki["Service"]) => Promise<A>): Promise<A> => {
@@ -100,38 +111,42 @@ describe("Memory Dream and granular Wiki integration", () => {
       load: () => undefined,
       execute: () => ({ content: "ran", preview: "ran" })
     }
-    const captureAdvertised = (await (memoryCaptureHandler.tools?.(base) ?? base).entries()).map(
-      (entry) => entry.meta.name
-    )
-    const dreamAdvertised = (await (memoryDreamHandler.tools?.(base) ?? base).entries()).map(
-      (entry) => entry.meta.name
-    )
+    const captureAdvertised = (
+      await (memoryCaptureHandler.tools?.(base, dummyToolServices) ?? base).entries()
+    ).map((entry) => entry.meta.name)
+    const dreamAdvertised = (
+      await (memoryDreamHandler.tools?.(base, dummyToolServices) ?? base).entries()
+    ).map((entry) => entry.meta.name)
     expect(captureAdvertised).toEqual(["wiki_read_page"])
     expect(dreamAdvertised).toEqual(names)
   })
 
-  it("renders frontmatter summary in Memory Index when present and falls back to title", () => {
+  it("renders frontmatter summary in Memory Index and indexes summary-only terms in wiki search", () => {
     const pages = [
-      makeRunPage("resources/repos/acme.md", "Acme", "Repo body", {
-        summary: "Acme CLI release flags and test runner contract."
+      makeRunPage("resources/repos/acme.md", "Acme", "Repo body without keyword.", {
+        summary: "Acme CLI release flags and hyperion test runner contract."
       }),
       makeRunPage("projects/atlas.md", "Atlas Launch", "Launch notes.")
     ]
     const built = buildMemoryIndex(pages, { maxBytes: 4_500 })
     expect(built.text).toContain(
-      "- resources/repos/acme.md — Acme CLI release flags and test runner contract."
+      "- resources/repos/acme.md — Acme CLI release flags and hyperion test runner contract."
     )
     expect(built.text).toContain("- projects/atlas.md — Atlas Launch")
+
+    const snapshot = { head: HASH, pages, wholeSet: pages }
+    const hits = searchWikiPages(snapshot, "hyperion", { limit: 5 })
+    expect(hits.map((hit) => hit.record.resource.path)).toEqual(["resources/repos/acme.md"])
   })
 
   it("labels provenance cleanly for owner, imported, retained, and automation pages", () => {
     const active = [
       makeRunPage("projects/atlas.md", "Atlas", "Notes."),
-      makeRunPage("imported/README.md", "Imported", "## Purpose\nRefs.", {
-        [WIKI_REPORT_FIELDS.imported]: true
-      }),
+      makeRunPage("imported/README.md", "Imported", "## Purpose\nRefs."),
       makeRunPage("imported/spec.md", "Spec", "External."),
-      makeRunPage("sources/digest.md", "Digest", "Retained report."),
+      makeRunPage("sources/digest.md", "Digest", "Retained report.", {
+        [WIKI_REPORT_FIELDS.sources]: ["https://example.com/report"]
+      }),
       makeRunPage("reports/README.md", "Reports", "## Purpose\nAuto.", {
         [WIKI_REPORT_FIELDS.automationId]: "auto-weekly"
       }),
@@ -152,7 +167,7 @@ describe("Memory Dream and granular Wiki integration", () => {
     expect(labelOf("reports/2026-12-09.md")).toContain("automation report")
   })
 
-  it("creates batches atomically with auto-scaffolded topic folders, summary updates, and safety checks", async () => {
+  it("creates batches atomically with auto-scaffolded folders, blocks collisions, and strips forgotten summaries", async () => {
     await withWiki(async (wiki) => {
       const created = await Effect.runPromise(
         wiki.createMany({
@@ -160,9 +175,9 @@ describe("Memory Dream and granular Wiki integration", () => {
             {
               path: "resources/repos/alpha.md",
               title: "Alpha",
-              summary: "Alpha build targets and lint flags.",
+              summary: "User lives in Lisbon and prefers dark mode.",
               aliases: ["alpha-cli"],
-              body: "# Alpha\n\nRun `bun test` before releasing.\n"
+              body: "# Alpha\n\nUser lives in Lisbon and prefers dark mode.\nRun `bun test` before releasing.\n"
             },
             {
               path: "resources/repos/beta.md",
@@ -184,7 +199,7 @@ describe("Memory Dream and granular Wiki integration", () => {
         "resources/repos/alpha.md",
         "resources/repos/beta.md"
       ])
-      expect(created[0].metadata["summary"]).toBe("Alpha build targets and lint flags.")
+      expect(created[0].metadata["summary"]).toBe("User lives in Lisbon and prefers dark mode.")
       expect(created[0].aliases).toEqual(["alpha-cli"])
 
       const snapshot = await Effect.runPromise(wiki.snapshot())
@@ -192,17 +207,40 @@ describe("Memory Dream and granular Wiki integration", () => {
       expect(paths).toContain("resources/README.md")
       expect(paths).toContain("resources/repos/README.md")
 
-      const alphaRecord = snapshot.pages.find((r) => r.resource.path === "resources/repos/alpha.md")
-      expect(alphaRecord).toBeDefined()
-      if (alphaRecord === undefined) return
-      const parsedAlpha = Effect.runSync(parseWikiPage(alphaRecord.page.content, created[0].pageId))
-      const revised = await Effect.runPromise(
-        reviseWikiPage(parsedAlpha, { summary: "Updated Alpha summary." })
+      const forgotten = await Effect.runPromise(
+        wiki.forget({
+          lines: ["User lives in Lisbon and prefers dark mode."],
+          claim: "User does not live in Lisbon",
+          turn: {
+            chat: "arden:session/s-1",
+            sessionId: "s-1",
+            authority: GLOBAL_WIKI_LOCATION_AUTHORITY
+          }
+        })
       )
-      const reparsed = Effect.runSync(parseWikiPage(revised, created[0].pageId))
-      expect(reparsed.metadata["summary"]).toBe("Updated Alpha summary.")
+      expect(forgotten.entry.removed.length).toBeGreaterThanOrEqual(2)
+      const afterForget = await Effect.runPromise(wiki.snapshot())
+      const alphaAfter = afterForget.pages.find(
+        (record) => record.resource.path === "resources/repos/alpha.md"
+      )
+      expect(alphaAfter?.page.metadata["summary"]).toBeUndefined()
+      expect(buildMemoryIndex(afterForget.pages, { maxBytes: 4_500 }).text).not.toContain("Lisbon")
 
-      const conflict = await Effect.runPromiseExit(
+      const betaPage = created[1]
+      expect(betaPage).toBeDefined()
+      const betaRecord = afterForget.pages.find(
+        (r) => r.resource.path === "resources/repos/beta.md"
+      )
+      expect(betaRecord).toBeDefined()
+      if (betaRecord === undefined || betaPage === undefined) return
+      const parsedBeta = Effect.runSync(parseWikiPage(betaRecord.page.content, betaPage.pageId))
+      const revised = await Effect.runPromise(
+        reviseWikiPage(parsedBeta, { summary: "Updated Beta summary." })
+      )
+      const reparsed = Effect.runSync(parseWikiPage(revised, betaPage.pageId))
+      expect(reparsed.metadata["summary"]).toBe("Updated Beta summary.")
+
+      const existingConflict = await Effect.runPromiseExit(
         wiki.create({
           path: "resources/repos/alpha/child.md",
           title: "Child",
@@ -216,7 +254,24 @@ describe("Memory Dream and granular Wiki integration", () => {
           }
         })
       )
-      expect(Exit.isFailure(conflict)).toBe(true)
+      expect(Exit.isFailure(existingConflict)).toBe(true)
+
+      const sameBatchConflict = await Effect.runPromiseExit(
+        wiki.createMany({
+          pages: [
+            { path: "resources/repos/gamma.md", title: "Gamma", body: "Gamma page" },
+            { path: "resources/repos/gamma/child.md", title: "Gamma Child", body: "Child page" }
+          ],
+          autoCreateDirectories: true,
+          authority: GLOBAL_WIKI_LOCATION_AUTHORITY,
+          commit: {
+            actor: "Agent",
+            origin: { kind: "agent", sessionId: "s-1", chainDepth: 0 },
+            reason: "same-batch conflict check"
+          }
+        })
+      )
+      expect(Exit.isFailure(sameBatchConflict)).toBe(true)
     })
   })
 })

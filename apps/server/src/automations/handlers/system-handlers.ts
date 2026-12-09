@@ -810,7 +810,7 @@ export const memoryDreamHandler: SystemAutomationHandler<"memory_dream"> = {
     automationId: MEMORY_DREAM_AUTOMATION_ID,
     name: "Memory Dream",
     description:
-      "Reflect across recent chats during idle time to consolidate cross-session rules, prune stale Memory, and distill reusable Skills.",
+      "Reflect across recent chats nightly to consolidate cross-session rules, prune stale Memory, and prepare reusable patterns.",
     prompt: PROMPTS.memoryDream,
     handler: "memory_dream",
     triggers: [{ type: "time", schedule: { kind: "daily", at: "04:00", days: "daily" } }],

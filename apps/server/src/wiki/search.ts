@@ -158,11 +158,13 @@ interface PreparedPage {
   readonly record: PageRecord
   readonly pathRaw: string
   readonly titleRaw: string
+  readonly summaryRaw: string
   readonly aliasesRaw: string
   readonly bodyRaw: string
   readonly path: string
   readonly base: string
   readonly title: string
+  readonly summary: string
   readonly aliases: string
   readonly body: string
   readonly headings: string
@@ -557,6 +559,8 @@ const preparedPagesOf = (snapshot: Snapshot): ReadonlyArray<PreparedPage> => {
   const prepared = activeRunPages(snapshot.pages).map((record): PreparedPage => {
     const pathRaw = normalizeText(record.resource.path)
     const titleRaw = normalizeText(record.page.title)
+    const rawSummary = record.page.metadata["summary"]
+    const summaryRaw = typeof rawSummary === "string" ? normalizeText(rawSummary) : ""
     const aliasesRaw = record.page.aliases.map(normalizeText).join("\n")
     const bodyRaw = normalizeText(record.page.body)
     const path = pathRaw.toLowerCase()
@@ -565,11 +569,13 @@ const preparedPagesOf = (snapshot: Snapshot): ReadonlyArray<PreparedPage> => {
       record,
       pathRaw,
       titleRaw,
+      summaryRaw,
       aliasesRaw,
       bodyRaw,
       path,
       base: basenameOf(path),
       title: titleRaw.toLowerCase(),
+      summary: summaryRaw.toLowerCase(),
       aliases: aliasesRaw.toLowerCase(),
       body,
       headings: headingTextOf(body)
@@ -582,15 +588,18 @@ const preparedPagesOf = (snapshot: Snapshot): ReadonlyArray<PreparedPage> => {
 const scoreRegexPage = (page: PreparedPage, regex: RegExp): number => {
   const titleHits = countRegexMatches(page.titleRaw, regex)
   const pathHits = countRegexMatches(page.pathRaw, regex)
+  const summaryHits = page.summaryRaw.length > 0 ? countRegexMatches(page.summaryRaw, regex) : 0
   const aliasHits = page.aliasesRaw.length > 0 ? countRegexMatches(page.aliasesRaw, regex) : 0
   const bodyHits = countRegexMatches(page.bodyRaw, regex)
-  if (titleHits === 0 && pathHits === 0 && aliasHits === 0 && bodyHits === 0) return 0
+  if (titleHits === 0 && pathHits === 0 && summaryHits === 0 && aliasHits === 0 && bodyHits === 0)
+    return 0
   const headingHits =
     bodyHits > 0 && page.headings.length > 0 ? countRegexMatches(page.headings, regex) : 0
   return (
     titleHits * 25 +
     pathHits * 20 +
     aliasHits * 20 +
+    summaryHits * 15 +
     headingHits * 12 +
     (bodyHits > 0 ? 4 + Math.min(6, Math.log2(1 + bodyHits) * 2) : 0)
   )
@@ -614,7 +623,7 @@ const evaluateTermsPage = (
   page: PreparedPage,
   query: Extract<CompiledQuery, { readonly kind: "terms" }>
 ): TermEvaluation | undefined => {
-  const { path, base, title, aliases, body, headings } = page
+  const { path, base, title, summary, aliases, body, headings } = page
 
   let matchedTerms = 0
   let wordExactTerms = 0
@@ -626,18 +635,20 @@ const evaluateTermsPage = (
     const exactTitle = matchesTermExact(title, term)
     const exactBase = matchesTermExact(base, term)
     const exactPath = exactBase || matchesTermExact(path, term)
+    const exactSummary = summary.length > 0 && matchesTermExact(summary, term)
     const exactAliases = aliases.length > 0 && matchesTermExact(aliases, term)
     const exactBody =
       term.boundary !== undefined
         ? countTermOccurrences(body, term)
         : countSubstring(body, term.text)
 
-    if (exactTitle || exactPath || exactAliases || exactBody > 0) {
+    if (exactTitle || exactPath || exactSummary || exactAliases || exactBody > 0) {
       matchedTerms += 1
       exactTerms += 1
       if (
         (exactTitle && matchesWordExact(title, term)) ||
         (exactPath && matchesWordExact(path, term)) ||
+        (exactSummary && matchesWordExact(summary, term)) ||
         (exactAliases && matchesWordExact(aliases, term)) ||
         (exactBody > 0 && matchesWordExact(body, term))
       ) {
@@ -647,6 +658,7 @@ const evaluateTermsPage = (
       if (exactBase) rawScore += 22
       else if (exactPath) rawScore += 14
       if (exactAliases) rawScore += 20
+      if (exactSummary) rawScore += 15
       if (exactBody > 0) {
         if (headings.length > 0 && matchesTermExact(headings, term)) rawScore += 12
         rawScore += 4 + Math.min(6, Math.log2(1 + exactBody) * 2)
@@ -658,15 +670,17 @@ const evaluateTermsPage = (
       const stemTitle = matchesTermStem(title, term)
       const stemBase = matchesTermStem(base, term)
       const stemPath = stemBase || matchesTermStem(path, term)
+      const stemSummary = summary.length > 0 && matchesTermStem(summary, term)
       const stemAliases = aliases.length > 0 && matchesTermStem(aliases, term)
       const stemBody = countRegexSource(body, term.stemBoundary)
-      if (stemTitle || stemPath || stemAliases || stemBody > 0) {
+      if (stemTitle || stemPath || stemSummary || stemAliases || stemBody > 0) {
         matchedTerms += 1
         let stemScore = 0
         if (stemTitle) stemScore += 25
         if (stemBase) stemScore += 22
         else if (stemPath) stemScore += 14
         if (stemAliases) stemScore += 20
+        if (stemSummary) stemScore += 15
         if (stemBody > 0) {
           if (headings.length > 0 && matchesTermStem(headings, term)) stemScore += 12
           stemScore += 4 + Math.min(6, Math.log2(1 + stemBody) * 2)
@@ -685,6 +699,7 @@ const evaluateTermsPage = (
     if (
       title.includes(query.exactPhrase) ||
       path.includes(query.exactPhrase) ||
+      summary.includes(query.exactPhrase) ||
       aliases.includes(query.exactPhrase)
     )
       rawScore += 100

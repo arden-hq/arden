@@ -21,7 +21,7 @@ Never sample a small slice of history and generalize from it. Read the whole sco
 
 ## Phase 2: Byte-Bounded Parallel Cross-Session Reflection
 
-When there are multiple clusters or dozens of sessions, load `fan-out` and use `code_mode` (`parallel` with `research` `agent()` workers, or `spawn_agent` when `code_mode` is unavailable) to analyze every batch in parallel.
+When there are multiple clusters or dozens of sessions and parallel worker tools (`code_mode` or `spawn_agent`) are available in the current session, load `fan-out` and analyze batches in parallel. When running in a single-agent automation scope without worker tools, inspect the relevant sessions directly in bounded batches.
 
 - **Batch by size, not just by bucket:** Give each read-only worker at most ~60 KB of digest text and at most ~35-40 records. Split any large cluster (for example, 200 records) into multiple parallel batches and merge their findings in a reduce step. Ask each worker to key its findings by the exact **topic noun** (specific repo, service/tool, organization, person, or workflow), never by generic batch name. Never dump 100+ records into one worker or drop unread records to fit; pass a structured `schema` that returns findings plus any unread record IDs, and re-run unread IDs before moving to Phase 3.
 - **Outcome comparison (pass vs. fail, accepted vs. corrected):** Compare what succeeded against what failed or drew user/reviewer corrections. Identify the exact cause of each failure and the concrete rule, interface, or check that fixed it.
@@ -42,7 +42,7 @@ Before calling any Wiki write tool, draft a quick **Page Plan** grouping worker 
 
 ## Phase 4: Procedural Skill Distillation
 
-Load `skill-creator` and promote a workflow to a local Skill (`skill_create` / `skill_update`) only when independent evidence across multiple sessions shows it recurs and a step-by-step procedure is more valuable than a concise Wiki note:
+When `skill_create` / `skill_update` are available in the current session, load `skill-creator` and promote a workflow to a local Skill only when independent evidence across multiple sessions shows it recurs and a step-by-step procedure is more valuable than a concise Wiki note (in automated runs without Skill write tools, capture the procedure on a focused Wiki page instead):
 
 - State the exact trigger conditions and scope (when to use it and when not to).
 - Capture concrete decision branches, gates, validation checks, and known failure traps observed across runs.

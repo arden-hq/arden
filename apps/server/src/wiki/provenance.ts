@@ -1,3 +1,4 @@
+import { WIKI_REPORT_FIELDS } from "@arden-hq/protocol/wiki"
 import {
   markedProducer,
   PAGE_KIND,
@@ -7,6 +8,15 @@ import {
   type PageKind
 } from "./collections.js"
 import type { PageRecord } from "./snapshot.js"
+
+const hasReportMetadata = (record: PageRecord): boolean => {
+  const period = record.page.metadata[WIKI_REPORT_FIELDS.period]
+  const sources = record.page.metadata[WIKI_REPORT_FIELDS.sources]
+  return (
+    (typeof period === "string" && period.trim().length > 0) ||
+    (Array.isArray(sources) && sources.length > 0)
+  )
+}
 
 export const pageKindMap = (active: ReadonlyArray<PageRecord>): ReadonlyMap<string, PageKind> => {
   const folders = recordFolders(active)
@@ -31,7 +41,7 @@ export const pageProvenanceLabel = (record: PageRecord, kind: PageKind): string 
   const producer = markedProducer(record.page)
   if (producer !== undefined)
     return `automation report (producer: ${producer}; derived from recorded activity and external sources, not user-authored Memory)`
-  if (record.resource.path.toLowerCase().startsWith("sources/"))
-    return "retained report (sources/; derived evidence, not user-authored Memory)"
+  if (hasReportMetadata(record))
+    return "retained report (derived evidence, not user-authored Memory)"
   return "user-owned Memory page"
 }

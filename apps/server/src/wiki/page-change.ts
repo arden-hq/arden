@@ -467,6 +467,8 @@ export const makeWikiMutationMethods = (
           Effect.as({ pageId, path: entry.path, content })
         )
       })
+      if (new Set(planned.map((entry) => normal(entry.path))).size !== planned.length)
+        return yield* err("invalid", "A batch create names one page path twice")
       yield* changes.change(
         writerOf("create", input),
         Effect.fn("Wiki.planCreateMany")(function* (snapshot) {
@@ -495,7 +497,8 @@ export const makeWikiMutationMethods = (
                       record.resource.state === RESOURCE_STATE.active &&
                       record.page.lifecycle === WIKI_PAGE_LIFECYCLE.active &&
                       record.resource.path.toLowerCase() === sameNamePage
-                  )
+                  ) ||
+                  planned.some((other) => other.path.toLowerCase() === sameNamePage)
                 )
                   return yield* err(
                     "conflict",

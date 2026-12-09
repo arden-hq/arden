@@ -237,7 +237,12 @@ const forgetPlan = Effect.fn("Wiki.forgetPlan")(function* (
   for (const record of activeRunPages(snapshot.pages)) {
     const lines = record.page.body.split("\n")
     const kept = lines.filter((l) => !wanted.has(claimKey(l) ?? ""))
-    if (kept.length === lines.length) continue
+    const rawSummary =
+      typeof record.page.metadata["summary"] === "string"
+        ? record.page.metadata["summary"]
+        : undefined
+    const dropSummary = rawSummary !== undefined && wanted.has(claimKey(rawSummary) ?? "")
+    if (kept.length === lines.length && !dropSummary) continue
     const body = kept.join("\n")
     if (body.trim() === "")
       return yield* err(
@@ -247,8 +252,13 @@ const forgetPlan = Effect.fn("Wiki.forgetPlan")(function* (
       )
     for (const line of lines)
       if (wanted.has(claimKey(line) ?? "")) removed.push({ path: record.resource.path, line })
+    if (dropSummary && rawSummary !== undefined)
+      removed.push({ path: record.resource.path, line: rawSummary })
     changes.push({ path: record.resource.path, before: record.page.body, after: body })
-    const content = yield* reviseWikiPage(record.page, { body }).pipe(
+    const content = yield* reviseWikiPage(record.page, {
+      body,
+      ...(dropSummary ? { summary: "" } : {})
+    }).pipe(
       Effect.mapError((cause) =>
         err("invalid", `${record.resource.path} could not be rewritten.`, {
           pageId: record.page.pageId,

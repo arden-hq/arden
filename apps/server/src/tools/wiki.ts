@@ -1,7 +1,7 @@
 import type { ToolContext, ToolExecutionError } from "@arden-hq/loop"
 import { WIKI_PAGE_LIFECYCLE } from "@arden-hq/protocol/wiki"
 import { countOf } from "@arden-hq/std/count"
-import { clipLine, cutText } from "@arden-hq/std/text"
+import { clipLine, cutText, foldSpace } from "@arden-hq/std/text"
 import { Array as Arr, Effect, Option, Schema } from "effect"
 
 import {
@@ -25,7 +25,13 @@ import { WIKI_ERROR_REASON, WIKI_OPERATION, type WikiError } from "../wiki/error
 import { MAX_CLAIM_CHARS, claimKey, type RetractionChange } from "../wiki/forgotten.js"
 import { outsideEditNotice } from "../wiki/outside-edits.js"
 import { loadPageAges, PAGE_AGE_RULE } from "../wiki/page-age.js"
-import { ObservationPeriodSchema, nameKeys, normal, reviseWikiPage } from "../wiki/page.js"
+import {
+  ObservationPeriodSchema,
+  nameKeys,
+  normal,
+  pageAliases,
+  reviseWikiPage
+} from "../wiki/page.js"
 import { pageKindMap, pageProvenanceLabel } from "../wiki/provenance.js"
 import { Wiki } from "../wiki/service.js"
 import { activeRunPages, type PageRecord } from "../wiki/snapshot.js"
@@ -300,7 +306,7 @@ const makeWikiTools = ({
     discovery: "always_loaded",
     description:
       "Read the current body of one wiki page by exact path, paginated by line. A moved or merged path reads the page that replaced it. This read is what wiki_edit_page, wiki_move_page, wiki_archive_page, wiki_merge_page and wiki_restore_page require first. " +
-      "Before the body it lists page provenance (user-owned Memory vs imported/automation report), any observation period, producer and original source references; after the body it lists the Core Memory size limit when one applies and a README's child pages. " +
+      "Before the body it lists page provenance (user-owned Memory vs imported/automation report); after the body it lists any observation period, producer and original source references, the Core Memory size limit when one applies, and a README's child pages. " +
       `It also says when the page last changed. ${PAGE_AGE_RULE}`,
     parameters: params({
       path: WikiPathSchema,
@@ -356,17 +362,14 @@ const makeWikiTools = ({
               )
             )?.name
           : undefined
-      const header = [
-        provenance,
-        ...(outside === undefined ? [] : [outsideEditNotice(outside)]),
-        ...reportProvenanceLines(record, { producerName })
-      ]
+      const header = [provenance, ...(outside === undefined ? [] : [outsideEditNotice(outside)])]
       const status = [
         ...(record.resource.path === input.path ||
         nameKeys(record.resource.path).includes(normal(input.path))
           ? []
           : [`${input.path} now redirects here, to ${record.resource.path}.`]),
         ...(lastChanged === undefined ? [] : [lastChanged]),
+        ...reportProvenanceLines(record, { producerName }),
         ...(coreBudget === undefined
           ? []
           : [
@@ -504,10 +507,10 @@ const makeWikiTools = ({
         }
         const existingSummary =
           typeof existing.page.metadata["summary"] === "string"
-            ? existing.page.metadata["summary"].trim()
+            ? foldSpace(existing.page.metadata["summary"])
             : ""
-        const wantedSummary = entry.summary?.trim() ?? ""
-        const wantedAliases = entry.aliases ?? []
+        const wantedSummary = foldSpace(entry.summary ?? "")
+        const wantedAliases = pageAliases(entry.title, entry.aliases ?? []).names
         const sameAliases =
           existing.page.aliases.length === wantedAliases.length &&
           existing.page.aliases.every((alias, index) => alias === wantedAliases[index])
