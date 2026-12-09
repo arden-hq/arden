@@ -63,6 +63,7 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
     boot: {
       readonly arrivals?: () => ReadonlyArray<ChatSendInput>
       readonly acknowledgeArrival?: (arrival: ChatSendInput) => void
+      readonly userFacing?: boolean
     } = {}
   ): Layer.Layer<
     ChatMessage,
@@ -126,7 +127,10 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
         )
         const modelProvider = yield* ModelProviderService
         const chatRunner = chatRunnerSource(options, modelProvider)
-        const { scheduleNaming, scheduleRunPurpose } = yield* makeHelperJobs({ lifecycle })
+        const { scheduleNaming, scheduleRunPurpose } = yield* makeHelperJobs({
+          lifecycle,
+          ...(boot.userFacing === undefined ? {} : { userFacing: boot.userFacing })
+        })
 
         const { requestCancellation, cancelAgent, stopRuns } = makeCancellation({
           store,

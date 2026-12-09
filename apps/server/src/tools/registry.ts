@@ -67,7 +67,7 @@ import { skillGuard } from "../skills/guard.js"
 import { WorkflowHost } from "../workflows/host.js"
 import type { ScriptHost } from "../workflows/runtime/contract.js"
 import { makeApprovalGate } from "./approval-gate.js"
-import { isHostedToolDenied, makeToolApprovalPolicy, reachOf, toolRule } from "./approval-policy.js"
+import { makeToolApprovalPolicy, reachOf, toolRule } from "./approval-policy.js"
 import { canonicalSiteRuleTool } from "../execution/rules.js"
 import { approvalReviewAuthority } from "./approval-review-authority.js"
 import { makeApprovalReview } from "./approval-review.js"
@@ -566,26 +566,32 @@ export class ServerToolRegistry extends Context.Service<
           options.declareTree === true
             ? async () => {
                 const names = treeToolNames(current, scopes)
-                const treeTools = current.filter(
-                  (tool) =>
-                    names.has(tool.definition.name) &&
-                    !(omitTools?.has(tool.definition.name) ?? false)
-                )
-                const live = treeTools.some((tool) => tool.meta.hosted === true)
-                  ? await runEffect(
-                      approvalPolicy.live({ runId: run.runId, authority: run.authority })
-                    )
-                  : undefined
-                return treeTools
-                  .filter((tool) => live === undefined || !isHostedToolDenied(live, tool))
+                return current
+                  .filter(
+                    (tool) =>
+                      names.has(tool.definition.name) &&
+                      !(omitTools?.has(tool.definition.name) ?? false)
+                  )
                   .map((tool) => tool.entry(toolParametersJsonSchema, TOOL_DISPLAY_TITLE))
               }
             : guarded.entries
         return {
           toolset: {
             ...guarded,
-            entries: async () =>
-              applyToolCatalog(await declared(), { scopes: catalogScopes, tools: byName })
+            entries: async () => {
+              const [entries, runRules] = await Promise.all([
+                declared(),
+                runEffect(readRunRules(rules, run.authority))
+              ])
+              const allowed = entries.filter((entry) => {
+                const tool = byName.get(entry.meta.name)
+                return (
+                  tool === undefined ||
+                  toolRule({ rules: runRules }, tool.definition) !== PERMISSION_RULE_DECISION.never
+                )
+              })
+              return applyToolCatalog(allowed, { scopes: catalogScopes, tools: byName })
+            }
           },
           workflowHost: scriptHost
         }

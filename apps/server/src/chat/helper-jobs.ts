@@ -466,6 +466,7 @@ export interface HelperJobs {
 
 export const makeHelperJobs = Effect.fn("ChatMessage.helperJobs")(function* (input: {
   readonly lifecycle: Semaphore.Semaphore
+  readonly userFacing?: boolean
 }): Effect.fn.Return<
   HelperJobs,
   never,
@@ -505,7 +506,8 @@ export const makeHelperJobs = Effect.fn("ChatMessage.helperJobs")(function* (inp
     transcript
   })
   const naming = makeSessionNaming({ completion, sessions, store: sessionStore })
-  const unavailable = (): boolean => modelProvider.current() === undefined
+  const userFacing = input.userFacing ?? true
+  const unavailable = (): boolean => !userFacing || modelProvider.current() === undefined
 
   const scheduleNamingJob = (
     sessionId: string,

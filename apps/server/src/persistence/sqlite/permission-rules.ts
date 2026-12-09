@@ -640,6 +640,16 @@ export const makePermissionRules = ({
       writer
         .transact(saveRuleInTransaction(sql, input))
         .pipe(Effect.mapError(storage("save", "Could not save the permission rule"))),
+    saveMany: (inputs) =>
+      inputs.length === 0
+        ? Effect.void
+        : writer
+            .transact(
+              Effect.forEach(inputs, (input) => saveRuleInTransaction(sql, input), {
+                discard: true
+              })
+            )
+            .pipe(Effect.mapError(storage("save", "Could not save the permission rules"))),
     saveWords: (input) =>
       writer
         .transact(saveWordsInTransaction(sql, input))

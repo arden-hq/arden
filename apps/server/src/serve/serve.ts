@@ -392,18 +392,27 @@ const applySettings = async ({
   const offered = offeredTools(settings, catalog.tools)
   const toolsWithoutRule: Array<string> = []
   if (offered !== undefined) {
-    for (const tool of catalog.tools) {
-      const wanted = offered.has(tool.name)
-      if (
-        await rule(wanted ? PERMISSION_RULE_DECISION.allow : PERMISSION_RULE_DECISION.never, {
-          kind: PERMISSION_RULE_SUBJECT.tool,
-          tool: tool.name
-        })
-      )
-        continue
-      if (wanted && settings.tools !== undefined)
-        throw new SettingsError(`Tool always asks the owner: ${tool.name}`)
-      toolsWithoutRule.push(tool.name)
+    const entries = catalog.tools.map((tool) => ({
+      tool,
+      wanted: offered.has(tool.name)
+    }))
+    const batch = (await call(
+      `${permissionRoutes.rules}/batch`,
+      "POST",
+      JSON.stringify({
+        rules: entries.map(({ tool, wanted }) => ({
+          list: { kind: PERMISSION_RULE_LIST.global },
+          decision: wanted ? PERMISSION_RULE_DECISION.allow : PERMISSION_RULE_DECISION.never,
+          subject: { kind: PERMISSION_RULE_SUBJECT.tool, tool: tool.name }
+        }))
+      })
+    )) as { readonly skipped: ReadonlyArray<number> }
+    for (const index of batch.skipped) {
+      const entry = entries[index]
+      if (entry === undefined) continue
+      if (entry.wanted && settings.tools !== undefined)
+        throw new SettingsError(`Tool always asks the owner: ${entry.tool.name}`)
+      toolsWithoutRule.push(entry.tool.name)
     }
   }
   const subAgentLimits: IntelligenceSettingsPatch = (() => {

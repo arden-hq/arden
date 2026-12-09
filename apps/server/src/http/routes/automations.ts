@@ -101,8 +101,11 @@ export const automationRoutes = defineRoutes(
       },
       ({ params, query }, { store }) => store.history({ id: params.taskId, ...query })
     ),
-    r.get("/automations", { success: AutomationListSchema }, (_req, { store }) =>
-      store.list().pipe(Effect.map((automations) => ({ automations })))
+    r.get("/automations", { success: AutomationListSchema }, (_req, { store, runtime }) =>
+      runtime.awaitReady.pipe(
+        Effect.andThen(store.list()),
+        Effect.map((automations) => ({ automations }))
+      )
     ),
     r.post(
       "/automations",

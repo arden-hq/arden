@@ -10,6 +10,7 @@ import {
   McpTimeoutError,
   type McpFailureReason
 } from "../src/mcp/errors.js"
+import { listMcpTools } from "../src/mcp/catalog.js"
 import { nextConnectRetryMs } from "../src/mcp/runtime.js"
 import { McpStdioTransport, prepareMcpStdioLaunch } from "../src/mcp/transport.js"
 
@@ -151,8 +152,9 @@ describe("connect budget and retries", () => {
       phase: "starting" | "reconnecting",
       attempt: number,
       reason: McpFailureReason | undefined,
-      needsAuth = false
-    ) => nextConnectRetryMs({ phase, attempt, reason, needsAuth }) !== undefined
+      needsAuth = false,
+      transientHttp = false
+    ) => nextConnectRetryMs({ phase, attempt, reason, needsAuth, transientHttp }) !== undefined
 
     expect([
       retry("starting", 0, "exited_early"),
@@ -161,12 +163,59 @@ describe("connect budget and retries", () => {
       retry("starting", 0, "command_not_found"),
       retry("starting", 0, "not_executable"),
       retry("starting", 0, undefined),
+      retry("starting", 0, undefined, false, true),
+      retry("starting", 1, undefined, false, true),
+      retry("starting", 2, undefined, false, true),
+      retry("starting", 0, undefined, true, true),
       retry("reconnecting", 0, "exited_early"),
       retry("reconnecting", 1, undefined),
       retry("reconnecting", 2, "timeout"),
       retry("reconnecting", 3, "timeout"),
       retry("reconnecting", 0, "command_not_found"),
       retry("reconnecting", 0, undefined, true)
-    ]).toEqual([true, true, false, false, false, false, true, true, true, false, false, false])
+    ]).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false
+    ])
+  })
+
+  it("compiles MCP tool schemas that use OpenAPI nullable without type", async () => {
+    const tools = await listMcpTools(
+      {
+        listTools: async () => ({
+          tools: [
+            {
+              name: "calendar_action",
+              description: "Calendar action",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  title: { anyOf: [{ type: "string" }], nullable: true },
+                  extra: { nullable: true }
+                }
+              }
+            }
+          ]
+        })
+      },
+      { serverName: "world", serverTitle: "World" }
+    )
+    expect(tools).toHaveLength(1)
+    expect(tools[0]?.validate({ title: null, extra: "ok" }).valid).toBe(true)
+    expect(tools[0]?.validate({ title: "Meet" }).valid).toBe(true)
   })
 })

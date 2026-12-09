@@ -113,18 +113,17 @@ export const startConfiguredServer = (
     child.once("error", (cause) =>
       fail(new ConfiguredServerError("start", `Could not start the Arden server: ${cause.message}`))
     )
-    child.once("exit", (code) => {
+    child.once("exit", (code, signal) => {
       const said = lastWords
         .split("\n")
         .map((line) => line.trim())
         .filter((line) => line.startsWith("arden: "))
         .at(-1)
-      fail(
-        new ConfiguredServerError(
-          reasonOf(code),
-          said?.slice("arden: ".length) ?? `The Arden server exited with code ${code}`
-        )
-      )
+      const fallback =
+        signal !== null
+          ? `The Arden server exited on signal ${signal}`
+          : `The Arden server exited with code ${code}`
+      fail(new ConfiguredServerError(reasonOf(code), said?.slice("arden: ".length) ?? fallback))
     })
   })
 

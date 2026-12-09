@@ -811,8 +811,16 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
           ...(answerFixInHistory(input.messages, new Set(input.mintedMessageIds)).length > 0
             ? {}
             : {
-                checkFinalText: (text: string) =>
-                  answerBlockCorrection(text, (callId) => seenToolResult(seenMessages, callId))
+                checkFinalText: (text: string) => {
+                  if (text.length === 0) {
+                    return config.output === undefined
+                      ? "Your previous message had no visible reply. Write a direct final response to the user."
+                      : undefined
+                  }
+                  return answerBlockCorrection(text, (callId) =>
+                    seenToolResult(seenMessages, callId)
+                  )
+                }
               }),
           recoverToolCalls: async (calls) =>
             input.tools.recover(

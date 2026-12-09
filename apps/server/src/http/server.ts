@@ -256,7 +256,8 @@ const composeServer = (
       const boot = {
         arrivals: () => takeRestartNotices(root.dir),
         acknowledgeArrival: (arrival: { readonly sessionId: string; readonly clientId: string }) =>
-          acknowledgeTerminalNotice(terminalsFile(root.dir), arrival.sessionId, arrival.clientId)
+          acknowledgeTerminalNotice(terminalsFile(root.dir), arrival.sessionId, arrival.clientId),
+        userFacing: config.userFacing
       }
       if (options.runner !== undefined) return ChatMessage.layer({ runner: options.runner }, boot)
       return ChatMessage.layer(

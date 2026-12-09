@@ -159,4 +159,31 @@ describe("final text check", () => {
       rejected_message_ids: [firstAnswer.message_id]
     })
   })
+
+  it("checks an empty final answer so a blank turn can recover once", async () => {
+    const script = scripted(["", "recovered answer"])
+    const checked: string[] = []
+    const agent = makeAgent(
+      { model: "test-model" },
+      {
+        provider: script.provider,
+        toolset: emptyToolset,
+        hooks: {
+          checkFinalText: (text) => {
+            checked.push(text)
+            return text.length === 0 ? "Write a visible final reply." : undefined
+          }
+        }
+      }
+    )
+    let result: Result | undefined
+    for await (const event of agent.stream([{ role: ROLE.user, content: "answer" }])) {
+      if (!("_tag" in event)) result = event
+    }
+    const final = defined(result, "a terminal result")
+
+    expect(final.text).toBe("recovered answer")
+    expect(checked).toEqual([""])
+    expect(script.requests).toHaveLength(2)
+  })
 })

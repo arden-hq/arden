@@ -77,20 +77,59 @@ const reconnectDelayMs = (attempt: number): number =>
 
 const canReconnect = (attempt: number): boolean => attempt <= MAX_RECONNECT_ATTEMPTS
 
+const TRANSIENT_NETWORK_CODES = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EPIPE",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_SOCKET"
+])
+
+const isTransientHttpFailure = (cause: unknown): boolean => {
+  const status = httpStatusCode(cause)
+  if (status !== undefined) return status === 408 || status === 429 || status >= 500
+  if (cause instanceof Error) {
+    if (cause.name === "AbortError" || cause.name === "TimeoutError") return true
+    if (
+      cause.message.includes("fetch failed") ||
+      cause.message.includes("timed out") ||
+      cause.message.includes("Request timed out") ||
+      cause.message.includes("Connection closed")
+    )
+      return true
+    const nested = cause.cause
+    if (typeof nested === "object" && nested !== null && "code" in nested) {
+      const code = nested.code
+      if (typeof code === "string" && TRANSIENT_NETWORK_CODES.has(code)) return true
+    }
+  }
+  return false
+}
+
 export const nextConnectRetryMs = ({
   phase,
   attempt,
   reason,
-  needsAuth
+  needsAuth,
+  transientHttp = false
 }: {
   readonly phase: McpConnectPhase
   readonly attempt: number
   readonly reason: McpFailureReason | undefined
   readonly needsAuth: boolean
+  readonly transientHttp?: boolean
 }): number | undefined => {
   if (needsAuth || (reason !== undefined && !TRANSIENT.has(reason))) return undefined
-  if (phase === MCP_CONNECTION_STATUS.starting)
-    return attempt === 0 && reason !== undefined ? 1_000 : undefined
+  if (phase === MCP_CONNECTION_STATUS.starting) {
+    if (reason !== undefined) return attempt === 0 ? 1_000 : undefined
+    if (transientHttp) return attempt < 2 ? reconnectDelayMs(attempt + 1) : undefined
+    return undefined
+  }
   return attempt < MAX_RECONNECT_ATTEMPTS ? reconnectDelayMs(attempt + 1) : undefined
 }
 
@@ -572,10 +611,21 @@ export const makeMcpRuntime = ({
         phase: status,
         attempt: retryAttempt,
         reason: local?.reason,
-        needsAuth
+        needsAuth,
+        transientHttp: config.transport.type === MCP_TRANSPORT.http && isTransientHttpFailure(cause)
       })
       if (retryMs !== undefined) {
         const nextAttempt = retryAttempt + 1
+        Effect.runSync(
+          Effect.logWarning("MCP server connect failed, retrying").pipe(
+            Effect.annotateLogs({
+              server: config.name,
+              attempt: nextAttempt,
+              retryMs,
+              cause: errorMessage(cause)
+            })
+          )
+        )
         const retryTimer = after(retryMs, () => {
           void connect(latestConfig(config), { status, retryAttempt: nextAttempt }).catch(
             () => undefined

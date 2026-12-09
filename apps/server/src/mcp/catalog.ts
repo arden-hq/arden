@@ -9,7 +9,7 @@ import { currentMillis } from "../runtime/clock.js"
 import { mcpToolName } from "./naming.js"
 import { SafeMcpJsonSchemaValidator } from "./schema-validator.js"
 
-const LIST_TIMEOUT_MS = 30_000
+const LIST_TIMEOUT_MS = 60_000
 const MAX_LIST_PAGES = 100
 const MAX_TOOLS = 2_048
 const MAX_CURSOR_BYTES = 64 * 1_024
@@ -67,6 +67,65 @@ const checkedSchema = (
   return schema
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
+const hasNullBranch = (branches: ReadonlyArray<unknown>): boolean =>
+  branches.some(
+    (branch) =>
+      isRecord(branch) &&
+      (branch["type"] === "null" ||
+        (Array.isArray(branch["type"]) && branch["type"].includes("null")))
+  )
+
+const normalizeForAjv = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(normalizeForAjv)
+  if (!isRecord(value)) return value
+  const out: Record<string, unknown> = {}
+  for (const [key, entry] of Object.entries(value)) {
+    out[key] = normalizeForAjv(entry)
+  }
+  const hasType =
+    typeof out["type"] === "string" || (Array.isArray(out["type"]) && out["type"].length > 0)
+  const nullable = out["nullable"]
+  if (nullable === undefined) return out
+  if (!hasType) {
+    delete out["nullable"]
+    if (nullable === true) {
+      if (Array.isArray(out["anyOf"]) && !hasNullBranch(out["anyOf"])) {
+        out["anyOf"] = [...out["anyOf"], { type: "null" }]
+      } else if (Array.isArray(out["oneOf"]) && !hasNullBranch(out["oneOf"])) {
+        out["oneOf"] = [...out["oneOf"], { type: "null" }]
+      }
+    }
+    return out
+  }
+  const includesNull =
+    out["type"] === "null" || (Array.isArray(out["type"]) && out["type"].includes("null"))
+  if (includesNull && nullable === false) delete out["nullable"]
+  return out
+}
+
+const permissiveObjectValidator: JsonSchemaValidator<Readonly<Record<string, unknown>>> = (
+  input
+) =>
+  isRecord(input)
+    ? { valid: true, data: input, errorMessage: undefined }
+    : { valid: false, data: undefined, errorMessage: "data must be object" }
+
+const compileValidator = (
+  validator: SafeMcpJsonSchemaValidator,
+  schema: Readonly<Record<string, unknown>>
+): JsonSchemaValidator<Readonly<Record<string, unknown>>> => {
+  const normalized = normalizeForAjv(schema)
+  const candidate = isRecord(normalized) ? normalized : schema
+  try {
+    return validator.getValidator<Readonly<Record<string, unknown>>>(candidate)
+  } catch {
+    return permissiveObjectValidator
+  }
+}
+
 export const listMcpTools = async (
   client: Pick<Client, "listTools">,
   options: McpToolCatalogOptions
@@ -114,12 +173,11 @@ export const listMcpTools = async (
         title: (tool.title ?? tool.annotations?.title)?.slice(0, 512) ?? null,
         description: (tool.description ?? `MCP tool from ${options.serverName}`).slice(0, 32_768),
         inputSchema,
-        validate: validator.getValidator<Readonly<Record<string, unknown>>>(inputSchema),
+        validate: compileValidator(validator, inputSchema),
         ...(outputSchema === undefined
           ? {}
           : {
-              validateOutput:
-                validator.getValidator<Readonly<Record<string, unknown>>>(outputSchema),
+              validateOutput: compileValidator(validator, outputSchema),
               outputContract: sha256Hex(engineOrderedJson(outputSchema))
             }),
         contract: sha256Hex(engineOrderedJson({ inputSchema, hints, executionIdentity })),

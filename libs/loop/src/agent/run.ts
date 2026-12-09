@@ -760,11 +760,7 @@ const settleTextTurn = async (
   }
   if ((await drainPending(run)) > 0) return false
   const finalText = (message.content ?? "").trim()
-  if (
-    !state.finalTextChecked &&
-    finalText.length > 0 &&
-    wiring.hooks.checkFinalText !== undefined
-  ) {
+  if (!state.finalTextChecked && wiring.hooks.checkFinalText !== undefined) {
     state.finalTextChecked = true
     const correction = await hookCall("checkFinalText", () =>
       wiring.hooks.checkFinalText?.(finalText)

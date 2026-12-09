@@ -157,6 +157,9 @@ export class PermissionRules extends Context.Service<
       lists: ReadonlyArray<RuleList>
     ) => Effect.Effect<ReadonlyArray<PermissionRule>, PermissionRulesError>
     readonly save: (input: RuleInput) => Effect.Effect<PermissionRule, PermissionRulesError>
+    readonly saveMany: (
+      inputs: ReadonlyArray<RuleInput>
+    ) => Effect.Effect<void, PermissionRulesError>
     readonly saveWords: (input: WordsInput) => Effect.Effect<PermissionRule, PermissionRulesError>
     readonly change: (input: {
       readonly ruleId: string
