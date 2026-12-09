@@ -34,6 +34,7 @@ import {
 
 const ExpectedRevisionSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const ClaimRefSchema = Schema.String.check(Schema.isPattern(/^claim-(?:[0-9]+|[a-f0-9]{32})$/))
+const CLAIM_CHECK_CONCURRENCY = 6
 const REVISION_DESC =
   "Exact workspace revision: 0 for a fresh workspace, otherwise the revision reported by the latest claim tool result, claim_review, or the workspace revision line on a read result."
 
@@ -285,7 +286,7 @@ export const researchEvidenceTools = Effect.gen(function* () {
       name: "claim_check",
       discovery: { group: "research" },
       description:
-        "Independently check each selected evidence span against its claim in an isolated no-tool verifier. It makes one model call per evidence span, one after another, so many spans take a while. The caller cannot supply the verdict. Mixed and insufficient evidence remain explicit. Fails if the workspace revision changed.",
+        "Independently check each selected evidence span against its claim in an isolated no-tool verifier. Verifier calls run in parallel with bounded concurrency. The caller cannot supply the verdict. Mixed and insufficient evidence remain explicit. Fails if the workspace revision changed.",
       parameters: params({
         expected_revision: ExpectedRevisionSchema.annotate({
           description:
@@ -318,61 +319,60 @@ export const researchEvidenceTools = Effect.gen(function* () {
             "No source snapshots are attached to the selected claims. Record evidence first.",
             "Evidence required"
           )
-        const checks: Array<{
-          readonly claimRef: string
-          readonly snapshotRef: string
-          readonly evidenceRefs: ReadonlyArray<string>
-          readonly verdict: (typeof VerifierOutputSchema.Type)["verdict"]
-          readonly rationale: string
-          readonly verifierInputHash: string
-        }> = []
-        for (const item of prepared.items) {
-          const user = JSON.stringify({
-            claim: {
-              statement: item.claim.statement,
-              qualifiers: item.claim.qualifiers,
-              as_of: item.claim.asOf
+        const checks = await runTool(
+          Effect.forEach(
+            prepared.items,
+            (item) => {
+              const user = JSON.stringify({
+                claim: {
+                  statement: item.claim.statement,
+                  qualifiers: item.claim.qualifiers,
+                  as_of: item.claim.asOf
+                },
+                source: {
+                  snapshot_ref: item.snapshot.snapshotRef,
+                  locator: item.snapshot.locator,
+                  published_at: item.snapshot.publishedAt,
+                  selected_evidence_span: {
+                    evidence_ref: item.evidence.evidenceRef,
+                    start: item.evidence.start,
+                    end: item.evidence.end,
+                    text: item.evidence.excerpt
+                  }
+                }
+              })
+              return structured
+                .run({
+                  role: "helper",
+                  usage: {
+                    kind: "claim_check",
+                    owner: { type: "session", sessionId: ctx.run.sessionId }
+                  },
+                  system: VERIFIER_SYSTEM,
+                  user,
+                  output: VerifierOutputSchema,
+                  outputName: "claim_check",
+                  maxOutputTokens: 500,
+                  signal: ctx.signal
+                })
+                .pipe(
+                  Effect.map((verdict) => ({
+                    claimRef: item.claim.claimRef,
+                    snapshotRef: item.snapshot.snapshotRef,
+                    evidenceRefs: [item.evidence.evidenceRef],
+                    verdict: verdict.verdict,
+                    rationale: verdict.rationale,
+                    verifierInputHash: sha256Hex(
+                      JSON.stringify({ version: 1, system: VERIFIER_SYSTEM, user })
+                    )
+                  }))
+                )
             },
-            source: {
-              snapshot_ref: item.snapshot.snapshotRef,
-              locator: item.snapshot.locator,
-              published_at: item.snapshot.publishedAt,
-              selected_evidence_span: {
-                evidence_ref: item.evidence.evidenceRef,
-                start: item.evidence.start,
-                end: item.evidence.end,
-                text: item.evidence.excerpt
-              }
-            }
-          })
-          const verdict = await runTool(
-            structured.run({
-              role: "helper",
-              usage: {
-                kind: "claim_check",
-                owner: { type: "session", sessionId: ctx.run.sessionId }
-              },
-              system: VERIFIER_SYSTEM,
-              user,
-              output: VerifierOutputSchema,
-              outputName: "claim_check",
-              maxOutputTokens: 500,
-              signal: ctx.signal
-            }),
-            ctx.signal,
-            (failure: StructuredCompletionError) => toolFailure(failure, "Claim check unavailable")
-          )
-          checks.push({
-            claimRef: item.claim.claimRef,
-            snapshotRef: item.snapshot.snapshotRef,
-            evidenceRefs: [item.evidence.evidenceRef],
-            verdict: verdict.verdict,
-            rationale: verdict.rationale,
-            verifierInputHash: sha256Hex(
-              JSON.stringify({ version: 1, system: VERIFIER_SYSTEM, user })
-            )
-          })
-        }
+            { concurrency: CLAIM_CHECK_CONCURRENCY }
+          ),
+          ctx.signal,
+          (failure: StructuredCompletionError) => toolFailure(failure, "Claim check unavailable")
+        )
         const { receipt, host } = await runWrite(ctx, effects, input.expected_revision, (id) =>
           workspace.recordChecks({
             workspaceId: id,
