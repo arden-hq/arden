@@ -49,7 +49,7 @@ export const invalidateWatchedCalendarsCache = (accountId?: string): void => {
 export const hasReadyCalendar = (account: GoogleAccount): boolean =>
   accountReadyFor(account, "calendar")
 
-export const calendarItemAccount = (accountId: string, calendarId: string): string =>
+const calendarItemAccount = (accountId: string, calendarId: string): string =>
   calendarId === PRIMARY_CALENDAR ? accountId : `${accountId}:${calendarId}`
 
 const calendarIdFromCursorAccount = (accountId: string, cursorAccount: string): string => {

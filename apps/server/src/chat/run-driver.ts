@@ -144,7 +144,7 @@ const RUN_PURPOSE_CALL_TIMEOUT_MS = 10_000
 const RUN_PURPOSE_MAX_HISTORY_EXCHANGES = 24
 const RUN_PURPOSE_COMPLETED_TOOL_LIMIT = 8
 
-export interface RunPurposeToolCompletion {
+interface RunPurposeToolCompletion {
   readonly tool_id: string
   readonly name: string
   readonly is_error: boolean

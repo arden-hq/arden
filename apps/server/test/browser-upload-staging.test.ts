@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 
-import { disposeRetainedUploadFolders, stageUploadFiles } from "../src/tools/browser-support.js"
+import { disposeRetainedUploadFolders, stageUploadFiles } from "../src/tools/browser-upload.js"
 
 const exists = async (filePath: string): Promise<boolean> =>
   stat(filePath).then(

@@ -14,7 +14,7 @@ const jsonResponse = (body: unknown, init: ResponseInit = {}): Response =>
 
 describe("signal adapter edge-case regressions (Vercel, Stripe, GitLab, Sentry)", () => {
   it("Vercel tracks in-flight out-of-order deployments and paginates without advancing watermark prematurely", async () => {
-    const t0 = Date.parse("2026-12-07T10:00:00.000Z")
+    const t0 = Date.now() - 60_000
     const tSlowCreated = t0 + 1_000
     const tFastCreated = t0 + 5_000
     const tFastReady = t0 + 10_000

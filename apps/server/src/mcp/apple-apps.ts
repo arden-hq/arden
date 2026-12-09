@@ -105,7 +105,7 @@ export type AppleAppsStatusProbe = (options?: {
   readonly refresh?: boolean
 }) => Effect.Effect<AppleAppsLiveStatus>
 
-export const probeAppleAppsStatus = Effect.fn("AppleApps.probeStatus")(function* (
+const probeAppleAppsStatus = Effect.fn("AppleApps.probeStatus")(function* (
   options?: AppleAppsStatusProbeOptions
 ): Effect.fn.Return<AppleAppsLiveStatus> {
   const platform = options?.platform ?? process.platform

@@ -37,7 +37,7 @@ import type { ScriptAgentExecutionProfile } from "../workflows/runtime/contract.
 import { mcpToolProvider } from "../mcp/tool.js"
 import { browserPointerTools, browserProcedureTools, browserTools } from "./browser.js"
 import { browserTaskTools } from "./browser-task.js"
-import { browserUploadTools } from "./browser-support.js"
+import { browserUploadTools } from "./browser-upload.js"
 import { browserPermissionTools } from "./browser-permission.js"
 import { vaultTools } from "./vault.js"
 import { answerBlockTools, artifactTools, chatFilesTools } from "./artifacts.js"

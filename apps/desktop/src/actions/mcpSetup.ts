@@ -42,7 +42,7 @@ export const MCP_PRESET_CATEGORIES: ReadonlyArray<{
   { id: MCP_PRESET_CATEGORY.data, label: "Data & payments" }
 ];
 
-export const MCP_PRESET_CATEGORY_BY_ID: Record<McpPresetId, McpPresetCategory> = {
+const MCP_PRESET_CATEGORY_BY_ID: Record<McpPresetId, McpPresetCategory> = {
   cloudflare: MCP_PRESET_CATEGORY.engineering,
   github: MCP_PRESET_CATEGORY.engineering,
   gitlab: MCP_PRESET_CATEGORY.engineering,

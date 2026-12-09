@@ -62,7 +62,7 @@ import {
   type ConnectionsView
 } from "@/features/settings/lib/settingsTarget";
 import { useQuery } from "@tanstack/react-query";
-import { queryClient } from "@/lib/data/queryClient";
+import { cancelQueryLoad, queryClient } from "@/lib/data/queryClient";
 import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { useAfterLayout } from "@/lib/react/observeLayout";
@@ -158,7 +158,7 @@ export function ConnectionsTab(): React.JSX.Element {
   };
   const handleAppleAppsMutationStart = (): void => {
     appleAppsRevisionRef.current += 1;
-    void queryClient.cancelQueries({ queryKey: APPLE_APPS_QUERY_KEY });
+    void cancelQueryLoad(APPLE_APPS_QUERY_KEY);
   };
   const handleAppleAppsStateChange = (next: AppleAppsStateWire, app: AppleApp): void => {
     appleAppsRevisionRef.current += 1;

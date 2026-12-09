@@ -37,7 +37,7 @@ export class SignalFetchError extends Schema.TaggedError<SignalFetchError>()("Si
   cause: Schema.optionalKey(Schema.Defect())
 }) {}
 
-export type SignalTransportClass = "remote" | "local"
+type SignalTransportClass = "remote" | "local"
 
 export interface SignalPollPolicy {
   readonly transport: SignalTransportClass
@@ -57,7 +57,7 @@ export interface SignalTarget {
   readonly label: string
 }
 
-export interface SignalCursorState {
+interface SignalCursorState {
   readonly cursor: string | undefined
   readonly since: string | undefined
   readonly pollAfter: string | undefined
@@ -125,7 +125,7 @@ export type SignalItemFields = {
   readonly snippet: string
 }
 
-export interface SignalItemUrlContext {
+interface SignalItemUrlContext {
   readonly gmailAddresses: ReadonlyMap<string, string>
 }
 

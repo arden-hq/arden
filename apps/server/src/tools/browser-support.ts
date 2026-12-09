@@ -41,14 +41,6 @@ import { opt, readToolMeta, writeToolMeta } from "./tool-kit.js"
 
 export { ProfileRefSchema, TabRefSchema } from "../browser/service.js"
 export { atNodeRef, OriginSchema, originIssues, webUrl }
-export {
-  browserUploadTools,
-  disposeRetainedUploadFolders,
-  stageUploadFiles,
-  UploadFileRefSchema,
-  UploadParametersSchema,
-  type StagedUploadFiles
-} from "./browser-upload.js"
 
 export const browserReadMeta = <T extends Partial<ServerToolMetadataInput>>(
   meta: T & Pick<ServerToolMetadataInput, "display_name">

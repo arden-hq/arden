@@ -523,9 +523,11 @@ export const makePermissionStore = ({
                 AND approval.delivery_mode = 'pause' AND approval.kind = 'tool_approval'
                 AND approval.status = 'approved') AS approvals,
             CASE WHEN ${browserSite} = 1 THEN
-              (SELECT COUNT(*) FROM approval_reviews AS review
+              (SELECT COUNT(*) FROM chat_runs AS session_run
+                JOIN approval_reviews AS review ON review.run_id = session_run.run_id
                 JOIN tool_calls AS call ON call.run_id = review.run_id AND call.tool_call_id = review.tool_call_id
-                WHERE review.session_id = run.session_id
+                WHERE session_run.session_id = run.session_id
+                  AND review.session_id = run.session_id
                   AND review.tool_name IN ('browser_act', 'browser_steps')
                   AND review.decision = 'allow'
                   AND review.risk = 'low'

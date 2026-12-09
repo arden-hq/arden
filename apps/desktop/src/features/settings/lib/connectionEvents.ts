@@ -115,7 +115,7 @@ export function formatLastChecked(
   return `Checked ${Math.floor(delta / 86_400_000)} d ago`;
 }
 
-export function formatNextPollClock(timestamp: SignalTimestampWire): string | undefined {
+function formatNextPollClock(timestamp: SignalTimestampWire): string | undefined {
   if (timestamp.kind === SIGNAL_TIMESTAMP.none) return undefined;
   const at = Date.parse(timestamp.at);
   if (!Number.isFinite(at)) return undefined;
@@ -174,7 +174,7 @@ export type ConnectionEventActionError =
   | { readonly kind: "toggle"; readonly message: string }
   | { readonly kind: "check"; readonly message: string };
 
-export type ConnectionEventsBanner =
+type ConnectionEventsBanner =
   | { readonly kind: "none" }
   | { readonly kind: "rate_limit"; readonly title: string; readonly message: string }
   | {
@@ -184,12 +184,12 @@ export type ConnectionEventsBanner =
       readonly retryable: boolean;
     };
 
-export type ConnectionEventsFoot =
+type ConnectionEventsFoot =
   | { readonly kind: "none" }
   | { readonly kind: "note"; readonly text: string }
   | { readonly kind: "checked"; readonly label: string };
 
-export interface ConnectionEventRowModel {
+interface ConnectionEventRowModel {
   readonly eventType: ConnectionEventType;
   readonly label: string;
   readonly enabled: boolean;

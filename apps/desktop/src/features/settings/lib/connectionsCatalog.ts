@@ -19,7 +19,7 @@ export interface CatalogCategoryTab {
 
 const MIN_PRESETS_FOR_CATEGORY_TABS = 4;
 
-export function isPresetConnected(
+function isPresetConnected(
   preset: McpPreset,
   servers: ReadonlyArray<McpServer>,
   github: GitHubConnectionState | undefined

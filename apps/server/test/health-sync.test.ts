@@ -91,7 +91,7 @@ const toolContext = (): ToolContext<ServerRunContext> => ({
 
 describe("Apple Health sync persistence, route, relay command, and built-in tools", () => {
   it("runs migration 0226, upserts daily summaries idempotently, and deduplicates multi-device days by newest update", async () => {
-    expect(LATEST_SCHEMA_VERSION).toBe(226)
+    expect(LATEST_SCHEMA_VERSION).toBeGreaterThanOrEqual(226)
 
     const result = await withTempDatabase(
       Effect.gen(function* () {

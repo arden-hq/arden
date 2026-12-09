@@ -21,6 +21,3 @@ export const SIGNAL_ADAPTERS: { readonly [S in SignalSource]: SignalSourceAdapte
   stripe: stripeSignalAdapter,
   imessage: imessageSignalAdapter
 }
-
-export const signalAdapter = <S extends SignalSource>(source: S): SignalSourceAdapter<S> =>
-  SIGNAL_ADAPTERS[source]

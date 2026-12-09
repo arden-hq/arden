@@ -93,7 +93,7 @@ export const gmailThreadTarget = (threadId: string): EffectTarget => ({
   objectId: threadId
 })
 
-export const hasReadyGmail = (account: GoogleAccount): boolean =>
+const hasReadyGmail = (account: GoogleAccount): boolean =>
   account.authorizations.some(
     (auth) =>
       auth.service === GOOGLE_SERVICE_ID.gmail && auth.status === GOOGLE_AUTHORIZATION_STATUS.ready

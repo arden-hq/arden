@@ -247,7 +247,7 @@ export interface RunPurposeCompletedTool {
   readonly summary?: string
 }
 
-export interface RunPurposeExchange {
+interface RunPurposeExchange {
   readonly user: string
   readonly assistant: string
   readonly inputIds: ReadonlyArray<string>

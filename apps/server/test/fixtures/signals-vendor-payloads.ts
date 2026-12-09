@@ -84,7 +84,7 @@ export const SENTRY_POLL_ISSUES = [
 ] as const
 
 export const VERCEL_T0 = 1_765_100_000_000
-export const VERCEL_T1 = 1_765_100_120_000
+const VERCEL_T1 = 1_765_100_120_000
 export const VERCEL_T2 = 1_765_100_240_000
 
 export const VERCEL_BASELINE_RESPONSE = {
@@ -139,7 +139,7 @@ export const VERCEL_POLL_RESPONSE = {
 } as const
 
 export const STRIPE_U0 = 1_765_100_000
-export const STRIPE_U1 = 1_765_100_180
+const STRIPE_U1 = 1_765_100_180
 export const STRIPE_U2 = 1_765_100_240
 
 export const STRIPE_BASELINE_RESPONSE = {

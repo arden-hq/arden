@@ -82,7 +82,7 @@ import {
   type McpOAuthVault
 } from "./vault.js"
 
-export { makeGitHubOAuth, type GitHubOAuth } from "./github-oauth.js"
+export { makeGitHubOAuth } from "./github-oauth.js"
 
 type CreateInput = typeof McpCreateServerRequestSchema.Type
 type UpdateInput = typeof McpUpdateServerRequestSchema.Type

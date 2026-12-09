@@ -137,7 +137,7 @@ it("exchanges a PKCE-bound GitHub grant, refreshes it and retains access setting
     "X-MCP-Readonly": "true"
   })
   expect(setup.bodies[1]?.get("refresh_token")).toBe(REFRESH)
-  expect(await setup.github.token()).toBeUndefined()
+  expect(await setup.github.token()).toBe(REFRESHED)
   await setup.github.setReadOnly(false)
   const reread = makeGitHubConnection({
     vault: {

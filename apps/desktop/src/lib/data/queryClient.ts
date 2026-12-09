@@ -56,6 +56,11 @@ interface LatestLoad {
 let loadTurn = 0;
 const newestLoad = moduleState(() => new Map<string, LatestLoad>());
 
+export function cancelQueryLoad(queryKey: QueryKey): Promise<void> {
+  newestLoad().delete(hashKey(queryKey));
+  return queryClient.cancelQueries({ queryKey });
+}
+
 export function fetchLatestQuery<T>(
   queryKey: QueryKey,
   queryFn: (context: { readonly signal: AbortSignal }) => Promise<T>,

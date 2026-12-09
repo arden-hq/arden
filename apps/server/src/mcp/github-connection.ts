@@ -44,7 +44,7 @@ export interface McpTokenAuth {
   readonly identify: () => Promise<string>
 }
 
-export interface GitHubAccessToken {
+interface GitHubAccessToken {
   readonly token: string
   readonly source: "token" | "app"
 }

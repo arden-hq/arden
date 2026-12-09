@@ -15,7 +15,7 @@ export const isValidCalendarDay = (value: string): boolean => {
   )
 }
 
-export const CalendarDaySchema = Schema.String.check(
+const CalendarDaySchema = Schema.String.check(
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/),
   Schema.makeFilter((value) =>
     isValidCalendarDay(value) ? undefined : "must be a valid calendar day"
@@ -57,7 +57,7 @@ export const HealthWorkoutSchema = Schema.Struct({
 
 export type HealthWorkout = typeof HealthWorkoutSchema.Type
 
-export const HealthDailySummaryInputSchema = Schema.Struct({
+const HealthDailySummaryInputSchema = Schema.Struct({
   day: CalendarDaySchema,
   timezone: ShortIdSchema,
   steps: OptionalNonNegIntSchema,
@@ -110,8 +110,6 @@ export const HealthSyncPayloadSchema = Schema.Struct({
   synced_at: Schema.optionalKey(ShortIdSchema)
 })
 
-export type HealthSyncPayload = typeof HealthSyncPayloadSchema.Type
-
 export const MobileHealthSyncRequestSchema = Schema.Struct({
   device_id: ShortIdSchema,
   version: Schema.Literal(1),
@@ -120,14 +118,10 @@ export const MobileHealthSyncRequestSchema = Schema.Struct({
   synced_at: Schema.optionalKey(ShortIdSchema)
 })
 
-export type MobileHealthSyncRequest = typeof MobileHealthSyncRequestSchema.Type
-
 export const MobileHealthSyncResponseSchema = Schema.Struct({
   synced_days: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   last_synced_at: Schema.String
 })
-
-export type MobileHealthSyncResponse = typeof MobileHealthSyncResponseSchema.Type
 
 export class HealthStoreError extends Schema.TaggedError<HealthStoreError>()("HealthStoreError", {
   ...storeErrorFields({

@@ -92,7 +92,7 @@ export const BROWSER_AFTER_SETTLE = {
   load: "load",
   auto: "auto"
 } as const
-export const AfterSnapshotSchema = Schema.Struct({
+const AfterSnapshotSchema = Schema.Struct({
   mode: Schema.Literals(["interactive", "text"] as const),
   scope: opt(bounded(1_000)),
   depth: opt(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20 }))),

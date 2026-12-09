@@ -1,7 +1,7 @@
 import { Option, Predicate, Schema } from "effect"
 
 import { BROWSER_ACT_ACTION, BROWSER_DISPOSITION } from "../browser/service.js"
-import { atNodeRef, webUrl } from "./browser-support.js"
+import { atNodeRef, webUrl } from "./browser-parameters.js"
 import { opt } from "./tool-kit.js"
 
 const isAct = Schema.is(

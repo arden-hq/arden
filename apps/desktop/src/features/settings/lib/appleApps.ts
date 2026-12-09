@@ -29,13 +29,13 @@ import { formatLastChecked } from "@/features/settings/lib/connectionEvents";
 
 export const APPLE_APPS_QUERY_KEY = ["apple-apps"] as const;
 
-export interface AppleAppMeta {
+interface AppleAppMeta {
   readonly id: AppleApp;
   readonly title: string;
   readonly searchTerms: ReadonlyArray<string>;
 }
 
-export const APPLE_APP_META: Record<AppleApp, AppleAppMeta> = {
+const APPLE_APP_META: Record<AppleApp, AppleAppMeta> = {
   calendar: {
     id: APPLE_APP.calendar,
     title: "Calendar",
@@ -68,15 +68,13 @@ export interface AppleAppModeOption<T extends AppleAppMode = AppleAppMode> {
   readonly label: string;
 }
 
-export const APPLE_APP_FULL_MODE_OPTIONS: ReadonlyArray<AppleAppModeOption<AppleAppMode>> = [
+const APPLE_APP_FULL_MODE_OPTIONS: ReadonlyArray<AppleAppModeOption<AppleAppMode>> = [
   { value: APPLE_APP_MODE.off, label: "Off" },
   { value: APPLE_APP_MODE.read, label: "Read only" },
   { value: APPLE_APP_MODE.act, label: "Read and act" }
 ];
 
-export const APPLE_APP_CONTACTS_MODE_OPTIONS: ReadonlyArray<
-  AppleAppModeOption<AppleAppContactsMode>
-> = [
+const APPLE_APP_CONTACTS_MODE_OPTIONS: ReadonlyArray<AppleAppModeOption<AppleAppContactsMode>> = [
   { value: APPLE_APP_CONTACTS_MODE.off, label: "Off" },
   { value: APPLE_APP_CONTACTS_MODE.read, label: "Read only" }
 ];
@@ -180,12 +178,12 @@ export function deriveAppleAppsVisibility(
   return { kind: "apps", apps };
 }
 
-export type AppleAppsFdaBanner =
+type AppleAppsFdaBanner =
   | { readonly kind: "none" }
   | { readonly kind: "missing"; readonly title: string; readonly message: string }
   | { readonly kind: "reopen"; readonly title: string; readonly message: string };
 
-export interface AppleAppRowViewModel {
+interface AppleAppRowViewModel {
   readonly id: AppleApp;
   readonly title: string;
   readonly mode: AppleAppMode;
@@ -193,9 +191,9 @@ export interface AppleAppRowViewModel {
   readonly detail: string | undefined;
 }
 
-export type AppleMessagesFdaState = "granted" | "missing" | "reopen" | "unknown";
+type AppleMessagesFdaState = "granted" | "missing" | "reopen" | "unknown";
 
-export interface AppleMessagesEventViewModel {
+interface AppleMessagesEventViewModel {
   readonly visible: boolean;
   readonly fdaState: AppleMessagesFdaState;
   readonly checked: boolean;

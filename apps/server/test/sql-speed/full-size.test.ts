@@ -230,6 +230,8 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
       (id) => `/mobile/sessions/${id}/conversation`
     ),
     "/relay": ["/relay"],
+    "/apple-apps": ["/apple-apps"],
+    "/signals": ["/signals"],
     "/aside/status": ["/aside/status"],
     "/aside/events": ["/aside/events"]
   }

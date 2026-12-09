@@ -62,12 +62,12 @@ export const COMPACTION_SUMMARY_FAILURE = {
   incomplete: "incomplete"
 } as const
 
-export type CompactionSummaryFailureReason =
+type CompactionSummaryFailureReason =
   (typeof COMPACTION_SUMMARY_FAILURE)[keyof typeof COMPACTION_SUMMARY_FAILURE]
 
-export type CompactionAttemptMode = "cached" | "standalone" | "rewrite"
+type CompactionAttemptMode = "cached" | "standalone" | "rewrite"
 
-export class CompactionSummaryError extends Error {
+class CompactionSummaryError extends Error {
   readonly reason: CompactionSummaryFailureReason
   readonly mode: CompactionAttemptMode
   readonly finishReason: string | undefined

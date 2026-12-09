@@ -28,13 +28,12 @@ import {
   StepSchema,
   StepsParametersSchema
 } from "../src/tools/browser-parameters.js"
+import { learningOption, OUTCOME_UNKNOWN_PREVIEW } from "../src/tools/browser-support.js"
 import {
   browserUploadTools,
-  learningOption,
-  OUTCOME_UNKNOWN_PREVIEW,
   UploadFileRefSchema,
   UploadParametersSchema
-} from "../src/tools/browser-support.js"
+} from "../src/tools/browser-upload.js"
 import { browserTaskTools } from "../src/tools/browser-task.js"
 import { browserTools } from "../src/tools/browser.js"
 import { OUTPUT_SHAPES } from "../src/tools/code-mode-result.js"
