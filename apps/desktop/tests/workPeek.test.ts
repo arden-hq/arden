@@ -381,6 +381,7 @@ describe("what a peek covers", () => {
       message_count: 2,
       space: { kind: "none" },
       chat_model: { kind: "inherited" },
+      service_tier: { kind: "inherited" },
       session_type: "agent",
       origin_automation: { kind: "none" },
       parent: {

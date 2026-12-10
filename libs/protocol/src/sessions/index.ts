@@ -23,6 +23,8 @@ import {
   SessionLifecycleResponseSchema,
   StartOnboardingResponseSchema,
   UpdateSessionModelResponseSchema,
+  UpdateSessionServiceTierRequestSchema,
+  UpdateSessionServiceTierResponseSchema,
   MoveSessionToSpaceRequestSchema,
   RenameSessionRequestSchema,
   RevertSessionRequestSchema,
@@ -40,6 +42,7 @@ import {
   type SessionExportFormat,
   type SessionListFilter,
   type SessionListPage,
+  type SessionServiceTier,
   type SessionSpace,
   type SessionTarget,
   type SessionTriageAction
@@ -56,6 +59,10 @@ export const sessionDecoders = {
   branchResponse: decoderFor(BranchSessionResponseSchema, "Invalid branch-session response"),
   renameResponse: decoderFor(RenameSessionResponseSchema, "Invalid rename-session response"),
   modelResponse: decoderFor(UpdateSessionModelResponseSchema, "Invalid session-model response"),
+  serviceTierResponse: decoderFor(
+    UpdateSessionServiceTierResponseSchema,
+    "Invalid session-service-tier response"
+  ),
   clearResponse: decoderFor(ClearSessionResponseSchema, "Invalid clear-session response"),
   revertResponse: decoderFor(RevertSessionResponseSchema, "Invalid revert-session response"),
   moveResponse: decoderFor(MoveSessionToSpaceResponseSchema, "Invalid move-session response"),
@@ -80,6 +87,10 @@ const modelRequest = strictEncoderFor(
   UpdateSessionModelRequestSchema,
   "Invalid session-model request"
 )
+const serviceTierRequest = strictEncoderFor(
+  UpdateSessionServiceTierRequestSchema,
+  "Invalid session-service-tier request"
+)
 const clearRequest = strictEncoderFor(ClearSessionRequestSchema, "Invalid clear-session request")
 const triageActionRequest = strictEncoderFor(
   SessionTriageActionRequestSchema,
@@ -95,6 +106,8 @@ export const sessionRequests = {
   branch: strictEncoderFor(BranchSessionRequestSchema, "Invalid branch-session request"),
   rename: (name: string): string => renameRequest({ name }),
   setModel: (chatModel: SessionChatModel): string => modelRequest({ chat_model: chatModel }),
+  setServiceTier: (serviceTier: SessionServiceTier): string =>
+    serviceTierRequest({ service_tier: serviceTier }),
   clear: (target: SessionTarget): string => clearRequest({ target }),
   revert: strictEncoderFor(RevertSessionRequestSchema, "Invalid revert-session request"),
   moveToSpace: (space: SessionSpace): string => moveRequest({ space }),
@@ -191,6 +204,7 @@ export const sessionRoutes = {
   item: sessionRoute("", "Invalid session route"),
   branch: sessionRoute("/branch", "Invalid session-branch route"),
   model: sessionRoute("/model", "Invalid session-model route"),
+  serviceTier: sessionRoute("/service-tier", "Invalid session-service-tier route"),
   moveToSpace: sessionRoute("/space", "Invalid move-session route"),
   export: (sessionId: string, format: SessionExportFormat): string =>
     exportRoute({ sessionId, format }),

@@ -184,6 +184,7 @@ test("reopening a Space keeps the continuity lane ready on first render while re
         message_count: 1,
         space: { kind: "space", space_id: spaceId },
         chat_model: { kind: "inherited" },
+        service_tier: { kind: "inherited" },
         session_type: "chat",
         origin_automation: { kind: "none" },
         parent: { kind: "none" },

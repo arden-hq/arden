@@ -15,6 +15,7 @@ import {
 } from "@arden-hq/protocol/effect/events"
 import { DateTime, Effect, Schema, Stream } from "effect"
 import { SESSION_RUN } from "@arden-hq/protocol/sessions"
+import type { ServiceTier } from "@arden-hq/protocol/models"
 import { SessionListItemSchema } from "@arden-hq/protocol/effect/sessions"
 import { SqlClient } from "effect/unstable/sql"
 import {
@@ -66,6 +67,7 @@ import {
   sessionOrigin,
   sessionParent,
   sessionRun,
+  sessionServiceTier,
   sessionSpace,
   sessionTriage,
   threadSource
@@ -105,6 +107,7 @@ interface SessionListRow extends ParentStepRow {
   readonly message_count: number
   readonly space_id: string | null
   readonly chat_model: string | null
+  readonly service_tier: ServiceTier | null
   readonly session_type: string | null
   readonly origin_automation_id: string | null
   readonly parent_session_id: string | null
@@ -132,7 +135,7 @@ const loadSessionSnapshot = Effect.fn("SessionLifecycleEvents.loadSessionSnapsho
     const [row] = yield* sql<SessionListRow>`
       SELECT s.session_id, s.public_ref, s.started_at, s.last_activity,
              s.last_accessed_at, s.name, s.visible_message_count AS message_count, s.space_id,
-             s.chat_model, s.session_type, s.origin_automation_id, s.parent_session_id,
+             s.chat_model, s.service_tier, s.session_type, s.origin_automation_id, s.parent_session_id,
              s.parent_run_id, s.parent_tool_call_id, s.parent_message_id, s.has_unread,
              json_extract(s.metadata, '$.triage') AS triage_json,
              json_extract(s.metadata, '$.fork') AS fork_json,
@@ -183,6 +186,7 @@ const loadSessionSnapshot = Effect.fn("SessionLifecycleEvents.loadSessionSnapsho
       message_count: row.message_count,
       space: sessionSpace(row.space_id),
       chat_model: sessionChatModel(row.chat_model),
+      service_tier: sessionServiceTier(row.service_tier),
       session_type: row.session_type ?? "chat",
       origin_automation: originAutomation(row.origin_automation_id),
       parent: sessionParent({

@@ -24,6 +24,7 @@ import {
   sessionOrigin,
   sessionParent,
   sessionRun,
+  sessionServiceTier,
   sessionSpace,
   sessionSummary,
   sessionTriage,
@@ -40,6 +41,7 @@ const storedSessionToWire = (session: StoredSession, step: SessionParentStep) =>
   message_count: session.messageCount,
   space: sessionSpace(session.spaceId),
   chat_model: sessionChatModel(session.chatModel),
+  service_tier: sessionServiceTier(session.serviceTier),
   session_type: session.sessionType,
   origin_automation: originAutomation(session.originAutomationId),
   parent: sessionParent({

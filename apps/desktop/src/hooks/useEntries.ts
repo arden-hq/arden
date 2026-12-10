@@ -2,10 +2,11 @@ import {
   MODEL_SETTINGS_CHANGE,
   MODEL_TARGET,
   REASONING_TARGET,
+  SERVICE_TIER,
   SERVICE_TIER_TARGET,
   type ElevatedServiceTier
 } from "@arden-hq/protocol/models";
-import { modelIdOf } from "@arden-hq/protocol/sessions";
+import { modelIdOf, SESSION_SERVICE_TIER, serviceTierIdOf } from "@arden-hq/protocol/sessions";
 import { attempt } from "@arden-hq/std/attempt";
 import { requestTerminalToggle } from "@/stores/terminal-input";
 import { viewState } from "@/stores/view";
@@ -45,7 +46,12 @@ import {
 import { getState, useStore } from "@/stores";
 import { refreshSessionSync } from "@/session-sync/client";
 import { archiveSession, confirmArchiveChat } from "@/actions/session-archive";
-import { askToRenameChat, branchAtMessage, setChatModel } from "@/actions/sessions";
+import {
+  askToRenameChat,
+  branchAtMessage,
+  setChatModel,
+  setChatServiceTier
+} from "@/actions/sessions";
 import { confirmWithOwner } from "@/lib/desktop/ask";
 import { createSpace } from "@/actions/spaces/effects";
 import {
@@ -105,6 +111,10 @@ export function useEntries(): CommandEntry[] {
     const session = s.currentSessionId ? sessionById(s.sessions, s.currentSessionId) : undefined;
     return session === undefined ? undefined : (modelIdOf(session.chat_model) ?? undefined);
   });
+  const sessionServiceTier = useStore((s) => {
+    const session = s.currentSessionId ? sessionById(s.sessions, s.currentSessionId) : undefined;
+    return session === undefined ? null : serviceTierIdOf(session.service_tier);
+  });
   const currentChatModel = sessionChatModel ?? defaultChatModel;
 
   return useMemo(() => {
@@ -132,16 +142,21 @@ export function useEntries(): CommandEntry[] {
           }
         ]);
       const applySpeed = (model: string, tier: ElevatedServiceTier | null) =>
-        updateModelSettingsOptimistic([
-          {
-            kind: MODEL_SETTINGS_CHANGE.modelServiceTier,
-            modelId: model,
-            serviceTier:
-              tier === null
-                ? { kind: SERVICE_TIER_TARGET.default }
-                : { kind: SERVICE_TIER_TARGET.tier, tier }
-          }
-        ]);
+        currentSessionId
+          ? setChatServiceTier(currentSessionId, {
+              kind: SESSION_SERVICE_TIER.pinned,
+              service_tier: tier ?? SERVICE_TIER.standard
+            })
+          : updateModelSettingsOptimistic([
+              {
+                kind: MODEL_SETTINGS_CHANGE.modelServiceTier,
+                modelId: model,
+                serviceTier:
+                  tier === null
+                    ? { kind: SERVICE_TIER_TARGET.default }
+                    : { kind: SERVICE_TIER_TARGET.tier, tier }
+              }
+            ]);
       entries.push({
         id: "suggested:model",
         section: "suggested",
@@ -177,7 +192,15 @@ export function useEntries(): CommandEntry[] {
         });
       }
       if (currentOption !== undefined && currentOption.serviceTiers.length > 1) {
-        const currentSpeed = speedsByModel[currentOption.id] ?? null;
+        let currentSpeed: ElevatedServiceTier | null = null;
+        if (sessionServiceTier === null) {
+          currentSpeed = speedsByModel[currentOption.id] ?? null;
+        } else if (
+          sessionServiceTier !== SERVICE_TIER.standard &&
+          currentOption.serviceTiers.includes(sessionServiceTier)
+        ) {
+          currentSpeed = sessionServiceTier;
+        }
         entries.push({
           id: "suggested:speed",
           section: "suggested",
@@ -512,6 +535,7 @@ export function useEntries(): CommandEntry[] {
     serverModels,
     reasoningByModel,
     serviceTierByModel,
+    sessionServiceTier,
     currentChatModel,
     approvalMode,
     permissionLock,

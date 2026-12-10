@@ -5,7 +5,8 @@ import type {
   ModelResetScope,
   ModelRole,
   ModelSettings,
-  ModelSettingsPatch
+  ModelSettingsPatch,
+  ServiceTier
 } from "@arden-hq/protocol/models"
 import type { CONTEXT_LIMIT, HistoryResponse } from "@arden-hq/protocol/chat"
 
@@ -21,6 +22,7 @@ export type ModelStoreOperation =
   | "patch"
   | "reset"
   | "set_session_model"
+  | "set_session_service_tier"
   | "selection"
   | "context_budget"
 
@@ -32,6 +34,7 @@ export class ModelStoreError extends Schema.TaggedError<ModelStoreError>()("Mode
       "patch",
       "reset",
       "set_session_model",
+      "set_session_service_tier",
       "selection",
       "context_budget"
     ],
@@ -49,6 +52,12 @@ export interface ModelContextBudgetInput {
 export interface SessionModelSelection extends ModelAssignment {
   readonly sessionId: string
   readonly overrideModelId: string | null
+  readonly overrideServiceTier: ServiceTier | null
+}
+
+export interface SessionServiceTierSelection extends ModelAssignment {
+  readonly sessionId: string
+  readonly overrideServiceTier: ServiceTier | null
 }
 
 export interface ModelSettingsSnapshot {
@@ -74,6 +83,10 @@ export class ModelStore extends Context.Service<
       sessionId: string,
       modelId: string | null
     ) => Effect.Effect<SessionModelSelection, ModelStoreError>
+    readonly setSessionServiceTier: (
+      sessionId: string,
+      serviceTier: ServiceTier | null
+    ) => Effect.Effect<SessionServiceTierSelection, ModelStoreError>
     readonly roleSelection: (role: ModelRole) => Effect.Effect<ModelAssignment, ModelStoreError>
     readonly selection: (sessionId: string) => Effect.Effect<ModelAssignment, ModelStoreError>
     readonly contextBudget: (

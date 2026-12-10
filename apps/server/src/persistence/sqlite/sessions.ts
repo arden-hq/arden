@@ -6,6 +6,7 @@ import {
   SessionTypeSchema
 } from "@arden-hq/protocol/effect/common"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { ServiceTierSchema } from "@arden-hq/protocol/models"
 import {
   SESSION_LIST_SCOPE,
   SESSION_LIST_SORT,
@@ -100,6 +101,7 @@ const storedSessionColumns = {
   message_count: count,
   space_id: nullableText,
   chat_model: nullableText,
+  service_tier: Schema.NullOr(ServiceTierSchema),
   origin_automation_id: nullableText,
   parent_session_id: nullableText,
   parent_run_id: nullableText,
@@ -159,6 +161,7 @@ const storedSession = (
   messageCount: row.message_count,
   spaceId: row.space_id ?? undefined,
   chatModel: row.chat_model ?? undefined,
+  serviceTier: row.service_tier ?? undefined,
   sessionType,
   originAutomationId: row.origin_automation_id ?? undefined,
   parentSessionId: row.parent_session_id ?? undefined,
@@ -288,7 +291,7 @@ const makeSessionListing = ({
     const rows = yield* reader<SessionListRow>`
       SELECT s.session_id, s.public_ref, s.started_at, s.last_activity,
              s.last_accessed_at, s.name,
-             s.visible_message_count AS message_count, s.space_id, s.chat_model,
+             s.visible_message_count AS message_count, s.space_id, s.chat_model, s.service_tier,
              s.session_type, s.origin_automation_id, s.parent_session_id,
              s.parent_run_id, s.parent_tool_call_id, s.parent_message_id,
              s.has_unread, s.archived_at,
@@ -367,7 +370,7 @@ const makeSessionListing = ({
     const rows = yield* reader<ArchivedSessionRow>`
       SELECT session_id, public_ref, started_at, last_activity, last_accessed_at,
              name, archived_at, visible_message_count AS message_count,
-             space_id, chat_model, session_type, origin_automation_id,
+             space_id, chat_model, service_tier, session_type, origin_automation_id,
              parent_session_id, parent_run_id, parent_tool_call_id, parent_message_id,
              ${reader.literal(parentTurnIdQuery("sessions"))} AS parent_turn_id,
              (SELECT message.search_text FROM session_messages AS message

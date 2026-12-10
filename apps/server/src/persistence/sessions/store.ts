@@ -2,6 +2,7 @@ import type { MutationOperationIdentity } from "../tools/mutation-receipt.js"
 import type { RecordedHistoryInput, RecordedHistoryPage, RecordedHistoryError } from "../history.js"
 import { storeErrorFields } from "../errors.js"
 import type { RuntimeRunStatus, SessionPresentation } from "@arden-hq/protocol"
+import type { ServiceTier } from "@arden-hq/protocol/models"
 import type { SessionParentStep, SessionType } from "@arden-hq/protocol/sessions"
 import { Context, Effect, Schema } from "effect"
 import type { StoredFork } from "./fork.js"
@@ -66,6 +67,7 @@ export interface StoredSession {
   readonly messageCount: number
   readonly spaceId: string | undefined
   readonly chatModel: string | undefined
+  readonly serviceTier: ServiceTier | undefined
   readonly sessionType: SessionType
   readonly originAutomationId: string | undefined
   readonly parentSessionId: string | undefined

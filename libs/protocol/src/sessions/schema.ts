@@ -21,6 +21,7 @@ import {
   SessionNameSchema,
   SessionOriginSchema,
   SessionParentSchema,
+  SessionServiceTierSchema,
   SessionSpaceInputSchema,
   SessionSpaceSchema
 } from "./state-schema.js"
@@ -229,7 +230,17 @@ export const UpdateSessionModelRequestSchema = Schema.Struct({
 export const UpdateSessionModelResponseSchema = withExtras({
   session_id: Schema.NonEmptyString,
   chat_model: SessionChatModelSchema,
+  service_tier: SessionServiceTierSchema,
   context_budget: ContextBudgetSnapshotSchema
+})
+
+export const UpdateSessionServiceTierRequestSchema = Schema.Struct({
+  service_tier: SessionServiceTierSchema
+})
+
+export const UpdateSessionServiceTierResponseSchema = withExtras({
+  session_id: Schema.NonEmptyString,
+  service_tier: SessionServiceTierSchema
 })
 
 const ArchivedSessionSchema = withExtras({

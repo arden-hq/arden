@@ -10,7 +10,8 @@ import {
   createSessionApi,
   exportSessionApi,
   renameSessionApi,
-  setSessionModelApi
+  setSessionModelApi,
+  setSessionServiceTierApi
 } from "@/api/sessions";
 import {
   BRANCH_REQUEST,
@@ -20,7 +21,8 @@ import {
   SESSION_ORIGIN,
   SESSION_SPACE,
   spaceIdOf,
-  type SessionChatModel
+  type SessionChatModel,
+  type SessionServiceTier
 } from "@arden-hq/protocol/sessions";
 import type { SessionListItem } from "@/api/types";
 import { getState, setState } from "@/stores";
@@ -228,7 +230,26 @@ export const setChatModel = (sessionId: string, model: string): Promise<void> =>
   mutateSessionRow(
     sessionId,
     { chat_model: { kind: SESSION_MODEL.pinned, model_id: model } satisfies SessionChatModel },
-    () => setSessionModelApi(sessionId, { kind: SESSION_MODEL.pinned, model_id: model })
+    async () => {
+      const updated = await setSessionModelApi(sessionId, {
+        kind: SESSION_MODEL.pinned,
+        model_id: model
+      });
+      const s = getState();
+      s.setSessions(
+        s.sessions.map((sess) =>
+          sess.session_id === sessionId ? { ...sess, service_tier: updated.service_tier } : sess
+        )
+      );
+    }
+  );
+
+export const setChatServiceTier = (
+  sessionId: string,
+  serviceTier: SessionServiceTier
+): Promise<void> =>
+  mutateSessionRow(sessionId, { service_tier: serviceTier }, () =>
+    setSessionServiceTierApi(sessionId, serviceTier)
   );
 
 export function toggleSessionPin(sessionId: string): void {

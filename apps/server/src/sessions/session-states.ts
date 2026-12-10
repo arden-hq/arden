@@ -1,7 +1,14 @@
 import { LINK, type LinkedAutomation, type RuntimeRunStatus } from "@arden-hq/protocol"
 import type { RunActivity } from "@arden-hq/protocol/chat"
+import type { ServiceTier } from "@arden-hq/protocol/models"
 import { isActiveRunStatus } from "@arden-hq/protocol/runs"
-export { modelIdOf, nameText, runIsActive, spaceIdOf } from "@arden-hq/protocol/sessions"
+export {
+  modelIdOf,
+  nameText,
+  runIsActive,
+  serviceTierIdOf,
+  spaceIdOf
+} from "@arden-hq/protocol/sessions"
 import {
   ACTIVITY_TEXT,
   AGENT_WORKSPACE,
@@ -14,6 +21,7 @@ import {
   SESSION_ORIGIN,
   SESSION_PARENT,
   SESSION_RUN,
+  SESSION_SERVICE_TIER,
   SESSION_SPACE,
   SESSION_SUMMARY,
   SESSION_TRIAGE_STATE,
@@ -29,6 +37,7 @@ import {
   type SessionParent,
   type SessionParentStep,
   type SessionRun,
+  type SessionServiceTier,
   type SessionSpace,
   type SessionSummary,
   type SessionThreadSource,
@@ -52,6 +61,11 @@ export const sessionChatModel = (modelId: string | Absent): SessionChatModel =>
   modelId === null || modelId === undefined
     ? { kind: SESSION_MODEL.inherited }
     : { kind: SESSION_MODEL.pinned, model_id: modelId }
+
+export const sessionServiceTier = (tier: ServiceTier | Absent): SessionServiceTier =>
+  tier === null || tier === undefined
+    ? { kind: SESSION_SERVICE_TIER.inherited }
+    : { kind: SESSION_SERVICE_TIER.pinned, service_tier: tier }
 
 export const sessionOrigin = (
   origin:

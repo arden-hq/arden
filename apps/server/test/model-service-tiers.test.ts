@@ -6,10 +6,10 @@ import {
   mapSettings,
   ModelSettingsResponseSchema
 } from "@arden-hq/protocol/models"
-import { Result, Schema } from "effect"
+import { Effect, Layer, Result, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { modelSettingsResponse } from "../src/http/routes/models.js"
-import type { ModelHost } from "../src/models/host.js"
+import { MODEL_HOST_SOURCE, type ModelHost } from "../src/models/host.js"
 import {
   applyPatch,
   makeSettingsRuntime,
@@ -18,7 +18,11 @@ import {
   selectRole,
   snapshot
 } from "../src/persistence/models/settings.js"
+import { ModelStore } from "../src/persistence/models/store.js"
+import { SessionStore } from "../src/persistence/sessions/store.js"
+import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 import { openAiServiceTiers } from "../src/providers/openai-api/route.js"
+import { sqlitePersistenceLayer, withTempDatabaseFile } from "./fixtures/temp-database.js"
 
 const HOST: ModelHost = {
   models: [
@@ -184,5 +188,78 @@ describe("model service tier settings", () => {
     expect(openAiServiceTiers("gpt-4o")).toEqual(["standard", "fast"])
     expect(openAiServiceTiers("gpt-5.4-nano")).toEqual([])
     expect(openAiServiceTiers("gpt-3.5-turbo")).toEqual([])
+  })
+
+  it("scopes service_tier per session, overrides model default, and clears incompatible tiers on model switch", async () => {
+    await withTempDatabaseFile((filename) =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const sessions = yield* SessionStore
+          const models = yield* ModelStore
+          const chatA = yield* sessions.create({})
+          const chatB = yield* sessions.create({})
+
+          yield* models.setSessionServiceTier(chatA.sessionId, "ultrafast")
+          expect(yield* models.selection(chatA.sessionId)).toEqual({
+            modelId: "openai-codex/gpt-6.2-sol",
+            reasoningEffort: "medium",
+            serviceTier: "ultrafast"
+          })
+          expect(yield* models.selection(chatB.sessionId)).toEqual({
+            modelId: "openai-codex/gpt-6.2-sol",
+            reasoningEffort: "medium",
+            serviceTier: null
+          })
+
+          yield* models.patch([
+            {
+              kind: MODEL_SETTINGS_CHANGE.modelServiceTier,
+              modelId: "openai-codex/gpt-6.2-sol",
+              serviceTier: { kind: SERVICE_TIER_TARGET.tier, tier: "fast" }
+            }
+          ])
+          expect((yield* models.selection(chatB.sessionId)).serviceTier).toBe("fast")
+          expect((yield* models.selection(chatA.sessionId)).serviceTier).toBe("ultrafast")
+
+          yield* models.setSessionServiceTier(chatB.sessionId, "standard")
+          expect((yield* models.selection(chatB.sessionId)).serviceTier).toBeNull()
+
+          const listed = yield* sessions.list({
+            sessionIds: [chatA.sessionId, chatB.sessionId]
+          })
+          const byId = new Map(listed.map((row) => [row.sessionId, row]))
+          expect(byId.get(chatA.sessionId)?.serviceTier).toBe("ultrafast")
+          expect(byId.get(chatB.sessionId)?.serviceTier).toBe("standard")
+
+          const switchedIncompatible = yield* models.setSessionModel(
+            chatA.sessionId,
+            "openai-codex/gpt-6-luna"
+          )
+          expect(switchedIncompatible.overrideServiceTier).toBeNull()
+          expect(switchedIncompatible.serviceTier).toBeNull()
+
+          const rejected = yield* Effect.result(
+            models.setSessionServiceTier(chatA.sessionId, "ultrafast")
+          )
+          expect(Result.isFailure(rejected)).toBe(true)
+
+          yield* models.setSessionServiceTier(chatA.sessionId, "fast")
+          const switchedCompatible = yield* models.setSessionModel(
+            chatA.sessionId,
+            "openai-codex/gpt-6.2-sol"
+          )
+          expect(switchedCompatible.overrideServiceTier).toBe("fast")
+          expect(switchedCompatible.serviceTier).toBe("fast")
+        }).pipe(
+          Effect.provide(
+            sqlitePersistenceLayer({
+              dataDir: null,
+              filename,
+              models: { kind: MODEL_HOST_SOURCE.ready, host: HOST }
+            }).pipe(Layer.provide(PersistenceWriteQueue.layer))
+          )
+        )
+      )
+    )
   })
 })

@@ -29,6 +29,7 @@ import {
   type CreateSessionRequest,
   type RevertSessionRequest,
   type SessionChatModel,
+  type SessionServiceTier,
   type SessionSpace,
   type SessionListResponse,
   type SessionTarget,
@@ -148,10 +149,21 @@ export async function renameSessionApi(sessionId: string, name: string): Promise
 export async function setSessionModelApi(
   sessionId: string,
   model: SessionChatModel
-): Promise<void> {
-  await apiDecoded(sessionRoutes.model(sessionId), sessionDecoders.modelResponse, {
+): Promise<{ readonly service_tier: SessionServiceTier }> {
+  const response = await apiDecoded(sessionRoutes.model(sessionId), sessionDecoders.modelResponse, {
     method: "PUT",
     body: sessionRequests.setModel(model)
+  });
+  return { service_tier: response.service_tier };
+}
+
+export async function setSessionServiceTierApi(
+  sessionId: string,
+  serviceTier: SessionServiceTier
+): Promise<void> {
+  await apiDecoded(sessionRoutes.serviceTier(sessionId), sessionDecoders.serviceTierResponse, {
+    method: "PUT",
+    body: sessionRequests.setServiceTier(serviceTier)
   });
 }
 

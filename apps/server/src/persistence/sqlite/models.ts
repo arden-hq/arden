@@ -1,5 +1,13 @@
 import { AUTOMATION_CONTEXT_MODE } from "@arden-hq/protocol/automations"
-import type { ModelResetScope, ModelRole, ModelSettingsPatch } from "@arden-hq/protocol/models"
+import {
+  SERVICE_TIER,
+  ServiceTierSchema,
+  type ElevatedServiceTier,
+  type ModelResetScope,
+  type ModelRole,
+  type ModelSettingsPatch,
+  type ServiceTier
+} from "@arden-hq/protocol/models"
 import { CONTEXT_LIMIT } from "@arden-hq/protocol/chat"
 import { Effect, Result, Schema } from "effect"
 import { SqlClient } from "effect/unstable/sql"
@@ -145,23 +153,57 @@ export const runInheritsChatModel = (
 ): boolean =>
   contextMode !== undefined && contextMode !== AUTOMATION_CONTEXT_MODE.fresh && chatModel !== null
 
+const resolveSessionServiceTier = (
+  runtime: ModelSettingsRuntime,
+  modelId: string | null,
+  sessionTier: ServiceTier | null,
+  inheritedTier: ElevatedServiceTier | null
+): ElevatedServiceTier | null => {
+  if (sessionTier === null) return inheritedTier
+  if (sessionTier === SERVICE_TIER.standard || modelId === null) return null
+  const model = runtime.models.get(modelId)
+  return model?.serviceTiers?.includes(sessionTier) === true ? sessionTier : null
+}
+
+const sessionTierSupported = (
+  runtime: ModelSettingsRuntime,
+  modelId: string | null,
+  tier: ServiceTier
+): boolean => {
+  if (modelId === null) return false
+  const model = runtime.models.get(modelId)
+  return model?.serviceTiers?.includes(tier) === true
+}
+
 export const readModelSelection = Effect.fn("SqliteModelStore.readSelection")(function* (
   sql: SqlClient.SqlClient,
   runtime: ModelSettingsRuntime,
   sessionId: string
 ) {
-  const rows = yield* sql<{ readonly chat_model: string | null }>`
-    SELECT chat_model FROM sessions WHERE session_id = ${sessionId}`.pipe(
+  const rows = yield* sql<{
+    readonly chat_model: string | null
+    readonly service_tier: ServiceTier | null
+  }>`
+    SELECT chat_model, service_tier FROM sessions WHERE session_id = ${sessionId}`.pipe(
     Effect.mapError(preserve("selection", "Could not resolve the Session model", sessionId))
   )
   if (rows[0] === undefined)
     return yield* error("selection", "not_found", "Session not found", sessionId)
   if (!runtime.available) return { modelId: null, reasoningEffort: null, serviceTier: null }
-  return yield* lift(
+  const selected = yield* lift(
     selectModel(yield* loadSettings(sql, "selection"), rows[0].chat_model, runtime),
     "selection",
     sessionId
   )
+  return {
+    ...selected,
+    serviceTier: resolveSessionServiceTier(
+      runtime,
+      selected.modelId,
+      rows[0].service_tier,
+      selected.serviceTier
+    )
+  }
 })
 
 export const makeModelStore = ({
@@ -271,17 +313,124 @@ export const makeModelStore = ({
                 "No Chat model is configured",
                 sessionId
               )
-            const rows = yield* sql<{ readonly session_id: string }>`
-              UPDATE sessions SET chat_model = ${modelId}
-              WHERE session_id = ${sessionId} RETURNING session_id`
-            if (rows.length === 0)
+            const existing = yield* sql<{ readonly service_tier: ServiceTier | null }>`
+              SELECT service_tier FROM sessions WHERE session_id = ${sessionId}`
+            if (existing[0] === undefined)
               return yield* error("set_session_model", "not_found", "Session not found", sessionId)
-            return { sessionId, overrideModelId: modelId, ...selected }
+            const currentTier = existing[0].service_tier
+            const nextTier =
+              currentTier !== null && sessionTierSupported(runtime, selected.modelId, currentTier)
+                ? currentTier
+                : null
+            yield* sql<{ readonly session_id: string }>`
+              UPDATE sessions SET chat_model = ${modelId}, service_tier = ${nextTier}
+              WHERE session_id = ${sessionId} RETURNING session_id`
+            return {
+              sessionId,
+              overrideModelId: modelId,
+              overrideServiceTier: nextTier,
+              ...selected,
+              serviceTier: resolveSessionServiceTier(
+                runtime,
+                selected.modelId,
+                nextTier,
+                selected.serviceTier
+              )
+            }
           })
         )
         .pipe(
           Effect.mapError(
             preserve("set_session_model", "Could not complete the Session model update", sessionId)
+          )
+        )
+    }),
+    setSessionServiceTier: Effect.fn("SqliteModelStore.setSessionServiceTier")(function* (
+      value: string,
+      inputTier: ServiceTier | null
+    ) {
+      const sessionId = yield* validSessionId(value, "set_session_service_tier")
+      const tier = yield* Schema.decodeUnknownEffect(Schema.NullOr(ServiceTierSchema))(
+        inputTier
+      ).pipe(
+        Effect.mapError((cause) =>
+          error(
+            "set_session_service_tier",
+            "invalid",
+            "Invalid Session speed tier",
+            sessionId,
+            cause
+          )
+        )
+      )
+      const runtime = yield* currentRuntime()
+      if (!runtime.available) {
+        return yield* error(
+          "set_session_service_tier",
+          "unavailable",
+          "No model catalog is configured",
+          sessionId
+        )
+      }
+      return yield* writer
+        .transact(
+          Effect.gen(function* () {
+            const existing = yield* sql<{ readonly chat_model: string | null }>`
+              SELECT chat_model FROM sessions WHERE session_id = ${sessionId}`
+            if (existing[0] === undefined)
+              return yield* error(
+                "set_session_service_tier",
+                "not_found",
+                "Session not found",
+                sessionId
+              )
+            const selected = yield* lift(
+              selectModel(
+                yield* loadSettings(sql, "set_session_service_tier"),
+                existing[0].chat_model,
+                runtime
+              ),
+              "set_session_service_tier",
+              sessionId
+            )
+            if (selected.modelId === null)
+              return yield* error(
+                "set_session_service_tier",
+                "unavailable",
+                "No Chat model is configured",
+                sessionId
+              )
+            if (tier !== null && !sessionTierSupported(runtime, selected.modelId, tier)) {
+              return yield* error(
+                "set_session_service_tier",
+                "invalid",
+                `Model ${selected.modelId} does not support speed tier ${tier}`,
+                sessionId
+              )
+            }
+            yield* sql<{ readonly session_id: string }>`
+              UPDATE sessions SET service_tier = ${tier}
+              WHERE session_id = ${sessionId} RETURNING session_id`
+            return {
+              sessionId,
+              overrideServiceTier: tier,
+              ...selected,
+              serviceTier: resolveSessionServiceTier(
+                runtime,
+                selected.modelId,
+                tier,
+                selected.serviceTier
+              )
+            }
+          })
+        )
+        .pipe(
+          Effect.mapError(
+            preserve(
+              "set_session_service_tier",
+              "Could not complete the Session speed update",
+              sessionId
+            )
           )
         )
     }),

@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect"
 import { LINK } from "../common/links.js"
+import { ServiceTierSchema, type ServiceTier } from "../models/schema.js"
 import {
   IsoDateTimeStringSchema,
   NonNegativeIntSchema,
@@ -20,6 +21,7 @@ export { SESSION_TYPE }
 export const SESSION_NAME = { unnamed: "unnamed", named: "named" } as const
 export const SESSION_SPACE = { none: "none", space: "space" } as const
 export const SESSION_MODEL = { inherited: "inherited", pinned: "pinned" } as const
+export const SESSION_SERVICE_TIER = { inherited: "inherited", pinned: "pinned" } as const
 export const SESSION_ORIGIN = {
   ordinary: "ordinary",
   capture: "capture",
@@ -71,6 +73,14 @@ const sessionChatModelSchema = <Id extends Schema.Top>(id: Id) =>
   ])
 
 export const SessionChatModelSchema = sessionChatModelSchema(Schema.String)
+
+export const SessionServiceTierSchema = Schema.Union([
+  tagged(SESSION_SERVICE_TIER.inherited),
+  Schema.Struct({
+    kind: Schema.Literal(SESSION_SERVICE_TIER.pinned),
+    service_tier: ServiceTierSchema
+  })
+])
 
 const InputTextSchema = Schema.Trimmed.check(Schema.isMinLength(1))
 
@@ -281,6 +291,9 @@ const sessionListFields = {
   message_count: NonNegativeIntSchema,
   space: SessionSpaceSchema,
   chat_model: SessionChatModelSchema,
+  service_tier: SessionServiceTierSchema.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({ kind: SESSION_SERVICE_TIER.inherited } as const))
+  ),
   session_type: SessionTypeSchema,
   origin_automation: LinkedAutomationSchema,
   parent: SessionParentSchema,
@@ -308,6 +321,7 @@ export type SessionType = typeof SessionTypeSchema.Type
 export type SessionName = typeof SessionNameSchema.Type
 export type SessionSpace = typeof SessionSpaceSchema.Type
 export type SessionChatModel = typeof SessionChatModelSchema.Type
+export type SessionServiceTier = typeof SessionServiceTierSchema.Type
 export type SessionOrigin = typeof SessionOriginSchema.Type
 export type SessionParentStep = typeof SessionParentStepSchema.Type
 export type SessionParent = typeof SessionParentSchema.Type
@@ -333,6 +347,9 @@ export const spaceIdOf = (space: SessionSpace): string | null =>
 
 export const modelIdOf = (model: SessionChatModel): string | null =>
   model.kind === SESSION_MODEL.pinned ? model.model_id : null
+
+export const serviceTierIdOf = (tier: SessionServiceTier): ServiceTier | null =>
+  tier.kind === SESSION_SERVICE_TIER.pinned ? tier.service_tier : null
 
 export const runIsActive = (run: SessionRun): boolean => run.kind === SESSION_RUN.active
 

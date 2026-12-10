@@ -72,7 +72,7 @@ export const contextSessionSchemaSection = {
       has_unread INTEGER NOT NULL DEFAULT 0 CHECK(has_unread IN (0, 1)),
       visible_message_count INTEGER NOT NULL DEFAULT 0,
       metadata TEXT,
-      messages TEXT, context_from_seq INTEGER, context_head_seq INTEGER,
+      messages TEXT, context_from_seq INTEGER, context_head_seq INTEGER, service_tier TEXT CHECK(service_tier IS NULL OR service_tier IN ('standard', 'fast', 'ultrafast')),
       CHECK(
         (session_type = 'agent'
           AND parent_session_id IS NOT NULL

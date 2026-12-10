@@ -45,6 +45,7 @@ const row = (sessionId: string, spaceId: string): SessionListItem => ({
   message_count: 4,
   space: { kind: "space", space_id: spaceId },
   chat_model: { kind: "inherited" },
+  service_tier: { kind: "inherited" },
   session_type: "chat",
   origin_automation: { kind: "none" },
   parent: { kind: "none" },

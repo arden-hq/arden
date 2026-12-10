@@ -33,7 +33,7 @@ export const MODEL_SETTINGS_CHANGE = {
 const ModelIdSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(512))
 const LabelSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(512))
 const ReasoningEffortSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(128))
-const ServiceTierSchema = Schema.Literals(Object.values(SERVICE_TIER))
+export const ServiceTierSchema = Schema.Literals(Object.values(SERVICE_TIER))
 const ElevatedServiceTierSchema = Schema.Literals(Object.values(ELEVATED_SERVICE_TIER))
 
 const ModelSlotSchema = Schema.Union([

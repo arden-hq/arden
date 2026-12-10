@@ -33,7 +33,9 @@ import {
   SessionTriageDecisionSchema,
   StartOnboardingResponseSchema,
   UpdateSessionModelRequestSchema,
-  UpdateSessionModelResponseSchema
+  UpdateSessionModelResponseSchema,
+  UpdateSessionServiceTierRequestSchema,
+  UpdateSessionServiceTierResponseSchema
 } from "@arden-hq/protocol/effect/sessions"
 import {
   VisualizationManifestListSchema,
@@ -108,8 +110,10 @@ import {
 import {
   modelIdOf,
   nameText,
+  serviceTierIdOf,
   sessionChatModel,
   sessionName,
+  sessionServiceTier,
   sessionSpace,
   spaceIdOf
 } from "../../sessions/session-states.js"
@@ -379,7 +383,22 @@ export const sessionRoutes = defineRoutes(
       return {
         session_id: sessionId,
         chat_model: sessionChatModel(selection.overrideModelId),
+        service_tier: sessionServiceTier(selection.overrideServiceTier),
         context_budget: budget
+      }
+    })
+
+    const setSessionServiceTier = Effect.fn("SessionRoutes.serviceTier")(function* (
+      sessionId: string,
+      payload: typeof UpdateSessionServiceTierRequestSchema.Type
+    ) {
+      const selection = yield* models.setSessionServiceTier(
+        sessionId,
+        serviceTierIdOf(payload.service_tier)
+      )
+      return {
+        session_id: sessionId,
+        service_tier: sessionServiceTier(selection.overrideServiceTier)
       }
     })
 
@@ -417,6 +436,7 @@ export const sessionRoutes = defineRoutes(
       endChat,
       branchSession,
       setSessionModel,
+      setSessionServiceTier,
       exportSession,
       permanentDelete,
       listVisualizations,
@@ -597,6 +617,16 @@ export const sessionRoutes = defineRoutes(
         payload: UpdateSessionModelRequestSchema
       },
       ({ params, payload }, { setSessionModel }) => setSessionModel(params.sessionId, payload)
+    ),
+    r.put(
+      "/sessions/:sessionId/service-tier",
+      {
+        success: UpdateSessionServiceTierResponseSchema,
+        params: sessionIdParam,
+        payload: UpdateSessionServiceTierRequestSchema
+      },
+      ({ params, payload }, { setSessionServiceTier }) =>
+        setSessionServiceTier(params.sessionId, payload)
     ),
     r.post(
       "/sessions/:sessionId/space",

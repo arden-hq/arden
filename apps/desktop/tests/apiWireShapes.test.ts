@@ -56,11 +56,13 @@ test("the model catalog reaches the app as providers, from the server's groups",
     models: ["gpt-5", "gpt-5-mini"],
     names: { "gpt-5": "GPT-5", "gpt-5-mini": "GPT-5 mini" },
     groups: [{ provider: "openai", label: "OpenAI", models: ["gpt-5", "gpt-5-mini"] }],
-    reasoning_efforts: { "gpt-5": ["low", "high"], "gpt-5-mini": [] }
+    reasoning_efforts: { "gpt-5": ["low", "high"], "gpt-5-mini": [] },
+    service_tiers: { "gpt-5": ["standard", "fast"], "gpt-5-mini": [] }
   });
   const catalog = await getServerModels();
   expect(catalog.providers.map((provider) => provider.id)).toEqual(["openai"]);
   expect(catalog.providers[0]?.models.map((model) => model.name)).toEqual(["GPT-5", "GPT-5 mini"]);
+  expect(catalog.providers[0]?.models[0]?.serviceTiers).toEqual(["standard", "fast"]);
 });
 
 test("model endpoints reach the app with camel-case fields", async () => {
