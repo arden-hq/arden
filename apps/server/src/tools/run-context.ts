@@ -7,6 +7,7 @@ import type { OfferOutcome, PermissionsView } from "./permission-offer.js"
 import type { OfferRequest } from "./permission-offer-facts.js"
 import type { CodeModeHost, ScriptHost } from "../workflows/runtime/contract.js"
 import type { BrowserObservationCheckpoint, BrowserPageView } from "../browser/observation.js"
+import type { FlagNamedFileCache } from "./bash-safe-commands.js"
 export type { BrowserPageView } from "../browser/observation.js"
 export type { ChatSendReceipt as SentReceipt } from "../persistence/chat/send-contracts.js"
 
@@ -301,4 +302,5 @@ export interface ServerRunContext extends ServerToolRun {
     readonly request: OfferRequest
   }) => Promise<OfferOutcome>
   readonly readPermissions: () => Promise<PermissionsView>
+  readonly globFlagCache?: FlagNamedFileCache | undefined
 }

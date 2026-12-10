@@ -39,7 +39,7 @@ import { TerminalSessions } from "../terminals/service.js"
 import { TERMINAL_EVENT, type TerminalInfo, type TerminalStore } from "../terminals/store.js"
 import { commandTarget } from "./action-targets.js"
 import type { HostCommandGrantPlan } from "./bash-permissions.js"
-import { changesNothing, commandReadsOnly } from "./bash-safe-commands.js"
+import { changesNothing, commandReadsOnly, type FlagNamedFileCache } from "./bash-safe-commands.js"
 import { refuseNeverPaths } from "./command-paths.js"
 import { defineServerTool, type ServerApprovalPrompt, type ServerTool } from "./define.js"
 import { refusalError } from "./refusal.js"
@@ -108,13 +108,17 @@ interface ShellToolServices extends LocalPathServices {
   readonly commandSandbox?: boolean
 }
 
-const namesArdenData = (
+const namesArdenData = async (
   services: { readonly dataDir: string },
   command: string,
   resolved: Pick<ResolvedShell, "cwd" | "access">
-): boolean =>
+): Promise<boolean> =>
   resolved.access === TERMINAL_ACCESS.host &&
-  mentionsArdenData({ command, cwd: resolved.cwd, roots: ardenDataRoots(services.dataDir) })
+  mentionsArdenData({
+    command,
+    cwd: resolved.cwd,
+    roots: await ardenDataRoots(services.dataDir)
+  })
 
 const commandCard = async (
   services: { readonly rules: PermissionRules["Service"]; readonly dataDir: string },
@@ -125,11 +129,12 @@ const commandCard = async (
     readonly authority: RunAuthority
     readonly plan?: (rules: RunRules) => Promise<HostCommandGrantPlan | undefined>
     readonly typedInto?: TypedInto
+    readonly globCache?: FlagNamedFileCache | undefined
   }
 ): Promise<ServerApprovalPrompt | undefined> => {
   const { command, resolved } = input
   if (resolved.access === TERMINAL_ACCESS.sandbox) return undefined
-  const ardenData = namesArdenData(services, command, resolved)
+  const ardenData = await namesArdenData(services, command, resolved)
   const rules = await runEffect(readRunRules(services.rules, input.authority)).catch(
     () => undefined
   )
@@ -139,7 +144,9 @@ const commandCard = async (
     access: resolved.access,
     mode: input.mode,
     alwaysAsk,
-    readsOnly: input.typedInto?.unknown !== true && commandReadsOnly(command, resolved.cwd),
+    readsOnly:
+      input.typedInto?.unknown !== true &&
+      (await commandReadsOnly(command, resolved.cwd, { cache: input.globCache })),
     codeAgent: resolved.codeAgent,
     ardenData
   })
@@ -333,14 +340,16 @@ const makeExecCommandTool = (
       cwd: (await workingDirectory(services, input, ctx)).cwd
     }),
     approvalRequirement: async (input, ctx) => {
+      const globCache = ctx.run.globFlagCache ?? new Map<string, Promise<boolean>>()
       const resolved = await workingDirectory(services, input, ctx)
-      await refuseNeverPaths(input.cmd, resolved.cwd, resolved.policy)
+      await refuseNeverPaths(input.cmd, resolved.cwd, resolved.policy, { cache: globCache })
       return commandCard(services, {
         command: input.cmd,
         resolved,
         mode: ctx.run.approvalMode,
         authority: ctx.run.authority,
-        plan: async (rules) => commandGrantPlan(rules, input.cmd, resolved, await runtime())
+        plan: async (rules) => commandGrantPlan(rules, input.cmd, resolved, await runtime()),
+        globCache
       })
     },
     approvalPrompt: async (input, ctx) => {
@@ -348,12 +357,13 @@ const makeExecCommandTool = (
       return approvalPrompt({
         command: input.cmd,
         resolved,
-        ardenData: namesArdenData(services, input.cmd, resolved)
+        ardenData: await namesArdenData(services, input.cmd, resolved)
       })
     },
     execute: async (input, ctx, effects) => {
+      const globCache = ctx.run.globFlagCache ?? new Map<string, Promise<boolean>>()
       const { cwd, policy, access } = await workingDirectory(services, input, ctx)
-      await refuseNeverPaths(input.cmd, cwd, policy)
+      await refuseNeverPaths(input.cmd, cwd, policy, { cache: globCache })
       const shell = {
         ...(await runtime()),
         keyProxy: await keyProxyFor(services.vault, ctx.run.runId, access)
@@ -392,7 +402,7 @@ const makeExecCommandTool = (
           )
         ).ref
       }
-      const readsOnly = changesNothing(input.cmd, cwd)
+      const readsOnly = await changesNothing(input.cmd, cwd, { cache: globCache })
       if (readsOnly) effects.unchanged()
       else
         await effects.target(
@@ -554,7 +564,8 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
         resolved: await terminalShell(services, terminal, ctx),
         mode: ctx.run.approvalMode,
         authority: ctx.run.authority,
-        typedInto: typedCard(terminal, chars, commands)
+        typedInto: typedCard(terminal, chars, commands),
+        globCache: ctx.run.globFlagCache
       })
       if (typedInputRefused({ commands, judged, card: card !== undefined }))
         throw toolRefusal(
@@ -573,7 +584,7 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
       return approvalPrompt({
         command: judged,
         resolved,
-        ardenData: namesArdenData(services, judged, resolved),
+        ardenData: await namesArdenData(services, judged, resolved),
         typedInto: typedCard(terminal, chars, commands)
       })
     },
@@ -618,7 +629,8 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
               sessionId: ctx.run.sessionId,
               runId: ctx.run.runId,
               signal: ctx.signal
-            })
+            }),
+            { cache: ctx.run.globFlagCache }
           )
         const written = services.terminals.write(input.session_id, chars)
         if (written === TERMINAL_INPUT_STATUS.stdin_closed) {
@@ -680,8 +692,8 @@ export const shellTools = Effect.gen(function* () {
 
 const ARDEN_DATA_PATH_CHAR = /[A-Za-z0-9_.\-/~$]/
 
-const ardenDataRoots = (dataDir: string): ReadonlyArray<string> => [
-  ...new Set([path.resolve(dataDir), ardenStateRoot(dataDir)])
+const ardenDataRoots = async (dataDir: string): Promise<ReadonlyArray<string>> => [
+  ...new Set([path.resolve(dataDir), await ardenStateRoot(dataDir)])
 ]
 
 const dataSpellings = (root: string, home: string, cwd: string): ReadonlyArray<string> => {

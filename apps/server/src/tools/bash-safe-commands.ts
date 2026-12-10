@@ -1,4 +1,5 @@
-import { readdirSync } from "node:fs"
+import type { Dir } from "node:fs"
+import { opendir } from "node:fs/promises"
 import { basename } from "node:path"
 import { textBefore } from "../lib/text.js"
 import {
@@ -156,17 +157,43 @@ const sedReadsOnly = (args: ReadonlyArray<string>): boolean => {
   return scripts !== undefined && scripts.every(safeSedScript)
 }
 
-const holdsFlagNamedFile = (cwd: string): boolean => {
+export type FlagNamedFileCache = Map<string, Promise<boolean>>
+
+export interface GlobCheckOptions {
+  readonly cache?: FlagNamedFileCache | undefined
+}
+
+const holdsFlagNamedFileUncached = async (cwd: string): Promise<boolean> => {
+  let dir: Dir | undefined
   try {
-    return readdirSync(cwd).some((name) => name.startsWith("-"))
+    dir = await opendir(cwd)
+    for (;;) {
+      const entry = await dir.read()
+      if (entry === null) return false
+      if (entry.name.startsWith("-")) return true
+    }
   } catch {
     return true
+  } finally {
+    await dir?.close().catch(() => undefined)
   }
 }
 
-const globsIntoFlag = (segment: ReadonlyArray<string>, cwd: string): boolean => {
+const holdsFlagNamedFile = (cwd: string, cache: FlagNamedFileCache): Promise<boolean> => {
+  const existing = cache.get(cwd)
+  if (existing !== undefined) return existing
+  const pending = holdsFlagNamedFileUncached(cwd)
+  cache.set(cwd, pending)
+  return pending
+}
+
+const globsIntoFlag = async (
+  segment: ReadonlyArray<string>,
+  cwd: string,
+  cache: FlagNamedFileCache
+): Promise<boolean> => {
   for (const at of unquotedGlobWords(segment)) {
-    if (/^[-*?[\\]/.test(segment[at] ?? "")) return holdsFlagNamedFile(cwd)
+    if (/^[-*?[\\]/.test(segment[at] ?? "")) return holdsFlagNamedFile(cwd, cache)
   }
   return false
 }
@@ -230,16 +257,25 @@ const isReadOnlySegment = (segment: ReadonlyArray<string>): boolean => {
   return !args.slice(args.indexOf(verb) + 1).some((token) => mutating.has(flagName(token)))
 }
 
-export const isReadOnlyCommand = (
+export const isReadOnlyCommand = async (
   segments: ReadonlyArray<ReadonlyArray<string>> | undefined,
-  cwd: string
-): boolean =>
-  segments !== undefined &&
-  segments.length > 0 &&
-  segments.every((segment) => isReadOnlySegment(segment) && !globsIntoFlag(segment, cwd))
+  cwd: string,
+  options: GlobCheckOptions = {}
+): Promise<boolean> => {
+  if (segments === undefined || segments.length === 0) return false
+  const cache = options.cache ?? new Map<string, Promise<boolean>>()
+  for (const segment of segments) {
+    if (!isReadOnlySegment(segment)) return false
+    if (await globsIntoFlag(segment, cwd, cache)) return false
+  }
+  return true
+}
 
-export const commandReadsOnly = (command: string, cwd: string): boolean =>
-  isReadOnlyCommand(parseCommandSegments(command), cwd)
+export const commandReadsOnly = (
+  command: string,
+  cwd: string,
+  options: GlobCheckOptions = {}
+): Promise<boolean> => isReadOnlyCommand(parseCommandSegments(command), cwd, options)
 
 const GH_AUTH_READS = words("status")
 const GH_RELEASE_READS = words("list view")
@@ -320,21 +356,28 @@ const changesNothingSegment = (segment: ReadonlyArray<string>): boolean => {
   return isReadOnlySegment(bare) || isNetworkReadSegment(name, bare.slice(1))
 }
 
-const everyChangesNothing = (
+const everyChangesNothing = async (
   segments: ReadonlyArray<ReadonlyArray<string>>,
-  cwd: string
-): boolean => {
+  cwd: string,
+  cache: FlagNamedFileCache
+): Promise<boolean> => {
   if (segments.length === 0) return false
   if (segments.some(changesFolder) && segments.some(hasGlob)) return false
-  return segments.every(
-    (segment) =>
-      !hasShellExpansion(segment) && !globsIntoFlag(segment, cwd) && changesNothingSegment(segment)
-  )
+  for (const segment of segments) {
+    if (hasShellExpansion(segment) || !changesNothingSegment(segment)) return false
+    if (await globsIntoFlag(segment, cwd, cache)) return false
+  }
+  return true
 }
 
-export const changesNothing = (command: string, cwd: string): boolean => {
+export const changesNothing = (
+  command: string,
+  cwd: string,
+  options: GlobCheckOptions = {}
+): Promise<boolean> => {
+  const cache = options.cache ?? new Map<string, Promise<boolean>>()
   const exact = parseCommandSegments(command)
-  if (exact !== undefined) return everyChangesNothing(exact, cwd)
+  if (exact !== undefined) return everyChangesNothing(exact, cwd, cache)
   const segments = parseCommandSegments(command, { reading: SEGMENT_READING.loose })
-  return segments !== undefined && everyChangesNothing(segments, cwd)
+  return segments === undefined ? Promise.resolve(false) : everyChangesNothing(segments, cwd, cache)
 }

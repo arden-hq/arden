@@ -82,7 +82,11 @@ export const workingDirectory = async (
   const cwd =
     input.workdir === undefined
       ? (sessionPolicy.cwd ?? fallbackCwd)
-      : await resolveLocalPath(input.workdir, sessionPolicy.cwd, policyPathOptions(sessionPolicy))
+      : await resolveLocalPath(
+          input.workdir,
+          sessionPolicy.cwd,
+          await policyPathOptions(sessionPolicy)
+        )
   if (cwd === null) {
     throw toolRefusal(
       "A sandboxed command needs workdir: a folder a rule lets Arden change. Or use host access.",

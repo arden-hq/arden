@@ -148,7 +148,7 @@ it("canonicalizes a symlinked Arden state root", async () => {
   try {
     await mkdir(target)
     await symlink(target, alias, "dir")
-    expect(ardenStateRoot(alias)).toBe(await realpath(target))
+    expect(await ardenStateRoot(alias)).toBe(await realpath(target))
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

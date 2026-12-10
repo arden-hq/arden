@@ -1,5 +1,5 @@
 import { NO_PATH_RULES } from "./fixtures/local-policy.js"
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
@@ -12,7 +12,7 @@ import {
 } from "../src/tools/shell-invocation.js"
 import { runCommandUntil } from "../src/tools/shell-run.js"
 import type { LiveProcess } from "../src/terminals/live-process.js"
-import type { LocalPathPolicy } from "../src/storage/local-paths.js"
+import { sandboxRule, type LocalPathPolicy } from "../src/storage/local-paths.js"
 
 const root = tmpdir()
 const policies: Record<"host_approved" | "approved_local" | "code_agent", LocalPathPolicy> = {
@@ -52,22 +52,26 @@ const linux = (commandSandbox: CommandSandbox) =>
     commandSandbox
   })
 
-const backend = (kind: keyof typeof policies, status: CommandSandbox): string => {
+const backend = async (kind: keyof typeof policies, status: CommandSandbox): Promise<string> => {
   try {
-    return shellInvocation("echo hi", root, policies[kind], linux(status)).executable
+    return (await shellInvocation("echo hi", root, policies[kind], linux(status))).executable
   } catch (cause) {
     return cause instanceof Error ? `refused: ${cause.message}` : "refused"
   }
 }
 
 describe("Linux command backend", () => {
-  it("runs host access with no sandbox, and a sandboxed kind under bubblewrap or not at all", () => {
+  it("runs host access with no sandbox, and a sandboxed kind under bubblewrap or not at all", async () => {
     const statuses = ["ready", "missing", "no_namespaces", "failed"] as const
     const table = Object.fromEntries(
-      (["host_approved", "approved_local", "code_agent"] as const).map((kind) => [
-        kind,
-        Object.fromEntries(statuses.map((status) => [status, backend(kind, status)]))
-      ])
+      await Promise.all(
+        (["host_approved", "approved_local", "code_agent"] as const).map(async (kind) => [
+          kind,
+          Object.fromEntries(
+            await Promise.all(statuses.map(async (status) => [status, await backend(kind, status)]))
+          )
+        ])
+      )
     )
     expect(table).toEqual({
       host_approved: {
@@ -116,17 +120,17 @@ describe("Linux sandbox rule", () => {
       platform: "linux",
       commandSandbox: "ready"
     })
-    const args = (network: boolean) =>
-      shellInvocation("lab run", workspace, { ...policy, network }, runtime).args.join(" ")
+    const args = async (network: boolean) =>
+      (await shellInvocation("lab run", workspace, { ...policy, network }, runtime)).args.join(" ")
     try {
-      const sandboxed = args(false)
+      const sandboxed = await args(false)
       expect(sandboxed).toContain("--ro-bind / /")
       expect(sandboxed).toContain(`--tmpfs ${path.join(home, ".ssh")}`)
       expect(sandboxed).toContain(`--bind-try ${workspace} ${workspace}`)
       expect(sandboxed).not.toContain(tools)
       expect(sandboxed).toContain("--unshare-net")
-      expect(args(true)).not.toContain("--unshare-net")
-      expect(shellInvocation("lab run", workspace, policy, runtime).env["HOME"]).toBe(home)
+      expect(await args(true)).not.toContain("--unshare-net")
+      expect((await shellInvocation("lab run", workspace, policy, runtime)).env["HOME"]).toBe(home)
     } finally {
       await rm(home, { recursive: true, force: true })
     }
@@ -153,7 +157,7 @@ describe("Linux sandbox with HOME as its root", () => {
       commandSandbox: "ready"
     })
     try {
-      const args = shellInvocation("true", home, policy, runtime).args
+      const args = (await shellInvocation("true", home, policy, runtime)).args
       const position = (flag: string, target: string) =>
         args.findIndex((arg, index) => arg === flag && args[index + 1] === target)
       expect(position("--tmpfs", path.join(home, ".ssh"))).toBeGreaterThan(
@@ -220,5 +224,188 @@ describe("bubblewrap failure at run time", () => {
         spawn: () => exitingProcess("touch: Operation not permitted\n", 1)
       })
     ).rejects.toMatchObject({ preview: "Exit 1" })
+  })
+
+  it("does not spawn a child process if aborted while shellInvocation is awaiting", async () => {
+    const controller = new AbortController()
+    let spawnCalls = 0
+    const pending = runCommandUntil("echo hi", root, controller.signal, policies.approved_local, {
+      yieldMs: 60_000,
+      ...linux("ready"),
+      spawn: () => {
+        spawnCalls += 1
+        return exitingProcess("", 0)
+      }
+    })
+    queueMicrotask(() => controller.abort())
+    await expect(pending).rejects.toMatchObject({ preview: "Command cancelled" })
+    expect(spawnCalls).toBe(0)
+  })
+})
+
+describe("Linux bwrap argument ordering under bounded-parallel async stat", () => {
+  it("preserves exact ordered hidden, socket, write-protected, and reopened args across concurrent calls", async () => {
+    const home = await realpath(await mkdtemp(path.join(tmpdir(), "arden-bwrap-order-")))
+    const workspace = path.join(home, "project")
+    const state = path.join(home, ".arden")
+    const skills = path.join(state, "skills")
+    const neverRead = path.join(workspace, "private")
+    const neverChange = path.join(workspace, "frozen")
+    const sshSock = path.join(home, "agent.sock")
+    await Promise.all([
+      mkdir(path.join(home, ".ssh"), { recursive: true }),
+      mkdir(path.join(home, ".aws"), { recursive: true }),
+      mkdir(path.join(home, ".gnupg"), { recursive: true }),
+      mkdir(path.join(home, ".docker", "run"), { recursive: true }),
+      mkdir(path.join(home, ".1password"), { recursive: true }),
+      mkdir(skills, { recursive: true }),
+      mkdir(path.join(workspace, ".git"), { recursive: true }),
+      mkdir(path.join(workspace, ".agents"), { recursive: true }),
+      mkdir(path.join(workspace, ".codex"), { recursive: true }),
+      mkdir(neverRead, { recursive: true }),
+      mkdir(neverChange, { recursive: true })
+    ])
+    await Promise.all([
+      writeFile(path.join(home, ".netrc"), "", "utf8"),
+      writeFile(path.join(home, ".npmrc"), "", "utf8"),
+      writeFile(path.join(home, ".zshrc"), "", "utf8"),
+      writeFile(path.join(home, ".bashrc"), "", "utf8"),
+      writeFile(path.join(home, ".profile"), "", "utf8"),
+      writeFile(sshSock, "", "utf8")
+    ])
+    const policy: LocalPathPolicy = {
+      cwd: workspace,
+      readRoots: [workspace],
+      readOnlyRoots: [skills],
+      writeRoot: workspace,
+      stateRoot: state,
+      sandbox: "code_agent",
+      pathRules: {
+        own: undefined,
+        rules: [
+          {
+            id: "never-read",
+            subject: { kind: "path", path: neverRead, access: "read" },
+            list: { kind: "global" },
+            decision: "never",
+            source: { kind: "settings", runId: null },
+            createdAt: null,
+            fromRuleId: null
+          },
+          {
+            id: "never-change",
+            subject: { kind: "path", path: neverChange, access: "change" },
+            list: { kind: "global" },
+            decision: "never",
+            source: { kind: "settings", runId: null },
+            createdAt: null,
+            fromRuleId: null
+          }
+        ]
+      }
+    }
+    const runtime = shellRuntime({
+      environment: { PATH: "/usr/bin:/bin", SSH_AUTH_SOCK: sshSock },
+      loginPath: undefined,
+      homeDirectory: home,
+      temporaryDirectory: root,
+      platform: "linux",
+      commandSandbox: "ready"
+    })
+    try {
+      const rule = await sandboxRule(policy, home, "linux")
+      expect(rule).toBeDefined()
+      const invocations = await Promise.all(
+        Array.from({ length: 8 }, () => shellInvocation("echo ok", workspace, policy, runtime))
+      )
+      const [first, ...rest] = invocations
+      expect(first).toBeDefined()
+      for (const other of rest) expect(other.args).toEqual(first?.args)
+      const args = first?.args ?? []
+      const tempReal = await realpath(root)
+      const slashTmp = await realpath("/tmp")
+      const hostSockets = (
+        await Promise.all(
+          ["/run/docker.sock", "/var/run/docker.sock"].map(async (target) => {
+            try {
+              const entry = await stat(target)
+              return { path: target, directory: entry.isDirectory() }
+            } catch {
+              return undefined
+            }
+          })
+        )
+      ).filter(
+        (entry): entry is { readonly path: string; readonly directory: boolean } =>
+          entry !== undefined
+      )
+      const expectedHiddenEntries: ReadonlyArray<{
+        readonly path: string
+        readonly directory: boolean
+      }> = [
+        { path: path.join(home, ".ssh"), directory: true },
+        { path: path.join(home, ".gnupg"), directory: true },
+        { path: path.join(home, ".aws"), directory: true },
+        { path: path.join(home, ".netrc"), directory: false },
+        { path: path.join(home, ".npmrc"), directory: false },
+        { path: state, directory: true },
+        { path: neverRead, directory: true },
+        ...hostSockets,
+        { path: path.join(home, ".docker", "run"), directory: true },
+        { path: path.join(home, ".1password"), directory: true },
+        { path: sshSock, directory: false }
+      ]
+      const expectedWriteProtectedOrder = [
+        neverChange,
+        neverRead,
+        path.join(home, ".zshrc"),
+        path.join(home, ".bashrc"),
+        path.join(home, ".profile"),
+        path.join(workspace, ".agents"),
+        path.join(workspace, ".codex"),
+        path.join(workspace, ".git")
+      ]
+      const expectedArgs = [
+        "--die-with-parent",
+        "--new-session",
+        "--unshare-pid",
+        "--unshare-user",
+        "--unshare-net",
+        "--cap-drop",
+        "ALL",
+        "--ro-bind",
+        "/",
+        "/",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--bind-try",
+        workspace,
+        workspace,
+        "--bind-try",
+        tempReal,
+        tempReal,
+        "--bind-try",
+        slashTmp,
+        slashTmp,
+        ...expectedHiddenEntries.flatMap((entry) =>
+          entry.directory ? ["--tmpfs", entry.path] : ["--ro-bind", "/dev/null", entry.path]
+        ),
+        ...expectedWriteProtectedOrder.flatMap((target) => ["--ro-bind", target, target]),
+        "--ro-bind-try",
+        skills,
+        skills,
+        "--chdir",
+        workspace,
+        "--",
+        "/bin/bash",
+        "-c",
+        "echo ok"
+      ]
+      expect(args).toEqual(expectedArgs)
+    } finally {
+      await rm(home, { recursive: true, force: true })
+    }
   })
 })

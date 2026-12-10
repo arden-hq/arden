@@ -66,12 +66,12 @@ export const cwdFor = (
     signal: ctx.signal
   })
 
-export const resolveFor = (
+export const resolveFor = async (
   policy: LocalPathPolicy,
   target: string,
   options: { readonly allowMissing?: boolean; readonly mutation?: boolean } = {}
 ): Promise<string> =>
-  resolveLocalPath(target, policy.cwd, { ...options, ...policyPathOptions(policy) })
+  resolveLocalPath(target, policy.cwd, { ...options, ...(await policyPathOptions(policy)) })
 
 export const displayFor = (policy: LocalPathPolicy, target: string): string =>
   displayLocalPath(target, policy.cwd)

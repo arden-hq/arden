@@ -33,7 +33,7 @@ describe("Sandboxed file reads", () => {
       writeFile(path.join(state, "arden.db"), "db", "utf8"),
       writeFile(path.join(skills, "SKILL.md"), "skill", "utf8")
     ])
-    const rule = sandboxRule(
+    const rule = await sandboxRule(
       {
         cwd: home,
         readRoots: null,
@@ -167,7 +167,7 @@ it("guards the server's data folder, not the folder ARDEN_DIR names", async () =
       resolveLocalPath(path.join(dataDir, "AGENTS.md"), null, {
         allowMissing: true,
         mutation: true,
-        ...policyPathOptions(policy)
+        ...(await policyPathOptions(policy))
       })
     ).rejects.toThrow("inside Arden's own state directory")
   } finally {
@@ -271,11 +271,11 @@ describe("a never path rule", () => {
     }
   )
 
-  it("hides the profile of the desktop that started the engine, whichever it is, from a sandboxed command", () => {
+  it("hides the profile of the desktop that started the engine, whichever it is, from a sandboxed command", async () => {
     const before = process.env.ARDEN_DESKTOP_PROFILE
     process.env.ARDEN_DESKTOP_PROFILE = "/private/var/folders/xy/T/arden-ephemeral-dev-abc/electron"
     try {
-      const rule = sandboxRule(
+      const rule = await sandboxRule(
         {
           cwd: "/Users/me/src/demo",
           readRoots: ["/Users/me/src/demo"],

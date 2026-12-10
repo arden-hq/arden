@@ -810,7 +810,8 @@ export const makeToolApprovalResolve = ({
           ? spaceFolderGrantOf(approval.tool_name, payload.value["approval_data"])?.local_folder
           : undefined
         if (folder !== undefined) {
-          const stateRoot = dataDir === null ? null : ardenStateRoot(dataDir)
+          const stateRoot =
+            dataDir === null ? null : yield* Effect.promise(() => ardenStateRoot(dataDir))
           const res = yield* Effect.tryPromise({
             try: () => resolveLocalDirectory(folder, null, stateRoot),
             catch: (cause) => cause

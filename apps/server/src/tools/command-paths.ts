@@ -16,7 +16,7 @@ import {
 import { toolRefusal } from "./tool-failure.js"
 import type { PathAccess } from "../execution/rules.js"
 import { parseCommandSegments } from "./shell-parse.js"
-import { commandReadsOnly, isReadOnlyCommand } from "./bash-safe-commands.js"
+import { commandReadsOnly, isReadOnlyCommand, type GlobCheckOptions } from "./bash-safe-commands.js"
 import {
   COMMAND,
   isRedirect,
@@ -30,7 +30,8 @@ import {
 export const refuseNeverPaths = async (
   command: string,
   cwd: string,
-  policy: LocalPathPolicy
+  policy: LocalPathPolicy,
+  options: GlobCheckOptions = {}
 ): Promise<void> => {
   const nevers = policy.pathRules.rules.flatMap((rule) =>
     rule.subject.kind === PERMISSION_RULE_SUBJECT.path &&
@@ -45,7 +46,8 @@ export const refuseNeverPaths = async (
   const segments =
     parseCommandSegments(command, { reading: SEGMENT_READING.loose }) ??
     command.split(/[\s;|&]+/u).map((word) => [word])
-  const changes = !commandReadsOnly(command, cwd)
+  const cache = options.cache ?? new Map<string, Promise<boolean>>()
+  const changes = !(await commandReadsOnly(command, cwd, { cache }))
   for (const never of nevers) {
     if (never.access === PERMISSION_PATH_ACCESS.change && !changes) continue
     if (spellings(never.path).some((spelling) => spelling.test(command)))
@@ -64,8 +66,8 @@ export const refuseNeverPaths = async (
       throw unchecked("uses eval, whose words are read only when it runs")
     const flag = program.findIndex((word) => /^-[a-z]*c$/u.test(word))
     const body = SHELLS.has(program[0] ?? "") && flag > 0 ? program[flag + 1] : undefined
-    if (body !== undefined) await refuseNeverPaths(body, here, policy)
-    const partChanges = !isReadOnlyCommand([words], here)
+    if (body !== undefined) await refuseNeverPaths(body, here, policy, { cache })
+    const partChanges = !(await isReadOnlyCommand([words], here, { cache }))
     const bases = [here, ...(await optionFolders(words, here))]
     for (const [index, word] of words.entries()) {
       if (isRedirect(word)) continue

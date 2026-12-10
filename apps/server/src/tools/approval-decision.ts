@@ -3,7 +3,7 @@ import { canonicalSiteRuleTool } from "../execution/rules.js"
 import { parseMcpSource } from "../mcp/naming.js"
 import { COMMAND_TOOL } from "../persistence/permissions/command-policy.js"
 import type { RuleSubject } from "../persistence/permissions/rules.js"
-import { commandReadsOnly } from "./bash-safe-commands.js"
+import { commandReadsOnly, type GlobCheckOptions } from "./bash-safe-commands.js"
 import { TOOL_REQUIREMENT, type ServerToolMetadataInput, type ShellCommand } from "./define.js"
 import { isDestructiveCommand } from "./destructive-commands.js"
 
@@ -32,16 +32,17 @@ export const toolFacts = (definition: DecidedTool): ToolFacts => {
   }
 }
 
-export const commandFacts = (
+export const commandFacts = async (
   shell: ShellCommand | undefined,
-  home: string
-): Pick<CallFacts, "floor" | "reads_only"> => {
+  home: string,
+  options: GlobCheckOptions = {}
+): Promise<Pick<CallFacts, "floor" | "reads_only">> => {
   if (shell === undefined) return { floor: undefined, reads_only: true }
   return {
     floor: isDestructiveCommand(shell.command, { home, cwd: shell.cwd })
       ? "destructive_command"
       : undefined,
-    reads_only: commandReadsOnly(shell.command, shell.cwd ?? home)
+    reads_only: await commandReadsOnly(shell.command, shell.cwd ?? home, options)
   }
 }
 

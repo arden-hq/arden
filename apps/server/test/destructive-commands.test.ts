@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { commandFacts } from "../src/tools/approval-decision.js"
 
-const floorOf = (command: string, cwd: string | undefined) =>
-  commandFacts({ command, cwd }, "/Users/sam").floor
+const floorOf = async (command: string, cwd: string | undefined) =>
+  (await commandFacts({ command, cwd }, "/Users/sam")).floor
 
 describe("the destructive-command floor reads parsed commands, not substrings", () => {
   it.each<[string, string | undefined]>([
@@ -18,8 +18,8 @@ describe("the destructive-command floor reads parsed commands, not substrings", 
     ["cat <<EOF\nrm -rf /\nEOF", undefined],
     ["(cd /; ls); rm -rf *", "/Users/sam/p/build"],
     ["echo 'rm -rf ~' > notes.txt", undefined]
-  ])("runs %j in %s", (command, workdir) => {
-    expect(floorOf(command, workdir)).toBeUndefined()
+  ])("runs %j in %s", async (command, workdir) => {
+    expect(await floorOf(command, workdir)).toBeUndefined()
   })
 
   it.each<[string, string | undefined]>([
@@ -55,7 +55,7 @@ describe("the destructive-command floor reads parsed commands, not substrings", 
     ["pushd / && rm -rf *", undefined],
     ["rm -rf $'/'", undefined],
     ["rm -r -f /Volumes/Macintosh\\ HD", undefined]
-  ])("refuses %j in %s", (command, workdir) => {
-    expect(floorOf(command, workdir)).toBe("destructive_command")
+  ])("refuses %j in %s", async (command, workdir) => {
+    expect(await floorOf(command, workdir)).toBe("destructive_command")
   })
 })

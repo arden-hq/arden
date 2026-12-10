@@ -25,12 +25,9 @@ type GrantContext = { readonly run: ServerRunContext; readonly signal: AbortSign
 
 const grantableFolder = async (
   targets: ReadonlyArray<string>,
-  {
-    stateRoots,
-    home = realHome()
-  }: { readonly stateRoots: ReadonlyArray<string>; readonly home?: string }
+  { stateRoots, home }: { readonly stateRoots: ReadonlyArray<string>; readonly home?: string }
 ): Promise<string | undefined> => {
-  const roots = { stateRoots, home }
+  const roots = { stateRoots, home: home ?? (await realHome()) }
   const folders = new Set(
     await Promise.all(targets.map((target) => projectOf(path.dirname(target), roots)))
   )
@@ -58,7 +55,7 @@ export const offerFolderGrant = async (
   targets: ReadonlyArray<string>
 ): Promise<FolderGrant | undefined> => {
   const folder = await grantableFolder(targets, {
-    stateRoots: [ardenStateRoot(services.dataDir)]
+    stateRoots: [await ardenStateRoot(services.dataDir)]
   })
   return folder === undefined ? undefined : folderGrantFor(services, ctx, folder)
 }
@@ -68,11 +65,9 @@ export const folderGrantFor = async (
   ctx: GrantContext,
   folder: string
 ): Promise<FolderGrant | undefined> => {
-  if (
-    folder.length > LOCAL_FOLDER_LIMITS.length ||
-    tooWide(folder, { stateRoots: [ardenStateRoot(services.dataDir)], home: realHome() })
-  )
-    return undefined
+  if (folder.length > LOCAL_FOLDER_LIMITS.length) return undefined
+  const [stateRoot, home] = await Promise.all([ardenStateRoot(services.dataDir), realHome()])
+  if (tooWide(folder, { stateRoots: [stateRoot], home })) return undefined
   const snapshot = await runEffect(
     services.sessions.loadHeaderSnapshot(ctx.run.sessionId),
     ctx.signal

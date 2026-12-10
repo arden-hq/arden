@@ -1,8 +1,7 @@
 import { ToolExecutionError } from "@arden-hq/loop"
 import { expandHome, isWithin } from "@arden-hq/std/paths"
 import path from "node:path"
-import { lstatSync, readFileSync, realpathSync } from "node:fs"
-import { realpath, stat } from "node:fs/promises"
+import { lstat, readFile, realpath, stat } from "node:fs/promises"
 import { Effect } from "effect"
 
 import type { SpaceStore } from "../persistence/spaces/store.js"
@@ -53,6 +52,12 @@ export interface LocalPathContext {
 export const LOCAL_SANDBOX = { ...SANDBOX, approvedLocal: "approved_local" } as const
 type LocalSandbox = (typeof LOCAL_SANDBOX)[keyof typeof LOCAL_SANDBOX]
 
+interface ResolvedSandboxRule {
+  readonly homeDirectory: string
+  readonly platform: NodeJS.Platform
+  readonly rule: SandboxRule
+}
+
 export interface LocalPathPolicy {
   readonly cwd: string | null
   readonly readRoots: ReadonlyArray<string> | null
@@ -62,6 +67,7 @@ export interface LocalPathPolicy {
   readonly sandbox: LocalSandbox | null
   readonly network?: boolean
   readonly pathRules: RunRules
+  readonly resolvedSandbox?: ResolvedSandboxRule | undefined
 }
 
 export interface SessionPathPolicy extends LocalPathPolicy {
@@ -117,27 +123,27 @@ const GIT_METADATA_PATTERNS = [
   String.raw`/\.git/worktrees(/[^/]+(/(commondir|gitdir|config\.worktree))?)?$`
 ] as const
 
-const readPointer = (file: string, pattern: RegExp): string | undefined => {
+const readPointer = async (file: string, pattern: RegExp): Promise<string | undefined> => {
   try {
-    return pattern.exec(readFileSync(file, "utf8"))?.[1]
+    return pattern.exec(await readFile(file, "utf8"))?.[1]
   } catch {
     return undefined
   }
 }
 
-const realOrUndefined = (target: string): string | undefined => {
+const realOrUndefined = async (target: string): Promise<string | undefined> => {
   try {
-    return realpathSync(target)
+    return await realpath(target)
   } catch {
     return undefined
   }
 }
 
-const gitMetadataRule = (root: string, platform: NodeJS.Platform) => {
+const gitMetadataRule = async (root: string, platform: NodeJS.Platform) => {
   const dotGit = path.join(root, ".git")
   let stats
   try {
-    stats = lstatSync(dotGit)
+    stats = await lstat(dotGit)
   } catch {
     stats = undefined
   }
@@ -148,25 +154,34 @@ const gitMetadataRule = (root: string, platform: NodeJS.Platform) => {
   if (stats !== undefined && !stats.isDirectory()) {
     if (!stats.isFile()) {
       other = true
-      otherTarget = realOrUndefined(dotGit)
+      otherTarget = await realOrUndefined(dotGit)
     } else {
-      const pointer = readPointer(dotGit, /^gitdir:\s*(.+?)\s*$/m)
-      admin = pointer === undefined ? undefined : realOrUndefined(path.resolve(root, pointer))
-      const commonPointer =
-        admin === undefined ? undefined : readPointer(path.join(admin, "commondir"), /^(.+?)\s*$/m)
-      common =
+      const pointer = await readPointer(dotGit, /^gitdir:\s*(.+?)\s*$/m)
+      admin = pointer === undefined ? undefined : await realOrUndefined(path.resolve(root, pointer))
+      const [commonPointer, backLink, realDotGit] =
+        admin === undefined
+          ? [undefined, undefined, undefined]
+          : await Promise.all([
+              readPointer(path.join(admin, "commondir"), /^(.+?)\s*$/m),
+              readPointer(path.join(admin, "gitdir"), /^(.+?)\s*$/m),
+              realOrUndefined(dotGit)
+            ])
+      const [resolvedCommon, resolvedBackLink] = await Promise.all([
         admin === undefined || commonPointer === undefined
-          ? undefined
-          : realOrUndefined(path.resolve(admin, commonPointer))
-      const backLink =
-        admin === undefined ? undefined : readPointer(path.join(admin, "gitdir"), /^(.+?)\s*$/m)
+          ? Promise.resolve(undefined)
+          : realOrUndefined(path.resolve(admin, commonPointer)),
+        admin === undefined || backLink === undefined
+          ? Promise.resolve(undefined)
+          : realOrUndefined(path.resolve(admin, backLink))
+      ])
+      common = resolvedCommon
       const linked =
         admin !== undefined &&
         common !== undefined &&
         path.basename(common) === GIT_DIRECTORY &&
         path.dirname(admin) === path.join(common, "worktrees") &&
-        backLink !== undefined &&
-        realOrUndefined(path.resolve(admin, backLink)) === realOrUndefined(dotGit)
+        resolvedBackLink !== undefined &&
+        resolvedBackLink === realDotGit
       if (!linked) {
         other = true
         otherTarget = admin
@@ -220,20 +235,22 @@ export interface SandboxRule {
   readonly extraWriteRoots: ReadonlyArray<string>
 }
 
-export const sandboxRule = (
+export const sandboxRule = async (
   policy: LocalPathPolicy,
-  homeDirectory: string = realHome(),
+  homeDirectory?: string,
   platform: NodeJS.Platform = process.platform
-): SandboxRule | undefined => {
+): Promise<SandboxRule | undefined> => {
   if (policy.sandbox !== LOCAL_SANDBOX.codeAgent && policy.sandbox !== LOCAL_SANDBOX.approvedLocal)
     return undefined
-  const secrets = secretPaths(homeDirectory)
-  const state = [policy.stateRoot]
   const writeRoot = policy.writeRoot
-  const git =
+  const [resolvedHome, git] = await Promise.all([
+    homeDirectory === undefined ? realHome() : Promise.resolve(homeDirectory),
     writeRoot === null
-      ? { writeProtected: [], writeProtectedPatterns: [], writeRoots: [] }
+      ? Promise.resolve({ writeProtected: [], writeProtectedPatterns: [], writeRoots: [] })
       : gitMetadataRule(writeRoot, platform)
+  ])
+  const secrets = secretPaths(resolvedHome)
+  const state = [policy.stateRoot]
   const nevers = (access: PathAccess) =>
     policy.pathRules.rules.flatMap((rule) =>
       rule.subject.kind === PERMISSION_RULE_SUBJECT.path &&
@@ -246,7 +263,7 @@ export const sandboxRule = (
     ...new Set([
       ...nevers("change"),
       ...nevers("read"),
-      ...PERSISTENCE_HOME_PATHS.map((relative) => path.join(homeDirectory, relative)),
+      ...PERSISTENCE_HOME_PATHS.map((relative) => path.join(resolvedHome, relative)),
       ...(writeRoot === null
         ? []
         : PROTECTED_ROOT_METADATA.map((relative) => path.join(writeRoot, relative))),
@@ -283,20 +300,23 @@ const sandboxMayRead = (rule: SandboxRule, target: string): boolean =>
   rule.reopened.some((root) => isWithin(root, target)) ||
   !rule.hidden.some((root) => isWithin(root, target))
 
-export const policyPathOptions = (
+export const policyPathOptions = async (
   policy: LocalPathPolicy
-): {
+): Promise<{
   pathRules: RunRules
   readRoots: readonly string[] | null
   writeRoot: string | null
   stateRoot: string
   sandboxRule: SandboxRule | undefined
-} => ({
+}> => ({
   pathRules: policy.pathRules,
   readRoots: policy.readRoots,
   writeRoot: policy.writeRoot,
   stateRoot: policy.stateRoot,
-  sandboxRule: sandboxRule(policy)
+  sandboxRule:
+    policy.resolvedSandbox !== undefined && policy.resolvedSandbox.platform === process.platform
+      ? policy.resolvedSandbox.rule
+      : await sandboxRule(policy)
 })
 
 const allowedFolders = (rules: RunRules, access: PathAccess): ReadonlyArray<string> =>
@@ -325,8 +345,14 @@ export const sessionPathPolicy = async (
       }
     )
   ])
-  if (base.sandbox === LOCAL_SANDBOX.codeAgent)
-    return { ...base, usableRoots: base.localRoots, pathRules }
+  if (base.sandbox === LOCAL_SANDBOX.codeAgent) {
+    const policy: SessionPathPolicy = { ...base, usableRoots: base.localRoots, pathRules }
+    const homeDirectory = await realHome()
+    const rule = await sandboxRule(policy, homeDirectory, process.platform)
+    return rule === undefined
+      ? policy
+      : { ...policy, resolvedSandbox: { homeDirectory, platform: process.platform, rule } }
+  }
   const localRoots = [...new Set([...base.localRoots, ...allowedFolders(pathRules, "change")])]
   const usableRoots = [...new Set([...localRoots, ...allowedFolders(pathRules, "read")])]
   return { ...base, localRoots, usableRoots, pathRules }
@@ -336,7 +362,7 @@ const startPathPolicy = async (
   services: LocalPathServices,
   context: LocalPathContext
 ): Promise<Omit<SessionPathPolicy, "usableRoots" | "pathRules">> => {
-  const stateRoot = ardenStateRoot(services.dataDir)
+  const stateRoot = await ardenStateRoot(services.dataDir)
   try {
     const run = await Effect.runPromise(services.runs.get(context.runId), {
       signal: context.signal
@@ -556,10 +582,10 @@ export const resolveLocalDirectory = async (
   }
 }
 
-export const ardenStateRoot = (dataDir: string): string => {
+export const ardenStateRoot = async (dataDir: string): Promise<string> => {
   const configured = path.resolve(dataDir)
   try {
-    return realpathSync(configured)
+    return await realpath(configured)
   } catch {
     return configured
   }
