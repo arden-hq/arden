@@ -1,4 +1,4 @@
-import type { SqlClient } from "effect/unstable/sql"
+import type { SqlClient, Statement } from "effect/unstable/sql"
 import { AUTOMATION_RUN_STATUS } from "@arden-hq/protocol/automations"
 import { CHANGE_ENTRY_OUTCOME, UPDATE_WEIGHT } from "@arden-hq/protocol/chat"
 import {
@@ -504,7 +504,7 @@ export const buildWorkPageQuery = (
     readonly cursor: { readonly updatedAt: string; readonly itemId: string } | null
     readonly limit: number
   }
-) => {
+): Statement.Statement<WorkItemRow> => {
   const spaceId = input.scope.kind === WORK_PAGE_SCOPE.space ? input.scope.space_id : undefined
   const sessionId =
     input.scope.kind === WORK_PAGE_SCOPE.chat || input.scope.kind === WORK_PAGE_SCOPE.turn
