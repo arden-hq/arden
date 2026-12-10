@@ -90,7 +90,7 @@ export interface LoopChatRunnerOptions {
       }) => Toolset | PromiseLike<Toolset>)
   readonly config?: Omit<
     AgentConfigInput,
-    "model" | "reasoningEffort" | "toolCallMiddlewares" | "mintMessageId"
+    "model" | "reasoningEffort" | "serviceTier" | "toolCallMiddlewares" | "mintMessageId"
   >
   readonly systemPrompt?: string | (() => string | PromiseLike<string>)
   readonly globalInstructions?: () =>

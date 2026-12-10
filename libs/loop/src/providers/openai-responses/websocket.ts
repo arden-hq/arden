@@ -9,7 +9,8 @@ import {
   type ModelProvider,
   type ModelProviderRequest,
   type ModelProviderSession,
-  type ModelStreamItem
+  type ModelStreamItem,
+  type ServiceTier
 } from "../../contracts/index.js"
 import { isCompletionResponse } from "../../contracts/helpers.js"
 import {
@@ -125,7 +126,7 @@ export const openResponsesSession = (options: {
   readonly maxAttempts: number
   readonly idleTimeoutMs: number
   readonly capabilities: NonNullable<ModelProvider["capabilities"]>
-  readonly transport: (model: string) => ResponsesTransport
+  readonly transport: (model: string, serviceTier?: ServiceTier) => ResponsesTransport
   readonly cacheScopeHeader?: string
   readonly fallback: ModelProvider["stream"]
 }): ModelProviderSession => {
@@ -522,7 +523,10 @@ export const openResponsesSession = (options: {
       close()
     },
     stream: async function* (request): AsyncGenerator<ModelStreamItem> {
-      if (options.transport(request.model) !== "websocket" || socketUnavailable) {
+      if (
+        options.transport(request.model, request.serviceTier) !== "websocket" ||
+        socketUnavailable
+      ) {
         close()
         yield* await options.fallback(request)
         return

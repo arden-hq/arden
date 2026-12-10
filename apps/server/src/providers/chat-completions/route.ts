@@ -72,6 +72,9 @@ export const chatCompletionsDefinition = (input: {
   name: input.model.id,
   provider: input.group,
   reasoningEfforts: input.model.reasoningEfforts,
+  ...(input.model.serviceTiers === undefined || input.model.serviceTiers.length === 0
+    ? {}
+    : { serviceTiers: input.model.serviceTiers }),
   context: {
     ...contextOf(input.window),
     ...(input.model.outputCap === undefined ? {} : { outputCap: input.model.outputCap })

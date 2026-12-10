@@ -57,6 +57,7 @@ import { quietRunEventPrecedence } from "./0228_quiet_run_event_precedence.js"
 import { removeBlockLoop } from "./0229_remove_block_loop.js"
 import { retireNov2026Backfills } from "./0230_retire_nov_2026_backfills.js"
 import { spaceTasksWorkPageIndexes } from "./0231_space_tasks_work_page_indexes.js"
+import { modelServiceTier } from "./0232_model_service_tier.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -136,7 +137,8 @@ export const migrations: ReadonlyArray<Migration> = [
   quietRunEventPrecedence,
   removeBlockLoop,
   retireNov2026Backfills,
-  spaceTasksWorkPageIndexes
+  spaceTasksWorkPageIndexes,
+  modelServiceTier
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

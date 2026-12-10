@@ -44,7 +44,11 @@ import {
   type ChatCompletionsConnection
 } from "../../providers/chat-completions/route.js"
 import { discoverGemini, geminiProvider } from "../../providers/gemini/route.js"
-import { discoverOpenAiApi, openAiApiProvider } from "../../providers/openai-api/route.js"
+import {
+  discoverOpenAiApi,
+  openAiApiProvider,
+  openAiServiceTiers
+} from "../../providers/openai-api/route.js"
 import { CODEX_MODEL_PREFIX } from "../../providers/openai-codex/runtime.js"
 import type {
   StoredChatEndpoint,
@@ -484,6 +488,9 @@ const discoveredOf = (model: StoredChatModel, service?: ChatEndpointService): Di
     service === CHAT_ENDPOINT_SERVICE.anthropic
       ? anthropicReasoningEfforts(model.id)
       : model.reasoningEfforts,
+  ...(service === CHAT_ENDPOINT_SERVICE.openai
+    ? { serviceTiers: openAiServiceTiers(model.id) }
+    : {}),
   compat: model.compat
 })
 

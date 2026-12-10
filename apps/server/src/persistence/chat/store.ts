@@ -9,7 +9,7 @@ import type {
   ChatReceiptStatus,
   ChatRunErrorCode
 } from "@arden-hq/protocol/chat"
-import type { ModelRole } from "@arden-hq/protocol/models"
+import type { ElevatedServiceTier, ModelRole } from "@arden-hq/protocol/models"
 import type { ChatSentFrom } from "@arden-hq/protocol/chat"
 import type { RunMemoryComposition } from "@arden-hq/protocol/runs"
 import type { StoredRunTerminalResult as RunTerminalResult } from "../runs/stored-result.js"
@@ -140,6 +140,7 @@ export interface ChatWriteResume {
   readonly mintedMessageIds: ReadonlyArray<string>
   readonly model: string | null
   readonly reasoningEffort: string | null
+  readonly serviceTier: ElevatedServiceTier | null
   readonly approvalMode: ChatApprovalMode
   readonly outputSchema: JsonObject | null
   readonly automation: ChatAutomationOrigin | null
@@ -277,6 +278,7 @@ interface ChatWriteStarted {
   readonly runId: string
   readonly model: string | null
   readonly reasoningEffort: string | null
+  readonly serviceTier: ElevatedServiceTier | null
   readonly approvalMode: ChatApprovalMode
   readonly outputSchema: JsonObject | null
   readonly automation: ChatAutomationOrigin | null

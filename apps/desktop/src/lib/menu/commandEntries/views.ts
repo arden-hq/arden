@@ -1,5 +1,11 @@
 import { countOf } from "@arden-hq/std/count";
-import type { ModelOption, ModelProvider } from "@arden-hq/protocol/models";
+import {
+  SERVICE_TIER,
+  type ElevatedServiceTier,
+  type ModelOption,
+  type ModelProvider,
+  type ServiceTier
+} from "@arden-hq/protocol/models";
 import {
   Bot,
   Layers,
@@ -7,6 +13,7 @@ import {
   Moon,
   SlidersHorizontal,
   Sun,
+  Zap,
   type ArdenIcon
 } from "@/components/icons";
 import type { ThemeChoice } from "@/stores";
@@ -14,7 +21,8 @@ import {
   modelName,
   prettyModelName,
   providerName,
-  reasoningEffortLabel
+  reasoningEffortLabel,
+  serviceTierLabel
 } from "@/lib/models/modelNames";
 import type { CommandView } from "@/lib/menu/commandEntries/types";
 import { reportActionFailure } from "@/lib/format/actionFailure";
@@ -83,6 +91,47 @@ export function buildEffortView(options: {
           }
         },
         search: `${effort.toLowerCase()} ${label.toLowerCase()} effort reasoning`
+      };
+    })
+  };
+}
+
+export function buildSpeedView(options: {
+  readonly model: string;
+  readonly modelTitle: string;
+  readonly speeds: ReadonlyArray<ServiceTier>;
+  readonly currentSpeed: ElevatedServiceTier | null;
+  readonly applySpeed: (model: string, tier: ElevatedServiceTier | null) => Promise<void>;
+}): CommandView {
+  const active: ServiceTier = options.currentSpeed ?? SERVICE_TIER.standard;
+  return {
+    placeholder: `Choose speed for ${options.modelTitle}…`,
+    entries: options.speeds.map((tier) => {
+      const label = serviceTierLabel(tier);
+      return {
+        id: `speed:${options.model}:${tier}`,
+        section: "model" as const,
+        label,
+        hint: tier === active ? "current" : undefined,
+        icon: Zap,
+        run: async () => {
+          if (tier === active) return;
+          try {
+            await options.applySpeed(options.model, tier === SERVICE_TIER.standard ? null : tier);
+          } catch (error) {
+            showNotice(
+              {
+                title: "Couldn’t update speed",
+                detail: reportActionFailure("update model speed", error, {
+                  context: { model: options.model, tier }
+                }),
+                status: { word: "failed", tone: "danger" }
+              },
+              "model-speed-fail"
+            );
+          }
+        },
+        search: `${tier.toLowerCase()} ${label.toLowerCase()} speed fast ultrafast standard priority latency`
       };
     })
   };

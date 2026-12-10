@@ -731,7 +731,8 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
           input.messages,
           input.mintedMessageIds
         ),
-        ...(input.reasoningEffort === null ? {} : { reasoningEffort: input.reasoningEffort })
+        ...(input.reasoningEffort === null ? {} : { reasoningEffort: input.reasoningEffort }),
+        ...(input.serviceTier == null ? {} : { serviceTier: input.serviceTier })
       },
       {
         persistHost: persistToolCallHost,

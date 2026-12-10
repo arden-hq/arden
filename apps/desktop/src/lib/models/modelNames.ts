@@ -1,4 +1,4 @@
-import type { ModelOption, ModelProvider } from "@arden-hq/protocol/models";
+import type { ModelOption, ModelProvider, ServiceTier } from "@arden-hq/protocol/models";
 
 export function modelTail(model: string): string {
   const slash = model.lastIndexOf("/");
@@ -47,4 +47,14 @@ const REASONING_EFFORT_LABELS: Record<string, string> = {
 export function reasoningEffortLabel(effort: string | null): string {
   if (effort === null) return "Model default";
   return REASONING_EFFORT_LABELS[effort] ?? `${effort.slice(0, 1).toUpperCase()}${effort.slice(1)}`;
+}
+
+const SERVICE_TIER_LABELS: Record<ServiceTier, string> = {
+  standard: "Standard",
+  fast: "Fast",
+  ultrafast: "Ultrafast"
+};
+
+export function serviceTierLabel(tier: ServiceTier | null): string {
+  return tier === null ? SERVICE_TIER_LABELS.standard : SERVICE_TIER_LABELS[tier];
 }

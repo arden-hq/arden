@@ -1,3 +1,4 @@
+import type { ElevatedServiceTier } from "@arden-hq/protocol/models"
 import type { ChatProjectionEvent } from "@arden-hq/protocol"
 import { AUTOMATION_CONTEXT_MODE } from "@arden-hq/protocol/automations"
 import { DateTime, Effect, Option, Schema } from "effect"
@@ -341,8 +342,9 @@ export const admissionMessage = Effect.fn("SqliteChatWriteStore.admissionMessage
     readonly run_id: string
     readonly model_id: string | null
     readonly reasoning_effort: string | null
+    readonly service_tier: ElevatedServiceTier | null
     readonly automation_task_id: string | null
-  }>`SELECT run_id, model_id, reasoning_effort,
+  }>`SELECT run_id, model_id, reasoning_effort, service_tier,
       json_extract(metadata_json, '$.automation.task_id') AS automation_task_id
     FROM chat_runs
     WHERE session_id = ${valid.sessionId} AND status IN ${foregroundRunStatusList}
@@ -354,7 +356,8 @@ export const admissionMessage = Effect.fn("SqliteChatWriteStore.admissionMessage
     if (
       requestedModel !== undefined &&
       (activeRun.model_id !== requestedModel.modelId ||
-        activeRun.reasoning_effort !== requestedModel.reasoningEffort)
+        activeRun.reasoning_effort !== requestedModel.reasoningEffort ||
+        activeRun.service_tier !== requestedModel.serviceTier)
     ) {
       return yield* conflict("The active Chat run uses a different model than the requested role")
     }
@@ -615,12 +618,12 @@ export const admissionStart = Effect.fn("SqliteChatWriteStore.admissionStart")(f
   yield* sql`
     INSERT INTO chat_runs (
       run_id, session_id, status, started_at, updated_at, metadata_json, client_id,
-      assistant_message_id, model_id, reasoning_effort, authority_json
+      assistant_message_id, model_id, reasoning_effort, service_tier, authority_json
     ) VALUES (
       ${runId}, ${valid.sessionId}, 'running', ${timestamp}, ${timestamp},
       json_set(${runMetadata}, '$.run_context', json(${JSON.stringify(runContext)}), '$.run_policy', json(${JSON.stringify(runPolicy)})),
       ${valid.clientId}, ${valid.assistantMessageId}, ${model.modelId}, ${model.reasoningEffort},
-      ${JSON.stringify(authority)})`
+      ${model.serviceTier}, ${JSON.stringify(authority)})`
   yield* insertChatKey(sql, { ...key, runId, status: "running" })
 
   if (valid.automation !== undefined) {
@@ -720,6 +723,7 @@ export const admissionStart = Effect.fn("SqliteChatWriteStore.admissionStart")(f
     runId,
     model: model.modelId,
     reasoningEffort: model.reasoningEffort,
+    serviceTier: model.serviceTier,
     approvalMode,
     outputSchema: valid.outputSchema ?? null,
     automation: valid.automation ?? null,

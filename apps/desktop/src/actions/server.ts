@@ -4,6 +4,7 @@ import {
   MODEL_SETTINGS_CHANGE,
   MODEL_TARGET,
   REASONING_TARGET,
+  SERVICE_TIER_TARGET,
   type ModelResetScope,
   type ModelSettingsChange,
   type ModelSettingsPatch,
@@ -57,6 +58,20 @@ function mergeModelSettingsChange(
         atDefaults: { ...settings.atDefaults, chat: false }
       };
     }
+    case MODEL_SETTINGS_CHANGE.modelServiceTier: {
+      const { [change.modelId]: _previous, ...others } = settings.serviceTierByModel;
+      const tier =
+        change.serviceTier.kind === SERVICE_TIER_TARGET.tier ? change.serviceTier.tier : null;
+      return {
+        ...settings,
+        serviceTierByModel: tier === null ? others : { ...others, [change.modelId]: tier },
+        chat:
+          change.modelId === settings.chat.modelId
+            ? { ...settings.chat, serviceTier: tier }
+            : settings.chat,
+        atDefaults: { ...settings.atDefaults, chat: false }
+      };
+    }
     case MODEL_SETTINGS_CHANGE.roleModel:
       return {
         ...settings,
@@ -67,7 +82,8 @@ function mergeModelSettingsChange(
             modelId:
               change.model.kind === MODEL_TARGET.model
                 ? change.model.modelId
-                : settings.chat.modelId
+                : settings.chat.modelId,
+            serviceTier: null
           }
         },
         atDefaults: { ...settings.atDefaults, roles: false }
@@ -81,6 +97,19 @@ function mergeModelSettingsChange(
             ...settings.roles[change.role],
             reasoningEffort:
               change.reasoning.kind === REASONING_TARGET.effort ? change.reasoning.effort : null
+          }
+        },
+        atDefaults: { ...settings.atDefaults, roles: false }
+      };
+    case MODEL_SETTINGS_CHANGE.roleServiceTier:
+      return {
+        ...settings,
+        roles: {
+          ...settings.roles,
+          [change.role]: {
+            ...settings.roles[change.role],
+            serviceTier:
+              change.serviceTier.kind === SERVICE_TIER_TARGET.tier ? change.serviceTier.tier : null
           }
         },
         atDefaults: { ...settings.atDefaults, roles: false }
@@ -157,6 +186,14 @@ function previousModelScope(
             assignment.reasoningEffort === null
               ? { kind: REASONING_TARGET.default }
               : { kind: REASONING_TARGET.effort, effort: assignment.reasoningEffort }
+        },
+        {
+          kind: MODEL_SETTINGS_CHANGE.roleServiceTier,
+          role,
+          serviceTier:
+            assignment.serviceTier === null
+              ? { kind: SERVICE_TIER_TARGET.default }
+              : { kind: SERVICE_TIER_TARGET.tier, tier: assignment.serviceTier }
         }
       ];
     });
@@ -174,6 +211,14 @@ function previousModelScope(
         current.chat.reasoningEffort === null
           ? { kind: REASONING_TARGET.default }
           : { kind: REASONING_TARGET.effort, effort: current.chat.reasoningEffort }
+    },
+    {
+      kind: MODEL_SETTINGS_CHANGE.modelServiceTier,
+      modelId: chatModel,
+      serviceTier:
+        current.chat.serviceTier === null
+          ? { kind: SERVICE_TIER_TARGET.default }
+          : { kind: SERVICE_TIER_TARGET.tier, tier: current.chat.serviceTier }
     }
   ];
 }

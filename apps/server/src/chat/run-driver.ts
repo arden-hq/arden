@@ -532,6 +532,7 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
           mintedMessageIds: input.mintedMessageIds,
           model: input.model,
           reasoningEffort: input.reasoningEffort,
+          ...(input.serviceTier === undefined ? {} : { serviceTier: input.serviceTier }),
           approvalMode: input.approvalMode,
           outputSchema: input.outputSchema,
           automationId: input.automation?.automationId ?? null,

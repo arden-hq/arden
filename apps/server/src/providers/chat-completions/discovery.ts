@@ -1,6 +1,7 @@
 import type { ChatCompletionsCompat } from "@arden-hq/loop/providers/chat-completions"
 import { REASONING_EFFORT } from "@arden-hq/loop"
 import { unreachableMessage } from "@arden-hq/loop/provider-kit"
+import type { ServiceTier } from "@arden-hq/protocol/models"
 import { Option, Schema } from "effect"
 
 export const CHAT_COMPLETIONS_SERVER = {
@@ -17,6 +18,7 @@ export interface DiscoveredModel {
   readonly contextLimit: number | undefined
   readonly outputCap: number | undefined
   readonly reasoningEfforts: ReadonlyArray<string>
+  readonly serviceTiers?: ReadonlyArray<ServiceTier>
   readonly compat: Partial<ChatCompletionsCompat>
 }
 

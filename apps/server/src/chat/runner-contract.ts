@@ -1,5 +1,6 @@
 import type { ChatSendReceipt } from "../persistence/chat/send-contracts.js"
 import type { ChatApprovalMode, ChatImageInput } from "@arden-hq/protocol/chat"
+import type { ElevatedServiceTier } from "@arden-hq/protocol/models"
 import type { StoredInteractionSender } from "../persistence/transcript/interaction.js"
 import type { ModelPhaseTiming } from "@arden-hq/protocol/daemon"
 import type {
@@ -148,6 +149,7 @@ export interface ChatRunnerInput {
   readonly mintedMessageIds: ReadonlyArray<string>
   readonly model: string | null
   readonly reasoningEffort: string | null
+  readonly serviceTier?: ElevatedServiceTier | null
   readonly approvalMode: ChatApprovalMode
   readonly outputSchema: JsonObject | null
   readonly automationId: AutomationId | null

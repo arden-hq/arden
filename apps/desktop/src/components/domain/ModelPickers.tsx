@@ -11,15 +11,24 @@ import "@/components/layout/picker-layout.css";
 import { ChoiceCheck } from "@/components/ui/ChoiceCheck";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { Slider } from "@/components/ui/Slider";
+import { createTabs } from "@/components/ui/Tabs";
 import { useScrollFade } from "@/components/ui/scrollFade";
-import type { ModelCatalog, ModelProvider } from "@arden-hq/protocol/models";
+import {
+  SERVICE_TIER,
+  type ElevatedServiceTier,
+  type ModelCatalog,
+  type ModelProvider,
+  type ServiceTier
+} from "@arden-hq/protocol/models";
 import { OverlayLayerScope, useOverlayLayer, type LayerHandle } from "@/lib/dom/overlayStack";
 import { serverModelsRemote } from "@/stores/server-lists";
 import { pickModelName } from "@/components/domain/modelPickerOptions";
-import { reasoningEffortLabel } from "@/lib/models/modelNames";
+import { reasoningEffortLabel, serviceTierLabel } from "@/lib/models/modelNames";
 import { CORNER } from "@/components/layout/corners";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { type BlockEdge } from "@/lib/dom/placement";
+
+const { Tabs: SpeedTabs } = createTabs<ServiceTier>();
 
 const PICKER_POSITIONING = {
   sideOffset: 6,
@@ -80,6 +89,9 @@ function ModelCatalog({
   efforts,
   currentEffort,
   onSelectEffort,
+  speeds,
+  currentSpeed,
+  onSelectSpeed,
   portalContainer
 }: {
   currentModel: string | null;
@@ -95,6 +107,9 @@ function ModelCatalog({
   efforts?: ReadonlyArray<string>;
   currentEffort?: string | null;
   onSelectEffort?: (effort: string | null) => void;
+  speeds?: ReadonlyArray<ServiceTier> | undefined;
+  currentSpeed?: ElevatedServiceTier | null | undefined;
+  onSelectSpeed?: ((tier: ElevatedServiceTier | null) => void) | undefined;
   portalContainer?: HTMLElement | null | undefined;
 }) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
@@ -212,6 +227,13 @@ function ModelCatalog({
                   efforts={efforts}
                   effort={currentEffort ?? null}
                   onSelect={onSelectEffort}
+                />
+              )}
+              {speeds !== undefined && speeds.length > 1 && onSelectSpeed && (
+                <SpeedControl
+                  speeds={speeds}
+                  speed={currentSpeed ?? null}
+                  onSelect={onSelectSpeed}
                 />
               )}
             </Combobox.Popup>
@@ -336,26 +358,71 @@ function EffortScale({
   );
 }
 
+function SpeedControl({
+  speeds,
+  speed,
+  onSelect
+}: {
+  speeds: ReadonlyArray<ServiceTier>;
+  speed: ElevatedServiceTier | null;
+  onSelect: (tier: ElevatedServiceTier | null) => void;
+}) {
+  const options = useMemo(
+    () => speeds.map((tier) => ({ value: tier, label: serviceTierLabel(tier) })),
+    [speeds]
+  );
+  const active: ServiceTier = speed ?? SERVICE_TIER.standard;
+
+  return (
+    <div className="relative mt-[var(--picker-gap)] pt-2.5 grid gap-[var(--picker-gap)] before:content-[''] before:absolute before:top-0 before:inset-x-[var(--picker-row-inset)] before:h-[var(--border-width)] before:bg-line before:pointer-events-none">
+      <div className="min-h-[var(--control-size-sm)] py-0 px-[var(--picker-row-inset)] flex items-center">
+        <span className="flex-none text-ink-soft type-[var(--weight-regular)_var(--text-label)/1_var(--sans)]">
+          Speed
+        </span>
+      </div>
+      <div
+        className="px-[var(--picker-row-inset)] pb-1"
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        <SpeedTabs
+          variant="segmented"
+          size="sm"
+          fill
+          label="Speed"
+          value={active}
+          options={options}
+          onChange={(next) => onSelect(next === SERVICE_TIER.standard ? null : next)}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function ModelPicker(props: ModelPickerProps): React.JSX.Element {
   const {
     currentModel,
     currentEffort,
     efforts,
+    speeds = [],
+    currentSpeed = null,
     groups,
     disabled,
     side,
     label,
     portalContainer,
     onSelectModel,
-    onSelectEffort
+    onSelectEffort,
+    onSelectSpeed
   } = props;
   const hasEfforts = efforts.length > 1;
+  const hasSpeeds = speeds.length > 1;
   const modelName = useModelName();
 
   const pillText = label ?? (currentModel ? modelName(currentModel) : "Choose model");
-  const ariaLabel = hasEfforts
-    ? `Model ${currentModel ?? "not chosen"}, effort ${reasoningEffortLabel(currentEffort)}`
-    : `Model ${currentModel ?? "not chosen"}`;
+  const ariaParts = [`Model ${currentModel ?? "not chosen"}`];
+  if (hasEfforts) ariaParts.push(`effort ${reasoningEffortLabel(currentEffort)}`);
+  if (hasSpeeds && currentSpeed !== null) ariaParts.push(`speed ${serviceTierLabel(currentSpeed)}`);
+  const ariaLabel = ariaParts.join(", ");
 
   return (
     <ModelCatalog
@@ -368,6 +435,9 @@ export function ModelPicker(props: ModelPickerProps): React.JSX.Element {
       efforts={efforts}
       currentEffort={currentEffort}
       onSelectEffort={onSelectEffort}
+      speeds={speeds}
+      currentSpeed={currentSpeed}
+      onSelectSpeed={onSelectSpeed}
       onSelectModel={onSelectModel}
       portalContainer={portalContainer}
       trigger={
@@ -387,7 +457,8 @@ export function ModelPicker(props: ModelPickerProps): React.JSX.Element {
                   effort:
                     hasEfforts && currentEffort !== null
                       ? reasoningEffortLabel(currentEffort)
-                      : null
+                      : null,
+                  speed: hasSpeeds && currentSpeed !== null ? serviceTierLabel(currentSpeed) : null
                 })}
               </SetupRow>
             )}
@@ -413,6 +484,17 @@ export function ModelPicker(props: ModelPickerProps): React.JSX.Element {
                 </BlurSwap>
               </SizedLane>
             )}
+            {hasSpeeds && currentSpeed !== null && (
+              <SizedLane
+                options={speeds.map(serviceTierLabel)}
+                value={serviceTierLabel(currentSpeed)}
+                className="flex-none text-muted whitespace-nowrap"
+              >
+                <BlurSwap swapKey={currentSpeed} pace="considered">
+                  {serviceTierLabel(currentSpeed)}
+                </BlurSwap>
+              </SizedLane>
+            )}
           </Combobox.Trigger>
         )
       }
@@ -424,13 +506,19 @@ type ModelPickerLook =
   | { appearance: "field" }
   | {
       appearance: "setup";
-      renderTrigger: (text: { name: string; effort: string | null }) => ReactNode;
+      renderTrigger: (text: {
+        name: string;
+        effort: string | null;
+        speed: string | null;
+      }) => ReactNode;
     };
 
 type ModelPickerProps = ModelPickerLook & {
   currentModel: string | null;
   currentEffort: string | null;
   efforts: ReadonlyArray<string>;
+  speeds?: ReadonlyArray<ServiceTier>;
+  currentSpeed?: ElevatedServiceTier | null;
   groups: ReadonlyArray<ModelProvider>;
   disabled: boolean;
   side: ModelPickerPropsSide;
@@ -438,6 +526,7 @@ type ModelPickerProps = ModelPickerLook & {
   portalContainer?: HTMLElement | null;
   onSelectModel: (model: string) => void;
   onSelectEffort: (effort: string | null) => void;
+  onSelectSpeed?: (tier: ElevatedServiceTier | null) => void;
 };
 
 type ModelPickerPropsSide = "bottom";

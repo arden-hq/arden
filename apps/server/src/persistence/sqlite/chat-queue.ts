@@ -27,6 +27,7 @@ import {
   type ChatWriteStore
 } from "../chat/store.js"
 import { type ChatWriteOperation, mapFailure, validateInput, writeError } from "./session-rows.js"
+import type { ElevatedServiceTier } from "@arden-hq/protocol/models"
 import { JsonObjectSchema } from "../json.js"
 import { type StoredMessageEnvelope, StoredMessageEnvelopeSchema } from "../transcript/model.js"
 
@@ -39,6 +40,7 @@ export interface RunRow {
   readonly assistant_message_id: string
   readonly model_id: string | null
   readonly reasoning_effort: string | null
+  readonly service_tier: ElevatedServiceTier | null
   readonly approval_mode: "read_only" | "ask" | "safe" | "allow"
   readonly output_schema: string | null
   readonly last_seq: number | null
@@ -49,7 +51,7 @@ export interface RunRow {
 
 const selectRun = (sql: SqlClient.SqlClient, where: Statement.Fragment) => sql<RunRow>`
   SELECT run_id, session_id, json_extract(metadata_json, '$.turn_id') AS turn_id,
-         status, client_id, assistant_message_id, model_id, reasoning_effort, last_seq,
+         status, client_id, assistant_message_id, model_id, reasoning_effort, service_tier, last_seq,
          COALESCE(json_extract(metadata_json, '$.approval_mode'), 'ask') AS approval_mode,
          json_extract(metadata_json, '$.output_schema') AS output_schema,
          json_extract(metadata_json, '$.automation.task_id') AS automation_task_id,

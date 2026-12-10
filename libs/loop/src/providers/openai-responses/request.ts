@@ -4,6 +4,7 @@ import {
   CONTENT_BLOCK_TYPE,
   DELIVERY_MODE,
   REASONING_EFFORT,
+  SERVICE_TIER,
   ToolChoice,
   type AssistantTextPhase,
   type ChatMessage,
@@ -11,6 +12,7 @@ import {
   type ModelCapabilities,
   type ModelProviderRequest,
   type ReasoningEffort,
+  type ServiceTier,
   type ToolDeclaration,
   type ToolSearch
 } from "../../contracts/index.js"
@@ -187,6 +189,7 @@ export interface ResponseUsage {
 export interface ResponseShape {
   readonly output: ReadonlyArray<OutputItem>
   readonly usage: ResponseUsage | null
+  readonly serviceTier?: string
 }
 
 export const asRecord = (value: unknown): Readonly<Record<string, unknown>> | null =>
@@ -661,6 +664,7 @@ export interface ResponsesPayload {
   readonly tool_choice?: string
   readonly max_output_tokens?: number
   readonly reasoning?: { readonly effort: string; readonly summary: "detailed" }
+  readonly service_tier?: "priority" | "ultrafast"
   readonly prompt_cache_key?: string
   readonly text?: {
     readonly format: {
@@ -699,6 +703,16 @@ export const hasEncryptedReasoning = (payload: ResponsesPayload): boolean =>
 const REASONING_EFFORTS: ReadonlySet<string> = new Set<ReasoningEffort>(
   Object.values(REASONING_EFFORT)
 )
+const SERVICE_TIERS: ReadonlySet<string> = new Set<ServiceTier>(Object.values(SERVICE_TIER))
+
+const wireServiceTier = (tier: ServiceTier): "priority" | "ultrafast" => {
+  switch (tier) {
+    case SERVICE_TIER.fast:
+      return "priority"
+    case SERVICE_TIER.ultrafast:
+      return "ultrafast"
+  }
+}
 
 const textContent = (message: ChatMessage): string => {
   if (
@@ -953,6 +967,8 @@ const buildPayload = (
     throw new OpenAiResponsesProviderError("The OpenAI model ID must not be empty")
   if (request.reasoningEffort !== undefined && !REASONING_EFFORTS.has(request.reasoningEffort))
     throw new OpenAiResponsesProviderError("The OpenAI reasoning effort is not supported")
+  if (request.serviceTier !== undefined && !SERVICE_TIERS.has(request.serviceTier))
+    throw new OpenAiResponsesProviderError("The OpenAI service tier is not supported")
   const finalInstructions = instructions.join("\n\n") || defaultInstructions
   return {
     model,
@@ -972,6 +988,9 @@ const buildPayload = (
     ...(request.reasoningEffort === undefined
       ? {}
       : { reasoning: { effort: request.reasoningEffort, summary: "detailed" } }),
+    ...(request.serviceTier === undefined
+      ? {}
+      : { service_tier: wireServiceTier(request.serviceTier) }),
     ...(request.cacheScope === undefined ? {} : { prompt_cache_key: request.cacheScope }),
     ...(request.responseFormat === undefined
       ? {}

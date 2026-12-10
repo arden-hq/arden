@@ -5,7 +5,8 @@ import {
   type ModelCapabilities,
   type ModelProvider,
   type ModelProviderRequest,
-  type ModelStreamItem
+  type ModelStreamItem,
+  type ServiceTier
 } from "../../contracts/index.js"
 import {
   checkTransportOptions,
@@ -48,7 +49,7 @@ export type OpenAiResponsesAuth = ProviderAuth
 
 export interface OpenAiResponsesProviderOptions {
   readonly connectWebSocket?: ConnectResponsesWebSocket
-  readonly transport?: (model: string) => ResponsesTransport
+  readonly transport?: (model: string, serviceTier?: ServiceTier) => ResponsesTransport
   readonly capabilities?: ModelProvider["capabilities"]
   readonly auth: OpenAiResponsesAuth
   readonly fetch?: typeof globalThis.fetch

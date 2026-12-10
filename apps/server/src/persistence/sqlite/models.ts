@@ -128,7 +128,7 @@ export const readRequestedModel = Effect.fn("SqliteModelStore.readRequestedModel
   if (!runtime.available) {
     if ("modelId" in request)
       return yield* error("selection", "unavailable", `Model ${request.modelId} is not available`)
-    return { modelId: null, reasoningEffort: null }
+    return { modelId: null, reasoningEffort: null, serviceTier: null }
   }
   const stored = yield* loadSettings(sql, "selection")
   return yield* lift(
@@ -156,7 +156,7 @@ export const readModelSelection = Effect.fn("SqliteModelStore.readSelection")(fu
   )
   if (rows[0] === undefined)
     return yield* error("selection", "not_found", "Session not found", sessionId)
-  if (!runtime.available) return { modelId: null, reasoningEffort: null }
+  if (!runtime.available) return { modelId: null, reasoningEffort: null, serviceTier: null }
   return yield* lift(
     selectModel(yield* loadSettings(sql, "selection"), rows[0].chat_model, runtime),
     "selection",

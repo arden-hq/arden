@@ -8,6 +8,7 @@ import {
 } from "@arden-hq/loop"
 import { HttpStatusError, retrying } from "@arden-hq/loop/provider-kit"
 import { parseJsonBody } from "@arden-hq/protocol/common"
+import { SERVICE_TIER, type ServiceTier } from "@arden-hq/protocol/models"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { retryAfterHints } from "@arden-hq/std/retry"
 import { NodeHttpClient } from "@effect/platform-node"
@@ -63,6 +64,7 @@ interface CatalogModel {
   readonly contextWindow: number
   readonly efforts: ReadonlyArray<string>
   readonly defaultEffort: string | null
+  readonly serviceTiers: ReadonlyArray<ServiceTier>
   readonly priority: number
 }
 
@@ -431,6 +433,29 @@ const nonEmpty = (value: unknown): value is string =>
 const positiveInt = (value: unknown): value is number =>
   Number.isSafeInteger(value) && typeof value === "number" && value > 0
 
+const codexServiceTiers = (raw: Readonly<Record<string, unknown>>): ReadonlyArray<ServiceTier> => {
+  const tiers = new Set<ServiceTier>()
+  const add = (value: unknown) => {
+    if (value === "priority" || value === "fast") tiers.add(SERVICE_TIER.fast)
+    else if (value === "ultrafast") tiers.add(SERVICE_TIER.ultrafast)
+  }
+  if (Array.isArray(raw.service_tiers)) {
+    for (const entry of raw.service_tiers) {
+      if (Predicate.isObject(entry)) add(entry.id)
+      else add(entry)
+    }
+  }
+  if (tiers.size === 0 && Array.isArray(raw.additional_speed_tiers)) {
+    for (const entry of raw.additional_speed_tiers) add(entry)
+  }
+  if (tiers.size === 0) return []
+  return [
+    SERVICE_TIER.standard,
+    ...(tiers.has(SERVICE_TIER.fast) ? [SERVICE_TIER.fast] : []),
+    ...(tiers.has(SERVICE_TIER.ultrafast) ? [SERVICE_TIER.ultrafast] : [])
+  ]
+}
+
 const decodeCatalog = (payload: unknown): ReadonlyArray<CatalogModel> => {
   if (!Predicate.isObject(payload) || !Array.isArray(payload.models))
     throw new Error("Invalid Codex model catalog")
@@ -469,6 +494,7 @@ const decodeCatalog = (payload: unknown): ReadonlyArray<CatalogModel> => {
       efforts,
       defaultEffort:
         advertisedDefault ?? (efforts.includes("medium") ? "medium" : (efforts[0] ?? null)),
+      serviceTiers: codexServiceTiers(raw),
       priority:
         Number.isSafeInteger(raw.priority) && typeof raw.priority === "number"
           ? raw.priority
@@ -563,6 +589,7 @@ const makeHost = (catalog: ReadonlyArray<CatalogModel>): ModelHost => {
     name: model.name,
     provider: PROVIDER,
     reasoningEfforts: [...model.efforts],
+    ...(model.serviceTiers.length === 0 ? {} : { serviceTiers: [...model.serviceTiers] }),
     context: {
       hardLimit: model.contextWindow,
       compactionTrigger: Math.floor(model.contextWindow * 0.76)
@@ -584,9 +611,9 @@ const makeHost = (catalog: ReadonlyArray<CatalogModel>): ModelHost => {
         )
       ),
       roles: {
-        background: { modelId: chat, reasoningEffort: null },
-        helper: { modelId: small, reasoningEffort: null },
-        aside: { modelId: null, reasoningEffort: null }
+        background: { modelId: chat, reasoningEffort: null, serviceTier: null },
+        helper: { modelId: small, reasoningEffort: null, serviceTier: null },
+        aside: { modelId: null, reasoningEffort: null, serviceTier: null }
       }
     }
   }

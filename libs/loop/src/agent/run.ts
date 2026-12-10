@@ -386,6 +386,7 @@ const prepare = async (run: Run, contextOverflow = false): Promise<StepView> => 
     model: config.model,
     toolChoice: config.toolChoice,
     ...(config.reasoningEffort === undefined ? {} : { reasoningEffort: config.reasoningEffort }),
+    ...(config.serviceTier === undefined ? {} : { serviceTier: config.serviceTier }),
     previousResponse: state.lastResponse,
     contextOverflow,
     loaded,
@@ -401,6 +402,7 @@ const prepare = async (run: Run, contextOverflow = false): Promise<StepView> => 
       deferredTools: deferred,
       toolChoice,
       ...(config.reasoningEffort === undefined ? {} : { reasoningEffort: config.reasoningEffort }),
+      ...(config.serviceTier === undefined ? {} : { serviceTier: config.serviceTier }),
       ...(config.cacheScope === undefined ? {} : { cacheScope: config.cacheScope }),
       ...(run.responseFormat === null ? {} : { responseFormat: run.responseFormat }),
       previousResponse: state.lastResponse

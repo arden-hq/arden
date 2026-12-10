@@ -1,0 +1,188 @@
+import {
+  MODEL_RESET_SCOPE,
+  MODEL_SETTINGS_CHANGE,
+  MODEL_TARGET,
+  SERVICE_TIER_TARGET,
+  mapSettings,
+  ModelSettingsResponseSchema
+} from "@arden-hq/protocol/models"
+import { Result, Schema } from "effect"
+import { describe, expect, it } from "vitest"
+import { modelSettingsResponse } from "../src/http/routes/models.js"
+import type { ModelHost } from "../src/models/host.js"
+import {
+  applyPatch,
+  makeSettingsRuntime,
+  resetScope,
+  selectModel,
+  selectRole,
+  snapshot
+} from "../src/persistence/models/settings.js"
+import { openAiServiceTiers } from "../src/providers/openai-api/route.js"
+
+const HOST: ModelHost = {
+  models: [
+    {
+      id: "openai-codex/gpt-6.2-sol",
+      name: "GPT-6.2 Sol",
+      provider: { id: "openai-codex", name: "OpenAI Codex" },
+      reasoningEfforts: ["low", "medium", "high"],
+      serviceTiers: ["standard", "fast", "ultrafast"],
+      context: { hardLimit: 256_000, compactionTrigger: 194_560 }
+    },
+    {
+      id: "openai-codex/gpt-6-luna",
+      name: "GPT-6 Luna",
+      provider: { id: "openai-codex", name: "OpenAI Codex" },
+      reasoningEfforts: ["low", "medium"],
+      serviceTiers: ["standard", "fast"],
+      context: { hardLimit: 256_000, compactionTrigger: 194_560 }
+    },
+    {
+      id: "claude-sonnet-5.5",
+      name: "Claude Sonnet 5.5",
+      provider: { id: "anthropic", name: "Anthropic" },
+      reasoningEfforts: ["low", "medium", "high"],
+      context: { hardLimit: 200_000, compactionTrigger: 160_000 }
+    }
+  ],
+  defaults: {
+    chatModelId: "openai-codex/gpt-6.2-sol",
+    reasoningEfforts: { "openai-codex/gpt-6.2-sol": "medium" },
+    roles: {
+      background: { modelId: null, reasoningEffort: null, serviceTier: null },
+      helper: { modelId: "openai-codex/gpt-6-luna", reasoningEffort: null, serviceTier: null },
+      aside: { modelId: null, reasoningEffort: null, serviceTier: null }
+    }
+  }
+}
+
+describe("model service tier settings", () => {
+  it("applies per-model serviceTier without letting roles inherit chat speed", () => {
+    const runtime = makeSettingsRuntime(HOST)
+    const patched = applyPatch(
+      runtime.defaults,
+      [
+        {
+          kind: MODEL_SETTINGS_CHANGE.modelServiceTier,
+          modelId: "openai-codex/gpt-6.2-sol",
+          serviceTier: { kind: SERVICE_TIER_TARGET.tier, tier: "ultrafast" }
+        }
+      ],
+      runtime
+    )
+    expect(Result.isSuccess(patched)).toBe(true)
+    if (Result.isFailure(patched)) return
+
+    const chat = selectModel(patched.success, null, runtime)
+    const background = selectRole(patched.success, "background", runtime)
+    const helper = selectRole(patched.success, "helper", runtime)
+    expect(Result.isSuccess(chat) && chat.success).toEqual({
+      modelId: "openai-codex/gpt-6.2-sol",
+      reasoningEffort: "medium",
+      serviceTier: "ultrafast"
+    })
+    expect(Result.isSuccess(background) && background.success).toEqual({
+      modelId: "openai-codex/gpt-6.2-sol",
+      reasoningEffort: "medium",
+      serviceTier: null
+    })
+    expect(Result.isSuccess(helper) && helper.success).toEqual({
+      modelId: "openai-codex/gpt-6-luna",
+      reasoningEffort: "medium",
+      serviceTier: null
+    })
+
+    const snap = snapshot(patched.success, runtime.defaults)
+    expect(snap.atDefaults).toEqual({ chat: false, roles: true })
+
+    const wire = modelSettingsResponse(runtime.catalog, snap)
+    const decoded = Schema.decodeUnknownSync(ModelSettingsResponseSchema)(wire)
+    const mapped = mapSettings(decoded)
+    expect(mapped.chat.serviceTier).toBe("ultrafast")
+    expect(mapped.chatServiceTiers).toEqual(["standard", "fast", "ultrafast"])
+    expect(mapped.serviceTierByModel).toEqual({ "openai-codex/gpt-6.2-sol": "ultrafast" })
+    expect(mapped.roles.background.serviceTier).toBeNull()
+  })
+
+  it("rejects unsupported service tiers for models", () => {
+    const runtime = makeSettingsRuntime(HOST)
+    const lunaUltrafast = applyPatch(
+      runtime.defaults,
+      [
+        {
+          kind: MODEL_SETTINGS_CHANGE.modelServiceTier,
+          modelId: "openai-codex/gpt-6-luna",
+          serviceTier: { kind: SERVICE_TIER_TARGET.tier, tier: "ultrafast" }
+        }
+      ],
+      runtime
+    )
+    expect(Result.isFailure(lunaUltrafast)).toBe(true)
+
+    const claudeFast = applyPatch(
+      runtime.defaults,
+      [
+        {
+          kind: MODEL_SETTINGS_CHANGE.modelServiceTier,
+          modelId: "claude-sonnet-5.5",
+          serviceTier: { kind: SERVICE_TIER_TARGET.tier, tier: "fast" }
+        }
+      ],
+      runtime
+    )
+    expect(Result.isFailure(claudeFast)).toBe(true)
+  })
+
+  it("supports explicit role overrides, clears on role model switch, and resets cleanly", () => {
+    const runtime = makeSettingsRuntime(HOST)
+    const patched = applyPatch(
+      runtime.defaults,
+      [
+        {
+          kind: MODEL_SETTINGS_CHANGE.roleServiceTier,
+          role: "helper",
+          serviceTier: { kind: SERVICE_TIER_TARGET.tier, tier: "fast" }
+        }
+      ],
+      runtime
+    )
+    expect(Result.isSuccess(patched)).toBe(true)
+    if (Result.isFailure(patched)) return
+
+    const helper = selectRole(patched.success, "helper", runtime)
+    expect(Result.isSuccess(helper) && helper.success.serviceTier).toBe("fast")
+
+    const switched = applyPatch(
+      patched.success,
+      [
+        {
+          kind: MODEL_SETTINGS_CHANGE.roleModel,
+          role: "helper",
+          model: { kind: MODEL_TARGET.model, modelId: "claude-sonnet-5.5" }
+        }
+      ],
+      runtime
+    )
+    expect(Result.isSuccess(switched)).toBe(true)
+    if (Result.isFailure(switched)) return
+    expect(switched.success.roleOverrides.helper.serviceTier).toBeNull()
+
+    const restored = resetScope(patched.success, runtime.defaults, MODEL_RESET_SCOPE.roles)
+    expect(restored.roleOverrides.helper.serviceTier).toBeNull()
+  })
+
+  it("infers OpenAI API service tiers per model family", () => {
+    expect(openAiServiceTiers("gpt-6.2-sol")).toEqual(["standard", "fast", "ultrafast"])
+    expect(openAiServiceTiers("gpt-6.2-astra")).toEqual(["standard", "fast", "ultrafast"])
+    expect(openAiServiceTiers("gpt-6.1-sol")).toEqual(["standard", "fast", "ultrafast"])
+    expect(openAiServiceTiers("gpt-6-astra")).toEqual(["standard", "fast", "ultrafast"])
+    expect(openAiServiceTiers("gpt-6-sol")).toEqual(["standard", "fast"])
+    expect(openAiServiceTiers("gpt-6.2-sol-healthcare")).toEqual(["standard", "fast"])
+    expect(openAiServiceTiers("gpt-6-luna")).toEqual(["standard", "fast"])
+    expect(openAiServiceTiers("gpt-5.4")).toEqual(["standard", "fast"])
+    expect(openAiServiceTiers("gpt-4o")).toEqual(["standard", "fast"])
+    expect(openAiServiceTiers("gpt-5.4-nano")).toEqual([])
+    expect(openAiServiceTiers("gpt-3.5-turbo")).toEqual([])
+  })
+})

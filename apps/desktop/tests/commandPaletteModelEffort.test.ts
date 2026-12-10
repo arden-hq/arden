@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { ModelProvider } from "@arden-hq/protocol/models";
-import { buildEffortView, buildProviderView } from "@/lib/menu/commandEntries/views";
+import type { ElevatedServiceTier, ModelProvider } from "@arden-hq/protocol/models";
+import { buildEffortView, buildProviderView, buildSpeedView } from "@/lib/menu/commandEntries/views";
 
 const providers: ReadonlyArray<ModelProvider> = [
   {
@@ -10,12 +10,14 @@ const providers: ReadonlyArray<ModelProvider> = [
       {
         id: "gemini-4-neon",
         name: "Gemini 4 Neon",
-        reasoningEfforts: ["low", "medium", "high", "xhigh"]
+        reasoningEfforts: ["low", "medium", "high", "xhigh"],
+        serviceTiers: []
       },
       {
         id: "gemini-fast",
         name: "Gemini Fast",
-        reasoningEfforts: []
+        reasoningEfforts: [],
+        serviceTiers: []
       }
     ]
   }
@@ -90,4 +92,34 @@ test("buildEffortView only updates effort when already on the current model", as
   await view.entries[0]?.run?.();
   expect(switched).toEqual([]);
   expect(efforts).toEqual([["gemini-4-neon", "low"]]);
+});
+
+test("buildSpeedView updates speed and maps Standard to null", async () => {
+  const speeds: Array<[string, ElevatedServiceTier | null]> = [];
+
+  const view = buildSpeedView({
+    model: "openai-codex/gpt-6.2-sol",
+    modelTitle: "GPT-6.2 Sol",
+    speeds: ["standard", "fast", "ultrafast"],
+    currentSpeed: "fast",
+    applySpeed: async (model, tier) => {
+      speeds.push([model, tier]);
+    }
+  });
+
+  expect(view.entries.map((entry) => ({ label: entry.label, hint: entry.hint }))).toEqual([
+    { label: "Standard", hint: undefined },
+    { label: "Fast", hint: "current" },
+    { label: "Ultrafast", hint: undefined }
+  ]);
+
+  await view.entries[1]?.run?.();
+  expect(speeds).toEqual([]);
+
+  await view.entries[2]?.run?.();
+  await view.entries[0]?.run?.();
+  expect(speeds).toEqual([
+    ["openai-codex/gpt-6.2-sol", "ultrafast"],
+    ["openai-codex/gpt-6.2-sol", null]
+  ]);
 });

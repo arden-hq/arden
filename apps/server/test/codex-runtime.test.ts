@@ -77,4 +77,44 @@ describe("makeOpenAiCodexRuntime startup retries", () => {
     expect(calls).toBe(1)
     expect(runtime).toBeNull()
   })
+
+  it("parses Codex service_tiers into model serviceTiers", async () => {
+    const body = JSON.stringify({
+      models: [
+        {
+          slug: "gpt-6.2-sol",
+          display_name: "GPT-6.2 Sol",
+          visibility: "list",
+          context_window: 256_000,
+          default_reasoning_level: "medium",
+          supported_reasoning_levels: [{ effort: "medium" }, { effort: "high" }],
+          service_tiers: [
+            { id: "priority", name: "Fast" },
+            { id: "ultrafast", name: "Ultrafast" }
+          ]
+        },
+        {
+          slug: "gpt-6-luna",
+          display_name: "GPT-6 Luna",
+          visibility: "list",
+          context_window: 256_000,
+          default_reasoning_level: "medium",
+          supported_reasoning_levels: [{ effort: "medium" }],
+          service_tiers: [{ id: "priority", name: "Fast" }]
+        }
+      ]
+    })
+    const runtime = await makeOpenAiCodexRuntime({
+      credentials: CREDENTIALS,
+      initialCredential: CREDENTIAL,
+      resolveClientVersion: async () => "0.174.0",
+      httpGet: async () => new Response(body, { status: 200 })
+    })
+    expect(
+      runtime?.modelHost.models.map((m) => ({ id: m.id, serviceTiers: m.serviceTiers }))
+    ).toEqual([
+      { id: "openai-codex/gpt-6.2-sol", serviceTiers: ["standard", "fast", "ultrafast"] },
+      { id: "openai-codex/gpt-6-luna", serviceTiers: ["standard", "fast"] }
+    ])
+  })
 })

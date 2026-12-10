@@ -1,8 +1,14 @@
-import type { ModelAssignment } from "@arden-hq/protocol/models"
+import {
+  ELEVATED_SERVICE_TIER,
+  SERVICE_TIER,
+  type ModelAssignment
+} from "@arden-hq/protocol/models"
 import { Effect, Schema } from "effect"
 
 const TextSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(512))
 const EffortSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(128))
+const ServiceTierSchema = Schema.Literals(Object.values(SERVICE_TIER))
+const ElevatedServiceTierSchema = Schema.Literals(Object.values(ELEVATED_SERVICE_TIER))
 const PositiveIntSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 
 const ModelContextLimitsSchema = Schema.Struct({
@@ -22,17 +28,20 @@ const ModelDefinitionSchema = Schema.Struct({
   name: TextSchema,
   provider: Schema.Struct({ id: TextSchema, name: TextSchema }),
   reasoningEfforts: Schema.UniqueArray(EffortSchema),
+  serviceTiers: Schema.optionalKey(Schema.UniqueArray(ServiceTierSchema)),
   context: ModelContextLimitsSchema
 })
 
 const ModelAssignmentSchema = Schema.Struct({
   modelId: Schema.NullOr(TextSchema),
-  reasoningEffort: Schema.NullOr(EffortSchema)
+  reasoningEffort: Schema.NullOr(EffortSchema),
+  serviceTier: Schema.optionalKey(Schema.NullOr(ElevatedServiceTierSchema))
 })
 
 const ModelHostDefaultsSchema = Schema.Struct({
   chatModelId: Schema.NullOr(TextSchema),
   reasoningEfforts: Schema.Record(TextSchema, EffortSchema),
+  serviceTiers: Schema.optionalKey(Schema.Record(TextSchema, ElevatedServiceTierSchema)),
   roles: Schema.Struct({
     background: ModelAssignmentSchema,
     helper: ModelAssignmentSchema,
@@ -75,12 +84,33 @@ const ModelHostSchema = Schema.Struct({
         }
       }
     }
+    for (const [modelId, tier] of Object.entries(host.defaults.serviceTiers ?? {})) {
+      const model = models.get(modelId)
+      if (model === undefined) {
+        return {
+          path: ["defaults", "serviceTiers", modelId],
+          issue: "must reference a host model"
+        }
+      }
+      if (!(model.serviceTiers ?? []).includes(tier)) {
+        return {
+          path: ["defaults", "serviceTiers", modelId],
+          issue: "must be supported by the model"
+        }
+      }
+    }
     for (const [role, assignment] of Object.entries(host.defaults.roles)) {
       if (assignment === undefined) continue
       if (assignment.modelId === null) {
         if (assignment.reasoningEffort !== null) {
           return {
             path: ["defaults", "roles", role, "reasoningEffort"],
+            issue: "requires a role model"
+          }
+        }
+        if (assignment.serviceTier != null) {
+          return {
+            path: ["defaults", "roles", role, "serviceTier"],
             issue: "requires a role model"
           }
         }
@@ -102,6 +132,15 @@ const ModelHostSchema = Schema.Struct({
           issue: "must be supported by the role model"
         }
       }
+      if (
+        assignment.serviceTier != null &&
+        !(model.serviceTiers ?? []).includes(assignment.serviceTier)
+      ) {
+        return {
+          path: ["defaults", "roles", role, "serviceTier"],
+          issue: "must be supported by the role model"
+        }
+      }
     }
     return undefined
   })
@@ -118,7 +157,11 @@ export type ModelHostSource =
   | { readonly kind: typeof MODEL_HOST_SOURCE.ready; readonly host: ModelHost }
   | { readonly kind: typeof MODEL_HOST_SOURCE.discovering; readonly host: Promise<ModelHost> }
 
-const NO_MODEL_ASSIGNMENT: ModelAssignment = { modelId: null, reasoningEffort: null }
+const NO_MODEL_ASSIGNMENT: ModelAssignment = {
+  modelId: null,
+  reasoningEffort: null,
+  serviceTier: null
+}
 
 const EMPTY_MODEL_HOST: ModelHost = {
   models: [],

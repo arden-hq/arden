@@ -455,6 +455,7 @@ const makeChatRecovery = ({
             mintedMessageIds,
             model: run.model_id,
             reasoningEffort: run.reasoning_effort,
+            serviceTier: run.service_tier,
             approvalMode: run.approval_mode,
             outputSchema,
             automation,

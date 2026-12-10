@@ -13,6 +13,7 @@ import {
   type ChatApprovalMode,
   type ChatRunErrorCode
 } from "@arden-hq/protocol/chat"
+import type { ElevatedServiceTier } from "@arden-hq/protocol/models"
 import { errorChain, errorMessage, failureText } from "@arden-hq/std/errors"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { Cause, Effect, Result, Schedule, Schema } from "effect"
@@ -364,6 +365,7 @@ export interface RunTotals {
 export interface ChatRun extends ToolRun {
   readonly model: string | null
   readonly reasoningEffort: string | null
+  readonly serviceTier?: ElevatedServiceTier | null
   readonly approvalMode: ChatApprovalMode
   readonly outputSchema: JsonObject | null
   readonly automation: ChatAutomationOrigin | null

@@ -1,6 +1,7 @@
 import { errorMessage } from "@arden-hq/std/errors"
 import { abortError, isAbortError, raceAbort } from "../abort.js"
 import {
+  SERVICE_TIER,
   ToolChoice,
   type AgentHooks,
   type AgentStreamEvent,
@@ -13,6 +14,7 @@ import {
   type ModelRequestProjection,
   type Result,
   type RunPolicy,
+  type ServiceTier,
   type ToolCallMiddleware,
   type Toolset
 } from "../contracts/index.js"
@@ -37,6 +39,7 @@ export interface AgentConfigInput extends Partial<AgentLimits> {
   readonly maxOutputTokens?: number
   readonly toolChoice?: ToolChoice
   readonly reasoningEffort?: string
+  readonly serviceTier?: ServiceTier
   readonly cacheScope?: string
   readonly maxToolConcurrency?: number
   readonly backgroundGraceMs?: number
@@ -60,6 +63,7 @@ export interface AgentConfig extends AgentLimits {
   readonly toolCallMiddlewares: ReadonlyArray<ToolCallMiddleware>
   readonly policy: RunPolicy
   readonly reasoningEffort?: string
+  readonly serviceTier?: ServiceTier
   readonly cacheScope?: string
   readonly mintMessageId?: MessageIdMinter
 }
@@ -91,6 +95,7 @@ export interface Agent {
 }
 
 const TOOL_CHOICES = new Set<unknown>(Object.values(ToolChoice))
+const SERVICE_TIERS = new Set<unknown>(Object.values(SERVICE_TIER))
 const nonNegInt = (v: number | undefined): boolean =>
   v === undefined || (Number.isSafeInteger(v) && v >= 0)
 const posInt = (v: number): boolean => Number.isSafeInteger(v) && v >= 1
@@ -119,6 +124,7 @@ const validateConfig = (input: AgentConfigInput): AgentConfig => {
   if (!Number.isFinite(backgroundGraceMs) || backgroundGraceMs < 0) fail("backgroundGraceMs")
   const foregroundBudgetMs = input.foregroundBudgetMs ?? 10_000
   if (Number.isNaN(foregroundBudgetMs) || foregroundBudgetMs < 0) fail("foregroundBudgetMs")
+  if (input.serviceTier !== undefined && !SERVICE_TIERS.has(input.serviceTier)) fail("serviceTier")
   return Object.freeze({
     model: input.model,
     ...(input.maxOutputTokens === undefined ? {} : { maxOutputTokens: input.maxOutputTokens }),
@@ -138,6 +144,7 @@ const validateConfig = (input: AgentConfigInput): AgentConfig => {
         : { fallbackResultText: input.policy.fallbackResultText })
     }),
     ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
+    ...(input.serviceTier === undefined ? {} : { serviceTier: input.serviceTier }),
     ...(input.cacheScope === undefined ? {} : { cacheScope: input.cacheScope }),
     ...(input.mintMessageId === undefined ? {} : { mintMessageId: input.mintMessageId })
   })

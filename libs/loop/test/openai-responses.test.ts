@@ -410,4 +410,55 @@ describe("OpenAI Responses provider", () => {
       { role: ROLE.user, content: "Ordinary user text" }
     ])
   })
+
+  it("maps fast to priority and ultrafast to ultrafast on the wire and reads served service_tier", async () => {
+    const completedWithTier = (tier: string) => () =>
+      sseResponse((control) => {
+        control.send({
+          type: "response.completed",
+          response: {
+            id: `resp-${tier}`,
+            service_tier: tier,
+            output: [
+              {
+                id: `msg-${tier}`,
+                type: "message",
+                role: ROLE.assistant,
+                content: [{ type: "output_text", text: "ok" }],
+                status: "completed"
+              }
+            ],
+            usage: {
+              input_tokens: 10,
+              input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+              output_tokens: 2
+            }
+          }
+        })
+        control.end()
+      })
+
+    const transport = makeTransport([
+      completedWithTier("default"),
+      completedWithTier("priority"),
+      completedWithTier("ultrafast")
+    ])
+    const provider = makeOpenAiResponsesProvider({
+      auth: staticAuth,
+      fetch: transport.fetchImpl
+    })
+
+    const standardItems = await collect(provider.stream(baseRequest))
+    const fastItems = await collect(provider.stream({ ...baseRequest, serviceTier: "fast" }))
+    const ultrafastItems = await collect(
+      provider.stream({ ...baseRequest, serviceTier: "ultrafast" })
+    )
+
+    expect(recordOf(transport.requests[0]?.body).service_tier).toBeUndefined()
+    expect(recordOf(transport.requests[1]?.body).service_tier).toBe("priority")
+    expect(recordOf(transport.requests[2]?.body).service_tier).toBe("ultrafast")
+    expect(completionOf(standardItems).service_tier).toBe("default")
+    expect(completionOf(fastItems).service_tier).toBe("priority")
+    expect(completionOf(ultrafastItems).service_tier).toBe("ultrafast")
+  })
 })

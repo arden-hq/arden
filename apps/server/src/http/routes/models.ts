@@ -14,6 +14,7 @@ import {
   ModelCatalogResponseSchema,
   modelSlotOf,
   reasoningOf,
+  serviceTierOf,
   TRANSCRIBE_ENGINE,
   TranscribeInputSchema,
   TranscribeResponseSchema,
@@ -46,6 +47,11 @@ const catalogResponse = (catalog: CatalogListing) => {
     }),
     reasoning_efforts: Object.fromEntries(
       models.map((model) => [model.id, [...model.reasoningEfforts]])
+    ),
+    service_tiers: Object.fromEntries(
+      models.flatMap((model) =>
+        model.serviceTiers.length === 0 ? [] : [[model.id, [...model.serviceTiers]] as const]
+      )
     )
   }
 }
@@ -63,24 +69,35 @@ export const modelSettingsResponse = (
   const offered = saved !== null && efforts.includes(saved) ? saved : null
   const modelEfforts = { ...settings.modelReasoningEfforts }
   if (offered === null && settings.chatModelId !== null) delete modelEfforts[settings.chatModelId]
+  const tiers = chatModel === undefined ? [] : [...chatModel.serviceTiers]
+  const savedTier = settings.effective.chat.serviceTier
+  const offeredTier = savedTier !== null && tiers.includes(savedTier) ? savedTier : null
+  const modelTiers = { ...settings.modelServiceTiers }
+  if (offeredTier === null && settings.chatModelId !== null) delete modelTiers[settings.chatModelId]
   return {
     chat_model: modelSlotOf(settings.chatModelId),
     at_defaults: settings.atDefaults,
     reasoning: reasoningOf(offered),
     reasoning_efforts: efforts,
     model_reasoning_efforts: modelEfforts,
+    service_tier: serviceTierOf(offeredTier),
+    service_tiers: tiers,
+    model_service_tiers: modelTiers,
     model_roles: {
       background: {
         model: modelSlotOf(role.background.modelId),
-        reasoning: reasoningOf(role.background.reasoningEffort)
+        reasoning: reasoningOf(role.background.reasoningEffort),
+        service_tier: serviceTierOf(role.background.serviceTier)
       },
       helper: {
         model: modelSlotOf(role.helper.modelId),
-        reasoning: reasoningOf(role.helper.reasoningEffort)
+        reasoning: reasoningOf(role.helper.reasoningEffort),
+        service_tier: serviceTierOf(role.helper.serviceTier)
       },
       aside: {
         model: modelSlotOf(role.aside.modelId),
-        reasoning: reasoningOf(role.aside.reasoningEffort)
+        reasoning: reasoningOf(role.aside.reasoningEffort),
+        service_tier: serviceTierOf(role.aside.serviceTier)
       }
     }
   }

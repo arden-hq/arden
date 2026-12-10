@@ -1,8 +1,11 @@
 import {
+  ELEVATED_SERVICE_TIER,
   MODEL_RESET_SCOPE,
   MODEL_SETTINGS_CHANGE,
   MODEL_TARGET,
   REASONING_TARGET,
+  SERVICE_TIER_TARGET,
+  type ElevatedServiceTier,
   type ModelAssignment,
   type ModelCatalog,
   type ModelResetScope,
@@ -17,12 +20,18 @@ const S = Schema
 const ROLES = ["background", "helper", "aside"] as const
 const Text = S.Trim.check(S.isMinLength(1), S.isMaxLength(512))
 const Effort = S.Trim.check(S.isMinLength(1), S.isMaxLength(128))
-const Assignment = S.Struct({ modelId: S.NullOr(Text), reasoningEffort: S.NullOr(Effort) })
+const ElevatedTier = S.Literals(Object.values(ELEVATED_SERVICE_TIER))
+const Assignment = S.Struct({
+  modelId: S.NullOr(Text),
+  reasoningEffort: S.NullOr(Effort),
+  serviceTier: S.NullOr(ElevatedTier)
+})
 
 export const SettingsJson = S.fromJsonString(
   S.Struct({
     chatModelId: S.NullOr(Text),
     modelReasoningEfforts: S.Record(Text, Effort),
+    modelServiceTiers: S.Record(Text, ElevatedTier),
     roleOverrides: S.Struct({ background: Assignment, helper: Assignment, aside: Assignment })
   })
 )
@@ -42,10 +51,12 @@ export interface ModelSettingsRuntime {
 
 const assign = (
   modelId: string | null = null,
-  reasoningEffort: string | null = null
+  reasoningEffort: string | null = null,
+  serviceTier: ElevatedServiceTier | null = null
 ): ModelAssignment => ({
   modelId,
-  reasoningEffort
+  reasoningEffort,
+  serviceTier
 })
 const roles = (make: (role: ModelRole) => ModelAssignment = () => assign()) => ({
   background: make("background"),
@@ -55,6 +66,7 @@ const roles = (make: (role: ModelRole) => ModelAssignment = () => assign()) => (
 const emptySettings = (): PersistedModelSettings => ({
   chatModelId: null,
   modelReasoningEfforts: {},
+  modelServiceTiers: {},
   roleOverrides: roles()
 })
 
@@ -72,6 +84,13 @@ const effortFor = (
   id: string | null
 ): string | null =>
   id === null ? null : (s.modelReasoningEfforts[id] ?? defaults.modelReasoningEfforts[id] ?? null)
+
+const serviceTierFor = (
+  s: PersistedModelSettings,
+  defaults: PersistedModelSettings,
+  id: string | null
+): ElevatedServiceTier | null =>
+  id === null ? null : (s.modelServiceTiers[id] ?? defaults.modelServiceTiers[id] ?? null)
 
 const defaultEffortFor = (
   model: ModelDefinition,
@@ -96,7 +115,8 @@ export const resetScope = (
     ? {
         ...stored,
         chatModelId: defaults.chatModelId,
-        modelReasoningEfforts: { ...defaults.modelReasoningEfforts }
+        modelReasoningEfforts: { ...defaults.modelReasoningEfforts },
+        modelServiceTiers: { ...defaults.modelServiceTiers }
       }
     : { ...stored, roleOverrides: roles((r) => ({ ...defaults.roleOverrides[r] })) }
 
@@ -115,10 +135,11 @@ export const makeSettingsRuntime = (host?: ModelHost): ModelSettingsRuntime => {
       providers: [...groups].map(([id, g]) => ({
         id,
         name: g.name,
-        models: g.models.map(({ id: mid, name, reasoningEfforts }) => ({
+        models: g.models.map(({ id: mid, name, reasoningEfforts, serviceTiers }) => ({
           id: mid,
           name,
-          reasoningEfforts: [...reasoningEfforts]
+          reasoningEfforts: [...reasoningEfforts],
+          serviceTiers: [...(serviceTiers ?? [])]
         }))
       }))
     },
@@ -133,7 +154,13 @@ export const makeSettingsRuntime = (host?: ModelHost): ModelSettingsRuntime => {
                 return effort === undefined ? [] : [[model.id, effort] as const]
               })
             ),
-            roleOverrides: roles((r) => ({ ...(host.defaults.roles[r] ?? assign()) }))
+            modelServiceTiers: { ...(host.defaults.serviceTiers ?? {}) },
+            roleOverrides: roles((r) => {
+              const role = host.defaults.roles[r]
+              return role === undefined
+                ? assign()
+                : assign(role.modelId, role.reasoningEffort, role.serviceTier ?? null)
+            })
           }
   }
 }
@@ -141,17 +168,21 @@ export const makeSettingsRuntime = (host?: ModelHost): ModelSettingsRuntime => {
 export const validTarget = (
   runtime: ModelSettingsRuntime,
   modelId: string | null,
-  effort?: string | null
+  effort?: string | null,
+  serviceTier?: ElevatedServiceTier | null
 ): Result.Result<void, SettingsFault> => {
-  if (modelId === null)
-    return effort != null
-      ? fail("invalid", "A reasoning effort requires a model")
-      : Result.succeed(undefined)
+  if (modelId === null) {
+    if (effort != null) return fail("invalid", "A reasoning effort requires a model")
+    if (serviceTier != null) return fail("invalid", "A speed setting requires a model")
+    return Result.succeed(undefined)
+  }
   if (!runtime.available) return fail("unavailable", "No model catalog is configured")
   const selected = runtime.models.get(modelId)
   if (selected === undefined) return fail("invalid", `Model ${modelId} is not available`)
   if (effort != null && !selected.reasoningEfforts.includes(effort))
     return fail("invalid", `Reasoning effort ${effort} is not supported by ${modelId}`)
+  if (serviceTier != null && !(selected.serviceTiers ?? []).includes(serviceTier))
+    return fail("invalid", `Speed ${serviceTier} is not supported by ${modelId}`)
   return Result.succeed(undefined)
 }
 
@@ -160,19 +191,27 @@ export const snapshot = (
   defaults: PersistedModelSettings
 ): ModelSettingsSnapshot => {
   const effectiveEfforts = { ...defaults.modelReasoningEfforts, ...stored.modelReasoningEfforts }
-  const chat = assign(stored.chatModelId, effortFor(stored, defaults, stored.chatModelId))
+  const effectiveTiers = { ...defaults.modelServiceTiers, ...stored.modelServiceTiers }
+  const chat = assign(
+    stored.chatModelId,
+    effortFor(stored, defaults, stored.chatModelId),
+    serviceTierFor(stored, defaults, stored.chatModelId)
+  )
   const entries = Object.entries(effectiveEfforts)
+  const tierEntries = Object.entries(effectiveTiers)
   const sameChat =
     stored.chatModelId === defaults.chatModelId &&
     entries.length === Object.keys(defaults.modelReasoningEfforts).length &&
-    entries.every(([id, eff]) => defaults.modelReasoningEfforts[id] === eff)
+    entries.every(([id, eff]) => defaults.modelReasoningEfforts[id] === eff) &&
+    tierEntries.length === Object.keys(defaults.modelServiceTiers).length &&
+    tierEntries.every(([id, tier]) => defaults.modelServiceTiers[id] === tier)
   return {
     effective: {
       chat,
       roles: roles((r) => {
         const ov = stored.roleOverrides[r]
         const mid = ov.modelId ?? chat.modelId
-        return assign(mid, ov.reasoningEffort ?? effortFor(stored, defaults, mid))
+        return assign(mid, ov.reasoningEffort ?? effortFor(stored, defaults, mid), ov.serviceTier)
       })
     },
     atDefaults: {
@@ -180,11 +219,13 @@ export const snapshot = (
       roles: ROLES.every(
         (r) =>
           stored.roleOverrides[r].modelId === defaults.roleOverrides[r].modelId &&
-          stored.roleOverrides[r].reasoningEffort === defaults.roleOverrides[r].reasoningEffort
+          stored.roleOverrides[r].reasoningEffort === defaults.roleOverrides[r].reasoningEffort &&
+          stored.roleOverrides[r].serviceTier === defaults.roleOverrides[r].serviceTier
       )
     },
     chatModelId: stored.chatModelId,
     modelReasoningEfforts: effectiveEfforts,
+    modelServiceTiers: effectiveTiers,
     roleOverrides: roles((r) => ({ ...stored.roleOverrides[r] }))
   }
 }
@@ -197,6 +238,7 @@ export const applyPatch = (
   if (!runtime.available) return fail("unavailable", "No model catalog is configured")
   let chatModelId = stored.chatModelId
   const efforts = { ...stored.modelReasoningEfforts }
+  const tiers = { ...stored.modelServiceTiers }
   const overrides = roles((r) => ({ ...stored.roleOverrides[r] }))
   for (const ch of patch) {
     let check: Result.Result<void, SettingsFault> = Result.succeed(undefined)
@@ -216,25 +258,45 @@ export const applyPatch = (
         }
         break
       }
+      case MODEL_SETTINGS_CHANGE.modelServiceTier: {
+        const tier = ch.serviceTier.kind === SERVICE_TIER_TARGET.tier ? ch.serviceTier.tier : null
+        check = validTarget(runtime, ch.modelId, null, tier)
+        if (Result.isSuccess(check)) {
+          if (tier === null) delete tiers[ch.modelId]
+          else tiers[ch.modelId] = tier
+        }
+        break
+      }
       case MODEL_SETTINGS_CHANGE.roleModel:
-      case MODEL_SETTINGS_CHANGE.roleReasoning: {
+      case MODEL_SETTINGS_CHANGE.roleReasoning:
+      case MODEL_SETTINGS_CHANGE.roleServiceTier: {
         const prev = overrides[ch.role]
         let mid = prev.modelId
-        let eff: string | null = null
+        let eff: string | null = prev.reasoningEffort
+        let tier: ElevatedServiceTier | null = prev.serviceTier
         if (ch.kind === MODEL_SETTINGS_CHANGE.roleModel) {
           mid = ch.model.kind === MODEL_TARGET.model ? ch.model.modelId : null
           eff = mid !== null && mid === prev.modelId ? prev.reasoningEffort : null
-        } else {
+          tier = mid !== null && mid === prev.modelId ? prev.serviceTier : null
+        } else if (ch.kind === MODEL_SETTINGS_CHANGE.roleReasoning) {
           eff = ch.reasoning.kind === REASONING_TARGET.effort ? ch.reasoning.effort : null
+        } else {
+          tier = ch.serviceTier.kind === SERVICE_TIER_TARGET.tier ? ch.serviceTier.tier : null
         }
-        if (mid !== null || eff !== null) check = validTarget(runtime, mid ?? chatModelId, eff)
-        if (Result.isSuccess(check)) overrides[ch.role] = assign(mid, eff)
+        if (mid !== null || eff !== null || tier !== null)
+          check = validTarget(runtime, mid ?? chatModelId, eff, tier)
+        if (Result.isSuccess(check)) overrides[ch.role] = assign(mid, eff, tier)
         break
       }
     }
     if (Result.isFailure(check)) return Result.fail(check.failure)
   }
-  return Result.succeed({ chatModelId, modelReasoningEfforts: efforts, roleOverrides: overrides })
+  return Result.succeed({
+    chatModelId,
+    modelReasoningEfforts: efforts,
+    modelServiceTiers: tiers,
+    roleOverrides: overrides
+  })
 }
 
 const resolveAssign = (
@@ -248,7 +310,11 @@ const resolveAssign = (
     selected.reasoningEffort !== null && def.reasoningEfforts.includes(selected.reasoningEffort)
       ? selected.reasoningEffort
       : null
-  return Result.succeed(assign(selected.modelId, eff))
+  const tier =
+    selected.serviceTier !== null && (def.serviceTiers ?? []).includes(selected.serviceTier)
+      ? selected.serviceTier
+      : null
+  return Result.succeed(assign(selected.modelId, eff, tier))
 }
 
 export const selectModel = (
@@ -257,7 +323,14 @@ export const selectModel = (
   runtime: ModelSettingsRuntime
 ): Result.Result<ModelAssignment, SettingsFault> => {
   const modelId = override ?? stored.chatModelId
-  return resolveAssign(assign(modelId, effortFor(stored, runtime.defaults, modelId)), runtime)
+  return resolveAssign(
+    assign(
+      modelId,
+      effortFor(stored, runtime.defaults, modelId),
+      serviceTierFor(stored, runtime.defaults, modelId)
+    ),
+    runtime
+  )
 }
 
 export const selectRole = (

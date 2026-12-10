@@ -310,7 +310,7 @@ const existingSpawnChild = Effect.fn("SqliteChatWriteStore.existingSpawnChild")(
   const existing = (yield* sql<ExistingChildRow>`
     SELECT session.session_id, session.public_ref, session.name, session.metadata, session.chat_model,
            session.session_type, session.space_id, run.run_id, run.status,
-           run.assistant_message_id, run.model_id, run.reasoning_effort, run.last_seq,
+           run.assistant_message_id, run.model_id, run.reasoning_effort, run.service_tier, run.last_seq,
            ${journalHeadSequenceSql(sql, sql.literal("session.session_id"))} AS head_sequence,
            ${runMetadataColumns(sql)}
     FROM sessions AS session
@@ -368,6 +368,7 @@ const existingSpawnChild = Effect.fn("SqliteChatWriteStore.existingSpawnChild")(
       ),
       model: existing.model_id,
       reasoningEffort: existing.reasoning_effort,
+      serviceTier: existing.service_tier,
       approvalMode: "allow",
       outputSchema: yield* runOutputSchema(existing, "spawn_agent"),
       automation: yield* runAutomationOrigin(existing, "spawn_agent"),
@@ -392,7 +393,7 @@ const loadSpawnParent = Effect.fn("SqliteChatWriteStore.loadSpawnParent")(functi
 ) {
   const parent = (yield* sql<SpawnParentRow>`
     SELECT run.run_id, run.session_id, run.status, run.client_id,
-           run.assistant_message_id, run.model_id, run.reasoning_effort, run.last_seq,
+           run.assistant_message_id, run.model_id, run.reasoning_effort, run.service_tier, run.last_seq,
            ${runMetadataColumns(sql)},
            session.public_ref, session.name, session.space_id, session.origin_automation_id,
            session.archived_at, session.session_type, session.metadata AS session_metadata
@@ -532,6 +533,10 @@ export const makeAgentSpawner = ({
               : valid.defaultModel.reasoningEffort
           const childEffort =
             valid.reasoningEffort ?? (valid.model === undefined ? inheritedEffort : null)
+          const childServiceTier =
+            valid.model === undefined && valid.defaultModel === undefined
+              ? parent.service_tier
+              : null
           let agent: NewAgentSessionMetadata
           if (valid.mode === AGENT_MODE.research) {
             agent = {
@@ -708,11 +713,11 @@ export const makeAgentSpawner = ({
                 yield* sql`
                   INSERT INTO chat_runs (
                     run_id, session_id, status, started_at, updated_at, metadata_json,
-                    client_id, assistant_message_id, model_id, reasoning_effort, authority_json
+                    client_id, assistant_message_id, model_id, reasoning_effort, service_tier, authority_json
                   ) VALUES (
                     ${childRunId}, ${childSessionId}, 'running', ${timestamp}, ${timestamp},
                     ${runMetadataJson}, ${childClientId}, ${childAssistantMessageId}, ${childModel},
-                    ${childEffort}, ${JSON.stringify(childAuthority)})`
+                    ${childEffort}, ${childServiceTier}, ${JSON.stringify(childAuthority)})`
                 yield* recordChildAttempt({
                   sql,
                   runId: childRunId,
@@ -774,6 +779,7 @@ export const makeAgentSpawner = ({
               mintedMessageIds: [],
               model: childModel,
               reasoningEffort: childEffort,
+              serviceTier: childServiceTier,
               approvalMode: "allow",
               outputSchema: valid.outputSchema ?? null,
               automation: parentAutomation,

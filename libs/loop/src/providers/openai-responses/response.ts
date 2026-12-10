@@ -313,7 +313,8 @@ const completion = (
       cache_write_tokens: cacheWrite,
       cost: usage?.cost
     },
-    model: requestedModel
+    model: requestedModel,
+    ...(response.serviceTier === undefined ? {} : { service_tier: response.serviceTier })
   }
 }
 
@@ -440,7 +441,12 @@ export const makeEventMapper = ({
       Array.isArray(raw.output) && raw.output.length > 0
         ? raw.output.map((item, i) => normalizeOutputItem(item, syntheticOutputId(i)))
         : [...items]
-    const snapshot: ResponseShape = { output: responseItems, usage: usageFrom(raw.usage) }
+    const reportedTier = stringValue(raw.service_tier)
+    const snapshot: ResponseShape = {
+      output: responseItems,
+      usage: usageFrom(raw.usage),
+      ...(reportedTier === null || reportedTier.length === 0 ? {} : { serviceTier: reportedTier })
+    }
     if (rawResponseText(snapshot) === null && outputText.length > 0) {
       responseItems.push(
         normalizeOutputItem(

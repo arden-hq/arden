@@ -8,8 +8,11 @@ import {
   MODEL_SETTINGS_CHANGE,
   MODEL_TARGET,
   REASONING_TARGET,
+  SERVICE_TIER_TARGET,
+  type ElevatedServiceTier,
   type ModelRole,
-  type ReasoningTarget
+  type ReasoningTarget,
+  type ServiceTierTarget
 } from "@arden-hq/protocol/models";
 import { useId, useRef, useState, type ReactNode } from "react";
 import {
@@ -23,7 +26,10 @@ import {
   removeModelServerApi,
   replaceModelServerApi
 } from "@/api/modelEndpoints";
-import { catalogReasoningEfforts } from "@/components/domain/modelPickerOptions";
+import {
+  catalogReasoningEfforts,
+  catalogServiceTiers
+} from "@/components/domain/modelPickerOptions";
 import { ModelPicker } from "@/components/domain/ModelPickers";
 import { Section, Stack } from "@/components/layout/Layout";
 import { SettingsRows } from "@/components/layout/SettingsRows";
@@ -107,6 +113,8 @@ const SERVICE_OPTIONS = SERVER_SERVICES.map((service) => ({
 }));
 const reasoningTarget = (effort: string | null): ReasoningTarget =>
   effort === null ? { kind: REASONING_TARGET.default } : { kind: REASONING_TARGET.effort, effort };
+const serviceTierTarget = (tier: ElevatedServiceTier | null): ServiceTierTarget =>
+  tier === null ? { kind: SERVICE_TIER_TARGET.default } : { kind: SERVICE_TIER_TARGET.tier, tier };
 
 type DialogTarget =
   | { kind: "add"; initialService?: ChatEndpointService | undefined }
@@ -525,6 +533,7 @@ function ModelDefaults(): React.JSX.Element {
     title: string;
     current: string | null;
     effort: string | null;
+    speed: ElevatedServiceTier | null;
     role?: ModelRole;
   };
   const slots: Slot[] = [
@@ -532,7 +541,8 @@ function ModelDefaults(): React.JSX.Element {
       key: "chat_model",
       title: "Model for new chats",
       current: chatModel,
-      effort: chatModel ? (cfg.reasoningByModel[chatModel] ?? null) : null
+      effort: chatModel ? (cfg.reasoningByModel[chatModel] ?? null) : null,
+      speed: chatModel ? (cfg.serviceTierByModel[chatModel] ?? null) : null
     },
     ...SETTINGS_MODEL_ROLES.flatMap((role) => {
       const setup = cfg.roles[role];
@@ -545,6 +555,7 @@ function ModelDefaults(): React.JSX.Element {
           effort:
             setup.reasoningEffort ??
             (setup.modelId ? (cfg.reasoningByModel[setup.modelId] ?? null) : null),
+          speed: setup.serviceTier,
           role
         }
       ];
@@ -588,12 +599,15 @@ function ModelDefaults(): React.JSX.Element {
                   currentModel={slot.current}
                   currentEffort={slot.effort}
                   efforts={slot.current ? catalogReasoningEfforts(models, slot.current) : []}
+                  currentSpeed={slot.speed}
+                  speeds={slot.current ? catalogServiceTiers(models, slot.current) : []}
                   groups={models.providers}
                   side="bottom"
                   appearance="field"
                   disabled={
                     isBusy(`${slot.key}:model`) ||
                     isBusy(`${slot.key}:reasoning`) ||
+                    isBusy(`${slot.key}:speed`) ||
                     isBusy("reset")
                   }
                   onSelectModel={(modelId) => {
@@ -621,6 +635,24 @@ function ModelDefaults(): React.JSX.Element {
                       void runAs(`${slot.key}:reasoning`, () =>
                         updateModelSettingsOptimistic([
                           { kind: MODEL_SETTINGS_CHANGE.modelReasoning, modelId, reasoning }
+                        ])
+                      );
+                    }
+                  }}
+                  onSelectSpeed={(tier) => {
+                    const serviceTier = serviceTierTarget(tier);
+                    if (slot.role) {
+                      const role = slot.role;
+                      void runAs(`${slot.key}:speed`, () =>
+                        updateModelSettingsOptimistic([
+                          { kind: MODEL_SETTINGS_CHANGE.roleServiceTier, role, serviceTier }
+                        ])
+                      );
+                    } else if (slot.current) {
+                      const modelId = slot.current;
+                      void runAs(`${slot.key}:speed`, () =>
+                        updateModelSettingsOptimistic([
+                          { kind: MODEL_SETTINGS_CHANGE.modelServiceTier, modelId, serviceTier }
                         ])
                       );
                     }

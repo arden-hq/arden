@@ -1,4 +1,10 @@
-import { MODEL_SETTINGS_CHANGE, MODEL_TARGET, REASONING_TARGET } from "@arden-hq/protocol/models";
+import {
+  MODEL_SETTINGS_CHANGE,
+  MODEL_TARGET,
+  REASONING_TARGET,
+  SERVICE_TIER_TARGET,
+  type ElevatedServiceTier
+} from "@arden-hq/protocol/models";
 import { modelIdOf } from "@arden-hq/protocol/sessions";
 import { attempt } from "@arden-hq/std/attempt";
 import { requestTerminalToggle } from "@/stores/terminal-input";
@@ -59,11 +65,12 @@ import { lastAssistantId } from "@/lib/menu/commandEntries/filter";
 import {
   buildEffortView,
   buildProviderView,
+  buildSpeedView,
   buildThemeView,
   findModelOption,
   modelLabel
 } from "@/lib/menu/commandEntries/views";
-import { modelName, reasoningEffortLabel } from "@/lib/models/modelNames";
+import { modelName, reasoningEffortLabel, serviceTierLabel } from "@/lib/models/modelNames";
 import { updateModelSettingsOptimistic } from "@/actions/server";
 import type { CommandEntry } from "@/lib/menu/commandEntries/types";
 import type { ThemeChoice } from "@/stores/pref-types";
@@ -93,6 +100,7 @@ export function useEntries(): CommandEntry[] {
   const { setMode: setApprovalMode } = chatPermission;
   const defaultChatModel = serverConfig?.models.chat.modelId ?? undefined;
   const reasoningByModel = serverConfig?.models.reasoningByModel;
+  const serviceTierByModel = serverConfig?.models.serviceTierByModel;
   const sessionChatModel = useStore((s) => {
     const session = s.currentSessionId ? sessionById(s.sessions, s.currentSessionId) : undefined;
     return session === undefined ? undefined : (modelIdOf(session.chat_model) ?? undefined);
@@ -105,6 +113,7 @@ export function useEntries(): CommandEntry[] {
     if (serverModels && serverModels.providers.length > 0) {
       const providers = serverModels.providers;
       const effortsByModel = reasoningByModel ?? {};
+      const speedsByModel = serviceTierByModel ?? {};
       const applyModel = (model: string) =>
         currentSessionId
           ? setChatModel(currentSessionId, model)
@@ -120,6 +129,17 @@ export function useEntries(): CommandEntry[] {
             kind: MODEL_SETTINGS_CHANGE.modelReasoning,
             modelId: model,
             reasoning: { kind: REASONING_TARGET.effort, effort }
+          }
+        ]);
+      const applySpeed = (model: string, tier: ElevatedServiceTier | null) =>
+        updateModelSettingsOptimistic([
+          {
+            kind: MODEL_SETTINGS_CHANGE.modelServiceTier,
+            modelId: model,
+            serviceTier:
+              tier === null
+                ? { kind: SERVICE_TIER_TARGET.default }
+                : { kind: SERVICE_TIER_TARGET.tier, tier }
           }
         ]);
       entries.push({
@@ -154,6 +174,25 @@ export function useEntries(): CommandEntry[] {
               applyEffort
             }),
           search: "reasoning effort thinking low medium high max xhigh"
+        });
+      }
+      if (currentOption !== undefined && currentOption.serviceTiers.length > 1) {
+        const currentSpeed = speedsByModel[currentOption.id] ?? null;
+        entries.push({
+          id: "suggested:speed",
+          section: "suggested",
+          label: "Speed",
+          hint: serviceTierLabel(currentSpeed),
+          icon: Zap,
+          children: () =>
+            buildSpeedView({
+              model: currentOption.id,
+              modelTitle: modelName(currentOption),
+              speeds: currentOption.serviceTiers,
+              currentSpeed,
+              applySpeed
+            }),
+          search: "speed fast ultrafast standard priority service tier latency"
         });
       }
     }
@@ -472,6 +511,7 @@ export function useEntries(): CommandEntry[] {
     hasAssistantReply,
     serverModels,
     reasoningByModel,
+    serviceTierByModel,
     currentChatModel,
     approvalMode,
     permissionLock,

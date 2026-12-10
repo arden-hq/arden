@@ -17,6 +17,7 @@ import {
   type ModelRequestProjection,
   type PendingToolCall,
   type ProviderToolCall,
+  type ServiceTier,
   type StandardSchemaV1,
   type StopReason,
   type ToolCall,
@@ -150,6 +151,7 @@ export const applyCanonicalHistorySteps = async (input: {
   readonly model: string
   readonly toolChoice: ToolChoice
   readonly reasoningEffort?: string
+  readonly serviceTier?: ServiceTier
   readonly previousResponse: CompletionResponse | null
   readonly contextOverflow: boolean
   readonly loaded: ReadonlySet<string>
@@ -167,6 +169,7 @@ export const applyCanonicalHistorySteps = async (input: {
         model: input.model,
         toolChoice,
         ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
+        ...(input.serviceTier === undefined ? {} : { serviceTier: input.serviceTier }),
         previousResponse: input.previousResponse,
         ...(pendingOverflow ? { contextOverflow: true as const } : {})
       })

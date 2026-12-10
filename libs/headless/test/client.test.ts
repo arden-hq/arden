@@ -108,7 +108,8 @@ describe("HeadlessClient", () => {
           models: ["gemma-4", "qwen3"],
           names: { "gemma-4": "gemma-4", qwen3: "qwen3" },
           groups: [{ provider: "llama.cpp", label: "llama.cpp", models: ["gemma-4", "qwen3"] }],
-          reasoning_efforts: { "gemma-4": ["none", "medium"] }
+          reasoning_efforts: { "gemma-4": ["none", "medium"] },
+          service_tiers: {}
         })
     })
     expect(await client.listModels()).toEqual({
@@ -117,8 +118,13 @@ describe("HeadlessClient", () => {
           id: "llama.cpp",
           name: "llama.cpp",
           models: [
-            { id: "gemma-4", name: "gemma-4", reasoningEfforts: ["none", "medium"] },
-            { id: "qwen3", name: "qwen3", reasoningEfforts: [] }
+            {
+              id: "gemma-4",
+              name: "gemma-4",
+              reasoningEfforts: ["none", "medium"],
+              serviceTiers: []
+            },
+            { id: "qwen3", name: "qwen3", reasoningEfforts: [], serviceTiers: [] }
           ]
         }
       ]

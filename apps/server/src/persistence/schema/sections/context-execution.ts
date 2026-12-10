@@ -15,6 +15,7 @@ import {
   PENDING_APPROVALS_INDEXES,
   PENDING_APPROVALS_TABLE
 } from "../../migrations/0205_pending_approvals.js"
+import { CHAT_RUNS_SERVICE_TIER_COLUMN } from "../../migrations/0232_model_service_tier.js"
 
 export const contextExecutionSchemaSection = {
   name: "context.execution",
@@ -196,6 +197,7 @@ export const contextExecutionSchemaSection = {
     "CREATE INDEX idx_tool_call_targets_object ON tool_call_targets(source, object_id, at)",
     "ALTER TABLE chat_runs ADD COLUMN authority_json TEXT CHECK(authority_json IS NULL OR (json_valid(authority_json) AND json_type(authority_json) = 'object'))",
     "ALTER TABLE chat_runs ADD COLUMN completion_message_id TEXT",
+    CHAT_RUNS_SERVICE_TIER_COLUMN,
     `CREATE TRIGGER chat_runs_immutable_authority
       BEFORE UPDATE OF authority_json ON chat_runs
       WHEN OLD.authority_json IS NOT NULL AND NEW.authority_json IS NOT OLD.authority_json

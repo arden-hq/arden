@@ -46,10 +46,11 @@ const host: ModelHost = {
 const emptyStored = {
   chatModelId: "gemini-4-neon",
   modelReasoningEfforts: {},
+  modelServiceTiers: {},
   roleOverrides: {
-    background: { modelId: null, reasoningEffort: null },
-    helper: { modelId: null, reasoningEffort: null },
-    aside: { modelId: null, reasoningEffort: null }
+    background: { modelId: null, reasoningEffort: null, serviceTier: null },
+    helper: { modelId: null, reasoningEffort: null, serviceTier: null },
+    aside: { modelId: null, reasoningEffort: null, serviceTier: null }
   }
 }
 
@@ -62,7 +63,11 @@ describe("model reasoning effort defaults", () => {
     })
 
     const snap = snapshot(emptyStored, runtime.defaults)
-    expect(snap.effective.chat).toEqual({ modelId: "gemini-4-neon", reasoningEffort: "medium" })
+    expect(snap.effective.chat).toEqual({
+      modelId: "gemini-4-neon",
+      reasoningEffort: "medium",
+      serviceTier: null
+    })
     expect(snap.modelReasoningEfforts).toEqual({
       "gemini-4-neon": "medium",
       "openai-codex/gpt-6.1-sol": "low"
@@ -72,19 +77,22 @@ describe("model reasoning effort defaults", () => {
     const neon = selectModel(emptyStored, "gemini-4-neon", runtime)
     expect(Result.isSuccess(neon) && neon.success).toEqual({
       modelId: "gemini-4-neon",
-      reasoningEffort: "medium"
+      reasoningEffort: "medium",
+      serviceTier: null
     })
 
     const sol = selectModel(emptyStored, "openai-codex/gpt-6.1-sol", runtime)
     expect(Result.isSuccess(sol) && sol.success).toEqual({
       modelId: "openai-codex/gpt-6.1-sol",
-      reasoningEffort: "low"
+      reasoningEffort: "low",
+      serviceTier: null
     })
 
     const pro = selectModel(emptyStored, "gemini-3-pro", runtime)
     expect(Result.isSuccess(pro) && pro.success).toEqual({
       modelId: "gemini-3-pro",
-      reasoningEffort: null
+      reasoningEffort: null,
+      serviceTier: null
     })
   })
 
@@ -107,7 +115,8 @@ describe("model reasoning effort defaults", () => {
     const selectedHigh = selectModel(raised.success, "gemini-4-neon", runtime)
     expect(Result.isSuccess(selectedHigh) && selectedHigh.success).toEqual({
       modelId: "gemini-4-neon",
-      reasoningEffort: "high"
+      reasoningEffort: "high",
+      serviceTier: null
     })
 
     const reset = applyPatch(
@@ -127,7 +136,8 @@ describe("model reasoning effort defaults", () => {
     const selectedReset = selectModel(reset.success, "gemini-4-neon", runtime)
     expect(Result.isSuccess(selectedReset) && selectedReset.success).toEqual({
       modelId: "gemini-4-neon",
-      reasoningEffort: "medium"
+      reasoningEffort: "medium",
+      serviceTier: null
     })
   })
 })

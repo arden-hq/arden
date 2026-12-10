@@ -1,4 +1,5 @@
 import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
+import { ELEVATED_SERVICE_TIER } from "@arden-hq/protocol/models"
 import { APPROVAL_MODES } from "@arden-hq/protocol/permissions"
 import { errorMessage } from "@arden-hq/std/errors"
 import { baseUrlIssue, SERVER_URL_ISSUE, WEB_PROTOCOL, type BaseUrlIssue } from "@arden-hq/std/url"
@@ -65,6 +66,7 @@ const SettingsSchema = Schema.Struct({
   ),
   model: Schema.optionalKey(text),
   reasoningEffort: Schema.optionalKey(text),
+  serviceTier: Schema.optionalKey(Schema.Literals(Object.values(ELEVATED_SERVICE_TIER))),
   contextLimit: Schema.optionalKey(positive),
   extraModels: Schema.optionalKey(names),
   helperModel: Schema.optionalKey(text),
@@ -146,6 +148,7 @@ export const parseSettings = (value: unknown): Settings => {
     throw new SettingsError("Invalid settings: `extraModels` repeats `model`")
   for (const field of [
     "reasoningEffort",
+    "serviceTier",
     "contextLimit",
     "helperModel",
     "backgroundModel"

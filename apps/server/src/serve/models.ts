@@ -1,4 +1,5 @@
-import { STRUCTURED_OUTPUT_SUPPORT } from "@arden-hq/loop"
+import { SERVICE_TIER as LOOP_SERVICE_TIER, STRUCTURED_OUTPUT_SUPPORT } from "@arden-hq/loop"
+import { SERVICE_TIER } from "@arden-hq/protocol/models"
 import type { ModelProviderOptions } from "../config/options.js"
 import type { ModelDefinition, ModelHost } from "../models/host.js"
 import {
@@ -27,6 +28,7 @@ import {
   discoveryInput
 } from "../providers/chat-completions/route.js"
 import { GEMINI_BASE_URL, discoverGemini, geminiProvider } from "../providers/gemini/route.js"
+import { openAiServiceTiers } from "../providers/openai-api/route.js"
 import { CodexLoginError, signedInCredentials } from "../providers/openai-codex/cli-login.js"
 import { makeOpenAiCodexRuntime } from "../providers/openai-codex/runtime.js"
 import {
@@ -51,7 +53,7 @@ const discoveryFailure = (baseUrl: string, cause: unknown): unknown => {
   return cause instanceof DiscoveryError ? new SettingsError(cause.message) : cause
 }
 
-const inherit = { modelId: null, reasoningEffort: null }
+const inherit = { modelId: null, reasoningEffort: null, serviceTier: null }
 
 const fromEnv = (
   env: NodeJS.ProcessEnv,
@@ -72,20 +74,24 @@ const hostOf = (
   const effort = settings.reasoningEffort
   if (effort !== undefined && !chat.reasoningEfforts.includes(effort))
     throw new SettingsError(`Reasoning effort is unavailable for ${chat.id}: ${effort}`)
+  const tier = settings.serviceTier
+  if (tier !== undefined && !(chat.serviceTiers ?? []).includes(tier))
+    throw new SettingsError(`Speed is unavailable for ${chat.id}: ${tier}`)
   return {
     models: [chat, ...extra],
     defaults: {
       chatModelId: chat.id,
       reasoningEfforts: effort === undefined ? {} : { [chat.id]: effort },
+      ...(tier === undefined ? {} : { serviceTiers: { [chat.id]: tier } }),
       roles: {
         background:
           settings.backgroundModel === undefined
             ? inherit
-            : { modelId: settings.backgroundModel, reasoningEffort: null },
+            : { modelId: settings.backgroundModel, reasoningEffort: null, serviceTier: null },
         helper:
           settings.helperModel === undefined
             ? inherit
-            : { modelId: settings.helperModel, reasoningEffort: null },
+            : { modelId: settings.helperModel, reasoningEffort: null, serviceTier: null },
         aside: inherit
       }
     }
@@ -278,16 +284,26 @@ export const modelsFor = async (
   if (provider.kind === SERVE_PROVIDER.responses) {
     const credential = { accessToken: fromEnv(env, "apiKeyEnv", provider.apiKeyEnv) }
     const limit = settings.contextLimit as number
-    const entry = (id: string): ModelDefinition => ({
-      id,
-      name: id,
-      provider: { id: "responses", name: "Responses API" },
-      reasoningEfforts: declaredEfforts(settings),
-      context: contextOf(limit)
-    })
+    const entry = (id: string): ModelDefinition => {
+      const tiers = openAiServiceTiers(id)
+      const declared =
+        settings.serviceTier === undefined
+          ? tiers
+          : [...new Set([SERVICE_TIER.standard, ...tiers, settings.serviceTier])]
+      return {
+        id,
+        name: id,
+        provider: { id: "responses", name: "Responses API" },
+        reasoningEfforts: declaredEfforts(settings),
+        ...(declared.length === 0 ? {} : { serviceTiers: declared }),
+        context: contextOf(limit)
+      }
+    }
     return {
       provider: makeOpenAiResponsesProvider({
         baseUrl: provider.baseUrl,
+        transport: (_model, serviceTier) =>
+          serviceTier === LOOP_SERVICE_TIER.ultrafast ? "websocket" : "sse",
         credentials: { get: async () => credential },
         capabilities: () => ({
           hostedTools: ["web_search"],

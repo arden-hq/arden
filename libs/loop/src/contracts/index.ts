@@ -499,6 +499,7 @@ export interface CompletionResponse {
   readonly finish_reason: FinishReason | null
   readonly usage: Partial<Usage> & Pick<Usage, "completion_tokens">
   readonly model: string
+  readonly service_tier?: string
 }
 export type ModelStreamItem =
   | TextContentDelta
@@ -527,6 +528,7 @@ export interface ModelProviderRequest {
   readonly toolSearch?: ToolSearch
   readonly toolChoice: ToolChoice
   readonly reasoningEffort?: string
+  readonly serviceTier?: ServiceTier
   readonly cacheScope?: string
   readonly responseFormat?: ResponseFormat
   readonly signal?: AbortSignal
@@ -564,6 +566,11 @@ export const REASONING_EFFORT = {
   ultra: "ultra"
 } as const
 export type ReasoningEffort = (typeof REASONING_EFFORT)[keyof typeof REASONING_EFFORT]
+export const SERVICE_TIER = {
+  fast: "fast",
+  ultrafast: "ultrafast"
+} as const
+export type ServiceTier = (typeof SERVICE_TIER)[keyof typeof SERVICE_TIER]
 
 export interface ImageInputLimits {
   readonly patchSize: number
@@ -598,6 +605,7 @@ export interface CanonicalHistoryContext {
   readonly model: string
   readonly toolChoice: ToolChoice
   readonly reasoningEffort?: string
+  readonly serviceTier?: ServiceTier
   readonly previousResponse: CompletionResponse | null
   readonly contextOverflow?: true
 }
@@ -626,6 +634,7 @@ export interface ModelRequest {
   readonly deferredTools: ReadonlyArray<ToolDeclaration>
   readonly toolChoice: ToolChoice
   readonly reasoningEffort?: string
+  readonly serviceTier?: ServiceTier
   readonly cacheScope?: string
   readonly responseFormat?: ResponseFormat
   readonly previousResponse: CompletionResponse | null

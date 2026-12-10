@@ -1,6 +1,11 @@
-import { STRUCTURED_OUTPUT_SUPPORT, type ModelProvider } from "@arden-hq/loop"
+import {
+  SERVICE_TIER as LOOP_SERVICE_TIER,
+  STRUCTURED_OUTPUT_SUPPORT,
+  type ModelProvider
+} from "@arden-hq/loop"
 import { unreachableMessage } from "@arden-hq/loop/provider-kit"
 import { parseJsonBody } from "@arden-hq/protocol/common"
+import { SERVICE_TIER, type ServiceTier } from "@arden-hq/protocol/models"
 import { Option, Schema } from "effect"
 import type { TranscriptionSource } from "../../models/provider.js"
 import {
@@ -37,12 +42,25 @@ const decodeTranscribeBody = Schema.decodeUnknownOption(TranscribeBodySchema)
 
 const LARGE_CONTEXT_MODEL = /^gpt-(?:[5-9]|[1-9]\d|4\.1)/u
 const REASONING_MODEL = /^(?:gpt-(?:[5-9]|[1-9]\d)|o(?:[1-9]|[1-9]\d))/u
+const FAST_TIER_MODEL = /^(?:gpt-(?:[5-9]|[1-9]\d|4\.1|4o)|o[3-9])/u
+const NO_FAST_TIER_VARIANT = /-(?:nano|pro)(?:-|$)/u
+const ULTRAFAST_TIER_MODEL =
+  /^gpt-(?:6-astra|(?:6\.[1-9]\d*|(?:[7-9]|[1-9]\d)(?:\.\d+)?)-(?:astra|sol))(?:-\d{4}-\d{2}-\d{2})?$/u
+
+export const openAiServiceTiers = (model: string): ReadonlyArray<ServiceTier> => {
+  if (ULTRAFAST_TIER_MODEL.test(model))
+    return [SERVICE_TIER.standard, SERVICE_TIER.fast, SERVICE_TIER.ultrafast]
+  if (FAST_TIER_MODEL.test(model) && !NO_FAST_TIER_VARIANT.test(model))
+    return [SERVICE_TIER.standard, SERVICE_TIER.fast]
+  return []
+}
 
 const openAiModelMeta = (model: string): DiscoveredModel => ({
   id: model,
   contextLimit: LARGE_CONTEXT_MODEL.test(model) ? 400_000 : 128_000,
   outputCap: 32_768,
   reasoningEfforts: REASONING_MODEL.test(model) ? ["low", "medium", "high"] : [],
+  serviceTiers: openAiServiceTiers(model),
   compat: { imageInput: true, structuredOutput: "json_schema" }
 })
 
@@ -123,6 +141,8 @@ export const openAiApiProvider = (input: {
     providerId: input.providerId,
     ...(input.label === undefined ? {} : { label: input.label }),
     fetch: input.fetch,
+    transport: (_model, serviceTier) =>
+      serviceTier === LOOP_SERVICE_TIER.ultrafast ? "websocket" : "sse",
     credentials: {
       get: async () => {
         if (input.key === undefined) throw new Error("No OpenAI API key is saved")

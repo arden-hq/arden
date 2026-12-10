@@ -1,5 +1,6 @@
 import { storeErrorFields } from "../errors.js"
 import type {
+  ElevatedServiceTier,
   ModelAssignment,
   ModelResetScope,
   ModelRole,
@@ -55,6 +56,7 @@ export interface ModelSettingsSnapshot {
   readonly atDefaults: Readonly<Record<ModelResetScope, boolean>>
   readonly chatModelId: string | null
   readonly modelReasoningEfforts: Readonly<Record<string, string>>
+  readonly modelServiceTiers: Readonly<Record<string, ElevatedServiceTier>>
   readonly roleOverrides: Readonly<Record<ModelRole, ModelAssignment>>
 }
 

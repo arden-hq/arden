@@ -1,5 +1,10 @@
 import type { ConfigSettings } from "@arden-hq/protocol/config";
-import type { ModelCatalog, ModelOption, ModelProvider } from "@arden-hq/protocol/models";
+import type {
+  ModelCatalog,
+  ModelOption,
+  ModelProvider,
+  ServiceTier
+} from "@arden-hq/protocol/models";
 import { prettyModelName } from "@/lib/models/modelNames";
 
 function catalogModel(
@@ -18,6 +23,13 @@ export function catalogReasoningEfforts(
   model: string
 ): ReadonlyArray<string> {
   return catalogModel(catalog, model)?.reasoningEfforts ?? [];
+}
+
+export function catalogServiceTiers(
+  catalog: ModelCatalog | null | undefined,
+  model: string
+): ReadonlyArray<ServiceTier> {
+  return catalogModel(catalog, model)?.serviceTiers ?? [];
 }
 
 export function pickModelName(model: string, catalog: ModelCatalog | null | undefined): string {
@@ -54,7 +66,7 @@ export function pickerProviders(
     {
       id: "configured",
       name: "Configured",
-      models: configured.map((id) => ({ id, name: id, reasoningEfforts: [] }))
+      models: configured.map((id) => ({ id, name: id, reasoningEfforts: [], serviceTiers: [] }))
     }
   ];
 }

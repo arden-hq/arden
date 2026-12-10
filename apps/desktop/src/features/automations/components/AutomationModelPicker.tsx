@@ -1,14 +1,18 @@
 import {
   MODEL_SETTINGS_CHANGE,
   REASONING_TARGET,
+  SERVICE_TIER_TARGET,
+  type ElevatedServiceTier,
   type ModelSettingsChange,
-  type ReasoningTarget
+  type ReasoningTarget,
+  type ServiceTierTarget
 } from "@arden-hq/protocol/models";
 import { useMemo } from "react";
 import { fetchServerConfig, updateModelSettings } from "@/actions/server";
 import { ModelPicker } from "@/components/domain/ModelPickers";
 import {
   catalogReasoningEfforts,
+  catalogServiceTiers,
   pickerProviders,
   pickModelName
 } from "@/components/domain/modelPickerOptions";
@@ -81,6 +85,35 @@ export function AutomationModelPicker({
     });
   };
 
+  const selectSpeed = async (tier: ElevatedServiceTier | null) => {
+    if (!mutable || !effectiveModel || pendingEffort) return;
+    const serviceTier: ServiceTierTarget =
+      tier === null
+        ? { kind: SERVICE_TIER_TARGET.default }
+        : { kind: SERVICE_TIER_TARGET.tier, tier };
+    const change: ModelSettingsChange =
+      model === null && chatModel === undefined
+        ? { kind: MODEL_SETTINGS_CHANGE.roleServiceTier, role: "background", serviceTier }
+        : { kind: MODEL_SETTINGS_CHANGE.modelServiceTier, modelId: effectiveModel, serviceTier };
+    await run(async () => {
+      try {
+        await updateModelSettings([change]);
+      } catch (error) {
+        showNotice(
+          {
+            title: "Couldn’t change the speed",
+            detail: reportActionFailure("change Automation speed", error, {
+              context: { model: effectiveModel, tier }
+            }),
+            status: { word: "failed", tone: "danger" }
+          },
+          "automation-speed-fail"
+        );
+        await fetchServerConfig();
+      }
+    });
+  };
+
   return (
     <ModelPicker
       label={label}
@@ -90,12 +123,18 @@ export function AutomationModelPicker({
           ? (config?.models.roles.background?.reasoningEffort ?? null)
           : (config?.models.reasoningByModel[effectiveModel] ?? null)
       }
+      currentSpeed={
+        model === null && chatModel === undefined
+          ? (config?.models.roles.background?.serviceTier ?? null)
+          : (config?.models.serviceTierByModel[effectiveModel] ?? null)
+      }
       groups={groups}
       efforts={catalogReasoningEfforts(catalog, effectiveModel)}
+      speeds={catalogServiceTiers(catalog, effectiveModel)}
       disabled={!mutable || pendingEffort}
       side="bottom"
       appearance="setup"
-      renderTrigger={({ name, effort }) => (
+      renderTrigger={({ name, effort, speed }) => (
         <SetupRowContent
           icon={Sparkles}
           label="Model"
@@ -105,12 +144,14 @@ export function AutomationModelPicker({
             <>
               {name}
               {effort && <em> {effort}</em>}
+              {speed && <em> {speed}</em>}
             </>
           }
         />
       )}
       onSelectModel={(selected) => onChange(selected || null)}
       onSelectEffort={(effort) => void selectEffort(effort)}
+      onSelectSpeed={(tier) => void selectSpeed(tier)}
     />
   );
 }

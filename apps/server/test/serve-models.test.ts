@@ -29,7 +29,7 @@ const llamaRouter = async () =>
 const settings = (fields: Record<string, unknown>) =>
   parseSettings({ dataDirectory: "/tmp/arden-models", ...fields })
 
-const inherit = { modelId: null, reasoningEffort: null }
+const inherit = { modelId: null, reasoningEffort: null, serviceTier: null }
 
 describe("modelsFor a chat-completions provider", () => {
   it("lists a detected llama.cpp server's only model with its own window", async () => {
@@ -135,7 +135,11 @@ describe("modelsFor a chat-completions provider", () => {
         reasoningEfforts: { "deepseek/deepseek-v4.1-flash-1017": "low" },
         roles: {
           background: inherit,
-          helper: { modelId: "anthropic/claude-haiku-5.5", reasoningEffort: null },
+          helper: {
+            modelId: "anthropic/claude-haiku-5.5",
+            reasoningEffort: null,
+            serviceTier: null
+          },
           aside: inherit
         }
       }
