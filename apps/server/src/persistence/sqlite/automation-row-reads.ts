@@ -1,3 +1,4 @@
+import { StopReason } from "@arden-hq/loop"
 import type {
   Automation,
   AutomationContextMode,
@@ -112,10 +113,18 @@ const save = Effect.fn("HandlerItem.save")(function* (
 
 const sameInput = Schema.toEquivalence(HandlerItemInputSchema)
 
-const streakItem = (data: HandlerItemData): string =>
-  data.kind === HANDLER_ITEM_KIND.memory
-    ? JSON.stringify([data.batch.identity.sessionId, data.batch.identity.start])
-    : String(data.kind === HANDLER_ITEM_KIND.daily ? data.date : data.processedHead)
+const streakItem = (data: HandlerItemData): string => {
+  switch (data.kind) {
+    case HANDLER_ITEM_KIND.memory:
+      return JSON.stringify([data.batch.identity.sessionId, data.batch.identity.start])
+    case HANDLER_ITEM_KIND.daily:
+      return data.date
+    case HANDLER_ITEM_KIND.wiki:
+      return String(data.processedHead)
+    case HANDLER_ITEM_KIND.dream:
+      return JSON.stringify([data.windowStart, data.windowEnd])
+  }
+}
 
 export const makeHandlerItems = ({
   writer,
@@ -145,10 +154,12 @@ export const makeHandlerItems = ({
               return yield* failure("The handler item already settled")
             const [run] = yield* sql<{
               readonly status: string
+              readonly stop_reason: string | null
               readonly blocked_kind: string | null
               readonly blocked_reason: string | null
               readonly detail: string | null
             }>`SELECT run.status,
+                run.stop_reason,
                 json_extract(sidecar.evidence_json, '$.automation_outcome.kind') AS blocked_kind,
                 json_extract(sidecar.evidence_json, '$.automation_outcome.reason') AS blocked_reason,
                 COALESCE(json_extract(sidecar.evidence_json, '$.automation_outcome.reason'), run.error_message, run.stop_reason) AS detail
@@ -158,9 +169,11 @@ export const makeHandlerItems = ({
               return yield* failure("The handler Run has not finished")
             if (run.status === RUN_STATUS.cancelled)
               return yield* failure("Cancelled handler work cannot retry or consume evidence")
+            const doneTurn =
+              run.status === RUN_STATUS.completed &&
+              (run.stop_reason === null || run.stop_reason === StopReason.END_TURN)
             if (kind === "settle") {
-              const completed = run.status === RUN_STATUS.completed
-              if (completed && isAutomationBlockedKind(run.blocked_kind))
+              if (doneTurn && isAutomationBlockedKind(run.blocked_kind))
                 return yield* save(sql, current, {
                   ...item,
                   phase: "settled",
@@ -175,17 +188,12 @@ export const makeHandlerItems = ({
                 ...item,
                 phase: "settled",
                 runId: item.runId,
-                reviewed: item.reviewed + (completed ? 1 : 0),
-                skipped: item.skipped + (completed ? 0 : 1),
-                failure: completed
-                  ? null
-                  : (inArdenWords(run.detail) ?? `Handler Run ${run.status}`)
+                reviewed: item.reviewed + (doneTurn ? 1 : 0),
+                skipped: item.skipped + (doneTurn ? 0 : 1),
+                failure: doneTurn ? null : (inArdenWords(run.detail) ?? `Handler Run ${run.status}`)
               })
             }
-            if (
-              run.status === RUN_STATUS.completed &&
-              run.blocked_kind !== AUTOMATION_BLOCKED_KIND.transient
-            )
+            if (doneTurn && run.blocked_kind !== AUTOMATION_BLOCKED_KIND.transient)
               return yield* failure("Completed handler work cannot be retried")
             if (item.attempt >= MAX_HANDLER_ITEM_ATTEMPTS)
               return yield* failure("Handler execution attempts are exhausted")

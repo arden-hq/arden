@@ -1,3 +1,4 @@
+import { StopReason } from "@arden-hq/loop"
 import { inArdenWords } from "../restart-notice.js"
 import type { SqlClient } from "effect/unstable/sql"
 import { AutomationTriggerContextSchema } from "@arden-hq/protocol/effect/automations"
@@ -93,7 +94,10 @@ const makeAutomationRunObservation = (sql: SqlClient.SqlClient) => {
         noChange: row.no_change,
         wrote: row.wrote === 1
       }
-      if (row.status === RUN_STATUS.completed)
+      if (
+        row.status === RUN_STATUS.completed &&
+        (row.stop_reason === null || row.stop_reason === StopReason.END_TURN)
+      )
         return {
           status: OBSERVED_RUN.completed,
           error: null,

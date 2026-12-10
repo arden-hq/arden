@@ -112,11 +112,11 @@ export const jobHandler = (
     case SYSTEM_HANDLER.memoryCapture:
     case SYSTEM_HANDLER.dailySummary:
     case SYSTEM_HANDLER.wikiMaintenance:
+    case SYSTEM_HANDLER.memoryDream:
       return context.handler_item === undefined
         ? { handler: id }
         : { handler: id, handlerItem: context.handler_item }
     case SYSTEM_HANDLER.chatSummaries:
-    case SYSTEM_HANDLER.memoryDream:
       return { handler: id }
     case SYSTEM_HANDLER.events:
     case SYSTEM_HANDLER.checkIn: {

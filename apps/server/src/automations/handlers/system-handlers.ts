@@ -4,7 +4,10 @@ import type { ChatMessage } from "../../chat/message.js"
 import { TOOL_DISPLAY_TITLE } from "../../execution/tool-call-presentation.js"
 import { mergeToolsets, withoutTools } from "../../execution/toolset-middleware.js"
 import type { Memory } from "../../memory/service.js"
-import type { HandlerItemDataOf } from "../../persistence/automations/handler-item.js"
+import {
+  HANDLER_ITEM_KIND,
+  type HandlerItemDataOf
+} from "../../persistence/automations/handler-item.js"
 import { AUTOMATION_EVENT_TYPE } from "@arden-hq/protocol/automations"
 import {
   AutomationId,
@@ -32,6 +35,8 @@ import {
 } from "../../persistence/posts/model.js"
 import type { PostStore } from "../../persistence/posts/store.js"
 import type { ReaderPosition } from "../../persistence/reader-position.js"
+import type { SessionListEntry, SessionStore } from "../../persistence/sessions/store.js"
+import { iso } from "../../runtime/clock.js"
 import {
   connectionItemRefToken,
   connectionItemToken
@@ -805,6 +810,196 @@ export const wikiMaintenanceHandler: SystemAutomationHandler<"wiki_maintenance">
     })
 }
 
+const DREAM_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1_000
+const DREAM_SESSIONS_PER_ITEM = 10
+const DREAM_ITEMS_PER_RUN = 3
+const DREAM_SESSION_PAGE = 100
+const DREAM_SUMMARY_CHARS = 240
+const DREAM_SAFETY_MARGIN_MS = 1_000
+
+const formatDreamSessionLine = (session: SessionListEntry): string => {
+  const title = session.name?.trim() || "(untitled)"
+  const space = session.spaceName === undefined ? "" : ` · ${session.spaceName}`
+  const archived = session.archivedAt === undefined ? "" : " · archived"
+  const head = `- ${session.publicRef} · ${title}${space} · ${session.lastActivity} · ${session.messageCount} msgs${archived}`
+  const summary = session.summary?.replace(/\s+/gu, " ").trim()
+  if (summary === undefined || summary.length === 0) return head
+  const clipped =
+    summary.length > DREAM_SUMMARY_CHARS
+      ? `${summary.slice(0, DREAM_SUMMARY_CHARS - 1).trimEnd()}…`
+      : summary
+  return `${head}\n  Summary: ${clipped}`
+}
+
+const renderDreamWindowMarkdown = (
+  windowStart: string,
+  windowEnd: string,
+  sessions: ReadonlyArray<SessionListEntry>
+): string =>
+  [
+    "## Consolidation window",
+    `- Window: ${windowStart} to ${windowEnd} (${sessions.length} chat(s), oldest first)`,
+    "- Scope: Only the chats listed below belong to this run. Inspect them with `session_read` and `session_search_transcripts`. Do not inventory older chats.",
+    "",
+    ...sessions.map(formatDreamSessionLine)
+  ].join("\n")
+
+const encodeDreamPending = (windowStart: string, windowEnd: string): string =>
+  `${windowStart}..${windowEnd}`
+
+const parseDreamCursor = (
+  raw: string
+): { readonly windowStart: string; readonly pendingEnd?: string } => {
+  const sep = raw.indexOf("..")
+  if (sep < 0) return { windowStart: raw }
+  return { windowStart: raw.slice(0, sep), pendingEnd: raw.slice(sep + 2) }
+}
+
+export const makeMemoryDreamRunner = (
+  services: ItemLoopServices & {
+    readonly sessions: Pick<SessionStore["Service"], "list">
+    readonly position: Pick<ReaderPosition<string>, "start" | "read" | "advance">
+    readonly lookbackMs?: number
+    readonly maxSessionsPerItem?: number
+    readonly maxItemsPerRun?: number
+  }
+): AutomationRunner => {
+  const lookbackMs = services.lookbackMs ?? DREAM_LOOKBACK_MS
+  const maxSessionsPerItem = services.maxSessionsPerItem ?? DREAM_SESSIONS_PER_ITEM
+  const maxItemsPerRun = services.maxItemsPerRun ?? DREAM_ITEMS_PER_RUN
+
+  const collectEligible = Effect.fn("MemoryDream.collectEligible")(function* (
+    windowStart: string,
+    startMs: number,
+    ceiling: string,
+    ceilingMs: number
+  ) {
+    const eligible: Array<{ readonly session: SessionListEntry; readonly activityMs: number }> = []
+    let cursor: { readonly at: string; readonly sessionId: string } | undefined
+    while (true) {
+      const page = yield* services.sessions.list({
+        scope: "primary",
+        sort: "activity",
+        includeArchived: true,
+        after: windowStart,
+        before: ceiling,
+        limit: DREAM_SESSION_PAGE,
+        ...(cursor === undefined ? {} : { cursor })
+      })
+      for (const session of page) {
+        if (session.originAutomationId !== undefined || session.messageCount <= 0) continue
+        const activityMs = Date.parse(session.lastActivity)
+        if (Number.isNaN(activityMs) || activityMs <= startMs || activityMs > ceilingMs) continue
+        eligible.push({ session, activityMs })
+      }
+      const last = page.at(-1)
+      if (last === undefined || page.length < DREAM_SESSION_PAGE) break
+      cursor = { at: last.lastActivity, sessionId: last.sessionId }
+    }
+    eligible.sort(
+      (left, right) =>
+        left.activityMs - right.activityMs ||
+        left.session.sessionId.localeCompare(right.session.sessionId)
+    )
+    return eligible
+  })
+
+  return (job) => {
+    const ceilingMs = job.leasedAt - DREAM_SAFETY_MARGIN_MS
+    const ceiling = iso(ceilingMs)
+    let itemsPrepared = 0
+
+    const settleWindow = (data: HandlerItemDataOf<"dream">) =>
+      services.position.advance({
+        expected: encodeDreamPending(data.windowStart, data.windowEnd),
+        next: data.windowEnd
+      })
+
+    return runItemLoop(services, {
+      label: "Memory Dream",
+      kind: HANDLER_ITEM_KIND.dream,
+      next: Effect.fn("MemoryDream.next")(function* () {
+        if (itemsPrepared >= maxItemsPerRun) return "idle" as const
+        const stored = yield* services.position.read().pipe(
+          Effect.catchIf(
+            (error) => error.reason === "missing",
+            () => Effect.succeed(null)
+          )
+        )
+        const parsed =
+          stored === null ? { windowStart: iso(ceilingMs - lookbackMs) } : parseDreamCursor(stored)
+        const { windowStart, pendingEnd } = parsed
+        const startMs = Date.parse(windowStart)
+        if (Number.isNaN(startMs)) return "idle" as const
+
+        if (pendingEnd !== undefined) {
+          const pendingMs = Date.parse(pendingEnd)
+          if (Number.isNaN(pendingMs) || pendingMs <= startMs) return "idle" as const
+          const frozenEligible = yield* collectEligible(windowStart, startMs, pendingEnd, pendingMs)
+          if (frozenEligible.length === 0) {
+            yield* services.position.advance({
+              expected: encodeDreamPending(windowStart, pendingEnd),
+              next: pendingEnd
+            })
+            return "advance" as const
+          }
+          itemsPrepared += 1
+          return {
+            kind: HANDLER_ITEM_KIND.dream,
+            windowStart,
+            windowEnd: pendingEnd,
+            markdown: renderDreamWindowMarkdown(
+              windowStart,
+              pendingEnd,
+              frozenEligible.map((entry) => entry.session)
+            )
+          }
+        }
+
+        if (startMs >= ceilingMs) return "idle" as const
+        const eligible = yield* collectEligible(windowStart, startMs, ceiling, ceilingMs)
+        if (eligible.length === 0) return "idle" as const
+        let endIndex = Math.min(maxSessionsPerItem, eligible.length)
+        const boundaryMs = eligible[endIndex - 1]?.activityMs
+        while (endIndex < eligible.length && eligible[endIndex]?.activityMs === boundaryMs) {
+          endIndex += 1
+        }
+        const batch = eligible.slice(0, endIndex)
+        const lastBatch = batch.at(-1)
+        if (lastBatch === undefined) return "idle" as const
+        const windowEnd = iso(lastBatch.activityMs)
+        const expected = stored === null ? yield* services.position.start(windowStart) : stored
+        yield* services.position.advance({
+          expected,
+          next: encodeDreamPending(windowStart, windowEnd)
+        })
+        itemsPrepared += 1
+        return {
+          kind: HANDLER_ITEM_KIND.dream,
+          windowStart,
+          windowEnd,
+          markdown: renderDreamWindowMarkdown(
+            windowStart,
+            windowEnd,
+            batch.map((entry) => entry.session)
+          )
+        }
+      }),
+      commit: settleWindow,
+      skip: (data) =>
+        settleWindow(data).pipe(
+          Effect.as(`the Memory Dream window ${data.windowStart} to ${data.windowEnd}`)
+        ),
+      summary: (item) =>
+        item === undefined
+          ? "memory dream: no new chats since last consolidation"
+          : `memory dream: consolidated ${item.reviewed} window(s), skipped ${item.skipped}`,
+      cancelled: "Memory Dream cancelled",
+      incomplete: "Memory Dream consolidation incomplete"
+    })(job)
+  }
+}
+
 export const memoryDreamHandler: SystemAutomationHandler<"memory_dream"> = {
   spec: {
     automationId: MEMORY_DREAM_AUTOMATION_ID,
@@ -824,28 +1019,12 @@ export const memoryDreamHandler: SystemAutomationHandler<"memory_dream"> = {
     triggerScope: "any",
     rearmOnSeed: false
   },
+  item: handlerItemText(HANDLER_ITEM_KIND.dream, (data) => data.markdown),
   run: (services) =>
-    Effect.fn("MemoryDreamRunner")(function* (
-      job: AutomationJobLease
-    ): Effect.fn.Return<AutomationJobResult, Error> {
-      const sessionId =
-        job.payload.chatRun?.sessionId ?? (yield* services.queue.prepareRunSession(job))
-      const observed = yield* runByRule(services, job, {
-        sessionId,
-        prompt: job.payload.prompt,
-        name: job.payload.name
-      })
-      const run = { chatRunId: observed.runId, chatSessionId: sessionId }
-      if (observed.status !== OBSERVED_RUN.completed)
-        return jobResult.failed(observed.error, observed.result, run)
-      if (observed.blocked !== null)
-        return jobResult.blocked(observed.blocked, observed.result, run)
-      if (observed.noChange !== null)
-        return jobResult.completed("no_change", observed.noChange, run)
-      return jobResult.completed(
-        observed.wrote ? "finished" : "no_change",
-        observed.result ?? "Memory Dream consolidation complete",
-        run
-      )
+    makeMemoryDreamRunner({
+      sessions: services.sessions,
+      position: services.positions.memoryDream,
+      handlerItems: services.handlerItems,
+      runItem: services.runItem
     })
 }

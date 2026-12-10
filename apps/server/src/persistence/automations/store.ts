@@ -88,13 +88,13 @@ export type StoredAutomationRunSkip = StoredPrefilterSkip
 
 export type HandlerItemOwnerId = Extract<
   SystemHandlerId,
-  "memory_capture" | "daily_summary" | "wiki_maintenance"
+  "memory_capture" | "daily_summary" | "wiki_maintenance" | "memory_dream"
 >
 
 export type AutomationJobHandler =
   | { readonly handler: null }
   | { readonly handler: HandlerItemOwnerId; readonly handlerItem?: HandlerItem }
-  | { readonly handler: "chat_summaries" | "memory_dream" }
+  | { readonly handler: "chat_summaries" }
   | {
       readonly handler: "events" | "check_in"
       readonly itemIds: ReadonlyArray<string>

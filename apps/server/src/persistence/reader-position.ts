@@ -32,5 +32,6 @@ export class ReaderPositions extends Context.Service<
     readonly maintenance: ReaderPosition<string | null>
     readonly maintenanceHygiene: ReaderPosition<string | null>
     readonly dailySummary: ReaderPosition<string>
+    readonly memoryDream: ReaderPosition<string>
   }
 >()("@arden-hq/server/persistence/ReaderPositions") {}

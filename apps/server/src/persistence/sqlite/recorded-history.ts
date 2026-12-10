@@ -3,7 +3,7 @@ import { DateTime, Effect, Schema } from "effect"
 
 import type { PersistenceDeps, Writer } from "./deps.js"
 import type { UnitOfWork } from "../unit-of-work.js"
-import { DAILY_SUMMARY_AUTOMATION_ID } from "../automations/model.js"
+import { DAILY_SUMMARY_AUTOMATION_ID, MEMORY_DREAM_AUTOMATION_ID } from "../automations/model.js"
 import {
   POSITION_ADVANCE,
   type PositionAdvance,
@@ -25,6 +25,28 @@ import { automationPositionNamespace } from "./automation-auto-pause.js"
 
 const Commit = Schema.NullOr(Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)))
 const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u))
+const ISO_INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u
+
+const isValidIsoInstant = (value: string): boolean =>
+  ISO_INSTANT_PATTERN.test(value) && !Number.isNaN(Date.parse(value))
+
+const DreamCursor = Schema.String.check(
+  Schema.makeFilter((value) => {
+    const parts = value.split("..")
+    if (parts.length === 1) return isValidIsoInstant(parts[0] ?? "")
+    if (parts.length === 2) {
+      const [start, end] = parts
+      return (
+        start !== undefined &&
+        end !== undefined &&
+        isValidIsoInstant(start) &&
+        isValidIsoInstant(end) &&
+        Date.parse(start) < Date.parse(end)
+      )
+    }
+    return false
+  })
+)
 
 const READERS = {
   publication: {
@@ -50,6 +72,12 @@ const READERS = {
     namespace: automationPositionNamespace(DAILY_SUMMARY_AUTOMATION_ID),
     field: "settledDay",
     value: Day
+  },
+  memoryDream: {
+    name: "Memory Dream",
+    namespace: automationPositionNamespace(MEMORY_DREAM_AUTOMATION_ID),
+    field: "windowEnd",
+    value: DreamCursor
   }
 } as const
 
@@ -163,11 +191,13 @@ export const makeReaderPositions = ({
   readonly maintenance: ReaderPosition<string | null>
   readonly maintenanceHygiene: ReaderPosition<string | null>
   readonly dailySummary: ReaderPosition<string>
+  readonly memoryDream: ReaderPosition<string>
 } =>
   ReaderPositions.of({
     maintenance: readerPosition("maintenance").on(writer),
     maintenanceHygiene: readerPosition("maintenanceHygiene").on(writer),
-    dailySummary: readerPosition("dailySummary").on(writer)
+    dailySummary: readerPosition("dailySummary").on(writer),
+    memoryDream: readerPosition("memoryDream").on(writer)
   })
 
 export const readRecordedHistory = Effect.fn("RecordedHistory.read")(
