@@ -222,11 +222,9 @@ export const messageQuote = Effect.fn("MessageQuote.read")(function* (
 })
 
 export const messageTurnIdSql = (sql: SqlClient.SqlClient, table: string): Fragment =>
-  sql.literal(`(CASE
-    WHEN EXISTS (SELECT 1 FROM message_turns AS mt WHERE mt.message_rowid = ${table}.message_rowid)
-    THEN (SELECT mt.turn_id FROM message_turns AS mt WHERE mt.message_rowid = ${table}.message_rowid)
-    ELSE json_extract(${table}.message_json, '$.turn_id')
-  END)`)
+  sql.literal(
+    `(SELECT mt.turn_id FROM message_turns AS mt WHERE mt.message_rowid = ${table}.message_rowid)`
+  )
 
 export const currentSessionTurnId = Effect.fn("Sqlite.currentSessionTurnId")(function* (
   sql: SqlClient.SqlClient,

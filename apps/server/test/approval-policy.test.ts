@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Layer, Schema } from "effect"
+import { SqlClient } from "effect/unstable/sql"
 import { expect, it } from "vitest"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { ChatEventStore } from "../src/persistence/events/store.js"
@@ -372,4 +373,71 @@ it("escalates nested agent approvals to the parent Chat and resolves them there"
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+it("reads descendant approvals from the indexed visibility table without pending_decision_visibility_v2 in data_backfills and fails on unresolved entries", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore
+      const chat = yield* ChatWriteStore
+      const tools = yield* ToolExecutionStore
+      const toolHistory = yield* ToolHistoryQueries
+      const sql = yield* SqlClient.SqlClient
+      const parent = yield* sessions.create({ name: "Parent" })
+      const started = yield* chat.start({
+        sessionId: parent.sessionId,
+        clientId: "indexed-parent",
+        requestHash: "indexed-parent-hash",
+        assistantMessageId: "indexed-parent-assistant",
+        message: {
+          message_id: "indexed-parent",
+          client_id: "indexed-parent",
+          role: ROLE.user,
+          content: "Delegate work",
+          created_at: new Date().toISOString()
+        }
+      })
+      if (started._tag !== "Started") throw new Error("Expected started run")
+      const spawn = {
+        runId: started.runId,
+        sessionId: parent.sessionId,
+        toolCallId: "spawn-indexed-child",
+        toolName: "spawn_agent",
+        changesState: true,
+        arguments: { task: "Work", mode: "research" }
+      }
+      yield* tools.begin(spawn)
+      const { child } = yield* chat.spawnAgent({
+        parent: spawn,
+        task: "Work",
+        mode: "research"
+      })
+      const held = {
+        runId: child.runId,
+        sessionId: child.sessionId,
+        toolCallId: "held-indexed-write",
+        toolName: "file_write",
+        changesState: true,
+        arguments: { path: "notes.md", content: "Hello" }
+      }
+      yield* tools.begin(held)
+      yield* tools.pause(held, { reason: "approval", preview: "Write notes.md" })
+
+      // Confirm post-retirement state (no pending_decision_visibility_v2 row in data_backfills).
+      yield* sql`DELETE FROM data_backfills`
+
+      const visible = yield* toolHistory.pendingDescendantApprovals(parent.sessionId)
+      expect(visible.map((a) => ({ runId: a.run_id, toolId: a.tool_id }))).toEqual([
+        { runId: child.runId, toolId: held.toolCallId }
+      ])
+
+      // Mark the pending approval as unresolved in visibility and verify tools.ts surfaces corrupt.
+      yield* sql`INSERT INTO pending_decision_visibility_unresolved (source_kind, run_id, tool_call_id)
+        VALUES ('run', ${child.runId}, ${held.toolCallId})`
+      const corrupt = yield* toolHistory
+        .pendingDescendantApprovals(parent.sessionId)
+        .pipe(Effect.flip)
+      expect(corrupt.reason).toBe("corrupt")
+    })
+  )
 })

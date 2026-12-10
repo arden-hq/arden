@@ -364,7 +364,7 @@ it("routes a visible child's denial reason once to each recipient", async () => 
   )
 })
 
-it("refuses run admission while a forked session still has unmigrated fork_of metadata", async () => {
+it("admits a run even when a session has leftover malformed fork_of metadata", async () => {
   await withTempDatabase(
     Effect.gen(function* () {
       const sessions = yield* SessionStore
@@ -374,7 +374,7 @@ it("refuses run admission while a forked session still has unmigrated fork_of me
       yield* sql`UPDATE sessions SET metadata = ${JSON.stringify({
         fork_of: { session_id: "origin-1" }
       })} WHERE session_id = ${session.sessionId}`
-      const input = {
+      const accepted = yield* chat.start({
         sessionId: session.sessionId,
         clientId: "upgrade-gate",
         requestHash: "upgrade-gate",
@@ -383,22 +383,10 @@ it("refuses run admission while a forked session still has unmigrated fork_of me
           message_id: "upgrade-gate",
           client_id: "upgrade-gate",
           role: ROLE.user,
-          content: "Run before backfill",
+          content: "Run after retirement",
           created_at: new Date().toISOString()
         }
-      }
-      const refused = yield* chat.start(input).pipe(Effect.result)
-      expect(refused).toMatchObject({
-        _tag: "Failure",
-        failure: {
-          reason: "invalid",
-          message: "This chat is still finishing an upgrade; try again in a moment"
-        }
       })
-      yield* sql`UPDATE sessions SET metadata = ${JSON.stringify({
-        fork_origin: { kind: "chat" }
-      })} WHERE session_id = ${session.sessionId}`
-      const accepted = yield* chat.start(input)
       expect(accepted._tag).toBe("Started")
     })
   )

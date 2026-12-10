@@ -11,7 +11,6 @@ import { SqlClient, type Statement } from "effect/unstable/sql"
 import type { StoredAutomationRunSkip } from "../automations/store.js"
 import type { JobPurpose } from "../job-classification.js"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
-import { endedUnsuccessfullyAutomationRunStatusList } from "./status-sets.js"
 import type { Row } from "effect/unstable/sql/SqlConnection"
 import type { AutomationRunStatus } from "@arden-hq/protocol/automations"
 import type { JournalAppendResult } from "@arden-hq/journal/effect"
@@ -78,16 +77,4 @@ const storedStatus = (outcome: AutomationRunOutcome) => {
 export const outcomeSql = (
   sql: SqlClient.SqlClient,
   run: Statement.Fragment
-): Statement.Statement<Row> => sql`COALESCE(${run}.outcome, ${legacyOutcomeSql(sql, run)})`
-
-const legacyOutcomeSql = (sql: SqlClient.SqlClient, run: Statement.Fragment) => sql`CASE
-    WHEN ${run}.status = 'running' THEN NULL
-    WHEN ${run}.skip_json IS NOT NULL THEN CASE json_extract(${run}.skip_json, '$.reason')
-      WHEN 'prefilter' THEN 'skipped:prefilter' END
-    WHEN ${run}.disposition = 'superseded' THEN 'superseded'
-    WHEN ${run}.status IN ${endedUnsuccessfullyAutomationRunStatusList} THEN ${run}.status
-    WHEN ${run}.disposition = 'needs_you' THEN 'needs_you'
-    WHEN EXISTS (SELECT 1 FROM run_sidecars AS sidecar WHERE sidecar.run_id = ${run}.chat_run_id
-      AND json_extract(sidecar.evidence_json, '$.automation_outcome') IS NOT NULL) THEN 'blocked'
-    WHEN ${run}.disposition IN ('no_change', 'skipped_no_input') THEN 'no_change'
-    ELSE 'finished' END`
+): Statement.Statement<Row> => sql`${run}.outcome`

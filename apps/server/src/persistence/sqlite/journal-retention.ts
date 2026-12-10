@@ -253,9 +253,7 @@ const trimLifecycleStatusRows = Effect.fn("JournalRetention.trimLifecycleStatusR
 
 const pinnedRunSql = (sql: SqlClient.SqlClient, cutoff: string, alias: string) => {
   const run = sql.literal(alias)
-  return sql`(${run}.status IN ${activeRunStatusList} OR ${run}.ended_at > ${cutoff}
-    OR EXISTS (SELECT 1 FROM code_mode_scripts AS script
-      WHERE script.origin_run_id = ${run}.run_id AND script.progress_json IS NULL))`
+  return sql`(${run}.status IN ${activeRunStatusList} OR ${run}.ended_at > ${cutoff})`
 }
 
 const freeRunSql = (sql: SqlClient.SqlClient, cutoff: string, run: string) =>

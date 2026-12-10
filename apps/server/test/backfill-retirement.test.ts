@@ -9,6 +9,23 @@ import { backfills } from "../src/persistence/sqlite/backfills/index.js"
 
 const MAX_AGE_DAYS = 30
 const DAY_MS = 24 * 60 * 60 * 1000
+const AT = "2026-11-10T00:00:00.000Z"
+
+const RETIRED_NOV_2026 = [
+  "session_fork_origin",
+  "pending_decision_visibility_v2",
+  "chat_upload_messages",
+  "script_execution_progress",
+  "message_turn_ids",
+  "run_outcome",
+  "automation_instruction_provenance",
+  "space_task_revisions_baseline",
+  "space_revisions_baseline_v2",
+  "session_revisions_baseline_v2",
+  "automation_configuration_revisions_baseline",
+  "orphan_agent_sessions",
+  "space_words"
+] as const
 
 const databaseWith = (oldRows: number): DatabaseSync => {
   const database = new DatabaseSync(":memory:")
@@ -23,6 +40,24 @@ const databaseWith = (oldRows: number): DatabaseSync => {
     .run("notes_format_two", "2026-11-01", "2026-11-01", oldRows === 0 ? "2026-11-01" : null)
   return database
 }
+
+const buildAt229 = (): DatabaseSync => {
+  const database = new DatabaseSync(":memory:")
+  for (const statement of baselineStatements) database.exec(statement)
+  database.exec(`PRAGMA user_version = ${BASELINE_VERSION}`)
+  const through229 = migrations.filter((migration) => migration.version <= 229)
+  for (const step of pendingMigrationSteps({ kind: "pending", from: BASELINE_VERSION }, through229))
+    step.run(database)
+  return database
+}
+
+const runFrom229 = (database: DatabaseSync): void => {
+  for (const step of pendingMigrationSteps({ kind: "pending", from: 229 }, migrations))
+    step.run(database)
+}
+
+const userVersion = (database: DatabaseSync): number =>
+  Number(database.prepare("PRAGMA user_version").get()?.user_version)
 
 const retirement = retireBackfill({
   version: 999,
@@ -61,95 +96,229 @@ describe("backfill retirement", () => {
     })
   })
 
-  it("retires all 13 November 2026 backfills when finished and stops on unconverted rows", () => {
-    const retiredNames = [
-      "session_fork_origin",
-      "pending_decision_visibility_v2",
-      "chat_upload_messages",
-      "script_execution_progress",
-      "message_turn_ids",
-      "run_outcome",
-      "automation_instruction_provenance",
-      "space_task_revisions_baseline",
-      "space_revisions_baseline_v2",
-      "session_revisions_baseline_v2",
-      "automation_configuration_revisions_baseline",
-      "orphan_agent_sessions",
-      "space_words"
-    ]
-    const buildAt229 = (): DatabaseSync => {
-      const database = new DatabaseSync(":memory:")
-      for (const statement of baselineStatements) database.exec(statement)
-      database.exec(`PRAGMA user_version = ${BASELINE_VERSION}`)
-      const through229 = migrations.filter((migration) => migration.version <= 229)
-      for (const step of pendingMigrationSteps(
-        { kind: "pending", from: BASELINE_VERSION },
-        through229
-      ))
-        step.run(database)
-      return database
-    }
-    const retiredMigrations = migrations.filter(
-      (migration) => migration.version >= 230 && migration.version <= 242
-    )
-
-    const finishedDb = buildAt229()
-    try {
-      const at = "2026-11-10T00:00:00.000Z"
-      const insert = finishedDb.prepare(
+  it("keeps user_version at 229 and leaves data_backfills untouched through runner.ts if any of the 13 checks fails", () => {
+    const seedBackfills = (database: DatabaseSync, unfinished: string): void => {
+      const insert = database.prepare(
         "INSERT INTO data_backfills (name, started_at, updated_at, finished_at) VALUES (?, ?, ?, ?)"
       )
-      for (const name of retiredNames) insert.run(name, at, at, at)
-      finishedDb.exec("PRAGMA foreign_keys = OFF")
-      finishedDb
-        .prepare(
-          `INSERT INTO session_messages (session_id, message_id, seq, role, message_json, created_at)
-           VALUES ('s1', 'm1', 1, 'user', ?, ?)`
-        )
-        .run(JSON.stringify({ role: "user", content: "zendesk and /uploads/not-a-uuid/a.png" }), at)
-      finishedDb.exec("PRAGMA foreign_keys = ON")
-
-      for (const step of pendingMigrationSteps({ kind: "pending", from: 229 }, retiredMigrations))
-        step.run(finishedDb)
-      expect(finishedDb.prepare("SELECT name FROM data_backfills").all()).toEqual([])
-    } finally {
-      finishedDb.close()
+      for (const name of RETIRED_NOV_2026) insert.run(name, AT, AT, name === unfinished ? null : AT)
     }
 
-    const unfinishedSpaceWords = buildAt229()
+    // Failure on the 13th/last check (space_words) must not commit earlier retirements or bump user_version.
+    const failingSpaceWords = buildAt229()
     try {
-      const at = "2026-11-10T00:00:00.000Z"
-      unfinishedSpaceWords.exec("PRAGMA foreign_keys = OFF")
-      unfinishedSpaceWords
+      seedBackfills(failingSpaceWords, "space_words")
+      failingSpaceWords.exec("PRAGMA foreign_keys = OFF")
+      failingSpaceWords
         .prepare(
           `INSERT INTO session_messages (session_id, message_id, seq, role, message_json, created_at)
            VALUES ('s1', 'm1', 1, 'tool', ?, ?)`
         )
-        .run(JSON.stringify({ role: "tool", content: '{"desk_id":"d1"}' }), at)
-      unfinishedSpaceWords.exec("PRAGMA foreign_keys = ON")
-      const retireSpaceWords = retiredMigrations.find((m) => m.version === 242)
-      expect(() => retireSpaceWords?.up(unfinishedSpaceWords)).toThrow(/space_words conversion/)
+        .run(JSON.stringify({ role: "tool", content: '{"desk_id":"d1"}' }), AT)
+      failingSpaceWords.exec("PRAGMA foreign_keys = ON")
+
+      expect(() => runFrom229(failingSpaceWords)).toThrow(/space_words conversion/)
+      expect(userVersion(failingSpaceWords)).toBe(229)
+      expect(failingSpaceWords.prepare("SELECT COUNT(*) AS n FROM data_backfills").get()).toEqual({
+        n: RETIRED_NOV_2026.length
+      })
     } finally {
-      unfinishedSpaceWords.close()
+      failingSpaceWords.close()
     }
 
-    const unfinishedFork = buildAt229()
+    // Failure on an early check (session_fork_origin) also keeps user_version at 229.
+    const failingFork = buildAt229()
     try {
-      const at = "2026-11-10T00:00:00.000Z"
-      unfinishedFork
+      seedBackfills(failingFork, "session_fork_origin")
+      failingFork
         .prepare(
           `INSERT INTO sessions (session_id, public_ref, name, metadata, started_at, last_activity)
            VALUES ('s-fork', 's-fork-ref', 'Fork', ?, ?, ?)`
         )
         .run(
           JSON.stringify({ fork_of: { source_session_id: "s-orig", through_sequence: 1 } }),
-          at,
-          at
+          AT,
+          AT
         )
-      const retireFork = retiredMigrations.find((m) => m.version === 230)
-      expect(() => retireFork?.up(unfinishedFork)).toThrow(/session_fork_origin conversion/)
+
+      expect(() => runFrom229(failingFork)).toThrow(/session_fork_origin conversion/)
+      expect(userVersion(failingFork)).toBe(229)
+      expect(failingFork.prepare("SELECT COUNT(*) AS n FROM data_backfills").get()).toEqual({
+        n: RETIRED_NOV_2026.length
+      })
     } finally {
-      unfinishedFork.close()
+      failingFork.close()
+    }
+  })
+
+  it("allows finished databases that still contain intentionally skipped rows and drops the retired fork_origin index", () => {
+    const database = buildAt229()
+    try {
+      const insert = database.prepare(
+        "INSERT INTO data_backfills (name, started_at, updated_at, finished_at) VALUES (?, ?, ?, ?)"
+      )
+      for (const name of RETIRED_NOV_2026) insert.run(name, AT, AT, AT)
+
+      database.exec("PRAGMA foreign_keys = OFF")
+      // 1. session_fork_origin: skipped row still has fork_of metadata
+      database
+        .prepare(
+          `INSERT INTO sessions (session_id, public_ref, name, metadata, started_at, last_activity)
+           VALUES ('s-fork', 's-fork-ref', 'Fork', ?, ?, ?)`
+        )
+        .run(
+          JSON.stringify({ fork_of: { source_session_id: "s-orig", through_sequence: 1 } }),
+          AT,
+          AT
+        )
+      // 2. orphan_agent_sessions: skipped orphan agent whose delete failed
+      database
+        .prepare(
+          `INSERT INTO sessions (session_id, public_ref, name, session_type, parent_session_id, parent_run_id, parent_tool_call_id, started_at, last_activity)
+           VALUES ('s-orphan', 's-orphan-ref', 'Orphan', 'agent', 'missing-parent', 'missing-run', 'missing-call', ?, ?)`
+        )
+        .run(AT, AT)
+      // 3. pending_decision_visibility_v2: pending approval whose trigger was a no-op
+      database
+        .prepare(
+          `INSERT INTO pending_approvals
+           (run_id, session_id, tool_call_id, tool_name, action, scope, status, delivery_mode, requested_at)
+           VALUES ('r-vis', 's-fork', 'tc-vis', 'file_write', 'approval', 'state_change', 'pending', 'pause', ?)`
+        )
+        .run(AT)
+      database.exec("DELETE FROM pending_decision_visibility")
+      database.exec("DELETE FROM pending_decision_visibility_unresolved")
+      // 4. script_execution_progress: skipped unreadable script with NULL progress_json
+      database
+        .prepare(
+          `INSERT INTO code_mode_scripts
+           (script_ref, origin_session_ref, origin_run_id, origin_tool_call_id, profile_hash, status, version, attempt, auto_retries, created_at, updated_at, ended_at, progress_json)
+           VALUES ('wf-skip', 's-fork-ref', 'r-vis', 'tc-vis', 'hash', 'succeeded', 1, 1, 0, ?, ?, ?, NULL)`
+        )
+        .run(AT, AT, AT)
+      // 5. automation_instruction_provenance: skipped user_automation with unparseable triggers and NULL instruction_revision_id
+      database
+        .prepare(
+          `INSERT INTO scheduled_tasks
+           (task_id, automation_ref, name, prompt, handler, triggers, enabled, purpose, builtin, thread_id, context_mode, created_at, instruction_revision_id)
+           VALUES ('auto-skip', 'auto-skip-ref', 'Broken', 'Do thing', 'agent', 'not-json', 1, 'user_automation', 0, 's-fork', 'fresh', ?, NULL)`
+        )
+        .run(AT)
+      database
+        .prepare(
+          `INSERT OR IGNORE INTO automation_configuration_revisions (task_id, version, kind, state_json, recorded_at)
+           VALUES ('auto-skip', 1, 'baseline', '{}', ?)`
+        )
+        .run(AT)
+      database.exec("PRAGMA foreign_keys = ON")
+
+      runFrom229(database)
+      expect(userVersion(database)).toBe(230)
+      expect(database.prepare("SELECT name FROM data_backfills").all()).toEqual([])
+      expect(
+        database
+          .prepare(
+            "SELECT name FROM sqlite_schema WHERE type = 'index' AND name = 'idx_sessions_fork_origin_backfill'"
+          )
+          .get()
+      ).toBeUndefined()
+    } finally {
+      database.close()
+    }
+  })
+
+  it("avoids false positives on Check Zendesk and /uploads/example/a.png, rejects unindexed UUID uploads, and repairs active-chat desk_id left by finished space_words", () => {
+    // 1. Unfinished DB with "Check Zendesk" and /uploads/example/a.png (non-UUID) must pass.
+    const harmless = buildAt229()
+    try {
+      harmless.exec("PRAGMA foreign_keys = OFF")
+      harmless
+        .prepare(
+          `INSERT INTO session_messages (session_id, message_id, seq, role, message_json, created_at)
+           VALUES ('s1', 'm1', 1, 'user', ?, ?)`
+        )
+        .run(
+          JSON.stringify({
+            role: "user",
+            content: "Check Zendesk on desktop and helpdesk at /uploads/example/a.png"
+          }),
+          AT
+        )
+      // Simulate listUploadRefsChunk having found no valid UUID and cleared chat_upload_unlisted.
+      harmless.exec("DELETE FROM chat_upload_unlisted")
+      harmless.exec("PRAGMA foreign_keys = ON")
+
+      runFrom229(harmless)
+      expect(userVersion(harmless)).toBe(230)
+    } finally {
+      harmless.close()
+    }
+
+    // 2. Unfinished DB with an unindexed real UUID upload reference must be rejected.
+    const unindexedUpload = buildAt229()
+    try {
+      unindexedUpload.exec("PRAGMA foreign_keys = OFF")
+      unindexedUpload
+        .prepare(
+          `INSERT INTO session_messages (session_id, message_id, seq, role, message_json, created_at)
+           VALUES ('s1', 'm1', 1, 'user', ?, ?)`
+        )
+        .run(
+          JSON.stringify({
+            role: "user",
+            content: "See /uploads/11111111-1111-4111-8111-111111111111/a.png"
+          }),
+          AT
+        )
+      unindexedUpload.exec("DELETE FROM chat_upload_unlisted")
+      unindexedUpload.exec("PRAGMA foreign_keys = ON")
+
+      expect(() => runFrom229(unindexedUpload)).toThrow(/chat_upload_messages conversion/)
+      expect(userVersion(unindexedUpload)).toBe(229)
+    } finally {
+      unindexedUpload.close()
+    }
+
+    // 3. Finished space_words DB with an active-chat desk_id left behind must convert it in-place.
+    const activeDeskLeftover = buildAt229()
+    try {
+      const insert = activeDeskLeftover.prepare(
+        "INSERT INTO data_backfills (name, started_at, updated_at, finished_at) VALUES (?, ?, ?, ?)"
+      )
+      for (const name of RETIRED_NOV_2026) insert.run(name, AT, AT, AT)
+
+      activeDeskLeftover.exec("PRAGMA foreign_keys = OFF")
+      activeDeskLeftover
+        .prepare(
+          `INSERT INTO session_messages (session_id, message_id, seq, role, message_json, created_at)
+           VALUES ('s-active', 'm-desk', 1, 'tool', ?, ?),
+                  ('s-active', 'm-zendesk', 2, 'user', ?, ?)`
+        )
+        .run(
+          JSON.stringify({ role: "tool", content: '{"desk_id":"d1"}' }),
+          AT,
+          JSON.stringify({ role: "user", content: "Check Zendesk" }),
+          AT
+        )
+      activeDeskLeftover.exec("PRAGMA foreign_keys = ON")
+
+      runFrom229(activeDeskLeftover)
+      expect(userVersion(activeDeskLeftover)).toBe(230)
+      const rows = activeDeskLeftover
+        .prepare("SELECT message_id, message_json FROM session_messages ORDER BY seq")
+        .all() as ReadonlyArray<{ readonly message_id: string; readonly message_json: string }>
+      expect(rows).toEqual([
+        {
+          message_id: "m-desk",
+          message_json: JSON.stringify({ role: "tool", content: '{"space_id":"d1"}' })
+        },
+        {
+          message_id: "m-zendesk",
+          message_json: JSON.stringify({ role: "user", content: "Check Zendesk" })
+        }
+      ])
+    } finally {
+      activeDeskLeftover.close()
     }
   })
 })
