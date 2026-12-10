@@ -33,7 +33,7 @@ export interface Backfill<E = SqlError.SqlError, R = SqlClient.SqlClient> extend
   }) => Effect.Effect<BackfillChunk, E, R>
 }
 
-export type BackfillContext = SqlClient.SqlClient | SessionLifecycleEvents | UnitOfWork
+type BackfillContext = SqlClient.SqlClient | SessionLifecycleEvents | UnitOfWork
 
 export type AnyBackfill = Backfill<unknown, BackfillContext> | PreparedBackfill<BackfillContext>
 

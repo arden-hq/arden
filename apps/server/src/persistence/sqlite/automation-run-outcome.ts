@@ -10,9 +10,7 @@ import { Effect, Schema } from "effect"
 import { SqlClient, type Statement } from "effect/unstable/sql"
 import type { StoredAutomationRunSkip } from "../automations/store.js"
 import type { JobPurpose } from "../job-classification.js"
-import type { Backfill } from "./backfills/backfill.js"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
-import { endedUnsuccessfullyAutomationRunStatusList } from "./status-sets.js"
 import type { Row } from "effect/unstable/sql/SqlConnection"
 import type { AutomationRunStatus } from "@arden-hq/protocol/automations"
 import type { JournalAppendResult } from "@arden-hq/journal/effect"
@@ -79,42 +77,4 @@ const storedStatus = (outcome: AutomationRunOutcome) => {
 export const outcomeSql = (
   sql: SqlClient.SqlClient,
   run: Statement.Fragment
-): Statement.Statement<Row> => sql`COALESCE(${run}.outcome, ${legacyOutcomeSql(sql, run)})`
-
-const legacyOutcomeSql = (sql: SqlClient.SqlClient, run: Statement.Fragment) => sql`CASE
-    WHEN ${run}.status = 'running' THEN NULL
-    WHEN ${run}.skip_json IS NOT NULL THEN CASE json_extract(${run}.skip_json, '$.reason')
-      WHEN 'prefilter' THEN 'skipped:prefilter' END
-    WHEN ${run}.disposition = 'superseded' THEN 'superseded'
-    WHEN ${run}.status IN ${endedUnsuccessfullyAutomationRunStatusList} THEN ${run}.status
-    WHEN ${run}.disposition = 'needs_you' THEN 'needs_you'
-    WHEN EXISTS (SELECT 1 FROM run_sidecars AS sidecar WHERE sidecar.run_id = ${run}.chat_run_id
-      AND json_extract(sidecar.evidence_json, '$.automation_outcome') IS NOT NULL) THEN 'blocked'
-    WHEN ${run}.disposition IN ('no_change', 'skipped_no_input') THEN 'no_change'
-    ELSE 'finished' END`
-
-export const runOutcomeBackfill: Backfill = {
-  name: "run_outcome",
-  landed: "2026-11-09",
-  chunk: Effect.fn("AutomationRunOutcome.backfill")(function* ({ cursor, limit }) {
-    const sql = yield* SqlClient.SqlClient
-    const rows = yield* sql<{ readonly id: number }>`SELECT id FROM automation_runs
-      WHERE id > ${Number(cursor ?? 0)} ORDER BY id LIMIT ${limit}`
-    const last = rows.at(-1)
-    if (last === undefined) return { converted: 0, next: undefined }
-    const converted = yield* sql<{ readonly id: number }>`UPDATE automation_runs AS run
-      SET outcome = ${legacyOutcomeSql(sql, sql`run`)}
-      WHERE run.id > ${Number(cursor ?? 0)} AND run.id <= ${last.id}
-        AND run.outcome IS NULL AND run.status <> 'running'
-        AND ${legacyOutcomeSql(sql, sql`run`)} IS NOT NULL
-      RETURNING id`
-    return { converted: converted.length, next: String(last.id) }
-  }),
-  remaining: Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient
-    const rows = yield* sql<{ readonly count: number }>`SELECT COUNT(*) AS count
-      FROM automation_runs AS run WHERE run.outcome IS NULL AND run.status <> 'running'
-        AND ${legacyOutcomeSql(sql, sql`run`)} IS NOT NULL`
-    return rows[0]?.count ?? 0
-  })
-}
+): Statement.Statement<Row> => sql`${run}.outcome`

@@ -185,6 +185,18 @@ describe("Work page query plans and pagination", () => {
         }
       ]
 
+      const toSqlInputValue = (value: unknown): SQLInputValue => {
+        if (
+          value === null ||
+          typeof value === "string" ||
+          typeof value === "number" ||
+          typeof value === "bigint" ||
+          value instanceof Uint8Array
+        )
+          return value
+        throw new Error(`Unexpected SQL bind parameter: ${typeof value}`)
+      }
+
       const compiledCases = await runTestDatabase(
         filename,
         Effect.gen(function* () {
@@ -199,7 +211,7 @@ describe("Work page query plans and pagination", () => {
             return {
               ...testCase,
               query,
-              params: params as ReadonlyArray<SQLInputValue>
+              params: params.map(toSqlInputValue)
             }
           })
         })
@@ -212,7 +224,9 @@ describe("Work page query plans and pagination", () => {
           const topLevelSteps = steps.filter((step) => step.parent === 0)
           const summary = steps.map((step) => step.detail).join(" | ")
           expect(
-            topLevelSteps.some((step) => step.detail.includes("USE TEMP B-TREE FOR ORDER BY")),
+            topLevelSteps.some(
+              (step) => step.detail.includes("TEMP B-TREE") && step.detail.includes("ORDER BY")
+            ),
             `${testCase.label}: ${summary}`
           ).toBe(false)
           expect(

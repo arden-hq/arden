@@ -26,7 +26,7 @@ Task-specific guides live in `.agents/skills/` (`ts-style`, `verify`, `add-migra
 ## Workspace and releases
 
 - One Bun workspace (`libs/*`, `apps/{server,cli,relay,desktop}`). All packages are private; `apps/desktop` imports `@arden-hq/*` via `"workspace:*"`.
-- PRs touching `apps/` or `libs/` need one `release: major|minor|patch|none` label (`.github/workflows/release-label.yml`).
+- PRs touching `apps/` or `libs/` carry one `release: major|minor|patch|none` label (`.github/workflows/release-label.yml` defaults unlabeled PRs to `release: none` and fails if more than one is attached).
 - Desktop releases tag `vX.Y.Z` via `just release` (`.github/workflows/release-desktop.yml`, `docs/releasing.md`).
 - PR CI (`.github/workflows/ci.yml`) runs `shared` (format, knip, skills, markdown), `engine` (Node 24.22.3), `desktop-checks` (Node 26), `desktop-build` and `secrets` without secrets.
 - Never run `apps/desktop/scripts/release/launch-smoke.mjs` locally (CI-only nightly macOS check).

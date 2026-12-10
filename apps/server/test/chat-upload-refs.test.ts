@@ -8,7 +8,6 @@ import { expect, it } from "vitest"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { ManagedOutputLifecycleStore } from "../src/persistence/managed-output/lifecycle-store.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
-import { CHAT_UPLOAD_MESSAGES_BACKFILL } from "../src/persistence/sqlite/chat-transcript.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 import { recoveredSqlitePersistenceLayer } from "../src/runtime/persistence-layer.js"
 
@@ -55,16 +54,6 @@ it("keeps an upload a stored message names and frees it when the message goes", 
         yield* Effect.promise(() => lifecycle.queueUploads([NAMED, UNNAMED]))
       }).pipe(Effect.provide(persistence(filename)))
     )
-    withDatabase(filename, (database) => {
-      database
-        .prepare(
-          `INSERT INTO data_backfills (name, converted, started_at, updated_at, finished_at)
-           VALUES (?, 0, '2026-09-01T00:00:00.000Z', '2026-09-01T00:00:00.000Z',
-             '2026-09-01T00:00:00.000Z')
-           ON CONFLICT(name) DO UPDATE SET finished_at = excluded.finished_at`
-        )
-        .run(CHAT_UPLOAD_MESSAGES_BACKFILL)
-    })
 
     const decided = await Effect.runPromise(
       Effect.gen(function* () {
@@ -89,6 +78,52 @@ it("keeps an upload a stored message names and frees it when the message goes", 
       }).pipe(Effect.provide(persistence(filename)))
     )
     expect(afterDelete).toBe("remove")
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+it("decides uploads immediately after chat_upload_messages retirement without a data_backfills row", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "arden-upload-refs-retired-"))
+  const filename = join(directory, "arden.db")
+  try {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const sessions = yield* SessionStore
+        const chat = yield* ChatWriteStore
+        const lifecycle = yield* ManagedOutputLifecycleStore
+        const session = yield* sessions.create({ name: "Retired uploads" })
+        yield* chat.start({
+          sessionId: session.sessionId,
+          clientId: "retired-upload-user",
+          requestHash: "retired-upload-user-hash",
+          assistantMessageId: "retired-upload-assistant",
+          message: {
+            message_id: "retired-upload-user",
+            client_id: "retired-upload-user",
+            role: ROLE.user,
+            content: `Compare /uploads/example/a.png with /uploads/${NAMED}/b.png`,
+            created_at: "2026-12-10T00:00:00.000Z"
+          }
+        })
+        yield* Effect.promise(() => lifecycle.queueUploads([NAMED, UNNAMED]))
+      }).pipe(Effect.provide(persistence(filename)))
+    )
+
+    withDatabase(filename, (database) => {
+      database.exec("DELETE FROM data_backfills")
+    })
+
+    const decided = await Effect.runPromise(
+      Effect.gen(function* () {
+        const lifecycle = yield* ManagedOutputLifecycleStore
+        return {
+          named: yield* Effect.promise(() => lifecycle.decideUpload(NAMED)),
+          unnamed: yield* Effect.promise(() => lifecycle.decideUpload(UNNAMED))
+        }
+      }).pipe(Effect.provide(persistence(filename)))
+    )
+    expect(decided).toEqual({ named: "kept", unnamed: "remove" })
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

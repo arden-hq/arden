@@ -2,7 +2,8 @@ name: Release label
 
 # A PR into main that changes apps/ or libs/ carries exactly one release label;
 # `just release` reads them to pick the next version (docs/releasing.md).
-# Its own workflow so adding a label reruns this check alone, not all of CI.
+# Defaults to `release: none` on same-repo PRs when none is attached; fails if
+# more than one is set. Its own workflow so changing a label reruns this check alone.
 on:
   pull_request:
     branches: [main]
@@ -11,7 +12,11 @@ on:
 permissions:
   contents: read
   pull-requests: read
-  issues: read
+  issues: write
+
+concurrency:
+  group: release-label-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   release-label:
@@ -22,6 +27,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           files="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')"
           if ! grep -qE '^(apps|libs)/' <<<"$files"; then
@@ -30,8 +36,17 @@ jobs:
           fi
           labels="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name')"
           count="$(grep -cxE 'release: (major|minor|patch|none)' <<<"$labels" || true)"
-          if [ "$count" != 1 ]; then
-            echo "::error::Changes apps/ or libs/: add exactly one label: release: major, release: minor, release: patch or release: none (has $count)."
+          if [ "$count" -eq 0 ]; then
+            if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+              echo "::error::Changes apps/ or libs/: fork PRs have a read-only token, so a maintainer needs to add a release label (e.g. release: none, release: patch, release: minor, or release: major)."
+              exit 1
+            fi
+            gh api --silent --method POST "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f "labels[]=release: none"
+            echo "Release label: release: none (applied automatically)"
+            exit 0
+          fi
+          if [ "$count" -gt 1 ]; then
+            echo "::error::Changes apps/ or libs/: keep exactly one label: release: major, release: minor, release: patch or release: none (has $count)."
             exit 1
           fi
-          echo "Release label: $(grep -xE 'release: .*' <<<"$labels")"
+          echo "Release label: $(grep -xE 'release: (major|minor|patch|none)' <<<"$labels")"

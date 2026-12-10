@@ -19,7 +19,7 @@ import {
   SPACE_TASKS_HOME_UPDATED_INDEX,
   SPACE_TASKS_SPACE_UPDATED_INDEX,
   SPACE_TASKS_UPDATED_INDEX
-} from "../../migrations/0230_space_tasks_work_page_indexes.js"
+} from "../../migrations/0231_space_tasks_work_page_indexes.js"
 
 export const workSchemaSection = {
   name: "work",
