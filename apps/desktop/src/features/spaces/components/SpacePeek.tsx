@@ -244,15 +244,19 @@ function SpaceSheetSections({
   onClose: () => void;
   onOpenAllChats: () => void;
 }) {
-  const { page } = useTaskPage({ spaceId: detail.key });
+  const { page, phase, retry } = useTaskPage({ spaceId: detail.key });
   const automations = useSpaceAutomations(detail);
-  const hasTasks = (page?.items ?? detail.work.work_items).length > 0;
+  const hasTasks = page
+    ? page.items.length > 0
+    : phase !== LOAD_PHASE.error && detail.counts.tasks > 0;
   return (
     <>
       <SpaceTasksSection
         key={`tasks:${detail.key}`}
         detail={detail}
         page={page}
+        phase={phase}
+        retry={retry}
         mutable={mutable}
         onClose={onClose}
       />

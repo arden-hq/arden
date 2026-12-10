@@ -7,7 +7,7 @@ import { ACTOR, isUserAutomation, type Actor } from "../execution/authority.js"
 import type { RenderedMemory } from "../memory/retrieval.js"
 import type { MemoryTurn } from "../memory/service.js"
 import { isSpaceWorkJob } from "../persistence/job-classification.js"
-import type { SpaceStore } from "../persistence/spaces/store.js"
+import { SPACE_DETAIL_VIEW, type SpaceStore } from "../persistence/spaces/store.js"
 import { activityWords } from "../persistence/work/public.js"
 import type { WorkStore } from "../persistence/work/store.js"
 import { type TaskRecord } from "../persistence/work/task-record.js"
@@ -25,6 +25,7 @@ export interface SpaceView {
   readonly page: { readonly path: string; readonly content: string } | undefined
   readonly questions: ReadonlyArray<SpaceQuestionView>
   readonly tasks: ReadonlyArray<SpaceTaskView>
+  readonly settledCount?: number | undefined
 }
 
 export interface SpaceChatView {
@@ -169,10 +170,10 @@ export const renderSpaceContext = (
   }
   const tasks = rankedTasks(view.tasks)
   const open = tasks.filter((task) => isTaskUnfinished(task.status))
-  const settled = tasks
-    .filter((task) => !isTaskUnfinished(task.status))
-    .slice(0, SETTLED_TASKS_SHOWN)
-  const hiddenTasks = tasks.length - open.length - settled.length
+  const loadedSettled = tasks.filter((task) => !isTaskUnfinished(task.status))
+  const settled = loadedSettled.slice(0, SETTLED_TASKS_SHOWN)
+  const totalSettled = Math.max(loadedSettled.length, view.settledCount ?? loadedSettled.length)
+  const hiddenTasks = totalSettled - settled.length
   place(
     fitList({
       title: `Open questions (${view.questions.length}):`,
@@ -183,7 +184,7 @@ export const renderSpaceContext = (
   )
   place(
     fitList({
-      title: `Tasks (${open.length} open, ${tasks.length - open.length} settled):`,
+      title: `Tasks (${open.length} open, ${totalSettled} settled):`,
       lines: [...open, ...settled].map(taskLine),
       more: (count) => `+${count + hiddenTasks} more Tasks — use space_board_read`,
       budget: remaining,
@@ -301,18 +302,30 @@ export const spaceConversationContextSnapshot = Effect.fn("Context.spaceConversa
     if (spaceId === undefined) return undefined
     const space = yield* spaces.get(spaceId)
     if (space === null) return undefined
-    const detail = yield* spaces.detail(spaceId, { recentChats: TRACKED_CHATS })
+    const questions = yield* work.questions({
+      filter: { kind: RUN_QUESTION_FILTER.space, space_id: spaceId },
+      state: RUN_QUESTION_STATE.actionable,
+      page: { kind: RUN_PAGE.first }
+    })
+    const questionTaskIds = [
+      ...new Set(
+        questions.questions
+          .map((question) => question.context.task?.item_id)
+          .filter((itemId): itemId is string => itemId !== undefined)
+      )
+    ]
+    const detail = yield* spaces.detail(spaceId, {
+      kind: SPACE_DETAIL_VIEW.context,
+      recentChats: TRACKED_CHATS,
+      settledTaskLimit: TRACKED_SETTLED_TASKS,
+      ...(questionTaskIds.length === 0 ? {} : { includeTaskIds: questionTaskIds })
+    })
     const conversation = detail?.sessions.find(
       (session) => session.session_id === detail.conversation_session_id
     )
     const chats = (detail?.sessions ?? []).filter(
       (session) => session.session_id !== detail?.conversation_session_id
     )
-    const questions = yield* work.questions({
-      filter: { kind: RUN_QUESTION_FILTER.space, space_id: spaceId },
-      state: RUN_QUESTION_STATE.actionable,
-      page: { kind: RUN_PAGE.first }
-    })
     const items = new Map((detail?.work.work_items ?? []).map((task) => [task.item_id, task]))
     const page =
       space.page_id === null || memory === undefined
@@ -339,7 +352,8 @@ export const spaceConversationContextSnapshot = Effect.fn("Context.spaceConversa
               ? undefined
               : taskText(items.get(question.context.task.item_id))
         })),
-        tasks: detail?.work.work_items ?? []
+        tasks: detail?.work.work_items ?? [],
+        settledCount: detail?.settled_task_count ?? 0
       } satisfies SpaceView,
       authority: SPACE_CONTEXT_AUTHORITY,
       threads: SPACE_THREADS,

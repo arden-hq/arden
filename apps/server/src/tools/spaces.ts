@@ -19,6 +19,7 @@ import { runMayAct } from "../persistence/runs/liveness.js"
 import { RunQueries } from "../persistence/runs/queries.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import {
+  SPACE_DETAIL_VIEW,
   SpaceStore,
   SpaceStoreError,
   archiveRefusal,
@@ -131,14 +132,17 @@ const groupByItem = <T extends { readonly item_id: string }>(
   return map
 }
 
+const BOARD_SETTLED_TASK_LIMIT = 5
+const BOARD_COMMENTS_PER_TASK = 3
+
 const boardRows = (detail: SpaceDetailRecord) => {
-  const comments = groupByItem(detail.work.comments, 3)
+  const comments = groupByItem(detail.work.comments, BOARD_COMMENTS_PER_TASK)
   const attachments = groupByItem(detail.work.attachments)
   const live = detail.work.work_items.filter((item) => item.status === TASK_STATUS.open)
   const deferred = detail.work.work_items.filter((item) => item.status === TASK_STATUS.deferred)
   const settled = detail.work.work_items
     .filter((item) => item.status === TASK_STATUS.done || item.status === TASK_STATUS.cancelled)
-    .slice(0, 5)
+    .slice(0, BOARD_SETTLED_TASK_LIMIT)
   const entries = [...live, ...deferred, ...settled].map((task) => ({
     task,
     comments: comments.get(task.item_id) ?? [],
@@ -259,7 +263,15 @@ const makeSpaceTools = (services: SpaceToolServices): ReadonlyArray<ServerTool> 
     }),
     execute: async (input, ctx) => {
       const space = await resolveSpace(services, ctx.run, input.space_ref, ctx.signal)
-      const detail = await runTool(services.spaces.detail(space.space_id), ctx.signal, spaceFailure)
+      const detail = await runTool(
+        services.spaces.detail(space.space_id, {
+          kind: SPACE_DETAIL_VIEW.board,
+          settledTaskLimit: BOARD_SETTLED_TASK_LIMIT,
+          commentsPerTask: BOARD_COMMENTS_PER_TASK
+        }),
+        ctx.signal,
+        spaceFailure
+      )
       if (detail === null)
         throw toolRefusal(`Space '${space.name}' is no longer active.`, "Space not found")
       const board = boardRows(detail)

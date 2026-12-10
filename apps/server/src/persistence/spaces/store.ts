@@ -37,7 +37,7 @@ export interface SpaceRecord {
 
 export type PersistedSpace = SpaceRecord & { readonly page_id: string | null }
 
-export interface SpaceSessionRecord {
+interface SpaceSessionRecord {
   readonly session_id: string
   readonly session_ref: string
   readonly name: string | null
@@ -51,7 +51,43 @@ export interface SpaceDetailRecord {
   readonly conversation_session_id: string | null
   readonly sessions: ReadonlyArray<SpaceSessionRecord>
   readonly work: SnapshotRecord
+  readonly settled_task_count: number
 }
+
+interface SpaceDetailCountsRecord {
+  readonly open_tasks: number
+  readonly tasks: number
+  readonly chats: number
+}
+
+export interface SpaceDetailSummaryRecord {
+  readonly space: SpaceRecord
+  readonly conversation_session_id: string | null
+  readonly counts: SpaceDetailCountsRecord
+}
+
+export const SPACE_DETAIL_VIEW = {
+  context: "context",
+  instructions: "instructions",
+  board: "board"
+} as const
+
+export type SpaceDetailView =
+  | {
+      readonly kind: typeof SPACE_DETAIL_VIEW.context
+      readonly recentChats: number
+      readonly settledTaskLimit: number
+      readonly includeTaskIds?: ReadonlyArray<string>
+    }
+  | {
+      readonly kind: typeof SPACE_DETAIL_VIEW.instructions
+      readonly openTaskLimit: number
+    }
+  | {
+      readonly kind: typeof SPACE_DETAIL_VIEW.board
+      readonly settledTaskLimit: number
+      readonly commentsPerTask: number
+    }
 
 export interface SpaceBindingRow {
   readonly space_id: string
@@ -142,8 +178,11 @@ export class SpaceStore extends Context.Service<
     readonly permanentDelete: (spaceId: string) => Effect.Effect<boolean, SpaceStoreError>
     readonly detail: (
       spaceId: string,
-      options?: { readonly recentChats?: number }
+      view: SpaceDetailView
     ) => Effect.Effect<SpaceDetailRecord | null, SpaceStoreError>
+    readonly detailSummary: (
+      spaceId: string
+    ) => Effect.Effect<SpaceDetailSummaryRecord | null, SpaceStoreError>
     readonly overview: () => Effect.Effect<SpacesOverview, SpaceStoreError>
     readonly setPinned: (spaceIds: ReadonlyArray<string>) => Effect.Effect<void, SpaceStoreError>
     readonly activeBindings: () => Effect.Effect<ReadonlyArray<SpaceBindingRow>, SpaceStoreError>

@@ -12,7 +12,7 @@ import { spaceConversationContextSnapshot } from "../src/context/space-render.js
 import { partialService, serverRunContext } from "./kit.js"
 import { makeOnboardingFinishTool } from "../src/tools/onboarding.js"
 
-import { SpaceStore } from "../src/persistence/spaces/store.js"
+import { SPACE_DETAIL_VIEW, SpaceStore } from "../src/persistence/spaces/store.js"
 import { AT, mainSpace, spaceOf } from "./main-space-kit.js"
 
 it("triage never proposes a new Space under a name a Space already has", async () => {
@@ -197,7 +197,11 @@ it("the Space detail lists every chat; only the model context keeps the 50 newes
       yield* sql`INSERT INTO chat_summaries (session_id, title, summary, topics_json, through_sequence, run_id, updated_at)
         VALUES (${newestSessionId}, 'Latest', 'Carried directly from Space detail.', '[]', 2, NULL, ${AT})`
       const spaces = yield* SpaceStore
-      const detail = yield* spaces.detail(main.space_id)
+      const detail = yield* spaces.detail(main.space_id, {
+        kind: SPACE_DETAIL_VIEW.context,
+        recentChats: 60,
+        settledTaskLimit: 0
+      })
       expect(detail?.sessions).toHaveLength(55)
       const context = yield* spaceConversationContextSnapshot({
         spaceId: main.space_id,

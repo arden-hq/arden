@@ -161,6 +161,27 @@ async function loadScope(key: string): Promise<void> {
     const approvals = new Map<string, SpaceWorkPage["approvals"][number]>();
     const results = new Map<string, SpaceWorkPage["results"][number]>();
     const cursors = new Set<string>();
+    const cold = useTaskStore.getState().pages.get(key)?.page == null;
+    const publish = (phase: "loading" | "ready", next: SpaceWorkPage["next"]): void => {
+      const read: SpaceWorkPage = {
+        items: [...items.values()],
+        events: [...events.values()],
+        comments: [...comments.values()],
+        attachments: [...attachments.values()],
+        runs: [...runs.values()],
+        results: [...results.values()],
+        approvals: [...approvals.values()],
+        next
+      };
+      const held = useTaskStore.getState().pages.get(key);
+      const page = replaceEqualDeep(held?.page, read);
+      ingest(page.items, sequence);
+      if (held?.page === page && held.phase === phase) return;
+      useTaskStore.setState((state) => {
+        const pages = new Map(state.pages).set(key, { page, phase });
+        return { pages, tasks: retainedTasks(state, pages) };
+      });
+    };
     let cursor: string | undefined;
     do {
       const { page: part, nextCursor } = await fetchWorkPage(scope.options, cursor);
@@ -176,27 +197,13 @@ async function loadScope(key: string): Promise<void> {
       for (const result of part.results) results.set(result.item_id, result);
       cursor = nextCursor;
       if (cursor && cursors.has(cursor)) throw new Error("Task pagination did not advance");
-      if (cursor) cursors.add(cursor);
+      if (cursor) {
+        cursors.add(cursor);
+        if (cold) publish("loading", { kind: PAGE_NEXT.more, cursor });
+      }
     } while (cursor);
     if (scopes.get(key) !== scope || scope.request !== sequence) return;
-    const read: SpaceWorkPage = {
-      items: [...items.values()],
-      events: [...events.values()],
-      comments: [...comments.values()],
-      attachments: [...attachments.values()],
-      runs: [...runs.values()],
-      results: [...results.values()],
-      approvals: [...approvals.values()],
-      next: { kind: PAGE_NEXT.end }
-    };
-    const held = useTaskStore.getState().pages.get(key);
-    const page = replaceEqualDeep(held?.page, read);
-    ingest(page.items, sequence);
-    if (held?.page === page && held.phase === LOAD_PHASE.ready) return;
-    useTaskStore.setState((state) => {
-      const pages = new Map(state.pages).set(key, { page, phase: "ready" as const });
-      return { pages, tasks: retainedTasks(state, pages) };
-    });
+    publish("ready", { kind: PAGE_NEXT.end });
   } catch {
     if (scopes.get(key) !== scope || scope.request !== sequence) return;
     if (serviceNotReady()) {
@@ -463,39 +470,6 @@ export function readTaskResult(result: SpaceWorkPage["results"][number]): Promis
           ])
         )
       }));
-      useStore.setState((state) => {
-        let changed = false;
-        const detailByKey = Object.fromEntries(
-          Object.entries(state.spaces.detailByKey).map(([spaceKey, detail]) => {
-            if (
-              !detail.work.results.some(
-                (current) =>
-                  current.item_id === result.item_id &&
-                  current.result_key === result.result_key &&
-                  current.unseen
-              )
-            )
-              return [spaceKey, detail];
-            changed = true;
-            return [
-              spaceKey,
-              {
-                ...detail,
-                work: {
-                  ...detail.work,
-                  results: detail.work.results.map((current) =>
-                    current.item_id === result.item_id && current.result_key === result.result_key
-                      ? { ...current, unseen: false }
-                      : current
-                  )
-                }
-              }
-            ];
-          })
-        );
-        if (!changed) return state;
-        return { spaces: { ...state.spaces, detailByKey } };
-      });
     })
     .finally(() => {
       resultReads.delete(key);

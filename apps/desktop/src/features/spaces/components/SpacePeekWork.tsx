@@ -14,19 +14,23 @@ import { taskMenuEntries, type TaskMenuHandlers } from "@/actions/taskMenu";
 import type { SpaceTask } from "@/api/spaces";
 import type { Automation } from "@/api/types";
 import { automationTriggerIcon } from "@/components/domain/automationTriggerIcon";
+import { LoadFailure } from "@/components/domain/LoadFailure";
 import { usePreview } from "@/components/domain/preview/usePreview";
 import { TaskStateGlyph } from "@/components/domain/TaskStateGlyph";
 import { ChevronDown, ChevronRight, ChevronUp, Plus } from "@/components/icons";
+import { ListLoading } from "@/components/layout/ListState";
 import { SpaceFocalCard, SpaceOpenSection } from "@/components/layout/SpacePeekLayout";
 import { Button } from "@/components/ui/Button";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import { ListRow } from "@/components/ui/ListRow";
 import { useRowMenu } from "@/components/ui/rowMenu";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusMark } from "@/components/ui/StatusMark";
 import { railDot } from "@/components/workspace/RailDot";
 import { automationScheduleLabel } from "@/domain/automation/automationLabels";
 import { byState, STATE_LABEL, stateOf, taskListGroup } from "@/domain/work/workState";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
+import { LOAD_PHASE, type RemotePhase } from "@/lib/data/loadView";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { formatRelativeFromNow } from "@/lib/format/format";
 import { ICON } from "@/lib/theme/icons";
@@ -162,11 +166,15 @@ function spaceTaskHandlers(item: SpaceTask, onClose: () => void): TaskMenuHandle
 export function SpaceTasksSection({
   detail,
   page,
+  phase,
+  retry,
   mutable,
   onClose
 }: {
   detail: SpaceDetail;
-  page: SpaceWorkPage | null | undefined;
+  page: SpaceWorkPage | null;
+  phase: RemotePhase;
+  retry: () => void;
   mutable: boolean;
   onClose: () => void;
 }): React.JSX.Element {
@@ -174,7 +182,7 @@ export function SpaceTasksSection({
   const [showAllOpen, setShowAllOpen] = useState(false);
   const [showFinished, setShowFinished] = useState(false);
   const { openTasks, finished } = useMemo(() => {
-    const items = (page?.items ?? detail.work.work_items).toSorted(byState);
+    const items = (page?.items ?? []).toSorted(byState);
     const activeItems: SpaceTask[] = [];
     const waitingItems: SpaceTask[] = [];
     const finishedItems: SpaceTask[] = [];
@@ -185,7 +193,7 @@ export function SpaceTasksSection({
       else finishedItems.push(item);
     }
     return { openTasks: [...activeItems, ...waitingItems], finished: finishedItems };
-  }, [page, detail.work.work_items]);
+  }, [page]);
   const visibleOpen = showAllOpen ? openTasks : openTasks.slice(0, TASKS_PREVIEW_CAP);
   const hiddenOpen = openTasks.length - visibleOpen.length;
   const hasAny = openTasks.length > 0 || finished.length > 0;
@@ -201,16 +209,49 @@ export function SpaceTasksSection({
     </Button>
   ) : undefined;
 
+  if (page === null) {
+    if (phase === LOAD_PHASE.error) {
+      return (
+        <SpaceOpenSection label="Tasks" divider action={addButton}>
+          <LoadFailure kind="spaceTasks" onRetry={retry} />
+        </SpaceOpenSection>
+      );
+    }
+    const loadingRows = (
+      <ListLoading label="Loading Tasks">
+        <Skeleton height={28} radius={6} />
+        <Skeleton height={28} radius={6} />
+      </ListLoading>
+    );
+    if (detail.counts.tasks > 0) {
+      return (
+        <SpaceFocalCard label="Tasks" action={addButton}>
+          {loadingRows}
+        </SpaceFocalCard>
+      );
+    }
+    return (
+      <SpaceOpenSection label="Tasks" divider action={addButton}>
+        {loadingRows}
+      </SpaceOpenSection>
+    );
+  }
+
   if (!hasAny) {
     return (
       <SpaceOpenSection label="Tasks" divider action={addButton}>
-        <ListRow quiet label="No Tasks in this Space" />
+        {phase === LOAD_PHASE.error ? (
+          <LoadFailure kind="spaceTasks" onRetry={retry} />
+        ) : (
+          <ListRow quiet label="No Tasks in this Space" />
+        )}
       </SpaceOpenSection>
     );
   }
 
   return (
     <SpaceFocalCard label="Tasks" count={openTasks.length} action={addButton}>
+      {phase === LOAD_PHASE.error && <LoadFailure kind="spaceTasksRefresh" onRetry={retry} />}
       {visibleOpen.map((item) => (
         <SpaceTaskRow
           key={item.item_id}

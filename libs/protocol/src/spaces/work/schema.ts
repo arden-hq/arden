@@ -540,14 +540,6 @@ const SpaceTaskResultSchema = Schema.Struct({
   ]).pipe(Schema.toTaggedUnion("kind"))
 })
 
-export const SpaceSnapshotSchema = Schema.Struct({
-  results: Schema.Array(SpaceTaskResultSchema),
-  work_items: Schema.Array(SpaceTaskSchema),
-  events: Schema.Array(SpaceTaskEventSchema),
-  comments: Schema.Array(SpaceTaskCommentSchema),
-  attachments: Schema.Array(SpaceTaskAttachmentSchema)
-})
-
 const TaskRunStateSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(TASK_RUN.none) }),
   Schema.Struct({
@@ -674,7 +666,6 @@ export type SpaceTaskComment = typeof SpaceTaskCommentSchema.Type
 export type SpaceTaskEvent = typeof SpaceTaskEventSchema.Type
 export type RunRef = typeof RunRefSchema.Type
 export type SpaceTaskResult = typeof SpaceTaskResultSchema.Type
-export type SpaceSnapshot = typeof SpaceSnapshotSchema.Type
 export type SpaceTaskRun = typeof SpaceTaskRunSchema.Type
 export type SpaceWorkPage = typeof SpaceWorkPageSchema.Type
 export type TaskBody = typeof TaskBodyReadSchema.Type

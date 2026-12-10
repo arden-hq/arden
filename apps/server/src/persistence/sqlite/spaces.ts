@@ -184,7 +184,7 @@ export const makeSpaceStore = ({
   const cols = sql.literal(SPACE_COLS)
   const spaceJobs = makeSpaceJobSql(sql, sessionEvents)
   const { list, listArchived } = makeSpaceLists(sql)
-  const { overview, detail } = makeSpaceReads(reader)
+  const { overview, detail, detailSummary } = makeSpaceReads(reader)
 
   const releaseFromArchived = (pageId: string, pagePath: string, now: string) => sql`
     UPDATE spaces SET page_id = NULL, page_path = NULL, updated_at = ${now}
@@ -221,6 +221,7 @@ export const makeSpaceStore = ({
     list,
     listArchived,
     detail,
+    detailSummary,
     overview,
     get,
     getByRef,
