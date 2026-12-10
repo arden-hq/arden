@@ -187,8 +187,7 @@ export interface SessionSyncTransition<Content, Event> {
 }
 
 export interface SessionSyncReducerOptions<Content, Event> {
-  readonly applyEvent: (content: Content, event: Event) => SessionProjectionResult<Content>;
-  readonly applyEvents?: (
+  readonly applyEvents: (
     content: Content,
     events: ReadonlyArray<Event>
   ) => SessionProjectionResult<Content>;

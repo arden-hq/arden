@@ -15,7 +15,7 @@ import {
   type RuntimeConnectionSnapshot
 } from "@arden-hq/protocol/chat";
 import {
-  applySessionDocumentEvent,
+  applySessionDocumentEvents,
   createSessionDocument,
   createSessionStreamEvent
 } from "@/session-sync/document";
@@ -122,7 +122,7 @@ function history(
 
 function openChat(server: ReadonlyArray<RuntimeApprovalSnapshot> = []) {
   const reduce = createSessionSyncReducer<SessionDocumentContent, FramedChatProjectionEvent>({
-    applyEvent: applySessionDocumentEvent
+    applyEvents: applySessionDocumentEvents
   });
   let state = reduce(createSessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>({ sessionId }), {
     type: "observer_acquired",

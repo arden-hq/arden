@@ -11,6 +11,7 @@ import { PROVIDER_COST } from "@arden-hq/protocol";
 import { UI_ROLE, type UiMessage } from "@/stores/message-types";
 import {
   applySessionDocumentEvent,
+  applySessionDocumentEvents,
   createSessionDocument,
   selectSessionDocument
 } from "@/session-sync/document";
@@ -291,7 +292,7 @@ test("snapshot install preserves compacting state until cleared by progress", as
       activeEvents: activeEvents.map((event) => ({ ...event, replay: true }))
     });
     const reduce = createSessionSyncReducer<SessionDocumentContent, FramedChatProjectionEvent>({
-      applyEvent: applySessionDocumentEvent
+      applyEvents: applySessionDocumentEvents
     });
     const opened = reduce(
       createSessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>({ sessionId }),
@@ -376,7 +377,7 @@ test("reopening a retained chat installs live rows without entry motion and skip
   const retained = selectSessionDocument(document).items;
   expect(retained.some((row) => !row.suppressEntryMotion)).toBe(true);
   const reduce = createSessionSyncReducer<SessionDocumentContent, FramedChatProjectionEvent>({
-    applyEvent: applySessionDocumentEvent
+    applyEvents: applySessionDocumentEvents
   });
   const opened = reduce(
     createSessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>({ sessionId }),

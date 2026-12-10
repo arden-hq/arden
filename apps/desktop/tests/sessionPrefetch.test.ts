@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import { messageEnd } from "@arden-hq/protocol/chat";
-import { applySessionDocumentEvent, createSessionDocument } from "@/session-sync/document";
+import {
+  applySessionDocumentEvent,
+  applySessionDocumentEvents,
+  createSessionDocument
+} from "@/session-sync/document";
 import type { SessionDocumentContent } from "@/session-sync/documentTypes";
 import { materializeSessionSyncTransition } from "@/session-sync/materializer";
 import { createSessionPrefetcher } from "@/session-sync/prefetch";
@@ -49,7 +53,7 @@ function createHarness(activeSessionId: string | null = "active-chat") {
   const scheduler = createFakeScheduler();
   const registry = new SessionSyncRegistry<string, string>({
     reducer: createSessionSyncReducer<string, string>({
-      applyEvent: (content, event) => ({ kind: "applied", content: `${content}${event}` })
+      applyEvents: (content, events) => ({ kind: "applied", content: `${content}${events.join("")}` })
     }),
     execute: (command) => {
       if (command.type === "resume") resumed.push(command.sessionId);
@@ -262,7 +266,7 @@ test("background prefetched session transitions do not disturb the active chat s
   const saved = getState();
   try {
     const reduce = createSessionSyncReducer<SessionDocumentContent, FramedChatProjectionEvent>({
-      applyEvent: applySessionDocumentEvent
+      applyEvents: applySessionDocumentEvents
     });
     const activeSessionId = "active-chat";
     const activeOpened = reduce(

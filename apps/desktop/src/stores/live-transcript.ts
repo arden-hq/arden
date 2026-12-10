@@ -93,7 +93,10 @@ function positionsForItems(items: readonly ActivityItem[]): Map<string, number> 
 
 function isBlank(text: string): boolean {
   for (let i = 0; i < text.length; i += 1) {
-    if (text.charCodeAt(i) > 32 || text[i]?.trim().length) return false;
+    const code = text.charCodeAt(i);
+    if (code > 127) return text.trim().length === 0;
+    if (code > 32) return false;
+    if (code !== 32 && (code < 9 || code > 13)) return false;
   }
   return true;
 }
@@ -264,11 +267,16 @@ export function beginLiveTranscriptBatch(
     if (rowId === undefined) return undefined;
     const msg = messages.get(rowId);
     if (msg?.role !== UI_ROLE.activity) return undefined;
-    const index = positionsForItems(msg.activity.items).get(itemId);
-    if (index === undefined) return undefined;
-    const item = msg.activity.items[index];
-    if (item?.id !== itemId) return undefined;
-    return { rowId, msg, index, item };
+    const items = msg.activity.items;
+    const cachedIndex = positionsForItems(items).get(itemId);
+    const cachedItem = cachedIndex === undefined ? undefined : items[cachedIndex];
+    if (cachedIndex !== undefined && cachedItem?.id === itemId)
+      return { rowId, msg, index: cachedIndex, item: cachedItem };
+    const rebuiltIndex = indexActivityItems(items).get(itemId);
+    if (rebuiltIndex === undefined) return undefined;
+    const rebuiltItem = items[rebuiltIndex];
+    if (rebuiltItem?.id !== itemId) return undefined;
+    return { rowId, msg, index: rebuiltIndex, item: rebuiltItem };
   };
   const writeActivityItem = (
     loc: {
@@ -768,12 +776,4 @@ export function applyLiveTranscriptEvents(
   const batch = beginLiveTranscriptBatch(initial);
   for (const event of events) batch.apply(event, replacesAnswer);
   return batch.finish();
-}
-
-export function applyLiveTranscriptEvent(
-  initial: LiveTranscriptState,
-  event: FramedChatProjectionEvent,
-  replacesAnswer = false
-): LiveTranscriptStep {
-  return applyLiveTranscriptEvents(initial, [event], replacesAnswer);
 }

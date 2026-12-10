@@ -9,7 +9,7 @@ import {
   SENT_FROM
 } from "@arden-hq/protocol/chat";
 import {
-  applySessionDocumentEvent,
+  applySessionDocumentEvents,
   canRetainSessionDocument,
   createSessionDocument
 } from "@/session-sync/document";
@@ -58,7 +58,7 @@ function makeSyncHarness() {
   });
 
   const registry = new SessionSyncRegistry<SessionDocumentContent, FramedChatProjectionEvent>({
-    reducer: createSessionSyncReducer({ applyEvent: applySessionDocumentEvent }),
+    reducer: createSessionSyncReducer({ applyEvents: applySessionDocumentEvents }),
     execute: runtime.execute,
     canRetain: canRetainSessionDocument
   });

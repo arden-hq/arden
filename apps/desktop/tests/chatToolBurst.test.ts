@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { ChatProjectionEvent, FramedChatProjectionEvent } from "@arden-hq/protocol";
 import {
-  applySessionDocumentEvent,
+  applySessionDocumentEvents,
   createSessionDocument,
   createSessionStreamEvent,
   selectSessionDocument
@@ -112,7 +112,7 @@ test("tool output batches by frame and flushes before completion", async () => {
   const history = idleHistory({ sessionId });
   const document = createSessionDocument({ history, activeEvents: [] });
   const reduce = createSessionSyncReducer<SessionDocumentContent, FramedChatProjectionEvent>({
-    applyEvent: applySessionDocumentEvent
+    applyEvents: applySessionDocumentEvents
   });
   const closed = createSessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>({ sessionId });
   const opened = reduce(closed, {
