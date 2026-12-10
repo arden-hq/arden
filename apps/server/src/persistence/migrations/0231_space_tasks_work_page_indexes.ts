@@ -10,7 +10,7 @@ export const SPACE_TASKS_HOME_UPDATED_INDEX =
   "CREATE INDEX idx_space_tasks_home_updated ON space_tasks(home_session_id, updated_at DESC, item_id DESC)"
 
 export const spaceTasksWorkPageIndexes: Migration = {
-  version: 230,
+  version: 231,
   name: "space_tasks_work_page_indexes",
   foreignKeys: { kind: "enforced" },
   up: (database) => {

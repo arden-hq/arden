@@ -355,9 +355,8 @@ const DefinitionSchema = Schema.Struct({
 })
 
 export const makeScriptJournal = ({
-  reader,
-  writer
-}: Pick<PersistenceDeps, "reader" | "writer">): ScriptJournal["Service"] =>
+  reader
+}: Pick<PersistenceDeps, "reader">): ScriptJournal["Service"] =>
   ScriptJournal.of({
     agentDecision: Effect.fn("ScriptJournal.agentDecision")(function* (input) {
       const children = yield* readScriptChildren(reader, input, (id) => id.key === input.key)
@@ -486,7 +485,7 @@ export const makeScriptJournal = ({
       Effect.mapError(journalError("Could not read the script's code"))
     ),
     executions: (origin) =>
-      writer.withToolResults(readScriptExecutions(reader, origin)).pipe(
+      readScriptExecutions(reader, origin).pipe(
         Effect.flatMap((saved) =>
           readNestedCallFacts(reader, {
             runId: origin.originRunId,

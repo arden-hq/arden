@@ -55,7 +55,8 @@ import { healthDailySummaries } from "./0226_health_daily_summaries.js"
 import { questionTimerContinue } from "./0227_question_timer_continue.js"
 import { quietRunEventPrecedence } from "./0228_quiet_run_event_precedence.js"
 import { removeBlockLoop } from "./0229_remove_block_loop.js"
-import { spaceTasksWorkPageIndexes } from "./0230_space_tasks_work_page_indexes.js"
+import { retireNov2026Backfills } from "./0230_retire_nov_2026_backfills.js"
+import { spaceTasksWorkPageIndexes } from "./0231_space_tasks_work_page_indexes.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -134,6 +135,7 @@ export const migrations: ReadonlyArray<Migration> = [
   questionTimerContinue,
   quietRunEventPrecedence,
   removeBlockLoop,
+  retireNov2026Backfills,
   spaceTasksWorkPageIndexes
 ]
 

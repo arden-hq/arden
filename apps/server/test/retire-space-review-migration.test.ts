@@ -88,10 +88,10 @@ describe("migration 0207 retire_space_review", () => {
         INSERT INTO space_tasks (item_id, space_id, stable_key, text, status, owner, created_at, updated_at)
         VALUES ('task-1', 'space-a', 'ship-release', 'Ship release', 'open', 'worker', '${AT}', '${AT}');
 
-        INSERT INTO scheduled_tasks (task_id, automation_ref, name, prompt, triggers, created_at, thread_id, purpose, owner_space_id)
+        INSERT INTO scheduled_tasks (task_id, automation_ref, name, prompt, triggers, created_at, thread_id, purpose, owner_space_id, instruction_revision_id)
         VALUES
-          ('space:space-a', 'ref-space-a', 'Alpha review', 'Review', '[]', '${AT}', 'review-chat', 'space_review', 'space-a'),
-          ('auto-1', 'ref-auto-1', 'Daily digest', 'Summarize', '[]', '${AT}', 'auto-chat', 'user_automation', NULL);
+          ('space:space-a', 'ref-space-a', 'Alpha review', 'Review', '[]', '${AT}', 'review-chat', 'space_review', 'space-a', NULL),
+          ('auto-1', 'ref-auto-1', 'Daily digest', 'Summarize', '[]', '${AT}', 'auto-chat', 'user_automation', NULL, 1);
 
         INSERT INTO space_review_settings (space_id, model, context_mode, cooldown_minutes)
         VALUES ('space-a', NULL, 'continue', 5);

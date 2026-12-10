@@ -80,11 +80,6 @@ export const openPendingApprovalSql = (alias?: string): Statement.Fragment =>
   ])
 export const followUpRecordableStatusList = statusList(["approved", "rejected"])
 export const answeredApprovalStatusList = statusList(["approved", "rejected"])
-export const endedUnsuccessfullyAutomationRunStatusList = statusList([
-  "failed",
-  "cancelled",
-  "interrupted"
-])
 export const erroredRunStatusList = statusList(["error"])
 export const unfinishedRequestStatusList = statusList(["queued", "running"])
 const runColumn = (alias: string | undefined, name: string): string =>
