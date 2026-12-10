@@ -3,7 +3,7 @@ import clsx from "clsx";
 
 type ElementName = "button" | "div";
 
-export type MarkerVariant = "default" | "separator";
+export type MarkerVariant = "default" | "separator" | "time";
 
 export function Marker({
   variant = "default",
@@ -19,7 +19,8 @@ export function Marker({
     <Tag
       data-variant={variant}
       className={clsx(
-        "group/marker flex min-h-4 w-full items-center gap-2 text-left text-fixed-metadata leading-[calc(1/0.75)] text-muted",
+        "group/marker flex min-h-4 w-full items-center gap-2 text-fixed-metadata leading-[calc(1/0.75)] text-muted",
+        variant === "time" ? "justify-center text-center tabular-nums select-none" : "text-left",
         variant === "separator" &&
           "before:mr-1 before:h-px before:min-w-0 before:flex-1 before:bg-line after:ml-1 after:h-px after:min-w-0 after:flex-1 after:bg-line",
         Tag === "button" && "select-none",
@@ -44,7 +45,7 @@ export function MarkerContent({ className, ...props }: ComponentProps<"span">): 
   return (
     <span
       className={clsx(
-        "min-w-0 break-words group-data-[variant=separator]/marker:flex-none group-data-[variant=separator]/marker:text-center",
+        "min-w-0 break-words group-data-[variant=separator]/marker:flex-none group-data-[variant=separator]/marker:text-center group-data-[variant=time]/marker:flex-none group-data-[variant=time]/marker:text-center",
         className
       )}
       {...props}

@@ -80,13 +80,6 @@ export default [
     message:
       "Answered questions retain their resolved or timer timestamp on the same message action tray."
   },
-  {
-    files: ["src/features/chat/components/Messages.tsx", "src/components/ui/Marker.tsx"],
-    forbid:
-      "Identifier[name=/^(TimeBreak|timeBreaks|timeAbove|segmentTimes)$/], Literal[value='time']",
-    message:
-      "Message time belongs to the action tray. Do not reconnect transcript time-break rows or Marker's retired time variant."
-  },
 
   {
     files: [

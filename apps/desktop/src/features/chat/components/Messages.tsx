@@ -20,6 +20,7 @@ import { useStore } from "@/stores";
 import { selectCurrentSessionRunning } from "@/stores/run-lifecycle";
 import { messageSegmentKey } from "@/domain/chat/messageSegments";
 import { createSenderRunsSelector } from "@/domain/chat/senderRuns";
+import { chatTimeBreaks, formatChatTimeBreak, localDayStartMs } from "@/domain/chat/timeBreaks";
 import { firstMessageIdInSourceFocus } from "@/domain/chat/messageSourceFocus";
 import { loadNewerHistory, loadOlderHistory } from "@/actions/history";
 import {
@@ -70,6 +71,7 @@ import { CHAT_BOTTOM_READER } from "@/components/ui/chatBottomReader";
 import { readChatBottom } from "@/features/chat/lib/messageShared";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 import { CHAT_ENTRY_PLACING } from "@/lib/dom/chatOpenPerformance";
 
 const NO_LANDING: Landing = { kind: "none" };
@@ -190,6 +192,19 @@ export function Messages(): React.JSX.Element {
     () => selectRuns(displaySegments.map((segment) => ({ key: messageSegmentKey(segment) }))),
     [displaySegments, selectRuns]
   );
+  const timeBreaks = useMemo(
+    () => chatTimeBreaks({ runs, segments: displaySegments, display: transcriptDisplay }),
+    [runs, displaySegments, transcriptDisplay]
+  );
+  const [dayAnchor, setDayAnchor] = useState(() => localDayStartMs(Date.now()));
+  useVisibilityPoll(
+    () => {
+      const next = localDayStartMs(Date.now());
+      setDayAnchor((current) => (current === next ? current : next));
+    },
+    60_000,
+    { runNow: false }
+  );
 
   const unreadCount = useUnreadCount({ runs, displaySegments, visibleOrder, following });
 
@@ -208,7 +223,8 @@ export function Messages(): React.JSX.Element {
     hostingTurns,
     running,
     currentTurnId,
-    transcriptDisplay
+    transcriptDisplay,
+    timeBreaks
   });
   const virtualEntries = useMemo(
     () =>
@@ -373,6 +389,7 @@ export function Messages(): React.JSX.Element {
   const renderSegment = (index: number, key: string) => {
     const run = runs[index];
     if (!run) return null;
+    const timeBreakAt = timeBreaks.get(key);
     return (
       <TurnBoundary key={key} turnKey={key}>
         <div
@@ -380,6 +397,7 @@ export function Messages(): React.JSX.Element {
           data-chat-segment-index={index}
           data-gap-before={rows.gapBeforeAt(index)}
         >
+          {timeBreakAt !== undefined && <TimeBreak at={timeBreakAt} now={dayAnchor} />}
           <TranscriptRun run={run} segments={displaySegments} />
           {index === hostSegmentIndex && !(running && index === activeTurnIndex) && (
             <NewLine label={continuity.newLineLabel} />
@@ -511,6 +529,18 @@ export function Messages(): React.JSX.Element {
         )}
       </AnimatePresence>
     </div>
+  );
+}
+
+function TimeBreak({ at, now }: { readonly at: number; readonly now: number }) {
+  const label = formatChatTimeBreak(at, now);
+  if (!label) return null;
+  return (
+    <Marker variant="time" data-time-break="">
+      <MarkerContent>
+        <time dateTime={new Date(at).toISOString()}>{label}</time>
+      </MarkerContent>
+    </Marker>
   );
 }
 

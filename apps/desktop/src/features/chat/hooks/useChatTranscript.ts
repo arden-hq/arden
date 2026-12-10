@@ -162,14 +162,16 @@ export function useSegmentRhythm({
   hostingTurns,
   running,
   currentTurnId,
-  transcriptDisplay
+  transcriptDisplay,
+  timeBreaks
 }: {
-  runs: readonly { readonly indexes: readonly number[] }[];
+  runs: readonly { readonly key: string; readonly indexes: readonly number[] }[];
   displaySegments: readonly MessageSegment[];
   hostingTurns: ReadonlySet<string>;
   running: boolean;
   currentTurnId: string | null;
   transcriptDisplay: ReadonlyMap<string, TranscriptDisplayMeta>;
+  timeBreaks?: ReadonlyMap<string, number>;
 }): {
   continuesListAt: (at: number) => boolean;
   startsReportAt: (at: number) => boolean;
@@ -197,6 +199,8 @@ export function useSegmentRhythm({
     };
     const gapBeforeAt = (at: number): ChatGapKind => {
       if (at === 0) return "none";
+      const runKey = runs[at]?.key;
+      if (runKey !== undefined && timeBreaks?.has(runKey)) return "turn";
       if (continuesListAt(at)) return "group";
       if (startsReportAt(at)) return "block";
       const first = displaySegments[runs[at]?.indexes[0] ?? -1];
@@ -217,7 +221,7 @@ export function useSegmentRhythm({
         : "block";
     };
     return { continuesListAt, startsReportAt, gapBeforeAt };
-  }, [runs, displaySegments, hostingTurns, running, currentTurnId, transcriptDisplay]);
+  }, [runs, displaySegments, hostingTurns, running, currentTurnId, transcriptDisplay, timeBreaks]);
 }
 
 type ChatTarget = Omit<LandCommand, "motion">;

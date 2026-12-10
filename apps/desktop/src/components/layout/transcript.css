@@ -33,7 +33,7 @@
 }
 .chat-row:has(> [data-chat-segment-index]):not(
     :has(
-      > [data-chat-segment-index] > :not(.board-turn, [data-chat-standalone]),
+      > [data-chat-segment-index] > :not(.board-turn, [data-chat-standalone], [data-time-break]),
       > [data-chat-segment-index] > .board-turn > :not(:empty),
       > [data-chat-segment-index] > [data-chat-standalone]:not(:empty)
     )
@@ -120,6 +120,14 @@
 }
 .chat-row[data-gap="turn"] {
   margin-top: var(--chat-turn-gap);
+}
+
+.chat-row [data-time-break] {
+  padding-block: calc(var(--space-1) * var(--reading-scale, 1))
+    calc(var(--space-3) * var(--reading-scale, 1));
+}
+.chat-row[data-gap="none"] [data-time-break] {
+  padding-block-start: 0;
 }
 
 .session-ref-token {
