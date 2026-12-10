@@ -7,7 +7,8 @@ import type {
   InboxPlanLimitReached,
   InboxSpace,
   InboxTaskAsk,
-  InboxTaskNumbering
+  InboxTaskNumbering,
+  InboxTaskReason
 } from "@arden-hq/protocol/inbox"
 import { Context, Effect, Schema } from "effect"
 
@@ -36,6 +37,7 @@ export interface InboxBlockedTaskEntry extends InboxEntryBase {
   readonly text: string
   readonly waitingOn: "you" | "external"
   readonly ask: InboxTaskAsk
+  readonly reason: InboxTaskReason
 }
 
 export interface InboxApprovalEntry extends InboxEntryBase {

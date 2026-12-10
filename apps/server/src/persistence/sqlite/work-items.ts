@@ -658,14 +658,13 @@ export interface WorkItemRow {
   readonly completed_at: string | null
   readonly created_by: string | null
   readonly seq: number | null
-  readonly block_count: number
   readonly capture: string
   readonly contract_json: string
   readonly state_json: string | null
 }
 
 const WORK_ITEM_COLUMNS =
-  "item_id,task_ref,space_id,home_session_id,stable_key,text,body,status,owner,runs_in,work_mode,token_budget,blocked,waiting_on,due_at,next_attempt_at,created_at,updated_at,completed_at,created_by,seq,block_count,capture".split(
+  "item_id,task_ref,space_id,home_session_id,stable_key,text,body,status,owner,runs_in,work_mode,token_budget,blocked,waiting_on,due_at,next_attempt_at,created_at,updated_at,completed_at,created_by,seq,capture".split(
     ","
   )
 

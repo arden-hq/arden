@@ -116,7 +116,6 @@ export const TaskRecordSchema = withExtras({
   completed_at: NullTs,
   created_by: Null(SpaceTaskCreatedBySchema),
   seq: Null(NonNeg),
-  block_count: NonNeg,
   sources: Arr(TaskSourceRecordSchema),
   capture: SpaceTaskCaptureSchema,
   contract: Arr(TaskContractLineRecordSchema),

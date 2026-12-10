@@ -637,4 +637,72 @@ describe("schema migrations", () => {
       rejectsSpaceReviewKey: true
     })
   })
+
+  it("migration 229 re-arms block_loop-stranded external tasks, deletes block_loop events, and drops block_count columns", () => {
+    const upTo228 = migrations.filter((migration) => migration.version <= 228)
+    const migration229 = migrations.filter((migration) => migration.version === 229)
+    const at = "2026-12-09T02:57:36.262Z"
+    const result = withDatabase((database) => {
+      for (const statement of baselineStatements) database.exec(statement)
+      database.exec(`PRAGMA user_version = ${BASELINE_VERSION}`)
+      runMigrations(database, { kind: "pending", from: BASELINE_VERSION }, upTo228)
+      database.exec(`INSERT INTO spaces (space_id, space_ref, name, name_key, instructions, created_at, updated_at)
+        VALUES ('space-1', 'ops~111111', 'Ops', 'ops', '', '${at}', '${at}')`)
+      database.exec(`INSERT INTO space_tasks (
+          item_id, task_ref, space_id, stable_key, text, status, owner, runs_in,
+          blocked, waiting_on, next_attempt_at, created_at, updated_at, block_count, last_block_reason
+        ) VALUES
+          ('task-stranded', 'stranded~111111', 'space-1', 'stranded', 'AWS bill', 'open', 'worker', 'background',
+           1, 'external', NULL, '${at}', '${at}', 10, 'external'),
+          ('task-manual', 'manual~222222', 'space-1', 'manual', 'Waiting on user', 'open', 'worker', 'background',
+           1, 'you', NULL, '${at}', '${at}', 1, 'you'),
+          ('task-unscheduled', 'unscheduled~333333', 'space-1', 'unscheduled', 'External without loop', 'open', 'worker', 'background',
+           1, 'external', NULL, '${at}', '${at}', 1, 'external'),
+          ('task-recovered', 'recovered~444444', 'space-1', 'recovered', 'Had old loop then new wait', 'open', 'worker', 'background',
+           1, 'external', NULL, '${at}', '${at}', 4, 'external')`)
+      database.exec(`INSERT INTO space_task_events (space_id, item_id, event_type, summary, created_at)
+        VALUES
+          ('space-1', 'task-stranded', 'blocked', 'Wait for AWS Billing reply', '${at}'),
+          ('space-1', 'task-stranded', 'block_loop', 'external', '${at}'),
+          ('space-1', 'task-manual', 'blocked', 'Need user choice', '${at}'),
+          ('space-1', 'task-recovered', 'block_loop', 'external', '${at}'),
+          ('space-1', 'task-recovered', 'unblocked', 'Resumed', '${at}'),
+          ('space-1', 'task-recovered', 'blocked', 'New deliberate wait without check', '${at}')`)
+      runMigrations(database, { kind: "pending", from: 228 }, migration229)
+      const cols = database
+        .prepare("PRAGMA table_info(space_tasks)")
+        .all()
+        .map((row) => String(row.name))
+        .filter((name) => name === "block_count" || name === "last_block_reason")
+      const tasks = database
+        .prepare(
+          `SELECT item_id, next_attempt_at IS NOT NULL AS rearmed
+           FROM space_tasks ORDER BY item_id`
+        )
+        .all()
+      const events = database
+        .prepare("SELECT item_id, event_type, summary FROM space_task_events ORDER BY event_id")
+        .all()
+      return { cols, tasks, events }
+    })
+    expect(result).toEqual({
+      cols: [],
+      tasks: [
+        { item_id: "task-manual", rearmed: 0 },
+        { item_id: "task-recovered", rearmed: 0 },
+        { item_id: "task-stranded", rearmed: 1 },
+        { item_id: "task-unscheduled", rearmed: 0 }
+      ],
+      events: [
+        { item_id: "task-stranded", event_type: "blocked", summary: "Wait for AWS Billing reply" },
+        { item_id: "task-manual", event_type: "blocked", summary: "Need user choice" },
+        { item_id: "task-recovered", event_type: "unblocked", summary: "Resumed" },
+        {
+          item_id: "task-recovered",
+          event_type: "blocked",
+          summary: "New deliberate wait without check"
+        }
+      ]
+    })
+  })
 })

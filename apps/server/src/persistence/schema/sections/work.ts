@@ -19,7 +19,7 @@ import {
   SPACE_TASKS_HOME_UPDATED_INDEX,
   SPACE_TASKS_SPACE_UPDATED_INDEX,
   SPACE_TASKS_UPDATED_INDEX
-} from "../../migrations/0229_space_tasks_work_page_indexes.js"
+} from "../../migrations/0230_space_tasks_work_page_indexes.js"
 
 export const workSchemaSection = {
   name: "work",
@@ -54,7 +54,6 @@ export const workSchemaSection = {
     "idx_space_task_comments_item_id",
     "idx_space_task_events_item_id",
     "idx_space_task_holds_question_id",
-    "idx_space_tasks_home_session_id",
     "idx_space_task_events_created",
     "idx_run_questions_created",
     "idx_run_questions_unsettled",
@@ -95,8 +94,6 @@ export const workSchemaSection = {
       created_by TEXT,
       body TEXT,
       seq INTEGER,
-      block_count INTEGER NOT NULL DEFAULT 0,
-      last_block_reason TEXT,
       capture TEXT NOT NULL DEFAULT '{"basis":"unrecorded","reason":null}' CHECK(json_valid(capture)),
       generation INTEGER NOT NULL DEFAULT 0 CHECK(generation >= 0),
       continuation_context TEXT, origin_message_id TEXT, original_body TEXT,
@@ -210,7 +207,6 @@ export const workSchemaSection = {
     "CREATE INDEX idx_space_task_comments_item_id ON space_task_comments(item_id)",
     "CREATE INDEX idx_space_task_events_item_id ON space_task_events(item_id)",
     "CREATE INDEX idx_space_task_holds_question_id ON space_task_holds(question_id)",
-    "CREATE INDEX idx_space_tasks_home_session_id ON space_tasks(home_session_id)",
     `CREATE INDEX idx_space_task_events_created ON space_task_events(created_at DESC, event_id DESC)`,
     `CREATE INDEX idx_run_questions_created ON run_questions(created_at DESC, question_id DESC)`,
     `CREATE INDEX idx_run_questions_unsettled ON run_questions(created_at DESC, question_id DESC)

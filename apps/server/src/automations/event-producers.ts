@@ -333,7 +333,6 @@ const TASK_CHANGE: Readonly<Record<SpaceTaskEventType, TaskChange | undefined>> 
   cancelled: "changed",
   reopened: "changed",
   on_hold: "blocked",
-  block_loop: "blocked",
   reported: "changed",
   failed: "changed",
   retry_scheduled: undefined,

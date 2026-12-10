@@ -55,6 +55,7 @@ const WAITS_ON_YOU: Record<InboxRowKind, boolean> = {
 
 function inboxStatus(item: InboxItem, kind: InboxRowKind): RailStatus {
   if (!item.unread) return "calm";
+  if (item.source === "blocked_task" && item.waiting_on === "external") return "unread";
   return WAITS_ON_YOU[kind] ? "ask" : "unread";
 }
 

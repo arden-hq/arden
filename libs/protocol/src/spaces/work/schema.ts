@@ -32,7 +32,6 @@ export const SPACE_TASK_EVENT_TYPE = {
   cancelled: "cancelled",
   reopened: "reopened",
   on_hold: "on_hold",
-  block_loop: "block_loop",
   reported: "reported",
   failed: "failed",
   retry_scheduled: "retry_scheduled",
@@ -457,7 +456,6 @@ const spaceTaskFields = {
     Schema.Struct({ kind: Schema.Literal(TASK_SEQ.unnumbered) }),
     Schema.Struct({ kind: Schema.Literal(TASK_SEQ.numbered), seq: Schema.Number })
   ]).pipe(Schema.toTaggedUnion("kind")),
-  block_count: Schema.Number,
   sources: Schema.Array(SpaceTaskSourceSchema),
   capture: SpaceTaskCaptureSchema,
   contract: Schema.Array(SpaceTaskContractLineSchema),

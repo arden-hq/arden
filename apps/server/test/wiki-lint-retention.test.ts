@@ -635,4 +635,114 @@ describe("Wave 4 wiki lint, retention, caps, and read telemetry", () => {
       expect(existsAfter).toBeNull()
     })
   })
+
+  it("archives stale zero-inbound redirect tombstones via sweepRetention while keeping referenced and recent redirects", async () => {
+    await withRepo(async (root) => {
+      const repoLayer = managedFileRepositoryNodeLayer({
+        workingRoot: join(root, "pages"),
+        historyRoot: join(root, "history")
+      })
+      const program = Effect.scoped(
+        Effect.gen(function* () {
+          const repository = yield* ManagedFileRepository
+          const spaces = yield* SpaceStore
+          const point = { repository, spaces }
+
+          const targetContent = formatActivePage({
+            pageId: "target-page",
+            title: "Target Page",
+            body: "## Summary\nConsolidated project knowledge."
+          })
+          const linkerContent = formatActivePage({
+            pageId: "linker-page",
+            title: "Linker Page",
+            body: "Still points to [[legacy/linked-old.md]]."
+          })
+          const staleRedirectContent = formatWikiPage({
+            pageId: "stale-redirect",
+            title: "Stale Redirect",
+            aliases: [],
+            lifecycle: "redirect",
+            redirectTo: "target-page",
+            metadata: {},
+            body: ""
+          })
+          const freshRedirectContent = formatWikiPage({
+            pageId: "fresh-redirect",
+            title: "Fresh Redirect",
+            aliases: [],
+            lifecycle: "redirect",
+            redirectTo: "target-page",
+            metadata: {},
+            body: ""
+          })
+          const linkedRedirectContent = formatWikiPage({
+            pageId: "linked-redirect",
+            title: "Linked Redirect",
+            aliases: [],
+            lifecycle: "redirect",
+            redirectTo: "target-page",
+            metadata: {},
+            body: ""
+          })
+
+          yield* commitWiki(
+            point,
+            {
+              actor: "owner",
+              origin: { kind: "user", via: "desktop" },
+              authority: GLOBAL_WIKI_LOCATION_AUTHORITY,
+              reason: "seed target and redirects",
+              expectedRevision: null
+            },
+            [
+              createPage("target-page", "projects/target.md", targetContent),
+              createPage("linker-page", "projects/linker.md", linkerContent),
+              createPage("stale-redirect", "legacy/stale-old.md", staleRedirectContent),
+              createPage("fresh-redirect", "legacy/fresh-old.md", freshRedirectContent),
+              createPage("linked-redirect", "legacy/linked-old.md", linkedRedirectContent)
+            ]
+          )
+
+          const times = new Map([
+            [
+              "stale-redirect",
+              { createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" }
+            ],
+            [
+              "fresh-redirect",
+              { createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z" }
+            ],
+            [
+              "linked-redirect",
+              { createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" }
+            ]
+          ])
+          const maintenance = makeWikiMaintenanceMethods(repository, {
+            commitPoint: point,
+            pageTimes: () => Effect.succeed(times),
+            spaces
+          })
+          const swept = yield* maintenance.sweepRetention(PINNED_NOW)
+          const afterHead = yield* repository.currentRevision
+          const afterSnapshot = yield* loadSnapshot(repository, "list", undefined, {
+            at: afterHead ?? undefined
+          })
+          return {
+            archived: swept.archived,
+            paths: afterSnapshot.pages.map((r) => r.resource.path).sort()
+          }
+        })
+      ).pipe(Effect.provide(repoLayer))
+
+      const result = await withTempDatabase(program)
+      expect(result.archived).toBe(1)
+      expect(result.paths).toEqual([
+        "legacy/fresh-old.md",
+        "legacy/linked-old.md",
+        "projects/linker.md",
+        "projects/target.md"
+      ])
+    })
+  })
 })

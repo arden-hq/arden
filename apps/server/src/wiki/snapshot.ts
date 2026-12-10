@@ -152,6 +152,31 @@ const followRedirect = (pages: ReadonlyMap<string, PageRecord>, start: string): 
   return null
 }
 
+export const redirectTargetId = (
+  pages: ReadonlyArray<PageRecord>,
+  pageId: string
+): string | null => {
+  const byId = new Map(pages.map((r) => [r.page.pageId, r] as const))
+  const record = byId.get(pageId)
+  return record?.page.lifecycle === WIKI_PAGE_LIFECYCLE.redirect
+    ? followRedirect(byId, pageId)
+    : null
+}
+
+export const incomingRedirects = (
+  pages: ReadonlyArray<PageRecord>,
+  targetIds: ReadonlySet<string>
+): ReadonlyArray<PageRecord> => {
+  if (targetIds.size === 0) return []
+  const byId = new Map(pages.map((r) => [r.page.pageId, r] as const))
+  return pages.filter((r) => {
+    if (r.page.lifecycle !== WIKI_PAGE_LIFECYCLE.redirect || targetIds.has(r.page.pageId))
+      return false
+    const target = followRedirect(byId, r.page.pageId)
+    return target !== null && targetIds.has(target)
+  })
+}
+
 export const redirectTargetAt = (snapshot: Snapshot, path: string): RunPage | null => {
   const wanted = normal(path)
   const redirect = snapshot.pages.find(

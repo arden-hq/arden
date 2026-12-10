@@ -4,6 +4,7 @@ import { attempt } from "@arden-hq/std/attempt";
 import { useMutationState } from "@/hooks/useMutationState";
 import { enqueueMessage } from "@/actions/queued-messages";
 import { sendMessage } from "@/actions/send-message";
+import { departComposer } from "@/features/chat/lib/sendMotion";
 import { steerMessage } from "@/actions/steering";
 import { denyApprovalByReply } from "@/actions/approvals";
 import { parseBuiltinCommand, runBuiltinCommand } from "@/actions/builtins";
@@ -137,6 +138,9 @@ export function useComposerSend({
     const isRunning = snapshot.running;
     const isQueueFull = snapshot.queuedMessages.length >= QUEUE_CAP;
     if (isRunning && delivery === "queue" && isQueueFull) return;
+    const lands = !isRunning || delivery === "steer" || replyTo !== null;
+    const clientId = lands ? crypto.randomUUID() : undefined;
+    departComposer(inputRef.current, clientId);
     patchComposerDraft(key, {
       mode: "message",
       text: "",
@@ -146,17 +150,18 @@ export function useComposerSend({
     clearPendingImages();
     if (sent.sentFrom === undefined) remember(reason);
     if (snapshot.editingId) {
-      void sendMessage(text, { images, editDraft: draft });
+      void sendMessage(text, { images, editDraft: draft, clientId });
       return;
     }
     if (isRunning) {
       void (delivery === "steer" || replyTo !== null
-        ? steerMessage(text, { ...sent, ...(replyTo === null ? {} : { replyTo }) })
+        ? steerMessage(text, { ...sent, clientId, ...(replyTo === null ? {} : { replyTo }) })
         : enqueueMessage(text, sent));
       inputRef.current?.focus({ preventScroll: true });
     } else {
       void sendMessage(text, {
         ...sent,
+        clientId,
         ...(replyTo === null ? {} : { replyTo })
       });
     }

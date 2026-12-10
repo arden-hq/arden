@@ -20,6 +20,7 @@ import {
 } from "../src/models/plan-limits.js"
 import { StructuredCompletion } from "../src/models/structured-completion.js"
 import { connectionItemRef } from "../src/persistence/connections/item-ref.js"
+import { InboxStore } from "../src/persistence/inbox/store.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { readExecutionBudget } from "../src/persistence/sqlite/execution-budgets.js"
@@ -27,7 +28,7 @@ import { recordModelRunUsage } from "../src/persistence/sqlite/run-authority.js"
 import { runPolicyRevoked } from "../src/persistence/sqlite/run-policy.js"
 import { runQuotaClass } from "../src/persistence/sqlite/settings-document.js"
 import { readTaskWorkerContext } from "../src/persistence/sqlite/space-jobs.js"
-import { BUDGET_SPENT } from "../src/persistence/sqlite/task-next-move.js"
+import { BUDGET_SPENT, OPEN_CARD_PARKED } from "../src/persistence/sqlite/task-next-move.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import { dataRootLayer } from "../src/runtime/data-root.js"
 import { renderSpaceJobPrompt } from "../src/prompts/space-jobs.js"
@@ -258,11 +259,11 @@ describe("unattended Task quota and retroactive token budgets", () => {
         yield* sql`INSERT INTO space_tasks (
             item_id, task_ref, space_id, home_session_id, stable_key, text, body, status, owner,
             runs_in, token_budget, blocked, waiting_on, created_at, updated_at, created_by, seq,
-            block_count, capture
+            capture
           ) VALUES (
             'work:space-1:legacy-task', 'legacy-task~123456', 'space-1', NULL, 'legacy-task',
             'Legacy task', NULL, 'open', 'worker', 'background', NULL, 0, NULL, ${AT}, ${AT},
-            'user', 2, 0, '{"basis":"explicit","reason":"legacy"}'
+            'user', 2, '{"basis":"explicit","reason":"legacy"}'
           )`
         yield* sql`INSERT INTO execution_budgets (budget_id, tokens_used) VALUES ('legacy-run-budget', 450)`
         yield* sql`INSERT INTO sessions (session_id, public_ref, started_at, last_activity, session_type)
@@ -326,11 +327,11 @@ describe("unattended Task quota and retroactive token budgets", () => {
         yield* sql`INSERT INTO space_tasks (
             item_id, task_ref, space_id, home_session_id, stable_key, text, body, status, owner,
             runs_in, token_budget, blocked, waiting_on, created_at, updated_at, created_by, seq,
-            block_count, capture
+            capture
           ) VALUES (
             'work:space-1:legacy-running', 'legacy-running~abcdef', 'space-1', NULL, 'legacy-running',
             'Legacy running task', NULL, 'open', 'worker', 'background', NULL, 0, NULL, ${AT}, ${AT},
-            'user', 3, 0, '{"basis":"explicit","reason":"legacy"}'
+            'user', 3, '{"basis":"explicit","reason":"legacy"}'
           )`
         yield* sql`INSERT INTO execution_budgets (budget_id, tokens_used)
           VALUES ('legacy-active-budget', 0)`
@@ -686,5 +687,119 @@ describe("Task worker sources and post-Space-Review cleanup", () => {
     expect(result.refusal).toContain("cannot start a Task")
     expect(result.refusal).not.toContain("may start a Task")
     expect(result.refusal).not.toContain("review")
+  })
+
+  it("allows repeated scheduled external waits without stopping the task or clearing next_attempt_at", async () => {
+    const result = await withTempDatabase(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const work = yield* WorkStore
+        const task = yield* makeTask
+        let current = task
+        for (let attempt = 1; attempt <= 5; attempt++) {
+          const nextCheck = `2026-12-0${attempt}T12:00:00.000Z`
+          current = yield* work.update({ kind: "item", itemId: task.item_id }, current.updated_at, {
+            blocked: true,
+            waiting_on: "external",
+            block_reason: `Wait for AWS Billing reply (check ${attempt})`,
+            next_attempt_at: nextCheck
+          })
+          expect(current.blocked).toBe(true)
+          expect(current.waiting_on).toBe("external")
+          expect(current.next_attempt_at).toBe(nextCheck)
+          if (attempt < 5) {
+            current = yield* work.update(
+              { kind: "item", itemId: task.item_id },
+              current.updated_at,
+              { blocked: false, waiting_on: null, next_attempt_at: null }
+            )
+          }
+        }
+        const events = yield* sql<{ readonly event_type: string; readonly summary: string }>`
+          SELECT event_type, summary FROM space_task_events
+          WHERE item_id = ${task.item_id} AND event_type IN ('blocked', 'block_loop')
+          ORDER BY event_id DESC LIMIT 2`
+        return {
+          blocked: current.blocked,
+          waiting_on: current.waiting_on,
+          next_attempt_at: current.next_attempt_at,
+          events
+        }
+      })
+    )
+    expect(result).toEqual({
+      blocked: true,
+      waiting_on: "external",
+      next_attempt_at: "2026-12-05T12:00:00.000Z",
+      events: [
+        { event_type: "blocked", summary: "Wait for AWS Billing reply (check 5)" },
+        { event_type: "blocked", summary: "Wait for AWS Billing reply (check 4)" }
+      ]
+    })
+  })
+
+  it("projects the latest blocked event summary into InboxStore while suppressing internal parked text", async () => {
+    const result = await withTempDatabase(
+      Effect.gen(function* () {
+        const work = yield* WorkStore
+        const inbox = yield* InboxStore
+        const externalTask = yield* makeTask
+        const firstWait = yield* work.update(
+          { kind: "item", itemId: externalTask.item_id },
+          externalTask.updated_at,
+          {
+            blocked: true,
+            waiting_on: "external",
+            block_reason: "Initial AWS Billing wait.",
+            next_attempt_at: "2026-12-09T12:00:00.000Z"
+          }
+        )
+        yield* work.update({ kind: "item", itemId: externalTask.item_id }, firstWait.updated_at, {
+          blocked: true,
+          waiting_on: "external",
+          block_reason: "Wait for AWS Billing reply on case 179676339200144.",
+          next_attempt_at: "2026-12-10T12:00:00.000Z"
+        })
+        const parkedTask = yield* work.create(
+          { kind: "space", spaceId: "space-1" },
+          {
+            key: "parked-card-task",
+            text: "Wait on approval card"
+          }
+        )
+        yield* work.update({ kind: "item", itemId: parkedTask.item_id }, parkedTask.updated_at, {
+          blocked: true,
+          waiting_on: "you",
+          block_reason: OPEN_CARD_PARKED
+        })
+        const view = yield* inbox.view()
+        const blocked = view.groups
+          .flatMap((group) => group.items)
+          .filter((item) => item.source === "blocked_task")
+          .map((item) => ({
+            itemId: item.itemId,
+            waitingOn: item.waitingOn,
+            reason: item.reason
+          }))
+        return { externalId: externalTask.item_id, parkedId: parkedTask.item_id, blocked }
+      })
+    )
+    expect(result.blocked).toEqual(
+      expect.arrayContaining([
+        {
+          itemId: result.externalId,
+          waitingOn: "external",
+          reason: {
+            kind: "stated",
+            text: "Wait for AWS Billing reply on case 179676339200144."
+          }
+        },
+        {
+          itemId: result.parkedId,
+          waitingOn: "you",
+          reason: { kind: "none" }
+        }
+      ])
+    )
   })
 })

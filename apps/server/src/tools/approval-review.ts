@@ -524,7 +524,7 @@ export const makeApprovalReview = ({
               user,
               output: VerdictSchema,
               outputName: "approval_review",
-              maxOutputTokens: 300,
+              maxOutputTokens: 600,
               cacheScope,
               onResponse: (response) => {
                 model = response.model

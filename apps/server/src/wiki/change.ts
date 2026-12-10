@@ -45,7 +45,14 @@ import {
   type WikiCommitSource
 } from "./origin.js"
 import { pageIn, writerOf, type WikiChanges } from "./page-change.js"
-import { isReadme, pageWikiLinks, replacementContent, type WikiLinkToken } from "./page.js"
+import {
+  isReadme,
+  namesTakenAt,
+  pageWikiLinks,
+  replacementContent,
+  takesName,
+  type WikiLinkToken
+} from "./page.js"
 import {
   directoryReadme,
   mapHistory,
@@ -457,12 +464,79 @@ export const makeWikiRestoreMethods = (
                 `Memory path or link name is taken by ${taken.resource.path}`,
                 input.pageId
               )
-            return { writes: [restoreArchivedPage(resource)], value: undefined }
+            const companionRedirects = yield* restorableCompanionRedirects(
+              repository,
+              snapshot,
+              resource
+            )
+            return {
+              writes: [
+                restoreArchivedPage(resource),
+                ...companionRedirects.map((redirect) => restoreArchivedPage(redirect.resource))
+              ],
+              value: undefined
+            }
           })
         )
         .pipe(Effect.andThen(changes.saved("restore", input.pageId)))
   }
 }
+
+const restorableCompanionRedirects = Effect.fn("Wiki.restorableCompanionRedirects")(function* (
+  repository: ManagedFileRepositoryShape,
+  snapshot: Snapshot,
+  restoredTarget: ResourceVersion
+): Effect.fn.Return<ReadonlyArray<PageRecord>, WikiError> {
+  const history = yield* mapRev(
+    repository.history({ resourceId: restoredTarget.resourceId, start: snapshot.head, limit: 1 }),
+    "restore",
+    restoredTarget.resourceId
+  )
+  const archiveCommit = history[0]
+  if (archiveCommit === undefined) return []
+  const restoredDir = isReadme(restoredTarget.path) ? posix.dirname(restoredTarget.path) : null
+  const reservedPaths = [restoredTarget.path]
+  const candidates: Array<PageRecord> = []
+  for (const change of archiveCommit.changes) {
+    if (
+      change.action !== CHANGE_ACTION.archive ||
+      change.after?.state !== RESOURCE_STATE.archived ||
+      change.after.resourceId === restoredTarget.resourceId
+    )
+      continue
+    const current = yield* mapRev(
+      repository.get(change.after.resourceId, { at: snapshot.head }),
+      "restore",
+      change.after.resourceId
+    )
+    if (current?.state !== RESOURCE_STATE.archived || current.versionId !== change.after.versionId)
+      continue
+    const record = yield* readRecord(repository, "restore", current)
+    if (record.page.lifecycle !== WIKI_PAGE_LIFECYCLE.redirect || record.page.redirectTo === null)
+      continue
+    const dir = posix.dirname(current.path)
+    if (
+      dir !== PATH_SEGMENT.current &&
+      dir !== restoredDir &&
+      directoryReadme(snapshot.wholeSet, dir) === undefined
+    )
+      continue
+    if (nameTakenBy(snapshot, current.path) !== undefined) continue
+    const wanted = namesTakenAt([current.path])
+    if (reservedPaths.some((other) => takesName(wanted, other))) continue
+    reservedPaths.push(current.path)
+    candidates.push(record)
+  }
+  const liveIds = new Set(snapshot.wholeSet.map((r) => r.page.pageId))
+  liveIds.add(restoredTarget.resourceId)
+  let kept = candidates
+  for (;;) {
+    const allowed = new Set([...liveIds, ...kept.map((r) => r.page.pageId)])
+    const next = kept.filter((r) => r.page.redirectTo !== null && allowed.has(r.page.redirectTo))
+    if (next.length === kept.length) return kept
+    kept = next
+  }
+})
 
 export const makeWikiHistoryMethods = (
   repository: ManagedFileRepositoryShape,

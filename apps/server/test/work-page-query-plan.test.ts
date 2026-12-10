@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite"
+import { DatabaseSync, type SQLInputValue } from "node:sqlite"
 import {
   WORK_PAGE_SCOPE,
   WORK_PAGE_START,
@@ -7,6 +7,7 @@ import {
 import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { describe, expect, it } from "vitest"
+import { buildWorkPageQuery } from "../src/persistence/sqlite/work-page.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import type { WorkPageRecord } from "../src/persistence/work/task-record.js"
 import { runTestDatabase, withTempDatabaseFile } from "./fixtures/temp-database.js"
@@ -14,20 +15,12 @@ import { runTestDatabase, withTempDatabaseFile } from "./fixtures/temp-database.
 const explainPlan = (
   database: DatabaseSync,
   query: string,
-  params: ReadonlyArray<string | number>
-): ReadonlyArray<string> =>
+  params: ReadonlyArray<SQLInputValue>
+): ReadonlyArray<{ readonly parent: number; readonly detail: string }> =>
   database
     .prepare(`EXPLAIN QUERY PLAN ${query}`)
     .all(...params)
-    .map((row) => String(row["detail"]))
-
-const BASE_SELECT = `
-  SELECT item.item_id, item.text, item.status
-  FROM space_tasks AS item
-  LEFT JOIN spaces AS space ON space.space_id = item.space_id
-`
-
-const PAGE_ORDER = "ORDER BY item.updated_at DESC, item.item_id DESC LIMIT ?"
+    .map((row) => ({ parent: Number(row["parent"]), detail: String(row["detail"]) }))
 
 const seedWorkRows = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
@@ -48,42 +41,49 @@ const seedWorkRows = Effect.gen(function* () {
     readonly spaceId: string | null
     readonly homeSessionId: string | null
     readonly updatedAt: string
+    readonly turnId: string | null
   }> = [
     {
       itemId: "item-c",
       spaceId: "space-active",
       homeSessionId: "session-1",
-      updatedAt: "2026-11-05T10:00:00.000Z"
+      updatedAt: "2026-11-05T10:00:00.000Z",
+      turnId: "turn-1"
     },
     {
       itemId: "item-b",
       spaceId: "space-active",
       homeSessionId: "session-1",
-      updatedAt: "2026-11-05T10:00:00.000Z"
+      updatedAt: "2026-11-05T10:00:00.000Z",
+      turnId: "turn-2"
     },
     {
       itemId: "item-a",
       spaceId: null,
       homeSessionId: "session-1",
-      updatedAt: "2026-11-05T10:00:00.000Z"
+      updatedAt: "2026-11-05T10:00:00.000Z",
+      turnId: "turn-1"
     },
     {
       itemId: "item-d",
       spaceId: "space-other",
       homeSessionId: "session-2",
-      updatedAt: "2026-11-04T10:00:00.000Z"
+      updatedAt: "2026-11-04T10:00:00.000Z",
+      turnId: "turn-1"
     },
     {
       itemId: "item-e",
       spaceId: null,
       homeSessionId: null,
-      updatedAt: "2026-11-03T10:00:00.000Z"
+      updatedAt: "2026-11-03T10:00:00.000Z",
+      turnId: null
     },
     {
       itemId: "item-archived",
       spaceId: "space-archived",
       homeSessionId: "session-1",
-      updatedAt: "2026-11-06T10:00:00.000Z"
+      updatedAt: "2026-11-06T10:00:00.000Z",
+      turnId: "turn-1"
     }
   ]
 
@@ -96,84 +96,134 @@ const seedWorkRows = Effect.gen(function* () {
       ${`key-${row.itemId}`}, ${`Task ${row.itemId}`}, 'open', 'worker',
       ${row.updatedAt}, ${row.updatedAt}
     )`
+    if (row.homeSessionId !== null && row.turnId !== null) {
+      const source = JSON.stringify({
+        kind: "chat",
+        session_id: row.homeSessionId,
+        turn_id: row.turnId,
+        revision: null
+      })
+      yield* sql`INSERT INTO space_task_sources (item_id, source_key, source, created_at)
+        VALUES (${row.itemId}, ${`chat:${row.homeSessionId}:${row.turnId}`}, ${source}, ${row.updatedAt})`
+    }
   }
 })
 
 describe("Work page query plans and pagination", () => {
-  it("avoids temp B-tree sorting across all, space, and chat scopes and seeks on cursor", async () => {
+  it("explains production makeWorkPage SQL without temp B-tree sorting and seeks on both cursor columns across all, space, chat, and turn scopes", async () => {
     await withTempDatabaseFile(async (filename) => {
-      await runTestDatabase(filename, seedWorkRows)
+      const cursor = { updatedAt: "2026-11-05T10:00:00.000Z", itemId: "item-b" }
+      const cases: ReadonlyArray<{
+        readonly label: string
+        readonly scope: SpaceWorkPageOptions["scope"]
+        readonly cursor: { readonly updatedAt: string; readonly itemId: string } | null
+        readonly expectedIndex: string
+        readonly expectedSearchPattern: RegExp | null
+      }> = [
+        {
+          label: "all scope first page",
+          scope: { kind: WORK_PAGE_SCOPE.all },
+          cursor: null,
+          expectedIndex: "idx_space_tasks_updated",
+          expectedSearchPattern: null
+        },
+        {
+          label: "all scope cursor page",
+          scope: { kind: WORK_PAGE_SCOPE.all },
+          cursor,
+          expectedIndex: "idx_space_tasks_updated",
+          expectedSearchPattern:
+            /SEARCH item USING (?:COVERING )?INDEX idx_space_tasks_updated \(\(updated_at,item_id\)<\(\?,\?\)\)/
+        },
+        {
+          label: "space scope first page",
+          scope: { kind: WORK_PAGE_SCOPE.space, space_id: "space-active" },
+          cursor: null,
+          expectedIndex: "idx_space_tasks_space_updated",
+          expectedSearchPattern:
+            /SEARCH item USING (?:COVERING )?INDEX idx_space_tasks_space_updated \(space_id=\?\)/
+        },
+        {
+          label: "space scope cursor page",
+          scope: { kind: WORK_PAGE_SCOPE.space, space_id: "space-active" },
+          cursor,
+          expectedIndex: "idx_space_tasks_space_updated",
+          expectedSearchPattern:
+            /SEARCH item USING (?:COVERING )?INDEX idx_space_tasks_space_updated \(space_id=\? AND \(updated_at,item_id\)<\(\?,\?\)\)/
+        },
+        {
+          label: "chat scope first page",
+          scope: { kind: WORK_PAGE_SCOPE.chat, session_id: "session-1" },
+          cursor: null,
+          expectedIndex: "idx_space_tasks_home_updated",
+          expectedSearchPattern:
+            /SEARCH item USING (?:COVERING )?INDEX idx_space_tasks_home_updated \(home_session_id=\?\)/
+        },
+        {
+          label: "chat scope cursor page",
+          scope: { kind: WORK_PAGE_SCOPE.chat, session_id: "session-1" },
+          cursor,
+          expectedIndex: "idx_space_tasks_home_updated",
+          expectedSearchPattern:
+            /SEARCH item USING (?:COVERING )?INDEX idx_space_tasks_home_updated \(home_session_id=\? AND \(updated_at,item_id\)<\(\?,\?\)\)/
+        },
+        {
+          label: "turn scope first page",
+          scope: { kind: WORK_PAGE_SCOPE.turn, session_id: "session-1", turn_id: "turn-1" },
+          cursor: null,
+          expectedIndex: "idx_space_tasks_home_updated",
+          expectedSearchPattern:
+            /SEARCH item USING (?:COVERING )?INDEX idx_space_tasks_home_updated \(home_session_id=\?\)/
+        },
+        {
+          label: "turn scope cursor page",
+          scope: { kind: WORK_PAGE_SCOPE.turn, session_id: "session-1", turn_id: "turn-1" },
+          cursor,
+          expectedIndex: "idx_space_tasks_home_updated",
+          expectedSearchPattern:
+            /SEARCH item USING (?:COVERING )?INDEX idx_space_tasks_home_updated \(home_session_id=\? AND \(updated_at,item_id\)<\(\?,\?\)\)/
+        }
+      ]
+
+      const compiledCases = await runTestDatabase(
+        filename,
+        Effect.gen(function* () {
+          yield* seedWorkRows
+          const sql = yield* SqlClient.SqlClient
+          return cases.map((testCase) => {
+            const [query, params] = buildWorkPageQuery(sql, {
+              scope: testCase.scope,
+              cursor: testCase.cursor,
+              limit: 50
+            }).compile()
+            return {
+              ...testCase,
+              query,
+              params: params as ReadonlyArray<SQLInputValue>
+            }
+          })
+        })
+      )
+
       const database = new DatabaseSync(filename, { readOnly: true })
       try {
-        const cases: ReadonlyArray<{
-          readonly label: string
-          readonly sql: string
-          readonly params: ReadonlyArray<string | number>
-          readonly expectedIndex: string
-          readonly requireSearch: boolean
-        }> = [
-          {
-            label: "all scope first page",
-            sql: `${BASE_SELECT} WHERE (item.space_id IS NULL OR space.archived_at IS NULL) ${PAGE_ORDER}`,
-            params: [51],
-            expectedIndex: "idx_space_tasks_updated",
-            requireSearch: false
-          },
-          {
-            label: "all scope cursor page",
-            sql: `${BASE_SELECT} WHERE (item.space_id IS NULL OR space.archived_at IS NULL) AND (item.updated_at, item.item_id) < (?, ?) ${PAGE_ORDER}`,
-            params: ["2026-11-05T10:00:00.000Z", "item-b", 51],
-            expectedIndex: "idx_space_tasks_updated",
-            requireSearch: true
-          },
-          {
-            label: "space scope first page",
-            sql: `${BASE_SELECT} WHERE (item.space_id IS NULL OR space.archived_at IS NULL) AND item.space_id = ? ${PAGE_ORDER}`,
-            params: ["space-active", 51],
-            expectedIndex: "idx_space_tasks_space_updated",
-            requireSearch: true
-          },
-          {
-            label: "space scope cursor page",
-            sql: `${BASE_SELECT} WHERE (item.space_id IS NULL OR space.archived_at IS NULL) AND item.space_id = ? AND (item.updated_at, item.item_id) < (?, ?) ${PAGE_ORDER}`,
-            params: ["space-active", "2026-11-05T10:00:00.000Z", "item-b", 51],
-            expectedIndex: "idx_space_tasks_space_updated",
-            requireSearch: true
-          },
-          {
-            label: "chat scope first page",
-            sql: `${BASE_SELECT} WHERE (item.space_id IS NULL OR space.archived_at IS NULL) AND item.home_session_id = ? ${PAGE_ORDER}`,
-            params: ["session-1", 51],
-            expectedIndex: "idx_space_tasks_home_updated",
-            requireSearch: true
-          },
-          {
-            label: "chat scope cursor page",
-            sql: `${BASE_SELECT} WHERE (item.space_id IS NULL OR space.archived_at IS NULL) AND item.home_session_id = ? AND (item.updated_at, item.item_id) < (?, ?) ${PAGE_ORDER}`,
-            params: ["session-1", "2026-11-05T10:00:00.000Z", "item-b", 51],
-            expectedIndex: "idx_space_tasks_home_updated",
-            requireSearch: true
-          }
-        ]
-
-        for (const testCase of cases) {
-          const steps = explainPlan(database, testCase.sql, testCase.params)
+        for (const testCase of compiledCases) {
+          const steps = explainPlan(database, testCase.query, testCase.params)
+          const topLevelSteps = steps.filter((step) => step.parent === 0)
+          const summary = steps.map((step) => step.detail).join(" | ")
           expect(
-            steps.some((step) => step.includes("USE TEMP B-TREE FOR ORDER BY")),
-            `${testCase.label}: ${steps.join(" | ")}`
+            topLevelSteps.some((step) => step.detail.includes("USE TEMP B-TREE FOR ORDER BY")),
+            `${testCase.label}: ${summary}`
           ).toBe(false)
           expect(
-            steps.some((step) => step.includes(testCase.expectedIndex)),
-            `${testCase.label}: ${steps.join(" | ")}`
+            topLevelSteps.some((step) => step.detail.includes(testCase.expectedIndex)),
+            `${testCase.label}: ${summary}`
           ).toBe(true)
-          if (testCase.requireSearch) {
+          const { expectedSearchPattern } = testCase
+          if (expectedSearchPattern !== null) {
             expect(
-              steps.some((step) =>
-                new RegExp(
-                  `SEARCH item USING (?:COVERING )?INDEX ${testCase.expectedIndex}\\b`
-                ).test(step)
-              ),
-              `${testCase.label}: ${steps.join(" | ")}`
+              topLevelSteps.some((step) => expectedSearchPattern.test(step.detail)),
+              `${testCase.label}: ${summary}`
             ).toBe(true)
           }
         }
@@ -183,7 +233,7 @@ describe("Work page query plans and pagination", () => {
     })
   })
 
-  it("paginates identically across equal timestamps, null spaces, and archived exclusions", async () => {
+  it("paginates identically across all, space, chat, and turn scopes with equal timestamps, null spaces, and archived exclusions", async () => {
     await withTempDatabaseFile(async (filename) => {
       const results = await runTestDatabase(
         filename,
@@ -220,15 +270,20 @@ describe("Work page query plans and pagination", () => {
             { kind: WORK_PAGE_SCOPE.chat, session_id: "session-1" },
             1
           )
+          const turnItems = yield* collectAll(
+            { kind: WORK_PAGE_SCOPE.turn, session_id: "session-1", turn_id: "turn-1" },
+            1
+          )
 
-          return { allItems, spaceItems, chatItems }
+          return { allItems, spaceItems, chatItems, turnItems }
         })
       )
 
       expect(results).toEqual({
         allItems: ["item-c", "item-b", "item-a", "item-d", "item-e"],
         spaceItems: ["item-c", "item-b"],
-        chatItems: ["item-c", "item-b", "item-a"]
+        chatItems: ["item-c", "item-b", "item-a"],
+        turnItems: ["item-c", "item-a"]
       })
     })
   })
