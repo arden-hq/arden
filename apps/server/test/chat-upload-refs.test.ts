@@ -110,7 +110,6 @@ it("decides uploads immediately after chat_upload_messages retirement without a 
       }).pipe(Effect.provide(persistence(filename)))
     )
 
-    // Ensure no data_backfills row exists (post-retirement state).
     withDatabase(filename, (database) => {
       database.exec("DELETE FROM data_backfills")
     })

@@ -104,7 +104,6 @@ describe("backfill retirement", () => {
       for (const name of RETIRED_NOV_2026) insert.run(name, AT, AT, name === unfinished ? null : AT)
     }
 
-    // Failure on the 13th/last check (space_words) must not commit earlier retirements or bump user_version.
     const failingSpaceWords = buildAt229()
     try {
       seedBackfills(failingSpaceWords, "space_words")
@@ -126,7 +125,6 @@ describe("backfill retirement", () => {
       failingSpaceWords.close()
     }
 
-    // Failure on an early check (session_fork_origin) also keeps user_version at 229.
     const failingFork = buildAt229()
     try {
       seedBackfills(failingFork, "session_fork_origin")
@@ -160,7 +158,6 @@ describe("backfill retirement", () => {
       for (const name of RETIRED_NOV_2026) insert.run(name, AT, AT, AT)
 
       database.exec("PRAGMA foreign_keys = OFF")
-      // 1. session_fork_origin: skipped row still has fork_of metadata
       database
         .prepare(
           `INSERT INTO sessions (session_id, public_ref, name, metadata, started_at, last_activity)
@@ -171,14 +168,12 @@ describe("backfill retirement", () => {
           AT,
           AT
         )
-      // 2. orphan_agent_sessions: skipped orphan agent whose delete failed
       database
         .prepare(
           `INSERT INTO sessions (session_id, public_ref, name, session_type, parent_session_id, parent_run_id, parent_tool_call_id, started_at, last_activity)
            VALUES ('s-orphan', 's-orphan-ref', 'Orphan', 'agent', 'missing-parent', 'missing-run', 'missing-call', ?, ?)`
         )
         .run(AT, AT)
-      // 3. pending_decision_visibility_v2: pending approval whose trigger was a no-op
       database
         .prepare(
           `INSERT INTO pending_approvals
@@ -188,7 +183,6 @@ describe("backfill retirement", () => {
         .run(AT)
       database.exec("DELETE FROM pending_decision_visibility")
       database.exec("DELETE FROM pending_decision_visibility_unresolved")
-      // 4. script_execution_progress: skipped unreadable script with NULL progress_json
       database
         .prepare(
           `INSERT INTO code_mode_scripts
@@ -196,7 +190,6 @@ describe("backfill retirement", () => {
            VALUES ('wf-skip', 's-fork-ref', 'r-vis', 'tc-vis', 'hash', 'succeeded', 1, 1, 0, ?, ?, ?, NULL)`
         )
         .run(AT, AT, AT)
-      // 5. automation_instruction_provenance: skipped user_automation with unparseable triggers and NULL instruction_revision_id
       database
         .prepare(
           `INSERT INTO scheduled_tasks
@@ -228,7 +221,6 @@ describe("backfill retirement", () => {
   })
 
   it("avoids false positives on Check Zendesk and /uploads/example/a.png, rejects unindexed UUID uploads, and repairs active-chat desk_id left by finished space_words", () => {
-    // 1. Unfinished DB with "Check Zendesk" and /uploads/example/a.png (non-UUID) must pass.
     const harmless = buildAt229()
     try {
       harmless.exec("PRAGMA foreign_keys = OFF")
@@ -244,7 +236,6 @@ describe("backfill retirement", () => {
           }),
           AT
         )
-      // Simulate listUploadRefsChunk having found no valid UUID and cleared chat_upload_unlisted.
       harmless.exec("DELETE FROM chat_upload_unlisted")
       harmless.exec("PRAGMA foreign_keys = ON")
 
@@ -254,7 +245,6 @@ describe("backfill retirement", () => {
       harmless.close()
     }
 
-    // 2. Unfinished DB with an unindexed real UUID upload reference must be rejected.
     const unindexedUpload = buildAt229()
     try {
       unindexedUpload.exec("PRAGMA foreign_keys = OFF")
@@ -279,7 +269,6 @@ describe("backfill retirement", () => {
       unindexedUpload.close()
     }
 
-    // 3. Finished space_words DB with an active-chat desk_id left behind must convert it in-place.
     const activeDeskLeftover = buildAt229()
     try {
       const insert = activeDeskLeftover.prepare(

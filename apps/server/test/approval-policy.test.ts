@@ -423,7 +423,6 @@ it("reads descendant approvals from the indexed visibility table without pending
       yield* tools.begin(held)
       yield* tools.pause(held, { reason: "approval", preview: "Write notes.md" })
 
-      // Confirm post-retirement state (no pending_decision_visibility_v2 row in data_backfills).
       yield* sql`DELETE FROM data_backfills`
 
       const visible = yield* toolHistory.pendingDescendantApprovals(parent.sessionId)
@@ -431,7 +430,6 @@ it("reads descendant approvals from the indexed visibility table without pending
         { runId: child.runId, toolId: held.toolCallId }
       ])
 
-      // Mark the pending approval as unresolved in visibility and verify tools.ts surfaces corrupt.
       yield* sql`INSERT INTO pending_decision_visibility_unresolved (source_kind, run_id, tool_call_id)
         VALUES ('run', ${child.runId}, ${held.toolCallId})`
       const corrupt = yield* toolHistory
