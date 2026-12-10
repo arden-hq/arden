@@ -387,7 +387,10 @@ describe("Linux bwrap argument ordering under bounded-parallel async stat", () =
         expectedRuleHiddenMounts
       )
       const socketMounts = hiddenMounts.slice(expectedRuleHiddenMounts.length)
-      expect(socketMounts.slice(-3)).toEqual([
+      const homeSocketMounts = socketMounts.filter((entry) =>
+        entry.path.startsWith(`${home}${path.sep}`)
+      )
+      expect(homeSocketMounts).toEqual([
         { flag: "--tmpfs", path: path.join(home, ".docker", "run") },
         { flag: "--tmpfs", path: path.join(home, ".1password") },
         { flag: "--ro-bind /dev/null", path: sshSock }

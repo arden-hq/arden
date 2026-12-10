@@ -121,7 +121,11 @@ export const makeApprovalGate =
     const shell = shellCommandOf(definition)
     const command = await commandFacts(
       shell === undefined ? undefined : await shell(input, ctx).catch(refused),
-      homedir()
+      homedir(),
+      {
+        checkReadsOnly:
+          mode === APPROVAL_MODE.readOnly && definition.metadata.read_only_mode === "self_gated"
+      }
     )
     const requirement = definition.approvalRequirement
     const required =

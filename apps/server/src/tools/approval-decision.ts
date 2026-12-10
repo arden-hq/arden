@@ -35,14 +35,18 @@ export const toolFacts = (definition: DecidedTool): ToolFacts => {
 export const commandFacts = async (
   shell: ShellCommand | undefined,
   home: string,
-  options: GlobCheckOptions = {}
+  options: GlobCheckOptions & { readonly checkReadsOnly?: boolean } = {}
 ): Promise<Pick<CallFacts, "floor" | "reads_only">> => {
   if (shell === undefined) return { floor: undefined, reads_only: true }
+  const floor = isDestructiveCommand(shell.command, { home, cwd: shell.cwd })
+    ? "destructive_command"
+    : undefined
   return {
-    floor: isDestructiveCommand(shell.command, { home, cwd: shell.cwd })
-      ? "destructive_command"
-      : undefined,
-    reads_only: await commandReadsOnly(shell.command, shell.cwd ?? home, options)
+    floor,
+    reads_only:
+      floor === undefined && options.checkReadsOnly !== false
+        ? await commandReadsOnly(shell.command, shell.cwd ?? home, options)
+        : false
   }
 }
 

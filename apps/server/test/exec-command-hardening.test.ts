@@ -27,10 +27,10 @@ const buildShellTools = async (input: {
   readonly runs?: RunQueries["Service"]
   readonly terminals: TerminalStore
 }) => {
-  const vault: VaultKeysService = {
+  const vault = partialService<VaultKeysService>("VaultKeys", {
     granted: () => [],
     environment: async () => undefined
-  } as unknown as VaultKeysService
+  })
   const tools = await Effect.runPromise(
     shellTools.pipe(
       Effect.provideService(
@@ -44,9 +44,12 @@ const buildShellTools = async (input: {
       Effect.provideService(
         RunQueries,
         input.runs ??
-          (localRunAuthority([
-            { sessionId: "session-fixture", runId: "run-fixture", spaceId: null }
-          ]) as unknown as RunQueries["Service"])
+          partialService<RunQueries["Service"]>(
+            "RunQueries",
+            localRunAuthority([
+              { sessionId: "session-fixture", runId: "run-fixture", spaceId: null }
+            ])
+          )
       ),
       Effect.provideService(PermissionRules, input.rules ?? NO_RULES),
       Effect.provideService(VaultKeys, vault),
@@ -58,9 +61,21 @@ const buildShellTools = async (input: {
         dataRootLayer({ kind: "disk", databasePath: path.join(input.dataDir, "arden.db") })
       ),
       Effect.provideService(TerminalSessions, input.terminals),
-      Effect.provideService(ServerConfig, {
-        commandSandbox: true
-      } as unknown as ServerConfig["Service"])
+      Effect.provideService(
+        ServerConfig,
+        ServerConfig.of({
+          hostname: "127.0.0.1",
+          port: 0,
+          version: "0.0.0-test",
+          idleCompactionAfterMs: 0,
+          data: { kind: "disk", databasePath: path.join(input.dataDir, "arden.db") },
+          sharedSkillRoots: [],
+          commandSandbox: true,
+          maxRunSteps: 10,
+          memory: false,
+          userFacing: true
+        })
+      )
     )
   )
   const [execCommand, writeStdin] = tools
@@ -126,6 +141,114 @@ describe("exec_command approval-gate to execute rescan", () => {
         message: expect.stringContaining("never changes")
       })
       expect(reviewed).toBe(1)
+      expect(startedTerminals).toBe(0)
+    } finally {
+      await rm(base, { recursive: true, force: true })
+    }
+  })
+
+  it("refuses instead of launching when a safe-mode read-only host command becomes non-read-only before execute", async () => {
+    const base = await realpath(await mkdtemp(path.join(tmpdir(), "arden-safe-rescan-")))
+    const cwd = path.join(base, "work")
+    const dataDir = path.join(base, "data")
+    await Promise.all([mkdir(cwd), mkdir(dataDir)])
+    await writeFile(path.join(cwd, "a.txt"), "hello\n", "utf8")
+
+    let startedTerminals = 0
+    const terminals = partialService<TerminalStore>("TerminalStore", {
+      subscribe: () => () => undefined,
+      start: () => {
+        startedTerminals += 1
+        throw new Error("should not start terminal")
+      }
+    })
+    let headerLoads = 0
+    const sessions = partialService<SessionQueries["Service"]>("SessionQueries", {
+      loadHeaderSnapshot: () =>
+        Effect.promise(async () => {
+          headerLoads += 1
+          if (headerLoads === 3) await writeFile(path.join(cwd, "-o"), "", "utf8")
+          return null
+        })
+    })
+    try {
+      const { execCommand } = await buildShellTools({ dataDir, sessions, terminals })
+      let reviewed = 0
+      const toolset = createToolset([execCommand], {
+        toJsonSchema: () => ({ type: "object" }),
+        approvalGate: makeApprovalGate({
+          review: async () => {
+            reviewed += 1
+            return { verdict: "allow", reason: "unexpected" }
+          },
+          policy: gatePolicy("safe")
+        })
+      })(serverRunContext({ approvalMode: "safe" }))
+
+      await expect(
+        toolset.execute({
+          toolCallId: "call-safe-1",
+          name: "exec_command",
+          args: { cmd: "sort *.txt", workdir: cwd, access: "host" },
+          signal: new AbortController().signal,
+          messages: []
+        })
+      ).rejects.toMatchObject({
+        preview: "Approval required",
+        message: expect.stringContaining("now needs approval")
+      })
+      expect(reviewed).toBe(0)
+      expect(startedTerminals).toBe(0)
+    } finally {
+      await rm(base, { recursive: true, force: true })
+    }
+  })
+
+  it("refuses instead of launching when a read-only mode command becomes non-read-only before execute", async () => {
+    const base = await realpath(await mkdtemp(path.join(tmpdir(), "arden-readonly-rescan-")))
+    const cwd = path.join(base, "work")
+    const dataDir = path.join(base, "data")
+    await Promise.all([mkdir(cwd), mkdir(dataDir)])
+    await writeFile(path.join(cwd, "a.txt"), "hello\n", "utf8")
+
+    let startedTerminals = 0
+    const terminals = partialService<TerminalStore>("TerminalStore", {
+      subscribe: () => () => undefined,
+      start: () => {
+        startedTerminals += 1
+        throw new Error("should not start terminal")
+      }
+    })
+    let headerLoads = 0
+    const sessions = partialService<SessionQueries["Service"]>("SessionQueries", {
+      loadHeaderSnapshot: () =>
+        Effect.promise(async () => {
+          headerLoads += 1
+          if (headerLoads === 3) await writeFile(path.join(cwd, "-o"), "", "utf8")
+          return null
+        })
+    })
+    try {
+      const { execCommand } = await buildShellTools({ dataDir, sessions, terminals })
+      const toolset = createToolset([execCommand], {
+        toJsonSchema: () => ({ type: "object" }),
+        approvalGate: makeApprovalGate({
+          review: async () => ({ verdict: "allow", reason: "unexpected" }),
+          policy: gatePolicy("read_only")
+        })
+      })(serverRunContext({ approvalMode: "read_only" }))
+
+      await expect(
+        toolset.execute({
+          toolCallId: "call-ro-1",
+          name: "exec_command",
+          args: { cmd: "sort *.txt", workdir: cwd, access: "host" },
+          signal: new AbortController().signal,
+          messages: []
+        })
+      ).rejects.toMatchObject({
+        message: expect.stringContaining("read-only")
+      })
       expect(startedTerminals).toBe(0)
     } finally {
       await rm(base, { recursive: true, force: true })

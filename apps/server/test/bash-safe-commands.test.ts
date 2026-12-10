@@ -246,10 +246,10 @@ describe("globs expand against the folder", () => {
     expect(await readOnly(command)).toBe(true)
   })
 
-  it("scans each unique directory at most once within a phase and fails closed on unreadable folders", async () => {
+  it("scans each unique directory at most once within a phase, skips unused gate scans, and fails closed", async () => {
     const command = "ls *.ts && grep foo *.ts && wc -l *.ts"
     const neverFolder = join(NORMAL, "private")
-    const policy: LocalPathPolicy = {
+    const readNeverPolicy: LocalPathPolicy = {
       cwd: NORMAL,
       readRoots: [NORMAL],
       writeRoot: NORMAL,
@@ -270,41 +270,102 @@ describe("globs expand against the folder", () => {
         ]
       }
     }
-    let cacheMisses = 0
-    const inner: FlagNamedFileCache = new Map()
-    const trackedCache: FlagNamedFileCache = {
-      get: (key) => inner.get(key),
-      set: (key, value) => {
-        cacheMisses += 1
-        inner.set(key, value)
-        return trackedCache
-      },
-      has: (key) => inner.has(key),
-      delete: (key) => inner.delete(key),
-      clear: () => inner.clear(),
-      forEach: (callback, thisArg) => inner.forEach(callback, thisArg),
-      entries: () => inner.entries(),
-      keys: () => inner.keys(),
-      values: () => inner.values(),
-      [Symbol.iterator]: () => inner[Symbol.iterator](),
-      get size() {
-        return inner.size
-      },
-      get [Symbol.toStringTag]() {
-        return inner[Symbol.toStringTag]
+    const makeTrackedCache = () => {
+      let misses = 0
+      const inner: FlagNamedFileCache = new Map()
+      const cache: FlagNamedFileCache = {
+        get: (key) => inner.get(key),
+        set: (key, value) => {
+          misses += 1
+          inner.set(key, value)
+          return cache
+        },
+        has: (key) => inner.has(key),
+        delete: (key) => inner.delete(key),
+        clear: () => inner.clear(),
+        forEach: (callback, thisArg) => inner.forEach(callback, thisArg),
+        entries: () => inner.entries(),
+        keys: () => inner.keys(),
+        values: () => inner.values(),
+        [Symbol.iterator]: () => inner[Symbol.iterator](),
+        get size() {
+          return inner.size
+        },
+        get [Symbol.toStringTag]() {
+          return inner[Symbol.toStringTag]
+        }
       }
+      return { cache, inner, misses: () => misses }
     }
-    const facts = await commandFacts({ command, cwd: NORMAL }, NORMAL, { cache: trackedCache })
-    await refuseNeverPaths(command, NORMAL, policy, { cache: trackedCache })
-    const reads = await commandReadsOnly(command, NORMAL, { cache: trackedCache })
-    const unchanged = await changesNothing(command, NORMAL, { cache: trackedCache })
-    expect({ facts, reads, unchanged, cacheMisses, cachedDirs: [...inner.keys()] }).toEqual({
-      facts: { floor: undefined, reads_only: true },
+
+    const skippedGate = makeTrackedCache()
+    const skippedFacts = await commandFacts({ command, cwd: NORMAL }, NORMAL, {
+      cache: skippedGate.cache,
+      checkReadsOnly: false
+    })
+    expect({ facts: skippedFacts, misses: skippedGate.misses() }).toEqual({
+      facts: { floor: undefined, reads_only: false },
+      misses: 0
+    })
+
+    const approvalPhase = makeTrackedCache()
+    await refuseNeverPaths(command, NORMAL, readNeverPolicy, { cache: approvalPhase.cache })
+    const reads = await commandReadsOnly(command, NORMAL, { cache: approvalPhase.cache })
+    expect({
+      reads,
+      misses: approvalPhase.misses(),
+      cachedDirs: [...approvalPhase.inner.keys()]
+    }).toEqual({
       reads: true,
-      unchanged: true,
-      cacheMisses: 1,
+      misses: 1,
       cachedDirs: [NORMAL]
     })
+
+    const executePhase = makeTrackedCache()
+    await refuseNeverPaths(command, NORMAL, readNeverPolicy, { cache: executePhase.cache })
+    const unchanged = await changesNothing(command, NORMAL, { cache: executePhase.cache })
+    expect({
+      unchanged,
+      misses: executePhase.misses(),
+      cachedDirs: [...executePhase.inner.keys()]
+    }).toEqual({
+      unchanged: true,
+      misses: 1,
+      cachedDirs: [NORMAL]
+    })
+
+    const changeNeverFolder = join(HOSTILE, "frozen")
+    const changeNeverPolicy: LocalPathPolicy = {
+      cwd: HOSTILE,
+      readRoots: [HOSTILE],
+      writeRoot: HOSTILE,
+      stateRoot: join(HOSTILE, ".arden"),
+      sandbox: "code_agent",
+      pathRules: {
+        own: undefined,
+        rules: [
+          {
+            id: "never-change-frozen",
+            subject: { kind: "path", path: changeNeverFolder, access: "change" },
+            list: { kind: "global" },
+            decision: "never",
+            source: { kind: "settings", runId: null },
+            createdAt: null,
+            fromRuleId: null
+          }
+        ]
+      }
+    }
+    const staleNegativeCache: FlagNamedFileCache = new Map([[HOSTILE, Promise.resolve(false)]])
+    await expect(
+      refuseNeverPaths(`sort *.txt "${changeNeverFolder}"`, HOSTILE, changeNeverPolicy, {
+        cache: staleNegativeCache
+      })
+    ).rejects.toMatchObject({
+      preview: "Your rule",
+      message: expect.stringContaining("never changes")
+    })
+    expect(staleNegativeCache.has(HOSTILE)).toBe(false)
 
     const missing = join(NORMAL, "does-not-exist")
     expect(await commandReadsOnly(command, missing)).toBe(false)

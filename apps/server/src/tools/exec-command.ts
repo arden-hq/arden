@@ -12,7 +12,7 @@ import { ConversationArtifacts } from "../artifacts/conversation.js"
 import { ServerConfig } from "../config/service.js"
 import { VaultKeys, type VaultKeysService } from "../credentials/vault-keys.js"
 import { sharedResourceSessions, type RunAuthority } from "../execution/authority.js"
-import { refusalPath } from "../execution/decide.js"
+import { refusalPath, skipsCards } from "../execution/decide.js"
 import {
   isSystemJobRun,
   matchesHostCommands,
@@ -362,7 +362,8 @@ const makeExecCommandTool = (
     },
     execute: async (input, ctx, effects) => {
       const globCache: FlagNamedFileCache = new Map()
-      const { cwd, policy, access } = await workingDirectory(services, input, ctx)
+      const resolved = await workingDirectory(services, input, ctx)
+      const { cwd, policy, access } = resolved
       await refuseNeverPaths(input.cmd, cwd, policy, { cache: globCache })
       const shell = {
         ...(await runtime()),
@@ -376,6 +377,36 @@ const makeExecCommandTool = (
           "The shell access changed after this command was approved. Request approval again.",
           "Shell access changed"
         )
+      }
+      if (
+        ctx.approval === undefined &&
+        (ctx.run.approvalMode === APPROVAL_MODE.readOnly ||
+          (access === TERMINAL_ACCESS.host && !skipsCards(ctx.run.approvalMode)))
+      ) {
+        const stillReadsOnly = await commandReadsOnly(input.cmd, cwd, { cache: globCache })
+        if (!stillReadsOnly) {
+          if (ctx.run.approvalMode === APPROVAL_MODE.readOnly) {
+            throw refusalError({
+              what: "This run is read-only, and this command is no longer read-only.",
+              rule: "read_only",
+              instead: refusalPath(ctx.run.authority.actor)
+            })
+          }
+          const card = await commandCard(services, {
+            command: input.cmd,
+            resolved,
+            mode: ctx.run.approvalMode,
+            authority: ctx.run.authority,
+            plan: async (rules) => commandGrantPlan(rules, input.cmd, resolved, shell),
+            globCache
+          })
+          if (card !== undefined) {
+            throw toolRefusal(
+              "The working directory changed before this command ran, so it now needs approval. Request approval again.",
+              "Approval required"
+            )
+          }
+        }
       }
       const preserveOutput = async (
         bytes: Buffer,
@@ -620,16 +651,43 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
       }
       if (chars.length > 0) {
         const { pending, commands } = typed(terminal, chars)
-        if (commands.kind === TYPED_COMMANDS.lines && commands.judged !== undefined)
-          await refuseNeverPaths(
-            commands.judged,
-            terminal.cwd,
-            await sessionPathPolicy(services, {
-              sessionId: ctx.run.sessionId,
-              runId: ctx.run.runId,
-              signal: ctx.signal
+        if (commands.kind === TYPED_COMMANDS.lines && commands.judged !== undefined) {
+          const globCache: FlagNamedFileCache = new Map()
+          const policy = await sessionPathPolicy(services, {
+            sessionId: ctx.run.sessionId,
+            runId: ctx.run.runId,
+            signal: ctx.signal
+          })
+          await refuseNeverPaths(commands.judged, terminal.cwd, policy, { cache: globCache })
+          if (
+            ctx.approval === undefined &&
+            typedInputJudged({
+              access: terminal.access,
+              launchMode: terminal.approvalMode,
+              mode: ctx.run.approvalMode
+            }) &&
+            !(await commandReadsOnly(commands.judged, terminal.cwd, { cache: globCache }))
+          ) {
+            const card = await commandCard(services, {
+              command: commands.judged,
+              resolved: {
+                cwd: terminal.cwd,
+                access: terminal.access,
+                codeAgent: policy.sandbox === LOCAL_SANDBOX.codeAgent
+              },
+              mode: ctx.run.approvalMode,
+              authority: ctx.run.authority,
+              typedInto: typedCard(terminal, chars, commands),
+              globCache
             })
-          )
+            if (card !== undefined) {
+              throw toolRefusal(
+                "The working directory changed before this input was typed, so it now needs approval. Request approval again.",
+                "Approval required"
+              )
+            }
+          }
+        }
         ctx.signal.throwIfAborted()
         const written = services.terminals.write(input.session_id, chars)
         if (written === TERMINAL_INPUT_STATUS.stdin_closed) {

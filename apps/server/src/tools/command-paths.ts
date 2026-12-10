@@ -46,6 +46,7 @@ export const refuseNeverPaths = async (
   const segments =
     parseCommandSegments(command, { reading: SEGMENT_READING.loose }) ??
     command.split(/[\s;|&]+/u).map((word) => [word])
+  const hasChangeNever = nevers.some((never) => never.access === PERMISSION_PATH_ACCESS.change)
   const cache = options.cache ?? new Map<string, Promise<boolean>>()
   const changes = !(await commandReadsOnly(command, cwd, { cache }))
   for (const never of nevers) {
@@ -66,8 +67,25 @@ export const refuseNeverPaths = async (
       throw unchecked("uses eval, whose words are read only when it runs")
     const flag = program.findIndex((word) => /^-[a-z]*c$/u.test(word))
     const body = SHELLS.has(program[0] ?? "") && flag > 0 ? program[flag + 1] : undefined
-    if (body !== undefined) await refuseNeverPaths(body, here, policy, { cache })
-    const partChanges = !(await isReadOnlyCommand([words], here, { cache }))
+    if (body !== undefined)
+      await refuseNeverPaths(body, here, policy, hasChangeNever ? undefined : { cache })
+    const partChanges = !(await isReadOnlyCommand(
+      [words],
+      here,
+      hasChangeNever ? undefined : { cache }
+    ))
+    if (hasChangeNever && partChanges) {
+      cache.delete(here)
+      if (!changes) {
+        for (const never of nevers) {
+          if (
+            never.access === PERMISSION_PATH_ACCESS.change &&
+            spellings(never.path).some((spelling) => spelling.test(command))
+          )
+            throw neverRuleRefusal(never.path, never.access)
+        }
+      }
+    }
     const bases = [here, ...(await optionFolders(words, here))]
     for (const [index, word] of words.entries()) {
       if (isRedirect(word)) continue
