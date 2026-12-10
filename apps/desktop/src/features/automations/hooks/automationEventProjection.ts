@@ -103,6 +103,15 @@ function refreshOpenSpaceIfMatch(spaceId: string | null): void {
     reread.spaceDetail(spaceId);
 }
 
+function spaceHasTaskFromSession(openSpaceKey: string, sessionId: string): boolean {
+  for (const task of useTaskStore.getState().tasks.values()) {
+    if (linkedSpaceId(task.space) !== openSpaceKey) continue;
+    if (task.sources.some((src) => src.kind === "chat" && src.session_id === sessionId))
+      return true;
+  }
+  return false;
+}
+
 function refreshAffectedSpace(opts: {
   sessionId?: string | undefined;
   spaceIds?: readonly string[] | undefined;
@@ -111,22 +120,29 @@ function refreshAffectedSpace(opts: {
   const state = useStore.getState();
   const { openSpaceKey, detailByKey } = state.spaces;
   if (!openSpaceKey) return;
+  if (opts.spaceIds === undefined || opts.spaceIds.includes(openSpaceKey)) {
+    reread.spaceDetail(openSpaceKey);
+    return;
+  }
   const detail = detailByKey[openSpaceKey];
-  const spaceTasks = [...useTaskStore.getState().pages.values()].flatMap((entry) =>
-    (entry.page?.items ?? []).filter((item) => linkedSpaceId(item.space) === openSpaceKey)
-  );
-  const related =
-    opts.spaceIds === undefined ||
-    opts.spaceIds.includes(openSpaceKey) ||
-    (opts.itemId != null && spaceTasks.some((i) => i.item_id === opts.itemId)) ||
-    (opts.sessionId !== undefined &&
-      (selectSessionSpaceKey(state, opts.sessionId) === openSpaceKey ||
-        (detail?.conversation.kind === "opened" &&
-          detail.conversation.session_id === opts.sessionId) ||
-        spaceTasks.some((i) =>
-          i.sources.some((src) => src.kind === "chat" && src.session_id === opts.sessionId)
-        )));
-  if (related) reread.spaceDetail(openSpaceKey);
+  if (
+    opts.sessionId !== undefined &&
+    (selectSessionSpaceKey(state, opts.sessionId) === openSpaceKey ||
+      (detail?.conversation.kind === "opened" && detail.conversation.session_id === opts.sessionId))
+  ) {
+    reread.spaceDetail(openSpaceKey);
+    return;
+  }
+  if (opts.itemId != null) {
+    const task = useTaskStore.getState().tasks.get(opts.itemId);
+    if (task !== undefined && linkedSpaceId(task.space) === openSpaceKey) {
+      reread.spaceDetail(openSpaceKey);
+      return;
+    }
+  }
+  if (opts.sessionId !== undefined && spaceHasTaskFromSession(openSpaceKey, opts.sessionId)) {
+    reread.spaceDetail(openSpaceKey);
+  }
 }
 
 export class StreamResyncError extends Error {

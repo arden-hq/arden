@@ -261,9 +261,9 @@ const makeSpaceTools = (services: SpaceToolServices): ReadonlyArray<ServerTool> 
       const space = await resolveSpace(services, ctx.run, input.space_ref, ctx.signal)
       const detail = await runTool(
         services.spaces.detail(space.space_id, {
-          recentChats: 0,
-          includeWorkEvents: false,
-          includeWorkResults: false
+          kind: "board",
+          settledTaskLimit: 5,
+          commentsPerTask: 3
         }),
         ctx.signal,
         spaceFailure

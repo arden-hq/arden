@@ -186,22 +186,32 @@ describe("GET /spaces/:spaceId slim detail contract", () => {
         yield* sql`INSERT INTO space_conversations (space_id, session_id)
           VALUES (${created.space_id}, 'chat-conv')`
         yield* sql`INSERT INTO space_tasks (item_id, task_ref, space_id, stable_key, text, status, owner, runs_in, created_by, created_at, updated_at)
-          VALUES ('item-open', 'ref-open', ${created.space_id}, 'k-open', 'Open task', 'open', 'worker', 'background', 'user', ${AT}, ${AT})`
+          VALUES ('item-open-1', 'ref-open-1', ${created.space_id}, 'k-open-1', 'Open task 1', 'open', 'worker', 'background', 'user', ${AT}, '2026-11-01T12:00:01.000Z')`
+        yield* sql`INSERT INTO space_tasks (item_id, task_ref, space_id, stable_key, text, status, owner, runs_in, created_by, created_at, updated_at)
+          VALUES ('item-open-2', 'ref-open-2', ${created.space_id}, 'k-open-2', 'Open task 2', 'open', 'worker', 'background', 'user', ${AT}, '2026-11-01T12:00:02.000Z')`
         yield* sql`INSERT INTO space_tasks (item_id, task_ref, space_id, stable_key, text, status, owner, runs_in, created_by, created_at, updated_at, completed_at)
-          VALUES ('item-done', 'ref-done', ${created.space_id}, 'k-done', 'Done task', 'done', 'worker', 'background', 'user', ${AT}, ${AT}, ${AT})`
+          VALUES ('item-done-new', 'ref-done-new', ${created.space_id}, 'k-done-new', 'Done task new', 'done', 'worker', 'background', 'user', ${AT}, '2026-11-01T12:00:03.000Z', ${AT})`
+        yield* sql`INSERT INTO space_tasks (item_id, task_ref, space_id, stable_key, text, status, owner, runs_in, created_by, created_at, updated_at, completed_at)
+          VALUES ('item-done-old', 'ref-done-old', ${created.space_id}, 'k-done-old', 'Done task old', 'done', 'worker', 'background', 'user', ${AT}, '2026-11-01T12:00:00.000Z', ${AT})`
         yield* sql`INSERT INTO space_task_comments (space_id, item_id, author, body, created_at)
-          VALUES (${created.space_id}, 'item-open', 'user', 'A comment', ${AT})`
+          VALUES (${created.space_id}, 'item-open-1', 'user', 'First comment', '2026-11-01T12:00:01.000Z')`
+        yield* sql`INSERT INTO space_task_comments (space_id, item_id, author, body, created_at)
+          VALUES (${created.space_id}, 'item-open-1', 'user', 'Second comment', '2026-11-01T12:00:02.000Z')`
+        yield* sql`INSERT INTO space_task_comments (space_id, item_id, author, body, created_at)
+          VALUES (${created.space_id}, 'item-done-old', 'user', 'Old done comment', '2026-11-01T12:00:00.000Z')`
         yield* sql`INSERT INTO space_task_attachments (space_id, item_id, name, media_type, data, size, created_by, created_at)
-          VALUES (${created.space_id}, 'item-open', 'note.txt', 'text/plain', X'6869', 2, 'user', ${AT})`
+          VALUES (${created.space_id}, 'item-open-1', 'note.txt', 'text/plain', X'6869', 2, 'user', ${AT})`
+        yield* sql`INSERT INTO space_task_attachments (space_id, item_id, name, media_type, data, size, created_by, created_at)
+          VALUES (${created.space_id}, 'item-done-old', 'old.txt', 'text/plain', X'6869', 2, 'user', ${AT})`
         yield* sql`INSERT INTO space_task_events (space_id, item_id, event_type, summary, created_at)
-          VALUES (${created.space_id}, 'item-open', 'created', 'Created', ${AT})`
+          VALUES (${created.space_id}, 'item-open-1', 'created', 'Created', ${AT})`
 
         const { recorder, statements } = recordSql(sql)
         const reads = makeSpaceReads(recorder)
 
         const summary = yield* reads.detailSummary(created.space_id)
         const summarySql = [...statements]
-        expect(summarySql.length).toBeLessThanOrEqual(5)
+        expect(summarySql).toHaveLength(1)
         for (const forbidden of [
           "space_task_events",
           "space_task_comments",
@@ -215,22 +225,22 @@ describe("GET /spaces/:spaceId slim detail contract", () => {
 
         const full = yield* spaces.detail(created.space_id)
         expect(summary?.counts).toEqual({
-          open_tasks: 1,
+          open_tasks: 2,
           chats: full?.sessions.length ?? -1
         })
         expect(summary?.counts.chats).toBe(2)
 
         statements.length = 0
-        const slim = yield* reads.detail(created.space_id, {
-          recentChats: 0,
-          includeWorkDetails: false
+        const instructions = yield* reads.detail(created.space_id, {
+          kind: "instructions",
+          openTaskLimit: 1
         })
-        expect(slim?.sessions).toEqual([])
-        expect(slim?.work.work_items).toHaveLength(2)
-        expect(slim?.work.comments).toEqual([])
-        expect(slim?.work.attachments).toEqual([])
-        expect(slim?.work.events).toEqual([])
-        expect(slim?.work.results).toEqual([])
+        expect(instructions?.sessions).toEqual([])
+        expect(instructions?.work.work_items.map((item) => item.item_id)).toEqual(["item-open-2"])
+        expect(instructions?.work.comments).toEqual([])
+        expect(instructions?.work.attachments).toEqual([])
+        expect(instructions?.work.events).toEqual([])
+        expect(instructions?.work.results).toEqual([])
         for (const forbidden of [
           "space_task_events",
           "space_task_comments",
@@ -242,15 +252,35 @@ describe("GET /spaces/:spaceId slim detail contract", () => {
         }
 
         statements.length = 0
+        const context = yield* reads.detail(created.space_id, {
+          kind: "context",
+          recentChats: 1,
+          settledTaskLimit: 1
+        })
+        expect(context?.work.work_items.map((item) => item.item_id)).toEqual([
+          "item-open-2",
+          "item-open-1",
+          "item-done-new"
+        ])
+        expect(context?.work.comments).toEqual([])
+        expect(context?.work.attachments).toEqual([])
+        expect(context?.work.events).toEqual([])
+        expect(context?.work.results).toEqual([])
+
+        statements.length = 0
         const board = yield* reads.detail(created.space_id, {
-          recentChats: 0,
-          includeWorkEvents: false,
-          includeWorkResults: false
+          kind: "board",
+          settledTaskLimit: 1,
+          commentsPerTask: 1
         })
         expect(board?.sessions).toEqual([])
-        expect(board?.work.work_items).toHaveLength(2)
-        expect(board?.work.comments).toHaveLength(1)
-        expect(board?.work.attachments).toHaveLength(1)
+        expect(board?.work.work_items.map((item) => item.item_id)).toEqual([
+          "item-open-2",
+          "item-open-1",
+          "item-done-new"
+        ])
+        expect(board?.work.comments.map((comment) => comment.body)).toEqual(["Second comment"])
+        expect(board?.work.attachments.map((attachment) => attachment.name)).toEqual(["note.txt"])
         expect(board?.work.events).toEqual([])
         expect(board?.work.results).toEqual([])
         expect(statements.some((query) => query.includes("space_task_events"))).toBe(false)

@@ -39,8 +39,8 @@ export const makeSpaceInstructions = (
             .read(space.page_id)
             .pipe(Effect.catchTag("WikiError", () => Effect.succeed(null)))
     const detail = yield* dependencies.store.detail(spaceId, {
-      recentChats: 0,
-      includeWorkDetails: false
+      kind: "instructions",
+      openTaskLimit: TASK_LIMIT
     })
     const instructions = yield* dependencies.completion.runText({
       role: "helper",

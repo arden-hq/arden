@@ -64,12 +64,22 @@ export interface SpaceDetailSummaryRecord {
   readonly counts: SpaceDetailCountsRecord
 }
 
-export interface SpaceDetailOptions {
-  readonly recentChats?: number
-  readonly includeWorkDetails?: boolean
-  readonly includeWorkEvents?: boolean
-  readonly includeWorkResults?: boolean
-}
+export type SpaceDetailView =
+  | { readonly kind: "full" }
+  | {
+      readonly kind: "context"
+      readonly recentChats: number
+      readonly settledTaskLimit: number
+    }
+  | {
+      readonly kind: "instructions"
+      readonly openTaskLimit: number
+    }
+  | {
+      readonly kind: "board"
+      readonly settledTaskLimit: number
+      readonly commentsPerTask: number
+    }
 
 export interface SpaceBindingRow {
   readonly space_id: string
@@ -160,7 +170,7 @@ export class SpaceStore extends Context.Service<
     readonly permanentDelete: (spaceId: string) => Effect.Effect<boolean, SpaceStoreError>
     readonly detail: (
       spaceId: string,
-      options?: SpaceDetailOptions
+      view?: SpaceDetailView
     ) => Effect.Effect<SpaceDetailRecord | null, SpaceStoreError>
     readonly detailSummary: (
       spaceId: string
