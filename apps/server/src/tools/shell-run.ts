@@ -176,14 +176,21 @@ const formatOutput = (stdout: BoundedCapture, stderr: BoundedCapture): string =>
     .join("\n")
 }
 
-export const runCommandUntil = (
+export const runCommandUntil = async (
   command: string,
   cwd: string,
   signal: AbortSignal,
   policy: LocalPathPolicy,
   options: CommandOptions & { readonly yieldMs: number }
-): Promise<CommandExited | CommandRunning> =>
-  new Promise((resolve, reject) => {
+): Promise<CommandExited | CommandRunning> => {
+  if (signal.aborted) {
+    throw toolRefusal("The command was cancelled before it started.", "Command cancelled")
+  }
+  const invocation = await shellInvocation(command, cwd, policy, shellRuntime(options))
+  if (signal.aborted) {
+    throw toolRefusal("The command was cancelled before it started.", "Command cancelled")
+  }
+  return new Promise((resolve, reject) => {
     const stdout = new BoundedCapture(MAX_CAPTURE_BYTES)
     const stderr = new BoundedCapture(MAX_CAPTURE_BYTES)
     const full = new BoundedCapture(MAX_ARTIFACT_BYTES)
@@ -191,17 +198,6 @@ export const runCommandUntil = (
       options.onOutput === undefined
         ? undefined
         : makeToolOutputStream(options.onOutput, MAX_CAPTURE_BYTES)
-    if (signal.aborted) {
-      reject(toolRefusal("The command was cancelled before it started.", "Command cancelled"))
-      return
-    }
-    let invocation: ShellInvocation
-    try {
-      invocation = shellInvocation(command, cwd, policy, shellRuntime(options))
-    } catch (cause) {
-      reject(cause)
-      return
-    }
     const child = (options.spawn ?? ((spec, mode) => spawnLiveProcess(spec, { input: mode })))(
       invocation,
       options.input ?? "closed"
@@ -288,3 +284,4 @@ export const runCommandUntil = (
     )
     if (signal.aborted) onAbort()
   })
+}

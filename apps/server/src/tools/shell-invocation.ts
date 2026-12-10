@@ -3,7 +3,7 @@ import { COMMAND_SANDBOX_STATUS } from "@arden-hq/protocol/permissions"
 import { TERMINAL_ACCESS, type TerminalAccess } from "@arden-hq/protocol/sessions/terminals"
 import { sha256Hex } from "@arden-hq/std/hash"
 import { PLATFORM } from "@arden-hq/std/process"
-import { mkdirSync, realpathSync, statSync } from "node:fs"
+import { mkdir, realpath, stat } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
 import path from "node:path"
 
@@ -69,15 +69,15 @@ export const hostEnvironment = (runtime: ShellRuntime): NodeJS.ProcessEnv =>
 
 const sandboxPath = (value: string): string => value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')
 
-const realPathOrSelf = (target: string): string => {
+const realPathOrSelf = async (target: string): Promise<string> => {
   try {
-    return realpathSync(target)
+    return await realpath(target)
   } catch {
     return target
   }
 }
 
-const SLASH_TMP = realPathOrSelf("/tmp")
+const SLASH_TMP: Promise<string> = realPathOrSelf("/tmp")
 
 interface SandboxLocations {
   readonly temporaryDirectory: string
@@ -88,12 +88,13 @@ interface SandboxLocations {
 const sandboxWriteRoots = (
   policy: LocalPathPolicy,
   rule: SandboxRule,
-  temporaryDirectory: string
+  temporaryDirectory: string,
+  slashTmp: string
 ): ReadonlyArray<string> => {
   if (policy.writeRoot === null) {
     throw toolRefusal("The shell sandbox root is missing.", "Sandbox unavailable")
   }
-  return [policy.writeRoot, ...rule.extraWriteRoots, temporaryDirectory, SLASH_TMP]
+  return [policy.writeRoot, ...rule.extraWriteRoots, temporaryDirectory, slashTmp]
 }
 
 const NETWORK_SANDBOX_RULES = [
@@ -119,6 +120,7 @@ const makeSandboxProfile = (
   policy: LocalPathPolicy,
   rule: SandboxRule,
   locations: SandboxLocations,
+  slashTmp: string,
   keyProxy: KeyProxy | undefined
 ): string =>
   [
@@ -131,7 +133,7 @@ const makeSandboxProfile = (
       ? [`(allow network-outbound (remote ip "localhost:${keyProxy.port}"))`]
       : []),
     "(allow file-read*)",
-    ...sandboxWriteRoots(policy, rule, locations.temporaryDirectory).map(
+    ...sandboxWriteRoots(policy, rule, locations.temporaryDirectory, slashTmp).map(
       (root) => `(allow file-write* (subpath "${sandboxPath(root)}"))`
     ),
     ...rule.hidden.map((root) => `(deny file-read* file-write* (subpath "${sandboxPath(root)}"))`),
@@ -250,41 +252,64 @@ export interface ShellInvocation {
   readonly env: NodeJS.ProcessEnv
 }
 
-const existingEntries = (
-  paths: ReadonlyArray<string>
-): ReadonlyArray<{ readonly path: string; readonly directory: boolean }> =>
-  paths.flatMap((target) => {
-    try {
-      return [{ path: target, directory: statSync(target).isDirectory() }]
-    } catch {
-      return []
-    }
-  })
+const STAT_CONCURRENCY = 12
 
-const sandboxLocations = (policy: LocalPathPolicy, runtime: ShellRuntime): SandboxLocations => {
+const existingEntries = async (
+  paths: ReadonlyArray<string>
+): Promise<ReadonlyArray<{ readonly path: string; readonly directory: boolean }>> => {
+  const results: Array<{ readonly path: string; readonly directory: boolean } | undefined> =
+    Array.from({ length: paths.length })
+  let next = 0
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const index = next
+      next += 1
+      if (index >= paths.length) return
+      const target = paths[index]
+      if (target === undefined) return
+      try {
+        results[index] = { path: target, directory: (await stat(target)).isDirectory() }
+      } catch {
+        results[index] = undefined
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(STAT_CONCURRENCY, paths.length) }, worker))
+  return results.filter(
+    (entry): entry is { readonly path: string; readonly directory: boolean } => entry !== undefined
+  )
+}
+
+const sandboxLocations = async (
+  policy: LocalPathPolicy,
+  runtime: ShellRuntime
+): Promise<SandboxLocations> => {
   if (!confined(policy) || policy.writeRoot === null)
     return { temporaryDirectory: "", homeDirectory: "", ownTemporaryDirectory: "" }
-  const temporaryDirectory = realpathSync(runtime.temporaryDirectory)
+  const [temporaryDirectory, homeDirectory] = await Promise.all([
+    realpath(runtime.temporaryDirectory),
+    realPathOrSelf(runtime.homeDirectory)
+  ])
   const ownTemporaryDirectory = path.join(
     temporaryDirectory,
     `arden-sandbox-${sha256Hex(policy.writeRoot).slice(0, 12)}`
   )
-  mkdirSync(ownTemporaryDirectory, { recursive: true, mode: 0o700 })
+  await mkdir(ownTemporaryDirectory, { recursive: true, mode: 0o700 })
   return {
     temporaryDirectory,
-    homeDirectory: realPathOrSelf(runtime.homeDirectory),
+    homeDirectory,
     ownTemporaryDirectory
   }
 }
 
-export const shellInvocation = (
+export const shellInvocation = async (
   command: string,
   cwd: string,
   policy: LocalPathPolicy,
   runtime: ShellRuntime
-): ShellInvocation => {
+): Promise<ShellInvocation> => {
   const { platform } = runtime
-  const locations = sandboxLocations(policy, runtime)
+  const locations = await sandboxLocations(policy, runtime)
   const env = { ...baseEnvironment(policy, runtime, locations), ...runtime.keyProxy?.variables }
   if (!confined(policy)) return { executable: "/bin/bash", args: ["-c", command], cwd, env }
   if (platform !== PLATFORM.darwin && platform !== PLATFORM.linux) {
@@ -293,15 +318,16 @@ export const shellInvocation = (
   if (platform === PLATFORM.linux && isCommandSandboxGap(runtime.commandSandbox)) {
     throw sandboxUnavailable(runtime.commandSandbox)
   }
-  const rule = sandboxRule(policy, locations.homeDirectory, platform)
+  const rule = await sandboxRule(policy, locations.homeDirectory, platform)
   if (rule === undefined) throw new Error("A confined command has no read rule.")
+  const slashTmp = await SLASH_TMP
   if (platform === PLATFORM.linux) {
-    const writable = sandboxWriteRoots(policy, rule, locations.temporaryDirectory)
-    const hidden = existingEntries([
+    const writable = sandboxWriteRoots(policy, rule, locations.temporaryDirectory, slashTmp)
+    const hidden = await existingEntries([
       ...rule.hidden,
       ...agentSocketPaths(runtime, locations.homeDirectory)
     ])
-    const writeProtected = existingEntries(rule.writeProtected).map((entry) => entry.path)
+    const writeProtected = (await existingEntries(rule.writeProtected)).map((entry) => entry.path)
     return {
       executable: BUBBLEWRAP_PATH,
       args: [
@@ -340,7 +366,7 @@ export const shellInvocation = (
     executable: "/usr/bin/sandbox-exec",
     args: [
       "-p",
-      makeSandboxProfile(policy, rule, locations, runtime.keyProxy),
+      makeSandboxProfile(policy, rule, locations, slashTmp, runtime.keyProxy),
       "/bin/bash",
       "-c",
       command

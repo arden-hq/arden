@@ -12,7 +12,7 @@ import { ConversationArtifacts } from "../artifacts/conversation.js"
 import { ServerConfig } from "../config/service.js"
 import { VaultKeys, type VaultKeysService } from "../credentials/vault-keys.js"
 import { sharedResourceSessions, type RunAuthority } from "../execution/authority.js"
-import { refusalPath } from "../execution/decide.js"
+import { refusalPath, skipsCards } from "../execution/decide.js"
 import {
   isSystemJobRun,
   matchesHostCommands,
@@ -39,7 +39,7 @@ import { TerminalSessions } from "../terminals/service.js"
 import { TERMINAL_EVENT, type TerminalInfo, type TerminalStore } from "../terminals/store.js"
 import { commandTarget } from "./action-targets.js"
 import type { HostCommandGrantPlan } from "./bash-permissions.js"
-import { changesNothing, commandReadsOnly } from "./bash-safe-commands.js"
+import { changesNothing, commandReadsOnly, type FlagNamedFileCache } from "./bash-safe-commands.js"
 import { refuseNeverPaths } from "./command-paths.js"
 import { defineServerTool, type ServerApprovalPrompt, type ServerTool } from "./define.js"
 import { refusalError } from "./refusal.js"
@@ -108,13 +108,17 @@ interface ShellToolServices extends LocalPathServices {
   readonly commandSandbox?: boolean
 }
 
-const namesArdenData = (
+const namesArdenData = async (
   services: { readonly dataDir: string },
   command: string,
   resolved: Pick<ResolvedShell, "cwd" | "access">
-): boolean =>
+): Promise<boolean> =>
   resolved.access === TERMINAL_ACCESS.host &&
-  mentionsArdenData({ command, cwd: resolved.cwd, roots: ardenDataRoots(services.dataDir) })
+  mentionsArdenData({
+    command,
+    cwd: resolved.cwd,
+    roots: await ardenDataRoots(services.dataDir)
+  })
 
 const commandCard = async (
   services: { readonly rules: PermissionRules["Service"]; readonly dataDir: string },
@@ -125,11 +129,12 @@ const commandCard = async (
     readonly authority: RunAuthority
     readonly plan?: (rules: RunRules) => Promise<HostCommandGrantPlan | undefined>
     readonly typedInto?: TypedInto
+    readonly globCache?: FlagNamedFileCache | undefined
   }
 ): Promise<ServerApprovalPrompt | undefined> => {
   const { command, resolved } = input
   if (resolved.access === TERMINAL_ACCESS.sandbox) return undefined
-  const ardenData = namesArdenData(services, command, resolved)
+  const ardenData = await namesArdenData(services, command, resolved)
   const rules = await runEffect(readRunRules(services.rules, input.authority)).catch(
     () => undefined
   )
@@ -139,7 +144,9 @@ const commandCard = async (
     access: resolved.access,
     mode: input.mode,
     alwaysAsk,
-    readsOnly: input.typedInto?.unknown !== true && commandReadsOnly(command, resolved.cwd),
+    readsOnly:
+      input.typedInto?.unknown !== true &&
+      (await commandReadsOnly(command, resolved.cwd, { cache: input.globCache })),
     codeAgent: resolved.codeAgent,
     ardenData
   })
@@ -333,14 +340,16 @@ const makeExecCommandTool = (
       cwd: (await workingDirectory(services, input, ctx)).cwd
     }),
     approvalRequirement: async (input, ctx) => {
+      const globCache: FlagNamedFileCache = new Map()
       const resolved = await workingDirectory(services, input, ctx)
-      await refuseNeverPaths(input.cmd, resolved.cwd, resolved.policy)
+      await refuseNeverPaths(input.cmd, resolved.cwd, resolved.policy, { cache: globCache })
       return commandCard(services, {
         command: input.cmd,
         resolved,
         mode: ctx.run.approvalMode,
         authority: ctx.run.authority,
-        plan: async (rules) => commandGrantPlan(rules, input.cmd, resolved, await runtime())
+        plan: async (rules) => commandGrantPlan(rules, input.cmd, resolved, await runtime()),
+        globCache
       })
     },
     approvalPrompt: async (input, ctx) => {
@@ -348,12 +357,14 @@ const makeExecCommandTool = (
       return approvalPrompt({
         command: input.cmd,
         resolved,
-        ardenData: namesArdenData(services, input.cmd, resolved)
+        ardenData: await namesArdenData(services, input.cmd, resolved)
       })
     },
     execute: async (input, ctx, effects) => {
-      const { cwd, policy, access } = await workingDirectory(services, input, ctx)
-      await refuseNeverPaths(input.cmd, cwd, policy)
+      const globCache: FlagNamedFileCache = new Map()
+      const resolved = await workingDirectory(services, input, ctx)
+      const { cwd, policy, access } = resolved
+      await refuseNeverPaths(input.cmd, cwd, policy, { cache: globCache })
       const shell = {
         ...(await runtime()),
         keyProxy: await keyProxyFor(services.vault, ctx.run.runId, access)
@@ -366,6 +377,36 @@ const makeExecCommandTool = (
           "The shell access changed after this command was approved. Request approval again.",
           "Shell access changed"
         )
+      }
+      if (
+        ctx.approval === undefined &&
+        (ctx.run.approvalMode === APPROVAL_MODE.readOnly ||
+          (access === TERMINAL_ACCESS.host && !skipsCards(ctx.run.approvalMode)))
+      ) {
+        const stillReadsOnly = await commandReadsOnly(input.cmd, cwd, { cache: globCache })
+        if (!stillReadsOnly) {
+          if (ctx.run.approvalMode === APPROVAL_MODE.readOnly) {
+            throw refusalError({
+              what: "This run is read-only, and this command is no longer read-only.",
+              rule: "read_only",
+              instead: refusalPath(ctx.run.authority.actor)
+            })
+          }
+          const card = await commandCard(services, {
+            command: input.cmd,
+            resolved,
+            mode: ctx.run.approvalMode,
+            authority: ctx.run.authority,
+            plan: async (rules) => commandGrantPlan(rules, input.cmd, resolved, shell),
+            globCache
+          })
+          if (card !== undefined) {
+            throw toolRefusal(
+              "The working directory changed before this command ran, so it now needs approval. Request approval again.",
+              "Approval required"
+            )
+          }
+        }
       }
       const preserveOutput = async (
         bytes: Buffer,
@@ -392,7 +433,7 @@ const makeExecCommandTool = (
           )
         ).ref
       }
-      const readsOnly = changesNothing(input.cmd, cwd)
+      const readsOnly = await changesNothing(input.cmd, cwd, { cache: globCache })
       if (readsOnly) effects.unchanged()
       else
         await effects.target(
@@ -573,7 +614,7 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
       return approvalPrompt({
         command: judged,
         resolved,
-        ardenData: namesArdenData(services, judged, resolved),
+        ardenData: await namesArdenData(services, judged, resolved),
         typedInto: typedCard(terminal, chars, commands)
       })
     },
@@ -610,16 +651,44 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
       }
       if (chars.length > 0) {
         const { pending, commands } = typed(terminal, chars)
-        if (commands.kind === TYPED_COMMANDS.lines && commands.judged !== undefined)
-          await refuseNeverPaths(
-            commands.judged,
-            terminal.cwd,
-            await sessionPathPolicy(services, {
-              sessionId: ctx.run.sessionId,
-              runId: ctx.run.runId,
-              signal: ctx.signal
+        if (commands.kind === TYPED_COMMANDS.lines && commands.judged !== undefined) {
+          const globCache: FlagNamedFileCache = new Map()
+          const policy = await sessionPathPolicy(services, {
+            sessionId: ctx.run.sessionId,
+            runId: ctx.run.runId,
+            signal: ctx.signal
+          })
+          await refuseNeverPaths(commands.judged, terminal.cwd, policy, { cache: globCache })
+          if (
+            ctx.approval === undefined &&
+            typedInputJudged({
+              access: terminal.access,
+              launchMode: terminal.approvalMode,
+              mode: ctx.run.approvalMode
+            }) &&
+            !(await commandReadsOnly(commands.judged, terminal.cwd, { cache: globCache }))
+          ) {
+            const card = await commandCard(services, {
+              command: commands.judged,
+              resolved: {
+                cwd: terminal.cwd,
+                access: terminal.access,
+                codeAgent: policy.sandbox === LOCAL_SANDBOX.codeAgent
+              },
+              mode: ctx.run.approvalMode,
+              authority: ctx.run.authority,
+              typedInto: typedCard(terminal, chars, commands),
+              globCache
             })
-          )
+            if (card !== undefined) {
+              throw toolRefusal(
+                "The working directory changed before this input was typed, so it now needs approval. Request approval again.",
+                "Approval required"
+              )
+            }
+          }
+        }
+        ctx.signal.throwIfAborted()
         const written = services.terminals.write(input.session_id, chars)
         if (written === TERMINAL_INPUT_STATUS.stdin_closed) {
           throw toolRefusal(
@@ -680,8 +749,8 @@ export const shellTools = Effect.gen(function* () {
 
 const ARDEN_DATA_PATH_CHAR = /[A-Za-z0-9_.\-/~$]/
 
-const ardenDataRoots = (dataDir: string): ReadonlyArray<string> => [
-  ...new Set([path.resolve(dataDir), ardenStateRoot(dataDir)])
+const ardenDataRoots = async (dataDir: string): Promise<ReadonlyArray<string>> => [
+  ...new Set([path.resolve(dataDir), await ardenStateRoot(dataDir)])
 ]
 
 const dataSpellings = (root: string, home: string, cwd: string): ReadonlyArray<string> => {

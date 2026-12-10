@@ -208,8 +208,8 @@ describe("using a key", () => {
 })
 
 describe("a command with keys", () => {
-  it("gets the stand-ins after its own proxy variables, which they replace", () => {
-    const invocation = shellInvocation(
+  it("gets the stand-ins after its own proxy variables, which they replace", async () => {
+    const invocation = await shellInvocation(
       "true",
       "/tmp",
       {

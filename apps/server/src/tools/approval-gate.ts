@@ -106,7 +106,10 @@ export const makeApprovalGate =
     const { definition, input } = call
     const live = await services.policy.live(call.ctx.run)
     const mode = live.mode
-    const ctx = withAdoptedReads({ ...call.ctx, run: { ...call.ctx.run, approvalMode: mode } })
+    const ctx = withAdoptedReads({
+      ...call.ctx,
+      run: { ...call.ctx.run, approvalMode: mode }
+    })
     const refused = async (cause: unknown): Promise<never> => {
       if (!isRefusal(cause)) throw cause
       throw withBreaker(
@@ -116,9 +119,13 @@ export const makeApprovalGate =
     }
     const forced = definition.metadata.always_ask === true
     const shell = shellCommandOf(definition)
-    const command = commandFacts(
+    const command = await commandFacts(
       shell === undefined ? undefined : await shell(input, ctx).catch(refused),
-      homedir()
+      homedir(),
+      {
+        checkReadsOnly:
+          mode === APPROVAL_MODE.readOnly && definition.metadata.read_only_mode === "self_gated"
+      }
     )
     const requirement = definition.approvalRequirement
     const required =

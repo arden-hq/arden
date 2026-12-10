@@ -2,8 +2,16 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
+import { commandFacts } from "../src/tools/approval-decision.js"
 import { parseCommandSegments } from "../src/tools/shell-parse.js"
-import { changesNothing, isReadOnlyCommand } from "../src/tools/bash-safe-commands.js"
+import {
+  changesNothing,
+  commandReadsOnly,
+  isReadOnlyCommand,
+  type FlagNamedFileCache
+} from "../src/tools/bash-safe-commands.js"
+import { refuseNeverPaths } from "../src/tools/command-paths.js"
+import type { LocalPathPolicy } from "../src/storage/local-paths.js"
 
 const NORMAL = mkdtempSync(join(tmpdir(), "arden-globs-normal-"))
 for (const name of ["a.ts", "b.ts", "x.txt", "y.txt", "f.json", "g.log", "file.ts", "f"])
@@ -33,8 +41,8 @@ describe("read-only shell commands (safe mode)", () => {
     "npm ls --depth=0",
     "docker ps",
     "sed -n 1,20p file.ts"
-  ])("clears %s", (command) => {
-    expect(readOnly(command)).toBe(true)
+  ])("clears %s", async (command) => {
+    expect(await readOnly(command)).toBe(true)
   })
 
   it.each([
@@ -59,8 +67,8 @@ describe("read-only shell commands (safe mode)", () => {
     "true; sudo ls",
     "env rm -rf dist",
     "env FOO=1 bash"
-  ])("does not clear %s", (command) => {
-    expect(readOnly(command)).toBe(false)
+  ])("does not clear %s", async (command) => {
+    expect(await readOnly(command)).toBe(false)
   })
 })
 
@@ -75,8 +83,8 @@ describe("commands that change nothing", () => {
     "curl -s https://example.com/feed | jq . | head",
     "rg foo src 2>/dev/null",
     "git log -5 --oneline"
-  ])("%s changes nothing", (command) => {
-    expect(changesNothing(command, NORMAL)).toBe(true)
+  ])("%s changes nothing", async (command) => {
+    expect(await changesNothing(command, NORMAL)).toBe(true)
   })
 
   it.each([
@@ -109,8 +117,8 @@ describe("commands that change nothing", () => {
     "sort f -ofile",
     "sort --output=out f",
     "git log --output=f"
-  ])("%s may change something", (command) => {
-    expect(changesNothing(command, NORMAL)).toBe(false)
+  ])("%s may change something", async (command) => {
+    expect(await changesNothing(command, NORMAL)).toBe(false)
   })
 
   it.each([
@@ -137,9 +145,9 @@ describe("commands that change nothing", () => {
     "X=1 cat <<EOF\n$(touch out)\nEOF",
     "X=1; echo '$HOME' > out",
     "X=1; sort $'-o' out f"
-  ])("keeps active expansions and writes conservative: %s", (command) => {
-    expect(changesNothing(command, NORMAL)).toBe(false)
-    expect(readOnly(command)).toBe(false)
+  ])("keeps active expansions and writes conservative: %s", async (command) => {
+    expect(await changesNothing(command, NORMAL)).toBe(false)
+    expect(await readOnly(command)).toBe(false)
   })
 })
 
@@ -158,8 +166,8 @@ describe("sed reads only inside its allowlist", () => {
     "sed 5q f",
     "sed -n '/a\\/b/Ip' f",
     "cat f | sed -n '$='"
-  ])("%s reads only", (command) => {
-    expect(readOnly(command)).toBe(true)
+  ])("%s reads only", async (command) => {
+    expect(await readOnly(command)).toBe(true)
   })
 
   it.each([
@@ -192,9 +200,9 @@ describe("sed reads only inside its allowlist", () => {
     'sed -n p "$X" f',
     "sed -n p ${X} f",
     "sed -n p $(echo -i) f"
-  ])("%s asks", (command) => {
-    expect(readOnly(command)).toBe(false)
-    expect(changesNothing(command, NORMAL)).toBe(false)
+  ])("%s asks", async (command) => {
+    expect(await readOnly(command)).toBe(false)
+    expect(await changesNothing(command, NORMAL)).toBe(false)
   })
 })
 
@@ -217,9 +225,9 @@ describe("globs expand against the folder", () => {
     "rg -g -- *",
     "rg foo -- *",
     "ls [z-a]*"
-  ])("%s asks where files are named like flags", (command) => {
-    expect(readOnly(command, HOSTILE)).toBe(false)
-    expect(changesNothing(command, HOSTILE)).toBe(false)
+  ])("%s asks where files are named like flags", async (command) => {
+    expect(await readOnly(command, HOSTILE)).toBe(false)
+    expect(await changesNothing(command, HOSTILE)).toBe(false)
   })
 
   it.each([
@@ -234,7 +242,135 @@ describe("globs expand against the folder", () => {
     "ls *.ts",
     "rg foo *",
     "cat *.txt | sed -n '1,5p'"
-  ])("%s reads only in an ordinary folder", (command) => {
-    expect(readOnly(command)).toBe(true)
+  ])("%s reads only in an ordinary folder", async (command) => {
+    expect(await readOnly(command)).toBe(true)
+  })
+
+  it("scans each unique directory at most once within a phase, skips unused gate scans, and fails closed", async () => {
+    const command = "ls *.ts && grep foo *.ts && wc -l *.ts"
+    const neverFolder = join(NORMAL, "private")
+    const readNeverPolicy: LocalPathPolicy = {
+      cwd: NORMAL,
+      readRoots: [NORMAL],
+      writeRoot: NORMAL,
+      stateRoot: join(NORMAL, ".arden"),
+      sandbox: "code_agent",
+      pathRules: {
+        own: undefined,
+        rules: [
+          {
+            id: "never-private",
+            subject: { kind: "path", path: neverFolder, access: "read" },
+            list: { kind: "global" },
+            decision: "never",
+            source: { kind: "settings", runId: null },
+            createdAt: null,
+            fromRuleId: null
+          }
+        ]
+      }
+    }
+    const makeTrackedCache = () => {
+      let misses = 0
+      const inner: FlagNamedFileCache = new Map()
+      const cache: FlagNamedFileCache = {
+        get: (key) => inner.get(key),
+        set: (key, value) => {
+          misses += 1
+          inner.set(key, value)
+          return cache
+        },
+        has: (key) => inner.has(key),
+        delete: (key) => inner.delete(key),
+        clear: () => inner.clear(),
+        forEach: (callback, thisArg) => inner.forEach(callback, thisArg),
+        entries: () => inner.entries(),
+        keys: () => inner.keys(),
+        values: () => inner.values(),
+        [Symbol.iterator]: () => inner[Symbol.iterator](),
+        get size() {
+          return inner.size
+        },
+        get [Symbol.toStringTag]() {
+          return inner[Symbol.toStringTag]
+        }
+      }
+      return { cache, inner, misses: () => misses }
+    }
+
+    const skippedGate = makeTrackedCache()
+    const skippedFacts = await commandFacts({ command, cwd: NORMAL }, NORMAL, {
+      cache: skippedGate.cache,
+      checkReadsOnly: false
+    })
+    expect({ facts: skippedFacts, misses: skippedGate.misses() }).toEqual({
+      facts: { floor: undefined, reads_only: false },
+      misses: 0
+    })
+
+    const approvalPhase = makeTrackedCache()
+    await refuseNeverPaths(command, NORMAL, readNeverPolicy, { cache: approvalPhase.cache })
+    const reads = await commandReadsOnly(command, NORMAL, { cache: approvalPhase.cache })
+    expect({
+      reads,
+      misses: approvalPhase.misses(),
+      cachedDirs: [...approvalPhase.inner.keys()]
+    }).toEqual({
+      reads: true,
+      misses: 1,
+      cachedDirs: [NORMAL]
+    })
+
+    const executePhase = makeTrackedCache()
+    await refuseNeverPaths(command, NORMAL, readNeverPolicy, { cache: executePhase.cache })
+    const unchanged = await changesNothing(command, NORMAL, { cache: executePhase.cache })
+    expect({
+      unchanged,
+      misses: executePhase.misses(),
+      cachedDirs: [...executePhase.inner.keys()]
+    }).toEqual({
+      unchanged: true,
+      misses: 1,
+      cachedDirs: [NORMAL]
+    })
+
+    const changeNeverFolder = join(HOSTILE, "frozen")
+    const changeNeverPolicy: LocalPathPolicy = {
+      cwd: HOSTILE,
+      readRoots: [HOSTILE],
+      writeRoot: HOSTILE,
+      stateRoot: join(HOSTILE, ".arden"),
+      sandbox: "code_agent",
+      pathRules: {
+        own: undefined,
+        rules: [
+          {
+            id: "never-change-frozen",
+            subject: { kind: "path", path: changeNeverFolder, access: "change" },
+            list: { kind: "global" },
+            decision: "never",
+            source: { kind: "settings", runId: null },
+            createdAt: null,
+            fromRuleId: null
+          }
+        ]
+      }
+    }
+    const staleNegativeCache: FlagNamedFileCache = new Map([[HOSTILE, Promise.resolve(false)]])
+    await expect(
+      refuseNeverPaths(`sort *.txt "${changeNeverFolder}"`, HOSTILE, changeNeverPolicy, {
+        cache: staleNegativeCache
+      })
+    ).rejects.toMatchObject({
+      preview: "Your rule",
+      message: expect.stringContaining("never changes")
+    })
+    expect(staleNegativeCache.has(HOSTILE)).toBe(false)
+
+    const missing = join(NORMAL, "does-not-exist")
+    expect(await commandReadsOnly(command, missing)).toBe(false)
+    expect(await changesNothing(command, missing)).toBe(false)
+    expect(await commandReadsOnly(command, HOSTILE)).toBe(false)
+    expect(await changesNothing(command, HOSTILE)).toBe(false)
   })
 })

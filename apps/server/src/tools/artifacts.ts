@@ -209,7 +209,7 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
     const target = await resolveLocalPath(input.path, policy.cwd, {
       allowMissing: true,
       mutation: true,
-      ...policyPathOptions(policy)
+      ...(await policyPathOptions(policy))
     })
     const owners = await fileOwnerSessions(services, ctx)
     const named = await runEffect(
@@ -514,7 +514,11 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
               }
             : {
                 kind: "path" as const,
-                path: await resolveLocalPath(input.path, policy.cwd, policyPathOptions(policy))
+                path: await resolveLocalPath(
+                  input.path,
+                  policy.cwd,
+                  await policyPathOptions(policy)
+                )
               }
         const ownerSessionId = await treeRootOf(services.sessions, ctx.run.sessionId, ctx.signal)
         const manifest = await applyTool(

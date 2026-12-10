@@ -1,6 +1,5 @@
 import { ToolExecutionError } from "@arden-hq/loop"
 import { expandHome } from "@arden-hq/std/paths"
-import { realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import path from "node:path"
 import { realpath, stat } from "node:fs/promises"
@@ -39,9 +38,9 @@ export const asPinnedDirectory = async (value: string): Promise<string> => {
   return resolved
 }
 
-export const realHome = (): string => {
+export const realHome = async (): Promise<string> => {
   try {
-    return realpathSync(homedir())
+    return await realpath(homedir())
   } catch {
     return homedir()
   }

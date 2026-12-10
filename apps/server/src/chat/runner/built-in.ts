@@ -225,7 +225,7 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
           if (target === undefined) return loadLocalInstructions({ policy })
           const resolved = await resolveLocalPath(target, policy.cwd, {
             allowMissing: targetKind === LOCAL_TARGET_KIND.file,
-            ...policyPathOptions(policy)
+            ...(await policyPathOptions(policy))
           }).catch(() => undefined)
           return resolved === undefined
             ? undefined
