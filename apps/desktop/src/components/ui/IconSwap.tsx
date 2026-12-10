@@ -2,7 +2,7 @@ import type { ReactNode, Ref } from "react";
 import { motion, useIsPresent, useReducedMotionConfig } from "motion/react";
 import clsx from "clsx";
 import { PopPresence } from "@/components/ui/PopPresence";
-import { EASE_MOVE, MOTION, SCALE } from "@/lib/motion/tokens";
+import { EASE_OUT, MOTION, SCALE } from "@/lib/motion/tokens";
 
 export function IconSwap({
   state,
@@ -78,7 +78,7 @@ function SwappingGlyph({
       initial={hidden}
       animate={{ opacity: 1, scale: 1 }}
       exit={hidden}
-      transition={{ duration: MOTION.sheet, ease: EASE_MOVE }}
+      transition={{ duration: MOTION.base, ease: EASE_OUT }}
     >
       {children}
     </motion.span>

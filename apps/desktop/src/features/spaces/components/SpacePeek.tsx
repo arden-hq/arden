@@ -252,7 +252,7 @@ function SpaceSheetSections({
   return (
     <>
       <SpaceTasksSection
-        key={detail.key}
+        key={`tasks:${detail.key}`}
         detail={detail}
         page={page}
         phase={phase}
@@ -261,7 +261,7 @@ function SpaceSheetSections({
         onClose={onClose}
       />
       <SpaceAutomationsSection
-        key={detail.key}
+        key={`automations:${detail.key}`}
         rows={automations}
         hasTasks={hasTasks}
         onClose={onClose}

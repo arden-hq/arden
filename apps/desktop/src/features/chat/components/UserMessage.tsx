@@ -11,7 +11,7 @@ import { copyEntry } from "@/lib/menu/menuEntries";
 import { inlineReferences, type InlineReference } from "@/lib/navigation/entityReferences";
 import { DestinationLink } from "@/components/domain/DestinationLink";
 import { usePreview } from "@/components/domain/preview/usePreview";
-import { memo, useCallback, useMemo } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import type { Skill } from "@arden-hq/protocol/skills";
 import { splitAttachedFiles } from "@arden-hq/protocol/chat";
 import { SentFileChip } from "@/features/chat/components/AttachedFileChip";
@@ -28,6 +28,7 @@ import { viewSkill } from "@/actions/skills";
 import { navigateToSession } from "@/actions/navigation";
 import { chatRefsIn, splitMentions, type MentionSegment } from "@/features/chat/lib/chatMentions";
 import { ICON } from "@/lib/theme/icons";
+import { arriveFromComposer, isArrivingFromComposer } from "@/features/chat/lib/sendMotion";
 import { MessageFrame } from "@/features/chat/components/MessageActions";
 import { useNativeMenu } from "@/lib/menu/nativeContextMenu";
 import { copy } from "@/lib/menu/fileMenuItems";
@@ -188,6 +189,13 @@ export const UserMessage = memo(function UserMessage({ id }: { id: string }) {
   const message = useRoleMessage(id, UI_ROLE.user);
   const skills = useStore((s) => s.skills);
   const sourceFocused = useSourceFocused(id);
+  const [rising] = useState(() => isArrivingFromComposer(id));
+  const riseRef = useCallback(
+    (node: HTMLElement | null) => {
+      if (node && rising) arriveFromComposer(node, id);
+    },
+    [rising, id]
+  );
   const foldKey = `message:${id}`;
   const foldOpen = useStore((s) => s.turnUi.get(foldKey)?.open ?? false);
   const setTurnUi = useStore((s) => s.setTurnUi);
@@ -226,9 +234,10 @@ export const UserMessage = memo(function UserMessage({ id }: { id: string }) {
 
   return (
     <article
+      ref={riseRef}
       className={clsx(
         "board-user group flex flex-col items-end",
-        entryAnimation(message, "board-arrive"),
+        !rising && entryAnimation(message, "board-arrive"),
         sourceFocused && SOURCE_FOCUS_SCROLL_CLASS
       )}
       {...chatRole("user")}

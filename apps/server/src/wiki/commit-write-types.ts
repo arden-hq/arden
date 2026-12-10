@@ -52,7 +52,11 @@ export type WikiWrite =
       readonly operation: Operation<"Update">
     }
   | { readonly action: typeof WIKI_PAGE_ACTION.move; readonly operation: Operation<"Move"> }
-  | { readonly action: typeof WIKI_PAGE_ACTION.archive; readonly operation: Operation<"Archive"> }
+  | {
+      readonly action: typeof WIKI_PAGE_ACTION.archive
+      readonly operation: Operation<"Archive">
+      readonly cascade: boolean
+    }
   | {
       readonly action: typeof WIKI_PAGE_ACTION.restoreArchived
       readonly operation: Operation<"Restore">
@@ -118,7 +122,13 @@ export const movePage = (page: PageVersion, path: string, content?: string): Wik
 })
 export const archivePage = (page: PageVersion): WikiWrite => ({
   action: "archive",
-  operation: { _tag: "Archive", resourceId: page.resourceId, expectedVersion: page.versionId }
+  operation: { _tag: "Archive", resourceId: page.resourceId, expectedVersion: page.versionId },
+  cascade: false
+})
+export const cascadeArchivePage = (page: PageVersion): WikiWrite => ({
+  action: "archive",
+  operation: { _tag: "Archive", resourceId: page.resourceId, expectedVersion: page.versionId },
+  cascade: true
 })
 export const restoreArchivedPage = (page: PageVersion): WikiWrite => ({
   action: "restore_archived",

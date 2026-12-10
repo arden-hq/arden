@@ -383,8 +383,6 @@ const taskChangeWords = (current: TaskRecord, next: TaskRecord): string =>
     .map((field) => changeWords[field](next))
     .join(" ")
 
-const BLOCK_STRIKE_LIMIT = 3
-
 const makeWorkExecution = (sql: SqlClient.SqlClient): WorkStore["Service"]["execution"] =>
   Effect.fn("Work.execution")(function* (itemId) {
     const [task] = yield* sql<{
@@ -547,7 +545,9 @@ export const makeWorkStore = ({
               itemId: row.item_id
             })
           }
-          const publicChanged = mutableTaskFields.some((f) => current[f] !== candidate[f])
+          const reasonStated = blockState.blocked && validPatch.block_reason !== undefined
+          const publicChanged =
+            reasonStated || mutableTaskFields.some((f) => current[f] !== candidate[f])
           const statePatch = validPatch.continuation_context
           const stateSections =
             statePatch == null
@@ -572,27 +572,16 @@ export const makeWorkStore = ({
           if (statusChanged) completedAt = finished ? updatedAt : null
 
           const blockReason =
-            blockState.blocked && (!current.blocked || blockState.waiting_on !== current.waiting_on)
+            blockState.blocked &&
+            (!current.blocked || blockState.waiting_on !== current.waiting_on || reasonStated)
               ? blockState.waiting_on
               : null
-          let stopped = false
-          if (blockReason !== null) {
-            const [struck] = yield* sql<Pick<WorkItemRow, "block_count">>`
-              UPDATE space_tasks
-              SET block_count = CASE WHEN last_block_reason IS ${blockReason} THEN block_count + 1 ELSE 1 END,
-                  last_block_reason = ${blockReason}
-              WHERE item_id = ${row.item_id} RETURNING block_count`
-            if (struck === undefined) return yield* workError("not_found", "Space task not found")
-            stopped = struck.block_count >= BLOCK_STRIKE_LIMIT
-          }
-          if (statusChanged && status === TASK_STATUS.done)
-            yield* sql`UPDATE space_tasks SET block_count = 0, last_block_reason = NULL WHERE item_id = ${row.item_id}`
 
           const next = yield* Schema.decodeUnknownEffect(TaskRecordSchema)({
             ...candidate,
             completed_at: completedAt,
             updated_at: updatedAt,
-            next_attempt_at: stopped ? null : candidate.next_attempt_at
+            next_attempt_at: candidate.next_attempt_at
           }).pipe(
             Effect.mapError((cause) => workError("invalid", "Invalid Space task update", cause))
           )
@@ -625,9 +614,10 @@ export const makeWorkStore = ({
           const changeType =
             blockReason === null ? SPACE_TASK_EVENT_TYPE.updated : SPACE_TASK_EVENT_TYPE.blocked
           const outcome = statusChanged && !isTaskUnfinished(next.status) ? next.status : changeType
-          const eventType = unscheduledTaskFields.every((f) => current[f] === next[f])
-            ? SPACE_TASK_EVENT_TYPE.scheduled
-            : outcome
+          const eventType =
+            !reasonStated && unscheduledTaskFields.every((f) => current[f] === next[f])
+              ? SPACE_TASK_EVENT_TYPE.scheduled
+              : outcome
           if (publicChanged)
             yield* taskEvent(
               updatedRow.space_id,
@@ -643,16 +633,6 @@ export const makeWorkStore = ({
               completionResult === undefined ? "summary" : "result",
               validPatch.completion_result
             )
-          if (stopped && blockReason !== null) {
-            yield* taskEvent(
-              updatedRow.space_id,
-              updatedRow.item_id,
-              "block_loop",
-              blockReason,
-              updatedAt
-            )
-            yield* spaceJobs.stopTask(updatedRow.item_id)
-          }
           if (current.text !== next.text)
             yield* renameOwnedJob(sql, taskJobId(updatedRow.item_id), next.text)
 

@@ -24,10 +24,6 @@ function measureComposerLayout({ body }: { body: HTMLElement }): void {
   const wasWide = body.hasAttribute("data-wide");
   const row = body.querySelector<HTMLElement>(".board-composer__input-row");
   if (!row) return;
-  const painted = getComputedStyle(row);
-  const start = painted.paddingInlineStart;
-  const end = painted.paddingInlineEnd;
-  row.style.transition = "none";
   body.removeAttribute("data-wide");
   body.removeAttribute("data-expanded");
   body.style.removeProperty("height");
@@ -37,21 +33,8 @@ function measureComposerLayout({ body }: { body: HTMLElement }): void {
   body.toggleAttribute("data-wide", expanded);
   const targetHeight = body.getBoundingClientRect().height;
   const availableHeight = envelope.getBoundingClientRect().height;
-  const collapsing =
-    !expanded &&
-    (wasWide || body.hasAttribute("data-collapsing")) &&
-    (Math.abs(parseFloat(start) - (free.left - bounds.left)) > 0.5 ||
-      Math.abs(parseFloat(end) - (bounds.right - free.right)) > 0.5);
-  body.toggleAttribute("data-collapsing", collapsing);
-  body.toggleAttribute("data-expanded", expanded || collapsing);
-  body.style.height = `${collapsing ? availableHeight : targetHeight}px`;
+  body.style.height = `${targetHeight}px`;
   body.toggleAttribute("data-wide", expanded && (wasWide || availableHeight >= targetHeight - 0.5));
-  row.style.paddingInlineStart = start;
-  row.style.paddingInlineEnd = end;
-  row.getBoundingClientRect();
-  row.style.removeProperty("transition");
-  row.style.removeProperty("padding-inline-start");
-  row.style.removeProperty("padding-inline-end");
 
   if (observers.has(body)) return;
   const updateRoom = () => {
@@ -66,12 +49,8 @@ function measureComposerLayout({ body }: { body: HTMLElement }): void {
   observer.observe(envelope);
   updateRoom();
   const onTransitionEnd = (event: TransitionEvent) => {
-    if (
-      (event.target === envelope && event.propertyName === "height") ||
-      (event.target === row && event.propertyName.startsWith("padding"))
-    ) {
+    if (event.target === envelope && event.propertyName === "height")
       measureComposerLayout({ body });
-    }
   };
   envelope.addEventListener("transitionend", onTransitionEnd);
   observers.set(body, () => {

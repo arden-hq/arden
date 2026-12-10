@@ -265,7 +265,7 @@ export const hasPendingTaskApproval = (
   pendingOnTaskAttempt(sql, itemId, awaitingApproval(sql, sql`owner.run_id`))
 
 export const BUDGET_SPENT = "Arden used the whole token budget. Raise the cap to let it go on."
-const OPEN_CARD_PARKED = "Finished independent work. Waiting on open cards."
+export const OPEN_CARD_PARKED = "Finished independent work. Waiting on open cards."
 
 export const blockTaskOnYou = (
   sql: SqlClient.SqlClient,

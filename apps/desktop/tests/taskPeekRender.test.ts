@@ -53,7 +53,6 @@ const taskWithSource: SpaceTask = {
   activity: { kind: TASK_ACTIVITY.idle },
   created_by: { kind: TASK_CREATOR.recorded, by: "worker" },
   seq: { kind: TASK_SEQ.unnumbered },
-  block_count: 0,
   created_at: "2026-11-30T10:00:00.000Z",
   updated_at: "2026-11-30T10:05:00.000Z",
   contract: [],

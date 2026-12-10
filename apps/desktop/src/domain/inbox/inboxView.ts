@@ -152,7 +152,10 @@ function approvalFallbackTitle(item: InboxApprovalItem): string {
 }
 
 function blockedTitle(item: InboxBlockedTaskItem): string {
-  return oneLine(item.ask.kind === "asked" ? item.ask.text : "") || oneLine(item.text);
+  const ask = item.ask.kind === "asked" ? oneLine(item.ask.text) : "";
+  if (ask) return ask;
+  const reason = item.reason.kind === "stated" ? oneLine(item.reason.text) : "";
+  return reason || oneLine(item.text);
 }
 
 const LEGACY_BLOCKER_PREFIXES = ["capability: ", "dependency: ", "needs_input: ", "transient: "];
@@ -291,6 +294,10 @@ export function rowMeta(item: InboxItem, lookup: InboxLookup = EMPTY_LOOKUP): In
             item.numbering.kind === "numbered" ? item.numbering.seq : null
           ),
           mono: true
+        },
+        {
+          text: item.waiting_on === "external" ? "Waiting on external" : "Waiting on you",
+          mono: false
         }
       ];
     case "approval": {

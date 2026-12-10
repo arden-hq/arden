@@ -41,7 +41,9 @@ import {
   WIKI_PAGE_ACTION,
   WikiCommitRuleError,
   archivePage,
+  cascadeArchivePage,
   decoder,
+  type PageVersion,
   type WikiCommitError,
   type WikiCommitPoint,
   type WikiPageAction,
@@ -57,6 +59,7 @@ import {
   type OpenRetraction
 } from "./forgotten.js"
 import {
+  WIKI_ORIGIN_KIND,
   encodeWikiOrigin,
   isAutomatedOrigin,
   isCaptureWriter,
@@ -76,13 +79,33 @@ import {
   takesName,
   type ParsedWikiPage
 } from "./page.js"
-import { brokenRedirect, loadSnapshot, type PageRecord, type Snapshot } from "./snapshot.js"
+import {
+  brokenRedirect,
+  incomingRedirects,
+  loadSnapshot,
+  redirectTargetId,
+  type PageRecord,
+  type Snapshot
+} from "./snapshot.js"
 import { spacePageCheck } from "./space-index.js"
 
 export { archivePage, createPage, mergePage, movePage, updatePage } from "./commit-write-types.js"
 
+export const archiveWithRedirects = (
+  pages: ReadonlyArray<PageRecord>,
+  targets: ReadonlyArray<PageVersion>
+): ReadonlyArray<WikiWrite> => {
+  const targetIds = new Set(targets.map((target) => target.resourceId))
+  const redirects = incomingRedirects(pages, targetIds)
+  return [
+    ...targets.map((target) => archivePage(target)),
+    ...redirects.map((redirect) => cascadeArchivePage(redirect.resource))
+  ]
+}
+
 interface ResolvedWrite {
   readonly action: WikiPageAction
+  readonly cascade: boolean
   readonly resourceId: string
   readonly before: ResourceVersion | null
   readonly path: { readonly before: string | undefined; readonly after: string | undefined }
@@ -97,6 +120,7 @@ interface CommitView {
   readonly origin: WikiCommitOrigin
   readonly folders: Effect.Effect<RecordFolders, RevisionError>
   readonly occupied: Effect.Effect<ReadonlyMap<string, string>, RevisionError>
+  readonly archivedIds: ReadonlySet<string>
   readonly sameCommitDirs: ReadonlySet<string>
   readonly guarded: Effect.Effect<ReadonlyMap<string, OpenRetraction>, RevisionError>
   readonly spaceOwns: (pageId: string, path: string) => Effect.Effect<boolean, SpaceStoreError>
@@ -116,8 +140,10 @@ const readPage = (
 
 const resolveWrite = Effect.fn("Wiki.resolveWrite")(function* (
   repository: ManagedFileRepositoryShape,
-  { action, operation }: WikiWrite
+  write: WikiWrite
 ): Effect.fn.Return<ResolvedWrite, RevisionError> {
+  const { action, operation } = write
+  const cascade = write.action === WIKI_PAGE_ACTION.archive && write.cascade
   const before = operation._tag === "Create" ? null : yield* repository.get(operation.resourceId)
   const moved = "path" in operation ? operation.path : undefined
   const given = "content" in operation ? operation.content : undefined
@@ -126,6 +152,7 @@ const resolveWrite = Effect.fn("Wiki.resolveWrite")(function* (
   )
   return {
     action,
+    cascade,
     resourceId: operation.resourceId,
     before,
     path: {
@@ -200,6 +227,18 @@ const wasUnmerged = Effect.fn("Wiki.wasUnmerged")(function* (
   return false
 })
 
+const isCascadeArchivedRedirect = Effect.fn("Wiki.isCascadeArchivedRedirect")(function* (
+  { snapshot, archivedIds, origin }: Pick<CommitView, "snapshot" | "archivedIds" | "origin">,
+  w: ResolvedWrite
+): Effect.fn.Return<boolean, WikiCommitError> {
+  if (w.action !== WIKI_PAGE_ACTION.archive || !w.cascade) return false
+  const page = yield* w.pageBefore
+  if (Option.isNone(page) || page.value.lifecycle !== WIKI_PAGE_LIFECYCLE.redirect) return false
+  if (origin.kind === WIKI_ORIGIN_KIND.system && origin.name === "wiki.retention") return true
+  const target = redirectTargetId((yield* snapshot).wholeSet, w.resourceId)
+  return target !== null && archivedIds.has(target)
+})
+
 const keepsCodeOwnedPage = (origin: WikiCommitOrigin, w: ResolvedWrite): boolean => {
   if (w.action === "archive") return false
   if (w.action === "move" && w.path.after !== w.path.before) return false
@@ -229,10 +268,11 @@ const COMMIT_RULES: ReadonlyArray<CommitRule> = [
     }
   },
   {
-    check: Effect.fn("Wiki.requireActivePage")(function* (_v, w) {
+    check: Effect.fn("Wiki.requireActivePage")(function* (view, w) {
       if (w.action !== "edit" && w.action !== "archive" && w.action !== "merge") return
       const page = yield* w.pageBefore
       if (Option.isNone(page) || page.value.lifecycle === WIKI_PAGE_LIFECYCLE.active) return
+      if (yield* isCascadeArchivedRedirect(view, w)) return
       return yield* w.action === "edit"
         ? wikiError("update", "invalid", "Only active Memory pages can be updated", {
             pageId: w.resourceId
@@ -243,9 +283,10 @@ const COMMIT_RULES: ReadonlyArray<CommitRule> = [
     })
   },
   {
-    check: Effect.fn("Wiki.requireWithinBoundary")(function* ({ boundary }, w) {
+    check: Effect.fn("Wiki.requireWithinBoundary")(function* (view, w) {
+      if (yield* isCascadeArchivedRedirect(view, w)) return
       yield* requireWikiWritePaths(
-        yield* boundary,
+        yield* view.boundary,
         "update",
         [w.path.before, w.path.after].filter((p) => p !== undefined)
       )
@@ -267,19 +308,20 @@ const COMMIT_RULES: ReadonlyArray<CommitRule> = [
     })
   },
   {
-    check: Effect.fn("Wiki.requireDirectoryEmptied")(function* ({ snapshot, occupied }, w) {
+    check: Effect.fn("Wiki.requireDirectoryEmptied")(function* (view, w) {
       const path = w.path.before
       if ((w.action !== "archive" && w.action !== "merge") || path === undefined || !isReadme(path))
         return
+      if (yield* isCascadeArchivedRedirect(view, w)) return
       const dir = posix.dirname(path)
-      const after = yield* occupied
+      const after = yield* view.occupied
       if (
         [...after].some(
           ([id, other]) => id !== w.resourceId && isReadme(other) && posix.dirname(other) === dir
         )
       )
         return
-      const child = (yield* snapshot).wholeSet.find((r) => {
+      const child = (yield* view.snapshot).wholeSet.find((r) => {
         if (r.page.pageId === w.resourceId || r.page.lifecycle !== WIKI_PAGE_LIFECYCLE.active)
           return false
         const target = after.get(r.page.pageId)
@@ -292,10 +334,13 @@ const COMMIT_RULES: ReadonlyArray<CommitRule> = [
     })
   },
   {
-    check: Effect.fn("Wiki.requireRedirectTargetKept")(function* ({ snapshot }, w) {
+    check: Effect.fn("Wiki.requireRedirectTargetKept")(function* ({ snapshot, archivedIds }, w) {
       if (w.action !== "archive") return
-      const broken = brokenRedirect(
-        (yield* snapshot).wholeSet.filter((r) => r.page.pageId !== w.resourceId)
+      const { wholeSet } = yield* snapshot
+      const remaining = wholeSet.filter((r) => !archivedIds.has(r.page.pageId))
+      if (brokenRedirect(remaining) === undefined) return
+      const broken = incomingRedirects(wholeSet, new Set([w.resourceId])).find(
+        (r) => !archivedIds.has(r.page.pageId)
       )
       if (broken !== undefined)
         return yield* wikiError(
@@ -370,10 +415,11 @@ const COMMIT_RULES: ReadonlyArray<CommitRule> = [
   },
   {
     binds: isUpkeep,
-    check: Effect.fn("Wiki.requireNotRecord")(function* ({ folders }, w) {
+    check: Effect.fn("Wiki.requireNotRecord")(function* (view, w) {
+      if (yield* isCascadeArchivedRedirect(view, w)) return
       for (const path of [w.path.before, w.path.after]) {
         if (path === undefined) continue
-        const kind = pageKind(yield* folders, path)
+        const kind = pageKind(yield* view.folders, path)
         if (kind.kind === PAGE_KIND.knowledge) continue
         return yield* ruleError(
           "records",
@@ -396,13 +442,13 @@ const COMMIT_RULES: ReadonlyArray<CommitRule> = [
   },
   {
     binds: isAutomatedOrigin,
-    check: Effect.fn("Wiki.requireAutomatedRecordWrite")(function* ({ origin, folders }, w) {
+    check: Effect.fn("Wiki.requireAutomatedRecordWrite")(function* (view, w) {
       if (w.action === "create" || w.action === "new_page" || w.action === "publish") {
         if (w.before !== null || w.path.after === undefined) return
-        const producer = producingAutomation(yield* folders, w.path.after)
+        const producer = producingAutomation(yield* view.folders, w.path.after)
         if (
           producer !== undefined &&
-          !(w.action === WIKI_PAGE_ACTION.publish && isProducer(origin, producer))
+          !(w.action === WIKI_PAGE_ACTION.publish && isProducer(view.origin, producer))
         )
           return yield* ruleError(
             "records",
@@ -414,7 +460,8 @@ const COMMIT_RULES: ReadonlyArray<CommitRule> = [
         (w.action === "move" || w.action === "archive" || w.action === "merge") &&
         w.path.before !== undefined
       ) {
-        const producer = producingAutomation(yield* folders, w.path.before)
+        if (yield* isCascadeArchivedRedirect(view, w)) return
+        const producer = producingAutomation(yield* view.folders, w.path.before)
         if (producer !== undefined)
           return yield* ruleError(
             "records",
@@ -425,14 +472,15 @@ const COMMIT_RULES: ReadonlyArray<CommitRule> = [
   },
   {
     binds: isAutomatedOrigin,
-    check: Effect.fn("Wiki.requireAutomatedRetirement")(function* ({ repository }, w) {
+    check: Effect.fn("Wiki.requireAutomatedRetirement")(function* (view, w) {
       if ((w.action !== "archive" && w.action !== "merge") || w.path.before === undefined) return
+      if (yield* isCascadeArchivedRedirect(view, w)) return
       if (posix.dirname(w.path.before) === PATH_SEGMENT.current)
         return yield* ruleError(
           "retire",
           `${w.path.before} is at the Memory root. An Automation run does not archive or merge it. Nothing was saved.`
         )
-      if (w.action === "merge" && (yield* wasUnmerged(repository, w.resourceId)))
+      if (w.action === "merge" && (yield* wasUnmerged(view.repository, w.resourceId)))
         return yield* ruleError(
           "retire",
           `${w.path.before} was merged before and then restored, so it stays its own page. Leave it.`
@@ -521,6 +569,9 @@ export const requireCommitRules = Effect.fn("Wiki.requireCommitRules")(function*
     folders: yield* Effect.cached(currentRecordFolders(repository, active)),
     occupied: yield* Effect.cached(
       active.pipe(Effect.map((list) => occupiedAfter(list, resolved)))
+    ),
+    archivedIds: new Set(
+      resolved.filter((w) => w.action === WIKI_PAGE_ACTION.archive).map((w) => w.resourceId)
     ),
     sameCommitDirs: new Set(
       resolved

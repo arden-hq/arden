@@ -18,8 +18,8 @@ import {
   recordFolders,
   type RecordFolders
 } from "./collections.js"
-import { archivePage, commitWiki } from "./commit.js"
-import type { WikiCommitPoint } from "./commit-write-types.js"
+import { archiveWithRedirects, commitWiki } from "./commit.js"
+import { cascadeArchivePage, type WikiCommitPoint } from "./commit-write-types.js"
 import { isContentStepOrigin } from "./content-steps.js"
 import { mapRev, wikiError, type WikiError } from "./errors.js"
 import { renderWikiHygieneBrief, scanWikiHygiene } from "./lint.js"
@@ -46,6 +46,7 @@ const MAX_DIFF_BYTES = 16 * 1_024
 const MAX_BRIEF_BYTES = 96 * 1_024
 const MAX_RELATED_PAGES = 20
 const MAX_SWEEP_BATCH = 50
+const MAX_REDIRECT_SWEEP_BATCH = 200
 const MAX_CURRENT_PAGE_BYTES = 2 * 1_024 * 1_024
 const MAX_CURRENT_WIKI_BYTES = 32 * 1_024 * 1_024
 const STORAGE_METADATA =
@@ -282,17 +283,33 @@ export const makeWikiMaintenanceMethods = (
       if (yield* touchedByOwner(resource.resourceId)) continue
       targets.push(resource)
     }
-    if (targets.length === 0) return { archived: 0, head: baseHead }
+    const baseWrites = archiveWithRedirects(snapshot.wholeSet, targets)
+    const alreadyArchived = new Set(baseWrites.map((write) => write.operation.resourceId))
+    const redirectById = new Map(
+      snapshot.pages
+        .filter((r) => r.page.lifecycle === WIKI_PAGE_LIFECYCLE.redirect)
+        .map((r) => [r.page.pageId, r.resource] as const)
+    )
+    const staleRedirectWrites = report.staleRedirects
+      .filter((r) => !alreadyArchived.has(r.pageId) && !spacePageIds.has(r.pageId))
+      .slice(0, MAX_REDIRECT_SWEEP_BATCH)
+      .flatMap((r) => {
+        const resource = redirectById.get(r.pageId)
+        return resource === undefined ? [] : [cascadeArchivePage(resource)]
+      })
+    const writes = [...baseWrites, ...staleRedirectWrites]
+    if (writes.length === 0) return { archived: 0, head: baseHead }
+    const archivedCount = targets.length + staleRedirectWrites.length
     const committed = yield* commitWiki(
       options.commitPoint,
       {
         actor: "system:wiki_retention",
         origin: { kind: "system", name: "wiki.retention" },
         authority: GLOBAL_WIKI_LOCATION_AUTHORITY,
-        reason: `Archive ${targets.length} duplicate or retention-expired record page(s)`,
+        reason: `Archive ${archivedCount} retention-expired record or stale redirect page(s)`,
         expectedRevision: baseHead
       },
-      targets.map((resource) => archivePage(resource))
+      writes
     ).pipe(
       Effect.mapError((cause) =>
         wikiError("archive", "conflict", "Could not archive retention-expired pages", { cause })
@@ -300,7 +317,7 @@ export const makeWikiMaintenanceMethods = (
     )
     historyCache = undefined
     snapshotCache = undefined
-    return { archived: targets.length, head: committed.commit.commitId }
+    return { archived: archivedCount, head: committed.commit.commitId }
   })
 
   return {

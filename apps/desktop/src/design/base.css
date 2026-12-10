@@ -390,10 +390,10 @@
 
   --tabs-dur: var(--motion-base);
   --ease-in-out: ease-in-out;
-  --icon-swap-dur: var(--motion-sheet);
+  --icon-swap-dur: var(--motion-base);
   --icon-swap-blur: var(--motion-blur-icon-swap);
   --icon-swap-start-scale: var(--motion-scale-icon-swap-start);
-  --icon-swap-ease: var(--ease-in-out);
+  --icon-swap-ease: var(--smooth-out);
   --focus-color: light-dark(#595966, #767887);
   --focus-ring: 0 0 0 2px var(--paper), 0 0 0 4px var(--focus-color);
   --focus-ring-inset: inset 0 0 0 2px var(--focus-color);

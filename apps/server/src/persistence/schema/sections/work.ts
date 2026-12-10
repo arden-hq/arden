@@ -87,8 +87,6 @@ export const workSchemaSection = {
       created_by TEXT,
       body TEXT,
       seq INTEGER,
-      block_count INTEGER NOT NULL DEFAULT 0,
-      last_block_reason TEXT,
       capture TEXT NOT NULL DEFAULT '{"basis":"unrecorded","reason":null}' CHECK(json_valid(capture)),
       generation INTEGER NOT NULL DEFAULT 0 CHECK(generation >= 0),
       continuation_context TEXT, origin_message_id TEXT, original_body TEXT,
