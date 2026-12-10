@@ -38,7 +38,7 @@ import {
   ChatHistory,
   encodeSnapshotJson,
   snapshotJsonBytes,
-  type HistoryRead
+  type WireHistoryRead
 } from "./history.js"
 import type { ChatHistoryFailure } from "./history-errors.js"
 import {
@@ -54,6 +54,7 @@ const RESUME_SNAPSHOT_CAPACITY_BYTES = 8 * 1024 * 1024
 const RESUME_SNAPSHOT_CAPACITY_EVENTS = 4_096
 const RESUME_REPLAY_PAGE_SIZE = 1_000
 const RESUME_HISTORY_CAPACITY_BYTES = RESUME_SNAPSHOT_CAPACITY_BYTES / 2
+const RESUME_CONTEXT_BUDGET_RESERVE_BYTES = 1024
 const RESUME_HISTORY = { limit: 100, window: { kind: HISTORY_WINDOW.latest } } as const
 
 export class ChatStreamError extends Schema.TaggedError<ChatStreamError>()("ChatStreamError", {
@@ -148,7 +149,11 @@ type ResumeProjection =
     }
 
 type DurableResumeRange =
-  | { readonly kind: "complete"; readonly records: ReadonlyArray<SessionEventRecord> }
+  | {
+      readonly kind: "complete"
+      readonly records: ReadonlyArray<SessionEventRecord>
+      readonly bytes: number
+    }
   | { readonly kind: "overflow" }
 
 interface ResumeSnapshotBudget {
@@ -167,7 +172,7 @@ type ResumeRead =
     }
   | {
       readonly kind: "complete"
-      readonly history: HistoryRead
+      readonly history: WireHistoryRead
       readonly appliedSequence: number
       readonly checkpointSequence: number
       readonly active: ReadonlyArray<SessionEventRecord>
@@ -427,9 +432,8 @@ const readResume = Effect.fn("ChatEventStream.readResume")(function* (input: {
   timer?.mark("resume_capture_queue")
   const loaded = yield* input.history.read({ sessionId, ...RESUME_HISTORY })
   timer?.mark("resume_history")
-  const history = boundConversationWindow(loaded.history, RESUME_HISTORY_CAPACITY_BYTES)
-  const checkpointSequence = history.runtime.checkpoint_seq
-  const appliedSequence = history.runtime.latest_event_seq
+  const checkpointSequence = loaded.history.runtime.checkpoint_seq
+  const appliedSequence = loaded.history.runtime.latest_event_seq
   const active = yield* events.activeProjection({
     sessionId,
     afterSequence: checkpointSequence,
@@ -458,18 +462,18 @@ const readResume = Effect.fn("ChatEventStream.readResume")(function* (input: {
   }
 
   const projectedActive = active.records.map(eventRecordToProjectionEvent)
-  const initialBytes = snapshotJsonBytes(history) + snapshotJsonBytes(projectedActive)
+  const activeAndEnvelopeBytes = snapshotEnvelopeBytes(sessionId, appliedSequence, projectedActive)
   timer?.mark("resume_initial_projection")
   if (
     projectedActive.length > RESUME_SNAPSHOT_CAPACITY_EVENTS ||
-    initialBytes > RESUME_SNAPSHOT_CAPACITY_BYTES
+    activeAndEnvelopeBytes > RESUME_SNAPSHOT_CAPACITY_BYTES
   ) {
     return {
       kind: "overflow",
       result: "initial_budget_overflow",
       checkpointSequence,
       activeEventCount: active.records.length,
-      initialSnapshotBytes: initialBytes
+      initialSnapshotBytes: activeAndEnvelopeBytes
     }
   }
 
@@ -479,7 +483,7 @@ const readResume = Effect.fn("ChatEventStream.readResume")(function* (input: {
     afterSequence: checkpointSequence,
     throughSequence: appliedSequence,
     budget: {
-      bytes: initialBytes,
+      bytes: activeAndEnvelopeBytes,
       eventCount: projectedActive.length,
       occupiedSequences: new Set(active.records.map((record) => record.sequence))
     }
@@ -491,7 +495,22 @@ const readResume = Effect.fn("ChatEventStream.readResume")(function* (input: {
       result: "durable_overflow",
       checkpointSequence,
       activeEventCount: active.records.length,
-      initialSnapshotBytes: initialBytes
+      initialSnapshotBytes: activeAndEnvelopeBytes
+    }
+  }
+  const historyCapacity = Math.min(
+    RESUME_HISTORY_CAPACITY_BYTES,
+    Math.max(0, RESUME_SNAPSHOT_CAPACITY_BYTES - durable.bytes)
+  )
+  const history = boundConversationWindow(loaded.history, historyCapacity)
+  const totalBytes = snapshotJsonBytes(history) + durable.bytes
+  if (totalBytes > RESUME_SNAPSHOT_CAPACITY_BYTES) {
+    return {
+      kind: "overflow",
+      result: "initial_budget_overflow",
+      checkpointSequence,
+      activeEventCount: active.records.length,
+      initialSnapshotBytes: totalBytes
     }
   }
   return {
@@ -547,8 +566,27 @@ const readDurableRange = Effect.fn("ChatEventStream.readDurableRange")(function*
     }
     cursor = next
   }
-  return { kind: "complete", records }
+  return { kind: "complete", records, bytes }
 })
+
+const snapshotEnvelopeBytes = (
+  sessionId: string,
+  appliedSequence: number,
+  activeEvents: ReadonlyArray<SnapshotProjectionEvent>
+): number =>
+  snapshotJsonBytes({
+    type: "stream_snapshot",
+    session_id: sessionId,
+    seq: appliedSequence,
+    snapshot: {
+      version: 1,
+      applied_seq: appliedSequence,
+      history: {},
+      active_events: activeEvents
+    }
+  }) -
+  2 +
+  RESUME_CONTEXT_BUDGET_RESERVE_BYTES
 
 const chatEventFrame = (record: SessionEventRecord) => ({
   session_id: record.sessionId,

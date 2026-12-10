@@ -453,8 +453,8 @@ export const projectMessages = Effect.fn("ChatHistory.projectMessages")(function
   resultMetadata: ReadonlyMap<string, ToolExecutionResultMetadata>,
   surface: Surface,
   options: MessageSources
-): Effect.fn.Return<HistoryResponse["messages"], never> {
-  const messages: Array<HistoryResponse["messages"][number]> = []
+): Effect.fn.Return<ReadonlyArray<HistoryMessage>, never> {
+  const messages: Array<HistoryMessage> = []
   for (const record of records) {
     const projected = projectMessage(
       record,

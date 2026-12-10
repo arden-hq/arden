@@ -16,8 +16,7 @@ import {
   chatDecoders,
   chatRequests,
   chatRoutes,
-  type HistoryMessage,
-  type HistoryResponse
+  type HistoryMessage
 } from "@arden-hq/protocol/chat"
 import { LOCAL_CAPABILITY_HEADER } from "@arden-hq/protocol/daemon"
 import { mobileDecoders, mobileRoutes } from "@arden-hq/protocol/mobile"
@@ -30,6 +29,7 @@ import { expect, it } from "vitest"
 import {
   snapshotJsonBytes,
   stripHistoryRawMessages,
+  type FullHistoryResponse,
   type HistoryRows
 } from "../src/chat/history.js"
 import { projectHistoryTranscript } from "../src/chat/transcript-history.js"
@@ -83,12 +83,13 @@ it("strips raw arrays on GET /session/history while keeping mobile in-process hi
         { headers }
       )
       expect(httpResponse.status).toBe(200)
-      const history = chatDecoders.history(await httpResponse.json())
-      expect(history.messages).toEqual([])
+      const rawBody: unknown = await httpResponse.json()
+      expect(typeof rawBody === "object" && rawBody !== null && "messages" in rawBody).toBe(false)
+      const history = chatDecoders.history(rawBody)
       expect(history.active_work_tail.kind).toBe(ACTIVE_WORK.running)
       if (history.active_work_tail.kind === ACTIVE_WORK.running) {
         expect(history.active_work_tail.work.turn_id.length).toBeGreaterThan(0)
-        expect(history.active_work_tail.work.messages).toEqual([])
+        expect("messages" in history.active_work_tail.work).toBe(false)
       }
       expect(
         history.transcript.rows.find((row) => row.role === TRANSCRIPT_ROLE.user)
@@ -174,7 +175,7 @@ it("reduces a 60-message history payload by roughly half when raw arrays are str
     },
     turn_shells: []
   }
-  const unstripped: HistoryResponse = {
+  const unstripped: FullHistoryResponse = {
     ...base,
     transcript: projectHistoryTranscript(base),
     context_budget: {
@@ -188,7 +189,7 @@ it("reduces a 60-message history payload by roughly half when raw arrays are str
   const beforeBytes = snapshotJsonBytes(unstripped)
   const afterBytes = snapshotJsonBytes(stripped)
   const reduction = (beforeBytes - afterBytes) / beforeBytes
-  expect(stripped.messages).toEqual([])
+  expect("messages" in stripped).toBe(false)
   expect(stripped.transcript.rows).toHaveLength(60)
   expect(reduction).toBeGreaterThanOrEqual(0.45)
 })

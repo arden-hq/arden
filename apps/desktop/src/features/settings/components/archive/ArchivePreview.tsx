@@ -56,7 +56,7 @@ function rowTextOf(row: TranscriptRow): string {
   if (row.role === TRANSCRIPT_ROLE.assistant) {
     return stripCitationMarkers(row.content).trim();
   }
-  if (row.role === TRANSCRIPT_ROLE.user) {
+  if (row.role === TRANSCRIPT_ROLE.user || row.role === TRANSCRIPT_ROLE.automation) {
     const { text } = splitAttachedFiles(row.content);
     return text.trim() || row.content.trim();
   }
@@ -183,7 +183,9 @@ function ArchivedChatPreview({
 
   const visibleRows = allRows.filter(
     (row) =>
-      (row.role === TRANSCRIPT_ROLE.user || row.role === TRANSCRIPT_ROLE.assistant) &&
+      (row.role === TRANSCRIPT_ROLE.user ||
+        row.role === TRANSCRIPT_ROLE.automation ||
+        row.role === TRANSCRIPT_ROLE.assistant) &&
       rowTextOf(row).length > 0
   );
 

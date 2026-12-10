@@ -1,9 +1,11 @@
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
 import {
   ACTIVE_WORK,
   CANONICAL_TURN_WORK,
+  CONTEXT_BLOCK,
   CONTEXT_LIMIT,
   CONTEXT_MODEL,
+  CONTEXT_TEXT,
   FORWARDED_FROM,
   MESSAGE_CLIENT,
   PAGE_BOUNDS,
@@ -11,8 +13,7 @@ import {
   RUNTIME_RUN,
   SENT_FROM,
   STEER_STAMP,
-  type HistoryMessage,
-  type HistoryResponse
+  type HistoryMessage
 } from "@arden-hq/protocol/chat"
 import { RUN_STATUS } from "@arden-hq/protocol/runs"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
@@ -20,13 +21,14 @@ import {
   boundConversationWindow,
   snapshotJsonBytes,
   stripHistoryRawMessages,
+  type FullHistoryResponse,
   type HistoryRows
 } from "../src/chat/history.js"
 import { projectHistoryTranscript } from "../src/chat/transcript-history.js"
 
 const CAPACITY = 4 * 1024 * 1024
 
-const userMessage = (index: number, size = 60_000): HistoryMessage => ({
+const userMessage = (index: number, size = 60_000, hiddenContextSize = 0): HistoryMessage => ({
   message_id: `m${index}`,
   turn_id: `m${index}`,
   role: ROLE.user,
@@ -35,7 +37,16 @@ const userMessage = (index: number, size = 60_000): HistoryMessage => ({
   created_at: "2026-01-01T00:00:01.000Z",
   client: { kind: MESSAGE_CLIENT.untracked },
   applied: { kind: STEER_STAMP.unstamped },
-  context: [],
+  context:
+    hiddenContextSize > 0
+      ? [
+          {
+            kind: CONTEXT_BLOCK.text,
+            text_kind: CONTEXT_TEXT.attachment,
+            content: "c".repeat(hiddenContextSize)
+          }
+        ]
+      : [],
   reply_to: [],
   compact: false,
   images: [],
@@ -44,9 +55,11 @@ const userMessage = (index: number, size = 60_000): HistoryMessage => ({
   forwarded_from: { kind: FORWARDED_FROM.original }
 })
 
-const largeHistory = (): HistoryRows => {
+const historyFromMessages = (messages: ReadonlyArray<HistoryMessage>): HistoryRows => {
+  const firstId = messages[0]?.message_id ?? ""
+  const lastId = messages.at(-1)?.message_id ?? ""
   const base: Omit<HistoryRows, "transcript"> = {
-    messages: Array.from({ length: 100 }, (_, index) => userMessage(index)),
+    messages,
     active_work_tail: { kind: ACTIVE_WORK.idle },
     runtime: {
       session_id: "s",
@@ -60,24 +73,46 @@ const largeHistory = (): HistoryRows => {
     page: {
       has_more_before: false,
       has_more_after: false,
-      bounds: { kind: PAGE_BOUNDS.bounded, before: "m0", after: "m99" }
+      bounds: { kind: PAGE_BOUNDS.bounded, before: firstId, after: lastId }
     },
     turn_shells: []
   }
   return { ...base, transcript: projectHistoryTranscript(base) }
 }
 
+const largeHistory = (): HistoryRows =>
+  historyFromMessages(Array.from({ length: 100 }, (_, index) => userMessage(index)))
+
 it("budgets against stripped payloads and retains over 60 messages under 4 MiB", () => {
   const history = largeHistory()
   const bounded = boundConversationWindow(history, CAPACITY)
   expect(snapshotJsonBytes(bounded)).toBeLessThanOrEqual(CAPACITY)
-  expect(bounded.messages).toEqual([])
+  expect("messages" in bounded).toBe(false)
   expect(bounded.transcript.rows.length).toBeGreaterThan(60)
   expect(bounded.transcript.rows.at(-1)?.id).toBe("m99")
   expect(bounded.page.has_more_before).toBe(true)
 })
 
-it("stripHistoryRawMessages empties raw arrays while preserving turn_id, metadata, and transcript", () => {
+it("converges in O(log N) reprojections on mixed context-heavy and visible-heavy histories", async () => {
+  const mixedMessages = Array.from({ length: 100 }, (_, index) =>
+    index < 50 ? userMessage(index, 20, 80_000) : userMessage(index, 120_000, 0)
+  )
+  const history = historyFromMessages(mixedMessages)
+  const transcriptHistory = await import("../src/chat/transcript-history.js")
+  const spy = vi.spyOn(transcriptHistory, "projectHistoryTranscript")
+  try {
+    const bounded = boundConversationWindow(history, CAPACITY)
+    expect(snapshotJsonBytes(bounded)).toBeLessThanOrEqual(CAPACITY)
+    expect("messages" in bounded).toBe(false)
+    expect(bounded.page.has_more_before).toBe(true)
+    expect(bounded.transcript.rows.at(-1)?.id).toBe("m99")
+    expect(spy.mock.calls.length).toBeLessThanOrEqual(8)
+  } finally {
+    spy.mockRestore()
+  }
+})
+
+it("stripHistoryRawMessages omits raw arrays while preserving turn_id, metadata, and transcript", () => {
   const workMessage = userMessage(1, 200)
   const base: Omit<HistoryRows, "transcript"> = {
     messages: [userMessage(0, 200)],
@@ -118,7 +153,7 @@ it("stripHistoryRawMessages empties raw arrays while preserving turn_id, metadat
     },
     turn_shells: []
   }
-  const response: HistoryResponse = {
+  const response: FullHistoryResponse = {
     ...base,
     transcript: projectHistoryTranscript(base),
     context_budget: {
@@ -129,11 +164,11 @@ it("stripHistoryRawMessages empties raw arrays while preserving turn_id, metadat
     }
   }
   const stripped = stripHistoryRawMessages(response)
-  expect(stripped.messages).toEqual([])
+  expect("messages" in stripped).toBe(false)
   expect(stripped.active_work_tail.kind).toBe(ACTIVE_WORK.running)
   if (stripped.active_work_tail.kind === ACTIVE_WORK.running) {
     expect(stripped.active_work_tail.work.turn_id).toBe("m0")
-    expect(stripped.active_work_tail.work.messages).toEqual([])
+    expect("messages" in stripped.active_work_tail.work).toBe(false)
   }
   expect(stripped.transcript).toEqual(response.transcript)
   expect(stripped.page).toEqual(response.page)
@@ -142,10 +177,10 @@ it("stripHistoryRawMessages empties raw arrays while preserving turn_id, metadat
   expect(stripped.context_budget).toEqual(response.context_budget)
 
   const bounded = boundConversationWindow(response, CAPACITY)
-  expect(bounded.messages).toEqual([])
+  expect("messages" in bounded).toBe(false)
   expect(bounded.active_work_tail.kind).toBe(ACTIVE_WORK.running)
   if (bounded.active_work_tail.kind === ACTIVE_WORK.running) {
     expect(bounded.active_work_tail.work.turn_id).toBe("m0")
-    expect(bounded.active_work_tail.work.messages).toEqual([])
+    expect("messages" in bounded.active_work_tail.work).toBe(false)
   }
 })

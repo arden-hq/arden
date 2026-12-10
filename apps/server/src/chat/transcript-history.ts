@@ -1,4 +1,5 @@
 import {
+  ACTIVE_WORK,
   PAGE_BOUNDS,
   RUN_FAILURE_TEXT,
   RUNTIME_RUN,
@@ -7,8 +8,10 @@ import {
   isRetryableRunFailure,
   runFailureText,
   type CanonicalTranscript,
+  type HistoryMessage,
   type HistoryResponse,
-  type TranscriptRow
+  type TranscriptRow,
+  type TurnWorkResponse
 } from "@arden-hq/protocol/chat"
 import { isForegroundRunStatus } from "@arden-hq/protocol/runs"
 import { mergeSourceRefs } from "./transcript-extensions.js"
@@ -74,12 +77,16 @@ function dedupeAndMergeActivityRows(
   }
 }
 
-export function projectHistoryTranscript(
-  history: Pick<
-    HistoryResponse,
-    "messages" | "active_work_tail" | "runtime" | "page" | "turn_shells"
-  >
-): CanonicalTranscript {
+export type RawActiveWork =
+  | { readonly kind: typeof ACTIVE_WORK.idle }
+  | { readonly kind: typeof ACTIVE_WORK.running; readonly work: TurnWorkResponse }
+
+export type HistoryTranscriptInput = Pick<HistoryResponse, "runtime" | "page" | "turn_shells"> & {
+  readonly messages: ReadonlyArray<HistoryMessage>
+  readonly active_work_tail: RawActiveWork
+}
+
+export function projectHistoryTranscript(history: HistoryTranscriptInput): CanonicalTranscript {
   const isNewestPage = !history.page.has_more_after
   const activeRun =
     history.runtime.active_run.kind === RUNTIME_RUN.active

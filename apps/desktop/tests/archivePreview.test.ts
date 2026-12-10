@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { TRANSCRIPT_ROLE, type TranscriptRow } from "@arden-hq/protocol/chat";
 import {
@@ -13,10 +13,14 @@ import {
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 
-const ORIGINAL_FETCH = globalThis.fetch;
 const historyReplies = new Map<string, unknown>();
+let originalFetch: typeof globalThis.fetch;
+let originalActEnvironment: unknown;
 
-beforeAll(() => {
+beforeEach(() => {
+  originalFetch = globalThis.fetch;
+  originalActEnvironment = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  historyReplies.clear();
   GlobalRegistrator.register({ url: "http://localhost" });
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
   Reflect.set(window, "ardenDesktop", {
@@ -46,8 +50,14 @@ beforeAll(() => {
   });
 });
 
-afterAll(async () => {
-  globalThis.fetch = ORIGINAL_FETCH;
+afterEach(async () => {
+  historyReplies.clear();
+  globalThis.fetch = originalFetch;
+  if (originalActEnvironment === undefined) {
+    Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  } else {
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", originalActEnvironment);
+  }
   Reflect.deleteProperty(window, "ardenDesktop");
   await GlobalRegistrator.unregister();
 });
@@ -77,6 +87,31 @@ function userRow(id: string, content: string): TranscriptRow {
     fromChat: null,
     forwardedFrom: null,
     turnShell: false
+  };
+}
+
+function automationRow(id: string, name: string, prompt: string): TranscriptRow {
+  return {
+    id,
+    content: prompt,
+    turnId: id,
+    sourceIndex: 1,
+    sourcePartIndex: null,
+    sourceMessageId: id,
+    turn: null,
+    suppressEntryMotion: true,
+    role: TRANSCRIPT_ROLE.automation,
+    replyTo: null,
+    sentFrom: null,
+    images: [],
+    sender: null,
+    startsTurn: true,
+    automation: {
+      taskId: "auto-1",
+      name,
+      prompt,
+      contextMode: "fresh"
+    }
   };
 }
 
@@ -122,7 +157,6 @@ function historyPayload(
   }
 ) {
   return {
-    messages: [],
     active_work_tail: { kind: "idle" },
     runtime: {
       session_id: "arch-1",
@@ -207,39 +241,91 @@ test("ArchivePreview renders user and assistant rows from transcript.rows and pa
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () => {
-    root.render(
-      createElement(ArchivePreview, {
-        target: { kind: "chat", session: archivedSession },
-        spaceNames: new Map(),
-        archivedChats: [archivedSession],
-        onBack: () => {},
-        onOpenTarget: () => {}
-      })
+  try {
+    await act(async () => {
+      root.render(
+        createElement(ArchivePreview, {
+          target: { kind: "chat", session: archivedSession },
+          spaceNames: new Map(),
+          archivedChats: [archivedSession],
+          onBack: () => {},
+          onOpenTarget: () => {}
+        })
+      );
+    });
+    await waitFor(() => (host.textContent ?? "").includes("Latest question"));
+
+    expect(host.textContent).toContain("Latest question");
+    expect(host.textContent).toContain("Latest answer");
+    expect(host.textContent).not.toContain("Hidden internal reasoning");
+    expect(host.textContent).not.toContain("Attached: /tmp/report.pdf");
+    expect(host.textContent).not.toContain("turn1search0");
+
+    const loadEarlierButton = [...host.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Load earlier messages")
     );
-  });
-  await waitFor(() => (host.textContent ?? "").includes("Latest question"));
+    expect(loadEarlierButton).toBeDefined();
+    await act(async () => {
+      loadEarlierButton?.click();
+    });
+    await waitFor(() => (host.textContent ?? "").includes("Earlier question"));
 
-  expect(host.textContent).toContain("Latest question");
-  expect(host.textContent).toContain("Latest answer");
-  expect(host.textContent).not.toContain("Hidden internal reasoning");
-  expect(host.textContent).not.toContain("Attached: /tmp/report.pdf");
-  expect(host.textContent).not.toContain("turn1search0");
+    const text = host.textContent ?? "";
+    expect(text).toContain("Earlier question");
+    expect(text).toContain("Earlier answer");
+    expect(text.indexOf("Earlier question")).toBeLessThan(text.indexOf("Latest question"));
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    queryClient.clear();
+  }
+});
 
-  const loadEarlierButton = [...host.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("Load earlier messages")
+test("ArchivePreview renders server-projected automation rows from transcript.rows", async () => {
+  historyReplies.set(
+    "latest",
+    historyPayload(
+      [
+        automationRow("auto-turn-1", "Morning digest", "Summarize overnight inbox activity"),
+        assistantRow("auto-reply-1", "Three urgent items arrived overnight.")
+      ],
+      {
+        has_more_before: false,
+        bounds: { kind: "bounded", before: "auto-turn-1", after: "auto-reply-1" }
+      }
+    )
   );
-  expect(loadEarlierButton).toBeDefined();
-  await act(async () => {
-    loadEarlierButton?.click();
-  });
-  await waitFor(() => (host.textContent ?? "").includes("Earlier question"));
 
-  const text = host.textContent ?? "";
-  expect(text).toContain("Earlier question");
-  expect(text).toContain("Earlier answer");
-  expect(text.indexOf("Earlier question")).toBeLessThan(text.indexOf("Latest question"));
+  const { ArchivePreview } = await import("@/features/settings/components/archive/ArchivePreview");
+  const { queryClient } = await import("@/lib/data/queryClient");
+  queryClient.clear();
 
-  await act(async () => root.unmount());
-  host.remove();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => {
+      root.render(
+        createElement(ArchivePreview, {
+          target: { kind: "chat", session: archivedSession },
+          spaceNames: new Map(),
+          archivedChats: [archivedSession],
+          onBack: () => {},
+          onOpenTarget: () => {}
+        })
+      );
+    });
+    await waitFor(() => (host.textContent ?? "").includes("Summarize overnight inbox activity"));
+
+    const text = host.textContent ?? "";
+    expect(text).toContain("Summarize overnight inbox activity");
+    expect(text).toContain("Three urgent items arrived overnight.");
+    expect(text.indexOf("Summarize overnight inbox activity")).toBeLessThan(
+      text.indexOf("Three urgent items arrived overnight.")
+    );
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    queryClient.clear();
+  }
 });
