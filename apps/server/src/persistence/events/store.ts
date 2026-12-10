@@ -34,6 +34,7 @@ export interface ReadChatEventPage {
   readonly throughSequence: number
   readonly limit: number
   readonly capacityBytes?: number
+  readonly excludeSequences?: ReadonlySet<number>
 }
 
 export type ChatEventDelivery =

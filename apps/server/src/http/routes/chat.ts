@@ -63,7 +63,7 @@ import { DECISION_DELIVERY } from "@arden-hq/protocol/runs"
 import { grantedOnlyInTheApp } from "@arden-hq/protocol/tools"
 import { Effect, Option, Schema } from "effect"
 import { ChatEventStream } from "../../chat/events.js"
-import { ChatHistory } from "../../chat/history.js"
+import { ChatHistory, stripHistoryRawMessages } from "../../chat/history.js"
 import {
   ChatHistoryInvalidCursor,
   ChatSessionNotFound,
@@ -626,11 +626,13 @@ export const chatRoutes = defineRoutes(
       { success: HistoryResponseSchema, query: HistoryQuerySchema },
       ({ query }, { history, mapHistory }) =>
         mapHistory("Chat history failed", { sessionId: query.session_id })(
-          history.get({
-            sessionId: query.session_id,
-            limit: query.limit,
-            window: historyWindow(query)
-          })
+          history
+            .get({
+              sessionId: query.session_id,
+              limit: query.limit,
+              window: historyWindow(query)
+            })
+            .pipe(Effect.map(stripHistoryRawMessages))
         )
     ),
     r.get(

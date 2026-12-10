@@ -55,6 +55,9 @@ import type { RunProgressRecord } from "../persistence/runs/queries.js"
 import { addLinkKeys, ardenPlace, newLinkKeys, placeHome, type PhoneHome } from "./places.js"
 
 type Page = Pick<MobileConversation, "items" | "live" | "before" | "latest_event_seq">
+type MobileConversationHistory = Pick<HistoryResponse, "runtime" | "page"> & {
+  readonly messages: ReadonlyArray<HistoryMessage>
+}
 
 export interface ConversationLookups {
   readonly sessionIds: ReadonlyMap<string, string>
@@ -76,7 +79,7 @@ export function conversationPage({
     names: new Map()
   }
 }: {
-  readonly history: HistoryResponse
+  readonly history: MobileConversationHistory
   readonly progress: RunProgressRecord | undefined
   readonly lookups?: ConversationLookups
 }): Page {
@@ -114,7 +117,7 @@ export function conversationPage({
   }
 }
 
-export function conversationLookupKeys(history: HistoryResponse): {
+export function conversationLookupKeys(history: MobileConversationHistory): {
   readonly refs: ReadonlyArray<string>
   readonly taskIds: ReadonlyArray<string>
   readonly spaceKeys: ReadonlyArray<string>

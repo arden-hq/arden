@@ -6,7 +6,7 @@ import type {
   StreamOverflowEvent,
   StreamSnapshotEvent
 } from "@arden-hq/protocol"
-import { ACTIVE_WORK, HISTORY_WINDOW, type HistoryResponse } from "@arden-hq/protocol/chat"
+import { HISTORY_WINDOW, type HistoryResponse } from "@arden-hq/protocol/chat"
 import { errorMessage } from "@arden-hq/std/errors"
 import { randomUUID } from "node:crypto"
 import {
@@ -38,6 +38,7 @@ import {
   ChatHistory,
   encodeSnapshotJson,
   snapshotJsonBytes,
+  stripHistoryRows,
   type HistoryRead
 } from "./history.js"
 import type { ChatHistoryFailure } from "./history-errors.js"
@@ -148,7 +149,11 @@ type ResumeProjection =
     }
 
 type DurableResumeRange =
-  | { readonly kind: "complete"; readonly records: ReadonlyArray<SessionEventRecord> }
+  | {
+      readonly kind: "complete"
+      readonly records: ReadonlyArray<SessionEventRecord>
+      readonly bytes: number
+    }
   | { readonly kind: "overflow" }
 
 interface ResumeSnapshotBudget {
@@ -167,7 +172,7 @@ type ResumeRead =
     }
   | {
       readonly kind: "complete"
-      readonly history: HistoryRead
+      readonly loaded: HistoryRead
       readonly appliedSequence: number
       readonly checkpointSequence: number
       readonly active: ReadonlyArray<SessionEventRecord>
@@ -384,13 +389,28 @@ const captureResumeProjection = Effect.fn("ChatEventStream.captureResumeProjecti
     return { kind: "overflow", safeCursor: captured.checkpointSequence }
   }
 
-  const history = yield* input.history.withBudget(captured.history)
   const bySequence = new Map<number, SessionEventRecord>()
   for (const record of captured.durable) bySequence.set(record.sequence, record)
   for (const record of captured.active) bySequence.set(record.sequence, record)
   const activeEvents = [...bySequence.values()]
     .sort((left, right) => left.sequence - right.sequence)
     .map(eventRecordToProjectionEvent)
+  const { context_budget: contextBudget } = yield* input.history.withBudget({
+    history: stripHistoryRows(captured.loaded.history),
+    budget: captured.loaded.budget
+  })
+  const nonHistoryBytes = snapshotEnvelopeWithBudgetBytes(
+    input.sessionId,
+    captured.appliedSequence,
+    contextBudget,
+    activeEvents
+  )
+  const historyCapacity = Math.min(
+    RESUME_HISTORY_CAPACITY_BYTES,
+    Math.max(0, RESUME_SNAPSHOT_CAPACITY_BYTES - nonHistoryBytes)
+  )
+  const bounded = boundConversationWindow(captured.loaded.history, historyCapacity)
+  const history: HistoryResponse = { ...bounded, context_budget: contextBudget }
   const encoded = encodeSnapshotJson(
     snapshotProtocolEvent(input.sessionId, captured.appliedSequence, history, activeEvents)
   )
@@ -413,18 +433,6 @@ const captureResumeProjection = Effect.fn("ChatEventStream.captureResumeProjecti
   }
 })
 
-const stripSnapshotRawMessages = (history: HistoryRead["history"]): HistoryRead["history"] => ({
-  ...history,
-  messages: [],
-  active_work_tail:
-    history.active_work_tail.kind === ACTIVE_WORK.running
-      ? {
-          ...history.active_work_tail,
-          work: { ...history.active_work_tail.work, messages: [] }
-        }
-      : history.active_work_tail
-})
-
 const readResume = Effect.fn("ChatEventStream.readResume")(function* (input: {
   readonly events: ChatEventStore["Service"]
   readonly history: ChatHistory["Service"]
@@ -439,11 +447,8 @@ const readResume = Effect.fn("ChatEventStream.readResume")(function* (input: {
   timer?.mark("resume_capture_queue")
   const loaded = yield* input.history.read({ sessionId, ...RESUME_HISTORY })
   timer?.mark("resume_history")
-  const history = stripSnapshotRawMessages(
-    boundConversationWindow(loaded.history, RESUME_HISTORY_CAPACITY_BYTES)
-  )
-  const checkpointSequence = history.runtime.checkpoint_seq
-  const appliedSequence = history.runtime.latest_event_seq
+  const checkpointSequence = loaded.history.runtime.checkpoint_seq
+  const appliedSequence = loaded.history.runtime.latest_event_seq
   const active = yield* events.activeProjection({
     sessionId,
     afterSequence: checkpointSequence,
@@ -472,18 +477,18 @@ const readResume = Effect.fn("ChatEventStream.readResume")(function* (input: {
   }
 
   const projectedActive = active.records.map(eventRecordToProjectionEvent)
-  const initialBytes = snapshotJsonBytes(history) + snapshotJsonBytes(projectedActive)
+  const activeAndEnvelopeBytes = snapshotEnvelopeBytes(sessionId, appliedSequence, projectedActive)
   timer?.mark("resume_initial_projection")
   if (
     projectedActive.length > RESUME_SNAPSHOT_CAPACITY_EVENTS ||
-    initialBytes > RESUME_SNAPSHOT_CAPACITY_BYTES
+    activeAndEnvelopeBytes > RESUME_SNAPSHOT_CAPACITY_BYTES
   ) {
     return {
       kind: "overflow",
       result: "initial_budget_overflow",
       checkpointSequence,
       activeEventCount: active.records.length,
-      initialSnapshotBytes: initialBytes
+      initialSnapshotBytes: activeAndEnvelopeBytes
     }
   }
 
@@ -493,7 +498,7 @@ const readResume = Effect.fn("ChatEventStream.readResume")(function* (input: {
     afterSequence: checkpointSequence,
     throughSequence: appliedSequence,
     budget: {
-      bytes: initialBytes,
+      bytes: activeAndEnvelopeBytes,
       eventCount: projectedActive.length,
       occupiedSequences: new Set(active.records.map((record) => record.sequence))
     }
@@ -505,12 +510,12 @@ const readResume = Effect.fn("ChatEventStream.readResume")(function* (input: {
       result: "durable_overflow",
       checkpointSequence,
       activeEventCount: active.records.length,
-      initialSnapshotBytes: initialBytes
+      initialSnapshotBytes: activeAndEnvelopeBytes
     }
   }
   return {
     kind: "complete",
-    history: { history, budget: loaded.budget },
+    loaded,
     appliedSequence,
     checkpointSequence,
     active: active.records,
@@ -536,7 +541,8 @@ const readDurableRange = Effect.fn("ChatEventStream.readDurableRange")(function*
         afterSequence: cursor,
         throughSequence: input.throughSequence,
         limit: RESUME_REPLAY_PAGE_SIZE,
-        capacityBytes: RESUME_SNAPSHOT_CAPACITY_BYTES - bytes
+        capacityBytes: RESUME_SNAPSHOT_CAPACITY_BYTES - bytes,
+        excludeSequences: input.budget.occupiedSequences
       })
       .pipe(Effect.catchTag("ChatEventPageOverflow", () => Effect.succeed(undefined)))
     if (page === undefined) return { kind: "overflow" }
@@ -561,8 +567,43 @@ const readDurableRange = Effect.fn("ChatEventStream.readDurableRange")(function*
     }
     cursor = next
   }
-  return { kind: "complete", records }
+  return { kind: "complete", records, bytes }
 })
+
+const snapshotEnvelopeBytes = (
+  sessionId: string,
+  appliedSequence: number,
+  activeEvents: ReadonlyArray<SnapshotProjectionEvent>
+): number =>
+  snapshotJsonBytes({
+    type: "stream_snapshot",
+    session_id: sessionId,
+    seq: appliedSequence,
+    snapshot: {
+      version: 1,
+      applied_seq: appliedSequence,
+      history: {},
+      active_events: activeEvents
+    }
+  }) - 2
+
+const snapshotEnvelopeWithBudgetBytes = (
+  sessionId: string,
+  appliedSequence: number,
+  contextBudget: HistoryResponse["context_budget"],
+  activeEvents: ReadonlyArray<SnapshotProjectionEvent>
+): number =>
+  snapshotJsonBytes({
+    type: "stream_snapshot",
+    session_id: sessionId,
+    seq: appliedSequence,
+    snapshot: {
+      version: 1,
+      applied_seq: appliedSequence,
+      history: { context_budget: contextBudget },
+      active_events: activeEvents
+    }
+  }) - 1
 
 const chatEventFrame = (record: SessionEventRecord) => ({
   session_id: record.sessionId,

@@ -205,14 +205,19 @@ export const TurnDetailsResponseSchema = withExtras({
 })
 export type TurnDetailsResponse = typeof TurnDetailsResponseSchema.Type
 
+const ActiveWorkTailSchema = withExtras({
+  turn_id: Schema.NonEmptyString,
+  page: HistoryPageSchema,
+  transcript: CanonicalTurnWorkSchema
+})
+
 const ActiveWorkSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(ACTIVE_WORK.idle) }),
-  Schema.Struct({ kind: Schema.Literal(ACTIVE_WORK.running), work: TurnWorkResponseSchema })
+  Schema.Struct({ kind: Schema.Literal(ACTIVE_WORK.running), work: ActiveWorkTailSchema })
 ])
 export type ActiveWork = typeof ActiveWorkSchema.Type
 
 export const HistoryResponseSchema = withExtras({
-  messages: Schema.Array(HistoryMessageSchema),
   active_work_tail: ActiveWorkSchema,
   runtime: SessionRuntimeSnapshotSchema,
   page: HistoryPageSchema,

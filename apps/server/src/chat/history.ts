@@ -11,8 +11,8 @@ import {
   TOOL_CALL_STATUS,
   TURN_ENDING,
   TURN_WORK_VIEW,
-  type ActiveWork,
   type ContextBudgetSnapshot,
+  type HistoryMessage,
   type HistoryPage,
   type HistoryResponse,
   type HistoryRouteOptions,
@@ -73,15 +73,15 @@ import {
   type StampedTranscriptMessageRecord
 } from "./history-rows.js"
 import { chatOpenTimer, logChatOpenTiming } from "./open-timing.js"
-import { projectHistoryTranscript } from "./transcript-history.js"
+import { projectHistoryTranscript, type RawActiveWork } from "./transcript-history.js"
 import { projectTurnBoundaryPositions, projectTurnWorkTranscript } from "./transcript-projection.js"
 
 const TURN_WORK_PAGE_CARRIERS = 100
 const TURN_DETAILS_PAGES = 10
 
-const IDLE_WORK: ActiveWork = { kind: ACTIVE_WORK.idle }
+const IDLE_WORK: RawActiveWork = { kind: ACTIVE_WORK.idle }
 
-const runningWork = (work: TurnWorkResponse): ActiveWork => ({
+const runningWork = (work: TurnWorkResponse): RawActiveWork => ({
   kind: ACTIVE_WORK.running,
   work: boundActiveWorkTail(work)
 })
@@ -289,6 +289,11 @@ export interface HistoryRead {
   readonly budget: ContextBudgetInput
 }
 
+interface WireHistoryRead {
+  readonly history: WireHistoryRows
+  readonly budget: ContextBudgetInput
+}
+
 export interface ChatHistoryLiveOptions {
   readonly contextBudget: (
     input: ContextBudgetInput
@@ -296,9 +301,11 @@ export interface ChatHistoryLiveOptions {
 }
 
 export interface ChatHistoryShape {
-  readonly get: (input: HistoryRouteOptions) => Effect.Effect<HistoryResponse, ChatHistoryFailure>
+  readonly get: (
+    input: HistoryRouteOptions
+  ) => Effect.Effect<FullHistoryResponse, ChatHistoryFailure>
   readonly read: (input: HistoryRouteOptions) => Effect.Effect<HistoryRead, ChatHistoryFailure>
-  readonly withBudget: (read: HistoryRead) => Effect.Effect<HistoryResponse, ChatHistoryFailure>
+  readonly withBudget: (read: WireHistoryRead) => Effect.Effect<HistoryResponse, ChatHistoryFailure>
   readonly getTurnWork: (
     input: TurnWorkRouteOptions
   ) => Effect.Effect<TurnWorkResponse, ChatHistoryFailure>
@@ -498,7 +505,7 @@ export class ChatHistory extends Context.Service<ChatHistory, ChatHistoryShape>(
         })
 
         const withBudget = Effect.fn("ChatHistory.withBudget")(function* (
-          loaded: HistoryRead
+          loaded: WireHistoryRead
         ): Effect.fn.Return<HistoryResponse, ChatHistoryFailure> {
           const budget = yield* options.contextBudget(loaded.budget)
           return { ...loaded.history, context_budget: budget }
@@ -506,8 +513,10 @@ export class ChatHistory extends Context.Service<ChatHistory, ChatHistoryShape>(
 
         const get = Effect.fn("ChatHistory.get")(function* (
           input: HistoryRouteOptions
-        ): Effect.fn.Return<HistoryResponse, ChatHistoryFailure> {
-          return yield* withBudget(yield* read(input))
+        ): Effect.fn.Return<FullHistoryResponse, ChatHistoryFailure> {
+          const loaded = yield* read(input)
+          const budget = yield* options.contextBudget(loaded.budget)
+          return { ...loaded.history, context_budget: budget }
         })
 
         const getTurnWork = Effect.fn("ChatHistory.getTurnWork")(function* (
@@ -705,7 +714,7 @@ const projectConversationMessages = Effect.fn("ChatHistory.projectConversationMe
   records: ReadonlyArray<StampedTranscriptMessageRecord>,
   parentSource: ChatHandoffSource | undefined
 ): Effect.fn.Return<
-  HistoryResponse["messages"],
+  ReadonlyArray<HistoryMessage>,
   ChatHistoryError | ToolExecutionStoreError | TranscriptQueryFailure
 > {
   const pinnedByTurn = pinnedConversationCalls(records)
@@ -771,10 +780,22 @@ export const encodeSnapshotJson = (
 
 export const snapshotJsonBytes = (value: unknown): number => encodeSnapshotJson(value).bytes
 
+export type WireHistoryRows = Pick<
+  HistoryResponse,
+  "active_work_tail" | "runtime" | "page" | "turn_shells" | "transcript"
+>
+
 export type HistoryRows = Pick<
   HistoryResponse,
-  "messages" | "active_work_tail" | "runtime" | "page" | "turn_shells" | "transcript"
->
+  "runtime" | "page" | "turn_shells" | "transcript"
+> & {
+  readonly messages: ReadonlyArray<HistoryMessage>
+  readonly active_work_tail: RawActiveWork
+}
+
+export type FullHistoryResponse = HistoryRows & {
+  readonly context_budget: ContextBudget
+}
 
 const boundActiveWorkTail = (
   work: TurnWorkResponse,
@@ -825,10 +846,43 @@ const boundActiveWorkTail = (
   }
 }
 
-export const boundConversationWindow = <H extends HistoryRows>(history: H, capacity: number): H => {
-  if (snapshotJsonBytes(history) <= capacity) return history
+const stripActiveWorkTail = (activeWorkTail: RawActiveWork): HistoryResponse["active_work_tail"] =>
+  activeWorkTail.kind === ACTIVE_WORK.running
+    ? {
+        kind: ACTIVE_WORK.running,
+        work: {
+          turn_id: activeWorkTail.work.turn_id,
+          page: activeWorkTail.work.page,
+          transcript: activeWorkTail.work.transcript
+        }
+      }
+    : activeWorkTail
+
+export const stripHistoryRows = (history: HistoryRows): WireHistoryRows => ({
+  active_work_tail: stripActiveWorkTail(history.active_work_tail),
+  runtime: history.runtime,
+  page: history.page,
+  turn_shells: history.turn_shells,
+  transcript: history.transcript
+})
+
+export const stripHistoryRawMessages = (history: FullHistoryResponse): HistoryResponse => ({
+  ...stripHistoryRows(history),
+  context_budget: history.context_budget
+})
+
+export const boundConversationWindow = (
+  history: HistoryRows,
+  capacity: number,
+  project: typeof projectHistoryTranscript = projectHistoryTranscript
+): WireHistoryRows => {
+  const stripped = stripHistoryRows(history)
+  if (snapshotJsonBytes(stripped) <= capacity) return stripped
+  const last = history.messages.length - 1
+  if (last <= 0) return stripped
   const after = history.page.bounds.kind === PAGE_BOUNDS.bounded ? history.page.bounds.after : ""
-  const windowFrom = (start: number): H => {
+  const cursorBytes = history.messages.map((message) => snapshotJsonBytes(message.message_id))
+  const windowFrom = (start: number): WireHistoryRows => {
     const base = {
       ...history,
       messages: history.messages.slice(start),
@@ -838,27 +892,51 @@ export const boundConversationWindow = <H extends HistoryRows>(history: H, capac
         has_more_before: true
       }
     }
-    return { ...base, transcript: projectHistoryTranscript(base) }
+    return stripHistoryRows({ ...base, transcript: project(base) })
   }
-  const messageBytes = history.messages.map((message) => snapshotJsonBytes(message) + 1)
-  const messagesTotal = messageBytes.reduce((sum, size) => sum + size, 0)
-  const transcriptShare =
-    messagesTotal === 0 ? 0 : snapshotJsonBytes(history.transcript) / messagesTotal
-  const fixedBytes = snapshotJsonBytes(windowFrom(history.messages.length))
-  const last = Math.max(0, history.messages.length - 1)
-  let start = 0
-  let payloadBytes = messagesTotal * (1 + transcriptShare)
-  while (start < last && fixedBytes + payloadBytes > capacity) {
-    payloadBytes -= (messageBytes[start] ?? 0) * (1 + transcriptShare)
-    start += 1
+  const cache = new Map<number, { readonly candidate: WireHistoryRows; readonly bytes: number }>()
+  const evaluate = (start: number) => {
+    const existing = cache.get(start)
+    if (existing !== undefined) return existing
+    const candidate = windowFrom(start)
+    const entry = { candidate, bytes: snapshotJsonBytes(candidate) }
+    cache.set(start, entry)
+    return entry
   }
-  if (start === 0) return history
-  let bounded = windowFrom(start)
-  while (start < last && snapshotJsonBytes(bounded) > capacity) {
-    start += 1
-    bounded = windowFrom(start)
+  const prefixMinCursor: Array<number> = new Array(history.messages.length)
+  prefixMinCursor[0] = cursorBytes[0] ?? 0
+  let runningMin = Number.POSITIVE_INFINITY
+  for (let index = 1; index <= last; index += 1) {
+    runningMin = Math.min(runningMin, cursorBytes[index] ?? 0)
+    prefixMinCursor[index] = runningMin
   }
-  return bounded
+  let low = 1
+  let high = last
+  let earliestPossible = last
+  let bestStart: number | undefined
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2)
+    const entry = evaluate(mid)
+    if (entry.bytes <= capacity) {
+      bestStart = bestStart === undefined ? mid : Math.min(bestStart, mid)
+      earliestPossible = Math.min(earliestPossible, mid)
+      high = mid - 1
+      continue
+    }
+    const bodyBytes = entry.bytes - (cursorBytes[mid] ?? 0)
+    if (bodyBytes + (prefixMinCursor[mid] ?? 0) <= capacity) {
+      earliestPossible = Math.min(earliestPossible, mid)
+      high = mid - 1
+    } else {
+      low = mid + 1
+    }
+  }
+  const limit = bestStart ?? last
+  for (let start = earliestPossible; start <= limit; start += 1) {
+    const entry = evaluate(start)
+    if (entry.bytes <= capacity) return entry.candidate
+  }
+  return evaluate(last).candidate
 }
 
 const unresolvedBudget = (input: {
