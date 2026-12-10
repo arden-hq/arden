@@ -246,7 +246,7 @@ function SpaceSheetSections({
 }) {
   const { page } = useTaskPage({ spaceId: detail.key });
   const automations = useSpaceAutomations(detail);
-  const hasTasks = (page?.items ?? detail.work.work_items).length > 0;
+  const hasTasks = (page?.items ?? []).length > 0;
   return (
     <>
       <SpaceTasksSection

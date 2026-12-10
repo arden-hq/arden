@@ -108,16 +108,22 @@ function refreshAffectedSpace(opts: {
   spaceIds?: readonly string[] | undefined;
   itemId?: string | null | undefined;
 }): void {
-  const { openSpaceKey, detailByKey } = useStore.getState().spaces;
+  const state = useStore.getState();
+  const { openSpaceKey, detailByKey } = state.spaces;
   if (!openSpaceKey) return;
   const detail = detailByKey[openSpaceKey];
+  const spaceTasks = [...useTaskStore.getState().pages.values()].flatMap((entry) =>
+    (entry.page?.items ?? []).filter((item) => linkedSpaceId(item.space) === openSpaceKey)
+  );
   const related =
     opts.spaceIds === undefined ||
     opts.spaceIds.includes(openSpaceKey) ||
-    (opts.itemId != null && detail?.work.work_items.some((i) => i.item_id === opts.itemId)) ||
+    (opts.itemId != null && spaceTasks.some((i) => i.item_id === opts.itemId)) ||
     (opts.sessionId !== undefined &&
-      (detail?.sessions.some((s) => s.session_id === opts.sessionId) ||
-        detail?.work.work_items.some((i) =>
+      (selectSessionSpaceKey(state, opts.sessionId) === openSpaceKey ||
+        (detail?.conversation.kind === "opened" &&
+          detail.conversation.session_id === opts.sessionId) ||
+        spaceTasks.some((i) =>
           i.sources.some((src) => src.kind === "chat" && src.session_id === opts.sessionId)
         )));
   if (related) reread.spaceDetail(openSpaceKey);

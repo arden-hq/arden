@@ -21,7 +21,7 @@ import { lastLine, publicPage } from "../spaces/public.js"
 import { previewLine } from "../transcript/preview-line.js"
 import { publicMark } from "../spaces/mark.js"
 import { taskOpenSql } from "./task-status-sql.js"
-import { type SpaceStore, SpaceStoreError } from "../spaces/store.js"
+import { type SpaceDetailOptions, type SpaceStore, SpaceStoreError } from "../spaces/store.js"
 import { preserveOrMap, requireNonEmpty } from "./store-helpers.js"
 
 interface OverviewSpaceRow extends SpaceRow {
@@ -102,7 +102,7 @@ const assistantTextSql = (reader: PersistenceDeps["reader"]) =>
 
 export const makeSpaceReads = (
   reader: PersistenceDeps["reader"]
-): Pick<SpaceStore["Service"], "overview" | "detail"> => ({
+): Pick<SpaceStore["Service"], "overview" | "detail" | "detailSummary"> => ({
   overview: Effect.fn("SqliteSpaceStore.overview")(function* () {
     const cutoff = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { hours: 72 }))
     return yield* Effect.gen(function* () {
@@ -225,10 +225,7 @@ export const makeSpaceReads = (
       })
     }).pipe(Effect.mapError(preserve("overview", "Could not complete Space overview")))
   }),
-  detail: Effect.fn("SqliteSpaceStore.detail")(function* (
-    spaceId: string,
-    options?: { readonly recentChats?: number }
-  ) {
+  detailSummary: Effect.fn("SqliteSpaceStore.detailSummary")(function* (spaceId: string) {
     const validSpaceId = yield* requireNonEmpty(spaceId, (cause) =>
       storeError("detail", "invalid", "Space id must not be empty", undefined, cause)
     )
@@ -241,60 +238,122 @@ export const makeSpaceReads = (
       const space = yield* decodeRow(spaces[0], "detail")
       const conversation = yield* reader<{ readonly session_id: string }>`
         SELECT session_id FROM space_conversations WHERE space_id = ${validSpaceId}`
-      const sessionColumns = reader`s.session_id, s.public_ref, s.name, s.last_activity,
-        (SELECT m.search_text FROM session_messages AS m
-         WHERE m.session_id = s.session_id AND ${assistantTextSql(reader)}
-         ORDER BY m.seq DESC LIMIT 1) AS last_text,
-        (SELECT summary FROM chat_summaries WHERE session_id = s.session_id) AS summary`
-      const recentRows = yield* reader<SessionDetailRow>`
-        SELECT ${sessionColumns} FROM sessions AS s
+      const conversationId = conversation[0]?.session_id ?? null
+      const openTaskRows = yield* reader<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM space_tasks
+        WHERE space_id = ${validSpaceId} AND ${taskOpenSql()}`
+      const primaryChatRows = yield* reader<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM sessions AS s
         WHERE s.space_id = ${validSpaceId} AND s.archived_at IS NULL
-          AND s.session_type = 'chat' AND s.parent_session_id IS NULL AND s.parent_message_id IS NULL
-        ORDER BY s.last_activity DESC, s.session_id DESC
-        LIMIT ${options?.recentChats ?? -1}`
-      const conversationId = conversation[0]?.session_id
-      const conversationRows =
-        conversationId === undefined || recentRows.some((row) => row.session_id === conversationId)
+          AND s.session_type = 'chat' AND s.parent_session_id IS NULL AND s.parent_message_id IS NULL`
+      const extraConversationRows =
+        conversationId === null
           ? []
-          : yield* reader<SessionDetailRow>`
-              SELECT ${sessionColumns} FROM sessions AS s
-              WHERE s.session_id = ${conversationId} AND s.archived_at IS NULL`
-      const sessions = [...recentRows, ...conversationRows]
-        .toSorted(
-          (left, right) =>
-            right.last_activity.localeCompare(left.last_activity) ||
-            right.session_id.localeCompare(left.session_id)
-        )
-        .map((row) => ({
-          session_id: row.session_id,
-          session_ref: row.public_ref,
-          name: row.name,
-          last_line: previewLine(row.last_text),
-          last_activity: row.last_activity,
-          summary: row.summary
-        }))
+          : yield* reader<{ readonly present: number }>`
+              SELECT 1 AS present FROM sessions AS s
+              WHERE s.session_id = ${conversationId} AND s.archived_at IS NULL
+                AND NOT (
+                  s.space_id = ${validSpaceId}
+                  AND s.session_type = 'chat'
+                  AND s.parent_session_id IS NULL
+                  AND s.parent_message_id IS NULL
+                )
+              LIMIT 1`
+      return {
+        space,
+        conversation_session_id: conversationId,
+        counts: {
+          open_tasks: openTaskRows[0]?.count ?? 0,
+          chats: (primaryChatRows[0]?.count ?? 0) + extraConversationRows.length
+        }
+      }
+    }).pipe(Effect.mapError(preserve("detail", "Could not complete Space detail", validSpaceId)))
+  }),
+  detail: Effect.fn("SqliteSpaceStore.detail")(function* (
+    spaceId: string,
+    options?: SpaceDetailOptions
+  ) {
+    const validSpaceId = yield* requireNonEmpty(spaceId, (cause) =>
+      storeError("detail", "invalid", "Space id must not be empty", undefined, cause)
+    )
+    const includeWorkDetails = options?.includeWorkDetails ?? true
+    const includeWorkEvents = options?.includeWorkEvents ?? includeWorkDetails
+    const includeWorkResults = options?.includeWorkResults ?? includeWorkDetails
+    return yield* Effect.gen(function* () {
+      const spaces = yield* reader<SpaceRow>`
+        SELECT space_id, space_ref, name, instructions, instructions_source, page_path, page_id,
+               inference_policy, proactivity, mark, kind, created_at, updated_at, archived_at
+        FROM spaces WHERE space_id = ${validSpaceId} AND archived_at IS NULL LIMIT 1`
+      if (spaces[0] === undefined) return null
+      const space = yield* decodeRow(spaces[0], "detail")
+      const conversation = yield* reader<{ readonly session_id: string }>`
+        SELECT session_id FROM space_conversations WHERE space_id = ${validSpaceId}`
+      const conversationId = conversation[0]?.session_id
+      const sessions =
+        options?.recentChats === 0
+          ? []
+          : yield* Effect.gen(function* () {
+              const sessionColumns = reader`s.session_id, s.public_ref, s.name, s.last_activity,
+                (SELECT m.search_text FROM session_messages AS m
+                 WHERE m.session_id = s.session_id AND ${assistantTextSql(reader)}
+                 ORDER BY m.seq DESC LIMIT 1) AS last_text,
+                (SELECT summary FROM chat_summaries WHERE session_id = s.session_id) AS summary`
+              const recentRows = yield* reader<SessionDetailRow>`
+                SELECT ${sessionColumns} FROM sessions AS s
+                WHERE s.space_id = ${validSpaceId} AND s.archived_at IS NULL
+                  AND s.session_type = 'chat' AND s.parent_session_id IS NULL AND s.parent_message_id IS NULL
+                ORDER BY s.last_activity DESC, s.session_id DESC
+                LIMIT ${options?.recentChats ?? -1}`
+              const conversationRows =
+                conversationId === undefined ||
+                recentRows.some((row) => row.session_id === conversationId)
+                  ? []
+                  : yield* reader<SessionDetailRow>`
+                      SELECT ${sessionColumns} FROM sessions AS s
+                      WHERE s.session_id = ${conversationId} AND s.archived_at IS NULL`
+              return [...recentRows, ...conversationRows]
+                .toSorted(
+                  (left, right) =>
+                    right.last_activity.localeCompare(left.last_activity) ||
+                    right.session_id.localeCompare(left.session_id)
+                )
+                .map((row) => ({
+                  session_id: row.session_id,
+                  session_ref: row.public_ref,
+                  name: row.name,
+                  last_line: previewLine(row.last_text),
+                  last_activity: row.last_activity,
+                  summary: row.summary
+                }))
+            })
       const workItems = yield* reader<WorkItemRow>`
         SELECT ${workItemColumns(reader)} FROM space_tasks WHERE space_id = ${validSpaceId}
         ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'deferred' THEN 1 ELSE 2 END, updated_at DESC, item_id DESC`
-      const workEvents = yield* reader<WorkEventDetailRow>`
-        SELECT event_id, space_id, item_id, run_ref, event_type, summary, content_kind, source_refs, created_at
-        FROM space_task_events WHERE space_id = ${validSpaceId}
-        ORDER BY created_at DESC, event_id DESC LIMIT 50`
-      const workComments = yield* reader<WorkCommentDetailRow>`
-        SELECT comment_id, space_id, item_id, author, body, created_at, kind
-        FROM (
-          SELECT comment_id, space_id, item_id, author, body, created_at, kind,
-                 ROW_NUMBER() OVER (PARTITION BY item_id ORDER BY created_at DESC, comment_id DESC) AS recency
-          FROM space_task_comments WHERE space_id = ${validSpaceId}
-        ) WHERE recency <= 5 ORDER BY created_at DESC, comment_id DESC`
-      const workAttachments = yield* reader<WorkAttachmentDetailRow>`
-        SELECT attachment.attachment_id, attachment.space_id, attachment.item_id,
-               attachment.name, attachment.media_type, attachment.size,
-               attachment.created_by, attachment.created_at
-        FROM space_task_attachments AS attachment
-        JOIN space_tasks AS item ON item.item_id = attachment.item_id AND item.space_id = attachment.space_id
-        WHERE attachment.space_id = ${validSpaceId}
-        ORDER BY attachment.created_at DESC, attachment.attachment_id DESC`
+      const workEvents = includeWorkEvents
+        ? yield* reader<WorkEventDetailRow>`
+            SELECT event_id, space_id, item_id, run_ref, event_type, summary, content_kind, source_refs, created_at
+            FROM space_task_events WHERE space_id = ${validSpaceId}
+            ORDER BY created_at DESC, event_id DESC LIMIT 50`
+        : []
+      const workComments = includeWorkDetails
+        ? yield* reader<WorkCommentDetailRow>`
+            SELECT comment_id, space_id, item_id, author, body, created_at, kind
+            FROM (
+              SELECT comment_id, space_id, item_id, author, body, created_at, kind,
+                     ROW_NUMBER() OVER (PARTITION BY item_id ORDER BY created_at DESC, comment_id DESC) AS recency
+              FROM space_task_comments WHERE space_id = ${validSpaceId}
+            ) WHERE recency <= 5 ORDER BY created_at DESC, comment_id DESC`
+        : []
+      const workAttachments = includeWorkDetails
+        ? yield* reader<WorkAttachmentDetailRow>`
+            SELECT attachment.attachment_id, attachment.space_id, attachment.item_id,
+                   attachment.name, attachment.media_type, attachment.size,
+                   attachment.created_by, attachment.created_at
+            FROM space_task_attachments AS attachment
+            JOIN space_tasks AS item ON item.item_id = attachment.item_id AND item.space_id = attachment.space_id
+            WHERE attachment.space_id = ${validSpaceId}
+            ORDER BY attachment.created_at DESC, attachment.attachment_id DESC`
+        : []
       const itemIds = workItems.map((row) => row.item_id)
       const activity = yield* readWorkState(reader, itemIds)
       const sourceMap = yield* makeWorkSourceSql(reader).read(itemIds)
@@ -311,10 +370,10 @@ export const makeSpaceReads = (
       )
       return {
         space,
-        conversation_session_id: conversation[0]?.session_id ?? null,
+        conversation_session_id: conversationId ?? null,
         sessions,
         work: yield* Schema.decodeUnknownEffect(SnapshotRecordSchema)({
-          results: yield* readTaskResults(reader, itemIds),
+          results: includeWorkResults ? yield* readTaskResults(reader, itemIds) : [],
           work_items: items,
           events,
           comments: workComments,

@@ -1,8 +1,8 @@
 import { Schema } from "effect"
-import { IsoDateTimeStringSchema, withExtras } from "../common/schema.js"
+import { IsoDateTimeStringSchema, NonNegativeIntSchema, withExtras } from "../common/schema.js"
 import { APPROVAL_MODES } from "../permissions/modes.js"
 import { ChatRunningWorkSchema } from "../sessions/schema.js"
-import { SpaceSnapshotSchema, SpaceTaskStatusSchema, TaskOwnerSchema } from "./work/schema.js"
+import { SpaceTaskStatusSchema, TaskOwnerSchema } from "./work/schema.js"
 export const DEFAULT_TASK_INFERENCE_POLICY = { enabled: true } as const
 export const SPACE_PROACTIVITY = {
   notify: "notify",
@@ -49,8 +49,6 @@ export const SPACE_CHANGE = {
 export const SPACE_EXPECTED = { latest: "latest", at: "at" } as const
 export const SPACE_UNSEEN = { caught_up: "caught_up", unseen: "unseen" } as const
 export const LAST_LINE = { none: "none", line: "line" } as const
-export const SESSION_NAME = { untitled: "untitled", named: "named" } as const
-export const CHAT_SUMMARY = { unsummarized: "unsummarized", summarized: "summarized" } as const
 export const SPACE_CONVERSATION = { unopened: "unopened", opened: "opened" } as const
 
 export const SpaceNameSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200))
@@ -257,29 +255,15 @@ export const SpacesOverviewSchema = withExtras({
   })
 )
 
-const SessionNameSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(SESSION_NAME.untitled) }),
-  Schema.Struct({ kind: Schema.Literal(SESSION_NAME.named), name: Schema.String })
-]).pipe(Schema.toTaggedUnion("kind"))
-
-const ChatSummaryStateSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(CHAT_SUMMARY.unsummarized) }),
-  Schema.Struct({ kind: Schema.Literal(CHAT_SUMMARY.summarized), text: Schema.String })
-]).pipe(Schema.toTaggedUnion("kind"))
-
-const SpaceSessionSchema = Schema.Struct({
-  session_id: Schema.String,
-  session_ref: Schema.String,
-  name: SessionNameSchema,
-  last_line: LastLineSchema,
-  summary: ChatSummaryStateSchema,
-  last_activity: Schema.String
-})
-
 const SpaceConversationSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(SPACE_CONVERSATION.unopened) }),
   Schema.Struct({ kind: Schema.Literal(SPACE_CONVERSATION.opened), session_id: Schema.String })
 ]).pipe(Schema.toTaggedUnion("kind"))
+
+const SpaceDetailCountsSchema = Schema.Struct({
+  open_tasks: NonNegativeIntSchema,
+  chats: NonNegativeIntSchema
+})
 
 export const SpaceDetailSchema = Schema.Struct({
   conversation: SpaceConversationSchema,
@@ -290,8 +274,7 @@ export const SpaceDetailSchema = Schema.Struct({
   title: Schema.String,
   page: SpacePageSchema,
   instructions: SpaceInstructionsSchema,
-  sessions: Schema.Array(SpaceSessionSchema),
-  work: SpaceSnapshotSchema
+  counts: SpaceDetailCountsSchema
 })
 
 export const SpaceConversationResponseSchema = Schema.Struct({ session_id: Schema.String })
@@ -300,9 +283,8 @@ export const PinnedSpacesInputSchema = Schema.Struct({
   space_ids: Schema.Array(Schema.NonEmptyString)
 })
 
-export type SessionName = typeof SessionNameSchema.Type
-export type SpaceSession = typeof SpaceSessionSchema.Type
 export type SpaceConversation = typeof SpaceConversationSchema.Type
+export type SpaceDetailCounts = typeof SpaceDetailCountsSchema.Type
 export type SpaceDetail = typeof SpaceDetailSchema.Type
 export type SpaceConversationResponse = typeof SpaceConversationResponseSchema.Type
 

@@ -259,7 +259,15 @@ const makeSpaceTools = (services: SpaceToolServices): ReadonlyArray<ServerTool> 
     }),
     execute: async (input, ctx) => {
       const space = await resolveSpace(services, ctx.run, input.space_ref, ctx.signal)
-      const detail = await runTool(services.spaces.detail(space.space_id), ctx.signal, spaceFailure)
+      const detail = await runTool(
+        services.spaces.detail(space.space_id, {
+          recentChats: 0,
+          includeWorkEvents: false,
+          includeWorkResults: false
+        }),
+        ctx.signal,
+        spaceFailure
+      )
       if (detail === null)
         throw toolRefusal(`Space '${space.name}' is no longer active.`, "Space not found")
       const board = boardRows(detail)

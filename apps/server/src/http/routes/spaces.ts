@@ -181,7 +181,9 @@ export const spaceRoutes = defineRoutes(
       "/spaces/:spaceId",
       { success: SpaceDetailSchema, params: spaceIdParam },
       ({ params }, { store }) =>
-        store.detail(params.spaceId).pipe(Effect.flatMap(orNotFound), Effect.map(publicDetail))
+        store
+          .detailSummary(params.spaceId)
+          .pipe(Effect.flatMap(orNotFound), Effect.map(publicDetail))
     ),
     r.delete(
       "/spaces/:spaceId",

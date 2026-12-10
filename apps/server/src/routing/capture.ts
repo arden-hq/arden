@@ -70,7 +70,6 @@ const loadCandidates = Effect.fn("Router.candidates")(function* (
   const routerSpaces = yield* Effect.forEach(
     spaces.filter((space) => space.kind !== SPACE_KIND.main),
     Effect.fn("Router.space")(function* (space: PersistedSpace) {
-      yield* dependencies.spaces.detail(space.space_id)
       const page = yield* dependencies.work.page({
         scope: { kind: WORK_PAGE_SCOPE.space, space_id: space.space_id },
         start: { kind: WORK_PAGE_START.first },

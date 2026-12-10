@@ -182,13 +182,12 @@ async function readPreview(target: PreviewTarget): Promise<PreviewResult> {
       if (held() === undefined) await fetchSpaceDetail(key);
       const detail = held();
       if (detail === undefined) throw new Error("The Space did not load.");
-      const open = detail.work.work_items.filter((task) => task.status === "open").length;
       return {
         kind: "object",
         title: detail.title,
         meta: undefined,
         body: undefined,
-        where: `${count(open, "open Task", "open Tasks")}, ${count(detail.sessions.length, "chat", "chats")}`
+        where: `${count(detail.counts.open_tasks, "open Task", "open Tasks")}, ${count(detail.counts.chats, "chat", "chats")}`
       };
     }
     case "automation": {

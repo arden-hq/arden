@@ -301,7 +301,10 @@ export const spaceConversationContextSnapshot = Effect.fn("Context.spaceConversa
     if (spaceId === undefined) return undefined
     const space = yield* spaces.get(spaceId)
     if (space === null) return undefined
-    const detail = yield* spaces.detail(spaceId, { recentChats: TRACKED_CHATS })
+    const detail = yield* spaces.detail(spaceId, {
+      recentChats: TRACKED_CHATS,
+      includeWorkDetails: false
+    })
     const conversation = detail?.sessions.find(
       (session) => session.session_id === detail.conversation_session_id
     )

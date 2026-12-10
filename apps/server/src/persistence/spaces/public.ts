@@ -1,7 +1,5 @@
 import { previewLine } from "@arden-hq/protocol/chat"
 import {
-  CHAT_SUMMARY,
-  SESSION_NAME,
   SPACE_CONVERSATION,
   LAST_LINE,
   SPACE_INSTRUCTIONS,
@@ -10,18 +8,11 @@ import {
   type LastLine,
   type Space,
   type SpaceDetail,
-  type SpaceSession,
   type SpaceInstructions,
   type SpacePage
 } from "@arden-hq/protocol/spaces"
 import { publicMark } from "./mark.js"
-import { publicSnapshot } from "../work/public.js"
-import {
-  INSTRUCTIONS_SOURCE,
-  type SpaceDetailRecord,
-  type SpaceRecord,
-  type SpaceSessionRecord
-} from "./store.js"
+import { INSTRUCTIONS_SOURCE, type SpaceDetailSummaryRecord, type SpaceRecord } from "./store.js"
 
 const publicInstructions = (space: SpaceRecord): SpaceInstructions => {
   if (space.instructions === null) {
@@ -60,22 +51,7 @@ const publicLine = (line: string | null): LastLine =>
 
 export const lastLine = (text: string | null): LastLine => publicLine(previewLine(text))
 
-const publicSession = (session: SpaceSessionRecord): SpaceSession => ({
-  session_id: session.session_id,
-  session_ref: session.session_ref,
-  name:
-    session.name === null
-      ? { kind: SESSION_NAME.untitled }
-      : { kind: SESSION_NAME.named, name: session.name },
-  last_line: publicLine(session.last_line),
-  summary:
-    session.summary === null
-      ? { kind: CHAT_SUMMARY.unsummarized }
-      : { kind: CHAT_SUMMARY.summarized, text: session.summary },
-  last_activity: session.last_activity
-})
-
-export const publicDetail = (detail: SpaceDetailRecord): SpaceDetail => ({
+export const publicDetail = (detail: SpaceDetailSummaryRecord): SpaceDetail => ({
   conversation:
     detail.conversation_session_id === null
       ? { kind: SPACE_CONVERSATION.unopened }
@@ -87,6 +63,5 @@ export const publicDetail = (detail: SpaceDetailRecord): SpaceDetail => ({
   title: detail.space.name,
   page: publicPage(detail.space.page_path),
   instructions: publicInstructions(detail.space),
-  sessions: detail.sessions.map(publicSession),
-  work: publicSnapshot(detail.work)
+  counts: detail.counts
 })

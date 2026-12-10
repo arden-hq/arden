@@ -174,7 +174,7 @@ export function SpaceTasksSection({
   const [showAllOpen, setShowAllOpen] = useState(false);
   const [showFinished, setShowFinished] = useState(false);
   const { openTasks, finished } = useMemo(() => {
-    const items = (page?.items ?? detail.work.work_items).toSorted(byState);
+    const items = (page?.items ?? []).toSorted(byState);
     const activeItems: SpaceTask[] = [];
     const waitingItems: SpaceTask[] = [];
     const finishedItems: SpaceTask[] = [];
@@ -185,7 +185,7 @@ export function SpaceTasksSection({
       else finishedItems.push(item);
     }
     return { openTasks: [...activeItems, ...waitingItems], finished: finishedItems };
-  }, [page, detail.work.work_items]);
+  }, [page]);
   const visibleOpen = showAllOpen ? openTasks : openTasks.slice(0, TASKS_PREVIEW_CAP);
   const hiddenOpen = openTasks.length - visibleOpen.length;
   const hasAny = openTasks.length > 0 || finished.length > 0;

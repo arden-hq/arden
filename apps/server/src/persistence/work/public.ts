@@ -37,7 +37,6 @@ import {
   taskActivityWords,
   type RunRef,
   type SourceRevision,
-  type SpaceSnapshot,
   type SpaceTask,
   type SpaceTaskAttachment,
   type SpaceTaskComment,
@@ -51,7 +50,6 @@ import {
   type TaskSpace
 } from "@arden-hq/protocol/spaces/work"
 import type {
-  SnapshotRecord,
   StopTaskRecord,
   TaskAttachmentRecord,
   TaskCommentRecord,
@@ -267,14 +265,6 @@ const publicRun = (r: TaskRunRecord): SpaceTaskRun => {
   }
   return { attempt_count: r.attempt_count, item_id: r.item_id, session_id: r.session_id, run }
 }
-
-export const publicSnapshot = (s: SnapshotRecord): SpaceSnapshot => ({
-  results: s.results.map(publicResult),
-  work_items: s.work_items.map(publicTask),
-  events: s.events.map(publicEvent),
-  comments: s.comments.map(publicComment),
-  attachments: s.attachments.map(publicAttachment)
-})
 
 export const publicPage = (p: WorkPageRecord): SpaceWorkPage => ({
   items: p.items.map(publicTask),

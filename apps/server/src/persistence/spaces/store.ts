@@ -37,7 +37,7 @@ export interface SpaceRecord {
 
 export type PersistedSpace = SpaceRecord & { readonly page_id: string | null }
 
-export interface SpaceSessionRecord {
+interface SpaceSessionRecord {
   readonly session_id: string
   readonly session_ref: string
   readonly name: string | null
@@ -51,6 +51,24 @@ export interface SpaceDetailRecord {
   readonly conversation_session_id: string | null
   readonly sessions: ReadonlyArray<SpaceSessionRecord>
   readonly work: SnapshotRecord
+}
+
+interface SpaceDetailCountsRecord {
+  readonly open_tasks: number
+  readonly chats: number
+}
+
+export interface SpaceDetailSummaryRecord {
+  readonly space: SpaceRecord
+  readonly conversation_session_id: string | null
+  readonly counts: SpaceDetailCountsRecord
+}
+
+export interface SpaceDetailOptions {
+  readonly recentChats?: number
+  readonly includeWorkDetails?: boolean
+  readonly includeWorkEvents?: boolean
+  readonly includeWorkResults?: boolean
 }
 
 export interface SpaceBindingRow {
@@ -142,8 +160,11 @@ export class SpaceStore extends Context.Service<
     readonly permanentDelete: (spaceId: string) => Effect.Effect<boolean, SpaceStoreError>
     readonly detail: (
       spaceId: string,
-      options?: { readonly recentChats?: number }
+      options?: SpaceDetailOptions
     ) => Effect.Effect<SpaceDetailRecord | null, SpaceStoreError>
+    readonly detailSummary: (
+      spaceId: string
+    ) => Effect.Effect<SpaceDetailSummaryRecord | null, SpaceStoreError>
     readonly overview: () => Effect.Effect<SpacesOverview, SpaceStoreError>
     readonly setPinned: (spaceIds: ReadonlyArray<string>) => Effect.Effect<void, SpaceStoreError>
     readonly activeBindings: () => Effect.Effect<ReadonlyArray<SpaceBindingRow>, SpaceStoreError>

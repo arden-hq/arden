@@ -463,39 +463,6 @@ export function readTaskResult(result: SpaceWorkPage["results"][number]): Promis
           ])
         )
       }));
-      useStore.setState((state) => {
-        let changed = false;
-        const detailByKey = Object.fromEntries(
-          Object.entries(state.spaces.detailByKey).map(([spaceKey, detail]) => {
-            if (
-              !detail.work.results.some(
-                (current) =>
-                  current.item_id === result.item_id &&
-                  current.result_key === result.result_key &&
-                  current.unseen
-              )
-            )
-              return [spaceKey, detail];
-            changed = true;
-            return [
-              spaceKey,
-              {
-                ...detail,
-                work: {
-                  ...detail.work,
-                  results: detail.work.results.map((current) =>
-                    current.item_id === result.item_id && current.result_key === result.result_key
-                      ? { ...current, unseen: false }
-                      : current
-                  )
-                }
-              }
-            ];
-          })
-        );
-        if (!changed) return state;
-        return { spaces: { ...state.spaces, detailByKey } };
-      });
     })
     .finally(() => {
       resultReads.delete(key);
