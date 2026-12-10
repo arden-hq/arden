@@ -1,6 +1,28 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { TRANSCRIPT_ROLE, type TranscriptRow } from "@arden-hq/protocol/chat";
+import {
+  ACTIVE_WORK,
+  ACTOR_NAME,
+  AGENT_RESULT_ROW,
+  AUTOMATION_ROW,
+  COMMUNICATION_ROW,
+  CONNECTION_ROW,
+  FORWARDED_FROM,
+  FROM_CHAT,
+  INTERACTION_PREVIEW,
+  MESSAGE_CLIENT,
+  PAGE_BOUNDS,
+  REASONING_ROW,
+  RUNTIME_RUN,
+  SENDER_ADDRESS,
+  SENDER_CAUSE,
+  STEER_STAMP,
+  TEXT_PHASE,
+  TRANSCRIPT_ROLE,
+  UPDATE_ROW,
+  type HistoryMessage,
+  type TranscriptRow
+} from "@arden-hq/protocol/chat";
 import {
   FIRST_LINE,
   SESSION_MODEL,
@@ -10,18 +32,24 @@ import {
   SESSION_TYPE,
   type ArchivedSession
 } from "@arden-hq/protocol/sessions";
+import { INTERACTION_KIND, INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
+import { projectHistoryTranscript } from "../../server/src/chat/transcript-history.ts";
 
 const historyReplies = new Map<string, unknown>();
 let originalFetch: typeof globalThis.fetch;
 let originalActEnvironment: unknown;
+let hadOriginalArdenDesktop = false;
+let originalArdenDesktop: unknown;
 
 beforeEach(() => {
   originalFetch = globalThis.fetch;
   originalActEnvironment = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
   historyReplies.clear();
   GlobalRegistrator.register({ url: "http://localhost" });
+  hadOriginalArdenDesktop = Object.prototype.hasOwnProperty.call(window, "ardenDesktop");
+  originalArdenDesktop = Reflect.get(window, "ardenDesktop");
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
   Reflect.set(window, "ardenDesktop", {
     service: {
@@ -58,7 +86,11 @@ afterEach(async () => {
   } else {
     Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", originalActEnvironment);
   }
-  Reflect.deleteProperty(window, "ardenDesktop");
+  if (hadOriginalArdenDesktop) {
+    Reflect.set(window, "ardenDesktop", originalArdenDesktop);
+  } else {
+    Reflect.deleteProperty(window, "ardenDesktop");
+  }
   await GlobalRegistrator.unregister();
 });
 
@@ -90,29 +122,28 @@ function userRow(id: string, content: string): TranscriptRow {
   };
 }
 
-function automationRow(id: string, name: string, prompt: string): TranscriptRow {
-  return {
-    id,
-    content: prompt,
-    turnId: id,
-    sourceIndex: 1,
-    sourcePartIndex: null,
-    sourceMessageId: id,
-    turn: null,
-    suppressEntryMotion: true,
-    role: TRANSCRIPT_ROLE.automation,
-    replyTo: null,
-    sentFrom: null,
-    images: [],
-    sender: null,
-    startsTurn: true,
-    automation: {
-      taskId: "auto-1",
-      name,
-      prompt,
-      contextMode: "fresh"
-    }
-  };
+function projectServerRows(messages: ReadonlyArray<HistoryMessage>): ReadonlyArray<TranscriptRow> {
+  const firstId = messages[0]?.message_id ?? "";
+  const lastId = messages.at(-1)?.message_id ?? "";
+  return projectHistoryTranscript({
+    messages,
+    active_work_tail: { kind: ACTIVE_WORK.idle },
+    runtime: {
+      session_id: "arch-1",
+      latest_event_seq: messages.length,
+      checkpoint_seq: messages.length,
+      active_run: { kind: RUNTIME_RUN.idle },
+      blocking_work: false,
+      pending_approvals: [],
+      pending_connections: []
+    },
+    page: {
+      has_more_before: false,
+      has_more_after: false,
+      bounds: { kind: PAGE_BOUNDS.bounded, before: firstId, after: lastId }
+    },
+    turn_shells: []
+  }).rows;
 }
 
 function assistantRow(id: string, content: string): TranscriptRow {
@@ -281,19 +312,109 @@ test("ArchivePreview renders user and assistant rows from transcript.rows and pa
   }
 });
 
-test("ArchivePreview renders server-projected automation rows from transcript.rows", async () => {
+test("ArchivePreview renders server-projected automation and attributed interaction turns properly", async () => {
+  const projectedRows = projectServerRows([
+    {
+      message_id: "auto-turn-1",
+      turn_id: "auto-turn-1",
+      role: ROLE.interaction,
+      content: "Summarize overnight inbox activity",
+      seq: 1,
+      created_at: "2026-12-01T11:00:00.000Z",
+      client: { kind: MESSAGE_CLIENT.untracked },
+      applied: { kind: STEER_STAMP.unstamped },
+      context: [],
+      reply_to: [],
+      compact: false,
+      forwarded_from: { kind: FORWARDED_FROM.original },
+      from_chat: { kind: FROM_CHAT.direct },
+      connection: { kind: CONNECTION_ROW.none },
+      communication: { kind: COMMUNICATION_ROW.none },
+      update: { kind: UPDATE_ROW.none },
+      agent_result: { kind: AGENT_RESULT_ROW.none },
+      automation: {
+        kind: AUTOMATION_ROW.automation,
+        task_id: "auto-1",
+        name: "Morning digest",
+        prompt: "Summarize overnight inbox activity",
+        context_mode: "fresh"
+      },
+      kind: INTERACTION_KIND.event,
+      from: {
+        source: INTERACTION_SOURCE.automation,
+        id: "auto-1",
+        name: { kind: ACTOR_NAME.named, text: "Morning digest" }
+      },
+      to: { kind: SENDER_ADDRESS.unaddressed },
+      preview: { kind: INTERACTION_PREVIEW.unpreviewed },
+      caused_by: { kind: SENDER_CAUSE.untraced }
+    },
+    {
+      message_id: "auto-reply-1",
+      turn_id: "auto-turn-1",
+      role: ROLE.assistant,
+      content: "Three urgent items arrived overnight.",
+      seq: 2,
+      created_at: "2026-12-01T11:00:05.000Z",
+      client: { kind: MESSAGE_CLIENT.untracked },
+      applied: { kind: STEER_STAMP.unstamped },
+      context: [],
+      reply_to: [],
+      compact: false,
+      reasoning: { kind: REASONING_ROW.none },
+      tool_calls: [],
+      output_parts: [
+        {
+          type: "text",
+          text: "Three urgent items arrived overnight.",
+          phase: TEXT_PHASE.unmarked,
+          source_index: 0
+        }
+      ],
+      automation: { kind: AUTOMATION_ROW.none }
+    },
+    {
+      message_id: "wf-turn-1",
+      turn_id: "wf-turn-1",
+      role: ROLE.interaction,
+      content: "**Workflow report** completed cleanly.",
+      seq: 3,
+      created_at: "2026-12-01T11:05:00.000Z",
+      client: { kind: MESSAGE_CLIENT.untracked },
+      applied: { kind: STEER_STAMP.unstamped },
+      context: [],
+      reply_to: [],
+      compact: false,
+      forwarded_from: { kind: FORWARDED_FROM.original },
+      from_chat: { kind: FROM_CHAT.direct },
+      connection: { kind: CONNECTION_ROW.none },
+      communication: { kind: COMMUNICATION_ROW.none },
+      update: { kind: UPDATE_ROW.none },
+      agent_result: { kind: AGENT_RESULT_ROW.none },
+      automation: { kind: AUTOMATION_ROW.none },
+      kind: INTERACTION_KIND.message,
+      from: {
+        source: INTERACTION_SOURCE.workflow,
+        id: "wf-1",
+        name: { kind: ACTOR_NAME.named, text: "Nightly sync" }
+      },
+      to: { kind: SENDER_ADDRESS.unaddressed },
+      preview: { kind: INTERACTION_PREVIEW.unpreviewed },
+      caused_by: { kind: SENDER_CAUSE.untraced }
+    }
+  ]);
+
+  expect(projectedRows.some((row) => row.role === TRANSCRIPT_ROLE.automation)).toBe(true);
+  expect(
+    projectedRows.some((row) => row.role === TRANSCRIPT_ROLE.user && row.sender !== null)
+  ).toBe(true);
+
   historyReplies.set(
     "latest",
-    historyPayload(
-      [
-        automationRow("auto-turn-1", "Morning digest", "Summarize overnight inbox activity"),
-        assistantRow("auto-reply-1", "Three urgent items arrived overnight.")
-      ],
-      {
-        has_more_before: false,
-        bounds: { kind: "bounded", before: "auto-turn-1", after: "auto-reply-1" }
-      }
-    )
+    historyPayload(projectedRows, {
+      has_more_before: false,
+      bounds: { kind: "bounded", before: "auto-turn-1", after: "wf-turn-1" }
+    })
   );
 
   const { ArchivePreview } = await import("@/features/settings/components/archive/ArchivePreview");
@@ -315,14 +436,19 @@ test("ArchivePreview renders server-projected automation rows from transcript.ro
         })
       );
     });
-    await waitFor(() => (host.textContent ?? "").includes("Summarize overnight inbox activity"));
+    await waitFor(() => (host.textContent ?? "").includes("Workflow report"));
 
     const text = host.textContent ?? "";
     expect(text).toContain("Summarize overnight inbox activity");
     expect(text).toContain("Three urgent items arrived overnight.");
+    expect(text).toContain("Workflow report completed cleanly.");
+    expect(text).not.toContain("**Workflow report**");
     expect(text.indexOf("Summarize overnight inbox activity")).toBeLessThan(
       text.indexOf("Three urgent items arrived overnight.")
     );
+    expect(host.querySelectorAll('[data-message-bubble="user"]').length).toBe(0);
+    expect(host.querySelectorAll('[data-message-bubble="assistant"]').length).toBe(3);
+    expect(host.querySelector("strong")?.textContent).toBe("Workflow report");
   } finally {
     await act(async () => root.unmount());
     host.remove();

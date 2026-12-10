@@ -38,7 +38,8 @@ import {
   ChatHistory,
   encodeSnapshotJson,
   snapshotJsonBytes,
-  type WireHistoryRead
+  stripHistoryRows,
+  type HistoryRead
 } from "./history.js"
 import type { ChatHistoryFailure } from "./history-errors.js"
 import {
@@ -54,7 +55,6 @@ const RESUME_SNAPSHOT_CAPACITY_BYTES = 8 * 1024 * 1024
 const RESUME_SNAPSHOT_CAPACITY_EVENTS = 4_096
 const RESUME_REPLAY_PAGE_SIZE = 1_000
 const RESUME_HISTORY_CAPACITY_BYTES = RESUME_SNAPSHOT_CAPACITY_BYTES / 2
-const RESUME_CONTEXT_BUDGET_RESERVE_BYTES = 1024
 const RESUME_HISTORY = { limit: 100, window: { kind: HISTORY_WINDOW.latest } } as const
 
 export class ChatStreamError extends Schema.TaggedError<ChatStreamError>()("ChatStreamError", {
@@ -172,7 +172,7 @@ type ResumeRead =
     }
   | {
       readonly kind: "complete"
-      readonly history: WireHistoryRead
+      readonly loaded: HistoryRead
       readonly appliedSequence: number
       readonly checkpointSequence: number
       readonly active: ReadonlyArray<SessionEventRecord>
@@ -389,13 +389,28 @@ const captureResumeProjection = Effect.fn("ChatEventStream.captureResumeProjecti
     return { kind: "overflow", safeCursor: captured.checkpointSequence }
   }
 
-  const history = yield* input.history.withBudget(captured.history)
   const bySequence = new Map<number, SessionEventRecord>()
   for (const record of captured.durable) bySequence.set(record.sequence, record)
   for (const record of captured.active) bySequence.set(record.sequence, record)
   const activeEvents = [...bySequence.values()]
     .sort((left, right) => left.sequence - right.sequence)
     .map(eventRecordToProjectionEvent)
+  const { context_budget: contextBudget } = yield* input.history.withBudget({
+    history: stripHistoryRows(captured.loaded.history),
+    budget: captured.loaded.budget
+  })
+  const nonHistoryBytes = snapshotEnvelopeWithBudgetBytes(
+    input.sessionId,
+    captured.appliedSequence,
+    contextBudget,
+    activeEvents
+  )
+  const historyCapacity = Math.min(
+    RESUME_HISTORY_CAPACITY_BYTES,
+    Math.max(0, RESUME_SNAPSHOT_CAPACITY_BYTES - nonHistoryBytes)
+  )
+  const bounded = boundConversationWindow(captured.loaded.history, historyCapacity)
+  const history: HistoryResponse = { ...bounded, context_budget: contextBudget }
   const encoded = encodeSnapshotJson(
     snapshotProtocolEvent(input.sessionId, captured.appliedSequence, history, activeEvents)
   )
@@ -498,24 +513,9 @@ const readResume = Effect.fn("ChatEventStream.readResume")(function* (input: {
       initialSnapshotBytes: activeAndEnvelopeBytes
     }
   }
-  const historyCapacity = Math.min(
-    RESUME_HISTORY_CAPACITY_BYTES,
-    Math.max(0, RESUME_SNAPSHOT_CAPACITY_BYTES - durable.bytes)
-  )
-  const history = boundConversationWindow(loaded.history, historyCapacity)
-  const totalBytes = snapshotJsonBytes(history) + durable.bytes
-  if (totalBytes > RESUME_SNAPSHOT_CAPACITY_BYTES) {
-    return {
-      kind: "overflow",
-      result: "initial_budget_overflow",
-      checkpointSequence,
-      activeEventCount: active.records.length,
-      initialSnapshotBytes: totalBytes
-    }
-  }
   return {
     kind: "complete",
-    history: { history, budget: loaded.budget },
+    loaded,
     appliedSequence,
     checkpointSequence,
     active: active.records,
@@ -541,7 +541,8 @@ const readDurableRange = Effect.fn("ChatEventStream.readDurableRange")(function*
         afterSequence: cursor,
         throughSequence: input.throughSequence,
         limit: RESUME_REPLAY_PAGE_SIZE,
-        capacityBytes: RESUME_SNAPSHOT_CAPACITY_BYTES - bytes
+        capacityBytes: RESUME_SNAPSHOT_CAPACITY_BYTES - bytes,
+        excludeSequences: input.budget.occupiedSequences
       })
       .pipe(Effect.catchTag("ChatEventPageOverflow", () => Effect.succeed(undefined)))
     if (page === undefined) return { kind: "overflow" }
@@ -584,9 +585,25 @@ const snapshotEnvelopeBytes = (
       history: {},
       active_events: activeEvents
     }
-  }) -
-  2 +
-  RESUME_CONTEXT_BUDGET_RESERVE_BYTES
+  }) - 2
+
+const snapshotEnvelopeWithBudgetBytes = (
+  sessionId: string,
+  appliedSequence: number,
+  contextBudget: HistoryResponse["context_budget"],
+  activeEvents: ReadonlyArray<SnapshotProjectionEvent>
+): number =>
+  snapshotJsonBytes({
+    type: "stream_snapshot",
+    session_id: sessionId,
+    seq: appliedSequence,
+    snapshot: {
+      version: 1,
+      applied_seq: appliedSequence,
+      history: { context_budget: contextBudget },
+      active_events: activeEvents
+    }
+  }) - 1
 
 const chatEventFrame = (record: SessionEventRecord) => ({
   session_id: record.sessionId,

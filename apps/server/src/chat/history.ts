@@ -284,12 +284,12 @@ interface ContextBudgetInput {
 
 type ContextBudget = HistoryResponse["context_budget"]
 
-interface HistoryRead {
+export interface HistoryRead {
   readonly history: HistoryRows
   readonly budget: ContextBudgetInput
 }
 
-export interface WireHistoryRead {
+interface WireHistoryRead {
   readonly history: WireHistoryRows
   readonly budget: ContextBudgetInput
 }
@@ -858,7 +858,7 @@ const stripActiveWorkTail = (activeWorkTail: RawActiveWork): HistoryResponse["ac
       }
     : activeWorkTail
 
-const stripHistoryRows = (history: HistoryRows): WireHistoryRows => ({
+export const stripHistoryRows = (history: HistoryRows): WireHistoryRows => ({
   active_work_tail: stripActiveWorkTail(history.active_work_tail),
   runtime: history.runtime,
   page: history.page,
@@ -873,13 +873,15 @@ export const stripHistoryRawMessages = (history: FullHistoryResponse): HistoryRe
 
 export const boundConversationWindow = (
   history: HistoryRows,
-  capacity: number
+  capacity: number,
+  project: typeof projectHistoryTranscript = projectHistoryTranscript
 ): WireHistoryRows => {
   const stripped = stripHistoryRows(history)
   if (snapshotJsonBytes(stripped) <= capacity) return stripped
   const last = history.messages.length - 1
   if (last <= 0) return stripped
   const after = history.page.bounds.kind === PAGE_BOUNDS.bounded ? history.page.bounds.after : ""
+  const cursorBytes = history.messages.map((message) => snapshotJsonBytes(message.message_id))
   const windowFrom = (start: number): WireHistoryRows => {
     const base = {
       ...history,
@@ -890,24 +892,51 @@ export const boundConversationWindow = (
         has_more_before: true
       }
     }
-    return stripHistoryRows({ ...base, transcript: projectHistoryTranscript(base) })
+    return stripHistoryRows({ ...base, transcript: project(base) })
+  }
+  const cache = new Map<number, { readonly candidate: WireHistoryRows; readonly bytes: number }>()
+  const evaluate = (start: number) => {
+    const existing = cache.get(start)
+    if (existing !== undefined) return existing
+    const candidate = windowFrom(start)
+    const entry = { candidate, bytes: snapshotJsonBytes(candidate) }
+    cache.set(start, entry)
+    return entry
+  }
+  const prefixMinCursor: Array<number> = new Array(history.messages.length)
+  prefixMinCursor[0] = cursorBytes[0] ?? 0
+  let runningMin = Number.POSITIVE_INFINITY
+  for (let index = 1; index <= last; index += 1) {
+    runningMin = Math.min(runningMin, cursorBytes[index] ?? 0)
+    prefixMinCursor[index] = runningMin
   }
   let low = 1
   let high = last
-  let best: WireHistoryRows | undefined
-  let lastCandidate: WireHistoryRows | undefined
+  let earliestPossible = last
+  let bestStart: number | undefined
   while (low <= high) {
     const mid = Math.floor((low + high) / 2)
-    const candidate = windowFrom(mid)
-    if (mid === last) lastCandidate = candidate
-    if (snapshotJsonBytes(candidate) <= capacity) {
-      best = candidate
+    const entry = evaluate(mid)
+    if (entry.bytes <= capacity) {
+      bestStart = bestStart === undefined ? mid : Math.min(bestStart, mid)
+      earliestPossible = Math.min(earliestPossible, mid)
+      high = mid - 1
+      continue
+    }
+    const bodyBytes = entry.bytes - (cursorBytes[mid] ?? 0)
+    if (bodyBytes + (prefixMinCursor[mid] ?? 0) <= capacity) {
+      earliestPossible = Math.min(earliestPossible, mid)
       high = mid - 1
     } else {
       low = mid + 1
     }
   }
-  return best ?? lastCandidate ?? windowFrom(last)
+  const limit = bestStart ?? last
+  for (let start = earliestPossible; start <= limit; start += 1) {
+    const entry = evaluate(start)
+    if (entry.bytes <= capacity) return entry.candidate
+  }
+  return evaluate(last).candidate
 }
 
 const unresolvedBudget = (input: {

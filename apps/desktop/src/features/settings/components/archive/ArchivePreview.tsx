@@ -276,7 +276,7 @@ function ArchivedChatPreview({
               <Stack gap="lg">
                 {visibleRows.map((row) => {
                   const text = rowTextOf(row);
-                  if (row.role === TRANSCRIPT_ROLE.user) {
+                  if (row.role === TRANSCRIPT_ROLE.user && row.sender === null) {
                     return (
                       <MessageContent key={row.id} kind="end">
                         <Bubble kind="user">

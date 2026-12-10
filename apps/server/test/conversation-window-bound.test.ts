@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest"
+import { expect, it } from "vitest"
 import {
   ACTIVE_WORK,
   CANONICAL_TURN_WORK,
@@ -93,23 +93,73 @@ it("budgets against stripped payloads and retains over 60 messages under 4 MiB",
   expect(bounded.page.has_more_before).toBe(true)
 })
 
-it("converges in O(log N) reprojections on mixed context-heavy and visible-heavy histories", async () => {
+it("converges in O(log N) reprojections on mixed context-heavy and visible-heavy histories", () => {
   const mixedMessages = Array.from({ length: 100 }, (_, index) =>
     index < 50 ? userMessage(index, 20, 80_000) : userMessage(index, 120_000, 0)
   )
   const history = historyFromMessages(mixedMessages)
-  const transcriptHistory = await import("../src/chat/transcript-history.js")
-  const spy = vi.spyOn(transcriptHistory, "projectHistoryTranscript")
-  try {
-    const bounded = boundConversationWindow(history, CAPACITY)
-    expect(snapshotJsonBytes(bounded)).toBeLessThanOrEqual(CAPACITY)
-    expect("messages" in bounded).toBe(false)
-    expect(bounded.page.has_more_before).toBe(true)
-    expect(bounded.transcript.rows.at(-1)?.id).toBe("m99")
-    expect(spy.mock.calls.length).toBeLessThanOrEqual(8)
-  } finally {
-    spy.mockRestore()
+  let projections = 0
+  const bounded = boundConversationWindow(history, CAPACITY, (input) => {
+    projections += 1
+    return projectHistoryTranscript(input)
+  })
+  expect(snapshotJsonBytes(bounded)).toBeLessThanOrEqual(CAPACITY)
+  expect("messages" in bounded).toBe(false)
+  expect(bounded.page.has_more_before).toBe(true)
+  expect(bounded.transcript.rows.at(-1)?.id).toBe("m99")
+  expect(projections).toBeGreaterThan(0)
+  expect(projections).toBeLessThanOrEqual(8)
+})
+
+it("finds the earliest fitting cursor when a long message ID makes window size non-monotonic", () => {
+  const messages = Array.from({ length: 100 }, (_, index) => {
+    const base = userMessage(index, 40)
+    if (index === 50) {
+      const longId = `m50-${"i".repeat(1_024)}`
+      return { ...base, message_id: longId, turn_id: longId }
+    }
+    return base
+  })
+  const history = historyFromMessages(messages)
+  const sizeAt = (start: number) => {
+    const base = {
+      ...history,
+      messages: history.messages.slice(start),
+      page: {
+        ...history.page,
+        bounds: {
+          kind: PAGE_BOUNDS.bounded,
+          before: messages[start]?.message_id ?? "",
+          after: messages.at(-1)?.message_id ?? ""
+        },
+        has_more_before: true
+      }
+    }
+    return snapshotJsonBytes({
+      active_work_tail: base.active_work_tail,
+      runtime: base.runtime,
+      page: base.page,
+      turn_shells: base.turn_shells,
+      transcript: projectHistoryTranscript(base)
+    })
   }
+  const size49 = sizeAt(49)
+  const size50 = sizeAt(50)
+  expect(size50).toBeGreaterThan(size49)
+  const tightCapacity = size49
+  let projections = 0
+  const bounded = boundConversationWindow(history, tightCapacity, (input) => {
+    projections += 1
+    return projectHistoryTranscript(input)
+  })
+  expect(snapshotJsonBytes(bounded)).toBeLessThanOrEqual(tightCapacity)
+  expect(bounded.page.bounds.kind).toBe(PAGE_BOUNDS.bounded)
+  if (bounded.page.bounds.kind === PAGE_BOUNDS.bounded) {
+    expect(bounded.page.bounds.before).toBe("m49")
+  }
+  expect(bounded.transcript.rows[0]?.id).toBe("m49")
+  expect(projections).toBeGreaterThan(0)
+  expect(projections).toBeLessThanOrEqual(8)
 })
 
 it("stripHistoryRawMessages omits raw arrays while preserving turn_id, metadata, and transcript", () => {

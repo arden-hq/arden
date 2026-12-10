@@ -8,6 +8,7 @@ import {
   RUNTIME_RUN,
   SENT_FROM,
   STEER_STAMP,
+  TOOL_DATA,
   type ChatProjectionEvent,
   type HistoryMessage
 } from "@arden-hq/protocol/chat"
@@ -22,6 +23,7 @@ import { ChatEventStream } from "../src/chat/events.js"
 import { ChatHistory, type HistoryRows } from "../src/chat/history.js"
 import { chatRulesLayer } from "../src/chat/rules.js"
 import { projectHistoryTranscript } from "../src/chat/transcript-history.js"
+import { EVENT_ADMISSION } from "../src/persistence/events/model.js"
 import { ChatEventStore } from "../src/persistence/events/store.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { sqliteStoresOnWriter } from "../src/persistence/sqlite/layer.js"
@@ -64,7 +66,11 @@ const SnapshotPayload = Schema.fromJsonString(
   })
 )
 
-it("reserves replay event and envelope bytes before trimming history during SSE resume", async () => {
+const runResumeScenario = async (options: {
+  readonly modelId: string
+  readonly toolOutputSize: number
+  readonly detachedToolFrames?: boolean
+}) => {
   const directory = await mkdtemp(join(tmpdir(), "arden-resume-budget-"))
   const filename = join(directory, "arden.db")
   try {
@@ -118,7 +124,11 @@ it("reserves replay event and envelope bytes before trimming history during SSE 
                   watermarks.headSequence,
                   watermarks.checkpointSequence
                 ),
-                budget: { model: "gpt-5", inputTokens: 12_345, messageCount: messages.length }
+                budget: {
+                  model: options.modelId,
+                  inputTokens: 12_345,
+                  messageCount: messages.length
+                }
               })),
               Effect.orDie
             ),
@@ -127,7 +137,7 @@ it("reserves replay event and envelope bytes before trimming history during SSE 
               ...loaded.history,
               context_budget: {
                 kind: CONTEXT_LIMIT.resolved,
-                model: loaded.budget.model ?? "gpt-5",
+                model: loaded.budget.model ?? options.modelId,
                 hard_limit: 200_000,
                 compaction_trigger: 160_000,
                 input_tokens: loaded.budget.inputTokens,
@@ -147,7 +157,7 @@ it("reserves replay event and envelope bytes before trimming history during SSE 
       Layer.provideMerge(persistence)
     )
 
-    await Effect.runPromise(
+    return await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
           const sessions = yield* SessionStore
@@ -155,7 +165,7 @@ it("reserves replay event and envelope bytes before trimming history during SSE 
           const streamService = yield* ChatEventStream
           const session = yield* sessions.create({ name: "Busy running chat" })
           const runId = "busy-run"
-          const toolOutput = "o".repeat(8_050)
+          const toolOutput = "o".repeat(options.toolOutputSize)
           yield* events.append({
             sessionId: session.sessionId,
             events: [
@@ -169,34 +179,85 @@ it("reserves replay event and envelope bytes before trimming history during SSE 
                 } satisfies ChatProjectionEvent,
                 runId
               },
-              ...Array.from({ length: ACTIVE_TOOL_FRAMES }, (_, index) => ({
-                event: {
-                  type: "TOOL_CALL_OUTPUT_DELTA",
-                  tool_call_id: `tc-${index}`,
-                  delta: toolOutput,
-                  stream: "stdout",
-                  execution: "runtime"
-                } satisfies ChatProjectionEvent,
-                runId
-              }))
+              ...Array.from({ length: ACTIVE_TOOL_FRAMES }, (_, index) =>
+                options.detachedToolFrames === true
+                  ? {
+                      event: {
+                        type: "TOOL_CALL_PROGRESS",
+                        tool_call_id: `tc-${index}`,
+                        message: toolOutput,
+                        data: { kind: TOOL_DATA.none },
+                        execution: "runtime"
+                      } satisfies ChatProjectionEvent,
+                      runId,
+                      admission: EVENT_ADMISSION.detached
+                    }
+                  : {
+                      event: {
+                        type: "TOOL_CALL_OUTPUT_DELTA",
+                        tool_call_id: `tc-${index}`,
+                        delta: toolOutput,
+                        stream: "stdout",
+                        execution: "runtime"
+                      } satisfies ChatProjectionEvent,
+                      runId
+                    }
+              )
             ]
           })
           const { stream } = yield* streamService.open({ sessionId: session.sessionId })
           const [first] = yield* stream.pipe(Stream.take(1), Stream.runCollect)
-          expect(first).toBeDefined()
-          if (first === undefined) return
-          expect(first.event).toBe("stream_snapshot")
-          const snapshotBytes = Buffer.byteLength(first.data, "utf8")
-          expect(snapshotBytes).toBeLessThanOrEqual(SNAPSHOT_CAP_BYTES)
-          const decoded = Schema.decodeUnknownSync(SnapshotPayload)(first.data)
-          expect(decoded.snapshot.active_events).toHaveLength(ACTIVE_TOOL_FRAMES + 1)
-          expect(decoded.snapshot.history.page.has_more_before).toBe(true)
-          expect(decoded.snapshot.history.transcript.rows.length).toBeGreaterThan(0)
-          expect("messages" in decoded.snapshot.history).toBe(false)
+          return first
         })
       ).pipe(Effect.provide(layer))
     )
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+}
+
+it("reserves replay event and envelope bytes before trimming history during SSE resume", async () => {
+  const first = await runResumeScenario({ modelId: "gpt-5", toolOutputSize: 8_050 })
+  expect(first).toBeDefined()
+  if (first === undefined) return
+  expect(first.event).toBe("stream_snapshot")
+  const snapshotBytes = Buffer.byteLength(first.data, "utf8")
+  expect(snapshotBytes).toBeLessThanOrEqual(SNAPSHOT_CAP_BYTES)
+  const raw = JSON.parse(first.data) as {
+    readonly snapshot: { readonly history: Record<string, unknown> }
+  }
+  expect("messages" in raw.snapshot.history).toBe(false)
+  const decoded = Schema.decodeUnknownSync(SnapshotPayload)(first.data)
+  expect(decoded.snapshot.active_events).toHaveLength(ACTIVE_TOOL_FRAMES + 1)
+  expect(decoded.snapshot.history.page.has_more_before).toBe(true)
+  expect(decoded.snapshot.history.transcript.rows.length).toBeGreaterThan(0)
+})
+
+it("budgets actual encoded context_budget bytes > 1 KiB without false stream_overflow", async () => {
+  const cjkModelId = "模".repeat(512)
+  expect(Buffer.byteLength(cjkModelId, "utf8")).toBeGreaterThan(1024)
+  const first = await runResumeScenario({ modelId: cjkModelId, toolOutputSize: 8_050 })
+  expect(first).toBeDefined()
+  if (first === undefined) return
+  expect(first.event).toBe("stream_snapshot")
+  expect(Buffer.byteLength(first.data, "utf8")).toBeLessThanOrEqual(SNAPSHOT_CAP_BYTES)
+  const raw = JSON.parse(first.data) as {
+    readonly snapshot: { readonly history: Record<string, unknown> }
+  }
+  expect("messages" in raw.snapshot.history).toBe(false)
+})
+
+it("does not double-charge detached tool-progress events already counted in active projection", async () => {
+  const first = await runResumeScenario({
+    modelId: "gpt-5",
+    toolOutputSize: 8_050,
+    detachedToolFrames: true
+  })
+  expect(first).toBeDefined()
+  if (first === undefined) return
+  expect(first.event).toBe("stream_snapshot")
+  expect(Buffer.byteLength(first.data, "utf8")).toBeLessThanOrEqual(SNAPSHOT_CAP_BYTES)
+  const decoded = Schema.decodeUnknownSync(SnapshotPayload)(first.data)
+  expect(decoded.snapshot.active_events).toHaveLength(ACTIVE_TOOL_FRAMES + 1)
+  expect(decoded.snapshot.history.transcript.rows.length).toBeGreaterThan(0)
 })

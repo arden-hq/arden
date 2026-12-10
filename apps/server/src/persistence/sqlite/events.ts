@@ -634,6 +634,7 @@ export const makeChatEventStore = (
       if (payloadSizes !== undefined && capacityBytes !== undefined) {
         let total = 0
         for (const row of payloadSizes.slice(0, input.limit)) {
+          if (input.excludeSequences?.has(row.sequence)) continue
           total += row.payload_bytes
           if (total > capacityBytes)
             return yield* new ChatEventPageOverflow({ sequence: row.sequence, capacityBytes })
