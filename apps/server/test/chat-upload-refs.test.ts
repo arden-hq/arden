@@ -8,7 +8,6 @@ import { expect, it } from "vitest"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { ManagedOutputLifecycleStore } from "../src/persistence/managed-output/lifecycle-store.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
-import { CHAT_UPLOAD_MESSAGES_BACKFILL } from "../src/persistence/sqlite/chat-transcript.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 import { recoveredSqlitePersistenceLayer } from "../src/runtime/persistence-layer.js"
 
@@ -55,16 +54,6 @@ it("keeps an upload a stored message names and frees it when the message goes", 
         yield* Effect.promise(() => lifecycle.queueUploads([NAMED, UNNAMED]))
       }).pipe(Effect.provide(persistence(filename)))
     )
-    withDatabase(filename, (database) => {
-      database
-        .prepare(
-          `INSERT INTO data_backfills (name, converted, started_at, updated_at, finished_at)
-           VALUES (?, 0, '2026-09-01T00:00:00.000Z', '2026-09-01T00:00:00.000Z',
-             '2026-09-01T00:00:00.000Z')
-           ON CONFLICT(name) DO UPDATE SET finished_at = excluded.finished_at`
-        )
-        .run(CHAT_UPLOAD_MESSAGES_BACKFILL)
-    })
 
     const decided = await Effect.runPromise(
       Effect.gen(function* () {

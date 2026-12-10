@@ -4,7 +4,7 @@ import { backoffDelayMs } from "@arden-hq/std/retry"
 import { randomUUID } from "node:crypto"
 
 import type { PersistenceDeps, Writer } from "./deps.js"
-import { CHAT_UPLOAD_MESSAGES_BACKFILL, listUploadRefsChunk } from "./chat-transcript.js"
+import { listUploadRefsChunk } from "./chat-transcript.js"
 import { ManagedOutputLifecycleStore, UPLOAD_DECISION } from "../managed-output/lifecycle-store.js"
 import {
   type DriveUploadKey,
@@ -175,9 +175,6 @@ export const makeManagedOutputLifecycleStore = ({
     const queued =
       yield* sql`SELECT upload_id FROM chat_upload_cleanup WHERE upload_id = ${uploadId}`
     if (queued.length === 0) return UPLOAD_DECISION.gone
-    const listed = yield* sql`SELECT 1 FROM data_backfills
-      WHERE name = ${CHAT_UPLOAD_MESSAGES_BACKFILL} AND finished_at IS NOT NULL`
-    if (listed.length === 0) return UPLOAD_DECISION.wait
     while (yield* listUploadRefsChunk(sql)) yield* Effect.yieldNow
     const named = yield* sql.unsafe(UPLOAD_NAMED_SQL, [uploadId, `/uploads/${uploadId}/`])
     if (named.length === 0) return UPLOAD_DECISION.remove

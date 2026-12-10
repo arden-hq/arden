@@ -16,7 +16,6 @@ import { WorkflowErrorSchema } from "@arden-hq/protocol/effect/workflows"
 import { isActiveRunStatus, RUN_STATUS } from "@arden-hq/protocol/runs"
 import { sha256Hex } from "@arden-hq/std/hash"
 
-import type { Backfill } from "./backfills/backfill.js"
 import type { PersistenceDeps } from "./deps.js"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
 import type { UnitOfWork } from "../unit-of-work.js"
@@ -450,40 +449,6 @@ export const readScriptExecutions = Effect.fn("ScriptJournal.executions")(
       : new ScriptJournalError({ message: "Could not read script progress", cause })
   )
 )
-
-export const scriptProgressBackfill: Backfill = {
-  name: "script_execution_progress",
-  landed: "2026-11-09",
-  chunk: Effect.fn("ScriptProgress.backfill")(function* ({ cursor, limit }) {
-    const sql = yield* SqlClient.SqlClient
-    const rows = yield* sql<{
-      readonly script_ref: string
-      readonly origin_run_id: string
-      readonly origin_tool_call_id: string
-    }>`SELECT script_ref, origin_run_id, origin_tool_call_id FROM code_mode_scripts
-      WHERE script_ref > ${cursor ?? ""} AND progress_json IS NULL
-      ORDER BY script_ref LIMIT ${Math.min(limit, 1)}`
-    let converted = 0
-    for (const row of rows) {
-      const result = yield* readScriptExecutions(sql, {
-        originRunId: row.origin_run_id,
-        originToolCallId: row.origin_tool_call_id
-      }).pipe(Effect.option)
-      if (Option.isNone(result)) continue
-      const value = Object.fromEntries(result.value.map((e) => [String(e.attempt), e.data]))
-      yield* sql`UPDATE code_mode_scripts SET progress_json = ${JSON.stringify(value)}
-        WHERE script_ref = ${row.script_ref} AND progress_json IS NULL`
-      converted += 1
-    }
-    return { converted, next: rows.at(-1)?.script_ref }
-  }),
-  remaining: Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient
-    const [row] = yield* sql<{ readonly count: number }>`
-      SELECT COUNT(*) AS count FROM code_mode_scripts WHERE progress_json IS NULL`
-    return row?.count ?? 0
-  })
-}
 
 interface ScriptRow {
   readonly script_ref: string

@@ -55,6 +55,19 @@ import { healthDailySummaries } from "./0226_health_daily_summaries.js"
 import { questionTimerContinue } from "./0227_question_timer_continue.js"
 import { quietRunEventPrecedence } from "./0228_quiet_run_event_precedence.js"
 import { removeBlockLoop } from "./0229_remove_block_loop.js"
+import { retireSessionForkOrigin } from "./0230_retire_session_fork_origin.js"
+import { retirePendingDecisionVisibilityV2 } from "./0231_retire_pending_decision_visibility_v2.js"
+import { retireChatUploadMessages } from "./0232_retire_chat_upload_messages.js"
+import { retireScriptExecutionProgress } from "./0233_retire_script_execution_progress.js"
+import { retireMessageTurnIds } from "./0234_retire_message_turn_ids.js"
+import { retireRunOutcome } from "./0235_retire_run_outcome.js"
+import { retireAutomationInstructionProvenance } from "./0236_retire_automation_instruction_provenance.js"
+import { retireSpaceTaskRevisionsBaseline } from "./0237_retire_space_task_revisions_baseline.js"
+import { retireSpaceRevisionsBaselineV2 } from "./0238_retire_space_revisions_baseline_v2.js"
+import { retireSessionRevisionsBaselineV2 } from "./0239_retire_session_revisions_baseline_v2.js"
+import { retireAutomationConfigurationRevisionsBaseline } from "./0240_retire_automation_configuration_revisions_baseline.js"
+import { retireOrphanAgentSessions } from "./0241_retire_orphan_agent_sessions.js"
+import { retireSpaceWords } from "./0242_retire_space_words.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -132,7 +145,20 @@ export const migrations: ReadonlyArray<Migration> = [
   healthDailySummaries,
   questionTimerContinue,
   quietRunEventPrecedence,
-  removeBlockLoop
+  removeBlockLoop,
+  retireSessionForkOrigin,
+  retirePendingDecisionVisibilityV2,
+  retireChatUploadMessages,
+  retireScriptExecutionProgress,
+  retireMessageTurnIds,
+  retireRunOutcome,
+  retireAutomationInstructionProvenance,
+  retireSpaceTaskRevisionsBaseline,
+  retireSpaceRevisionsBaselineV2,
+  retireSessionRevisionsBaselineV2,
+  retireAutomationConfigurationRevisionsBaseline,
+  retireOrphanAgentSessions,
+  retireSpaceWords
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {
