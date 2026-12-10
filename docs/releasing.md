@@ -62,9 +62,10 @@ and the Arden menu's What's new lists the history.
   from the live version (the first stable: from the live beta) and publishes only if
   that passes. A failed run publishes nothing: fix forward.
 
-**Labels.** A PR into `main` that changes `apps/` or `libs/` needs exactly one of
+**Labels.** A PR into `main` that changes `apps/` or `libs/` carries one of
 `release: major`, `release: minor`, `release: patch`, `release: none` (checked by
-`.github/workflows/release-label.yml`). Docs-only PRs need none.
+`.github/workflows/release-label.yml`, which automatically applies `release: none` when
+none is set and fails if more than one is attached). Docs-only PRs need none.
 
 **Roll back.** `just release-rollback <previous version>` pushes `publish-v<version>`
 and the Release workflow's publish job switches the feed back (details below).
