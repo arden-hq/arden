@@ -12,7 +12,7 @@ import {
 import { PAGE_NEXT, type SpaceWorkPage } from "@arden-hq/protocol/spaces/work";
 import { LOAD_PHASE, type RemotePhase } from "@/lib/data/loadView";
 
-const makeDetail = (openTasks: number): SpaceDetail => ({
+const makeDetail = (openTasks: number, tasks: number = openTasks): SpaceDetail => ({
   key: "space-1",
   space_ref: "space-1",
   title: "Project Alpha",
@@ -21,7 +21,7 @@ const makeDetail = (openTasks: number): SpaceDetail => ({
   inference: { enabled: true },
   proactivity: SPACE_PROACTIVITY.prepare,
   conversation: { kind: SPACE_CONVERSATION.unopened },
-  counts: { open_tasks: openTasks, chats: 2 }
+  counts: { open_tasks: openTasks, tasks, chats: 2 }
 });
 
 const emptyPage: SpaceWorkPage = {
@@ -77,30 +77,36 @@ async function renderSection(props: {
   };
 }
 
-test("SpaceTasksSection renders loading state without false empty copy when page is absent", async () => {
+test("SpaceTasksSection renders skeleton loading state without bare loading text or false empty copy when page is absent", async () => {
   const zero = await renderSection({
-    detail: makeDetail(0),
+    detail: makeDetail(0, 0),
     page: null,
     phase: LOAD_PHASE.loading
   });
   try {
-    expect(zero.container.textContent).toContain("Loading Tasks…");
+    expect(zero.container.querySelector('[role="status"]')?.textContent).toContain("Loading Tasks");
+    expect(zero.container.querySelectorAll(".skeleton").length).toBeGreaterThan(0);
+    expect(zero.container.textContent).not.toContain("Loading Tasks…");
     expect(zero.container.textContent).not.toContain("No Tasks in this Space");
+    expect(zero.container.querySelector("section")).not.toBeNull();
   } finally {
     await zero.unmount();
   }
 
-  const withOpen = await renderSection({
-    detail: makeDetail(3),
+  const settledOnly = await renderSection({
+    detail: makeDetail(0, 3),
     page: null,
     phase: LOAD_PHASE.loading
   });
   try {
-    expect(withOpen.container.textContent).toContain("Loading Tasks…");
-    expect(withOpen.container.textContent).toContain("3");
-    expect(withOpen.container.textContent).not.toContain("No Tasks in this Space");
+    expect(settledOnly.container.querySelector('[role="status"]')?.textContent).toContain(
+      "Loading Tasks"
+    );
+    expect(settledOnly.container.querySelectorAll(".skeleton").length).toBeGreaterThan(0);
+    expect(settledOnly.container.textContent).not.toContain("No Tasks in this Space");
+    expect(settledOnly.container.querySelector(".space-editorial-rows")).not.toBeNull();
   } finally {
-    await withOpen.unmount();
+    await settledOnly.unmount();
   }
 });
 

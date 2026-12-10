@@ -2,7 +2,11 @@ import { type TaskRecord } from "../persistence/work/task-record.js"
 import { Effect } from "effect"
 
 import type { StructuredCompletion } from "../models/structured-completion.js"
-import { INSTRUCTIONS_SOURCE, type SpaceStore } from "../persistence/spaces/store.js"
+import {
+  INSTRUCTIONS_SOURCE,
+  SPACE_DETAIL_VIEW,
+  type SpaceStore
+} from "../persistence/spaces/store.js"
 import { TASK_STATUS } from "@arden-hq/protocol/spaces/work"
 import { PROMPTS } from "../prompts/catalog.js"
 import type { Wiki } from "../wiki/service.js"
@@ -39,7 +43,7 @@ export const makeSpaceInstructions = (
             .read(space.page_id)
             .pipe(Effect.catchTag("WikiError", () => Effect.succeed(null)))
     const detail = yield* dependencies.store.detail(spaceId, {
-      kind: "instructions",
+      kind: SPACE_DETAIL_VIEW.instructions,
       openTaskLimit: TASK_LIMIT
     })
     const instructions = yield* dependencies.completion.runText({

@@ -26,7 +26,7 @@ import { sessionTools } from "../src/tools/sessions.js"
 import { StorageSessionStore } from "../src/persistence/storage/session-store.js"
 import { backfills } from "../src/persistence/sqlite/backfills/index.js"
 
-import { SpaceStore } from "../src/persistence/spaces/store.js"
+import { SPACE_DETAIL_VIEW, SpaceStore } from "../src/persistence/spaces/store.js"
 import { serverRunContext } from "./kit.js"
 import { AT, mainSpace, spaceOf } from "./main-space-kit.js"
 
@@ -446,7 +446,11 @@ it("Space overview, unseen, and detail previews skip compaction handoffs", async
         }
       ])
 
-      const detail = yield* spaces.detail(main.space_id)
+      const detail = yield* spaces.detail(main.space_id, {
+        kind: SPACE_DETAIL_VIEW.context,
+        recentChats: 10,
+        settledTaskLimit: 0
+      })
       expect(detail?.sessions.map((session) => [session.session_id, session.last_line])).toEqual([
         [handoffOnly.sessionId, null],
         [chat.sessionId, "Shipped the release."]

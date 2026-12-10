@@ -2,12 +2,17 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
+import { RUN_PAGE_NEXT, RUN_QUESTION_STATUS } from "@arden-hq/protocol/runs"
 import { spaceDecoders, spaceRoutes } from "@arden-hq/protocol/spaces"
 import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { describe, expect, it } from "vitest"
 import { startServer } from "../src/index.js"
-import { SpaceStore } from "../src/persistence/spaces/store.js"
+import {
+  renderSpaceContext,
+  spaceConversationContextSnapshot
+} from "../src/context/space-render.js"
+import { SPACE_DETAIL_VIEW, SpaceStore } from "../src/persistence/spaces/store.js"
 import { makeSpaceReads } from "../src/persistence/sqlite/space-read.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 
@@ -142,22 +147,22 @@ describe("GET /spaces/:spaceId slim detail contract", () => {
       const smallResponse = await server.fetch(spaceRoutes.item(smallSpaceId))
       expect(smallResponse.status).toBe(200)
       const smallBody = await smallResponse.text()
-      const smallRaw = JSON.parse(smallBody) as Record<string, unknown>
+      const smallRaw: unknown = JSON.parse(smallBody)
       expect(smallRaw).not.toHaveProperty("sessions")
       expect(smallRaw).not.toHaveProperty("work")
       const smallDetail = spaceDecoders.detail(smallRaw)
-      expect(smallDetail.counts).toEqual({ open_tasks: 3, chats: 5 })
+      expect(smallDetail.counts).toEqual({ open_tasks: 3, tasks: 5, chats: 5 })
       expect(smallDetail.conversation).toEqual({ kind: "unopened" })
 
       const largeResponse = await server.fetch(spaceRoutes.item(largeSpaceId))
       expect(largeResponse.status).toBe(200)
       const largeBody = await largeResponse.text()
-      const largeRaw = JSON.parse(largeBody) as Record<string, unknown>
+      const largeRaw: unknown = JSON.parse(largeBody)
       expect(largeRaw).not.toHaveProperty("sessions")
       expect(largeRaw).not.toHaveProperty("work")
       const largeDetail = spaceDecoders.detail(largeRaw)
 
-      expect(largeDetail.counts).toEqual({ open_tasks: 120, chats: 201 })
+      expect(largeDetail.counts).toEqual({ open_tasks: 120, tasks: 200, chats: 201 })
       expect(largeDetail.conversation).toEqual({ kind: "opened", session_id: "sess-conv" })
       expect(Buffer.byteLength(largeBody, "utf8")).toBeLessThan(512)
       expect(
@@ -223,16 +228,22 @@ describe("GET /spaces/:spaceId slim detail contract", () => {
           expect(summarySql.some((query) => query.includes(forbidden))).toBe(false)
         }
 
-        const full = yield* spaces.detail(created.space_id)
+        const allChats = yield* spaces.detail(created.space_id, {
+          kind: SPACE_DETAIL_VIEW.context,
+          recentChats: 10,
+          settledTaskLimit: 10
+        })
+        expect(allChats).not.toBeNull()
         expect(summary?.counts).toEqual({
           open_tasks: 2,
-          chats: full?.sessions.length ?? -1
+          tasks: 4,
+          chats: allChats?.sessions.length
         })
         expect(summary?.counts.chats).toBe(2)
 
         statements.length = 0
         const instructions = yield* reads.detail(created.space_id, {
-          kind: "instructions",
+          kind: SPACE_DETAIL_VIEW.instructions,
           openTaskLimit: 1
         })
         expect(instructions?.sessions).toEqual([])
@@ -253,10 +264,11 @@ describe("GET /spaces/:spaceId slim detail contract", () => {
 
         statements.length = 0
         const context = yield* reads.detail(created.space_id, {
-          kind: "context",
+          kind: SPACE_DETAIL_VIEW.context,
           recentChats: 1,
           settledTaskLimit: 1
         })
+        expect(context?.settled_task_count).toBe(2)
         expect(context?.work.work_items.map((item) => item.item_id)).toEqual([
           "item-open-2",
           "item-open-1",
@@ -269,7 +281,7 @@ describe("GET /spaces/:spaceId slim detail contract", () => {
 
         statements.length = 0
         const board = yield* reads.detail(created.space_id, {
-          kind: "board",
+          kind: SPACE_DETAIL_VIEW.board,
           settledTaskLimit: 1,
           commentsPerTask: 1
         })
@@ -286,6 +298,78 @@ describe("GET /spaces/:spaceId slim detail contract", () => {
         expect(statements.some((query) => query.includes("space_task_events"))).toBe(false)
         expect(statements.some((query) => query.includes("session_messages"))).toBe(false)
         expect(statements.some((query) => query.includes("chat_summaries"))).toBe(false)
+      })
+    )
+  })
+
+  it("preserves exact settled task counts and resolves open-question task text beyond 30 settled tasks", async () => {
+    await withTempDatabase(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const spaces = yield* SpaceStore
+        const created = yield* spaces.create({
+          name: "Settled Count Space",
+          instructions: { kind: "unwritten" }
+        })
+        for (let i = 0; i < 45; i += 1) {
+          const second = String(i).padStart(2, "0")
+          const status = i % 5 === 0 ? "cancelled" : "done"
+          yield* sql`INSERT INTO space_tasks (item_id, task_ref, space_id, stable_key, text, status, owner, runs_in, created_by, created_at, updated_at, completed_at)
+            VALUES (${`settled-${i}`}, ${`ref-settled-${i}`}, ${created.space_id}, ${`k-settled-${i}`}, ${`Settled task ${i}`}, ${status}, 'worker', 'background', 'user', ${AT}, ${`2026-11-01T12:00:${second}.000Z`}, ${AT})`
+        }
+
+        const snapshot = yield* spaceConversationContextSnapshot({
+          spaceId: created.space_id,
+          sessionId: "q-sess",
+          spaces,
+          memory: undefined,
+          work: {
+            questions: () =>
+              Effect.succeed({
+                questions: [
+                  {
+                    question_id: "q-old-settled",
+                    run_id: "q-run",
+                    turn_id: "q-turn",
+                    session_id: "q-sess",
+                    destination_session_id: "q-sess",
+                    context: {
+                      space: { space_id: created.space_id, title: created.name },
+                      task: { item_id: "settled-0", text: "Settled task 0" },
+                      automation: null,
+                      source_chat: null
+                    },
+                    content: {
+                      prompt: "Need confirmation on old task?",
+                      detail: null,
+                      choices: []
+                    },
+                    status: RUN_QUESTION_STATUS.open,
+                    resolution: null,
+                    continuation: null,
+                    focus_choice: null,
+                    permission_offer: null,
+                    continuity_revision: null,
+                    created_at: AT
+                  }
+                ],
+                next: { kind: RUN_PAGE_NEXT.end }
+              })
+          }
+        })
+        expect(snapshot).toBeDefined()
+        if (snapshot === undefined) return
+        expect(snapshot.view.settledCount).toBe(45)
+        expect(snapshot.view.questions[0]?.task).toBe("Settled task 0")
+
+        const rendered = renderSpaceContext(snapshot.view, {
+          maxBytes: 20_000,
+          instructionsBytes: 4_000,
+          pageBytes: 4_000
+        })
+        expect(rendered.text).toContain("Tasks (0 open, 45 settled):")
+        expect(rendered.text).toContain("+30 more Tasks — use space_board_read")
+        expect(rendered.text).toContain('Task "Settled task 0"')
       })
     )
   })

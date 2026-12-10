@@ -6,6 +6,11 @@ const UNFINISHED_TASK_STATUSES = [
   "deferred"
 ] as const satisfies ReadonlyArray<SpaceTaskStatus>
 
+const SETTLED_TASK_STATUSES = [
+  "done",
+  "cancelled"
+] as const satisfies ReadonlyArray<SpaceTaskStatus>
+
 const column = (alias: string | undefined): string =>
   alias === undefined ? "status" : `${alias}.status`
 
@@ -17,4 +22,9 @@ export const taskOpenSql = (alias?: string): Statement.Fragment =>
 export const taskUnfinishedSql = (alias?: string): Statement.Fragment =>
   fragment(
     `${column(alias)} IN (${UNFINISHED_TASK_STATUSES.map((status) => `'${status}'`).join(", ")})`
+  )
+
+export const taskSettledSql = (alias?: string): Statement.Fragment =>
+  fragment(
+    `${column(alias)} IN (${SETTLED_TASK_STATUSES.map((status) => `'${status}'`).join(", ")})`
   )

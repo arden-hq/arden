@@ -14,15 +14,17 @@ import { taskMenuEntries, type TaskMenuHandlers } from "@/actions/taskMenu";
 import type { SpaceTask } from "@/api/spaces";
 import type { Automation } from "@/api/types";
 import { automationTriggerIcon } from "@/components/domain/automationTriggerIcon";
+import { LoadFailure } from "@/components/domain/LoadFailure";
 import { usePreview } from "@/components/domain/preview/usePreview";
 import { TaskStateGlyph } from "@/components/domain/TaskStateGlyph";
 import { ChevronDown, ChevronRight, ChevronUp, Plus } from "@/components/icons";
+import { ListLoading } from "@/components/layout/ListState";
 import { SpaceFocalCard, SpaceOpenSection } from "@/components/layout/SpacePeekLayout";
 import { Button } from "@/components/ui/Button";
 import { ContextMenu } from "@/components/ui/ContextMenu";
-import { InlineError } from "@/components/ui/InlineError";
 import { ListRow } from "@/components/ui/ListRow";
 import { useRowMenu } from "@/components/ui/rowMenu";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusMark } from "@/components/ui/StatusMark";
 import { railDot } from "@/components/workspace/RailDot";
 import { automationScheduleLabel } from "@/domain/automation/automationLabels";
@@ -211,20 +213,26 @@ export function SpaceTasksSection({
     if (phase === LOAD_PHASE.error) {
       return (
         <SpaceOpenSection label="Tasks" divider action={addButton}>
-          <InlineError onRetry={retry}>Couldn’t load Tasks.</InlineError>
+          <LoadFailure kind="spaceTasks" onRetry={retry} />
         </SpaceOpenSection>
       );
     }
-    if (detail.counts.open_tasks > 0) {
+    const loadingRows = (
+      <ListLoading label="Loading Tasks">
+        <Skeleton height={28} radius={6} />
+        <Skeleton height={28} radius={6} />
+      </ListLoading>
+    );
+    if (detail.counts.tasks > 0) {
       return (
-        <SpaceFocalCard label="Tasks" count={detail.counts.open_tasks} action={addButton}>
-          <ListRow quiet label="Loading Tasks…" />
+        <SpaceFocalCard label="Tasks" action={addButton}>
+          {loadingRows}
         </SpaceFocalCard>
       );
     }
     return (
       <SpaceOpenSection label="Tasks" divider action={addButton}>
-        <ListRow quiet label="Loading Tasks…" />
+        {loadingRows}
       </SpaceOpenSection>
     );
   }
@@ -233,7 +241,7 @@ export function SpaceTasksSection({
     return (
       <SpaceOpenSection label="Tasks" divider action={addButton}>
         {phase === LOAD_PHASE.error ? (
-          <InlineError onRetry={retry}>Couldn’t load Tasks.</InlineError>
+          <LoadFailure kind="spaceTasks" onRetry={retry} />
         ) : (
           <ListRow quiet label="No Tasks in this Space" />
         )}
@@ -243,9 +251,7 @@ export function SpaceTasksSection({
 
   return (
     <SpaceFocalCard label="Tasks" count={openTasks.length} action={addButton}>
-      {phase === LOAD_PHASE.error && (
-        <InlineError onRetry={retry}>Couldn’t refresh Tasks.</InlineError>
-      )}
+      {phase === LOAD_PHASE.error && <LoadFailure kind="spaceTasksRefresh" onRetry={retry} />}
       {visibleOpen.map((item) => (
         <SpaceTaskRow
           key={item.item_id}

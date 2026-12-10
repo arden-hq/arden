@@ -262,6 +262,7 @@ const SpaceConversationSchema = Schema.Union([
 
 const SpaceDetailCountsSchema = Schema.Struct({
   open_tasks: NonNegativeIntSchema,
+  tasks: NonNegativeIntSchema,
   chats: NonNegativeIntSchema
 })
 

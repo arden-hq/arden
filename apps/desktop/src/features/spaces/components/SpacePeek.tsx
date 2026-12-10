@@ -248,7 +248,7 @@ function SpaceSheetSections({
   const automations = useSpaceAutomations(detail);
   const hasTasks = page
     ? page.items.length > 0
-    : phase !== LOAD_PHASE.error && detail.counts.open_tasks > 0;
+    : phase !== LOAD_PHASE.error && detail.counts.tasks > 0;
   return (
     <>
       <SpaceTasksSection
