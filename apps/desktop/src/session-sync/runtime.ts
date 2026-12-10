@@ -212,7 +212,7 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
       if (previous.phase === "live") this.#watchdogs.refresh(slot);
       return;
     }
-    if (frame.type === "snapshot" || frame.type === "event" || frame.type === "live")
+    if (frame.type === "snapshot" || frame.type === "events" || frame.type === "live")
       this.#watchdogs.refresh(slot);
     if (frame.type === "closed") this.#retireTransport(slot);
     slot.sync.dispatch(

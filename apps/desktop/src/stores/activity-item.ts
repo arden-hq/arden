@@ -8,7 +8,7 @@ import {
   type ScriptCallItem,
   type SemanticKind
 } from "@/stores/activity-types";
-import { withKeptCallFacts } from "@/stores/code-mode";
+import { withKeptCallFacts, type CodeModeTrace } from "@/stores/code-mode";
 import type { ActivityMessage, UiMessage } from "@/stores/message-types";
 import { mergeSourceRefs } from "@/stores/sourceRefs";
 import { toolDisplay } from "@/domain/tool-display";
@@ -101,6 +101,78 @@ export function activityOf(
   return message?.role === UI_ROLE.activity ? message.activity : undefined;
 }
 
+export type ActivityItemDeltaPatch =
+  | {
+      readonly kind: "args";
+      readonly args: string;
+      readonly displayTitle: string | null;
+      readonly target: string;
+    }
+  | {
+      readonly kind: "output";
+      readonly liveOutput: string;
+      readonly liveOutputTruncated: boolean | null;
+    }
+  | {
+      readonly kind: "progress";
+      readonly codeModeTrace: CodeModeTrace;
+    };
+
+export function patchActivityItemDelta(
+  existing: ActivityItem,
+  patch: ActivityItemDeltaPatch
+): ActivityItem {
+  switch (patch.kind) {
+    case "args":
+      if (
+        existing.args === patch.args &&
+        existing.displayTitle === patch.displayTitle &&
+        existing.target === patch.target
+      )
+        return existing;
+      return {
+        ...existing,
+        args: patch.args,
+        displayTitle: patch.displayTitle,
+        target: patch.target
+      };
+    case "output":
+      if (
+        existing.liveOutput === patch.liveOutput &&
+        existing.liveOutputTruncated === patch.liveOutputTruncated
+      )
+        return existing;
+      return {
+        ...existing,
+        liveOutput: patch.liveOutput,
+        liveOutputTruncated: patch.liveOutputTruncated
+      };
+    case "progress": {
+      const kept = withKeptCallFacts(existing.codeModeTrace ?? undefined, patch.codeModeTrace);
+      const codeModeTrace = replaceEqualDeep(existing.codeModeTrace, kept);
+      if (codeModeTrace === existing.codeModeTrace) return existing;
+      return { ...existing, codeModeTrace };
+    }
+  }
+}
+
+export function mergeActivityItem(existing: ActivityItem, patch: ActivityItemPatch): ActivityItem {
+  const sourceRefs = mergeSourceRefs(existing.sourceRefs, patch.sourceRefs);
+  const codeModeTrace =
+    patch.codeModeTrace == null
+      ? undefined
+      : withKeptCallFacts(existing.codeModeTrace ?? undefined, patch.codeModeTrace);
+  return replaceEqualDeep(
+    existing,
+    activityItemOf({
+      ...existing,
+      ...patch,
+      sourceRefs,
+      ...(codeModeTrace === undefined ? {} : { codeModeTrace })
+    })
+  );
+}
+
 export function withMergedActivityItem(
   message: UiMessage,
   itemId: string,
@@ -110,20 +182,7 @@ export function withMergedActivityItem(
   const index = message.activity.items.findIndex((item) => item.id === itemId);
   const existing = message.activity.items[index];
   if (existing === undefined) return undefined;
-  const sourceRefs = mergeSourceRefs(existing.sourceRefs, patch.sourceRefs);
-  const codeModeTrace =
-    patch.codeModeTrace == null
-      ? undefined
-      : withKeptCallFacts(existing.codeModeTrace ?? undefined, patch.codeModeTrace);
-  const nextItem = replaceEqualDeep(
-    existing,
-    activityItemOf({
-      ...existing,
-      ...patch,
-      sourceRefs,
-      ...(codeModeTrace === undefined ? {} : { codeModeTrace })
-    })
-  );
+  const nextItem = mergeActivityItem(existing, patch);
   if (nextItem === existing) return message;
   const items = message.activity.items.slice();
   items[index] = nextItem;

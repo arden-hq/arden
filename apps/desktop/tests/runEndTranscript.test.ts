@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { ChatProjectionEvent, FramedChatProjectionEvent } from "@arden-hq/protocol";
 import {
-  applySessionDocumentEvent,
+  applySessionDocumentEvents,
   createSessionDocument,
   createSessionStreamEvent
 } from "@/session-sync/document";
@@ -19,7 +19,7 @@ test("a live run end closes the run's tool rows before the run id clears", async
   const saved = getState();
   const sessionId = "run-end-live";
   const reduce = createSessionSyncReducer<SessionDocumentContent, FramedChatProjectionEvent>({
-    applyEvent: applySessionDocumentEvent
+    applyEvents: applySessionDocumentEvents
   });
   const opened = reduce(
     createSessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>({ sessionId }),
@@ -38,11 +38,16 @@ test("a live run end closes the run's tool rows before the run id clears", async
       event: framed(payload, { sessionId, sequence: ++sequence })
     });
     const previous = state;
-    state = reduce(previous, { type: "event_received", sessionId, generation, event }).state;
+    state = reduce(previous, {
+      type: "events_received",
+      sessionId,
+      generation,
+      events: [event]
+    }).state;
     materializeSessionSyncTransition({
       sessionId,
       generation,
-      frame: { type: "event", event },
+      frame: { type: "events", events: [event] },
       previous,
       current: state
     });

@@ -9,7 +9,7 @@ import {
   SENT_FROM
 } from "@arden-hq/protocol/chat";
 import {
-  applySessionDocumentEvent,
+  applySessionDocumentEvents,
   canRetainSessionDocument,
   createSessionDocument
 } from "@/session-sync/document";
@@ -58,7 +58,7 @@ function makeSyncHarness() {
   });
 
   const registry = new SessionSyncRegistry<SessionDocumentContent, FramedChatProjectionEvent>({
-    reducer: createSessionSyncReducer({ applyEvent: applySessionDocumentEvent }),
+    reducer: createSessionSyncReducer({ applyEvents: applySessionDocumentEvents }),
     execute: runtime.execute,
     canRetain: canRetainSessionDocument
   });
@@ -106,68 +106,80 @@ test("reopening chat A after A -> B -> A preserves user messages on incremental 
     );
 
     emitA1({
-      type: "event",
-      event: {
-        sequence: 1,
-        payload: framed(
-          {
-            type: "RUN_STARTED",
-            run_id: "run-1",
-            session_id: sessionA,
-            turn_id: userMessageId,
-            causes: [
-              {
-                kind: RUN_CAUSE.userMessage,
-                content: "hello from A",
-                reply_to: [{ message_id: "prev-1", role: "assistant", content: "earlier" }],
-                sent_from: { kind: SENT_FROM.surface, surface: CHAT_SENT_FROM.cli },
-                forwarded_from: {
-                  kind: FORWARDED_FROM.forwarded,
-                  session_id: "src-session",
-                  session_ref: "chat~src",
-                  message_id: "src-msg"
+      type: "events",
+      events: [
+        {
+          sequence: 1,
+          payload: framed(
+            {
+              type: "RUN_STARTED",
+              run_id: "run-1",
+              session_id: sessionA,
+              turn_id: userMessageId,
+              causes: [
+                {
+                  kind: RUN_CAUSE.userMessage,
+                  content: "hello from A",
+                  reply_to: [{ message_id: "prev-1", role: "assistant", content: "earlier" }],
+                  sent_from: { kind: SENT_FROM.surface, surface: CHAT_SENT_FROM.cli },
+                  forwarded_from: {
+                    kind: FORWARDED_FROM.forwarded,
+                    session_id: "src-session",
+                    session_ref: "chat~src",
+                    message_id: "src-msg"
+                  }
                 }
-              }
-            ]
-          },
-          { sessionId: sessionA, sequence: 1 }
-        ),
-        run: { kind: "started", runId: "run-1", turnId: userMessageId }
-      }
+              ]
+            },
+            { sessionId: sessionA, sequence: 1 }
+          ),
+          run: { kind: "started", runId: "run-1", turnId: userMessageId }
+        }
+      ]
     });
     emitA1({
-      type: "event",
-      event: {
-        sequence: 2,
-        payload: framed(
-          { type: "TEXT_MESSAGE_START", message_id: assistantMessageId, record: { kind: "unowned" } },
-          { sessionId: sessionA, sequence: 2 }
-        ),
-        run: { kind: "unchanged" }
-      }
+      type: "events",
+      events: [
+        {
+          sequence: 2,
+          payload: framed(
+            {
+              type: "TEXT_MESSAGE_START",
+              message_id: assistantMessageId,
+              record: { kind: "unowned" }
+            },
+            { sessionId: sessionA, sequence: 2 }
+          ),
+          run: { kind: "unchanged" }
+        }
+      ]
     });
     emitA1({
-      type: "event",
-      event: {
-        sequence: 3,
-        payload: framed(
-          {
-            type: "TEXT_MESSAGE_END",
-            message_id: assistantMessageId,
-            ...messageEnd("reply from A")
-          },
-          { sessionId: sessionA, sequence: 3 }
-        ),
-        run: { kind: "unchanged" }
-      }
+      type: "events",
+      events: [
+        {
+          sequence: 3,
+          payload: framed(
+            {
+              type: "TEXT_MESSAGE_END",
+              message_id: assistantMessageId,
+              ...messageEnd("reply from A")
+            },
+            { sessionId: sessionA, sequence: 3 }
+          ),
+          run: { kind: "unchanged" }
+        }
+      ]
     });
     emitA1({
-      type: "event",
-      event: {
-        sequence: 4,
-        payload: framed(runFinished("run-1", userMessageId), { sessionId: sessionA, sequence: 4 }),
-        run: { kind: "terminal", runId: "run-1", turnId: userMessageId }
-      }
+      type: "events",
+      events: [
+        {
+          sequence: 4,
+          payload: framed(runFinished("run-1", userMessageId), { sessionId: sessionA, sequence: 4 }),
+          run: { kind: "terminal", runId: "run-1", turnId: userMessageId }
+        }
+      ]
     });
 
     getState().setCurrentSession(sessionB);
@@ -236,26 +248,30 @@ test("reopening chat A after an unresolved live turnShell skips retention and re
     });
     emitA({ type: "live", caughtUpThrough: 0 });
     emitA({
-      type: "event",
-      event: {
-        sequence: 1,
-        payload: framed(runStarted(sessionA, "run-legacy", userMessageId), {
-          sessionId: sessionA,
-          sequence: 1
-        }),
-        run: { kind: "started", runId: "run-legacy", turnId: userMessageId }
-      }
+      type: "events",
+      events: [
+        {
+          sequence: 1,
+          payload: framed(runStarted(sessionA, "run-legacy", userMessageId), {
+            sessionId: sessionA,
+            sequence: 1
+          }),
+          run: { kind: "started", runId: "run-legacy", turnId: userMessageId }
+        }
+      ]
     });
     emitA({
-      type: "event",
-      event: {
-        sequence: 2,
-        payload: framed(runFinished("run-legacy", userMessageId), {
-          sessionId: sessionA,
-          sequence: 2
-        }),
-        run: { kind: "terminal", runId: "run-legacy", turnId: userMessageId }
-      }
+      type: "events",
+      events: [
+        {
+          sequence: 2,
+          payload: framed(runFinished("run-legacy", userMessageId), {
+            sessionId: sessionA,
+            sequence: 2
+          }),
+          run: { kind: "terminal", runId: "run-legacy", turnId: userMessageId }
+        }
+      ]
     });
 
     getState().setCurrentSession(sessionB);
@@ -299,29 +315,33 @@ test("question_answer turns stay hidden without triggering unresolved turnShell 
     });
     emitA({ type: "live", caughtUpThrough: 0 });
     emitA({
-      type: "event",
-      event: {
-        sequence: 1,
-        payload: framed(
-          {
-            type: "RUN_STARTED",
-            run_id: "run-qa",
-            session_id: sessionA,
-            turn_id: "turn-qa",
-            causes: [{ kind: RUN_CAUSE.questionAnswer, question_id: "q-1" }]
-          },
-          { sessionId: sessionA, sequence: 1 }
-        ),
-        run: { kind: "started", runId: "run-qa", turnId: "turn-qa" }
-      }
+      type: "events",
+      events: [
+        {
+          sequence: 1,
+          payload: framed(
+            {
+              type: "RUN_STARTED",
+              run_id: "run-qa",
+              session_id: sessionA,
+              turn_id: "turn-qa",
+              causes: [{ kind: RUN_CAUSE.questionAnswer, question_id: "q-1" }]
+            },
+            { sessionId: sessionA, sequence: 1 }
+          ),
+          run: { kind: "started", runId: "run-qa", turnId: "turn-qa" }
+        }
+      ]
     });
     emitA({
-      type: "event",
-      event: {
-        sequence: 2,
-        payload: framed(runFinished("run-qa", "turn-qa"), { sessionId: sessionA, sequence: 2 }),
-        run: { kind: "terminal", runId: "run-qa", turnId: "turn-qa" }
-      }
+      type: "events",
+      events: [
+        {
+          sequence: 2,
+          payload: framed(runFinished("run-qa", "turn-qa"), { sessionId: sessionA, sequence: 2 }),
+          run: { kind: "terminal", runId: "run-qa", turnId: "turn-qa" }
+        }
+      ]
     });
 
     const qaRow = getState().messages.get("turn-qa");

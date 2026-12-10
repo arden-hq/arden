@@ -12,7 +12,7 @@ interface Timer {
 }
 
 const reduce = createSessionSyncReducer<string, string>({
-  applyEvent: (content) => ({ kind: "applied", content, changed: false })
+  applyEvents: (content) => ({ kind: "applied", content })
 });
 
 function harness(open: boolean) {

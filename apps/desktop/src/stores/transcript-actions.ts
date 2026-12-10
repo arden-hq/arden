@@ -1,6 +1,6 @@
 import { mergePagedHistoryMessage } from "@/stores/history-window";
 import {
-  applyLiveTranscriptEvent,
+  applyLiveTranscriptEvents,
   endTurnInMessages,
   withActivityClosedBy
 } from "@/stores/live-transcript";
@@ -164,7 +164,7 @@ export function createTranscriptActions(set: StoreSet): TranscriptActions {
       })),
     applyTranscriptEvents: (events, replacesAnswer = false) =>
       set((state) => {
-        let live = {
+        const initial = {
           messages: state.messages,
           order: state.order,
           activeActivityId: state.activeActivityId,
@@ -173,19 +173,10 @@ export function createTranscriptActions(set: StoreSet): TranscriptActions {
           currentRunId: state.currentRunId,
           ...state.transcriptProjection
         };
-        const changed = new Set<string>();
-        let [orderChanged, runChanged] = [false, false];
-        for (const event of events) {
-          const step = applyLiveTranscriptEvent(live, event, replacesAnswer);
-          if (
-            step.state.currentRunId !== live.currentRunId ||
-            step.state.currentTurnId !== live.currentTurnId
-          )
-            runChanged = true;
-          live = step.state;
-          for (const id of step.changed) changed.add(id);
-          if (step.orderChanged) orderChanged = true;
-        }
+        const step = applyLiveTranscriptEvents(initial, events, { replacesAnswer });
+        const live = step.state;
+        const runChanged =
+          live.currentRunId !== state.currentRunId || live.currentTurnId !== state.currentTurnId;
         const transcriptProjection = {
           pendingResultPatches: live.pendingResultPatches,
           pendingToolCalls: live.pendingToolCalls,
@@ -193,8 +184,8 @@ export function createTranscriptActions(set: StoreSet): TranscriptActions {
           activeAssistantMessageId: live.activeAssistantMessageId
         };
         if (
-          changed.size === 0 &&
-          !orderChanged &&
+          step.changed.length === 0 &&
+          !step.orderChanged &&
           live.activeActivityId === state.activeActivityId &&
           !runChanged
         )
@@ -202,8 +193,8 @@ export function createTranscriptActions(set: StoreSet): TranscriptActions {
         return {
           ...commitTranscript(state, {
             messages: live.messages,
-            order: orderChanged ? live.order : null,
-            changed: orderChanged ? null : changed
+            order: step.orderChanged ? live.order : null,
+            changed: step.orderChanged ? null : step.changed
           }),
           activeActivityId: live.activeActivityId,
           transcriptProjection

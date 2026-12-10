@@ -116,8 +116,18 @@ function createHarness(options?: {
 
   const registry = new SessionSyncRegistry<string, string>({
     reducer: createSessionSyncReducer<string, string>({
-      applyEvent:
-        options?.applyEvent ?? ((content, event) => ({ kind: "applied", content: content + event })),
+      applyEvents: (content, events) => {
+        const step =
+          options?.applyEvent ??
+          ((current: string, event: string) => ({ kind: "applied" as const, content: current + event }));
+        let next = content;
+        for (const event of events) {
+          const applied = step(next, event);
+          if (applied.kind === "failed") return applied;
+          next = applied.content;
+        }
+        return { kind: "applied", content: next };
+      },
       overflowStrategy: options?.overflowStrategy ?? "cold_resume",
       maxOverflowRestarts: options?.maxOverflowRestarts ?? 3
     }),

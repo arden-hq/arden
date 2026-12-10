@@ -13,7 +13,10 @@ import type {
   SessionSyncTransportAdapter,
   SessionSyncTransportOpenOptions
 } from "@/session-sync/runtimeTypes";
-import type { SessionSyncTransportFailure } from "@/session-sync/stateMachineTypes";
+import type {
+  SessionStreamEvent,
+  SessionSyncTransportFailure
+} from "@/session-sync/stateMachineTypes";
 import { toError } from "@arden-hq/std/errors";
 
 interface DesktopSessionSyncPayload {
@@ -173,21 +176,8 @@ function openDesktopSessionSyncConnection({
         serverTimingsMs: payload.serverTimingsMs,
         durationMs: payload.serverTimingsMs.resume_total
       });
-    for (const raw of payload.events ?? []) {
-      let decoded: ReturnType<typeof decodeSessionSyncProtocolFrame>;
+    const dispatchFrame = (frame: Parameters<typeof options.onFrame>[0]): void => {
       try {
-        decoded = decodeSessionSyncProtocolFrame({ sessionId: options.sessionId, raw });
-      } catch (cause) {
-        const error = toError(cause);
-        onError(error);
-        if (attemptId !== undefined)
-          markChatOpen({ sessionId: options.sessionId, phase: "stream_failed", attemptId });
-        void close();
-        options.onFrame({ type: "protocol_error", message: error.message });
-        return;
-      }
-      try {
-        const frame = decoded.kind === "frame" ? decoded.frame : ({ type: "activity" } as const);
         if (frame.type === "snapshot" && attemptId !== undefined)
           markChatOpen({ sessionId: options.sessionId, phase: "snapshot_received", attemptId });
         measurePhase("sync:frame", () => options.onFrame(frame));
@@ -198,8 +188,39 @@ function openDesktopSessionSyncConnection({
           throw error;
         });
       }
+    };
+    const bufferedEvents: SessionStreamEvent<FramedChatProjectionEvent>[] = [];
+    const flushBufferedEvents = (): boolean => {
+      if (bufferedEvents.length === 0) return !isClosed();
+      const frame = { type: "events", events: bufferedEvents.slice() } as const;
+      bufferedEvents.length = 0;
+      dispatchFrame(frame);
+      return !isClosed();
+    };
+    for (const raw of payload.events ?? []) {
+      let decoded: ReturnType<typeof decodeSessionSyncProtocolFrame>;
+      try {
+        decoded = decodeSessionSyncProtocolFrame({ sessionId: options.sessionId, raw });
+      } catch (cause) {
+        if (!flushBufferedEvents()) return;
+        const error = toError(cause);
+        onError(error);
+        if (attemptId !== undefined)
+          markChatOpen({ sessionId: options.sessionId, phase: "stream_failed", attemptId });
+        void close();
+        options.onFrame({ type: "protocol_error", message: error.message });
+        return;
+      }
+      const frame = decoded.kind === "frame" ? decoded.frame : ({ type: "activity" } as const);
+      if (frame.type === "events") {
+        bufferedEvents.push(...frame.events);
+        continue;
+      }
+      if (!flushBufferedEvents()) return;
+      dispatchFrame(frame);
       if (isClosed()) return;
     }
+    if (!flushBufferedEvents()) return;
     if (payload.failure !== undefined) {
       if (attemptId !== undefined)
         markChatOpen({ sessionId: options.sessionId, phase: "stream_failed", attemptId });
