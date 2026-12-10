@@ -42,6 +42,10 @@ import {
   type AsideVadReading,
   type AsideVadState
 } from "@/components/layout/AsideParts";
+import {
+  asideCapsuleResizeTargets,
+  measureAsideCapsuleHeight
+} from "@/components/layout/asideMeasure";
 import { MotionPolicy } from "@/components/MotionPolicy";
 import { Button } from "@/components/ui/Button";
 import { Kbd } from "@/components/ui/Kbd";
@@ -73,6 +77,7 @@ import {
   SHEET_ENTER_TRANSITION
 } from "@/lib/motion/tokens";
 import { useResizeObserver } from "@/lib/react/observeLayout";
+import { useEventListener } from "@/lib/react/useEventListener";
 import { useFrameRetry } from "@/lib/react/useFrames";
 import { useLatest } from "@/lib/react/useLatest";
 import { useSubscription } from "@/lib/react/useSubscription";
@@ -300,16 +305,27 @@ export function AsideCapsule(): ReactElement {
   const isCollapsed = view?.kind === "main" && state.listen === "listening" && !state.wellOpen;
   const fit = asideFit(isCompact, isCollapsed);
 
+  const syncSize = useCallback(() => {
+    const el = capsuleRef.current;
+    if (el === null) return;
+    void asideBridge()?.resize({ height: measureAsideCapsuleHeight(el), fit });
+  }, [fit]);
+
   useResizeObserver(
-    capsuleRef,
-    () => {
-      const el = capsuleRef.current;
-      if (el === null) return;
-      void asideBridge()?.resize({ height: Math.ceil(el.offsetHeight), fit });
-    },
-    [view !== undefined, fit],
+    () => asideCapsuleResizeTargets(capsuleRef.current),
+    syncSize,
+    [
+      view !== undefined,
+      view?.kind,
+      fit,
+      state.listen,
+      state.activeTab,
+      state.wellOpen,
+      state.turns.length > 0
+    ],
     { beforePaint: true, immediate: true }
   );
+  useEventListener(window, "resize", syncSize, { enabled: view !== undefined });
 
   useFrameRetry(
     () => inputRef.current !== null && focusHolds(inputRef.current, (el) => el.focus()),

@@ -18,8 +18,8 @@ function makeHarness() {
     bounds: () => bounds,
     bottom: () => bounds.y + bounds.height,
     cleared,
-    fit: (height: number, fit: Fit) => {
-      const next = sizing.fit({ height, fit }, bounds, AREA);
+    fit: (height: number, fit: Fit, zoom = 1) => {
+      const next = sizing.fit({ height, fit }, bounds, AREA, zoom);
       cleared.push(next.cleared);
       if (next.bounds !== undefined) bounds = next.bounds;
       return next;
@@ -76,5 +76,19 @@ describe("aside window sizing", () => {
     expect(h.fit(44, "compact").cleared).toBe(true);
     expect(h.bounds().height).toBe(76);
     expect(h.sizing.isManual()).toBe(false);
+  });
+
+  it("scales CSS content height by the renderer zoom factor and caps at auto max", () => {
+    const h = makeHarness();
+    h.fit(52, "compact", 1.2);
+    expect(h.bounds().height).toBe(Math.ceil((52 + PAD * 2) * 1.2));
+    expect(h.drag(110)).toBe(false);
+    expect(h.sizing.isManual()).toBe(false);
+
+    h.fit(297, "open", 1.1);
+    expect(h.bounds().height).toBe(Math.ceil((297 + PAD * 2) * 1.1));
+
+    h.fit(458, "open", 1.2);
+    expect(h.bounds().height).toBe(560);
   });
 });

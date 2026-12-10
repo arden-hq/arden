@@ -76,7 +76,7 @@ function createAsideSizing() {
     isManual: () => manualHeight !== null,
     /** @param {number} height @returns {boolean} */
     userResized(height) {
-      if (fit === "collapsed" || height <= ASIDE_MIN_HEIGHT + 24) return false;
+      if (fit === "compact" || fit === "collapsed" || height <= ASIDE_MIN_HEIGHT + 24) return false;
       const wasManual = manualHeight !== null;
       manualHeight = height;
       return !wasManual;
@@ -85,26 +85,26 @@ function createAsideSizing() {
      * @param {{ height: number, fit: AsideFit }} input
      * @param {{ x: number, y: number, width: number, height: number }} bounds
      * @param {{ x: number, y: number, width: number, height: number }} area
+     * @param {number} [zoom]
      */
-    fit(input, bounds, area) {
+    fit(input, bounds, area, zoom = 1) {
       fit = input.fit;
       const cleared = fit === "compact" && manualHeight !== null;
       if (cleared) manualHeight = null;
+      const scale = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
       const maxWorkH = Math.max(
         ASIDE_MIN_HEIGHT,
         area.height - ASIDE_MARGIN_TOP - ASIDE_MARGIN_BOTTOM
       );
       const minHeight =
         fit === "open" ? Math.min(ASIDE_EXPANDED_MIN_HEIGHT, maxWorkH) : ASIDE_MIN_HEIGHT;
+      const scaledHeight = Math.ceil((input.height + ASIDE_STAGE_PAD * 2) * scale);
       const targetH = Math.round(
         fit === "open" && manualHeight !== null
           ? Math.max(minHeight, Math.min(maxWorkH, manualHeight))
-          : Math.max(
-              minHeight,
-              Math.min(ASIDE_AUTO_MAX_HEIGHT, maxWorkH, input.height + ASIDE_STAGE_PAD * 2)
-            )
+          : Math.max(minHeight, Math.min(ASIDE_AUTO_MAX_HEIGHT, maxWorkH, scaledHeight))
       );
-      if (Math.abs(bounds.height - targetH) < 2) return { cleared, minHeight, bounds: undefined };
+      if (bounds.height === targetH) return { cleared, minHeight, bounds: undefined };
       const centerY = bounds.y + bounds.height / 2;
       const areaMidY = area.y + area.height / 2;
       const nextY = centerY > areaMidY ? bounds.y + (bounds.height - targetH) : bounds.y;
@@ -172,8 +172,14 @@ function createAsideWindow({ BrowserWindow, screen, url, openChat, openLink }) {
   /** @param {import("electron").BrowserWindow} win @param {number} minH */
   const syncMinHeight = (win, minH) => {
     if (minH === currentMinHeight) return;
+    positioning = true;
     currentMinHeight = minH;
     win.setMinimumSize(ASIDE_MIN_WIDTH, minH);
+    const actual = win.getBounds();
+    currentWidth = actual.width;
+    currentHeight = actual.height;
+    appliedHeight = actual.height;
+    positioning = false;
   };
 
   function create() {
@@ -249,11 +255,16 @@ function createAsideWindow({ BrowserWindow, screen, url, openChat, openLink }) {
     if (!asideWindow || asideWindow.isDestroyed() || !Number.isFinite(input.height)) return;
     const bounds = asideWindow.getBounds();
     const display = screen.getDisplayMatching(bounds);
-    const next = sizing.fit(input, bounds, display.workArea);
+    const zoom = asideWindow.webContents.getZoomFactor();
+    const next = sizing.fit(input, bounds, display.workArea, zoom);
     if (next.cleared) emitSized(asideWindow, false);
-    syncMinHeight(asideWindow, next.minHeight);
-    if (next.bounds === undefined) return;
+    if (next.bounds === undefined) {
+      syncMinHeight(asideWindow, next.minHeight);
+      return;
+    }
+    if (next.minHeight < currentMinHeight) syncMinHeight(asideWindow, next.minHeight);
     applyBounds(asideWindow, next.bounds);
+    if (next.minHeight > currentMinHeight) syncMinHeight(asideWindow, next.minHeight);
     savedByDisplay.set(display.id, { x: next.bounds.x, y: next.bounds.y });
   }
 
