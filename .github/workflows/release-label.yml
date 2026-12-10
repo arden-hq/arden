@@ -2,17 +2,16 @@ name: Release label
 
 # A PR into main that changes apps/ or libs/ carries exactly one release label;
 # `just release` reads them to pick the next version (docs/releasing.md).
-# Defaults to `release: none` when none is attached; fails if more than one is set.
-# Uses pull_request_target (without checking out PR code) so fork PRs can be
-# labeled too. Its own workflow so changing a label reruns this check alone.
+# Defaults to `release: none` on same-repo PRs when none is attached; fails if
+# more than one is set. Its own workflow so changing a label reruns this check alone.
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
 permissions:
   contents: read
-  pull-requests: write
+  pull-requests: read
   issues: write
 
 concurrency:
@@ -28,6 +27,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           files="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')"
           if ! grep -qE '^(apps|libs)/' <<<"$files"; then
@@ -37,6 +37,10 @@ jobs:
           labels="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name')"
           count="$(grep -cxE 'release: (major|minor|patch|none)' <<<"$labels" || true)"
           if [ "$count" -eq 0 ]; then
+            if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+              echo "::error::Changes apps/ or libs/: fork PRs have a read-only token, so a maintainer needs to add a release label (e.g. release: none, release: patch, release: minor, or release: major)."
+              exit 1
+            fi
             gh api --silent --method POST "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f "labels[]=release: none"
             echo "Release label: release: none (applied automatically)"
             exit 0
