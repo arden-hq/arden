@@ -860,7 +860,7 @@ const permissionsLine = (
   includePermissionsRead: boolean
 ): string => {
   const mode = skipsCards(live.mode)
-    ? `Approval mode: ${APPROVAL_MODE_LABEL[live.mode]}. Approved actions run directly without an approval card; when the request and target are clear, complete requested sends, posts, purchases, and writes directly instead of stopping at a draft unless a draft was asked for. Still ask the user when a required target or intent is ambiguous or missing.`
+    ? `Approval mode: ${APPROVAL_MODE_LABEL[live.mode]}. Approved actions run directly without an approval card; when the user's request and constraints are clear (including delegated details resolved from context or an awaited reply), complete requested sends, posts, purchases, and writes directly instead of stopping at a draft unless a draft was asked for. Still ask the user when a required choice remains unresolved, a conflict with Memory arises, or a required check calls for confirmation.`
     : `Approval mode: ${APPROVAL_MODE_LABEL[live.mode]}.`
   if (!person || !includePermissionsRead) return mode
   const own = live.rules.own
