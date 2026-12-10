@@ -244,9 +244,14 @@ class SessionSyncMaterializer {
       });
     }
     if (t.frame.type === "event") getState().hearAsk(liveAskOf(t.frame.event.payload));
+    else if (t.frame.type === "events") {
+      for (const event of t.frame.events) getState().hearAsk(liveAskOf(event.payload));
+    }
     if (
       t.frame.type === "snapshot" ||
-      (t.frame.type === "event" && RUN_PROGRESS_EVENT_TYPES.has(t.frame.event.payload.type))
+      (t.frame.type === "event" && RUN_PROGRESS_EVENT_TYPES.has(t.frame.event.payload.type)) ||
+      (t.frame.type === "events" &&
+        t.frame.events.some((event) => RUN_PROGRESS_EVENT_TYPES.has(event.payload.type)))
     )
       invalidateRunProgress({ kind: "session", sessionId: t.sessionId });
     if (getState().currentSessionId !== t.sessionId) {
@@ -255,7 +260,11 @@ class SessionSyncMaterializer {
         | undefined;
       if (t.frame.type === "event" && t.frame.event.payload.type === "session_updated")
         renamed = t.frame.event.payload;
-      else if (t.frame.type === "snapshot" && t.current.projection.kind === "authoritative")
+      else if (t.frame.type === "events") {
+        for (const event of t.frame.events) {
+          if (event.payload.type === "session_updated") renamed = event.payload;
+        }
+      } else if (t.frame.type === "snapshot" && t.current.projection.kind === "authoritative")
         renamed = t.current.projection.document.content.sessionUpdated;
       if (renamed !== undefined) setState((state) => reduceSessionRenamed(state, renamed));
       return;
@@ -274,7 +283,7 @@ class SessionSyncMaterializer {
       return;
     }
     if (
-      t.frame.type !== "event" ||
+      (t.frame.type !== "event" && t.frame.type !== "events") ||
       (t.current.phase !== "catching_up" && t.current.phase !== "live")
     )
       return;
@@ -286,21 +295,33 @@ class SessionSyncMaterializer {
       t.current.projection.kind === "authoritative"
         ? t.current.projection.document.content.answerRetry
         : undefined;
+    const frameEvents = t.frame.type === "event" ? [t.frame.event] : t.frame.events;
+    const lastEvent = frameEvents.at(-1);
+    const hasBatchRetryChange =
+      t.frame.type === "events" &&
+      (retryBefore !== retryAfter ||
+        frameEvents.some((event) => event.payload.type === "final_text_superseded"));
     if (
+      lastEvent === undefined ||
       this.#cursor?.sessionId !== t.sessionId ||
       this.#cursor.visit !== getState().sessionView.historyVisit ||
       this.#cursor.generation !== t.previous.generation ||
       this.#cursor.appliedSequence !== t.previous.appliedSequence ||
-      t.current.appliedSequence !== t.frame.event.sequence ||
-      redrawsForRetry(retryBefore, retryAfter)
+      t.current.appliedSequence !== lastEvent.sequence ||
+      redrawsForRetry(retryBefore, retryAfter) ||
+      hasBatchRetryChange
     ) {
-      applyAcceptedEffects(t.frame.event.payload);
+      for (const event of frameEvents) applyAcceptedEffects(event.payload);
       this.#install(t.current);
       return;
     }
-    if (holdsLiveEvent(retryAfter, t.frame.event.payload))
-      applyAcceptedEffects(t.frame.event.payload);
-    else applyLiveEvent(t.frame.event.payload, t.current);
+    let cursor = t.previous.appliedSequence;
+    for (const event of frameEvents) {
+      if (event.sequence <= cursor) continue;
+      cursor = event.sequence;
+      if (holdsLiveEvent(retryAfter, event.payload)) applyAcceptedEffects(event.payload);
+      else applyLiveEvent(event.payload, t.current);
+    }
     this.#cursor = this.#cursorOf(t.current);
   }
 

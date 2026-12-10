@@ -124,6 +124,10 @@ export type SessionSyncInput<Content, Event> =
       readonly event: SessionStreamEvent<Event>;
     })
   | (GenerationInputBase & {
+      readonly type: "events_received";
+      readonly events: ReadonlyArray<SessionStreamEvent<Event>>;
+    })
+  | (GenerationInputBase & {
       readonly type: "live_received";
       readonly caughtUpThrough: number;
     })
@@ -184,6 +188,10 @@ export interface SessionSyncTransition<Content, Event> {
 
 export interface SessionSyncReducerOptions<Content, Event> {
   readonly applyEvent: (content: Content, event: Event) => SessionProjectionResult<Content>;
+  readonly applyEvents?: (
+    content: Content,
+    events: ReadonlyArray<Event>
+  ) => SessionProjectionResult<Content>;
   readonly maxPendingItems?: number;
   readonly maxOverflowRestarts?: number;
   readonly overflowStrategy?: "cold_resume" | "fail";

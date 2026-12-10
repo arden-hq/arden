@@ -14,6 +14,10 @@ import type {
 export type SessionSyncTransportFrame<Content, EventPayload> =
   | { readonly type: "snapshot"; readonly snapshot: SessionSnapshot<Content> }
   | { readonly type: "event"; readonly event: SessionStreamEvent<EventPayload> }
+  | {
+      readonly type: "events";
+      readonly events: ReadonlyArray<SessionStreamEvent<EventPayload>>;
+    }
   | { readonly type: "live"; readonly caughtUpThrough: number }
   | { readonly type: "invalidate"; readonly sequence: number }
   | {
@@ -124,6 +128,8 @@ export function sessionFrameInput<Content, EventPayload>(
       return { type: "snapshot_received", ...base, snapshot: frame.snapshot };
     case "event":
       return { type: "event_received", ...base, event: frame.event };
+    case "events":
+      return { type: "events_received", ...base, events: frame.events };
     case "live":
       return { type: "live_received", ...base, caughtUpThrough: frame.caughtUpThrough };
     case "invalidate":

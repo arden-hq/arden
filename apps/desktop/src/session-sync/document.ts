@@ -19,12 +19,7 @@ import type {
   SessionRunTransition,
   SessionStreamEvent
 } from "@/session-sync/stateMachineTypes";
-import {
-  applyLiveTranscriptEvent,
-  liveTranscriptFromHistory,
-  withoutDiscarded,
-  type LiveTranscriptState
-} from "@/stores/live-transcript";
+import { beginLiveTranscriptBatch, liveTranscriptFromHistory } from "@/stores/live-transcript";
 import { UI_ROLE } from "@/stores/message-types";
 
 const defaultLimits: SessionDocumentLimits = {
@@ -158,7 +153,7 @@ export function createSessionDocument({
   if (!validSequence(checkpoint) || !validSequence(latest) || checkpoint > latest)
     throw new Error(`Session document has invalid history watermarks ${checkpoint}..${latest}`);
 
-  let document: SessionDocument<SessionDocumentContent> = {
+  const document: SessionDocument<SessionDocumentContent> = {
     content: {
       sessionId,
       activeTurnId: activeRun.kind === RUNTIME_RUN.active ? activeRun.run.turn_id : null,
@@ -189,11 +184,10 @@ export function createSessionDocument({
       throw new Error(`Active Session event ${event.type} must be marked as replay`);
     if (createSessionStreamEvent({ sessionId, event }).sequence > latest)
       throw new Error(`Active Session event sequence ${event.seq} exceeds snapshot ${latest}`);
-    const projected = applySessionDocumentEvent(document.content, event);
-    if (projected.kind === "failed") throw new Error(projected.message);
-    document = { ...document, content: projected.content };
   }
-  return { ...document, content: { ...document.content, throughSequence: latest } };
+  const projected = applySessionDocumentEventsInternal(document.content, activeEvents, true);
+  if (projected.kind === "failed") throw new Error(projected.message);
+  return { ...document, content: { ...projected.content, throughSequence: latest } };
 }
 
 function semanticKey(event: FramedChatProjectionEvent): string | undefined {
@@ -224,147 +218,178 @@ function nextSemanticEvents(
     : [...current.filter((item) => semanticKey(item) !== key), event];
 }
 
-function markBeingFixed(
-  live: LiveTranscriptState,
-  messageIds: ReadonlyArray<string>
-): LiveTranscriptState {
-  const sentBack = new Set(messageIds);
-  let nextMessages: Map<
-    string,
-    ReturnType<LiveTranscriptState["messages"]["get"]> & object
-  > | null = null;
-  for (const [id, msg] of live.messages) {
-    if (
-      msg.role === UI_ROLE.assistant &&
-      (sentBack.has(id) || (msg.sourceMessageId !== null && sentBack.has(msg.sourceMessageId)))
-    ) {
-      nextMessages ??= new Map(live.messages);
-      nextMessages.set(id, { ...msg, beingFixed: true });
-    }
-  }
-  return nextMessages === null ? live : { ...live, messages: nextMessages };
-}
-
 export function applySessionDocumentEvent(
   content: SessionDocumentContent,
   event: FramedChatProjectionEvent
 ): SessionProjectionResult<SessionDocumentContent> {
-  if (event.session_id !== content.sessionId)
-    return {
-      kind: "failed",
-      message: `Session event ${event.type} belongs to ${String(event.session_id)}, expected ${content.sessionId}`
-    };
-  if (!validStreamSequence(event.seq))
-    return {
-      kind: "failed",
-      message: `Session event ${event.type} has invalid sequence ${String(event.seq)}`
-    };
-  if (event.seq <= content.throughSequence) return { kind: "applied", content };
+  return applySessionDocumentEventsInternal(content, [event], false);
+}
 
-  const activeTurnId = nextActiveTurnId(content.activeTurnId, event);
-  if (content.activeTurnId === null) {
-    if (TEXT_PART_TYPES.has(event.type) && "message_id" in event)
-      return {
-        kind: "failed",
-        message: `Session text event ${String(event.message_id)} requires an active turn`
-      };
-    if (REASONING_PART_TYPES.has(event.type) && "message_id" in event)
-      return {
-        kind: "failed",
-        message: `Session reasoning event ${String(event.message_id)} requires an active turn`
-      };
-    if (TOOL_EVENT_TYPES.has(event.type) && "tool_call_id" in event && "execution" in event) {
-      const toolCallId = String(event.tool_call_id);
-      const itemId = event.execution === "provider" ? `provider:${toolCallId}` : toolCallId;
-      if (
-        !content.live.activityItemIndex.has(itemId) &&
-        !content.live.pendingToolCalls.has(itemId)
-      ) {
-        return event.type === "TOOL_CALL_PROGRESS"
-          ? { kind: "applied", content: { ...content, throughSequence: event.seq } }
-          : {
-              kind: "failed",
-              message: `Session tool event ${toolCallId} requires an active turn`
-            };
-      }
+export function applySessionDocumentEvents(
+  content: SessionDocumentContent,
+  events: ReadonlyArray<FramedChatProjectionEvent>
+): SessionProjectionResult<SessionDocumentContent> {
+  return applySessionDocumentEventsInternal(content, events, false);
+}
+
+function applySessionDocumentEventsInternal(
+  content: SessionDocumentContent,
+  events: ReadonlyArray<FramedChatProjectionEvent>,
+  ownedLive: boolean
+): SessionProjectionResult<SessionDocumentContent> {
+  if (events.length === 0) return { kind: "applied", content };
+  let activeTurnId = content.activeTurnId;
+  let answerRetry = content.answerRetry;
+  let heldRetryEvents = content.heldRetryEvents;
+  let mutableHeldRetryEvents: FramedChatProjectionEvent[] | undefined;
+  let preRetryTextIds = content.preRetryTextIds;
+  let mutablePreRetryTextIds: Set<string> | undefined;
+  let compacting = content.compacting;
+  let readingRunId = content.readingRunId;
+  let semanticEvents = content.semanticEvents;
+  let sessionUpdated = content.sessionUpdated;
+  let hasUnresolvedLiveTurnShell = content.hasUnresolvedLiveTurnShell;
+  let throughSequence = content.throughSequence;
+  const batch = beginLiveTranscriptBatch(content.live, { owned: ownedLive });
+  let touched = false;
+
+  const editPreRetryTextIds = (): Set<string> => {
+    if (mutablePreRetryTextIds === undefined) {
+      mutablePreRetryTextIds = new Set(preRetryTextIds);
+      preRetryTextIds = mutablePreRetryTextIds;
     }
-  }
-
-  const answerRetry = isAnswerRetryEvent(event)
-    ? nextAnswerRetry(content.answerRetry, event, event.seq)
-    : content.answerRetry;
-  let { preRetryTextIds, heldRetryEvents, live } = content;
-  const flushHeld = () => {
-    if (!redrawsForRetry(content.answerRetry, answerRetry) || heldRetryEvents.length === 0) return;
-    const replaces = answerRetry?.state === "replaced";
-    for (const held of heldRetryEvents) live = applyLiveTranscriptEvent(live, held, replaces).state;
-    heldRetryEvents = [];
+    return mutablePreRetryTextIds;
   };
 
-  if (event.type === "final_text_superseded") {
-    if (event.state === "retrying") {
-      live = markBeingFixed(live, event.message_ids);
-      preRetryTextIds = new Set(live.order);
-      heldRetryEvents = [];
-    } else {
-      const discarded = withoutDiscarded(live.messages, live.order, event.message_ids, []);
-      if (discarded) live = { ...live, ...discarded };
-      flushHeld();
+  for (const event of events) {
+    if (event.session_id !== content.sessionId)
+      return {
+        kind: "failed",
+        message: `Session event ${event.type} belongs to ${String(event.session_id)}, expected ${content.sessionId}`
+      };
+    if (!validStreamSequence(event.seq))
+      return {
+        kind: "failed",
+        message: `Session event ${event.type} has invalid sequence ${String(event.seq)}`
+      };
+    if (event.seq <= throughSequence) continue;
+
+    const nextTurnId = nextActiveTurnId(activeTurnId, event);
+    if (activeTurnId === null) {
+      if (TEXT_PART_TYPES.has(event.type) && "message_id" in event)
+        return {
+          kind: "failed",
+          message: `Session text event ${String(event.message_id)} requires an active turn`
+        };
+      if (REASONING_PART_TYPES.has(event.type) && "message_id" in event)
+        return {
+          kind: "failed",
+          message: `Session reasoning event ${String(event.message_id)} requires an active turn`
+        };
+      if (TOOL_EVENT_TYPES.has(event.type) && "tool_call_id" in event && "execution" in event) {
+        const toolCallId = String(event.tool_call_id);
+        const itemId = event.execution === "provider" ? `provider:${toolCallId}` : toolCallId;
+        if (!batch.hasActivityItem(itemId) && !batch.hasPendingToolCall(itemId)) {
+          if (event.type === "TOOL_CALL_PROGRESS") {
+            throughSequence = event.seq;
+            touched = true;
+            continue;
+          }
+          return {
+            kind: "failed",
+            message: `Session tool event ${toolCallId} requires an active turn`
+          };
+        }
+      }
     }
-  } else if (holdsLiveEvent(answerRetry, event)) {
-    heldRetryEvents = [...heldRetryEvents, event];
-  } else {
-    flushHeld();
-    const isTextPart =
-      event.type === "TEXT_MESSAGE_START" ||
-      event.type === "TEXT_MESSAGE_CONTENT" ||
-      event.type === "TEXT_MESSAGE_END";
-    if (isTextPart && answerRetry?.state === "replaced" && event.seq <= answerRetry.sinceSequence)
-      preRetryTextIds = new Set(preRetryTextIds).add(event.message_id);
-    const replacesAnswer =
-      isTextPart &&
-      answerRetry?.state === "replaced" &&
-      event.seq > answerRetry.sinceSequence &&
-      !preRetryTextIds.has(event.message_id);
-    live = applyLiveTranscriptEvent(live, event, replacesAnswer).state;
+
+    touched = true;
+    activeTurnId = nextTurnId;
+    const prevAnswerRetry = answerRetry;
+    answerRetry = isAnswerRetryEvent(event)
+      ? nextAnswerRetry(prevAnswerRetry, event, event.seq)
+      : prevAnswerRetry;
+
+    const flushHeld = () => {
+      if (!redrawsForRetry(prevAnswerRetry, answerRetry) || heldRetryEvents.length === 0) return;
+      const replaces = answerRetry?.state === "replaced";
+      for (const held of heldRetryEvents) batch.apply(held, replaces);
+      mutableHeldRetryEvents = [];
+      heldRetryEvents = mutableHeldRetryEvents;
+    };
+
+    if (event.type === "final_text_superseded") {
+      if (event.state === "retrying") {
+        batch.markBeingFixed(event.message_ids);
+        mutablePreRetryTextIds = new Set(batch.order());
+        preRetryTextIds = mutablePreRetryTextIds;
+        mutableHeldRetryEvents = [];
+        heldRetryEvents = mutableHeldRetryEvents;
+      } else {
+        batch.discardMessages(event.message_ids);
+        flushHeld();
+      }
+    } else if (holdsLiveEvent(answerRetry, event)) {
+      if (mutableHeldRetryEvents === undefined) {
+        mutableHeldRetryEvents = [...heldRetryEvents, event];
+        heldRetryEvents = mutableHeldRetryEvents;
+      } else mutableHeldRetryEvents.push(event);
+    } else {
+      flushHeld();
+      const isTextPart =
+        event.type === "TEXT_MESSAGE_START" ||
+        event.type === "TEXT_MESSAGE_CONTENT" ||
+        event.type === "TEXT_MESSAGE_END";
+      if (isTextPart && answerRetry?.state === "replaced" && event.seq <= answerRetry.sinceSequence)
+        editPreRetryTextIds().add(event.message_id);
+      const replacesAnswer =
+        isTextPart &&
+        answerRetry?.state === "replaced" &&
+        event.seq > answerRetry.sinceSequence &&
+        !preRetryTextIds.has(event.message_id);
+      batch.apply(event, replacesAnswer);
+    }
+
+    if (event.type === "compaction_started") compacting = true;
+    else if (
+      event.type === "compaction_finished" ||
+      COMPACTION_CLEARED_TYPES.has(event.type) ||
+      isRunTerminalEvent(event) ||
+      event.type === "thinking"
+    )
+      compacting = false;
+
+    const startedRow = event.type === "RUN_STARTED" ? batch.getMessage(event.turn_id) : undefined;
+    if (startedRow?.role === UI_ROLE.user && startedRow.turnShell === true)
+      hasUnresolvedLiveTurnShell = true;
+
+    readingRunId =
+      nextReadingRunId({
+        current: readingRunId ?? undefined,
+        currentRunId: readingRunId ?? (event.type === "input_taken" ? event.run_id : undefined),
+        event
+      }) ?? null;
+    semanticEvents = nextSemanticEvents(semanticEvents, event);
+    if (event.type === "session_updated") sessionUpdated = event;
+    throughSequence = event.seq;
   }
 
-  let compacting = content.compacting;
-  if (event.type === "compaction_started") compacting = true;
-  else if (
-    event.type === "compaction_finished" ||
-    COMPACTION_CLEARED_TYPES.has(event.type) ||
-    isRunTerminalEvent(event) ||
-    event.type === "thinking"
-  )
-    compacting = false;
-
-  const startedRow = event.type === "RUN_STARTED" ? live.messages.get(event.turn_id) : undefined;
-  const hasUnresolvedLiveTurnShell =
-    content.hasUnresolvedLiveTurnShell ||
-    (startedRow?.role === UI_ROLE.user && startedRow.turnShell === true);
-
+  if (!touched) return { kind: "applied", content };
   return {
     kind: "applied",
     content: {
       ...content,
       activeTurnId,
-      live,
+      live: batch.finish().state,
       answerRetry,
       heldRetryEvents,
       preRetryTextIds,
       compacting,
-      readingRunId:
-        nextReadingRunId({
-          current: content.readingRunId ?? undefined,
-          currentRunId:
-            content.readingRunId ?? (event.type === "input_taken" ? event.run_id : undefined),
-          event
-        }) ?? null,
-      semanticEvents: nextSemanticEvents(content.semanticEvents, event),
-      sessionUpdated: event.type === "session_updated" ? event : content.sessionUpdated,
+      readingRunId,
+      semanticEvents,
+      sessionUpdated,
       hasUnresolvedLiveTurnShell,
-      throughSequence: event.seq
+      throughSequence
     }
   };
 }

@@ -4,9 +4,11 @@ import {
   type PendingStreamItem,
   type ResumingSessionSyncState,
   type SessionDocument,
+  type SessionProjectionResult,
   type SessionRunState,
   type SessionRunTransition,
   type SessionSnapshot,
+  type SessionStreamEvent,
   type SessionSyncCommand,
   type SessionSyncFailure,
   type SessionSyncOverflowSource,
@@ -32,6 +34,7 @@ import {
 
 export function createSessionSyncReducer<Content, Event>({
   applyEvent,
+  applyEvents,
   maxPendingItems = 1_024,
   maxOverflowRestarts = 3,
   overflowStrategy = "cold_resume"
@@ -56,7 +59,7 @@ export function createSessionSyncReducer<Content, Event>({
         return installPreview(state, input.document);
       case "snapshot_received":
         return isCurrentGeneration(state, input.generation)
-          ? installSnapshot(state, input.snapshot, applyEvent)
+          ? installSnapshot(state, input.snapshot, applyEvent, applyEvents)
           : unchanged(state);
       case "event_received":
         return isCurrentGeneration(state, input.generation)
@@ -64,6 +67,18 @@ export function createSessionSyncReducer<Content, Event>({
               state,
               { kind: "event", event: input.event },
               applyEvent,
+              maxPendingItems,
+              overflowStrategy,
+              maxOverflowRestarts
+            )
+          : unchanged(state);
+      case "events_received":
+        return isCurrentGeneration(state, input.generation)
+          ? receiveStreamEvents(
+              state,
+              input.events,
+              applyEvent,
+              applyEvents,
               maxPendingItems,
               overflowStrategy,
               maxOverflowRestarts
@@ -186,7 +201,8 @@ function releaseObserver<Content, Event>(
 function installSnapshot<Content, Event>(
   state: SessionSyncState<Content, Event>,
   snapshot: SessionSnapshot<Content>,
-  applyEvent: SessionSyncReducerOptions<Content, Event>["applyEvent"]
+  applyEvent: SessionSyncReducerOptions<Content, Event>["applyEvent"],
+  applyEvents: SessionSyncReducerOptions<Content, Event>["applyEvents"]
 ): SessionSyncTransition<Content, Event> {
   if (state.phase !== "resuming") return unchanged(state);
   let nextState: SessionSyncState<Content, Event> = {
@@ -202,17 +218,136 @@ function installSnapshot<Content, Event>(
     retryFailure: state.retryFailure
   };
   const commands: SessionSyncCommand[] = [];
+  let pendingEvents: SessionStreamEvent<Event>[] = [];
   for (const item of state.pending) {
-    const transition: SessionSyncTransition<Content, Event> = applyStreamItem(
+    if (item.kind === "event") {
+      pendingEvents.push(item.event);
+      continue;
+    }
+    if (pendingEvents.length > 0) {
+      const drained: SessionSyncTransition<Content, Event> = applyStreamEvents(
+        nextState,
+        pendingEvents,
+        applyEvent,
+        applyEvents
+      );
+      nextState = drained.state;
+      commands.push(...drained.commands);
+      pendingEvents = [];
+      if (nextState.phase === "failed") break;
+    }
+    const transition: SessionSyncTransition<Content, Event> = applyLiveMarker(
       nextState,
-      item,
-      applyEvent
+      item.caughtUpThrough
     );
     nextState = transition.state;
     commands.push(...transition.commands);
     if (nextState.phase === "failed") break;
   }
+  if (nextState.phase !== "failed" && pendingEvents.length > 0) {
+    const drained: SessionSyncTransition<Content, Event> = applyStreamEvents(
+      nextState,
+      pendingEvents,
+      applyEvent,
+      applyEvents
+    );
+    nextState = drained.state;
+    commands.push(...drained.commands);
+  }
   return changed(nextState, commands);
+}
+
+function receiveStreamEvents<Content, Event>(
+  state: SessionSyncState<Content, Event>,
+  events: ReadonlyArray<SessionStreamEvent<Event>>,
+  applyEvent: SessionSyncReducerOptions<Content, Event>["applyEvent"],
+  applyEvents: SessionSyncReducerOptions<Content, Event>["applyEvents"],
+  maxPendingItems: number,
+  overflowStrategy: "cold_resume" | "fail",
+  maxOverflowRestarts: number
+): SessionSyncTransition<Content, Event> {
+  if (events.length === 0) return unchanged(state);
+  if (state.phase === "resuming") {
+    if (state.mode === "incremental" && state.projection.kind === "authoritative") {
+      const catchingUp: SessionSyncState<Content, Event> = {
+        phase: "catching_up",
+        sessionId: state.sessionId,
+        generation: state.generation,
+        observerCount: state.observerCount,
+        appliedSequence: state.appliedSequence,
+        overflowRestarts: state.overflowRestarts,
+        projection: state.projection,
+        mode: state.mode,
+        refreshQueued: state.refreshQueued,
+        retryFailure: state.retryFailure
+      };
+      return applyStreamEvents(catchingUp, events, applyEvent, applyEvents);
+    }
+    return state.pending.length + events.length > maxPendingItems
+      ? handleOverflow(state, overflowStrategy, maxOverflowRestarts, undefined)
+      : changed({
+          ...state,
+          pending: [
+            ...state.pending,
+            ...events.map((event): PendingStreamItem<Event> => ({ kind: "event", event }))
+          ]
+        });
+  }
+  return applyStreamEvents(state, events, applyEvent, applyEvents);
+}
+
+function applyEventBatch<Content, Event>(
+  content: Content,
+  events: ReadonlyArray<Event>,
+  applyEvent: SessionSyncReducerOptions<Content, Event>["applyEvent"],
+  applyEvents: SessionSyncReducerOptions<Content, Event>["applyEvents"]
+): SessionProjectionResult<Content> {
+  if (applyEvents !== undefined) return applyEvents(content, events);
+  let current = content;
+  for (const event of events) {
+    const projected = applyEvent(current, event);
+    if (projected.kind === "failed") return projected;
+    current = projected.content;
+  }
+  return { kind: "applied", content: current };
+}
+
+function applyStreamEvents<Content, Event>(
+  state: SessionSyncState<Content, Event>,
+  events: ReadonlyArray<SessionStreamEvent<Event>>,
+  applyEvent: SessionSyncReducerOptions<Content, Event>["applyEvent"],
+  applyEvents: SessionSyncReducerOptions<Content, Event>["applyEvents"]
+): SessionSyncTransition<Content, Event> {
+  if (state.phase !== "catching_up" && state.phase !== "live") return unchanged(state);
+  const applicable: SessionStreamEvent<Event>[] = [];
+  let cursor = state.appliedSequence;
+  for (const event of events) {
+    if (event.sequence <= cursor) continue;
+    applicable.push(event);
+    cursor = event.sequence;
+  }
+  if (applicable.length === 0) return unchanged(state);
+  if (state.projection.kind !== "authoritative")
+    return fail(
+      state,
+      { reason: "protocol", message: "stream event arrived without an authoritative snapshot" },
+      true
+    );
+  const projected = applyEventBatch(
+    state.projection.document.content,
+    applicable.map((event) => event.payload),
+    applyEvent,
+    applyEvents
+  );
+  if (projected.kind === "failed")
+    return fail(state, { reason: "projection", message: projected.message }, true);
+  let run = state.projection.document.run;
+  for (const event of applicable) run = applyRunTransition(run, event.run);
+  return changed({
+    ...state,
+    appliedSequence: cursor,
+    projection: { kind: "authoritative", document: { content: projected.content, run } }
+  });
 }
 
 function receiveStreamItem<Content, Event>(
