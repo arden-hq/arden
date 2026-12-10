@@ -194,7 +194,7 @@ const started = async (
   const history = async () =>
     chatDecoders.history(
       await json(chatRoutes.history({ sessionId, limit: 100, window: { kind: "latest" } }))
-    ).messages
+    ).transcript.rows
   const turnWork = async (turnId: string) =>
     (
       await server.fetch(
@@ -318,7 +318,7 @@ describe("a chat turn over the OpenAI SDK transport", () => {
       const messages = await chat.history()
       expect(assistantTexts(messages)).toContain("It is noon.")
       const user = messages.find((message) => message.role === ROLE.user)
-      const work = await chat.turnWork(user?.turn_id ?? "")
+      const work = await chat.turnWork(user?.turnId ?? "")
       expect(work).toContain("call-time")
       expect(work).toContain("current_time")
     }
@@ -647,7 +647,7 @@ describe("a chat turn over the OpenAI SDK transport", () => {
     await chat.settled(runId, "cancelled")
     expect(Date.now() - startedAt).toBeLessThan(10_000)
     const user = (await chat.history()).find((message) => message.role === ROLE.user)
-    const work = await chat.turnWork(user?.turn_id ?? "")
+    const work = await chat.turnWork(user?.turnId ?? "")
     expect(work.split('"call-sleep"').length - 1).toBeGreaterThan(0)
     expect(assistantTexts(await chat.history())).toContain("Running it.")
     await chat.settled(receiptRunId(await chat.send("Again")), "completed")
@@ -687,7 +687,7 @@ describe("a chat turn over the OpenAI SDK transport", () => {
       expect(await chat.cancel(runId)).toMatchObject({ ok: true })
       await chat.settled(runId, "cancelled")
       const user = (await chat.history()).find((message) => message.role === ROLE.user)
-      const work = await chat.turnWork(user?.turn_id ?? "")
+      const work = await chat.turnWork(user?.turnId ?? "")
       await new Promise((resolve) => setTimeout(resolve, 6_000))
       const database = new DatabaseSync(chat.databasePath, { readOnly: true })
       const row = database

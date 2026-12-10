@@ -1,0 +1,245 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { TRANSCRIPT_ROLE, type TranscriptRow } from "@arden-hq/protocol/chat";
+import {
+  FIRST_LINE,
+  SESSION_MODEL,
+  SESSION_NAME,
+  SESSION_PARENT,
+  SESSION_SPACE,
+  SESSION_TYPE,
+  type ArchivedSession
+} from "@arden-hq/protocol/sessions";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+
+const ORIGINAL_FETCH = globalThis.fetch;
+const historyReplies = new Map<string, unknown>();
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://localhost" });
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+  Reflect.set(window, "ardenDesktop", {
+    service: {
+      access: async () => ({
+        status: "ready",
+        serverUrl: "http://127.0.0.1:41998",
+        capability: "test-capability"
+      }),
+      state: async () => ({
+        status: "ready",
+        revision: 1,
+        suspended: false,
+        detail: null,
+        migration: null
+      }),
+      onState: () => () => {}
+    }
+  });
+  Reflect.set(globalThis, "fetch", async (input: string | URL | Request) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const cursor = url.searchParams.get("cursor") ?? "latest";
+    return new Response(JSON.stringify(historyReplies.get(cursor) ?? null), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  });
+});
+
+afterAll(async () => {
+  globalThis.fetch = ORIGINAL_FETCH;
+  Reflect.deleteProperty(window, "ardenDesktop");
+  await GlobalRegistrator.unregister();
+});
+
+function userRow(id: string, content: string): TranscriptRow {
+  return {
+    id,
+    content,
+    turnId: id,
+    sourceIndex: 1,
+    sourcePartIndex: null,
+    sourceMessageId: id,
+    turn: null,
+    suppressEntryMotion: true,
+    role: TRANSCRIPT_ROLE.user,
+    replyTo: null,
+    sentFrom: null,
+    images: [],
+    sender: null,
+    startsTurn: true,
+    agentResult: null,
+    communication: null,
+    update: null,
+    questionAnswerId: null,
+    continuesWork: false,
+    connection: null,
+    fromChat: null,
+    forwardedFrom: null,
+    turnShell: false
+  };
+}
+
+function assistantRow(id: string, content: string): TranscriptRow {
+  return {
+    id,
+    content,
+    turnId: "t-1",
+    sourceIndex: 2,
+    sourcePartIndex: 0,
+    sourceMessageId: id,
+    turn: null,
+    suppressEntryMotion: true,
+    role: TRANSCRIPT_ROLE.assistant,
+    replyTo: null,
+    assistantPhase: null,
+    replacesAnswer: false,
+    beingFixed: false
+  };
+}
+
+function reasoningRow(id: string, content: string): TranscriptRow {
+  return {
+    id,
+    content,
+    turnId: "t-1",
+    sourceIndex: 2,
+    sourcePartIndex: 0,
+    sourceMessageId: id,
+    turn: null,
+    suppressEntryMotion: true,
+    role: TRANSCRIPT_ROLE.reasoning
+  };
+}
+
+function historyPayload(
+  rows: ReadonlyArray<TranscriptRow>,
+  page: {
+    readonly has_more_before: boolean;
+    readonly bounds:
+      | { readonly kind: "empty" }
+      | { readonly kind: "bounded"; readonly before: string; readonly after: string };
+  }
+) {
+  return {
+    messages: [],
+    active_work_tail: { kind: "idle" },
+    runtime: {
+      session_id: "arch-1",
+      latest_event_seq: 4,
+      checkpoint_seq: 4,
+      active_run: { kind: "idle" },
+      blocking_work: false,
+      pending_approvals: [],
+      pending_connections: []
+    },
+    page: {
+      has_more_before: page.has_more_before,
+      has_more_after: false,
+      bounds: page.bounds
+    },
+    context_budget: {
+      kind: "unresolved",
+      model: { kind: "unselected" },
+      input_tokens: 0,
+      message_count: rows.length
+    },
+    turn_shells: [],
+    transcript: {
+      rows,
+      active_activity_id: null
+    }
+  };
+}
+
+const archivedSession: ArchivedSession = {
+  session_id: "arch-1",
+  public_ref: "arch-1",
+  started_at: "2026-12-01T11:00:00.000Z",
+  last_activity: "2026-12-01T11:30:00.000Z",
+  name: { kind: SESSION_NAME.named, name: "Archived notes" },
+  first_line: { kind: FIRST_LINE.line, text: "First prompt" },
+  message_count: 4,
+  space: { kind: SESSION_SPACE.none },
+  chat_model: { kind: SESSION_MODEL.inherited },
+  session_type: SESSION_TYPE.chat,
+  origin_automation: { kind: "none" },
+  parent: { kind: SESSION_PARENT.none },
+  archived_at: "2026-12-01T12:00:00.000Z"
+};
+
+async function waitFor(predicate: () => boolean): Promise<void> {
+  for (let i = 0; i < 100; i += 1) {
+    if (predicate()) return;
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
+}
+
+test("ArchivePreview renders user and assistant rows from transcript.rows and paginates earlier pages", async () => {
+  historyReplies.set(
+    "latest",
+    historyPayload(
+      [
+        userRow("u-2", "Latest question\n\nAttached: /tmp/report.pdf"),
+        reasoningRow("r-2", "Hidden internal reasoning"),
+        assistantRow("a-2", "Latest answer \uE200cite\uE202turn1search0\uE201")
+      ],
+      {
+        has_more_before: true,
+        bounds: { kind: "bounded", before: "u-2", after: "a-2" }
+      }
+    )
+  );
+  historyReplies.set(
+    "u-2",
+    historyPayload([userRow("u-1", "Earlier question"), assistantRow("a-1", "Earlier answer")], {
+      has_more_before: false,
+      bounds: { kind: "bounded", before: "u-1", after: "a-1" }
+    })
+  );
+
+  const { ArchivePreview } = await import("@/features/settings/components/archive/ArchivePreview");
+  const { queryClient } = await import("@/lib/data/queryClient");
+  queryClient.clear();
+
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => {
+    root.render(
+      createElement(ArchivePreview, {
+        target: { kind: "chat", session: archivedSession },
+        spaceNames: new Map(),
+        archivedChats: [archivedSession],
+        onBack: () => {},
+        onOpenTarget: () => {}
+      })
+    );
+  });
+  await waitFor(() => (host.textContent ?? "").includes("Latest question"));
+
+  expect(host.textContent).toContain("Latest question");
+  expect(host.textContent).toContain("Latest answer");
+  expect(host.textContent).not.toContain("Hidden internal reasoning");
+  expect(host.textContent).not.toContain("Attached: /tmp/report.pdf");
+  expect(host.textContent).not.toContain("turn1search0");
+
+  const loadEarlierButton = [...host.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Load earlier messages")
+  );
+  expect(loadEarlierButton).toBeDefined();
+  await act(async () => {
+    loadEarlierButton?.click();
+  });
+  await waitFor(() => (host.textContent ?? "").includes("Earlier question"));
+
+  const text = host.textContent ?? "";
+  expect(text).toContain("Earlier question");
+  expect(text).toContain("Earlier answer");
+  expect(text.indexOf("Earlier question")).toBeLessThan(text.indexOf("Latest question"));
+
+  await act(async () => root.unmount());
+  host.remove();
+});

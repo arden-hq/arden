@@ -825,8 +825,21 @@ const boundActiveWorkTail = (
   }
 }
 
+export const stripHistoryRawMessages = <H extends HistoryRows>(history: H): H => ({
+  ...history,
+  messages: [],
+  active_work_tail:
+    history.active_work_tail.kind === ACTIVE_WORK.running
+      ? {
+          ...history.active_work_tail,
+          work: { ...history.active_work_tail.work, messages: [] }
+        }
+      : history.active_work_tail
+})
+
 export const boundConversationWindow = <H extends HistoryRows>(history: H, capacity: number): H => {
-  if (snapshotJsonBytes(history) <= capacity) return history
+  const stripped = stripHistoryRawMessages(history)
+  if (snapshotJsonBytes(stripped) <= capacity) return stripped
   const after = history.page.bounds.kind === PAGE_BOUNDS.bounded ? history.page.bounds.after : ""
   const windowFrom = (start: number): H => {
     const base = {
@@ -838,7 +851,7 @@ export const boundConversationWindow = <H extends HistoryRows>(history: H, capac
         has_more_before: true
       }
     }
-    return { ...base, transcript: projectHistoryTranscript(base) }
+    return stripHistoryRawMessages({ ...base, transcript: projectHistoryTranscript(base) })
   }
   const messageBytes = history.messages.map((message) => snapshotJsonBytes(message) + 1)
   const messagesTotal = messageBytes.reduce((sum, size) => sum + size, 0)
@@ -847,12 +860,12 @@ export const boundConversationWindow = <H extends HistoryRows>(history: H, capac
   const fixedBytes = snapshotJsonBytes(windowFrom(history.messages.length))
   const last = Math.max(0, history.messages.length - 1)
   let start = 0
-  let payloadBytes = messagesTotal * (1 + transcriptShare)
+  let payloadBytes = messagesTotal * transcriptShare
   while (start < last && fixedBytes + payloadBytes > capacity) {
-    payloadBytes -= (messageBytes[start] ?? 0) * (1 + transcriptShare)
+    payloadBytes -= (messageBytes[start] ?? 0) * transcriptShare
     start += 1
   }
-  if (start === 0) return history
+  if (start === 0) return stripped
   let bounded = windowFrom(start)
   while (start < last && snapshotJsonBytes(bounded) > capacity) {
     start += 1

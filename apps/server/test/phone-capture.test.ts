@@ -1,4 +1,4 @@
-import { chatDecoders, chatRequests, chatRoutes } from "@arden-hq/protocol/chat"
+import { chatDecoders, chatRequests, chatRoutes, TRANSCRIPT_ROLE } from "@arden-hq/protocol/chat"
 import { LOCAL_CAPABILITY_HEADER } from "@arden-hq/protocol/daemon"
 import { mobileDecoders, mobileRoutes } from "@arden-hq/protocol/mobile"
 import {
@@ -8,7 +8,6 @@ import {
   spaceIdOf
 } from "@arden-hq/protocol/sessions"
 import { spaceDecoders, spaceRequests, spaceRoutes } from "@arden-hq/protocol/spaces"
-import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { Schema } from "effect"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -116,9 +115,11 @@ it("starts ordinary chats from phone captures in Main and in the selected Space"
           )
         ).json()
       )
-      expect(history.messages.find((message) => message.role === ROLE.user)).toMatchObject({
-        content: text,
-        client: { kind: "tracked", client_id: clientId }
+      expect(history.messages).toEqual([])
+      expect(
+        history.transcript.rows.find((row) => row.role === TRANSCRIPT_ROLE.user)
+      ).toMatchObject({
+        content: text
       })
     }
   })

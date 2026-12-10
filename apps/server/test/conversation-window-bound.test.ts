@@ -1,6 +1,9 @@
 import { expect, it } from "vitest"
 import {
   ACTIVE_WORK,
+  CANONICAL_TURN_WORK,
+  CONTEXT_LIMIT,
+  CONTEXT_MODEL,
   FORWARDED_FROM,
   MESSAGE_CLIENT,
   PAGE_BOUNDS,
@@ -8,23 +11,26 @@ import {
   RUNTIME_RUN,
   SENT_FROM,
   STEER_STAMP,
-  type HistoryMessage
+  type HistoryMessage,
+  type HistoryResponse
 } from "@arden-hq/protocol/chat"
+import { RUN_STATUS } from "@arden-hq/protocol/runs"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import {
   boundConversationWindow,
   snapshotJsonBytes,
+  stripHistoryRawMessages,
   type HistoryRows
 } from "../src/chat/history.js"
 import { projectHistoryTranscript } from "../src/chat/transcript-history.js"
 
 const CAPACITY = 4 * 1024 * 1024
 
-const userMessage = (index: number): HistoryMessage => ({
+const userMessage = (index: number, size = 60_000): HistoryMessage => ({
   message_id: `m${index}`,
   turn_id: `m${index}`,
   role: ROLE.user,
-  content: "x".repeat(60_000),
+  content: "x".repeat(size),
   seq: index + 1,
   created_at: "2026-01-01T00:00:01.000Z",
   client: { kind: MESSAGE_CLIENT.untracked },
@@ -61,14 +67,85 @@ const largeHistory = (): HistoryRows => {
   return { ...base, transcript: projectHistoryTranscript(base) }
 }
 
-it("keeps as many recent messages as fit once the transcript is counted", () => {
+it("budgets against stripped payloads and retains over 60 messages under 4 MiB", () => {
   const history = largeHistory()
   const bounded = boundConversationWindow(history, CAPACITY)
   expect(snapshotJsonBytes(bounded)).toBeLessThanOrEqual(CAPACITY)
-  expect(bounded.messages.length).toBeGreaterThan(30)
-  expect(bounded.messages.at(-1)?.message_id).toBe("m99")
-  expect(bounded.transcript.rows.map((row) => row.id)).toEqual(
-    bounded.messages.map((message) => message.message_id)
-  )
+  expect(bounded.messages).toEqual([])
+  expect(bounded.transcript.rows.length).toBeGreaterThan(60)
+  expect(bounded.transcript.rows.at(-1)?.id).toBe("m99")
   expect(bounded.page.has_more_before).toBe(true)
+})
+
+it("stripHistoryRawMessages empties raw arrays while preserving turn_id, metadata, and transcript", () => {
+  const workMessage = userMessage(1, 200)
+  const base: Omit<HistoryRows, "transcript"> = {
+    messages: [userMessage(0, 200)],
+    active_work_tail: {
+      kind: ACTIVE_WORK.running,
+      work: {
+        turn_id: "m0",
+        messages: [workMessage],
+        page: {
+          has_more_before: false,
+          has_more_after: false,
+          bounds: { kind: PAGE_BOUNDS.bounded, before: "m1", after: "m1" }
+        },
+        transcript: { kind: CANONICAL_TURN_WORK.none }
+      }
+    },
+    runtime: {
+      session_id: "s",
+      latest_event_seq: 2,
+      checkpoint_seq: 1,
+      active_run: {
+        kind: RUNTIME_RUN.active,
+        run: {
+          run_id: "r1",
+          turn_id: "m0",
+          status: RUN_STATUS.running,
+          waiting_tool_call_ids: []
+        }
+      },
+      blocking_work: false,
+      pending_approvals: [],
+      pending_connections: []
+    },
+    page: {
+      has_more_before: false,
+      has_more_after: false,
+      bounds: { kind: PAGE_BOUNDS.bounded, before: "m0", after: "m0" }
+    },
+    turn_shells: []
+  }
+  const response: HistoryResponse = {
+    ...base,
+    transcript: projectHistoryTranscript(base),
+    context_budget: {
+      kind: CONTEXT_LIMIT.unresolved,
+      model: { kind: CONTEXT_MODEL.unselected },
+      input_tokens: 10,
+      message_count: 1
+    }
+  }
+  const stripped = stripHistoryRawMessages(response)
+  expect(stripped.messages).toEqual([])
+  expect(stripped.active_work_tail.kind).toBe(ACTIVE_WORK.running)
+  if (stripped.active_work_tail.kind === ACTIVE_WORK.running) {
+    expect(stripped.active_work_tail.work.turn_id).toBe("m0")
+    expect(stripped.active_work_tail.work.messages).toEqual([])
+  }
+  expect(stripped.transcript).toEqual(response.transcript)
+  expect(stripped.page).toEqual(response.page)
+  expect(stripped.runtime).toEqual(response.runtime)
+  expect(stripped.turn_shells).toEqual(response.turn_shells)
+  expect(stripped.context_budget).toEqual(response.context_budget)
+
+  const bounded = boundConversationWindow(response, CAPACITY)
+  expect(bounded.messages).toEqual([])
+  expect(bounded.active_work_tail.kind).toBe(ACTIVE_WORK.running)
+  if (bounded.active_work_tail.kind === ACTIVE_WORK.running) {
+    expect(bounded.active_work_tail.work.turn_id).toBe("m0")
+    expect(bounded.active_work_tail.work.messages).toEqual([])
+  }
 })

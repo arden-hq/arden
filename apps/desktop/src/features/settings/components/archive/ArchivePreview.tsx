@@ -1,14 +1,13 @@
 import {
   HISTORY_WINDOW,
-  OUTPUT_PART,
+  TRANSCRIPT_ROLE,
   splitAttachedFiles,
   stripCitationMarkers,
-  type HistoryMessage
+  type TranscriptRow
 } from "@arden-hq/protocol/chat";
 import { spaceIdOf, type ArchivedSession } from "@arden-hq/protocol/sessions";
 import { SPACE_INSTRUCTIONS, SPACE_STATE } from "@arden-hq/protocol/spaces";
 import { countOf, quoted } from "@arden-hq/std/count";
-import { ROLE } from "@arden-hq/std/message-vocabulary";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -53,17 +52,15 @@ import { showNotice } from "@/lib/toast/toast";
 
 const HISTORY_PAGE_SIZE = 60;
 
-function messageTextOf(message: HistoryMessage): string {
-  if (message.role === ROLE.tool) return "";
-  if (message.role === ROLE.assistant) {
-    const parts = message.output_parts
-      .filter((part) => part.type === OUTPUT_PART.text)
-      .map((part) => part.text);
-    const raw = parts.length > 0 ? parts.join("\n\n") : message.content;
-    return stripCitationMarkers(raw).trim();
+function rowTextOf(row: TranscriptRow): string {
+  if (row.role === TRANSCRIPT_ROLE.assistant) {
+    return stripCitationMarkers(row.content).trim();
   }
-  const { text } = splitAttachedFiles(message.content);
-  return text.trim() || message.content.trim();
+  if (row.role === TRANSCRIPT_ROLE.user) {
+    const { text } = splitAttachedFiles(row.content);
+    return text.trim() || row.content.trim();
+  }
+  return "";
 }
 
 export function ArchivePreview({
@@ -120,7 +117,7 @@ function ArchivedChatPreview({
   const exporting = useMutationState();
   const earlier = useMutationState();
   const [olderPages, setOlderPages] = useState<{
-    readonly messages: HistoryMessage[];
+    readonly rows: ReadonlyArray<TranscriptRow>;
     readonly beforeCursor: string | null;
     readonly hasMore: boolean;
   } | null>(null);
@@ -139,10 +136,10 @@ function ArchivedChatPreview({
 
   const loadError =
     initial.isFetching || initial.error === null ? null : userErrorText(initial.error);
-  const allMessages =
+  const allRows =
     olderPages !== null
-      ? [...olderPages.messages, ...(initial.data?.messages ?? [])]
-      : (initial.data?.messages ?? []);
+      ? [...olderPages.rows, ...(initial.data?.transcript.rows ?? [])]
+      : (initial.data?.transcript.rows ?? []);
   const beforeCursor =
     olderPages !== null ? olderPages.beforeCursor : pageBefore(initial.data?.page);
   const hasMore =
@@ -157,7 +154,7 @@ function ArchivedChatPreview({
         window: { kind: HISTORY_WINDOW.before, cursor: beforeCursor }
       });
       setOlderPages((current) => ({
-        messages: [...response.messages, ...(current?.messages ?? [])],
+        rows: [...response.transcript.rows, ...(current?.rows ?? [])],
         beforeCursor: pageBefore(response.page),
         hasMore: response.page.has_more_before
       }));
@@ -184,8 +181,10 @@ function ArchivedChatPreview({
       onBack();
     });
 
-  const visibleMessages = allMessages.filter(
-    (msg) => msg.role !== ROLE.tool && messageTextOf(msg).length > 0
+  const visibleRows = allRows.filter(
+    (row) =>
+      (row.role === TRANSCRIPT_ROLE.user || row.role === TRANSCRIPT_ROLE.assistant) &&
+      rowTextOf(row).length > 0
   );
 
   return (
@@ -253,57 +252,51 @@ function ArchivedChatPreview({
           <SettingsSkeletonRows count={3} columns="skill" title={240} sub={180} />
         )}
 
-        {!initial.isPending && loadError === null && visibleMessages.length === 0 && !hasMore && (
+        {!initial.isPending && loadError === null && visibleRows.length === 0 && !hasMore && (
           <SettingsEmpty title="This chat has no messages" />
         )}
 
-        {!initial.isPending &&
-          (visibleMessages.length > 0 || (hasMore && beforeCursor !== null)) && (
-            <Stack gap="lg">
-              {hasMore && beforeCursor !== null && (
-                <div className="flex justify-center">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={earlier.busy}
-                    onClick={loadEarlier}
-                  >
-                    {earlier.busy ? (
-                      <Spinner size={ICON.XS} />
-                    ) : (
-                      <ChevronUp size={ICON.XS} aria-hidden />
-                    )}
-                    Load earlier messages
-                  </Button>
-                </div>
-              )}
-              {visibleMessages.length > 0 && (
-                <Stack gap="lg">
-                  {visibleMessages.map((msg) => {
-                    const text = messageTextOf(msg);
-                    if (msg.role === ROLE.user) {
-                      return (
-                        <MessageContent key={msg.message_id} kind="end">
-                          <Bubble kind="user">
-                            <div className="whitespace-pre-wrap text-body leading-[var(--leading-body)]">
-                              {text}
-                            </div>
-                          </Bubble>
-                        </MessageContent>
-                      );
-                    }
+        {!initial.isPending && (visibleRows.length > 0 || (hasMore && beforeCursor !== null)) && (
+          <Stack gap="lg">
+            {hasMore && beforeCursor !== null && (
+              <div className="flex justify-center">
+                <Button size="sm" variant="secondary" disabled={earlier.busy} onClick={loadEarlier}>
+                  {earlier.busy ? (
+                    <Spinner size={ICON.XS} />
+                  ) : (
+                    <ChevronUp size={ICON.XS} aria-hidden />
+                  )}
+                  Load earlier messages
+                </Button>
+              </div>
+            )}
+            {visibleRows.length > 0 && (
+              <Stack gap="lg">
+                {visibleRows.map((row) => {
+                  const text = rowTextOf(row);
+                  if (row.role === TRANSCRIPT_ROLE.user) {
                     return (
-                      <div key={msg.message_id} className="min-w-0">
-                        <Bubble kind="assistant">
-                          <Markdown content={text} />
+                      <MessageContent key={row.id} kind="end">
+                        <Bubble kind="user">
+                          <div className="whitespace-pre-wrap text-body leading-[var(--leading-body)]">
+                            {text}
+                          </div>
                         </Bubble>
-                      </div>
+                      </MessageContent>
                     );
-                  })}
-                </Stack>
-              )}
-            </Stack>
-          )}
+                  }
+                  return (
+                    <div key={row.id} className="min-w-0">
+                      <Bubble kind="assistant">
+                        <Markdown content={text} />
+                      </Bubble>
+                    </div>
+                  );
+                })}
+              </Stack>
+            )}
+          </Stack>
+        )}
       </Stack>
     </>
   );
