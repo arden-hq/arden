@@ -15,6 +15,11 @@ import {
   RUN_QUESTION_TIMERS_PENDING_INDEX,
   RUN_QUESTION_TIMERS_TABLE
 } from "../../migrations/0227_question_timer_continue.js"
+import {
+  SPACE_TASKS_HOME_UPDATED_INDEX,
+  SPACE_TASKS_SPACE_UPDATED_INDEX,
+  SPACE_TASKS_UPDATED_INDEX
+} from "../../migrations/0231_space_tasks_work_page_indexes.js"
 
 export const workSchemaSection = {
   name: "work",
@@ -49,7 +54,6 @@ export const workSchemaSection = {
     "idx_space_task_comments_item_id",
     "idx_space_task_events_item_id",
     "idx_space_task_holds_question_id",
-    "idx_space_tasks_home_session_id",
     "idx_space_task_events_created",
     "idx_run_questions_created",
     "idx_run_questions_unsettled",
@@ -58,7 +62,10 @@ export const workSchemaSection = {
     "idx_run_questions_permission_offer_session",
     "idx_space_task_comments_created",
     "idx_space_tasks_stuck",
-    "idx_space_tasks_task_ref"
+    "idx_space_tasks_task_ref",
+    "idx_space_tasks_updated",
+    "idx_space_tasks_space_updated",
+    "idx_space_tasks_home_updated"
   ],
   triggers: [
     "task_revoke_attempts",
@@ -200,7 +207,6 @@ export const workSchemaSection = {
     "CREATE INDEX idx_space_task_comments_item_id ON space_task_comments(item_id)",
     "CREATE INDEX idx_space_task_events_item_id ON space_task_events(item_id)",
     "CREATE INDEX idx_space_task_holds_question_id ON space_task_holds(question_id)",
-    "CREATE INDEX idx_space_tasks_home_session_id ON space_tasks(home_session_id)",
     `CREATE INDEX idx_space_task_events_created ON space_task_events(created_at DESC, event_id DESC)`,
     `CREATE INDEX idx_run_questions_created ON run_questions(created_at DESC, question_id DESC)`,
     `CREATE INDEX idx_run_questions_unsettled ON run_questions(created_at DESC, question_id DESC)
@@ -213,6 +219,9 @@ export const workSchemaSection = {
     TASK_WORK_MODE_COLUMN,
     TASK_JOB_KEYS_TABLE,
     TASK_JOB_KEY_TRIGGER,
-    ...RUN_QUESTIONS_SIDE_INDEXES
+    ...RUN_QUESTIONS_SIDE_INDEXES,
+    SPACE_TASKS_UPDATED_INDEX,
+    SPACE_TASKS_SPACE_UPDATED_INDEX,
+    SPACE_TASKS_HOME_UPDATED_INDEX
   ]
 } as const satisfies OperationalSchemaSection

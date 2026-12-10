@@ -52,7 +52,8 @@ const buildAt229 = (): DatabaseSync => {
 }
 
 const runFrom229 = (database: DatabaseSync): void => {
-  for (const step of pendingMigrationSteps({ kind: "pending", from: 229 }, migrations))
+  const through230 = migrations.filter((migration) => migration.version <= 230)
+  for (const step of pendingMigrationSteps({ kind: "pending", from: 229 }, through230))
     step.run(database)
 }
 

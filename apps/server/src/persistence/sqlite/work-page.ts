@@ -1,4 +1,4 @@
-import type { SqlClient } from "effect/unstable/sql"
+import type { SqlClient, Statement } from "effect/unstable/sql"
 import { AUTOMATION_RUN_STATUS } from "@arden-hq/protocol/automations"
 import { CHANGE_ENTRY_OUTCOME, UPDATE_WEIGHT } from "@arden-hq/protocol/chat"
 import {
@@ -497,6 +497,41 @@ const WorkCursorSchema = Schema.Struct({
 
 const WORK_PAGE_EVENT_WINDOW = 12
 
+export const buildWorkPageQuery = (
+  sql: SqlClient.SqlClient,
+  input: {
+    readonly scope: SpaceWorkPageOptions["scope"]
+    readonly cursor: { readonly updatedAt: string; readonly itemId: string } | null
+    readonly limit: number
+  }
+): Statement.Statement<WorkItemRow> => {
+  const spaceId = input.scope.kind === WORK_PAGE_SCOPE.space ? input.scope.space_id : undefined
+  const sessionId =
+    input.scope.kind === WORK_PAGE_SCOPE.chat || input.scope.kind === WORK_PAGE_SCOPE.turn
+      ? input.scope.session_id
+      : undefined
+  const itemId = input.scope.kind === WORK_PAGE_SCOPE.item ? input.scope.item_id : undefined
+  const clauses = [sql`(item.space_id IS NULL OR space.archived_at IS NULL)`]
+  if (itemId !== undefined) clauses.push(sql`item.item_id = ${itemId}`)
+  if (spaceId !== undefined) clauses.push(sql`item.space_id = ${spaceId}`)
+  if (sessionId !== undefined) clauses.push(sql`item.home_session_id = ${sessionId}`)
+  if (input.scope.kind === WORK_PAGE_SCOPE.turn)
+    clauses.push(sql`(
+      SELECT json_extract(source.source, '$.turn_id') FROM space_task_sources AS source
+      WHERE source.item_id = item.item_id AND json_extract(source.source, '$.kind') = 'chat'
+        AND json_extract(source.source, '$.session_id') = ${input.scope.session_id}
+      ORDER BY source.created_at, source.source_key LIMIT 1) = ${input.scope.turn_id}`)
+  if (input.cursor !== null)
+    clauses.push(
+      sql`(item.updated_at, item.item_id) < (${input.cursor.updatedAt}, ${input.cursor.itemId})`
+    )
+  return sql<WorkItemRow>`
+    SELECT ${workItemColumns(sql, "item")}
+    FROM space_tasks AS item LEFT JOIN spaces AS space ON space.space_id = item.space_id
+    WHERE ${sql.and(clauses)}
+    ORDER BY item.updated_at DESC, item.item_id DESC LIMIT ${input.limit + 1}`
+}
+
 export const makeWorkPage = ({
   writer,
   reader
@@ -528,26 +563,7 @@ export const makeWorkPage = ({
     return yield* writer
       .snapshot(
         Effect.gen(function* () {
-          const clauses = [sql`(item.space_id IS NULL OR space.archived_at IS NULL)`]
-          if (itemId !== undefined) clauses.push(sql`item.item_id = ${itemId}`)
-          if (spaceId !== undefined) clauses.push(sql`item.space_id = ${spaceId}`)
-          if (sessionId !== undefined) clauses.push(sql`item.home_session_id = ${sessionId}`)
-          if (scope.kind === WORK_PAGE_SCOPE.turn)
-            clauses.push(sql`(
-              SELECT json_extract(source.source, '$.turn_id') FROM space_task_sources AS source
-              WHERE source.item_id = item.item_id AND json_extract(source.source, '$.kind') = 'chat'
-                AND json_extract(source.source, '$.session_id') = ${scope.session_id}
-              ORDER BY source.created_at, source.source_key LIMIT 1) = ${scope.turn_id}`)
-          if (cursor !== null)
-            clauses.push(
-              sql`(item.updated_at < ${cursor.updatedAt}
-                OR (item.updated_at = ${cursor.updatedAt} AND item.item_id < ${cursor.itemId}))`
-            )
-          const pageRows = yield* sql<WorkItemRow>`
-            SELECT ${workItemColumns(sql, "item")}
-            FROM space_tasks AS item LEFT JOIN spaces AS space ON space.space_id = item.space_id
-            WHERE ${sql.and(clauses)}
-            ORDER BY item.updated_at DESC, item.item_id DESC LIMIT ${limit + 1}`
+          const pageRows = yield* buildWorkPageQuery(sql, { scope, cursor, limit })
 
           const visibleRows = pageRows.slice(0, limit)
           const lastVisible = visibleRows.at(-1)
