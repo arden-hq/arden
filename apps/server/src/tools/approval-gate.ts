@@ -33,7 +33,6 @@ import {
 import { APPROVAL_MODE } from "@arden-hq/protocol/permissions"
 import { isRefusal, refusalError, withBreaker } from "./refusal.js"
 import { cardGrantSubject, commandFacts, toolFacts } from "./approval-decision.js"
-import type { FlagNamedFileCache } from "./bash-safe-commands.js"
 import { TOOL_GRANT, toolGrantData } from "../persistence/permissions/tool-grant.js"
 import { toolRule, type LiveRead } from "./approval-policy.js"
 import { wordsRules } from "../execution/rules.js"
@@ -107,10 +106,9 @@ export const makeApprovalGate =
     const { definition, input } = call
     const live = await services.policy.live(call.ctx.run)
     const mode = live.mode
-    const globCache: FlagNamedFileCache = new Map()
     const ctx = withAdoptedReads({
       ...call.ctx,
-      run: { ...call.ctx.run, approvalMode: mode, globFlagCache: globCache }
+      run: { ...call.ctx.run, approvalMode: mode }
     })
     const refused = async (cause: unknown): Promise<never> => {
       if (!isRefusal(cause)) throw cause
@@ -123,8 +121,7 @@ export const makeApprovalGate =
     const shell = shellCommandOf(definition)
     const command = await commandFacts(
       shell === undefined ? undefined : await shell(input, ctx).catch(refused),
-      homedir(),
-      { cache: globCache }
+      homedir()
     )
     const requirement = definition.approvalRequirement
     const required =

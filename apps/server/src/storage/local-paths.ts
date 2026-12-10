@@ -52,12 +52,6 @@ export interface LocalPathContext {
 export const LOCAL_SANDBOX = { ...SANDBOX, approvedLocal: "approved_local" } as const
 type LocalSandbox = (typeof LOCAL_SANDBOX)[keyof typeof LOCAL_SANDBOX]
 
-interface ResolvedSandboxRule {
-  readonly homeDirectory: string
-  readonly platform: NodeJS.Platform
-  readonly rule: SandboxRule
-}
-
 export interface LocalPathPolicy {
   readonly cwd: string | null
   readonly readRoots: ReadonlyArray<string> | null
@@ -67,7 +61,6 @@ export interface LocalPathPolicy {
   readonly sandbox: LocalSandbox | null
   readonly network?: boolean
   readonly pathRules: RunRules
-  readonly resolvedSandbox?: ResolvedSandboxRule | undefined
 }
 
 export interface SessionPathPolicy extends LocalPathPolicy {
@@ -313,10 +306,7 @@ export const policyPathOptions = async (
   readRoots: policy.readRoots,
   writeRoot: policy.writeRoot,
   stateRoot: policy.stateRoot,
-  sandboxRule:
-    policy.resolvedSandbox !== undefined && policy.resolvedSandbox.platform === process.platform
-      ? policy.resolvedSandbox.rule
-      : await sandboxRule(policy)
+  sandboxRule: await sandboxRule(policy)
 })
 
 const allowedFolders = (rules: RunRules, access: PathAccess): ReadonlyArray<string> =>
@@ -345,14 +335,8 @@ export const sessionPathPolicy = async (
       }
     )
   ])
-  if (base.sandbox === LOCAL_SANDBOX.codeAgent) {
-    const policy: SessionPathPolicy = { ...base, usableRoots: base.localRoots, pathRules }
-    const homeDirectory = await realHome()
-    const rule = await sandboxRule(policy, homeDirectory, process.platform)
-    return rule === undefined
-      ? policy
-      : { ...policy, resolvedSandbox: { homeDirectory, platform: process.platform, rule } }
-  }
+  if (base.sandbox === LOCAL_SANDBOX.codeAgent)
+    return { ...base, usableRoots: base.localRoots, pathRules }
   const localRoots = [...new Set([...base.localRoots, ...allowedFolders(pathRules, "change")])]
   const usableRoots = [...new Set([...localRoots, ...allowedFolders(pathRules, "read")])]
   return { ...base, localRoots, usableRoots, pathRules }

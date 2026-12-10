@@ -318,12 +318,7 @@ export const shellInvocation = async (
   if (platform === PLATFORM.linux && isCommandSandboxGap(runtime.commandSandbox)) {
     throw sandboxUnavailable(runtime.commandSandbox)
   }
-  const rule =
-    policy.resolvedSandbox !== undefined &&
-    policy.resolvedSandbox.homeDirectory === locations.homeDirectory &&
-    policy.resolvedSandbox.platform === platform
-      ? policy.resolvedSandbox.rule
-      : await sandboxRule(policy, locations.homeDirectory, platform)
+  const rule = await sandboxRule(policy, locations.homeDirectory, platform)
   if (rule === undefined) throw new Error("A confined command has no read rule.")
   const slashTmp = await SLASH_TMP
   if (platform === PLATFORM.linux) {

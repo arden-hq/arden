@@ -246,7 +246,7 @@ describe("globs expand against the folder", () => {
     expect(await readOnly(command)).toBe(true)
   })
 
-  it("scans each unique directory at most once per call across approval and execution checks and fails closed on unreadable folders", async () => {
+  it("scans each unique directory at most once within a phase and fails closed on unreadable folders", async () => {
     const command = "ls *.ts && grep foo *.ts && wc -l *.ts"
     const neverFolder = join(NORMAL, "private")
     const policy: LocalPathPolicy = {

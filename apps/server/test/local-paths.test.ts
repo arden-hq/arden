@@ -15,6 +15,7 @@ import {
 } from "../src/storage/local-paths.js"
 import { NO_PATH_RULES, localRunAuthority } from "./fixtures/local-policy.js"
 import { runCommandUntil } from "../src/tools/shell-run.js"
+import { shellInvocation, shellRuntime } from "../src/tools/shell-invocation.js"
 import { partialService } from "./kit.js"
 import { displayLocalPath } from "../src/storage/local-directory.js"
 
@@ -296,6 +297,55 @@ describe("a never path rule", () => {
     } finally {
       if (before === undefined) delete process.env.ARDEN_DESKTOP_PROFILE
       else process.env.ARDEN_DESKTOP_PROFILE = before
+    }
+  })
+
+  it("revalidates linked Git worktree write roots at launch time when the worktree is detached", async () => {
+    const base = await realpath(await mkdtemp(path.join(tmpdir(), "arden-worktree-revalidate-")))
+    const commonGit = path.join(base, "repo", ".git")
+    const adminDir = path.join(commonGit, "worktrees", "wt1")
+    const worktree = path.join(base, "wt1")
+    const dotGit = path.join(worktree, ".git")
+    const state = path.join(base, ".arden")
+    await Promise.all([
+      mkdir(adminDir, { recursive: true }),
+      mkdir(worktree, { recursive: true }),
+      mkdir(state, { recursive: true })
+    ])
+    await Promise.all([
+      writeFile(dotGit, `gitdir: ${adminDir}\n`, "utf8"),
+      writeFile(path.join(adminDir, "commondir"), "../..\n", "utf8"),
+      writeFile(path.join(adminDir, "gitdir"), `${dotGit}\n`, "utf8")
+    ])
+    const policy = {
+      cwd: worktree,
+      readRoots: [worktree],
+      writeRoot: worktree,
+      stateRoot: state,
+      sandbox: "code_agent" as const,
+      pathRules: NO_PATH_RULES
+    }
+    const runtime = shellRuntime({
+      environment: { PATH: "/usr/bin:/bin" },
+      loginPath: undefined,
+      homeDirectory: base,
+      temporaryDirectory: tmpdir(),
+      platform: "darwin",
+      commandSandbox: "not_linux"
+    })
+    try {
+      const beforeDetach = await shellInvocation("git status", worktree, policy, runtime)
+      const beforeProfile = beforeDetach.args[1] ?? ""
+      expect(beforeProfile).toContain(`(allow file-write* (subpath "${commonGit}"))`)
+      expect(beforeProfile).toContain(`(allow file-write* (subpath "${adminDir}"))`)
+
+      await rm(dotGit)
+      const afterDetach = await shellInvocation("git status", worktree, policy, runtime)
+      const afterProfile = afterDetach.args[1] ?? ""
+      expect(afterProfile).not.toContain(`(allow file-write* (subpath "${commonGit}"))`)
+      expect(afterProfile).not.toContain(`(allow file-write* (subpath "${adminDir}"))`)
+    } finally {
+      await rm(base, { recursive: true, force: true })
     }
   })
 })

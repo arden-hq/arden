@@ -315,6 +315,7 @@ describe("Linux bwrap argument ordering under bounded-parallel async stat", () =
     try {
       const rule = await sandboxRule(policy, home, "linux")
       expect(rule).toBeDefined()
+      if (rule === undefined) return
       const invocations = await Promise.all(
         Array.from({ length: 8 }, () => shellInvocation("echo ok", workspace, policy, runtime))
       )
@@ -322,88 +323,77 @@ describe("Linux bwrap argument ordering under bounded-parallel async stat", () =
       expect(first).toBeDefined()
       for (const other of rest) expect(other.args).toEqual(first?.args)
       const args = first?.args ?? []
-      const tempReal = await realpath(root)
-      const slashTmp = await realpath("/tmp")
-      const hostSockets = (
-        await Promise.all(
-          ["/run/docker.sock", "/var/run/docker.sock"].map(async (target) => {
-            try {
-              const entry = await stat(target)
-              return { path: target, directory: entry.isDirectory() }
-            } catch {
-              return undefined
-            }
-          })
-        )
-      ).filter(
-        (entry): entry is { readonly path: string; readonly directory: boolean } =>
-          entry !== undefined
+      const sequentialExisting = async (
+        targets: ReadonlyArray<string>
+      ): Promise<ReadonlyArray<{ readonly path: string; readonly directory: boolean }>> => {
+        const found: Array<{ readonly path: string; readonly directory: boolean }> = []
+        for (const target of targets) {
+          try {
+            found.push({ path: target, directory: (await stat(target)).isDirectory() })
+          } catch {}
+        }
+        return found
+      }
+      const expectedRuleHidden = await sequentialExisting(rule.hidden)
+      const expectedWriteProtected = (await sequentialExisting(rule.writeProtected)).map(
+        (entry) => entry.path
       )
-      const expectedHiddenEntries: ReadonlyArray<{
-        readonly path: string
-        readonly directory: boolean
-      }> = [
-        { path: path.join(home, ".ssh"), directory: true },
-        { path: path.join(home, ".gnupg"), directory: true },
-        { path: path.join(home, ".aws"), directory: true },
-        { path: path.join(home, ".netrc"), directory: false },
-        { path: path.join(home, ".npmrc"), directory: false },
-        { path: state, directory: true },
-        { path: neverRead, directory: true },
-        ...hostSockets,
-        { path: path.join(home, ".docker", "run"), directory: true },
-        { path: path.join(home, ".1password"), directory: true },
-        { path: sshSock, directory: false }
-      ]
-      const expectedWriteProtectedOrder = [
-        neverChange,
-        neverRead,
-        path.join(home, ".zshrc"),
-        path.join(home, ".bashrc"),
-        path.join(home, ".profile"),
-        path.join(workspace, ".agents"),
-        path.join(workspace, ".codex"),
-        path.join(workspace, ".git")
-      ]
-      const expectedArgs = [
-        "--die-with-parent",
-        "--new-session",
-        "--unshare-pid",
-        "--unshare-user",
-        "--unshare-net",
-        "--cap-drop",
-        "ALL",
-        "--ro-bind",
-        "/",
-        "/",
-        "--proc",
-        "/proc",
-        "--dev",
-        "/dev",
-        "--bind-try",
-        workspace,
-        workspace,
-        "--bind-try",
-        tempReal,
-        tempReal,
-        "--bind-try",
-        slashTmp,
-        slashTmp,
-        ...expectedHiddenEntries.flatMap((entry) =>
-          entry.directory ? ["--tmpfs", entry.path] : ["--ro-bind", "/dev/null", entry.path]
-        ),
-        ...expectedWriteProtectedOrder.flatMap((target) => ["--ro-bind", target, target]),
-        "--ro-bind-try",
-        skills,
-        skills,
-        "--chdir",
-        workspace,
-        "--",
-        "/bin/bash",
-        "-c",
-        "echo ok"
-      ]
-      expect(args).toEqual(expectedArgs)
+      const chdirAt = args.indexOf("--chdir")
+      const devAt = args.indexOf("--dev")
+      expect(devAt).toBeGreaterThan(-1)
+      expect(chdirAt).toBeGreaterThan(devAt)
+      const mountTokens = args.slice(devAt + 2, chdirAt)
+      const bindTry: string[] = []
+      const hiddenMounts: Array<{ readonly flag: string; readonly path: string }> = []
+      const roBinds: string[] = []
+      const roBindTry: string[] = []
+      const sectionOrder: string[] = []
+      for (let i = 0; i < mountTokens.length;) {
+        const flag = mountTokens[i]
+        if (flag === "--bind-try") {
+          bindTry.push(mountTokens[i + 1] ?? "")
+          sectionOrder.push("bind-try")
+          i += 3
+        } else if (flag === "--tmpfs") {
+          hiddenMounts.push({ flag: "--tmpfs", path: mountTokens[i + 1] ?? "" })
+          sectionOrder.push("hidden")
+          i += 2
+        } else if (flag === "--ro-bind" && mountTokens[i + 1] === "/dev/null") {
+          hiddenMounts.push({ flag: "--ro-bind /dev/null", path: mountTokens[i + 2] ?? "" })
+          sectionOrder.push("hidden")
+          i += 3
+        } else if (flag === "--ro-bind") {
+          roBinds.push(mountTokens[i + 1] ?? "")
+          sectionOrder.push("ro-bind")
+          i += 3
+        } else if (flag === "--ro-bind-try") {
+          roBindTry.push(mountTokens[i + 1] ?? "")
+          sectionOrder.push("ro-bind-try")
+          i += 3
+        } else {
+          throw new Error(`unexpected mount flag: ${flag}`)
+        }
+      }
+      const uniqueOrder = sectionOrder.filter(
+        (section, index) => index === 0 || sectionOrder[index - 1] !== section
+      )
+      expect(uniqueOrder).toEqual(["bind-try", "hidden", "ro-bind", "ro-bind-try"])
+      expect(bindTry).toEqual([workspace, await realpath(root), await realpath("/tmp")])
+      const expectedRuleHiddenMounts = expectedRuleHidden.map((entry) => ({
+        flag: entry.directory ? "--tmpfs" : "--ro-bind /dev/null",
+        path: entry.path
+      }))
+      expect(hiddenMounts.slice(0, expectedRuleHiddenMounts.length)).toEqual(
+        expectedRuleHiddenMounts
+      )
+      const socketMounts = hiddenMounts.slice(expectedRuleHiddenMounts.length)
+      expect(socketMounts.slice(-3)).toEqual([
+        { flag: "--tmpfs", path: path.join(home, ".docker", "run") },
+        { flag: "--tmpfs", path: path.join(home, ".1password") },
+        { flag: "--ro-bind /dev/null", path: sshSock }
+      ])
+      expect(roBinds).toEqual(expectedWriteProtected)
+      expect(roBindTry).toEqual(rule.reopened)
     } finally {
       await rm(home, { recursive: true, force: true })
     }

@@ -340,7 +340,7 @@ const makeExecCommandTool = (
       cwd: (await workingDirectory(services, input, ctx)).cwd
     }),
     approvalRequirement: async (input, ctx) => {
-      const globCache = ctx.run.globFlagCache ?? new Map<string, Promise<boolean>>()
+      const globCache: FlagNamedFileCache = new Map()
       const resolved = await workingDirectory(services, input, ctx)
       await refuseNeverPaths(input.cmd, resolved.cwd, resolved.policy, { cache: globCache })
       return commandCard(services, {
@@ -361,7 +361,7 @@ const makeExecCommandTool = (
       })
     },
     execute: async (input, ctx, effects) => {
-      const globCache = ctx.run.globFlagCache ?? new Map<string, Promise<boolean>>()
+      const globCache: FlagNamedFileCache = new Map()
       const { cwd, policy, access } = await workingDirectory(services, input, ctx)
       await refuseNeverPaths(input.cmd, cwd, policy, { cache: globCache })
       const shell = {
@@ -564,8 +564,7 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
         resolved: await terminalShell(services, terminal, ctx),
         mode: ctx.run.approvalMode,
         authority: ctx.run.authority,
-        typedInto: typedCard(terminal, chars, commands),
-        globCache: ctx.run.globFlagCache
+        typedInto: typedCard(terminal, chars, commands)
       })
       if (typedInputRefused({ commands, judged, card: card !== undefined }))
         throw toolRefusal(
@@ -629,9 +628,9 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
               sessionId: ctx.run.sessionId,
               runId: ctx.run.runId,
               signal: ctx.signal
-            }),
-            { cache: ctx.run.globFlagCache }
+            })
           )
+        ctx.signal.throwIfAborted()
         const written = services.terminals.write(input.session_id, chars)
         if (written === TERMINAL_INPUT_STATUS.stdin_closed) {
           throw toolRefusal(
