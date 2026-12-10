@@ -540,8 +540,7 @@ export const makeWorkPage = ({
               ORDER BY source.created_at, source.source_key LIMIT 1) = ${scope.turn_id}`)
           if (cursor !== null)
             clauses.push(
-              sql`(item.updated_at < ${cursor.updatedAt}
-                OR (item.updated_at = ${cursor.updatedAt} AND item.item_id < ${cursor.itemId}))`
+              sql`(item.updated_at, item.item_id) < (${cursor.updatedAt}, ${cursor.itemId})`
             )
           const pageRows = yield* sql<WorkItemRow>`
             SELECT ${workItemColumns(sql, "item")}

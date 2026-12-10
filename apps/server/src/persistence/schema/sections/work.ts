@@ -15,6 +15,11 @@ import {
   RUN_QUESTION_TIMERS_PENDING_INDEX,
   RUN_QUESTION_TIMERS_TABLE
 } from "../../migrations/0227_question_timer_continue.js"
+import {
+  SPACE_TASKS_HOME_UPDATED_INDEX,
+  SPACE_TASKS_SPACE_UPDATED_INDEX,
+  SPACE_TASKS_UPDATED_INDEX
+} from "../../migrations/0229_space_tasks_work_page_indexes.js"
 
 export const workSchemaSection = {
   name: "work",
@@ -58,7 +63,10 @@ export const workSchemaSection = {
     "idx_run_questions_permission_offer_session",
     "idx_space_task_comments_created",
     "idx_space_tasks_stuck",
-    "idx_space_tasks_task_ref"
+    "idx_space_tasks_task_ref",
+    "idx_space_tasks_updated",
+    "idx_space_tasks_space_updated",
+    "idx_space_tasks_home_updated"
   ],
   triggers: [
     "task_revoke_attempts",
@@ -215,6 +223,9 @@ export const workSchemaSection = {
     TASK_WORK_MODE_COLUMN,
     TASK_JOB_KEYS_TABLE,
     TASK_JOB_KEY_TRIGGER,
-    ...RUN_QUESTIONS_SIDE_INDEXES
+    ...RUN_QUESTIONS_SIDE_INDEXES,
+    SPACE_TASKS_UPDATED_INDEX,
+    SPACE_TASKS_SPACE_UPDATED_INDEX,
+    SPACE_TASKS_HOME_UPDATED_INDEX
   ]
 } as const satisfies OperationalSchemaSection
