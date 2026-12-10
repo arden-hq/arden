@@ -59,6 +59,7 @@ import {
   type OpenRetraction
 } from "./forgotten.js"
 import {
+  WIKI_ORIGIN_KIND,
   encodeWikiOrigin,
   isAutomatedOrigin,
   isCaptureWriter,
@@ -227,12 +228,13 @@ const wasUnmerged = Effect.fn("Wiki.wasUnmerged")(function* (
 })
 
 const isCascadeArchivedRedirect = Effect.fn("Wiki.isCascadeArchivedRedirect")(function* (
-  { snapshot, archivedIds }: Pick<CommitView, "snapshot" | "archivedIds">,
+  { snapshot, archivedIds, origin }: Pick<CommitView, "snapshot" | "archivedIds" | "origin">,
   w: ResolvedWrite
 ): Effect.fn.Return<boolean, WikiCommitError> {
   if (w.action !== WIKI_PAGE_ACTION.archive || !w.cascade) return false
   const page = yield* w.pageBefore
   if (Option.isNone(page) || page.value.lifecycle !== WIKI_PAGE_LIFECYCLE.redirect) return false
+  if (origin.kind === WIKI_ORIGIN_KIND.system && origin.name === "wiki.retention") return true
   const target = redirectTargetId((yield* snapshot).wholeSet, w.resourceId)
   return target !== null && archivedIds.has(target)
 })

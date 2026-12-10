@@ -37,6 +37,7 @@ const DORMANT_FOLDER_DAYS = 30
 const COLD_PAGE_MIN_TELEMETRY = 5
 const COLD_UNREAD_DAYS = 30
 const COLD_STALE_READ_DAYS = 60
+const REDIRECT_RETENTION_DAYS = 14
 const DAY_MS = 24 * 60 * 60 * 1_000
 const MAX_REPORT_ITEMS = 12
 
@@ -61,6 +62,12 @@ interface RetentionExpiredPage {
   readonly versionId: string
   readonly directory: string
   readonly reason: string
+}
+
+interface StaleRedirectPage {
+  readonly pageId: string
+  readonly path: string
+  readonly versionId: string
 }
 
 interface OversizedWikiPage {
@@ -107,6 +114,7 @@ export interface WikiHygieneReport {
   readonly dormantRecordFolders: ReadonlyArray<DormantRecordFolder>
   readonly intradayDuplicates: ReadonlyArray<IntradayDuplicate>
   readonly retentionExpired: ReadonlyArray<RetentionExpiredPage>
+  readonly staleRedirects: ReadonlyArray<StaleRedirectPage>
   readonly actionableFingerprint: string | null
   readonly isClean: boolean
 }
@@ -240,9 +248,18 @@ export const scanWikiHygiene = (
 ): WikiHygieneReport => {
   const nowMs = options.now === undefined ? currentMillis() : options.now.getTime()
   const active = activeRunPages(snapshot.pages)
-  const redirectCount = snapshot.pages.filter(
-    (r) => r.page.lifecycle === WIKI_PAGE_LIFECYCLE.redirect
-  ).length
+  const redirects = snapshot.pages.filter((r) => r.page.lifecycle === WIKI_PAGE_LIFECYCLE.redirect)
+  const redirectCount = redirects.length
+  const redirectById = new Map(redirects.map((r) => [r.page.pageId, r] as const))
+  const redirectIdByNormalPath = new Map(
+    redirects.map((r) => [normal(r.resource.path), r.page.pageId] as const)
+  )
+  const referencedRedirectIds = new Set<string>()
+  for (const redirect of redirects) {
+    if (redirect.page.redirectTo !== null) {
+      referencedRedirectIds.add(redirect.page.redirectTo)
+    }
+  }
   const spacePageIds = options.spacePageIds ?? new Set<string>()
   const folders = recordFolders(active)
   const byId = new Map(snapshot.pages.map((r) => [r.page.pageId, r] as const))
@@ -256,6 +273,12 @@ export const scanWikiHygiene = (
   for (const record of active) {
     for (const target of pageWikiLinks(record)) {
       if (target.page === null) continue
+      const directCandidates = names.get(normal(target.page))
+      if (directCandidates !== undefined) {
+        for (const candidateId of directCandidates) {
+          if (redirectById.has(candidateId)) referencedRedirectIds.add(candidateId)
+        }
+      }
       const resolved = resolveWikiLinkTarget(byId, names, record.page.pageId, target)
       if (resolved === null) {
         brokenLinks.push({
@@ -268,8 +291,11 @@ export const scanWikiHygiene = (
       }
     }
     const countMemoryPath = (rawPath: string) => {
+      const normalized = normal(rawPath)
+      const directRedirectId = redirectIdByNormalPath.get(normalized)
+      if (directRedirectId !== undefined) referencedRedirectIds.add(directRedirectId)
       const targetId =
-        pageIdByNormalPath.get(normal(rawPath)) ?? redirectTargetAt(snapshot, rawPath)?.page.pageId
+        pageIdByNormalPath.get(normalized) ?? redirectTargetAt(snapshot, rawPath)?.page.pageId
       if (targetId !== undefined && targetId !== record.page.pageId) {
         inboundCount.set(targetId, (inboundCount.get(targetId) ?? 0) + 1)
       }
@@ -523,6 +549,22 @@ export const scanWikiHygiene = (
     }
   }
 
+  const staleRedirects: Array<StaleRedirectPage> = []
+  const redirectCutoffMs = nowMs - REDIRECT_RETENTION_DAYS * DAY_MS
+  for (const redirect of redirects) {
+    if (spacePageIds.has(redirect.page.pageId)) continue
+    if (referencedRedirectIds.has(redirect.page.pageId)) continue
+    const updatedAt = options.lastChangedAt?.get(redirect.page.pageId)
+    if (updatedAt === undefined) continue
+    const updatedMs = Date.parse(updatedAt)
+    if (!Number.isFinite(updatedMs) || updatedMs > redirectCutoffMs) continue
+    staleRedirects.push({
+      pageId: redirect.page.pageId,
+      path: redirect.resource.path,
+      versionId: redirect.resource.versionId
+    })
+  }
+
   oversized.sort((a, b) => b.chars - a.chars || a.path.localeCompare(b.path))
   stubs.sort((a, b) => a.contentChars - b.contentChars || a.path.localeCompare(b.path))
   brokenLinks.sort((a, b) => a.path.localeCompare(b.path) || a.target.localeCompare(b.target))
@@ -533,6 +575,7 @@ export const scanWikiHygiene = (
   dormantRecordFolders.sort((a, b) => b.pages - a.pages)
   intradayDuplicates.sort((a, b) => a.path.localeCompare(b.path))
   retentionExpired.sort((a, b) => a.path.localeCompare(b.path))
+  staleRedirects.sort((a, b) => a.path.localeCompare(b.path))
 
   const actionableFingerprint = computeActionableFingerprint({
     oversized,
@@ -553,6 +596,7 @@ export const scanWikiHygiene = (
     dormantRecordFolders,
     intradayDuplicates,
     retentionExpired,
+    staleRedirects,
     actionableFingerprint,
     isClean
   }
