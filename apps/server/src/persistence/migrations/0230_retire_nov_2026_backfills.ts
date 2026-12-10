@@ -100,7 +100,7 @@ const hasRemainingSpaceWords = (database: DatabaseSync): boolean => {
         `SELECT ${entry.columns.join(", ")} FROM ${entry.table}
          WHERE (${oldWordFilter(entry.columns)}) ${entry.extraWhere ?? ""}`
       )
-      .all() as ReadonlyArray<Record<string, unknown>>
+      .all()
     for (const row of rows) {
       if (entry.columns.some((column) => spaceValue(row[column]) !== row[column])) return true
     }
@@ -115,12 +115,18 @@ const repairLeftoverSpaceWords = (database: DatabaseSync): void => {
         `SELECT rowid AS row_key, ${entry.columns.join(", ")} FROM ${entry.table}
          WHERE (${oldWordFilter(entry.columns)}) ${entry.extraWhere ?? ""}`
       )
-      .all() as ReadonlyArray<Record<string, unknown>>
+      .all()
     for (const row of rows) {
-      const changed = entry.columns.filter((column) => spaceValue(row[column]) !== row[column])
-      if (changed.length === 0) continue
-      const setClause = changed.map((column) => `${column} = ?`).join(", ")
-      const values = changed.map((column) => spaceValue(row[column]) as string)
+      const updates: Array<{ readonly column: string; readonly value: string }> = []
+      for (const column of entry.columns) {
+        const current = row[column]
+        if (typeof current !== "string") continue
+        const next = convertString(current)
+        if (next !== current) updates.push({ column, value: next })
+      }
+      if (updates.length === 0) continue
+      const setClause = updates.map(({ column }) => `${column} = ?`).join(", ")
+      const values = updates.map(({ value }) => value)
       database
         .prepare(`UPDATE ${entry.table} SET ${setClause} WHERE rowid = ?`)
         .run(...values, Number(row["row_key"]))

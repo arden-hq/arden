@@ -220,6 +220,10 @@ describe("backfill retirement", () => {
     }
   })
 
+  const clearUnlistedUploadQueue = (database: DatabaseSync): void => {
+    database.exec("DELETE FROM chat_upload_unlisted")
+  }
+
   it("avoids false positives on Check Zendesk and /uploads/example/a.png, rejects unindexed UUID uploads, and repairs active-chat desk_id left by finished space_words", () => {
     const harmless = buildAt229()
     try {
@@ -236,7 +240,7 @@ describe("backfill retirement", () => {
           }),
           AT
         )
-      harmless.exec("DELETE FROM chat_upload_unlisted")
+      clearUnlistedUploadQueue(harmless)
       harmless.exec("PRAGMA foreign_keys = ON")
 
       runFrom229(harmless)
@@ -260,7 +264,7 @@ describe("backfill retirement", () => {
           }),
           AT
         )
-      unindexedUpload.exec("DELETE FROM chat_upload_unlisted")
+      clearUnlistedUploadQueue(unindexedUpload)
       unindexedUpload.exec("PRAGMA foreign_keys = ON")
 
       expect(() => runFrom229(unindexedUpload)).toThrow(/chat_upload_messages conversion/)
