@@ -120,10 +120,6 @@ export type SessionSyncInput<Content, Event> =
       readonly snapshot: SessionSnapshot<Content>;
     })
   | (GenerationInputBase & {
-      readonly type: "event_received";
-      readonly event: SessionStreamEvent<Event>;
-    })
-  | (GenerationInputBase & {
       readonly type: "events_received";
       readonly events: ReadonlyArray<SessionStreamEvent<Event>>;
     })

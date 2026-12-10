@@ -3,7 +3,6 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import { messageEnd } from "@arden-hq/protocol/chat";
 import {
-  applySessionDocumentEvent,
   applySessionDocumentEvents,
   createSessionDocument
 } from "@/session-sync/document";
@@ -254,7 +253,7 @@ function buildTextDocument(sessionId: string, messageId: string, text: string) {
   let content = createSessionDocument({ history: idleHistory({ sessionId }), activeEvents: [] })
     .content;
   for (const event of events) {
-    const applied = applySessionDocumentEvent(content, event);
+    const applied = applySessionDocumentEvents(content, [event]);
     if (applied.kind !== "applied") throw new Error(applied.message);
     content = applied.content;
   }

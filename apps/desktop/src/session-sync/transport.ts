@@ -192,11 +192,7 @@ function openDesktopSessionSyncConnection({
     const bufferedEvents: SessionStreamEvent<FramedChatProjectionEvent>[] = [];
     const flushBufferedEvents = (): boolean => {
       if (bufferedEvents.length === 0) return !isClosed();
-      const first = bufferedEvents[0];
-      const frame =
-        bufferedEvents.length === 1 && first !== undefined
-          ? ({ type: "event", event: first } as const)
-          : ({ type: "events", events: bufferedEvents.slice() } as const);
+      const frame = { type: "events", events: bufferedEvents.slice() } as const;
       bufferedEvents.length = 0;
       dispatchFrame(frame);
       return !isClosed();
@@ -216,8 +212,8 @@ function openDesktopSessionSyncConnection({
         return;
       }
       const frame = decoded.kind === "frame" ? decoded.frame : ({ type: "activity" } as const);
-      if (frame.type === "event") {
-        bufferedEvents.push(frame.event);
+      if (frame.type === "events") {
+        bufferedEvents.push(...frame.events);
         continue;
       }
       if (!flushBufferedEvents()) return;

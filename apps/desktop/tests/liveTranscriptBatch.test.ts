@@ -1,30 +1,22 @@
 import { expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { ApprovalNeededEvent, FramedChatProjectionEvent } from "@arden-hq/protocol";
+import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import { messageEnd, RUNTIME_RUN } from "@arden-hq/protocol/chat";
 import {
   activityItemOf,
   patchActivityItemDelta,
   withMergedActivityItem
 } from "@/stores/activity-item";
-import type { ServerEventEffect } from "@/stores/chat-stream";
-import { approvalAddress } from "@/stores/decision-receipts";
 import { applyLiveTranscriptEvents, liveTranscriptFromHistory } from "@/stores/live-transcript";
 import { UI_ROLE } from "@/stores/message-types";
 import { activityRow, assistantRow, userRow } from "@/stores/ui-message";
 import { getState, setState } from "@/stores";
 import {
-  applySessionDocumentEvent,
   applySessionDocumentEvents,
   createSessionDocument,
   createSessionStreamEvent,
   selectSessionDocument
 } from "@/session-sync/document";
 import type { SessionDocumentContent } from "@/session-sync/documentTypes";
-import {
-  configureServerEffectRunner,
-  materializeSessionSyncTransition
-} from "@/session-sync/materializer";
 import { createSessionSyncState } from "@/session-sync/sessionSyncStates";
 import { createSessionSyncReducer } from "@/session-sync/stateMachine";
 import type { SessionSyncTransportFrame } from "@/session-sync/runtimeTypes";
@@ -71,37 +63,6 @@ function makeToolHistory(sessionId: string, rowCount: number, itemCount: number)
   return {
     ...base,
     transcript: { ...base.transcript, rows, active_activity_id: "act-main" }
-  };
-}
-
-function approvalEvent(sessionId: string, runId: string, toolId: string): ApprovalNeededEvent {
-  return {
-    type: "approval_needed",
-    run_id: runId,
-    tool_id: toolId,
-    name: "write_file",
-    action: "write",
-    asked: { kind: "unrecorded" },
-    preview: { kind: "no_preview" },
-    diff: { kind: "no_diff" },
-    session_id: sessionId,
-    rule_places: [],
-    can_attach_folder_to_space: false,
-    grant_folder: { kind: "none" },
-    card: { kind: "plain" },
-    decision_route: { source_kind: "run", source_session_id: sessionId, basis: "source_v1" },
-    asker: { kind: "chat" },
-    actions: {
-      kind: "permission",
-      headline: "Allow Write file?",
-      primary: { label: "Allow once", decision: "approve" },
-      reject: { label: "Deny", decision: "reject" },
-      standing: [],
-      alternative: { kind: "none" },
-      editable: false,
-      allows_shortcut: true,
-      detail: { kind: "none" }
-    }
   };
 }
 
@@ -236,12 +197,10 @@ test("applyLiveTranscriptEvents rebuilds stale activity item positions instead o
   ]).state;
 
   const updated = next.messages.get("act-main");
-  expect(updated?.role).toBe(UI_ROLE.activity);
-  if (updated?.role === UI_ROLE.activity) {
-    expect(updated.activity.items[0]?.id).toBe("tool-1");
-    expect(updated.activity.items[1]?.id).toBe("tool-0");
-    expect(updated.activity.items[1]?.liveOutput).toBe("recovered");
-  }
+  if (updated?.role !== UI_ROLE.activity) throw new Error("expected activity row");
+  expect(updated.activity.items[0]?.id).toBe("tool-1");
+  expect(updated.activity.items[1]?.id).toBe("tool-0");
+  expect(updated.activity.items[1]?.liveOutput).toBe("recovered");
 });
 
 test("applyTranscriptEvents batches store updates while keeping prior item references immutable", () => {
@@ -307,18 +266,16 @@ test("applyTranscriptEvents batches store updates while keeping prior item refer
     expect(previousItemsRef[0]?.liveOutput).toBeNull();
 
     const updated = getState().messages.get("act-main");
-    expect(updated?.role).toBe(UI_ROLE.activity);
-    if (updated?.role === UI_ROLE.activity) {
-      expect(updated.activity.items[0]?.args).toBe('{"cmd":"ls -la"}');
-      expect(updated.activity.items[0]?.target).toBe('exec_command(cmd="ls -la")');
-      expect(updated.activity.items[0]?.liveOutput).toBe("out-0out-15");
-    }
+    if (updated?.role !== UI_ROLE.activity) throw new Error("expected activity row");
+    expect(updated.activity.items[0]?.args).toBe('{"cmd":"ls -la"}');
+    expect(updated.activity.items[0]?.target).toBe('exec_command(cmd="ls -la")');
+    expect(updated.activity.items[0]?.liveOutput).toBe("out-0out-15");
   } finally {
     setState(saved, true);
   }
 });
 
-test("createSessionDocument replays activeEvents identically to sequential applySessionDocumentEvent without mutating history rows", () => {
+test("createSessionDocument replays activeEvents identically to sequential applySessionDocumentEvents without mutating history rows", () => {
   const sessionId = "replay-parity";
   const base = makeToolHistory(sessionId, 25, 10);
   const history = {
@@ -422,14 +379,12 @@ test("createSessionDocument replays activeEvents identically to sequential apply
   ].map((event) => ({ ...event, replay: true }));
 
   const historyActivity = base.transcript.rows.find((r) => r.id === "act-main");
-  const historyItemsBefore =
-    historyActivity?.role === UI_ROLE.activity ? historyActivity.activity.items.slice() : [];
+  if (historyActivity?.role !== UI_ROLE.activity) throw new Error("expected activity row");
+  const historyItemsBefore = historyActivity.activity.items.slice();
 
   const batchDoc = createSessionDocument({ history, activeEvents });
 
-  if (historyActivity?.role === UI_ROLE.activity) {
-    expect(historyActivity.activity.items).toEqual(historyItemsBefore);
-  }
+  expect(historyActivity.activity.items).toEqual(historyItemsBefore);
 
   const baseDoc = createSessionDocument({
     history,
@@ -437,9 +392,9 @@ test("createSessionDocument replays activeEvents identically to sequential apply
   });
   let seqContent: SessionDocumentContent = { ...baseDoc.content, throughSequence: 0 };
   for (const event of activeEvents) {
-    const applied = applySessionDocumentEvent(seqContent, event);
-    expect(applied.kind).toBe("applied");
-    if (applied.kind === "applied") seqContent = applied.content;
+    const applied = applySessionDocumentEvents(seqContent, [event]);
+    if (applied.kind !== "applied") throw new Error(applied.message);
+    seqContent = applied.content;
   }
   const sequentialDoc = { ...baseDoc, content: { ...seqContent, throughSequence: 14 } };
 
@@ -647,9 +602,9 @@ test("stateMachine installSnapshot and transport coalesce multi-event bursts int
   expect(state.phase).toBe("live");
   expect(state.appliedSequence).toBe(4);
   expect(batchCalls).toBe(1);
-  if (state.projection.kind === "authoritative") {
-    expect(state.projection.document.content.live.messages.get("m-1")?.content).toBe("Hello world");
-  }
+  if (state.projection.kind !== "authoritative")
+    throw new Error(`expected authoritative projection, got ${state.projection.kind}`);
+  expect(state.projection.document.content.live.messages.get("m-1")?.content).toBe("Hello world");
 
   const tailEvents = [
     createSessionStreamEvent({
@@ -716,220 +671,15 @@ test("stateMachine installSnapshot and transport coalesce multi-event bursts int
       }
     ]
   });
+  dataCallback?.({
+    connectionId: "conn-1",
+    events: [framed(runFinished("run-2", "turn-2"), { sessionId, sequence: 9 })]
+  });
   await connection.close();
 
-  expect(receivedFrames.map((frame) => frame.type)).toEqual(["events", "live"]);
+  expect(receivedFrames.map((frame) => frame.type)).toEqual(["events", "live", "events"]);
   const firstFrame = receivedFrames[0];
   expect(firstFrame?.type === "events" ? firstFrame.events.length : 0).toBe(2);
-});
-
-type MaterializerStep =
-  | { readonly kind: "events"; readonly events: readonly FramedChatProjectionEvent[] }
-  | { readonly kind: "action"; readonly run: () => void };
-
-async function runMaterializerScenario(
-  sessionId: string,
-  steps: readonly MaterializerStep[],
-  delivery: "single" | "batched"
-) {
-  GlobalRegistrator.register({ url: "http://localhost" });
-  const saved = getState();
-  const effects: ServerEventEffect[] = [];
-  configureServerEffectRunner((emitted) => effects.push(...emitted));
-  const reduce = createSessionSyncReducer<SessionDocumentContent, FramedChatProjectionEvent>({
-    applyEvents: applySessionDocumentEvents
-  });
-  const opened = reduce(
-    createSessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>({ sessionId }),
-    { type: "observer_acquired", sessionId, initialMode: "cold" }
-  ).state;
-  const { generation } = opened;
-  const snapshot = {
-    sequence: 0,
-    document: createSessionDocument({ history: idleHistory({ sessionId }), activeEvents: [] })
-  };
-  let state = reduce(opened, { type: "snapshot_received", sessionId, generation, snapshot }).state;
-
-  const dispatchSingle = (raw: FramedChatProjectionEvent) => {
-    const event = createSessionStreamEvent({ sessionId, event: raw });
-    const previous = state;
-    state = reduce(previous, { type: "event_received", sessionId, generation, event }).state;
-    materializeSessionSyncTransition({
-      sessionId,
-      generation,
-      frame: { type: "event", event },
-      previous,
-      current: state
-    });
-  };
-  const dispatchBatch = (rawEvents: readonly FramedChatProjectionEvent[]) => {
-    const events = rawEvents.map((raw) => createSessionStreamEvent({ sessionId, event: raw }));
-    const previous = state;
-    state = reduce(previous, { type: "events_received", sessionId, generation, events }).state;
-    materializeSessionSyncTransition({
-      sessionId,
-      generation,
-      frame: { type: "events", events },
-      previous,
-      current: state
-    });
-  };
-
-  try {
-    getState().setCurrentSession(sessionId);
-    materializeSessionSyncTransition({
-      sessionId,
-      generation,
-      frame: { type: "snapshot", snapshot },
-      previous: opened,
-      current: state
-    });
-
-    for (const step of steps) {
-      if (step.kind === "action") {
-        step.run();
-        continue;
-      }
-      if (delivery === "single" || step.events.length === 1) {
-        for (const event of step.events) dispatchSingle(event);
-      } else {
-        dispatchBatch(step.events);
-      }
-    }
-
-    const current = getState();
-    return {
-      order: [...current.order],
-      messages: current.order.map((id) => current.messages.get(id)),
-      running: current.running,
-      currentRunId: current.currentRunId,
-      currentTurnId: current.currentTurnId,
-      inputTakenRunId: current.inputTakenRunId,
-      activeActivityId: current.activeActivityId,
-      pendingApprovals: current.pendingApprovals,
-      decisionReceipts: current.decisionReceipts,
-      acceptedRunObservation: current.acceptedRunObservation,
-      effects
-    };
-  } finally {
-    configureServerEffectRunner(() => {});
-    setState(saved, true);
-    await GlobalRegistrator.unregister();
-  }
-}
-
-test("materializer ignores discarded duplicate approval_needed events in a batch identically to single-event delivery", async () => {
-  const sessionId = "mat-dup-approval";
-  const duplicateAsk = framed(approvalEvent(sessionId, "run-1", "tool-1"), {
-    sessionId,
-    sequence: 2
-  });
-  const steps: MaterializerStep[] = [
-    {
-      kind: "events",
-      events: [
-        framed(runStarted(sessionId, "run-1", "turn-1"), { sessionId, sequence: 1 }),
-        duplicateAsk
-      ]
-    },
-    {
-      kind: "action",
-      run: () => {
-        const address = approvalAddress({ runId: "run-1", toolId: "tool-1", askedAt: null });
-        if (address === undefined) throw new Error("expected approval address");
-        getState().startDecision({ address, sessionId, attempt: "attempt-1" });
-        getState().answerDecision({ address, sessionId, attempt: "attempt-1" });
-      }
-    },
-    {
-      kind: "events",
-      events: [
-        duplicateAsk,
-        framed(
-          { type: "TEXT_MESSAGE_START", message_id: "m-1", record: { kind: "unowned" } },
-          { sessionId, sequence: 3 }
-        ),
-        framed(
-          { type: "TEXT_MESSAGE_END", message_id: "m-1", ...messageEnd("Proceeding") },
-          { sessionId, sequence: 4 }
-        ),
-        duplicateAsk
-      ]
-    }
-  ];
-
-  const single = await runMaterializerScenario(sessionId, steps, "single");
-  const batched = await runMaterializerScenario(sessionId, steps, "batched");
-
-  expect(batched.pendingApprovals).toEqual([]);
-  expect(batched.decisionReceipts).toHaveLength(1);
-  expect(batched).toEqual(single);
-});
-
-test("materializer preserves inputTakenRunId and RUN_STARTED observation sequence across batched retry transitions", async () => {
-  const sessionId = "mat-retry-reading";
-  const steps: MaterializerStep[] = [
-    {
-      kind: "events",
-      events: [
-        framed(runStarted(sessionId, "run-1", "turn-1"), { sessionId, sequence: 1 }),
-        framed(
-          { type: "TEXT_MESSAGE_START", message_id: "draft-1", record: { kind: "unowned" } },
-          { sessionId, sequence: 2 }
-        ),
-        framed(
-          { type: "TEXT_MESSAGE_END", message_id: "draft-1", ...messageEnd("Draft") },
-          { sessionId, sequence: 3 }
-        ),
-        framed(
-          {
-            type: "final_text_superseded",
-            run_id: "run-1",
-            state: "retrying",
-            message_ids: ["draft-1"]
-          },
-          { sessionId, sequence: 4 }
-        ),
-        framed(
-          { type: "TEXT_MESSAGE_START", message_id: "draft-2", record: { kind: "unowned" } },
-          { sessionId, sequence: 5 }
-        ),
-        framed(
-          {
-            type: "final_text_superseded",
-            run_id: "run-1",
-            state: "replaced",
-            message_ids: ["draft-1"]
-          },
-          { sessionId, sequence: 6 }
-        ),
-        framed(
-          { type: "TEXT_MESSAGE_END", message_id: "draft-2", ...messageEnd("Replaced") },
-          { sessionId, sequence: 7 }
-        ),
-        framed(runFinished("run-1", "turn-1"), { sessionId, sequence: 8 })
-      ]
-    },
-    {
-      kind: "events",
-      events: [
-        framed(runStarted(sessionId, "run-2", "turn-2"), { sessionId, sequence: 9 }),
-        framed(
-          { type: "input_taken", run_id: "run-2", turn_id: "turn-2" },
-          { sessionId, sequence: 10 }
-        )
-      ]
-    }
-  ];
-
-  const single = await runMaterializerScenario(sessionId, steps, "single");
-  const batched = await runMaterializerScenario(sessionId, steps, "batched");
-
-  expect(batched.inputTakenRunId).toBe("run-2");
-  expect(batched.acceptedRunObservation).toEqual({
-    sessionId,
-    runId: "run-2",
-    sequence: 9
-  });
-  expect(batched).toEqual(single);
+  const singleEventFrame = receivedFrames[2];
+  expect(singleEventFrame?.type === "events" ? singleEventFrame.events.length : 0).toBe(1);
 });

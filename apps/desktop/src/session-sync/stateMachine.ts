@@ -58,17 +58,6 @@ export function createSessionSyncReducer<Content, Event>({
         return isCurrentGeneration(state, input.generation)
           ? installSnapshot(state, input.snapshot, applyEvents)
           : unchanged(state);
-      case "event_received":
-        return isCurrentGeneration(state, input.generation)
-          ? receiveStreamEvents(
-              state,
-              [input.event],
-              applyEvents,
-              maxPendingItems,
-              overflowStrategy,
-              maxOverflowRestarts
-            )
-          : unchanged(state);
       case "events_received":
         return isCurrentGeneration(state, input.generation)
           ? receiveStreamEvents(
@@ -386,7 +375,7 @@ function applyLiveMarker<Content, Event>(
   );
 }
 
-function applyRunTransition(
+export function applyRunTransition(
   run: SessionRunState,
   transition: SessionRunTransition
 ): SessionRunState {

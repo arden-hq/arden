@@ -4,11 +4,16 @@ import { moduleState } from "@/lib/data/moduleState";
 import { currentChatOpenNavigationId, markChatOpen } from "@/lib/dom/chatOpenPerformance";
 import { measurePhase } from "@/lib/dom/mainThreadPerformance";
 import { oncePerFrame } from "@/lib/dom/schedule";
-import { selectSessionDocument } from "@/session-sync/document";
+import { applySessionDocumentEvents, selectSessionDocument } from "@/session-sync/document";
 import type { SessionDocumentContent } from "@/session-sync/documentTypes";
 import { holdsLiveEvent, redrawsForRetry } from "@/session-sync/answerRetry";
 import type { SessionSyncRuntimeTransition } from "@/session-sync/runtimeTypes";
-import type { SessionStreamEvent, SessionSyncState } from "@/session-sync/stateMachineTypes";
+import { applyRunTransition } from "@/session-sync/stateMachine";
+import type {
+  SessionRunState,
+  SessionStreamEvent,
+  SessionSyncState
+} from "@/session-sync/stateMachineTypes";
 import { isStreamedDelta, queueStreamedDelta } from "@/session-sync/streamedDeltas";
 import { getState, setState } from "@/stores";
 import {
@@ -66,7 +71,8 @@ interface DeltaBatch {
   pending: {
     readonly sessionId: string | null;
     readonly visit: number;
-    state: RendererSyncState;
+    authoritative: boolean;
+    run: SessionRunState;
     readonly events: Parameters<typeof queueStreamedDelta>[0];
   } | null;
 }
@@ -88,17 +94,14 @@ function flushStreamedDeltas(): void {
   )
     return;
   measurePhase("sync:apply-deltas", () => {
-    const authoritative = pending.state.projection.kind === "authoritative";
-    applyAcceptedEvents(pending.events, authoritative ? { replacesAnswer: false } : null);
-    if (!authoritative) return;
+    applyAcceptedEvents(pending.events, pending.authoritative ? { replacesAnswer: false } : null);
+    if (!pending.authoritative) return;
     if (pending.events.some((event) => event.type === "REASONING_MESSAGE_CONTENT"))
-      trimSelectedLiveWork(pending.state);
+      trimSelectedLiveWork(pending.run);
   });
 }
 
-function trimSelectedLiveWork(state: RendererSyncState): void {
-  if (state.projection.kind !== "authoritative") return;
-  const run = state.projection.document.run;
+function trimSelectedLiveWork(run: SessionRunState): void {
   if (run.kind === "running" && run.turnId !== null)
     getState().trimLiveWork(run.turnId, LIVE_WORK_TAIL_ITEMS);
 }
@@ -106,11 +109,10 @@ function trimSelectedLiveWork(state: RendererSyncState): void {
 function admittedFrameEvents(
   t: RendererSyncTransition
 ): readonly SessionStreamEvent<FramedChatProjectionEvent>[] {
-  if (t.frame.type !== "event" && t.frame.type !== "events") return [];
-  const raw = t.frame.type === "event" ? [t.frame.event] : t.frame.events;
+  if (t.frame.type !== "events") return [];
   const admitted: SessionStreamEvent<FramedChatProjectionEvent>[] = [];
   let cursor = t.previous.appliedSequence;
-  for (const event of raw) {
+  for (const event of t.frame.events) {
     if (event.sequence <= cursor) continue;
     admitted.push(event);
     cursor = event.sequence;
@@ -211,32 +213,26 @@ function settledItems(items: readonly UiMessage[]): UiMessage[] {
 
 function applyLiveEvent(
   event: FramedChatProjectionEvent,
-  state: RendererSyncState,
-  sequence: number
+  context: {
+    readonly doc: SessionDocumentContent | undefined;
+    readonly run: SessionRunState;
+  }
 ): void {
-  observeAcceptedRun(
-    state,
-    state.projection.kind === "authoritative" && state.projection.document.run.kind === "running"
-      ? { runId: state.projection.document.run.runId, sequence }
-      : undefined
-  );
   if (!isStreamedDelta(event)) {
     flushStreamedDeltas();
     measurePhase("sync:apply-event", () => {
-      const doc =
-        state.projection.kind === "authoritative" ? state.projection.document.content : undefined;
       const replacesAnswer =
         (event.type === "TEXT_MESSAGE_START" || event.type === "TEXT_MESSAGE_END") &&
-        doc?.answerRetry?.state === "replaced" &&
-        event.seq > doc.answerRetry.sinceSequence &&
-        !doc.preRetryTextIds.has(event.message_id);
+        context.doc?.answerRetry?.state === "replaced" &&
+        event.seq > context.doc.answerRetry.sinceSequence &&
+        !context.doc.preRetryTextIds.has(event.message_id);
       applyAcceptedEvents([event], { replacesAnswer });
       if (
         event.type === "TOOL_CALL_START" ||
         event.type === "TOOL_CALL_RESULT" ||
         event.type === "REASONING_MESSAGE_START"
       )
-        trimSelectedLiveWork(state);
+        trimSelectedLiveWork(context.run);
     });
     return;
   }
@@ -250,8 +246,10 @@ function applyLiveEvent(
     (batch.pending.sessionId !== sessionId || batch.pending.visit !== visit)
   )
     flushStreamedDeltas();
-  batch.pending ??= { sessionId, visit, state, events: [] };
-  batch.pending.state = state;
+  const authoritative = context.doc !== undefined;
+  batch.pending ??= { sessionId, visit, authoritative, run: context.run, events: [] };
+  batch.pending.authoritative = authoritative;
+  batch.pending.run = context.run;
   queueStreamedDelta(batch.pending.events, event);
   deltaFrame.request();
 }
@@ -313,23 +311,11 @@ class SessionSyncMaterializer {
       return;
     }
     if (
-      (t.frame.type !== "event" && t.frame.type !== "events") ||
+      t.frame.type !== "events" ||
       (t.current.phase !== "catching_up" && t.current.phase !== "live")
     )
       return;
-    const retryBefore =
-      t.previous.projection.kind === "authoritative"
-        ? t.previous.projection.document.content.answerRetry
-        : undefined;
-    const retryAfter =
-      t.current.projection.kind === "authoritative"
-        ? t.current.projection.document.content.answerRetry
-        : undefined;
     const lastEvent = admitted.at(-1);
-    const hasBatchRetryChange =
-      t.frame.type === "events" &&
-      (retryBefore !== retryAfter ||
-        admitted.some((event) => event.payload.type === "final_text_superseded"));
     if (
       lastEvent === undefined ||
       this.#cursor?.sessionId !== t.sessionId ||
@@ -337,8 +323,8 @@ class SessionSyncMaterializer {
       this.#cursor.generation !== t.previous.generation ||
       this.#cursor.appliedSequence !== t.previous.appliedSequence ||
       t.current.appliedSequence !== lastEvent.sequence ||
-      redrawsForRetry(retryBefore, retryAfter) ||
-      hasBatchRetryChange
+      t.previous.projection.kind !== "authoritative" ||
+      t.current.projection.kind !== "authoritative"
     ) {
       for (const event of admitted) {
         if (event.run.kind === "started")
@@ -348,11 +334,49 @@ class SessionSyncMaterializer {
       this.#install(t.current);
       return;
     }
+    const retryBefore = t.previous.projection.document.content.answerRetry;
+    const hasRetryActivity =
+      retryBefore !== undefined ||
+      admitted.some((event) => event.payload.type === "final_text_superseded");
+    if (hasRetryActivity) {
+      let stepDoc = t.previous.projection.document;
+      for (const event of admitted) {
+        const projected = applySessionDocumentEvents(stepDoc.content, [event.payload]);
+        if (projected.kind === "failed") {
+          this.#install(t.current);
+          return;
+        }
+        const nextRun = applyRunTransition(stepDoc.run, event.run);
+        const nextDoc = { content: projected.content, run: nextRun };
+        const nextState: RendererSyncState = {
+          ...t.current,
+          appliedSequence: event.sequence,
+          projection: { kind: "authoritative", document: nextDoc }
+        };
+        const prevRetry = stepDoc.content.answerRetry;
+        const nextRetry = nextDoc.content.answerRetry;
+        if (event.run.kind === "started")
+          observeAcceptedRun(nextState, { runId: event.run.runId, sequence: event.sequence });
+        if (redrawsForRetry(prevRetry, nextRetry)) {
+          applyAcceptedEffects(event.payload);
+          this.#install(nextState);
+        } else if (holdsLiveEvent(nextRetry, event.payload)) {
+          applyAcceptedEffects(event.payload);
+        } else {
+          applyLiveEvent(event.payload, { doc: nextDoc.content, run: nextRun });
+        }
+        stepDoc = nextDoc;
+      }
+      this.#cursor = this.#cursorOf(t.current);
+      return;
+    }
+    let run = t.previous.projection.document.run;
+    const doc = t.current.projection.document.content;
     for (const event of admitted) {
+      run = applyRunTransition(run, event.run);
       if (event.run.kind === "started")
         observeAcceptedRun(t.current, { runId: event.run.runId, sequence: event.sequence });
-      if (holdsLiveEvent(retryAfter, event.payload)) applyAcceptedEffects(event.payload);
-      else applyLiveEvent(event.payload, t.current, event.sequence);
+      applyLiveEvent(event.payload, { doc, run });
     }
     this.#cursor = this.#cursorOf(t.current);
   }

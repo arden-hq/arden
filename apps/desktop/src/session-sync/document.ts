@@ -185,7 +185,9 @@ export function createSessionDocument({
     if (createSessionStreamEvent({ sessionId, event }).sequence > latest)
       throw new Error(`Active Session event sequence ${event.seq} exceeds snapshot ${latest}`);
   }
-  const projected = applySessionDocumentEventsInternal(document.content, activeEvents, true);
+  const projected = applySessionDocumentEventsInternal(document.content, activeEvents, {
+    ownedLive: true
+  });
   if (projected.kind === "failed") throw new Error(projected.message);
   return { ...document, content: { ...projected.content, throughSequence: latest } };
 }
@@ -218,24 +220,17 @@ function nextSemanticEvents(
     : [...current.filter((item) => semanticKey(item) !== key), event];
 }
 
-export function applySessionDocumentEvent(
-  content: SessionDocumentContent,
-  event: FramedChatProjectionEvent
-): SessionProjectionResult<SessionDocumentContent> {
-  return applySessionDocumentEventsInternal(content, [event], false);
-}
-
 export function applySessionDocumentEvents(
   content: SessionDocumentContent,
   events: ReadonlyArray<FramedChatProjectionEvent>
 ): SessionProjectionResult<SessionDocumentContent> {
-  return applySessionDocumentEventsInternal(content, events, false);
+  return applySessionDocumentEventsInternal(content, events, { ownedLive: false });
 }
 
 function applySessionDocumentEventsInternal(
   content: SessionDocumentContent,
   events: ReadonlyArray<FramedChatProjectionEvent>,
-  ownedLive: boolean
+  options: { readonly ownedLive: boolean }
 ): SessionProjectionResult<SessionDocumentContent> {
   if (events.length === 0) return { kind: "applied", content };
   let activeTurnId = content.activeTurnId;
@@ -250,7 +245,7 @@ function applySessionDocumentEventsInternal(
   let sessionUpdated = content.sessionUpdated;
   let hasUnresolvedLiveTurnShell = content.hasUnresolvedLiveTurnShell;
   let throughSequence = content.throughSequence;
-  const batch = beginLiveTranscriptBatch(content.live, { owned: ownedLive });
+  const batch = beginLiveTranscriptBatch(content.live, { owned: options.ownedLive });
   let touched = false;
 
   const editPreRetryTextIds = (): Set<string> => {
@@ -313,7 +308,7 @@ function applySessionDocumentEventsInternal(
     const flushHeld = () => {
       if (!redrawsForRetry(prevAnswerRetry, answerRetry) || heldRetryEvents.length === 0) return;
       const replaces = answerRetry?.state === "replaced";
-      for (const held of heldRetryEvents) batch.apply(held, replaces);
+      for (const held of heldRetryEvents) batch.apply(held, { replacesAnswer: replaces });
       mutableHeldRetryEvents = [];
       heldRetryEvents = mutableHeldRetryEvents;
     };
@@ -347,7 +342,7 @@ function applySessionDocumentEventsInternal(
         answerRetry?.state === "replaced" &&
         event.seq > answerRetry.sinceSequence &&
         !preRetryTextIds.has(event.message_id);
-      batch.apply(event, replacesAnswer);
+      batch.apply(event, { replacesAnswer });
     }
 
     if (event.type === "compaction_started") compacting = true;

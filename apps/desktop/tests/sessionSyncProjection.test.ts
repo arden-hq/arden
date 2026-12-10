@@ -10,7 +10,6 @@ import {
 import { PROVIDER_COST } from "@arden-hq/protocol";
 import { UI_ROLE, type UiMessage } from "@/stores/message-types";
 import {
-  applySessionDocumentEvent,
   applySessionDocumentEvents,
   createSessionDocument,
   selectSessionDocument
@@ -40,7 +39,7 @@ function applyOrThrow(
   content: SessionDocumentContent,
   event: FramedChatProjectionEvent
 ): SessionDocumentContent {
-  const result = applySessionDocumentEvent(content, event);
+  const result = applySessionDocumentEvents(content, [event]);
   if (result.kind !== "applied") throw new Error(result.message);
   return result.content;
 }

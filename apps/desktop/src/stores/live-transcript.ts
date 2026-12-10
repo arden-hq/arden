@@ -65,7 +65,10 @@ export interface LiveTranscriptStep {
 }
 
 export interface LiveTranscriptBatch {
-  readonly apply: (event: FramedChatProjectionEvent, replacesAnswer?: boolean) => void;
+  readonly apply: (
+    event: FramedChatProjectionEvent,
+    options?: { readonly replacesAnswer: boolean }
+  ) => void;
   readonly markBeingFixed: (messageIds: ReadonlyArray<string>) => void;
   readonly discardMessages: (messageIds: ReadonlyArray<string>) => void;
   readonly hasActivityItem: (itemId: string) => boolean;
@@ -407,7 +410,11 @@ export function beginLiveTranscriptBatch(
     )
       setMsg(updated);
   };
-  const apply = (event: FramedChatProjectionEvent, replacesAnswer = false): void => {
+  const apply = (
+    event: FramedChatProjectionEvent,
+    options: { readonly replacesAnswer: boolean } = { replacesAnswer: false }
+  ): void => {
+    const replacesAnswer = options.replacesAnswer;
     const ts = event.timestamp;
     const replay = event.replay;
 
@@ -770,10 +777,10 @@ export function beginLiveTranscriptBatch(
 export function applyLiveTranscriptEvents(
   initial: LiveTranscriptState,
   events: ReadonlyArray<FramedChatProjectionEvent>,
-  replacesAnswer = false
+  options: { readonly replacesAnswer: boolean } = { replacesAnswer: false }
 ): LiveTranscriptStep {
   if (events.length === 0) return { state: initial, changed: [], orderChanged: false };
   const batch = beginLiveTranscriptBatch(initial);
-  for (const event of events) batch.apply(event, replacesAnswer);
+  for (const event of events) batch.apply(event, options);
   return batch.finish();
 }

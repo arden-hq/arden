@@ -135,12 +135,17 @@ test("tool output batches by frame and flushes before completion", async () => {
       event: framed(payload, { sessionId, sequence: ++sequence })
     });
     const previous = state;
-    state = reduce(previous, { type: "event_received", sessionId, generation, event }).state;
+    state = reduce(previous, {
+      type: "events_received",
+      sessionId,
+      generation,
+      events: [event]
+    }).state;
     expect(state.appliedSequence).toBe(sequence);
     materializeSessionSyncTransition({
       sessionId,
       generation,
-      frame: { type: "event", event },
+      frame: { type: "events", events: [event] },
       previous,
       current: state
     });

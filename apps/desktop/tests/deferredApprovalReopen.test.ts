@@ -166,15 +166,15 @@ function openChat(server: ReadonlyArray<RuntimeApprovalSnapshot> = []) {
       });
       const previous = state;
       state = reduce(previous, {
-        type: "event_received",
+        type: "events_received",
         sessionId,
         generation: previous.generation,
-        event
+        events: [event]
       }).state;
       materializeSessionSyncTransition({
         sessionId,
         generation: previous.generation,
-        frame: { type: "event", event },
+        frame: { type: "events", events: [event] },
         previous,
         current: state
       });

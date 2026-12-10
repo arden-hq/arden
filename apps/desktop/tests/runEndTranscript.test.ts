@@ -38,11 +38,16 @@ test("a live run end closes the run's tool rows before the run id clears", async
       event: framed(payload, { sessionId, sequence: ++sequence })
     });
     const previous = state;
-    state = reduce(previous, { type: "event_received", sessionId, generation, event }).state;
+    state = reduce(previous, {
+      type: "events_received",
+      sessionId,
+      generation,
+      events: [event]
+    }).state;
     materializeSessionSyncTransition({
       sessionId,
       generation,
-      frame: { type: "event", event },
+      frame: { type: "events", events: [event] },
       previous,
       current: state
     });

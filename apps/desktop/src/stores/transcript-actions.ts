@@ -173,7 +173,7 @@ export function createTranscriptActions(set: StoreSet): TranscriptActions {
           currentRunId: state.currentRunId,
           ...state.transcriptProjection
         };
-        const step = applyLiveTranscriptEvents(initial, events, replacesAnswer);
+        const step = applyLiveTranscriptEvents(initial, events, { replacesAnswer });
         const live = step.state;
         const runChanged =
           live.currentRunId !== state.currentRunId || live.currentTurnId !== state.currentTurnId;

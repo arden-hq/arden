@@ -104,7 +104,7 @@ export function decodeSessionSyncProtocolFrame({
   if (isProjectionEvent(event)) {
     return {
       kind: "frame",
-      frame: { type: "event", event: createSessionStreamEvent({ sessionId, event }) }
+      frame: { type: "events", events: [createSessionStreamEvent({ sessionId, event })] }
     };
   }
   throw new Error(`Unexpected ${event.type} event on Session ${sessionId} stream`);
