@@ -55,6 +55,7 @@ import { healthDailySummaries } from "./0226_health_daily_summaries.js"
 import { questionTimerContinue } from "./0227_question_timer_continue.js"
 import { quietRunEventPrecedence } from "./0228_quiet_run_event_precedence.js"
 import { removeBlockLoop } from "./0229_remove_block_loop.js"
+import { retireNov2026Backfills } from "./0230_retire_nov_2026_backfills.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -132,7 +133,8 @@ export const migrations: ReadonlyArray<Migration> = [
   healthDailySummaries,
   questionTimerContinue,
   quietRunEventPrecedence,
-  removeBlockLoop
+  removeBlockLoop,
+  retireNov2026Backfills
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

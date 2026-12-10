@@ -25,7 +25,6 @@ export const contextSessionSchemaSection = {
     "idx_sessions_parent_activity",
     "idx_sessions_agent_origin",
     "idx_sessions_list",
-    "idx_sessions_fork_origin_backfill",
     "idx_session_fork_requests_preparing_source",
     "idx_message_turns_turn",
     "idx_sessions_origin_automation",
@@ -106,13 +105,6 @@ export const contextSessionSchemaSection = {
       state TEXT NOT NULL CHECK(state IN ('preparing', 'ready'))
     )`,
     "CREATE INDEX idx_session_fork_requests_preparing_source ON session_fork_requests(source_session_id) WHERE state = 'preparing'",
-    `CREATE INDEX idx_sessions_fork_origin_backfill ON sessions(session_id)
-      WHERE CASE WHEN json_valid(metadata) THEN json_type(metadata, '$.fork_of') = 'object'
-        AND json_type(metadata, '$.fork_of.source_session_id') = 'text'
-        AND length(json_extract(metadata, '$.fork_of.source_session_id')) > 0
-        AND json_type(metadata, '$.fork_of.through_sequence') = 'integer'
-        AND CAST(json_extract(metadata, '$.fork_of.through_sequence') AS INTEGER) >= -1
-        ELSE 0 END`,
     "CREATE INDEX idx_sessions_activity ON sessions(last_activity)",
     `CREATE TABLE session_messages (
       message_rowid INTEGER PRIMARY KEY,

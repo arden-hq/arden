@@ -31,7 +31,7 @@ import { makeToolExecutions } from "./tool-executions.js"
 import { pendingDecisionCards, visiblePendingDecisionCards } from "./run-question-read.js"
 import { refreshChangeEvidence, withNestedCallFacts, withScriptState } from "./mutation-links.js"
 import { resultToolStatusList } from "./status-sets.js"
-import { sessionAncestors, sessionDescendants } from "./tree-walk.js"
+import { sessionAncestors } from "./tree-walk.js"
 import { storedApprovalPresentation } from "../tools/approval-draft.js"
 import {
   type AgentAssignment,
@@ -52,8 +52,6 @@ import {
   toolError,
   withWholeDataAndHost
 } from "./tool-rows.js"
-
-const DescendantSessionIdsSchema = Schema.Array(Schema.NonEmptyString)
 
 const APPROVAL_COLUMNS = `run_id, session_id, tool_call_id, tool_name, action, scope,
   preview, diff, status, requested_at, resolved_at, expires_at,
@@ -139,15 +137,8 @@ const decodePendingConnections = (rows: ReadonlyArray<ApprovalRow>) =>
     })
   )
 
-const indexedVisibilityReady = Effect.fn("SqliteToolExecutionStore.indexedVisibilityReady")(
+const checkDecisionVisibility = Effect.fn("SqliteToolExecutionStore.checkDecisionVisibility")(
   function* (db: SqlClient.SqlClient, viewerSessionId: string, op: PendingDecisionOperation) {
-    const [backfill] = yield* db<{ readonly finished_at: string | null }>`
-      SELECT finished_at FROM data_backfills WHERE name = 'pending_decision_visibility_v2'`.pipe(
-      Effect.mapError(
-        mapToolError("pending_approvals", "storage", "Could not read decision index readiness")
-      )
-    )
-    if (backfill?.finished_at == null) return false
     const unresolved = yield* db`
       WITH RECURSIVE sources(session_id, source_kind, decision_kind) AS (
         SELECT source.session_id,
@@ -171,18 +162,8 @@ const indexedVisibilityReady = Effect.fn("SqliteToolExecutionStore.indexedVisibi
     )
     if (unresolved.length > 0)
       return yield* toolError(op, "corrupt", "Stored decision ownership is invalid")
-    return true
   }
 )
-
-const orderedDecisionRows = (rows: ReadonlyArray<ApprovalRow>) =>
-  [...rows].sort(
-    (a, b) =>
-      a.requested_at.localeCompare(b.requested_at) ||
-      a.run_id.localeCompare(b.run_id) ||
-      a.tool_call_id.localeCompare(b.tool_call_id) ||
-      (a.source ?? "run").localeCompare(b.source ?? "run")
-  )
 
 const validatePendingLineage = Effect.fn("SqliteToolExecutionStore.validatePendingLineage")(
   function* (
@@ -267,41 +248,14 @@ const makeToolHistory = ({
       const msg = connection
         ? "Could not list pending connections"
         : "Could not list pending tool approvals"
-      if (yield* indexedVisibilityReady(historySql, sessionId, op)) {
-        return yield* historySql<ApprovalRow>`
-          SELECT ${historySql.literal(APPROVAL_COLUMNS)}, work_json
-          FROM (${visiblePendingDecisionCards(historySql, sessionId)})
-          WHERE session_id != ${sessionId} AND ${decisionFilterSql(historySql, connection)}
-          ORDER BY requested_at, run_id, tool_call_id, source`.pipe(
-          Effect.mapError(mapToolError(op, "storage", msg))
-        )
-      }
-      const descendantRows = yield* historySql<{ readonly session_id: string }>`
-        WITH RECURSIVE ${sessionDescendants(historySql, {
-          name: "descendants",
-          from: historySql`SELECT session_id FROM sessions WHERE session_id = ${sessionId}`,
-          where: historySql`child.session_type = 'agent'`
-        })}
-        SELECT session_id FROM descendants WHERE session_id != ${sessionId}`.pipe(
-        Effect.mapError(
-          mapToolError("pending_approvals", "storage", "Could not list child agent sessions")
-        )
+      yield* checkDecisionVisibility(historySql, sessionId, op)
+      return yield* historySql<ApprovalRow>`
+        SELECT ${historySql.literal(APPROVAL_COLUMNS)}, work_json
+        FROM (${visiblePendingDecisionCards(historySql, sessionId)})
+        WHERE session_id != ${sessionId} AND ${decisionFilterSql(historySql, connection)}
+        ORDER BY requested_at, run_id, tool_call_id, source`.pipe(
+        Effect.mapError(mapToolError(op, "storage", msg))
       )
-      const ids = yield* Schema.decodeUnknownEffect(DescendantSessionIdsSchema)(
-        descendantRows.map((r) => r.session_id)
-      ).pipe(Effect.mapError(mapToolError(op, "invalid", "Invalid session id")))
-      const rows =
-        ids.length === 0
-          ? []
-          : yield* historySql<ApprovalRow>`
-              SELECT ${historySql.literal(APPROVAL_COLUMNS)} FROM (${pendingDecisionCards(historySql)})
-              WHERE session_id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))
-                AND ${decisionFilterSql(historySql, connection)}
-              ORDER BY session_id, requested_at, run_id, tool_call_id`.pipe(
-              Effect.mapError(mapToolError(op, "storage", msg))
-            )
-      yield* validatePendingLineage(historySql, rows, op)
-      return orderedDecisionRows(rows)
     }
   )
 

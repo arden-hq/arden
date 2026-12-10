@@ -78,7 +78,7 @@ export interface AutomationWriteSource {
   readonly toolCallId: string
 }
 
-export interface InstructionRow {
+interface InstructionRow {
   readonly name: string
   readonly description: string | null
   readonly prompt: string
@@ -120,7 +120,7 @@ export const instructionDestination = Effect.fn("Automation.instructionDestinati
   return { kind: AUTOMATION_CHAT_CHOICE.yours, publicRef: row.public_ref }
 })
 
-export const instructionSnapshot = (row: StoredInstruction): InstructionSnapshot => ({
+const instructionSnapshot = (row: StoredInstruction): InstructionSnapshot => ({
   prompt: row.prompt,
   model: row.model,
   context_mode: row.context_mode,
