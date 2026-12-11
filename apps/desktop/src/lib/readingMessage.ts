@@ -10,7 +10,6 @@ export function nextReadingRunId({
   currentRunId: string | undefined;
   event: FramedChatProjectionEvent;
 }): string | undefined {
-  if (event.replay) return current;
   if (event.type === "input_taken") {
     return event.run_id === currentRunId ? event.run_id : current;
   }

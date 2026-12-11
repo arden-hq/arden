@@ -43,7 +43,8 @@ function WorkingSpaceDetail({
 }): React.JSX.Element | null {
   const text = useWorkingStripText({ sessionId, runId });
   const { readout } = useSessionLiveStatus({ sessionId, runId, observeProgress: false });
-  const label = text ?? readout.text;
+  const fallback = readout.step === "composing" || readout.step === "settling" ? "" : readout.text;
+  const label = text ?? fallback;
   if (!label) return null;
   return (
     <BlurSwap swapKey={label} className="max-w-full">

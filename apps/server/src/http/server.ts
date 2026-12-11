@@ -254,11 +254,15 @@ const composeServer = (
   const message = Layer.unwrap(
     Effect.gen(function* () {
       const root = yield* DataRoot
+      const compaction = yield* ContextCompaction
       const boot = {
         arrivals: () => takeRestartNotices(root.dir),
         acknowledgeArrival: (arrival: { readonly sessionId: string; readonly clientId: string }) =>
           acknowledgeTerminalNotice(terminalsFile(root.dir), arrival.sessionId, arrival.clientId),
-        userFacing: config.userFacing
+        userFacing: config.userFacing,
+        onInteractiveReplyComplete: (sessionId: string) => {
+          compaction.idle.queue.promoteAfterReply(sessionId)
+        }
       }
       if (options.runner !== undefined) return ChatMessage.layer({ runner: options.runner }, boot)
       return ChatMessage.layer(

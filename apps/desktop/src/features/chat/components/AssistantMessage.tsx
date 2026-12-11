@@ -9,7 +9,6 @@ import { turnsContinuingWork } from "@/stores/transcript-display";
 import { messageChatGroupMark } from "@/stores/transcript-display";
 import { WikiLinks } from "@/components/domain/WikiLinks";
 import { MessageFrame } from "@/features/chat/components/MessageActions";
-import { Bubble } from "@/components/layout/MessageContent";
 import {
   SOURCE_FOCUS_SCROLL_CLASS,
   entryAnimation,
@@ -38,9 +37,7 @@ export const AssistantMessage = memo(function AssistantMessage({ id }: { id: str
     <article
       className={clsx(
         "board-assistant board-assistant--bubble group grid grid-cols-[minmax(0,1fr)] min-w-0",
-        message.replacesAnswer
-          ? "animate-answer-replace"
-          : entryAnimation(message, "animate-fade-in"),
+        message.replacesAnswer ? "animate-answer-replace" : entryAnimation(message, "board-arrive"),
         isStreaming && "is-streaming",
         sourceFocused && SOURCE_FOCUS_SCROLL_CLASS
       )}
@@ -53,17 +50,17 @@ export const AssistantMessage = memo(function AssistantMessage({ id }: { id: str
       data-source-index={message.sourceIndex}
     >
       <MessageFrame id={id} role="assistant" actions={!isStreaming}>
-        <Bubble kind="assistant">
-          <WikiLinks>
-            <AssistantProse
-              content={message.content}
-              messageId={id}
-              sessionId={currentSessionId}
-              streaming={isStreaming}
-              beingFixed={message.beingFixed}
-            />
-          </WikiLinks>
-        </Bubble>
+        <WikiLinks>
+          <AssistantProse
+            content={message.content}
+            messageId={id}
+            sessionId={currentSessionId}
+            streaming={isStreaming}
+            beingFixed={message.beingFixed}
+            splitBubbles
+            entryMotion={!message.suppressEntryMotion}
+          />
+        </WikiLinks>
       </MessageFrame>
     </article>
   );

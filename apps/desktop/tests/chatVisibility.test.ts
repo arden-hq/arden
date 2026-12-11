@@ -95,6 +95,7 @@ test("detached tool command completions are hidden as internal work and continue
     answerRetry: undefined,
     run: { kind: "idle" },
     semanticEvents: [],
+    compacting: false,
     readingMessage: false,
     throughSequence: 0
   });

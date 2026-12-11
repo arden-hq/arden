@@ -7,10 +7,12 @@ import {
   ANTHROPIC_THINKING_MODE,
   anthropicThinkingMode,
   hasMandatoryThinking,
-  makeAnthropicMessagesProvider
+  makeAnthropicMessagesProvider,
+  supportsFastMode
 } from "@arden-hq/loop/providers/anthropic-messages"
 import { ProviderError, unreachableMessage } from "@arden-hq/loop/provider-kit"
 import { parseJsonBody } from "@arden-hq/protocol/common"
+import { SERVICE_TIER, type ServiceTier } from "@arden-hq/protocol/models"
 import { Effect, Option, Schema } from "effect"
 import {
   DiscoveryError,
@@ -42,6 +44,9 @@ export const anthropicReasoningEfforts = (modelName: string): ReadonlyArray<stri
     : ["none", "low", "medium", "high", "max"]
 }
 
+export const anthropicServiceTiers = (modelName: string): ReadonlyArray<ServiceTier> =>
+  supportsFastMode(modelName) ? [SERVICE_TIER.standard, SERVICE_TIER.fast] : []
+
 const toDiscovered = (entry: {
   readonly id: string
   readonly max_input_tokens?: number
@@ -55,6 +60,7 @@ const toDiscovered = (entry: {
   outputCap:
     entry.max_tokens !== undefined && entry.max_tokens > 0 ? Math.floor(entry.max_tokens) : 16_384,
   reasoningEfforts: anthropicReasoningEfforts(entry.id),
+  serviceTiers: anthropicServiceTiers(entry.id),
   compat: { imageInput: true, structuredOutput: "json_schema" }
 })
 

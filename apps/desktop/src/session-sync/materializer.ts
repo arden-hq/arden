@@ -304,6 +304,7 @@ class SessionSyncMaterializer {
       setState((state) => reduceStreamLive(state));
       if (
         !this.#matches(t.current, true) ||
+        !this.#matchesRun(t.current) ||
         (t.previous.phase === "catching_up" && !this.#matches(t.previous))
       )
         this.#install(t.current);
@@ -413,6 +414,19 @@ class SessionSyncMaterializer {
       this.#cursor.generation === state.generation &&
       (ignoreSeq || this.#cursor.appliedSequence === state.appliedSequence)
     );
+  }
+  #matchesRun(state: RendererSyncState): boolean {
+    if (state.projection.kind !== "authoritative") return true;
+    const current = getState();
+    const { run } = state.projection.document;
+    if (run.kind === "running") {
+      return (
+        current.running &&
+        current.currentRunId === run.runId &&
+        current.currentTurnId === run.turnId
+      );
+    }
+    return !current.running && current.currentRunId === null && current.currentTurnId === null;
   }
   #cursorOf = (state: RendererSyncState): MaterializedCursor => ({
     sessionId: state.sessionId,

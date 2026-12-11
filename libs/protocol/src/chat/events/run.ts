@@ -246,8 +246,10 @@ export const isRunTerminalEvent = <Event extends { readonly type: string }>(
 export const endsReadingMessage = (event: ChatServerEvent): boolean =>
   isRunTerminalEvent(event) ||
   event.type === SERVER_EVENT_TYPE.toolCallStart ||
-  event.type === SERVER_EVENT_TYPE.textMessageStart ||
-  event.type === SERVER_EVENT_TYPE.textMessageContent ||
+  (event.type === SERVER_EVENT_TYPE.textMessageContent && event.delta.trim().length > 0) ||
+  (event.type === SERVER_EVENT_TYPE.textMessageEnd &&
+    event.closure.kind === MESSAGE_CLOSURE.complete &&
+    event.closure.content.trim().length > 0) ||
   (event.type === SERVER_EVENT_TYPE.reasoningMessageContent && event.delta.trim().length > 0) ||
   (event.type === SERVER_EVENT_TYPE.reasoningMessageEnd &&
     event.closure.kind === MESSAGE_CLOSURE.complete &&

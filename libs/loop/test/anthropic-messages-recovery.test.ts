@@ -2,7 +2,7 @@ import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
 
 import type { ModelProviderRequest, ToolDeclaration, ToolSearch } from "../src/contracts/index.js"
-import { ToolChoice } from "../src/contracts/index.js"
+import { CACHE_TTL, SERVICE_TIER, ToolChoice } from "../src/contracts/index.js"
 import { API, makeAnthropicMessagesProvider } from "../src/providers/anthropic-messages/provider.js"
 import { collect, completionOf, recordOf, recordsOf, scriptedFetch, sseResponse } from "./kit.js"
 
@@ -536,5 +536,74 @@ describe("Anthropic Messages provider recovery", () => {
       collect(provider.stream({ ...requestWithThinking, signal: controller.signal }))
     ).rejects.toThrow("aborted")
     expect(transport.requests).toHaveLength(2)
+  })
+
+  it("recovers and remembers when fast mode or 1h cache ttl is rejected", async () => {
+    const transport = scriptedFetch([
+      () =>
+        badRequest("Unexpected value(s) `fast-mode-2026-02-01` for the `anthropic-beta` header"),
+      () => badRequest("cache_control.ttl: Extra inputs are not permitted"),
+      () => okSse("Recovered."),
+      () => okSse("Second.")
+    ])
+    const provider = makeAnthropicMessagesProvider({
+      auth: { headers: async () => ({ "x-api-key": "sk-ant-test" }) },
+      fetch: transport.fetch,
+      maxAttempts: 1
+    })
+
+    const request = baseRequest({
+      model: "claude-opus-4-6",
+      serviceTier: SERVICE_TIER.fast,
+      cacheTtl: CACHE_TTL.long
+    })
+    const first = await collect(provider.stream(request))
+    expect(completionOf(first).message.content).toBe("Recovered.")
+    expect(transport.requests).toHaveLength(3)
+
+    const thirdBody = recordOf(transport.requests[2]?.body)
+    expect(thirdBody.speed).toBeUndefined()
+    expect(transport.requests[2]?.headers["anthropic-beta"] ?? "").not.toContain(
+      "fast-mode-2026-02-01"
+    )
+    expect(recordsOf(thirdBody.system)[0]?.cache_control).toEqual({ type: "ephemeral" })
+
+    const second = await collect(provider.stream(request))
+    expect(completionOf(second).message.content).toBe("Second.")
+    expect(transport.requests).toHaveLength(4)
+    expect(recordOf(transport.requests[3]?.body).speed).toBeUndefined()
+    expect(recordsOf(recordOf(transport.requests[3]?.body).system)[0]?.cache_control).toEqual({
+      type: "ephemeral"
+    })
+  })
+
+  it("falls back to standard for a single request on 529 fast-mode overload without poisoning future turns", async () => {
+    const overloaded = () =>
+      new Response(
+        JSON.stringify({
+          type: "error",
+          error: { type: "overloaded_error", message: "Overloaded" }
+        }),
+        { status: 529, headers: { "content-type": "application/json" } }
+      )
+    const transport = scriptedFetch([overloaded, () => okSse("Standard."), () => okSse("Fast.")])
+    const provider = makeAnthropicMessagesProvider({
+      auth: { headers: async () => ({ "x-api-key": "sk-ant-test" }) },
+      fetch: transport.fetch,
+      maxAttempts: 1
+    })
+    const request = baseRequest({
+      model: "claude-opus-5-5",
+      serviceTier: SERVICE_TIER.fast
+    })
+
+    const first = await collect(provider.stream(request))
+    expect(completionOf(first).message.content).toBe("Standard.")
+    expect(recordOf(transport.requests[0]?.body).speed).toBe("fast")
+    expect(recordOf(transport.requests[1]?.body).speed).toBeUndefined()
+
+    const second = await collect(provider.stream(request))
+    expect(completionOf(second).message.content).toBe("Fast.")
+    expect(recordOf(transport.requests[2]?.body).speed).toBe("fast")
   })
 })

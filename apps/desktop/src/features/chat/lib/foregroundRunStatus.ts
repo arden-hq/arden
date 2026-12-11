@@ -18,7 +18,10 @@ export function selectForegroundThinking(state: State): boolean {
     const message = state.messages.get(state.order[index] ?? "");
     if (message === undefined || message.turnId !== state.currentTurnId) return false;
     if (message.role === UI_ROLE.assistant && message.content.trim().length === 0) continue;
-    return message.role === UI_ROLE.reasoning;
+    if (message.role === UI_ROLE.reasoning) {
+      return message.turn !== null && message.turn.endedAt === null;
+    }
+    return false;
   }
   return false;
 }

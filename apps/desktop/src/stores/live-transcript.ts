@@ -70,6 +70,7 @@ export interface LiveTranscriptBatch {
     options?: { readonly replacesAnswer: boolean }
   ) => void;
   readonly markBeingFixed: (messageIds: ReadonlyArray<string>) => void;
+  readonly clearBeingFixed: () => void;
   readonly discardMessages: (messageIds: ReadonlyArray<string>) => void;
   readonly hasActivityItem: (itemId: string) => boolean;
   readonly hasPendingToolCall: (itemId: string) => boolean;
@@ -198,10 +199,20 @@ export function beginLiveTranscriptBatch(
     editMessages().set(message.id, message);
     changed.add(message.id);
   };
-  const endActivity = (label: ActivityLabel = "Called", interrupted = label === "Stopped") => {
+  const closeActivityGroup = () => {
     const held = activeActivityId === null ? undefined : messages.get(activeActivityId);
     activeActivityId = null;
-    if (held?.role !== UI_ROLE.activity) return;
+    if (held?.role !== UI_ROLE.activity || held.activity.done) return;
+    setMsg({
+      ...held,
+      activity: {
+        ...held.activity,
+        done: true,
+        label: "Called"
+      }
+    });
+  };
+  const settleActivityRow = (held: ActivityMessage, label: ActivityLabel, interrupted: boolean) => {
     const nextItems = held.activity.items.map((item) => ({
       ...item,
       status: "executed" as const,
@@ -218,6 +229,25 @@ export function beginLiveTranscriptBatch(
         items: nextItems
       }
     });
+  };
+  const endActivity = (
+    label: ActivityLabel = "Called",
+    interrupted = label === "Stopped",
+    turnId: string | null = null
+  ) => {
+    const activeId = activeActivityId;
+    activeActivityId = null;
+    if (activeId !== null) {
+      const held = messages.get(activeId);
+      if (held?.role === UI_ROLE.activity) settleActivityRow(held, label, interrupted);
+    }
+    if (turnId === null) return;
+    for (const [rowId, row] of messages) {
+      if (rowId === activeId || row.role !== UI_ROLE.activity || row.turnId !== turnId) continue;
+      if (row.activity.items.some((item) => item.status !== "executed")) {
+        settleActivityRow(row, label, interrupted);
+      }
+    }
   };
   const insertRow = (message: UiMessage, beforeId: string | null | undefined) => {
     const existing = messages.has(message.id);
@@ -327,7 +357,8 @@ export function beginLiveTranscriptBatch(
     text: string,
     ts: number,
     replay: boolean,
-    replacesAnswer: boolean
+    replacesAnswer: boolean,
+    recordId?: string
   ): void => {
     const id = role === UI_ROLE.reasoning ? (reasoningMessageIds.get(rawId) ?? rawId) : rawId;
     if (role === UI_ROLE.reasoning) {
@@ -342,7 +373,7 @@ export function beginLiveTranscriptBatch(
         ? (existing === undefined || isBlank(existing.content)) && !isBlank(text)
         : (existing?.content ?? "").length === 0 && text.length > 0)
     )
-      endActivity();
+      closeActivityGroup();
     if (!existing) {
       if (!isAsst) {
         insertRow(
@@ -351,6 +382,7 @@ export function beginLiveTranscriptBatch(
             turnId: currentTurnId,
             sourceMessageId: activeAssistantMessageId,
             content: text,
+            turn: openTurn(ts),
             suppressEntryMotion: replay
           }),
           activityAnchor()
@@ -360,7 +392,7 @@ export function beginLiveTranscriptBatch(
           assistantRow({
             id,
             turnId: currentTurnId,
-            sourceMessageId: id,
+            sourceMessageId: recordId ?? id,
             content: text,
             turn: openTurn(ts),
             suppressEntryMotion: replay,
@@ -463,13 +495,19 @@ export function beginLiveTranscriptBatch(
           suppressEntryMotion: replay
         });
       }
+      const terminalLabel: ActivityLabel = event.type === "run_cancelled" ? "Stopped" : "Called";
+      const interrupted = event.type !== "RUN_FINISHED";
       if (closes) {
-        endActivity(
-          event.type === "run_cancelled" ? "Stopped" : "Called",
-          event.type !== "RUN_FINISHED"
-        );
+        endActivity(terminalLabel, interrupted, event.turn_id);
         currentRunId = null;
         currentTurnId = null;
+      } else {
+        for (const [, row] of messages) {
+          if (row.role !== UI_ROLE.activity || row.turnId !== event.turn_id) continue;
+          if (row.activity.items.some((item) => item.status !== "executed")) {
+            settleActivityRow(row, terminalLabel, interrupted);
+          }
+        }
       }
       if (errRow) insertRow(errRow, closes ? undefined : activeActivityId);
       const settled = endTurnInMessages(messages, order, {
@@ -489,7 +527,8 @@ export function beginLiveTranscriptBatch(
         "",
         ts,
         replay,
-        replacesAnswer
+        replacesAnswer,
+        event.record.kind === "part" ? event.record.record_id : undefined
       );
     } else if (event.type === "TEXT_MESSAGE_CONTENT") {
       upsertText(
@@ -546,6 +585,17 @@ export function beginLiveTranscriptBatch(
           replay,
           replacesAnswer
         );
+      const id = reasoningMessageIds.get(event.message_id) ?? event.message_id;
+      const msg = messages.get(id);
+      if (msg?.role === UI_ROLE.reasoning) {
+        const turn = msg.turn ?? openTurn(ts);
+        if (turn.endedAt === null) {
+          setMsg({
+            ...msg,
+            turn: { ...turn, endedAt: ts, durationMs: Math.max(0, ts - turn.startedAt) }
+          });
+        }
+      }
     } else if (event.type === "model_response_reset") {
       const droppedTools = event.tool_call_ids.flatMap((id) => [
         id,
@@ -740,6 +790,13 @@ export function beginLiveTranscriptBatch(
           (sentBack.has(id) || (msg.sourceMessageId !== null && sentBack.has(msg.sourceMessageId)))
         )
           setMsg({ ...msg, beingFixed: true });
+      }
+    },
+    clearBeingFixed: () => {
+      for (const [, msg] of messages) {
+        if (msg.role === UI_ROLE.assistant && msg.beingFixed) {
+          setMsg({ ...msg, beingFixed: false });
+        }
       }
     },
     discardMessages: (messageIds) => {

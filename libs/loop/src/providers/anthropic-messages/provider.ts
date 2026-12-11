@@ -2,12 +2,15 @@ import { isRecord } from "@arden-hq/std/json"
 import { parseJsonText } from "@arden-hq/std/json-text"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import {
+  CACHE_TTL,
   CONTENT_BLOCK_TYPE,
   MODEL_PROVIDER_PROTOCOL,
   MODEL_STREAM_ITEM_TAG,
+  SERVICE_TIER,
   STRUCTURED_OUTPUT_SUPPORT,
   ToolChoice,
   type AssistantMessage,
+  type CacheTtl,
   type ChatMessage,
   type JsonObject,
   type ModelCapabilities,
@@ -39,15 +42,21 @@ import {
   type ToolHistoryWire
 } from "../kit/index.js"
 import {
-  ADVANCED_TOOL_USE_BETA,
-  isInvalidThinkingSignatureError,
-  isUnsupportedBlockBindingError,
-  isUnsupportedToolReferenceError,
+  supportsFastMode,
   supportsThinkingBlockBinding,
   supportsToolReference,
-  THINKING_BINDING_BETA,
   withBetaHeaders
 } from "./capabilities.js"
+import {
+  DEFAULT_PROFILE,
+  MAX_RECOVERY_ATTEMPTS,
+  nextRecovery,
+  removedBetas,
+  requestBetas,
+  sentBetas,
+  type ProviderMemory,
+  type RequestProfile
+} from "./recovery.js"
 import {
   API,
   makeAnthropicStreamMapper,
@@ -58,6 +67,7 @@ import {
 export {
   anthropicThinkingMode,
   hasMandatoryThinking,
+  supportsFastMode,
   supportsThinkingBlockBinding,
   supportsToolReference
 } from "./capabilities.js"
@@ -81,6 +91,7 @@ export class AnthropicMessagesProviderError extends ProviderError {
 
 interface CacheControl {
   readonly type: "ephemeral"
+  readonly ttl?: "1h"
 }
 
 type AnthropicToolResultPart =
@@ -161,8 +172,10 @@ const DEFAULT_BASE_URL = "https://api.anthropic.com/v1"
 const DEFAULT_ANTHROPIC_VERSION = "2023-06-01"
 const DEFAULT_MAX_TOKENS = 16_384
 const MAX_REMEMBERED_SIGNATURES = 2_048
-const MAX_RECOVERY_ATTEMPTS = 4
 const EPHEMERAL: CacheControl = { type: "ephemeral" }
+const EPHEMERAL_LONG: CacheControl = { type: "ephemeral", ttl: "1h" }
+const cacheControlFor = (ttl: CacheTtl | undefined, allowLong: boolean): CacheControl =>
+  allowLong && ttl === CACHE_TTL.long ? EPHEMERAL_LONG : EPHEMERAL
 const IMAGE_OMITTED = "(image omitted: this model does not take image input)"
 
 const THINKING_BUDGETS: Readonly<Record<string, number>> = {
@@ -222,25 +235,6 @@ const userBlocks = (
   })
 }
 
-interface RequestProfile {
-  readonly toolLoading: "deferred" | "inline"
-  readonly blockBinding: boolean
-  readonly stripThinking: boolean
-  readonly rejectedSignatures?: ReadonlySet<string>
-}
-
-interface ProviderMemory {
-  readonly rejectedToolRef: Set<string>
-  readonly rejectedBlockBinding: Set<string>
-  readonly rejectedSignatures: Set<string>
-}
-
-const DEFAULT_PROFILE: RequestProfile = {
-  toolLoading: "deferred",
-  blockBinding: true,
-  stripThinking: false
-}
-
 const fnv1a = (text: string): string => {
   let hash = 0x811c9dc5
   for (let i = 0; i < text.length; i += 1) {
@@ -289,9 +283,6 @@ const hasThinkingBlocks = (messages: ReadonlyArray<AnthropicMessage>): boolean =
   messages.some((message) =>
     message.content.some((block) => block.type === "thinking" || block.type === "redacted_thinking")
   )
-
-const usesBlockBinding = (payload: AnthropicMessagesPayload): boolean =>
-  isRecord(payload.thinking) && payload.thinking.block_binding !== undefined
 
 const hasLeadingThinking = (message: AnthropicMessage): boolean => {
   const first = message.content[0]
@@ -345,33 +336,6 @@ const searchResultContent = (
   if (refs.length === 0)
     return call.result === undefined || call.result.length === 0 ? MISSING_TOOL_OUTPUT : call.result
   return refs.map((tool_name) => ({ type: "tool_reference" as const, tool_name }))
-}
-
-const requestBetas = (
-  request: ModelProviderRequest,
-  payload: AnthropicMessagesPayload,
-  profile: RequestProfile
-): ReadonlyArray<string> => [
-  ...(profile.toolLoading === "deferred" &&
-  request.toolSearch !== undefined &&
-  supportsToolReference(request.model)
-    ? [ADVANCED_TOOL_USE_BETA]
-    : []),
-  ...(usesBlockBinding(payload) ? [THINKING_BINDING_BETA] : [])
-]
-
-const removedBetas = (profile: RequestProfile): ReadonlyArray<string> => [
-  ...(profile.toolLoading === "inline" ? [ADVANCED_TOOL_USE_BETA] : []),
-  ...(!profile.blockBinding ? [THINKING_BINDING_BETA] : [])
-]
-
-const sentBetas = (headers: Readonly<Record<string, string>>): ReadonlyArray<string> => {
-  const key = Object.keys(headers).find((entry) => entry.toLowerCase() === "anthropic-beta")
-  if (key === undefined) return []
-  return (headers[key] ?? "")
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0)
 }
 
 const replayThinkingBlocks = (
@@ -474,13 +438,16 @@ const mergeAdjacent = (items: ReadonlyArray<AnthropicMessage>): ReadonlyArray<An
 }
 
 const markCacheBlock = (
-  blocks: ReadonlyArray<AnthropicContentBlock>
+  blocks: ReadonlyArray<AnthropicContentBlock>,
+  cacheControl: CacheControl
 ): ReadonlyArray<AnthropicContentBlock> => {
   for (let i = blocks.length - 1; i >= 0; i -= 1) {
     const block = blocks[i]
     if (block === undefined || block.type === "thinking" || block.type === "redacted_thinking")
       continue
-    return blocks.map((entry, idx) => (idx === i ? { ...entry, cache_control: EPHEMERAL } : entry))
+    return blocks.map((entry, idx) =>
+      idx === i ? { ...entry, cache_control: cacheControl } : entry
+    )
   }
   return blocks
 }
@@ -548,6 +515,7 @@ const buildPayload = (
       nonDeferred = [...request.tools, searchTool, ...search.lookup(loaded)]
     }
   }
+  const cacheControl = cacheControlFor(request.cacheTtl, profile.longCacheTtl)
   const toTool = (
     tool: ToolDeclaration,
     options: { readonly cache: boolean; readonly defer: boolean }
@@ -558,7 +526,7 @@ const buildPayload = (
       description: tool.description,
       input_schema: tool.parameters,
       ...(options.defer ? { defer_loading: true } : {}),
-      ...(options.cache ? { cache_control: EPHEMERAL } : {})
+      ...(options.cache ? { cache_control: cacheControl } : {})
     }
   }
   const tools: AnthropicTool[] = [
@@ -705,7 +673,7 @@ const buildPayload = (
 
   const ordered = mergeAdjacent(orderToolHistory(batches, wire))
   const messages = ordered.map((msg, idx) =>
-    idx === ordered.length - 1 ? { ...msg, content: markCacheBlock(msg.content) } : msg
+    idx === ordered.length - 1 ? { ...msg, content: markCacheBlock(msg.content, EPHEMERAL) } : msg
   )
   const maxTokens = request.maxOutputTokens ?? context.defaultMaxTokens
   const omitThinking = activeToolLoopMissingThinking(ordered)
@@ -756,18 +724,22 @@ const buildPayload = (
     return undefined
   })()
 
+  const sendFastMode =
+    request.serviceTier === SERVICE_TIER.fast && profile.fastMode && supportsFastMode(request.model)
+
   return {
     model: request.model,
     max_tokens: maxTokens,
     stream: true,
     ...(systemText.length === 0
       ? {}
-      : { system: [{ type: "text", text: systemText, cache_control: EPHEMERAL }] }),
+      : { system: [{ type: "text", text: systemText, cache_control: cacheControl }] }),
     messages,
     ...(tools.length === 0 ? {} : { tools }),
     ...(toolChoice === undefined ? {} : { tool_choice: toolChoice }),
     ...(thinking === undefined ? {} : { thinking }),
-    ...(Object.keys(outputConfig).length === 0 ? {} : { output_config: outputConfig })
+    ...(Object.keys(outputConfig).length === 0 ? {} : { output_config: outputConfig }),
+    ...(sendFastMode ? { speed: "fast" } : {})
   }
 }
 
@@ -787,54 +759,6 @@ export const makePayload = (
     }
     throw error
   }
-}
-
-const nextRecovery = (input: {
-  readonly error: unknown
-  readonly profile: RequestProfile
-  readonly payload: AnthropicMessagesPayload
-  readonly betas: ReadonlyArray<string>
-}):
-  | {
-      readonly profile: RequestProfile
-      readonly reason: string
-      readonly remember: "toolRef" | "blockBinding" | "signatures"
-    }
-  | undefined => {
-  if (
-    input.profile.toolLoading === "deferred" &&
-    input.betas.includes(ADVANCED_TOOL_USE_BETA) &&
-    isUnsupportedToolReferenceError(input.error)
-  ) {
-    return {
-      profile: { ...input.profile, toolLoading: "inline" },
-      reason: "unsupported tool reference",
-      remember: "toolRef"
-    }
-  }
-  if (
-    input.profile.blockBinding &&
-    (usesBlockBinding(input.payload) || input.betas.includes(THINKING_BINDING_BETA)) &&
-    isUnsupportedBlockBindingError(input.error)
-  ) {
-    return {
-      profile: { ...input.profile, blockBinding: false },
-      reason: "unsupported thinking block binding",
-      remember: "blockBinding"
-    }
-  }
-  if (
-    !input.profile.stripThinking &&
-    hasThinkingBlocks(input.payload.messages) &&
-    isInvalidThinkingSignatureError(input.error)
-  ) {
-    return {
-      profile: { ...input.profile, stripThinking: true },
-      reason: "invalid thinking signature",
-      remember: "signatures"
-    }
-  }
-  return undefined
 }
 
 const streamWithRecovery = async function* (input: {
@@ -866,12 +790,26 @@ const streamWithRecovery = async function* (input: {
       }
       return
     } catch (error) {
-      if (emitted || input.request.signal?.aborted === true) throw error
-      const recovery = nextRecovery({ error, profile, payload, betas })
+      if (
+        emitted ||
+        input.request.signal?.aborted === true ||
+        recoveryAttempt >= MAX_RECOVERY_ATTEMPTS
+      )
+        throw error
+      const recovery = nextRecovery({
+        error,
+        profile,
+        payload,
+        hasThinkingBlocks: hasThinkingBlocks(payload.messages),
+        betas
+      })
       if (recovery === undefined) throw error
       if (recovery.remember === "toolRef") input.memory.rejectedToolRef.add(input.request.model)
       if (recovery.remember === "blockBinding")
         input.memory.rejectedBlockBinding.add(input.request.model)
+      if (recovery.remember === "fastMode") input.memory.rejectedFastMode.add(input.request.model)
+      if (recovery.remember === "longCacheTtl")
+        input.memory.rejectedLongCacheTtl.add(input.request.model)
       if (recovery.remember === "signatures") {
         const scopeKey = bindingScopeKey({
           model: payload.model,
@@ -960,6 +898,8 @@ export const makeAnthropicMessagesProvider = (
   const memory: ProviderMemory = {
     rejectedToolRef: new Set(),
     rejectedBlockBinding: new Set(),
+    rejectedFastMode: new Set(),
+    rejectedLongCacheTtl: new Set(),
     rejectedSignatures: new Set()
   }
   return Object.freeze({
@@ -969,6 +909,8 @@ export const makeAnthropicMessagesProvider = (
       const initialProfile: RequestProfile = {
         toolLoading: memory.rejectedToolRef.has(request.model) ? "inline" : "deferred",
         blockBinding: !memory.rejectedBlockBinding.has(request.model),
+        fastMode: !memory.rejectedFastMode.has(request.model),
+        longCacheTtl: !memory.rejectedLongCacheTtl.has(request.model),
         stripThinking: false,
         rejectedSignatures: memory.rejectedSignatures
       }

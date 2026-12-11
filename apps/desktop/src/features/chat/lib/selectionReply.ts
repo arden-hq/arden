@@ -20,14 +20,26 @@ export function selectionReplyTarget(
   const range = selection.getRangeAt(0);
   const start = elementOf(range.startContainer)?.closest(".board-assistant__prose") ?? null;
   const end = elementOf(range.endContainer)?.closest(".board-assistant__prose") ?? null;
-  const article = start?.closest<HTMLElement>(".board-chat__lane article[data-id]") ?? null;
-  if (!start || start !== end || !article?.dataset.id) return null;
-  return { range, messageId: article.dataset.id };
+  const startArticle = start?.closest<HTMLElement>(".board-chat__lane article[data-id]") ?? null;
+  const endArticle = end?.closest<HTMLElement>(".board-chat__lane article[data-id]") ?? null;
+  if (!start || !end || !startArticle?.dataset.id || startArticle !== endArticle) return null;
+  return { range, messageId: startArticle.dataset.id };
+}
+
+function selectedQuoteText(range: Range): string {
+  const fragment = range.cloneContents();
+  const walker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
+  const chunks: Array<string> = [];
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const piece = (node.nodeValue ?? "").replace(/\s+/g, " ").trim();
+    if (piece.length > 0) chunks.push(piece);
+  }
+  return chunks.join(" ");
 }
 
 export function replyToSelection(target: SelectionReplyTarget | null): void {
   if (!target) return;
-  const text = target.range.toString().replace(/\s+/g, " ").trim();
+  const text = selectedQuoteText(target.range);
   const message = useStore.getState().messages.get(target.messageId);
   document.getSelection()?.removeAllRanges();
   if (!message || text.length === 0) return;

@@ -49,7 +49,8 @@ import {
   answerFixInHistory,
   makeLoopEventMapper,
   terminalTextAnchor,
-  type ChatEventBatch
+  type ChatEventBatch,
+  type LoopEventMapper
 } from "./loop-events.js"
 import { ChatMessageError, mapWriteError } from "./message-errors.js"
 import {
@@ -58,6 +59,7 @@ import {
   finishWithFailure,
   historyError,
   isAgentEvent,
+  isInteractiveTurnTrigger,
   makeResultHistoryProjector,
   pausedRunFailure,
   runTotalsUsage,
@@ -457,12 +459,15 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
   let finished: StoppedOutput | undefined
   let quotaPause: ModelAdmission | undefined
   let purpose: RunPurposeObserver | undefined
+  let mapper: LoopEventMapper | undefined
   const work = Effect.gen(function* () {
-    const mapper = makeLoopEventMapper(
+    const runMapper = makeLoopEventMapper(
       input.assistantMessageId,
       input.runId,
-      answerFixInHistory(input.storedMessages, new Set(input.mintedMessageIds))
+      answerFixInHistory(input.storedMessages, new Set(input.mintedMessageIds)),
+      { bufferBubbles: input.interactiveChat === true }
     )
+    mapper = runMapper
     const projector = makeResultHistoryProjector({
       initialMessages: input.storedMessages,
       assistantMessageId: input.assistantMessageId,
@@ -536,6 +541,7 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
           approvalMode: input.approvalMode,
           outputSchema: input.outputSchema,
           automationId: input.automation?.automationId ?? null,
+          interactiveChat: input.interactiveChat === true,
           messages: runnerMessages,
           executionBudget: () => runPromise(store.executionBudget(input.runId)),
           admitModelRequest: async (sampleId) => {
@@ -747,7 +753,7 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
               return yield* runnerError(input, "Chat runner emitted an unstructured value")
             }
             if (isAgentEvent(output)) {
-              batches.push(...mapper.map(output))
+              batches.push(...runMapper.map(output))
               if (
                 output._tag === AGENT_EVENT_TAG.toolStarted &&
                 !output.parent_id &&
@@ -809,7 +815,7 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
       last_input_tokens: result.last_input_tokens
     } satisfies StoredRunTerminalResult
     finished = { messages, result: terminalResult }
-    yield* appendEventBatches(host, input, mapper.finalText(terminalTextId, result.text))
+    yield* appendEventBatches(host, input, runMapper.finalText(terminalTextId, result.text))
     const terminal = yield* whileRunActive(
       host,
       input,
@@ -828,8 +834,8 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
           stopReason: result.stop_reason,
           usage,
           lastInputTokens: result.last_input_tokens,
-          terminalTextEnded: mapper.hasEnded(terminalTextId),
-          supersededMessageIds: mapper.superseded({
+          terminalTextEnded: runMapper.hasEnded(terminalTextId),
+          supersededMessageIds: runMapper.superseded({
             stopReason: result.stop_reason,
             terminalTextId,
             text: result.text
@@ -846,6 +852,8 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
         storedMessages: terminal.activeMessages,
         assistantMessageId: terminal.assistantMessageId,
         mintedMessageIds: [],
+        interactiveChat:
+          input.interactiveSession === true && isInteractiveTurnTrigger(terminal.activeMessages),
         totals
       })
     }
@@ -856,13 +864,21 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
         approvalMode: input.approvalMode
       })
     }
+    if (input.interactiveChat === true && result.stop_reason === StopReason.END_TURN) {
+      host.onInteractiveReplyComplete?.(input.sessionId)
+    }
   }).pipe(
-    Effect.catchCause((cause) => {
-      if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause)
-      if (host.draining()) return Effect.void
-      if (quotaPause !== undefined) return Effect.void
-      return finishWithFailure(host, input, cause)
-    })
+    Effect.catchCause(
+      Effect.fn("ChatMessage.handleRunFailure")(function* (cause) {
+        yield* appendEventBatches(host, input, mapper?.flushPending() ?? []).pipe(
+          Effect.catchCause(() => Effect.void)
+        )
+        if (Cause.hasInterruptsOnly(cause)) return yield* Effect.failCause(cause)
+        if (host.draining()) return
+        if (quotaPause !== undefined) return
+        return yield* finishWithFailure(host, input, cause)
+      })
+    )
   )
 
   return yield* work.pipe(

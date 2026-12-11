@@ -5,6 +5,7 @@ import {
   ToolChoice,
   type AgentHooks,
   type AgentStreamEvent,
+  type CacheTtl,
   type CanonicalHistoryStep,
   type ChatMessage,
   type JsonObject,
@@ -41,6 +42,7 @@ export interface AgentConfigInput extends Partial<AgentLimits> {
   readonly reasoningEffort?: string
   readonly serviceTier?: ServiceTier
   readonly cacheScope?: string
+  readonly cacheTtl?: CacheTtl
   readonly maxToolConcurrency?: number
   readonly backgroundGraceMs?: number
   readonly foregroundBudgetMs?: number
@@ -65,6 +67,7 @@ export interface AgentConfig extends AgentLimits {
   readonly reasoningEffort?: string
   readonly serviceTier?: ServiceTier
   readonly cacheScope?: string
+  readonly cacheTtl?: CacheTtl
   readonly mintMessageId?: MessageIdMinter
 }
 
@@ -146,6 +149,7 @@ const validateConfig = (input: AgentConfigInput): AgentConfig => {
     ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
     ...(input.serviceTier === undefined ? {} : { serviceTier: input.serviceTier }),
     ...(input.cacheScope === undefined ? {} : { cacheScope: input.cacheScope }),
+    ...(input.cacheTtl === undefined ? {} : { cacheTtl: input.cacheTtl }),
     ...(input.mintMessageId === undefined ? {} : { mintMessageId: input.mintMessageId })
   })
 }

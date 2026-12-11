@@ -10,6 +10,7 @@ import {
 import { AUTOMATION_CONTEXT_MODE, type AutomationContextMode } from "@arden-hq/protocol/automations"
 import {
   CHAT_RUN_ERROR_CODE,
+  CHAT_SENT_FROM,
   type ChatApprovalMode,
   type ChatRunErrorCode
 } from "@arden-hq/protocol/chat"
@@ -349,6 +350,7 @@ export interface RunHost extends ToolHost {
   readonly planReading: (model: string) => PlanReading | undefined
   readonly continueTask: (input: TaskContinuationInput) => Effect.Effect<void>
   readonly waitForPendingMessages: (runId: string, signal: AbortSignal) => Promise<void>
+  readonly onInteractiveReplyComplete?: (sessionId: string) => void
 }
 
 export interface RunTotals {
@@ -360,6 +362,17 @@ export interface RunTotals {
   readonly durationMs: number
   readonly toolTimeMs: number
   readonly steps: number
+}
+
+export const isInteractiveTurnTrigger = (
+  messages: ReadonlyArray<StoredMessageEnvelope>
+): boolean => {
+  const trigger = messages.findLast(
+    (message) => message.role === ROLE.user || message.role === ROLE.interaction
+  )
+  return (
+    trigger !== undefined && trigger.role === ROLE.user && trigger.sent_from !== CHAT_SENT_FROM.cli
+  )
 }
 
 export interface ChatRun extends ToolRun {
@@ -375,6 +388,8 @@ export interface ChatRun extends ToolRun {
   readonly assistantMessageId: string
   readonly mintedMessageIds: ReadonlyArray<string>
   readonly totals?: RunTotals
+  readonly interactiveSession?: boolean
+  readonly interactiveChat?: boolean
   readonly stop: Pick<RunStop, "claimed" | "producing" | "keep">
 }
 

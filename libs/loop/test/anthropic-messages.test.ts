@@ -2,7 +2,7 @@ import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
 
 import type { ModelProviderRequest, ToolDeclaration, ToolSearch } from "../src/contracts/index.js"
-import { ToolChoice } from "../src/contracts/index.js"
+import { CACHE_TTL, SERVICE_TIER, ToolChoice } from "../src/contracts/index.js"
 import {
   ANTHROPIC_THINKING_MODE,
   anthropicThinkingMode,
@@ -687,5 +687,83 @@ describe("Anthropic Messages provider", () => {
     await collect(provider.stream(baseRequest({ model: "claude-sonnet-5-5" })))
 
     expect(drops).toEqual([[{ path: "messages.108.content.0", reason: "prefix_binding_mismatch" }]])
+  })
+
+  it("gates fast mode by Opus version, omits beta on Opus 5+, and puts 1h ttl only on static prefix", async () => {
+    const ok = () =>
+      sseResponse([
+        {
+          type: "message_start",
+          message: { model: "claude-opus-4-6", usage: { input_tokens: 10 } }
+        },
+        { type: "content_block_start", index: 0, content_block: { type: "text", text: "Ok." } },
+        { type: "content_block_stop", index: 0 },
+        { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 2 } },
+        { type: "message_stop" }
+      ])
+    const transport = scriptedFetch([ok, ok, ok, ok])
+    const provider = makeAnthropicMessagesProvider({
+      auth: { headers: async () => ({ "x-api-key": "sk-ant-test" }) },
+      fetch: transport.fetch,
+      maxAttempts: 1
+    })
+
+    await collect(
+      provider.stream(
+        baseRequest({
+          model: "claude-opus-4-6",
+          serviceTier: SERVICE_TIER.fast,
+          cacheTtl: CACHE_TTL.long
+        })
+      )
+    )
+    await collect(
+      provider.stream(
+        baseRequest({
+          model: "claude-opus-5-5",
+          serviceTier: SERVICE_TIER.fast,
+          cacheTtl: CACHE_TTL.long
+        })
+      )
+    )
+    await collect(
+      provider.stream(
+        baseRequest({
+          model: "claude-opus-4-7",
+          serviceTier: SERVICE_TIER.fast
+        })
+      )
+    )
+    await collect(
+      provider.stream(
+        baseRequest({
+          model: "claude-sonnet-4-6",
+          serviceTier: SERVICE_TIER.fast
+        })
+      )
+    )
+
+    const opus46Body = recordOf(transport.requests[0]?.body)
+    expect(opus46Body.speed).toBe("fast")
+    expect(transport.requests[0]?.headers["anthropic-beta"]).toContain("fast-mode-2026-02-01")
+    expect(recordsOf(opus46Body.system)[0]?.cache_control).toEqual({
+      type: "ephemeral",
+      ttl: "1h"
+    })
+    const opus46Tail = recordsOf(opus46Body.messages).at(-1)
+    expect(recordsOf(opus46Tail?.content).at(-1)?.cache_control).toEqual({ type: "ephemeral" })
+
+    const opus55Body = recordOf(transport.requests[1]?.body)
+    expect(opus55Body.speed).toBe("fast")
+    expect(transport.requests[1]?.headers["anthropic-beta"] ?? "").not.toContain(
+      "fast-mode-2026-02-01"
+    )
+
+    const opus47Body = recordOf(transport.requests[2]?.body)
+    expect(opus47Body.speed).toBeUndefined()
+
+    const sonnetBody = recordOf(transport.requests[3]?.body)
+    expect(sonnetBody.speed).toBeUndefined()
+    expect(recordsOf(sonnetBody.system)[0]?.cache_control).toEqual({ type: "ephemeral" })
   })
 })

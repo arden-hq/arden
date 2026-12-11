@@ -7,6 +7,8 @@ type LiveStep =
   | "reading"
   | "thinking"
   | "working"
+  | "composing"
+  | "settling"
   | "reconnecting"
   | `purpose:${string}`
   | `control:${PrimaryRunControl["kind"]}`;
@@ -57,45 +59,95 @@ export function foregroundRunControl(input: ForegroundRunControlInput): PrimaryR
 export const compactingControl = (compacting: boolean): PrimaryRunControl =>
   foregroundRunControl({ ...NO_CONTROL_SIGNALS, compacting });
 
+export type LiveAnswerPhase = "none" | "streaming" | "settled";
+
 export interface LiveFacts {
   readonly control: PrimaryRunControl;
   readonly work: RunWork;
   readonly reading: boolean;
   readonly call: ActivityItem | null;
   readonly thinking: boolean;
-  readonly answering: boolean;
+  readonly answer: LiveAnswerPhase;
+}
+
+export function liveStepKind(step: LiveReadout["step"]): string {
+  if (step.startsWith("control:")) return "control";
+  if (step.startsWith("purpose:")) return "purpose";
+  return step;
+}
+
+export function isImmediateLiveStep(step: LiveReadout["step"]): boolean {
+  return step.startsWith("control:") || step === "reading" || step === "reconnecting";
 }
 
 export function primaryRunActivity(
   input: LiveFacts & { readonly purpose: string | null; readonly remainingWork: boolean }
 ): { readonly readout: LiveReadout; readonly immediate: boolean; readonly visible: boolean } {
   const control = controlPresentation(input.control);
+  const ongoingCall =
+    input.call !== null && activityItemStatus(input.call) === ACTIVITY_ITEM_STATUS.ongoing;
+  if (
+    control === undefined &&
+    !input.reading &&
+    !input.thinking &&
+    !ongoingCall &&
+    !input.remainingWork &&
+    input.answer !== "none"
+  ) {
+    const open = input.answer === "streaming";
+    return {
+      readout: {
+        step: open ? "composing" : "settling",
+        text: "",
+        callId: null,
+        work: "model",
+        waiting: false,
+        title: null
+      },
+      immediate: true,
+      visible: open
+    };
+  }
   const [step, text]: readonly [LiveStep, string] =
     control !== undefined ? [`control:${input.control.kind}`, control.text] : stepWords(input);
   return {
     readout: {
       step,
       text,
-      callId:
-        input.call && activityItemStatus(input.call) === ACTIVITY_ITEM_STATUS.ongoing
-          ? input.call.id
-          : null,
+      callId: ongoingCall && input.call !== null ? input.call.id : null,
       work: input.control.kind === "compacting" ? "compacting" : input.work,
       waiting: control?.waiting ?? false,
       title: control === undefined && !input.reading ? (input.purpose ?? null) : null
     },
-    immediate: control?.immediate ?? false,
-    visible:
-      control !== undefined ||
-      input.reading ||
-      input.thinking === true ||
-      input.remainingWork === true ||
-      input.answering !== true
+    immediate: control?.immediate ?? input.reading,
+    visible: true
   };
 }
 
-export const QUIET_WORKING_MS = 5_000;
-export const QUIET_THINKING_MS = 2_500;
+export function sameLiveReadout(a: LiveReadout, b: LiveReadout): boolean {
+  return (
+    a.step === b.step &&
+    a.text === b.text &&
+    a.callId === b.callId &&
+    a.work === b.work &&
+    a.waiting === b.waiting &&
+    a.title === b.title
+  );
+}
+
+export type StripPresence = "shown" | "beat" | "dots";
+
+export function stripPresence(input: {
+  readonly step: LiveReadout["step"];
+  readonly landed: string;
+  readonly quietAfter: string | null;
+}): StripPresence {
+  if (input.step !== "composing") return "shown";
+  return input.quietAfter === input.landed ? "dots" : "beat";
+}
+
+const QUIET_WORKING_MS = 5_000;
+const QUIET_THINKING_MS = 2_500;
 
 export function quietStartDelayMs(step: LiveReadout["step"]): number | null {
   if (step === "working") return QUIET_WORKING_MS;

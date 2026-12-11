@@ -632,8 +632,9 @@ const completeSummary = async (
       ...request.messages,
       { role: ROLE.user, content: instruction }
     ]
+    const { serviceTier: _serviceTier, cacheTtl: _cacheTtl, ...baseRequest } = request
     for await (const item of await provider.stream({
-      ...request,
+      ...baseRequest,
       messages,
       toolChoice: ToolChoice.NONE,
       maxOutputTokens,

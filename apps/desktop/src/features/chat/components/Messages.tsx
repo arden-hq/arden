@@ -435,15 +435,20 @@ export function Messages(): React.JSX.Element {
           className="board-chat__lane reading-column min-w-0 flex flex-col"
           data-inset="lane"
           activity={
-            sessionReady &&
-            (running || compacting ? (
-              <LiveTraceRow
-                turnChildIds={livePhase?.itemIds ?? NO_IDS}
-                answering={livePhase?.answering ?? false}
-              />
-            ) : (
-              <DelegatedWorkRow sessionId={currentSessionId} mirror />
-            ))
+            sessionReady && (
+              <AnimatePresence mode="wait" initial={false}>
+                {running || compacting ? (
+                  <LiveTraceRow
+                    key="live"
+                    turnChildIds={livePhase?.itemIds ?? NO_IDS}
+                    answering={livePhase?.answering ?? false}
+                    answerId={livePhase?.answerId ?? null}
+                  />
+                ) : (
+                  <DelegatedWorkRow key="delegated" sessionId={currentSessionId} mirror />
+                )}
+              </AnimatePresence>
+            )
           }
         >
           <ContinuityMark value={mark}>

@@ -50,6 +50,7 @@ export function createScrollEngine({
   let followedAnchor: ScrollAnchor | undefined;
   let lastWrite: number | undefined;
   let gesture = false;
+  let userScrollActive = false;
   let steered = false;
   let pointer = false;
   let view: ScrollView = { following: true, nearTail: true };
@@ -128,7 +129,7 @@ export function createScrollEngine({
       if (top !== undefined && Math.abs(top - element.scrollTop) >= 0.5) write(element, top, cause);
     }
     if (reached) settle();
-    moved(element, flush);
+    moved(element, flush, false);
   }
 
   function resolveLanding(element: HTMLElement): boolean {
@@ -191,8 +192,8 @@ export function createScrollEngine({
     followedAnchor = capture(element, "bottom");
   }
 
-  function moved(element: HTMLElement, flush: boolean): void {
-    settleAtTail(element);
+  function moved(element: HTMLElement, flush: boolean, allowSettle = true): void {
+    if (allowSettle) settleAtTail(element);
     followedAnchor = mode.kind === "following" ? capture(element, "bottom") : undefined;
     const keep: string[] = [];
     if (landing && landing.command.key !== undefined) keep.push(landing.command.key);
@@ -288,7 +289,7 @@ export function createScrollEngine({
           : { ...current.held, edgePx: position - element.scrollTop };
       current.frame = requestAnimationFrame(tick);
     }
-    moved(element, true);
+    moved(element, true, false);
   }
 
   function interrupt(): void {
@@ -322,6 +323,7 @@ export function createScrollEngine({
       case SCROLL_INTENT_KIND.wheel:
         if (element.scrollHeight <= element.clientHeight) return;
         gesture = true;
+        userScrollActive = true;
         if (
           event.direction === SCROLL_INTENT_DIRECTION.up ||
           landing !== undefined ||
@@ -335,15 +337,18 @@ export function createScrollEngine({
           return;
         }
         gesture = true;
+        userScrollActive = true;
         interrupt();
         return;
       case SCROLL_INTENT_KIND.touch:
         gesture = true;
+        userScrollActive = true;
         interrupt();
         return;
       case SCROLL_INTENT_KIND.pointer:
         pointer = true;
         gesture = true;
+        userScrollActive = true;
         interrupt();
         return;
       case SCROLL_INTENT_KIND.selection:
@@ -389,21 +394,24 @@ export function createScrollEngine({
     const scrolled = () => {
       const top = node.scrollTop;
       if (lastWrite !== undefined && Math.abs(top - lastWrite) < 0.5) {
-        moved(node, true);
+        moved(node, true, false);
         return;
       }
       lastWrite = undefined;
+      const allowSettle = userScrollActive || gesture;
       gesture = false;
       if (mode.kind === "reading")
         transition({
           kind: "user-scroll",
           anchor: capture(node)
         });
-      moved(node, true);
+      moved(node, true, allowSettle);
     };
     const ended = () => {
+      const allowSettle = userScrollActive || gesture;
       gesture = false;
-      moved(node, true);
+      userScrollActive = false;
+      moved(node, true, allowSettle);
     };
     const pointerMove = () => {
       if (pointer) gesture = true;

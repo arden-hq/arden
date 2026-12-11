@@ -126,6 +126,8 @@ const continuationInput = (
   })
 }
 
+const SOCKET_RETRY_COOLDOWN_MS = 60_000
+
 const RECOVERY_REASON: Readonly<Record<RecoveredRejection, string | undefined>> = {
   context: "turn context mismatch",
   missing: undefined,
@@ -191,7 +193,7 @@ export const openResponsesSession = (options: {
       }
     | undefined
   let previous: ResponseContinuation | undefined
-  let socketUnavailable = false
+  let socketUnavailableUntil = 0
   let turnState: string | undefined
   let inFlight = false
 
@@ -249,7 +251,7 @@ export const openResponsesSession = (options: {
       !active.socket.isClosed() &&
       next === "create" &&
       pending === undefined &&
-      !socketUnavailable
+      Date.now() >= socketUnavailableUntil
     ) {
       const retainedPrevious = previous
       resetLocalState()
@@ -723,7 +725,7 @@ export const openResponsesSession = (options: {
     stream: async function* (request): AsyncGenerator<ModelStreamItem> {
       if (
         options.transport(request.model, request.serviceTier) !== "websocket" ||
-        socketUnavailable
+        Date.now() < socketUnavailableUntil
       ) {
         close()
         yield* await runFallback(request)
@@ -771,7 +773,7 @@ export const openResponsesSession = (options: {
               (cause.retryAfter !== null || cause.retryAfterMs !== null)
                 ? retryDelayMs(attempt, cause)
                 : 0
-            socketUnavailable = true
+            socketUnavailableUntil = Date.now() + SOCKET_RETRY_COOLDOWN_MS
             yield {
               _tag: "ProviderStreamRetry",
               attempt,

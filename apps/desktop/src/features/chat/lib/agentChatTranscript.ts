@@ -2,6 +2,7 @@ import { splitLeadingJson } from "@arden-hq/protocol/chat";
 import { parseCallArgs } from "@arden-hq/protocol/views";
 import { INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary";
 import { isHiddenTranscriptMessage } from "@/domain/chat/messageVisibility";
+import type { LiveAnswerPhase } from "@/domain/run/liveStatus";
 import { isAnsweringMessage } from "@/features/chat/lib/foregroundRunStatus";
 import type { SessionDocumentSelection } from "@/session-sync/documentTypes";
 import type { ActivityItem } from "@/stores/activity-types";
@@ -32,6 +33,7 @@ export function agentChatTranscript(
 ): {
   readonly replies: AgentChatReply[];
   readonly answering: boolean;
+  readonly answer: LiveAnswerPhase;
   readonly reasoning: UiMessage | undefined;
 } {
   const liveTurn = selection.run.kind === "running" ? selection.run.turnId : undefined;
@@ -117,10 +119,22 @@ export function agentChatTranscript(
         item.role === UI_ROLE.user ||
         item.role === UI_ROLE.automation)
   );
+  const isAssistantReply =
+    current?.role === UI_ROLE.assistant &&
+    current.content.trim().length > 0 &&
+    current.assistantPhase !== "commentary";
+  let answer: LiveAnswerPhase = "none";
+  if (isAssistantReply) {
+    answer = current.turn === null || current.turn.endedAt === null ? "streaming" : "settled";
+  }
   return {
     replies: out,
     answering: isAnsweringMessage(current),
-    reasoning: current?.role === UI_ROLE.reasoning ? current : undefined
+    answer,
+    reasoning:
+      current?.role === UI_ROLE.reasoning && current.turn !== null && current.turn.endedAt === null
+        ? current
+        : undefined
   };
 }
 

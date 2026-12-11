@@ -1,0 +1,24 @@
+.board-arrive,
+[data-message-bubble][data-arrive] {
+  animation: messageArrive var(--motion-base) var(--ease-snap) backwards;
+  transform-origin: bottom center;
+}
+.board-user.board-arrive {
+  transform-origin: bottom right;
+}
+.board-assistant.board-arrive,
+[data-message-bubble="assistant"][data-arrive] {
+  transform-origin: bottom left;
+}
+
+@keyframes messageArrive {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-distance-trace-row))
+      scale(var(--motion-scale-message-arrive));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

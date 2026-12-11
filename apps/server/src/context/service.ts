@@ -167,12 +167,19 @@ export type IdleCompactionDecision =
 const MIN_IDLE_INPUT_TOKENS = 64_000
 const MAX_IDLE_INPUT_TOKENS = 200_000
 const MIN_IDLE_WINDOW_SHARE = 0.4
+const POST_REPLY_COMPACTION_SHARE = 0.9
+const POST_REPLY_SETTLE_MS = 1_000
 const IDLE_LATE_MS = 60_000
 
 const idleMinInputTokens = (hardLimit: number | undefined): number =>
   hardLimit === undefined
     ? MIN_IDLE_INPUT_TOKENS
     : Math.min(MAX_IDLE_INPUT_TOKENS, Math.floor(hardLimit * MIN_IDLE_WINDOW_SHARE))
+
+const proactiveMinInputTokens = (compactionTrigger: number | undefined): number | undefined =>
+  compactionTrigger === undefined
+    ? undefined
+    : Math.floor(compactionTrigger * POST_REPLY_COMPACTION_SHARE)
 
 const replayedAssistant = ({
   content,
@@ -260,16 +267,57 @@ class SummaryRequests {
 
 export class IdleCompactionQueue {
   private readonly pending = new Map<string, IdleCompactionCandidate>()
+  private readonly wakeListeners = new Set<() => void>()
   private active: { readonly sessionId: string; readonly controller: AbortController } | undefined
 
   constructor(
     private readonly options: {
       readonly delayMs: number
+      readonly postReplyDelayMs?: number
       readonly isModelEligible?: (modelId: string) => boolean
       readonly minInputTokens?: (modelId: string) => number | undefined
+      readonly proactiveMinInputTokens?: (modelId: string) => number | undefined
       readonly report?: (decision: IdleCompactionDecision) => void
     }
   ) {}
+
+  private notifyWake(): void {
+    const listeners = [...this.wakeListeners]
+    this.wakeListeners.clear()
+    for (const listener of listeners) listener()
+  }
+
+  onWake(listener: () => void): () => void {
+    this.wakeListeners.add(listener)
+    return () => {
+      this.wakeListeners.delete(listener)
+    }
+  }
+
+  nextDueAt(): number | undefined {
+    let earliest: number | undefined
+    for (const candidate of this.pending.values()) {
+      if (earliest === undefined || candidate.dueAt < earliest) earliest = candidate.dueAt
+    }
+    return earliest
+  }
+
+  promoteAfterReply(sessionId: string): boolean {
+    const candidate = this.pending.get(sessionId)
+    if (candidate === undefined) return false
+    const proactiveMin = this.options.proactiveMinInputTokens?.(candidate.request.model)
+    if (proactiveMin === undefined) return false
+    const projectedNextInput =
+      candidate.inputTokens + (candidate.response.usage.completion_tokens ?? 0)
+    if (projectedNextInput < proactiveMin) return false
+    const settleMs = this.options.postReplyDelayMs ?? POST_REPLY_SETTLE_MS
+    const promotedDueAt = currentMillis() + settleMs
+    if (promotedDueAt >= candidate.dueAt) return false
+    this.pending.set(sessionId, { ...candidate, dueAt: promotedDueAt })
+    this.decide(sessionId, "queued", "promoted after reply near compaction threshold")
+    this.notifyWake()
+    return true
+  }
 
   private rejection(
     input: IdleCompactionRequest,
@@ -287,7 +335,11 @@ export class IdleCompactionQueue {
       return "model is not idle-capable"
     if (input.request.responseFormat !== undefined) return "structured output request"
     if (input.request.cacheScope === undefined) return "request has no cache scope"
-    if ((input.response.usage.cache_read_tokens ?? 0) === 0) return "no cache read"
+    if (
+      (input.response.usage.cache_read_tokens ?? 0) === 0 &&
+      (input.response.usage.cache_write_tokens ?? 0) === 0
+    )
+      return "no cache read"
     if (inputTokens < minTokens) return "below idle compaction threshold"
     return undefined
   }
@@ -672,6 +724,10 @@ export class ContextCompaction extends Context.Service<
           modelProvider.current() !== undefined && catalog.installed().models.has(modelId),
         minInputTokens: (modelId) =>
           idleMinInputTokens(catalog.installed().models.get(modelId)?.context.hardLimit),
+        proactiveMinInputTokens: (modelId) =>
+          proactiveMinInputTokens(
+            catalog.installed().models.get(modelId)?.context.compactionTrigger
+          ),
         report
       })
       const events = yield* ChatEventStore

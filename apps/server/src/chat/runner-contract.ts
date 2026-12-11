@@ -153,6 +153,7 @@ export interface ChatRunnerInput {
   readonly approvalMode: ChatApprovalMode
   readonly outputSchema: JsonObject | null
   readonly automationId: AutomationId | null
+  readonly interactiveChat?: boolean
   readonly messages: ReadonlyArray<ChatRunnerMessage>
   readonly getPendingMessages: () => Promise<ReadonlyArray<ChatRunnerMessage>>
   readonly peekPendingInput: () => Promise<boolean>

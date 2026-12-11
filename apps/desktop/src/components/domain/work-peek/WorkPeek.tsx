@@ -117,7 +117,7 @@ function PeekTurn({
     const state = stepState(item);
     return state === "running" || state === "waiting";
   });
-  const live = running && !stepLive && helpers.working.length === 0 ? (said ?? null) : null;
+  const live = running && !stepLive && helpers.working.length === 0 ? said || null : null;
   const child = view.kind === "first" ? null : view.child;
   const ownStep = view.kind === "step" && view.child === null ? view.id : null;
   const stepTurnId = useStore((state) =>

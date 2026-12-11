@@ -36,6 +36,7 @@ export interface SessionDocumentSelection {
   readonly activeActivityId: string | null;
   readonly answerRetry: AnswerRetry | undefined;
   readonly semanticEvents: ReadonlyArray<FramedChatProjectionEvent>;
+  readonly compacting: boolean;
   readonly readingMessage: boolean;
   readonly run: SessionRunState;
   readonly throughSequence: number;

@@ -22,6 +22,7 @@ import { BASE_URL_ISSUE, baseUrlIssue } from "@arden-hq/std/url"
 import {
   anthropicProvider,
   anthropicReasoningEfforts,
+  anthropicServiceTiers,
   discoverAnthropic
 } from "../../providers/anthropic/route.js"
 import {
@@ -480,19 +481,29 @@ const addressMessage = (issue: NonNullable<ReturnType<typeof baseUrlIssue>>): st
   }
 }
 
-const discoveredOf = (model: StoredChatModel, service?: ChatEndpointService): DiscoveredModel => ({
-  id: model.id,
-  contextLimit: model.window,
-  outputCap: model.outputCap ?? undefined,
-  reasoningEfforts:
-    service === CHAT_ENDPOINT_SERVICE.anthropic
-      ? anthropicReasoningEfforts(model.id)
-      : model.reasoningEfforts,
-  ...(service === CHAT_ENDPOINT_SERVICE.openai
-    ? { serviceTiers: openAiServiceTiers(model.id) }
-    : {}),
-  compat: model.compat
-})
+const endpointServiceTiers = (
+  service: ChatEndpointService | undefined,
+  modelId: string
+): DiscoveredModel["serviceTiers"] => {
+  if (service === CHAT_ENDPOINT_SERVICE.openai) return openAiServiceTiers(modelId)
+  if (service === CHAT_ENDPOINT_SERVICE.anthropic) return anthropicServiceTiers(modelId)
+  return undefined
+}
+
+const discoveredOf = (model: StoredChatModel, service?: ChatEndpointService): DiscoveredModel => {
+  const serviceTiers = endpointServiceTiers(service, model.id)
+  return {
+    id: model.id,
+    contextLimit: model.window,
+    outputCap: model.outputCap ?? undefined,
+    reasoningEfforts:
+      service === CHAT_ENDPOINT_SERVICE.anthropic
+        ? anthropicReasoningEfforts(model.id)
+        : model.reasoningEfforts,
+    ...(serviceTiers === undefined ? {} : { serviceTiers }),
+    compat: model.compat
+  }
+}
 
 const TOOL_A_CUSTOM_SERVER_MUST_ACCEPT = {
   name: "noop",

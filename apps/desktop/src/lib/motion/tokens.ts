@@ -47,6 +47,7 @@ export const HOLD = {
   reveal: 0.5,
   aim: 0.15,
   grace: 0.3,
+  quietBeat: 0.26,
   loaderMin: 0.18,
   tourDelay: 0.08,
   acknowledge: 0.42,
@@ -89,7 +90,8 @@ export const BLUR = {
 } as const;
 
 export const SCALE = {
-  iconSwapStart: 0.25
+  iconSwapStart: 0.25,
+  messageArrive: 0.97
 } as const;
 
 export const STAGGER = {
@@ -137,7 +139,7 @@ export const TEXT_SWAP_EXIT = {
   y: -DISTANCE.textSwap
 } as const;
 export const TEXT_SWAP_TRANSITION = { duration: MOTION.sheet, ease: EASE_TEXT_SWAP } as const;
-export const DRIFT_TRANSITION = { duration: MOTION.slow, ease: EASE_MOVE } as const;
+export const DRIFT_TRANSITION = { duration: MOTION.base, ease: EASE_SNAP } as const;
 export const TEXT_BLOCK_ENTER = { opacity: 0 } as const;
 
 export const POPOVER_ENTER_TRANSITION = {

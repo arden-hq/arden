@@ -31,6 +31,7 @@ import { GEMINI_BASE_URL, discoverGemini, geminiProvider } from "../providers/ge
 import { openAiServiceTiers } from "../providers/openai-api/route.js"
 import { CodexLoginError, signedInCredentials } from "../providers/openai-codex/cli-login.js"
 import { makeOpenAiCodexRuntime } from "../providers/openai-codex/runtime.js"
+import { isOpenAiApiHost } from "../providers/openai-api/route.js"
 import {
   makeOpenAiResponsesProvider,
   type OpenAiCredentialSnapshot,
@@ -303,7 +304,9 @@ export const modelsFor = async (
       provider: makeOpenAiResponsesProvider({
         baseUrl: provider.baseUrl,
         transport: (_model, serviceTier) =>
-          serviceTier === LOOP_SERVICE_TIER.ultrafast ? "websocket" : "sse",
+          serviceTier === LOOP_SERVICE_TIER.ultrafast || isOpenAiApiHost(provider.baseUrl)
+            ? "websocket"
+            : "sse",
         credentials: { get: async () => credential },
         capabilities: () => ({
           hostedTools: ["web_search"],

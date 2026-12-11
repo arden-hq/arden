@@ -81,7 +81,7 @@ export function useSessionLiveStatus({
     foreground.kind === "none" &&
     delegatedControl !== undefined &&
     (live === undefined ||
-      live.answering === true ||
+      live.answer !== "none" ||
       runId === null ||
       delegatedControl === "waiting")
       ? { kind: delegatedControl }
@@ -106,7 +106,7 @@ export function useSessionLiveStatus({
   const remainingWork =
     subject.kind === "delegated" || (subject.kind === "own" && subject.activeTools);
   const activity = primaryRunActivity({
-    ...(live ?? { reading, work: "model", call: null, thinking: false, answering: false }),
+    ...(live ?? { reading, work: "model", call: null, thinking: false, answer: "none" }),
     control: selectedControl,
     purpose,
     remainingWork,

@@ -38,11 +38,19 @@ export const idleCompactionRuntime = ({
               })
             )
           )
+          const waitWake = Effect.callback<void>((resume) => {
+            const unsubscribe = idle.queue.onWake(() => resume(Effect.void))
+            return Effect.sync(unsubscribe)
+          })
           const worker = Effect.gen(function* () {
             while (true) {
-              const candidate = idle.queue.take(yield* Clock.currentTimeMillis)
+              const now = yield* Clock.currentTimeMillis
+              const candidate = idle.queue.take(now)
               if (candidate === undefined) {
-                yield* Effect.sleep("15 seconds")
+                const nextDueAt = idle.queue.nextDueAt()
+                const waitMs =
+                  nextDueAt === undefined ? 15_000 : Math.min(15_000, Math.max(50, nextDueAt - now))
+                yield* Effect.raceFirst(Effect.sleep(`${waitMs} millis`), waitWake)
                 continue
               }
               yield* Effect.acquireUseRelease(

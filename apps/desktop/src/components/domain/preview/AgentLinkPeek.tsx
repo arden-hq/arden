@@ -68,7 +68,7 @@ export function AgentLinkPeek({ session }: { session: SessionListItem }): React.
       work: call ? "tool" : "model",
       call: call ?? null,
       thinking: false,
-      answering: false
+      answer: "none"
     }
   });
   const statusText = agentStatusText(status);

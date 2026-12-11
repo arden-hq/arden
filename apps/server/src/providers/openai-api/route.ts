@@ -129,6 +129,15 @@ export const discoverOpenAiApi = async (
   return chosen.map(openAiModelMeta)
 }
 
+export const isOpenAiApiHost = (baseUrl: string): boolean => {
+  try {
+    const hostname = new URL(baseUrl).hostname.toLowerCase()
+    return hostname === "api.openai.com" || hostname.endsWith(".api.openai.com")
+  } catch {
+    return false
+  }
+}
+
 export const openAiApiProvider = (input: {
   readonly baseUrl: string
   readonly key: string | undefined
@@ -142,7 +151,9 @@ export const openAiApiProvider = (input: {
     ...(input.label === undefined ? {} : { label: input.label }),
     fetch: input.fetch,
     transport: (_model, serviceTier) =>
-      serviceTier === LOOP_SERVICE_TIER.ultrafast ? "websocket" : "sse",
+      serviceTier === LOOP_SERVICE_TIER.ultrafast || isOpenAiApiHost(input.baseUrl)
+        ? "websocket"
+        : "sse",
     credentials: {
       get: async () => {
         if (input.key === undefined) throw new Error("No OpenAI API key is saved")

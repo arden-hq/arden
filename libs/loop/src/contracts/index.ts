@@ -530,6 +530,7 @@ export interface ModelProviderRequest {
   readonly reasoningEffort?: string
   readonly serviceTier?: ServiceTier
   readonly cacheScope?: string
+  readonly cacheTtl?: CacheTtl
   readonly responseFormat?: ResponseFormat
   readonly signal?: AbortSignal
 }
@@ -571,6 +572,11 @@ export const SERVICE_TIER = {
   ultrafast: "ultrafast"
 } as const
 export type ServiceTier = (typeof SERVICE_TIER)[keyof typeof SERVICE_TIER]
+export const CACHE_TTL = {
+  short: "5m",
+  long: "1h"
+} as const
+export type CacheTtl = (typeof CACHE_TTL)[keyof typeof CACHE_TTL]
 
 export interface ImageInputLimits {
   readonly patchSize: number
@@ -636,6 +642,7 @@ export interface ModelRequest {
   readonly reasoningEffort?: string
   readonly serviceTier?: ServiceTier
   readonly cacheScope?: string
+  readonly cacheTtl?: CacheTtl
   readonly responseFormat?: ResponseFormat
   readonly previousResponse: CompletionResponse | null
 }

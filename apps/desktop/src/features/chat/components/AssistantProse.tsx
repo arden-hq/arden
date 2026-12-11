@@ -1,5 +1,7 @@
 import { memo, useMemo, useState, useSyncExternalStore } from "react";
 import { useReducedMotionConfig } from "motion/react";
+import { splitMarkdownBubbles } from "@arden-hq/protocol/chat";
+import { Bubble, MessageContent } from "@/components/layout/MessageContent";
 import { ImageGroup } from "@/components/ui/ImageGroup";
 import { Markdown } from "@/components/ui/Markdown";
 import { AnswerBlockHostContext } from "@/features/chat/answer-ui/blockHost";
@@ -44,23 +46,87 @@ function usePacedText(content: string, active: boolean): string {
   return caught ? content : shown;
 }
 
+function ProseBlock({
+  content,
+  sessionId,
+  streaming,
+  wasStreaming,
+  answerHost
+}: {
+  readonly content: string;
+  readonly sessionId: string | null;
+  readonly streaming: boolean;
+  readonly wasStreaming: boolean;
+  readonly answerHost: boolean;
+}) {
+  const parts = useMemo(() => splitVisualizationProse(content), [content]);
+  return (
+    <div
+      className="board-assistant__content"
+      data-answer-host={answerHost ? "" : undefined}
+      data-column=""
+    >
+      {parts.map((part, index) => {
+        if (part.kind === "markdown") {
+          return (
+            <Markdown
+              key={`markdown:${index}`}
+              content={part.content}
+              streaming={streaming && index === parts.length - 1}
+              live={wasStreaming}
+              externalLinkFavicons
+              column
+              className="board-assistant__prose break-words"
+            />
+          );
+        }
+        if (sessionId === null) {
+          return (
+            <p
+              key={`visualization:${part.reference.ref}`}
+              className="text-fixed-label leading-[calc(1.25/0.875)] text-muted"
+            >
+              {part.reference.summary || "Visualization unavailable"}
+            </p>
+          );
+        }
+        return (
+          <Visualization
+            key={`visualization:${part.reference.ref}`}
+            sessionId={sessionId}
+            reference={part.reference}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 export const AssistantProse = memo(function AssistantProse({
   content,
   messageId,
   sessionId,
   streaming,
-  beingFixed
+  beingFixed,
+  splitBubbles = false,
+  entryMotion = false
 }: {
   readonly content: string;
   readonly messageId: string;
   readonly sessionId: string | null;
   readonly streaming: boolean;
   readonly beingFixed: boolean;
+  readonly splitBubbles?: boolean;
+  readonly entryMotion?: boolean;
 }) {
   const [wasStreaming, setWasStreaming] = useState(streaming);
   if (streaming && !wasStreaming) setWasStreaming(true);
-  const paced = usePacedText(content, streaming);
-  const parts = useMemo(() => splitVisualizationProse(paced), [paced]);
+  const paced = usePacedText(content, streaming && !splitBubbles);
+  const bubbles = useMemo(
+    () => (splitBubbles ? splitMarkdownBubbles(paced) : [paced]),
+    [splitBubbles, paced]
+  );
+  const [mountedBubbles] = useState(bubbles.length);
   const settled = streaming ? undefined : content;
   const host = useMemo(
     () =>
@@ -70,40 +136,35 @@ export const AssistantProse = memo(function AssistantProse({
   return (
     <AnswerBlockHostContext value={host}>
       <ImageGroup>
-        <div className="board-assistant__content" data-answer-host="" data-column="">
-          {parts.map((part, index) => {
-            if (part.kind === "markdown") {
-              return (
-                <Markdown
-                  key={`markdown:${index}`}
-                  content={part.content}
-                  streaming={streaming && index === parts.length - 1}
-                  live={wasStreaming}
-                  externalLinkFavicons
-                  column
-                  className="board-assistant__prose break-words"
-                />
-              );
-            }
-            if (sessionId === null) {
-              return (
-                <p
-                  key={`visualization:${part.reference.ref}`}
-                  className="text-fixed-label leading-[calc(1.25/0.875)] text-muted"
+        {splitBubbles ? (
+          <div data-answer-host="" className="w-full min-w-0">
+            <MessageContent kind="assistant">
+              {bubbles.map((block, index) => (
+                <Bubble
+                  key={`bubble:${index}`}
+                  kind="assistant"
+                  arrive={entryMotion && wasStreaming && index >= mountedBubbles}
                 >
-                  {part.reference.summary || "Visualization unavailable"}
-                </p>
-              );
-            }
-            return (
-              <Visualization
-                key={`visualization:${part.reference.ref}`}
-                sessionId={sessionId}
-                reference={part.reference}
-              />
-            );
-          })}
-        </div>
+                  <ProseBlock
+                    content={block}
+                    sessionId={sessionId}
+                    streaming={false}
+                    wasStreaming={false}
+                    answerHost={false}
+                  />
+                </Bubble>
+              ))}
+            </MessageContent>
+          </div>
+        ) : (
+          <ProseBlock
+            content={paced}
+            sessionId={sessionId}
+            streaming={streaming}
+            wasStreaming={wasStreaming}
+            answerHost
+          />
+        )}
       </ImageGroup>
     </AnswerBlockHostContext>
   );

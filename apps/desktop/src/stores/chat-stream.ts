@@ -56,16 +56,17 @@ export { LIVE_WORK_TAIL_ITEMS };
 
 const noEffects: readonly ServerEventEffect[] = [];
 const RUN_OUTPUT_TYPES: ReadonlySet<FramedChatProjectionEvent["type"]> = new Set([
-  "TEXT_MESSAGE_START",
-  "TEXT_MESSAGE_CONTENT",
   "REASONING_MESSAGE_START",
   "REASONING_MESSAGE_CONTENT",
   "TOOL_CALL_START"
 ]);
-const provesRunProgressed = (event: FramedChatProjectionEvent, runId: string | null) =>
-  isRunTerminalEvent(event) || event.type === "thinking"
-    ? event.run_id === runId
-    : RUN_OUTPUT_TYPES.has(event.type);
+const provesRunProgressed = (event: FramedChatProjectionEvent, runId: string | null) => {
+  if (isRunTerminalEvent(event) || event.type === "thinking") return event.run_id === runId;
+  if (event.type === "TEXT_MESSAGE_CONTENT") return event.delta.trim().length > 0;
+  if (event.type === "TEXT_MESSAGE_END")
+    return event.closure.kind === "complete" && event.closure.content.trim().length > 0;
+  return RUN_OUTPUT_TYPES.has(event.type);
+};
 const contextTokens = (context: ContextSize): number | null =>
   context.kind === CONTEXT_SIZE.measured ? context.input_tokens : null;
 

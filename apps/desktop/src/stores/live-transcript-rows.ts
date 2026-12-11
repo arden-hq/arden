@@ -89,7 +89,10 @@ export function withoutDiscarded(
   const next = new Map(messages);
   let touched = false;
   for (const [id, message] of messages) {
-    if (droppedRows.has(id)) {
+    if (
+      droppedRows.has(id) ||
+      (message.sourceMessageId !== null && droppedRows.has(message.sourceMessageId))
+    ) {
       next.delete(id);
       touched = true;
       continue;

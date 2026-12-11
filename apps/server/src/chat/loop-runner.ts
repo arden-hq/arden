@@ -1,6 +1,7 @@
 import { checkAnswerBlock, type BlockIssue, type CheckOptions } from "@arden-hq/answer-ui/check"
 import { ANSWER_UI_FENCE } from "@arden-hq/answer-ui/fence"
 import {
+  CACHE_TTL,
   CANONICAL_HISTORY_RESULT,
   MODEL_STREAM_ITEM_TAG,
   StopReason,
@@ -704,12 +705,51 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
       runId: input.runId,
       automationId: input.automationId
     })
+    const liveChat = input.interactiveChat === true
+    const sessionPool = config.sessionPool
+    const meteredStream = (stream: ModelProvider["stream"]): ModelProvider["stream"] =>
+      meter.stream(observe(stream))
+    const pooledOpenSession = (): ModelProvider["openSession"] => {
+      if (openSession === undefined) return undefined
+      if (!liveChat || sessionPool === undefined) {
+        return async () => {
+          const session = await openSession()
+          return { ...session, stream: meteredStream(session.stream) }
+        }
+      }
+      return async () => {
+        const lease = await sessionPool.acquire({
+          sessionId: input.sessionId,
+          provider: config.provider,
+          open: openSession
+        })
+        let streamFailed = false
+        const trackedStream: ModelProvider["stream"] = async function* (request) {
+          let completed = false
+          try {
+            yield* await lease.session.stream(request)
+            completed = true
+          } catch (cause) {
+            streamFailed = true
+            throw cause
+          } finally {
+            if (!completed) streamFailed = true
+          }
+        }
+        return {
+          stream: meteredStream(trackedStream),
+          close: () => lease.release({ reusable: !streamFailed && !input.signal.aborted })
+        }
+      }
+    }
+    const resolvedOpenSession = pooledOpenSession()
     const agent = makeAgent(
       {
         ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
         ...config.config,
         model: input.model,
         cacheScope: input.treeRootSessionId,
+        ...(liveChat ? { cacheTtl: CACHE_TTL.long } : {}),
         prepareCanonicalHistory: [
           async () => {
             await meter.admit()
@@ -787,15 +827,8 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
         ...config.agentOptions,
         provider: {
           ...config.provider,
-          stream: meter.stream(observe(config.provider.stream)),
-          ...(openSession === undefined
-            ? {}
-            : {
-                openSession: async () => {
-                  const session = await openSession()
-                  return { ...session, stream: meter.stream(observe(session.stream)) }
-                }
-              })
+          stream: meteredStream(config.provider.stream),
+          ...(resolvedOpenSession === undefined ? {} : { openSession: resolvedOpenSession })
         },
         toolset,
         hooks: {

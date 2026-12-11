@@ -130,31 +130,55 @@ const mixed = (
       })
     return host
   }
-  const openSession = host?.openSession
+  const hasSessionCapable =
+    host?.openSession !== undefined ||
+    [...served.values()].some((provider) => provider.openSession !== undefined)
   return {
     protocolVersion: MODEL_PROVIDER_PROTOCOL,
     capabilities: (model) => resolveModelCapabilities({ provider: pick(model), model }),
     stream: (request) => pick(request.model).stream(request),
-    ...(openSession === undefined || host === undefined
+    ...(!hasSessionCapable
       ? {}
       : {
           openSession: (): ModelProviderSession => {
-            let opened: Promise<ModelProviderSession> | undefined
-            const hostSession = async (): Promise<ModelProviderSession> => {
-              opened ??= Promise.resolve(openSession()).then(
-                (session) => session ?? { stream: host.stream, close: () => undefined }
-              )
-              return opened
+            const sessions = new Map<ModelProvider, Promise<ModelProviderSession>>()
+            const sessionFor = (target: ModelProvider): Promise<ModelProviderSession> => {
+              const existing = sessions.get(target)
+              if (existing !== undefined) return existing
+              const open = target.openSession
+              const created =
+                open === undefined
+                  ? Promise.resolve<ModelProviderSession>({
+                      stream: target.stream,
+                      close: () => undefined
+                    })
+                  : Promise.resolve(open()).then(
+                      (session) => session ?? { stream: target.stream, close: () => undefined }
+                    )
+              sessions.set(target, created)
+              return created
             }
             return {
-              stream: (request) =>
-                served.has(request.model)
-                  ? pick(request.model).stream(request)
-                  : (async function* () {
-                      yield* await (await hostSession()).stream(request)
-                    })(),
+              stream: async function* (request) {
+                const target = pick(request.model)
+                if (target.openSession === undefined) {
+                  yield* await target.stream(request)
+                  return
+                }
+                const session = await sessionFor(target)
+                yield* await session.stream(request)
+              },
               close: async () => {
-                if (opened !== undefined) await (await opened).close()
+                const opened = [...sessions.values()]
+                sessions.clear()
+                await Promise.all(
+                  opened.map((pending) =>
+                    pending.then(
+                      (session) => session.close(),
+                      () => undefined
+                    )
+                  )
+                )
               }
             }
           }

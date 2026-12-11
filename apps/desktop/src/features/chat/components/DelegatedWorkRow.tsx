@@ -24,7 +24,7 @@ export function DelegatedWorkRow({
       reading: false,
       call: null,
       thinking: false,
-      answering: false
+      answer: "none"
     }
   });
   const turnId = useStore((state) =>

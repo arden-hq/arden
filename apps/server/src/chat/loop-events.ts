@@ -24,6 +24,7 @@ import {
 } from "@arden-hq/protocol/chat"
 import { isRecord } from "@arden-hq/std/json"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { makeTextBubbleBuffer } from "./text-bubbles.js"
 
 type ToolStarted = Extract<AgentEvent, { readonly _tag: "ToolStarted" }>
 type ToolCompleted = Extract<AgentEvent, { readonly _tag: "ToolCompleted" }>
@@ -189,6 +190,7 @@ export const coalesceEventBatches = (
 
 export interface LoopEventMapper {
   readonly map: (event: AgentEvent) => ReadonlyArray<ChatEventBatch>
+  readonly flushPending: () => ReadonlyArray<ChatEventBatch>
   readonly finalText: (messageId: string | null, content: string) => ReadonlyArray<ChatEventBatch>
   readonly hasEnded: (messageId: string | null) => boolean
   readonly superseded: (finish: RunFinish) => ReadonlyArray<string>
@@ -244,59 +246,90 @@ export const terminalTextAnchor = (messages: ReadonlyArray<TerminalCandidate>): 
   )
 }
 
+export interface LoopEventMapperOptions {
+  readonly bufferBubbles?: boolean
+}
+
 export const makeLoopEventMapper = (
   assistantMessageId: string,
   runId: string,
-  priorSuperseded: ReadonlyArray<string> = []
+  priorSuperseded: ReadonlyArray<string> = [],
+  options?: LoopEventMapperOptions
 ): LoopEventMapper => {
   const startedTextIds = new Set([assistantMessageId])
+  const textRecordIds = new Map<string, string>()
   const endedTextIds = new Set<string>()
   const endedTextOrder: Array<string> = []
   const currentText = new Map<string, string>()
   const currentReasoning = new Map<string, string>()
   const supersededIds: Array<string> = [...priorSuperseded]
+  const bubbles = options?.bufferBubbles === true ? makeTextBubbleBuffer() : undefined
 
   const textId = (messageId: string | null): string => messageId ?? assistantMessageId
-  const textStart = (messageId: string, recordId = messageId): ChatProjectionEvent | null => {
+  const textStart = (messageId: string, recordId?: string): ChatProjectionEvent | null => {
     if (startedTextIds.has(messageId)) return null
     startedTextIds.add(messageId)
     return {
       type: "TEXT_MESSAGE_START",
       message_id: messageId,
-      record: { kind: STREAM_RECORD.part, record_id: recordId },
+      record: {
+        kind: STREAM_RECORD.part,
+        record_id: recordId ?? textRecordIds.get(messageId) ?? messageId
+      },
       role: ROLE.assistant
     }
   }
   const textContent = (messageId: string, content: string): ReadonlyArray<ChatEventBatch> => {
     if (content.length === 0) return []
     currentText.set(messageId, (currentText.get(messageId) ?? "") + content)
-    const start = textStart(messageId)
-    return [
-      [
+    const chunks = bubbles === undefined ? [content] : bubbles.push(messageId, content)
+    if (chunks.length === 0) return []
+    const batches: Array<ChatEventBatch> = []
+    for (const chunk of chunks) {
+      const start = textStart(messageId)
+      batches.push([
         ...(start === null ? [] : [start]),
         {
           type: "TEXT_MESSAGE_CONTENT",
           message_id: messageId,
-          delta: content
+          delta: chunk
         }
-      ]
-    ]
+      ])
+    }
+    return batches
   }
 
   const map = (event: AgentEvent): ReadonlyArray<ChatEventBatch> => {
     switch (event._tag) {
       case AGENT_EVENT_TAG.textStarted: {
-        const start = textStart(textId(event.message_id), event.record_id)
+        const messageId = textId(event.message_id)
+        if (bubbles !== undefined) {
+          textRecordIds.set(messageId, event.record_id)
+          return []
+        }
+        const start = textStart(messageId, event.record_id)
         return start === null ? [] : [[start]]
       }
       case AGENT_EVENT_TAG.textEnded: {
         const messageId = textId(event.message_id)
+        const pending = bubbles?.flush(messageId) ?? ""
         if (event.content.length === 0 && (currentText.get(messageId) ?? "").length === 0) return []
         if (!endedTextIds.has(messageId)) endedTextOrder.push(messageId)
         endedTextIds.add(messageId)
         currentText.set(messageId, event.content)
+        const start = pending.length > 0 || event.content.length > 0 ? textStart(messageId) : null
         return [
           [
+            ...(start === null ? [] : [start]),
+            ...(pending.length > 0
+              ? [
+                  {
+                    type: "TEXT_MESSAGE_CONTENT" as const,
+                    message_id: messageId,
+                    delta: pending
+                  }
+                ]
+              : []),
             {
               type: "TEXT_MESSAGE_END",
               message_id: messageId,
@@ -372,6 +405,8 @@ export const makeLoopEventMapper = (
         ]
       case AGENT_EVENT_TAG.modelResponseReset: {
         for (const sourceId of event.message_ids) {
+          bubbles?.reset(sourceId)
+          textRecordIds.delete(sourceId)
           startedTextIds.delete(sourceId)
           endedTextIds.delete(sourceId)
           currentText.delete(sourceId)
@@ -424,11 +459,30 @@ export const makeLoopEventMapper = (
     }
   }
 
+  const flushPending = (): ReadonlyArray<ChatEventBatch> => {
+    if (bubbles === undefined) return []
+    const batches: Array<ChatEventBatch> = []
+    for (const { messageId, delta } of bubbles.flushAll()) {
+      const start = textStart(messageId)
+      batches.push([
+        ...(start === null ? [] : [start]),
+        {
+          type: "TEXT_MESSAGE_CONTENT",
+          message_id: messageId,
+          delta
+        }
+      ])
+    }
+    return batches
+  }
+
   return {
     map,
+    flushPending,
     finalText: (sourceId, content) => {
       if (content.length === 0) return []
       const messageId = textId(sourceId)
+      bubbles?.flush(messageId)
       const turnStart = endedTextOrder.indexOf(messageId)
       const turnIds = turnStart < 0 ? [] : endedTextOrder.slice(turnStart)
       const streamed = turnIds.map((id) => currentText.get(id) ?? "").join("")

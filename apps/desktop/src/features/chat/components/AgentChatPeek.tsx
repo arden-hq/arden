@@ -184,10 +184,10 @@ function AgentChatPeekContent({ peek }: { peek: AgentChatPeekState }) {
   }, [selection?.semanticEvents]);
   useConversationReadMarker(sessionId, terminalEventKey);
 
-  const { replies, answering, reasoning } = useMemo(
+  const { replies, answer, reasoning } = useMemo(
     () =>
       selection === undefined
-        ? { replies: [], answering: false, reasoning: undefined }
+        ? { replies: [], answering: false, answer: "none" as const, reasoning: undefined }
         : agentChatTranscript(selection),
     [selection]
   );
@@ -201,24 +201,30 @@ function AgentChatPeekContent({ peek }: { peek: AgentChatPeekState }) {
   const liveRunId =
     sync?.phase === "live" && selection?.run.kind === "running" ? selection.run.runId : undefined;
   const liveFacts = useMemo(() => {
-    const ongoing = ongoingTopLevelCall(liveSegment?.trace ?? []);
-    const compaction = selection?.semanticEvents.findLast(
-      (e) =>
-        (e.type === "compaction_started" || e.type === "compaction_finished") &&
-        e.run_id === liveRunId
-    );
+    let ongoing: ReturnType<typeof ongoingTopLevelCall> = null;
+    if (liveStands) {
+      for (let index = replies.length - 1; index >= 0; index -= 1) {
+        const reply = replies[index];
+        if (reply?.role !== PEEK_ROLE.assistant) continue;
+        const found = ongoingTopLevelCall(reply.trace ?? []);
+        if (found !== null) {
+          ongoing = found;
+          break;
+        }
+      }
+    }
     return {
       control:
         resolvedRun.control.kind === "none"
-          ? compactingControl(compaction?.type === "compaction_started")
+          ? compactingControl(selection?.compacting === true)
           : resolvedRun.control,
       reading: selection !== undefined && selectReadingMessage(selection),
       work: ongoing !== null ? "tool" : "model",
       call: ongoing,
       thinking: reasoning !== undefined,
-      answering
+      answer
     } satisfies LiveFacts;
-  }, [liveRunId, liveSegment, resolvedRun, reasoning, selection, answering]);
+  }, [liveStands, replies, resolvedRun, reasoning, selection, answer]);
   const liveActivity = useSessionLiveStatus({
     sessionId,
     runId: liveRunId ?? null,

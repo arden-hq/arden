@@ -21,6 +21,7 @@ import {
 import { ModelStore } from "../src/persistence/models/store.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
+import { anthropicServiceTiers } from "../src/providers/anthropic/route.js"
 import { openAiServiceTiers } from "../src/providers/openai-api/route.js"
 import { sqlitePersistenceLayer, withTempDatabaseFile } from "./fixtures/temp-database.js"
 
@@ -261,5 +262,14 @@ describe("model service tier settings", () => {
         )
       )
     )
+  })
+
+  it("declares fast service tier for Anthropic Opus 4.6 and Opus 5+ only", () => {
+    expect(anthropicServiceTiers("claude-opus-4-6")).toEqual(["standard", "fast"])
+    expect(anthropicServiceTiers("claude-opus-5-5")).toEqual(["standard", "fast"])
+    expect(anthropicServiceTiers("claude-opus-4-7")).toEqual([])
+    expect(anthropicServiceTiers("claude-opus-4-5")).toEqual([])
+    expect(anthropicServiceTiers("claude-sonnet-4-6")).toEqual([])
+    expect(anthropicServiceTiers("claude-haiku-4-5")).toEqual([])
   })
 })

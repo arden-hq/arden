@@ -120,7 +120,11 @@ export function liveTurnPhase({
   readonly currentTurnId: string | null;
   readonly segments: readonly MessageSegment[];
   readonly transcriptDisplay: ReadonlyMap<string, TranscriptDisplayMeta>;
-}): { readonly itemIds: readonly string[]; readonly answering: boolean } | null {
+}): {
+  readonly itemIds: readonly string[];
+  readonly answering: boolean;
+  readonly answerId: string | null;
+} | null {
   if (!running || currentTurnId === null) return null;
   const segment = segments.find((item) => item.turnId === currentTurnId);
   if (!segment) return null;
@@ -130,10 +134,16 @@ export function liveTurnPhase({
     ended: false,
     answered: answerId !== null
   }).at(-1);
-  return phase
-    ? {
-        itemIds: phase.itemIds,
-        answering: phase.entries.some((entry) => entry.kind === "message" && entry.id === answerId)
-      }
-    : null;
+  if (!phase) return null;
+  const lastEntry = phase.entries.at(-1);
+  const lastMeta = lastEntry?.kind === "message" ? rowOf(lastEntry.id) : undefined;
+  const answering =
+    lastEntry?.kind === "message" &&
+    lastMeta?.hasAssistantText === true &&
+    lastMeta.assistantPhase !== "commentary";
+  return {
+    itemIds: phase.itemIds,
+    answering,
+    answerId: answering ? lastEntry.id : null
+  };
 }

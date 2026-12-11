@@ -404,6 +404,7 @@ const prepare = async (run: Run, contextOverflow = false): Promise<StepView> => 
       ...(config.reasoningEffort === undefined ? {} : { reasoningEffort: config.reasoningEffort }),
       ...(config.serviceTier === undefined ? {} : { serviceTier: config.serviceTier }),
       ...(config.cacheScope === undefined ? {} : { cacheScope: config.cacheScope }),
+      ...(config.cacheTtl === undefined ? {} : { cacheTtl: config.cacheTtl }),
       ...(run.responseFormat === null ? {} : { responseFormat: run.responseFormat }),
       previousResponse: state.lastResponse
     },

@@ -36,6 +36,29 @@ const COMPACTION_CLEARED_TYPES: ReadonlySet<FramedChatProjectionEvent["type"]> =
   "REASONING_MESSAGE_END",
   "TOOL_CALL_START"
 ]);
+function clearsCompaction(event: FramedChatProjectionEvent): boolean {
+  return (
+    event.type === "compaction_finished" ||
+    COMPACTION_CLEARED_TYPES.has(event.type) ||
+    isRunTerminalEvent(event) ||
+    event.type === "thinking"
+  );
+}
+function filterResetHeldEvents(
+  held: ReadonlyArray<FramedChatProjectionEvent>,
+  messageIds: ReadonlyArray<string>,
+  toolCallIds: ReadonlyArray<string>
+): FramedChatProjectionEvent[] {
+  const droppedMsgs = new Set(messageIds);
+  const droppedTools = new Set(toolCallIds);
+  return held.filter((item) => {
+    if ("message_id" in item && typeof item.message_id === "string")
+      return !droppedMsgs.has(item.message_id);
+    if ("tool_call_id" in item && typeof item.tool_call_id === "string")
+      return !droppedTools.has(item.tool_call_id);
+    return true;
+  });
+}
 const SNAPSHOT_SEMANTIC_TYPES: ReadonlySet<FramedChatProjectionEvent["type"]> = new Set([
   "RUN_FINISHED",
   "run_cancelled",
@@ -121,6 +144,7 @@ export function selectSessionDocument(
     activeActivityId: content.live.activeActivityId,
     answerRetry: content.answerRetry,
     semanticEvents: content.semanticEvents,
+    compacting: content.compacting,
     readingMessage: document.run.kind === "running" && content.readingRunId === document.run.runId,
     run: document.run,
     throughSequence: content.throughSequence
@@ -306,8 +330,10 @@ function applySessionDocumentEventsInternal(
       : prevAnswerRetry;
 
     const flushHeld = () => {
-      if (!redrawsForRetry(prevAnswerRetry, answerRetry) || heldRetryEvents.length === 0) return;
+      if (!redrawsForRetry(prevAnswerRetry, answerRetry)) return;
       const replaces = answerRetry?.state === "replaced";
+      if (!replaces) batch.clearBeingFixed();
+      if (heldRetryEvents.length === 0) return;
       for (const held of heldRetryEvents) batch.apply(held, { replacesAnswer: replaces });
       mutableHeldRetryEvents = [];
       heldRetryEvents = mutableHeldRetryEvents;
@@ -324,6 +350,14 @@ function applySessionDocumentEventsInternal(
         batch.discardMessages(event.message_ids);
         flushHeld();
       }
+    } else if (event.type === "model_response_reset" && answerRetry?.state === "retrying") {
+      mutableHeldRetryEvents = filterResetHeldEvents(
+        heldRetryEvents,
+        event.message_ids,
+        event.tool_call_ids
+      );
+      heldRetryEvents = mutableHeldRetryEvents;
+      batch.apply(event, { replacesAnswer: false });
     } else if (holdsLiveEvent(answerRetry, event)) {
       if (mutableHeldRetryEvents === undefined) {
         mutableHeldRetryEvents = [...heldRetryEvents, event];
@@ -346,13 +380,7 @@ function applySessionDocumentEventsInternal(
     }
 
     if (event.type === "compaction_started") compacting = true;
-    else if (
-      event.type === "compaction_finished" ||
-      COMPACTION_CLEARED_TYPES.has(event.type) ||
-      isRunTerminalEvent(event) ||
-      event.type === "thinking"
-    )
-      compacting = false;
+    else if (clearsCompaction(event)) compacting = false;
 
     const startedRow = event.type === "RUN_STARTED" ? batch.getMessage(event.turn_id) : undefined;
     if (startedRow?.role === UI_ROLE.user && startedRow.turnShell === true)
