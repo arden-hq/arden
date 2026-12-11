@@ -87,10 +87,8 @@ const effortFor = (
 
 const serviceTierFor = (
   s: PersistedModelSettings,
-  defaults: PersistedModelSettings,
   id: string | null
-): ElevatedServiceTier | null =>
-  id === null ? null : (s.modelServiceTiers[id] ?? defaults.modelServiceTiers[id] ?? null)
+): ElevatedServiceTier | null => (id === null ? null : (s.modelServiceTiers[id] ?? null))
 
 const defaultEffortFor = (
   model: ModelDefinition,
@@ -191,11 +189,11 @@ export const snapshot = (
   defaults: PersistedModelSettings
 ): ModelSettingsSnapshot => {
   const effectiveEfforts = { ...defaults.modelReasoningEfforts, ...stored.modelReasoningEfforts }
-  const effectiveTiers = { ...defaults.modelServiceTiers, ...stored.modelServiceTiers }
+  const effectiveTiers = { ...stored.modelServiceTiers }
   const chat = assign(
     stored.chatModelId,
     effortFor(stored, defaults, stored.chatModelId),
-    serviceTierFor(stored, defaults, stored.chatModelId)
+    serviceTierFor(stored, stored.chatModelId)
   )
   const entries = Object.entries(effectiveEfforts)
   const tierEntries = Object.entries(effectiveTiers)
@@ -324,11 +322,7 @@ export const selectModel = (
 ): Result.Result<ModelAssignment, SettingsFault> => {
   const modelId = override ?? stored.chatModelId
   return resolveAssign(
-    assign(
-      modelId,
-      effortFor(stored, runtime.defaults, modelId),
-      serviceTierFor(stored, runtime.defaults, modelId)
-    ),
+    assign(modelId, effortFor(stored, runtime.defaults, modelId), serviceTierFor(stored, modelId)),
     runtime
   )
 }

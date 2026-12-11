@@ -178,6 +178,7 @@ describe("model service tier settings", () => {
   })
 
   it("infers OpenAI API service tiers per model family", () => {
+    expect(openAiServiceTiers("gpt-6.3-astra")).toEqual(["standard", "fast", "ultrafast"])
     expect(openAiServiceTiers("gpt-6.2-sol")).toEqual(["standard", "fast", "ultrafast"])
     expect(openAiServiceTiers("gpt-6.2-astra")).toEqual(["standard", "fast", "ultrafast"])
     expect(openAiServiceTiers("gpt-6.1-sol")).toEqual(["standard", "fast", "ultrafast"])
@@ -262,6 +263,79 @@ describe("model service tier settings", () => {
         )
       )
     )
+  })
+
+  it("allows overriding a fast-by-default chat model back to standard and restoring defaults", () => {
+    const fastHost: ModelHost = {
+      ...HOST,
+      defaults: {
+        ...HOST.defaults,
+        serviceTiers: { "openai-codex/gpt-6.2-sol": "fast" },
+        roles: {
+          ...HOST.defaults.roles,
+          aside: {
+            modelId: "openai-codex/gpt-6.2-sol",
+            reasoningEffort: null,
+            serviceTier: "fast"
+          }
+        }
+      }
+    }
+    const runtime = makeSettingsRuntime(fastHost)
+    expect(snapshot(runtime.defaults, runtime.defaults).atDefaults).toEqual({
+      chat: true,
+      roles: true
+    })
+    expect(selectModel(runtime.defaults, null, runtime)).toEqual(
+      Result.succeed({
+        modelId: "openai-codex/gpt-6.2-sol",
+        reasoningEffort: "medium",
+        serviceTier: "fast"
+      })
+    )
+    expect(selectRole(runtime.defaults, "aside", runtime)).toEqual(
+      Result.succeed({
+        modelId: "openai-codex/gpt-6.2-sol",
+        reasoningEffort: "medium",
+        serviceTier: "fast"
+      })
+    )
+
+    const standard = applyPatch(
+      runtime.defaults,
+      [
+        {
+          kind: MODEL_SETTINGS_CHANGE.modelServiceTier,
+          modelId: "openai-codex/gpt-6.2-sol",
+          serviceTier: { kind: SERVICE_TIER_TARGET.default }
+        }
+      ],
+      runtime
+    )
+    expect(Result.isSuccess(standard)).toBe(true)
+    if (Result.isFailure(standard)) return
+
+    expect(selectModel(standard.success, null, runtime)).toEqual(
+      Result.succeed({
+        modelId: "openai-codex/gpt-6.2-sol",
+        reasoningEffort: "medium",
+        serviceTier: null
+      })
+    )
+    expect(snapshot(standard.success, runtime.defaults).atDefaults).toEqual({
+      chat: false,
+      roles: true
+    })
+
+    const restored = resetScope(standard.success, runtime.defaults, MODEL_RESET_SCOPE.chat)
+    expect(selectModel(restored, null, runtime)).toEqual(
+      Result.succeed({
+        modelId: "openai-codex/gpt-6.2-sol",
+        reasoningEffort: "medium",
+        serviceTier: "fast"
+      })
+    )
+    expect(snapshot(restored, runtime.defaults).atDefaults).toEqual({ chat: true, roles: true })
   })
 
   it("declares fast service tier for Anthropic Opus 4.6 and Opus 5+ only", () => {

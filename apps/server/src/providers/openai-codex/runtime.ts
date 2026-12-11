@@ -8,7 +8,12 @@ import {
 } from "@arden-hq/loop"
 import { HttpStatusError, retrying } from "@arden-hq/loop/provider-kit"
 import { parseJsonBody } from "@arden-hq/protocol/common"
-import { SERVICE_TIER, type ServiceTier } from "@arden-hq/protocol/models"
+import {
+  ELEVATED_SERVICE_TIER,
+  SERVICE_TIER,
+  type ElevatedServiceTier,
+  type ServiceTier
+} from "@arden-hq/protocol/models"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { retryAfterHints } from "@arden-hq/std/retry"
 import { NodeHttpClient } from "@effect/platform-node"
@@ -55,8 +60,22 @@ const STARTUP_MAX_ATTEMPTS = 3
 const WINDOWS = ["primary", "secondary"] as const
 const HISTORY_MS = 8 * 24 * 3_600_000
 const HISTORY_LIMIT = 2_000
-const CHAT_MODEL_PREFERENCE = ["gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-sol", "gpt-5.5"] as const
+const CHAT_MODEL_PREFERENCE = [
+  "gpt-6.3-astra",
+  "gpt-6.2-sol",
+  "gpt-6.1-sol",
+  "gpt-6-sol",
+  "gpt-5.5"
+] as const
+const BACKGROUND_MODEL_PREFERENCE = [
+  "gpt-6.3-sol",
+  "gpt-6.2-sol",
+  "gpt-6.1-sol",
+  "gpt-6-sol",
+  "gpt-5.5"
+] as const
 const HELPER_MODEL_PREFERENCE = [
+  "gpt-6.3-luna",
   "gpt-6.2-luna",
   "gpt-6.1-luna",
   "gpt-6-luna",
@@ -455,6 +474,10 @@ const codexServiceTiers = (raw: Readonly<Record<string, unknown>>): ReadonlyArra
   ]
 }
 
+const SUPPORTED_CODEX_EFFORTS: ReadonlySet<string> = new Set(
+  Object.values(REASONING_EFFORT).filter((effort) => effort !== REASONING_EFFORT.ultra)
+)
+
 const decodeCatalog = (payload: unknown): ReadonlyArray<CatalogModel> => {
   if (!Predicate.isObject(payload) || !Array.isArray(payload.models))
     throw new Error("Invalid Codex model catalog")
@@ -480,7 +503,7 @@ const decodeCatalog = (payload: unknown): ReadonlyArray<CatalogModel> => {
         Predicate.isObject(level) && nonEmpty(level.effort) ? [level.effort] : []
       )
       .filter(
-        (effort, index, all) => all.indexOf(effort) === index && effort !== REASONING_EFFORT.ultra
+        (effort, index, all) => all.indexOf(effort) === index && SUPPORTED_CODEX_EFFORTS.has(effort)
       )
     const advertisedDefault =
       nonEmpty(raw.default_reasoning_level) && efforts.includes(raw.default_reasoning_level)
@@ -599,7 +622,13 @@ const makeHost = (catalog: ReadonlyArray<CatalogModel>): ModelHost => {
   const pick = (slugs: ReadonlyArray<string>): string | null =>
     slugs.map(modelId).find((id) => ids.has(id)) ?? first
   const chat = pick(CHAT_MODEL_PREFERENCE)
+  const background = pick(BACKGROUND_MODEL_PREFERENCE)
   const small = pick(HELPER_MODEL_PREFERENCE)
+  const chatModel = chat === null ? undefined : models.find((model) => model.id === chat)
+  const chatServiceTier: ElevatedServiceTier | null =
+    chatModel?.serviceTiers?.includes(ELEVATED_SERVICE_TIER.fast) === true
+      ? ELEVATED_SERVICE_TIER.fast
+      : null
   return {
     models,
     defaults: {
@@ -609,10 +638,13 @@ const makeHost = (catalog: ReadonlyArray<CatalogModel>): ModelHost => {
           m.defaultEffort === null ? [] : [[modelId(m.slug), m.defaultEffort]]
         )
       ),
+      ...(chat !== null && chatServiceTier !== null
+        ? { serviceTiers: { [chat]: chatServiceTier } }
+        : {}),
       roles: {
-        background: { modelId: chat, reasoningEffort: null, serviceTier: null },
+        background: { modelId: background, reasoningEffort: null, serviceTier: null },
         helper: { modelId: small, reasoningEffort: null, serviceTier: null },
-        aside: { modelId: null, reasoningEffort: null, serviceTier: null }
+        aside: { modelId: chat, reasoningEffort: null, serviceTier: chatServiceTier }
       }
     }
   }

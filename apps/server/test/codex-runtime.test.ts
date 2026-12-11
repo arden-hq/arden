@@ -86,6 +86,90 @@ describe("makeOpenAiCodexRuntime startup retries", () => {
     expect(runtime).toBeNull()
   })
 
+  it("defaults chat and aside to gpt-6.3-astra fast, background to sol, and helper to luna", async () => {
+    const body = JSON.stringify({
+      models: [
+        {
+          slug: "gpt-6.3-astra",
+          display_name: "GPT-6.3 Astra",
+          visibility: "list",
+          context_window: 256_000,
+          default_reasoning_level: "medium",
+          supported_reasoning_levels: [
+            { effort: "low" },
+            { effort: "medium" },
+            { effort: "high" },
+            { effort: "xhigh" },
+            { effort: "max" },
+            { effort: "ultra" },
+            { effort: "persistent" }
+          ],
+          service_tiers: [{ id: "priority", name: "Fast" }]
+        },
+        {
+          slug: "gpt-6.2-sol",
+          display_name: "GPT-6.2 Sol",
+          visibility: "list",
+          context_window: 256_000,
+          default_reasoning_level: "medium",
+          supported_reasoning_levels: [{ effort: "medium" }, { effort: "high" }],
+          service_tiers: [
+            { id: "priority", name: "Fast" },
+            { id: "ultrafast", name: "Ultrafast" }
+          ]
+        },
+        {
+          slug: "gpt-6.2-luna",
+          display_name: "GPT-6.2 Luna",
+          visibility: "list",
+          context_window: 256_000,
+          default_reasoning_level: "medium",
+          supported_reasoning_levels: [{ effort: "medium" }],
+          service_tiers: [{ id: "priority", name: "Fast" }]
+        }
+      ]
+    })
+    const runtime = await makeOpenAiCodexRuntime({
+      credentials: CREDENTIALS,
+      initialCredential: CREDENTIAL,
+      resolveClientVersion: async () => "0.174.0",
+      httpGet: async () => new Response(body, { status: 200 })
+    })
+    expect(runtime?.modelHost.models[0]?.reasoningEfforts).toEqual([
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ])
+    expect(runtime?.modelHost.defaults).toEqual({
+      chatModelId: "openai-codex/gpt-6.3-astra",
+      reasoningEfforts: {
+        "openai-codex/gpt-6.3-astra": "medium",
+        "openai-codex/gpt-6.2-sol": "medium",
+        "openai-codex/gpt-6.2-luna": "medium"
+      },
+      serviceTiers: { "openai-codex/gpt-6.3-astra": "fast" },
+      roles: {
+        background: {
+          modelId: "openai-codex/gpt-6.2-sol",
+          reasoningEffort: null,
+          serviceTier: null
+        },
+        helper: {
+          modelId: "openai-codex/gpt-6.2-luna",
+          reasoningEffort: null,
+          serviceTier: null
+        },
+        aside: {
+          modelId: "openai-codex/gpt-6.3-astra",
+          reasoningEffort: null,
+          serviceTier: "fast"
+        }
+      }
+    })
+  })
+
   it("parses Codex service_tiers into model serviceTiers", async () => {
     const body = JSON.stringify({
       models: [
@@ -276,6 +360,33 @@ describe("makeOpenAiCodexRuntime startup retries", () => {
         }
       })
       expect(cached).toBe("0.180.0")
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it("picks the newer client version between npm and models_cache.json", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "codex-version-newer-"))
+    try {
+      const codexCachePath = join(dir, "models_cache.json")
+      const fallbackCachePath = join(dir, "codex-client-version.json")
+      await writeFile(codexCachePath, JSON.stringify({ client_version: "0.174.0" }))
+      const fromNpm = await resolveCodexClientVersion({
+        codexCachePath,
+        fallbackCachePath,
+        startupGet: async () =>
+          new Response(JSON.stringify({ version: "0.177.1" }), { status: 200 })
+      })
+      expect(fromNpm).toBe("0.177.1")
+
+      await writeFile(codexCachePath, JSON.stringify({ client_version: "0.178.0" }))
+      const fromCodexCache = await resolveCodexClientVersion({
+        codexCachePath,
+        fallbackCachePath,
+        startupGet: async () =>
+          new Response(JSON.stringify({ version: "0.177.1" }), { status: 200 })
+      })
+      expect(fromCodexCache).toBe("0.178.0")
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

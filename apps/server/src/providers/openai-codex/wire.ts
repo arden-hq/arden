@@ -190,28 +190,61 @@ const persistCachedVersion = async (filePath: string, version: string): Promise<
   }
 }
 
+const parseSemver = (
+  version: string
+): {
+  readonly core: readonly [number, number, number]
+  readonly prerelease: string | undefined
+} => {
+  const dash = version.indexOf("-")
+  const corePart = dash === -1 ? version : version.slice(0, dash)
+  const [major, minor, patch] = corePart.split(".").map(Number)
+  return {
+    core: [major ?? 0, minor ?? 0, patch ?? 0],
+    prerelease: dash === -1 ? undefined : version.slice(dash + 1)
+  }
+}
+
+const newerVersion = (left: string | undefined, right: string | undefined): string | undefined => {
+  if (left === undefined) return right
+  if (right === undefined) return left
+  const a = parseSemver(left)
+  const b = parseSemver(right)
+  for (let i = 0; i < 3; i += 1) {
+    const diff = (a.core[i] ?? 0) - (b.core[i] ?? 0)
+    if (diff !== 0) return diff > 0 ? left : right
+  }
+  if (a.prerelease === undefined && b.prerelease !== undefined) return left
+  if (a.prerelease !== undefined && b.prerelease === undefined) return right
+  if (a.prerelease !== undefined && b.prerelease !== undefined && a.prerelease !== b.prerelease) {
+    return a.prerelease.localeCompare(b.prerelease) >= 0 ? left : right
+  }
+  return left
+}
+
 export const resolveCodexClientVersion = async (options: {
   readonly startupGet: (url: string) => Promise<Response>
   readonly codexCachePath?: string
   readonly fallbackCachePath?: string
 }): Promise<string> => {
   const codexCachePath = options.codexCachePath ?? join(codexHome(), "models_cache.json")
-  const codexVersion = await readCachedVersion(codexCachePath)
-  if (codexVersion !== undefined) return codexVersion
   const fallbackCachePath = options.fallbackCachePath ?? join(ardenCliDir(), VERSION_CACHE_FILE)
+  const codexVersion = await readCachedVersion(codexCachePath).catch(() => undefined)
   try {
     const response = await options.startupGet("https://registry.npmjs.org/@openai/codex/latest")
     if (!response.ok) {
       throw new Error(`Could not discover Codex client version (HTTP ${response.status})`)
     }
-    const version = Schema.decodeUnknownSync(PackageVersionSchema)(
+    const npmVersion = Schema.decodeUnknownSync(PackageVersionSchema)(
       await parseJsonBody(response)
     ).version
-    await persistCachedVersion(fallbackCachePath, version)
-    return version
+    const chosen = newerVersion(npmVersion, codexVersion) ?? npmVersion
+    await persistCachedVersion(fallbackCachePath, chosen)
+    return chosen
   } catch (cause: unknown) {
     const fallbackVersion = await readCachedVersion(fallbackCachePath).catch(() => undefined)
-    if (fallbackVersion !== undefined) return fallbackVersion
+    const cached = newerVersion(codexVersion, fallbackVersion)
+    if (cached !== undefined) return cached
     throw cause
   }
 }
