@@ -11,37 +11,31 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-test("splitMarkdownBubbles preserves indented code, display math, tables with hr, headings, and loose lists", async () => {
-  const { splitMarkdownBubbles } = await import("@arden-hq/protocol/chat");
+test("splitMarkdownBubbles and stripBubbleBreaks split only on standalone <bubble/> outside code fences", async () => {
+  const { splitMarkdownBubbles, stripBubbleBreaks } = await import("@arden-hq/protocol/chat");
 
-  expect(splitMarkdownBubbles("Lead summary.\n\n- Point A\n- Point B\n\nClosing note.")).toEqual([
-    "Lead summary.",
-    "- Point A\n- Point B",
-    "Closing note."
-  ]);
+  const structuredReport =
+    "## Summary\n\nParagraph one.\n\n- Point A\n- Point B\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\nClosing note.";
+  expect(splitMarkdownBubbles(structuredReport)).toEqual([structuredReport]);
 
   expect(
-    splitMarkdownBubbles("## Heading\n\nBody under heading.\n\nSecond paragraph.")
-  ).toEqual(["## Heading\n\nBody under heading.", "Second paragraph."]);
+    splitMarkdownBubbles("Direct answer.\n<bubble/>\n- Point A\n- Point B\n\n<bubble/>\nFollow-up?")
+  ).toEqual(["Direct answer.", "- Point A\n- Point B", "Follow-up?"]);
 
   expect(
-    splitMarkdownBubbles("Intro.\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\n\nOutro.")
-  ).toEqual(["Intro.", "```ts\nconst a = 1;\n\nconst b = 2;\n```", "Outro."]);
+    splitMarkdownBubbles("Example:\n```html\n<bubble/>\n```\n<bubble/>\nSecond bubble.")
+  ).toEqual(["Example:\n```html\n<bubble/>\n```", "Second bubble."]);
 
-  expect(splitMarkdownBubbles("    const indented = 1;\n\nAfter.")).toEqual([
-    "    const indented = 1;",
-    "After."
-  ]);
+  expect(splitMarkdownBubbles("<bubble/>\n\nOnly bubble.\n<bubble/>")).toEqual(["Only bubble."]);
+  expect(splitMarkdownBubbles("<bubble/>\n")).toEqual([]);
 
-  expect(splitMarkdownBubbles("Before.\n\n$$\na = 1\n\nb = 2\n$$\n\nAfter.")).toEqual([
-    "Before.",
-    "$$\na = 1\n\nb = 2\n$$",
-    "After."
-  ]);
-
-  expect(
-    splitMarkdownBubbles("| A | B |\n| - | - |\n| 1 | 2 |\n---\n\nAfter.")
-  ).toEqual(["| A | B |\n| - | - |\n| 1 | 2 |\n---", "After."]);
+  expect(stripBubbleBreaks("Direct answer.\n<bubble/>\nSecond bubble.")).toBe(
+    "Direct answer.\n\nSecond bubble."
+  );
+  expect(stripBubbleBreaks("```md\n<bubble/>\n```\n<bubble/>\nAfter.")).toBe(
+    "```md\n<bubble/>\n```\n\nAfter."
+  );
+  expect(stripBubbleBreaks(structuredReport)).toBe(structuredReport);
 });
 
 test("AssistantProse renders stacked bubbles with one answer host, zero word-streaming spans, and marks only live arriving bubbles", async () => {
@@ -67,8 +61,8 @@ test("AssistantProse renders stacked bubbles with one answer host, zero word-str
       bubble.hasAttribute("data-arrive")
     );
 
-  await render("First.\n\n", true, true);
-  await render("First.\n\n- Bullet 1\n- Bullet 2\n\nThird.", true, true);
+  await render("First.\n<bubble/>\n", true, true);
+  await render("First.\n<bubble/>\n- Bullet 1\n- Bullet 2\n<bubble/>\nThird.", true, true);
   expect(container.querySelectorAll("[data-answer-host]").length).toBe(1);
   expect(container.innerHTML).not.toContain("streaming-word-in");
   expect(arriving()).toEqual([false, true, true]);
@@ -78,7 +72,7 @@ test("AssistantProse renders stacked bubbles with one answer host, zero word-str
   await act(async () => {
     history.render(
       createElement(AssistantProse, {
-        content: "First.\n\nSecond.\n\nThird.",
+        content: "First.\n<bubble/>\nSecond.\n<bubble/>\nThird.",
         messageId: "m-4",
         sessionId: "s-1",
         streaming: false,
@@ -106,8 +100,8 @@ test("AssistantProse renders stacked bubbles with one answer host, zero word-str
         })
       );
     });
-  await renderReplay("First.\n\n");
-  await renderReplay("First.\n\nSecond.\n\nThird.");
+  await renderReplay("First.\n<bubble/>\n");
+  await renderReplay("First.\n<bubble/>\nSecond.\n<bubble/>\nThird.");
   expect(arriving()).toEqual([false, false, false]);
   await act(async () => replay.unmount());
 });
@@ -136,7 +130,7 @@ test("LiveTraceRow dissolves while a bubble lands, shows quiet dots after the be
     currentTurnId: "t-live",
     inputTakenRunId: null,
     order: ["m-live"],
-    messages: new Map([["m-live", answer("First.\n\n", false)]])
+    messages: new Map([["m-live", answer("First.\n<bubble/>\n", false)]])
   });
   const row = () => container.querySelector(".board-live-row");
   const container = document.createElement("div");
@@ -160,10 +154,10 @@ test("LiveTraceRow dissolves while a bubble lands, shows quiet dots after the be
   expect(row()?.getAttribute("data-live-step")).toBe("composing");
   expect(row()?.textContent).toBe("");
 
-  await publish("First.\n\nSecond.\n\n");
+  await publish("First.\n<bubble/>\nSecond.\n<bubble/>\n");
   expect(row()?.hasAttribute("data-out")).toBe(true);
   await act(async () => sleep(100));
-  await publish("First.\n\nSecond.\n\nThird.", true);
+  await publish("First.\n<bubble/>\nSecond.\n<bubble/>\nThird.", true);
   await act(async () => sleep(450));
   expect(row()?.hasAttribute("data-out")).toBe(true);
 

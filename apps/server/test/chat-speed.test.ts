@@ -290,35 +290,37 @@ describe("interactive turn scoping", () => {
   })
 })
 
-describe("server paragraph bubble buffering", () => {
-  it("emits complete top-level bubbles without mid-block streaming on lists, headings, fences, or incomplete lines", () => {
+describe("server bubble buffering", () => {
+  it("emits bubbles only on completed standalone <bubble/> lines outside code fences", () => {
     const buffer = makeTextBubbleBuffer()
 
-    expect(buffer.push("m1", "First ")).toEqual([])
-    expect(buffer.push("m1", "paragraph.\n")).toEqual([])
-    expect(buffer.push("m1", "\n- Item 1\n- Item 2\n\n")).toEqual(["First paragraph.\n\n"])
-    expect(buffer.push("m1", "Closing paragraph.\n")).toEqual(["- Item 1\n- Item 2\n\n"])
-    expect(buffer.flush("m1")).toBe("Closing paragraph.\n")
-
-    expect(buffer.push("m2", "## Title\n\n")).toEqual([])
-    expect(buffer.push("m2", "Body.\n\n")).toEqual(["## Title\n\nBody.\n\n"])
-    expect(buffer.flush("m2")).toBe("")
-
-    expect(buffer.push("m3", "```ts\nconst a = 1\n\n")).toEqual([])
-    expect(buffer.push("m3", "const b = 2\n```\n\n")).toEqual([
-      "```ts\nconst a = 1\n\nconst b = 2\n```\n\n"
+    expect(buffer.push("m1", "First paragraph.\n\nSecond paragraph.\n")).toEqual([])
+    expect(buffer.push("m1", "<bubble/>")).toEqual([])
+    expect(buffer.push("m1", "\n- Item 1\n- Item 2\n")).toEqual([
+      "First paragraph.\n\nSecond paragraph.\n<bubble/>\n"
     ])
-    expect(buffer.flush("m3")).toBe("")
+    expect(buffer.push("m1", "<bubble/>\nClosing note.")).toEqual([
+      "- Item 1\n- Item 2\n<bubble/>\n"
+    ])
+    expect(buffer.flush("m1")).toBe("Closing note.")
 
-    expect(buffer.push("m4", "Line one.\n#")).toEqual([])
-    expect(buffer.push("m4", "hashtag text.\n\n")).toEqual(["Line one.\n#hashtag text.\n\n"])
-    expect(buffer.flush("m4")).toBe("")
+    expect(buffer.push("m2", "```md\nInside fence\n<bubble/>\nStill inside\n```\n")).toEqual([])
+    expect(buffer.push("m2", "<bubble/>\nAfter fence.")).toEqual([
+      "```md\nInside fence\n<bubble/>\nStill inside\n```\n<bubble/>\n"
+    ])
+    expect(buffer.flush("m2")).toBe("After fence.")
+
+    expect(buffer.push("m3", "<bubble/>\n")).toEqual([])
+    expect(buffer.push("m3", "Actual reply.\n<bubble/>\n<bubble/>\n")).toEqual([
+      "<bubble/>\nActual reply.\n<bubble/>\n"
+    ])
+    expect(buffer.flush("m3")).toBe("<bubble/>\n")
   })
 
   it("flushes trailing buffered text cleanly on textEnded and on abort via flushPending", () => {
     const mapper = makeLoopEventMapper("msg-1", "run-1", [], { bufferBubbles: true })
     const deltas: Array<string> = []
-    for (const piece of ["Hello ", "world.\n\n", "Second ", "bubble."]) {
+    for (const piece of ["Hello ", "world.\n<bubble/>\n", "Second ", "bubble."]) {
       for (const batch of mapper.map({
         _tag: AGENT_EVENT_TAG.textDelta,
         message_id: "msg-1",
@@ -329,14 +331,14 @@ describe("server paragraph bubble buffering", () => {
         }
       }
     }
-    expect(deltas).toEqual(["Hello world.\n\n"])
+    expect(deltas).toEqual(["Hello world.\n<bubble/>\n"])
 
     for (const batch of mapper.flushPending()) {
       for (const event of batch) {
         if (event.type === "TEXT_MESSAGE_CONTENT") deltas.push(event.delta)
       }
     }
-    expect(deltas).toEqual(["Hello world.\n\n", "Second bubble."])
+    expect(deltas).toEqual(["Hello world.\n<bubble/>\n", "Second bubble."])
   })
 })
 

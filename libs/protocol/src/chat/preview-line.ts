@@ -2,6 +2,7 @@ import { parseJsonText } from "../common/json-text.js"
 
 import { cutText } from "@arden-hq/std/text"
 import { answerBlockTitle, replaceAnswerBlocks } from "./answer-blocks.js"
+import { stripBubbleBreaks } from "./bubbles.js"
 import { stripCitationMarkers } from "./citation-markers.js"
 
 const ROW_WIDTH = 120
@@ -259,7 +260,7 @@ interface LineWords {
 
 const readLines = (markdown: string, words: (line: string) => string): (LineWords | null)[] => {
   const source = replaceAnswerBlocks(
-    stripCitationMarkers(markdown),
+    stripBubbleBreaks(stripCitationMarkers(markdown)),
     (body) => `\n\n${oneLine(answerBlockTitle(body) ?? "Interactive block")}\n\n`
   )
     .replace(ROWS_FENCE, rowsFenceWords)
@@ -298,7 +299,9 @@ const flatten = (
 const runOn = (segments: readonly string[]): string => segments.join(" ")
 
 const messageText = (markdown: string): string =>
-  unwrapSummary(stripCitationMarkers(markdown).replace(SOURCE_TRAILER, "").trim())
+  unwrapSummary(
+    stripBubbleBreaks(stripCitationMarkers(markdown)).replace(SOURCE_TRAILER, "").trim()
+  )
 
 const FENCE_MARK = /^[ \t]{0,3}(?:\x60{3,}|~{3,}).*$/gm
 

@@ -1,5 +1,5 @@
 import type { AutomationEvent, RecordTold } from "@/api/automationEvents";
-import { stripCitationMarkers } from "@arden-hq/protocol/chat";
+import { stripBubbleBreaks, stripCitationMarkers } from "@arden-hq/protocol/chat";
 import {
   noticeLedger,
   noticeOfEvent,
@@ -50,8 +50,8 @@ function notify(
   void bridge
     .show({
       id: record.key,
-      title: stripCitationMarkers(title),
-      body: stripCitationMarkers(body),
+      title: stripBubbleBreaks(stripCitationMarkers(title)),
+      body: stripBubbleBreaks(stripCitationMarkers(body)),
       approval
     })
     .catch(() => undefined);

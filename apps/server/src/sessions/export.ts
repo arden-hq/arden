@@ -1,4 +1,5 @@
 import { CONTENT_BLOCK_TYPE } from "@arden-hq/loop"
+import { stripBubbleBreaks } from "@arden-hq/protocol/chat"
 import {
   SESSION_EXPORT_FORMAT,
   type SessionExportFormat,
@@ -309,7 +310,7 @@ const renderDisplayContent = (content: unknown): string => {
 }
 
 const markdownDisplayText = (value: string): string =>
-  value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll("`", "\\`")
+  stripBubbleBreaks(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll("`", "\\`")
 
 const jsonCodeBlock = (value: unknown): string => {
   const json = JSON.stringify(value, null, 2) ?? "null"

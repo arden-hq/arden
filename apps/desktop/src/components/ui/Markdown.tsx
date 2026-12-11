@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { stripCitationMarkers } from "@arden-hq/protocol/chat";
+import { stripBubbleBreaks, stripCitationMarkers } from "@arden-hq/protocol/chat";
 import { PendingLayout } from "@/components/ui/PendingLayout";
 import { lazyComponent } from "@/lib/react/lazyComponent";
 import { Suspense, type AnchorHTMLAttributes, type ComponentProps } from "react";
@@ -34,7 +34,7 @@ function PlainMarkdown({
   readonly content: string;
   readonly className: string | undefined;
 }): React.JSX.Element {
-  const text = stripCitationMarkers(content);
+  const text = stripBubbleBreaks(stripCitationMarkers(content));
   if (text.trim() === "") return <PendingLayout />;
   return (
     <div className={clsx("md typeset typeset-notes", className)}>

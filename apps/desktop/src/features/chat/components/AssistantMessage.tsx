@@ -1,6 +1,6 @@
 import { memo } from "react";
 import clsx from "clsx";
-import { stripCitationMarkers } from "@arden-hq/protocol/chat";
+import { stripBubbleBreaks, stripCitationMarkers } from "@arden-hq/protocol/chat";
 import { chatGroupAttributes } from "@/domain/chat/chatGroups";
 import { chatRole } from "@/domain/chat/chatRole";
 import { useStore } from "@/stores";
@@ -32,7 +32,7 @@ export const AssistantMessage = memo(function AssistantMessage({ id }: { id: str
     message.turn?.endedAt === null
   );
   if (!message) return null;
-  if (!stripCitationMarkers(message.content).trim()) return null;
+  if (!stripBubbleBreaks(stripCitationMarkers(message.content)).trim()) return null;
   return (
     <article
       className={clsx(

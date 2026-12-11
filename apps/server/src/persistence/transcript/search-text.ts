@@ -4,6 +4,7 @@ import { contentParts } from "./content.js"
 import {
   answerBlockLabel,
   replaceAnswerBlocks,
+  stripBubbleBreaks,
   stripCitationMarkers
 } from "@arden-hq/protocol/chat"
 import { isChatEventsMessage } from "./chat-events.js"
@@ -19,20 +20,22 @@ export const transcriptSearchText = (message: StoredMessageEnvelope): string | n
   )
     return null
   const text = replaceAnswerBlocks(
-    stripCitationMarkers(
-      contentParts(message.content)
-        .flatMap((part) => {
-          switch (part.type) {
-            case CONTENT_BLOCK_TYPE.text:
-              return [part.text]
-            case CONTENT_BLOCK_TYPE.context:
-              return part.content ? [part.content] : []
-            case CONTENT_BLOCK_TYPE.image:
-            case CONTENT_BLOCK_TYPE.audio:
-              return []
-          }
-        })
-        .join("\n\n")
+    stripBubbleBreaks(
+      stripCitationMarkers(
+        contentParts(message.content)
+          .flatMap((part) => {
+            switch (part.type) {
+              case CONTENT_BLOCK_TYPE.text:
+                return [part.text]
+              case CONTENT_BLOCK_TYPE.context:
+                return part.content ? [part.content] : []
+              case CONTENT_BLOCK_TYPE.image:
+              case CONTENT_BLOCK_TYPE.audio:
+                return []
+            }
+          })
+          .join("\n\n")
+      )
     ),
     answerBlockLabel
   ).trim()

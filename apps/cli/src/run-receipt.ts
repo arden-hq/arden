@@ -4,7 +4,7 @@ import type {
   RunTerminalResult,
   SubmittedRun
 } from "@arden-hq/headless"
-import { CONTEXT_SIZE } from "@arden-hq/protocol/chat"
+import { CONTEXT_SIZE, stripBubbleBreaks } from "@arden-hq/protocol/chat"
 import {
   PROVIDER_COST,
   RUN_CLIENT,
@@ -244,7 +244,7 @@ export const writeReceipt = (
       `arden: the Run goes on in Arden; follow it with: arden wait ${receipt.run_id}\n`
     )
   } else if (receipt.status === "completed" && receipt.result !== null) {
-    const text = receipt.result.text
+    const text = stripBubbleBreaks(receipt.result.text)
     if (text.length > 0) dependencies.writeStdout(text.endsWith("\n") ? text : `${text}\n`)
   } else if (receipt.error !== null) {
     dependencies.writeStderr(`arden: ${receipt.error.message}\n`)

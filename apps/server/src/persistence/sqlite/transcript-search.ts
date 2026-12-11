@@ -9,7 +9,11 @@ import {
 import { Effect, Option, Predicate, Schema } from "effect"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { findTextRanges, isAgentInstruction, isInternalWorkMessage } from "@arden-hq/protocol/views"
-import { splitAttachedFiles, stripCitationMarkers } from "@arden-hq/protocol/chat"
+import {
+  splitAttachedFiles,
+  stripBubbleBreaks,
+  stripCitationMarkers
+} from "@arden-hq/protocol/chat"
 
 import { STORE_REASON } from "../errors.js"
 import { StoredAgentResultSchema, wireSenderOf } from "../transcript/interaction.js"
@@ -653,7 +657,7 @@ const searchIn = Effect.fn("SqliteTranscriptQueries.search")(
         snippet: bracketed(
           findSnippet(
             markTranscriptSnippet(
-              stripCitationMarkers(row.search_text ?? ""),
+              stripBubbleBreaks(stripCitationMarkers(row.search_text ?? "")),
               usedMatch,
               compiled.symbolTokens
             ),
@@ -783,7 +787,7 @@ const searchChatsIn = Effect.fn("SqliteTranscriptQueries.searchChats")(function*
     )
     for (const row of batch) {
       if (newest.has(row.session_id)) continue
-      const visible = visibleText(stripCitationMarkers(row.search_text ?? ""))
+      const visible = visibleText(stripBubbleBreaks(stripCitationMarkers(row.search_text ?? "")))
       const ranges = wordStartRanges(visible, input.query)
       if (ranges === undefined) continue
       if (yield* isInternalSearchMessage(searchSql, row)) continue
@@ -840,7 +844,10 @@ const searchChatsIn = Effect.fn("SqliteTranscriptQueries.searchChats")(function*
       preview:
         preview === undefined
           ? undefined
-          : lineOf(preview, visibleText(stripCitationMarkers(preview.search_text ?? "")))
+          : lineOf(
+              preview,
+              visibleText(stripBubbleBreaks(stripCitationMarkers(preview.search_text ?? "")))
+            )
     }
   }
   const byMessage = [...newest.values()].filter((r) => !namedIds.has(r.session_id))

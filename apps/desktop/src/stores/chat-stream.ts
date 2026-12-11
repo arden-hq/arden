@@ -6,7 +6,8 @@ import {
   isRunTerminalEvent,
   reduceRunActivity,
   runActivityProjection,
-  runActivityView
+  runActivityView,
+  stripBubbleBreaks
 } from "@arden-hq/protocol/chat";
 import { PROVIDER_COST, type EventUsage, type FramedChatProjectionEvent } from "@arden-hq/protocol";
 import { SESSION_ACTIVITY, SESSION_RUN } from "@arden-hq/protocol/sessions";
@@ -62,9 +63,13 @@ const RUN_OUTPUT_TYPES: ReadonlySet<FramedChatProjectionEvent["type"]> = new Set
 ]);
 const provesRunProgressed = (event: FramedChatProjectionEvent, runId: string | null) => {
   if (isRunTerminalEvent(event) || event.type === "thinking") return event.run_id === runId;
-  if (event.type === "TEXT_MESSAGE_CONTENT") return event.delta.trim().length > 0;
+  if (event.type === "TEXT_MESSAGE_CONTENT")
+    return stripBubbleBreaks(event.delta).trim().length > 0;
   if (event.type === "TEXT_MESSAGE_END")
-    return event.closure.kind === "complete" && event.closure.content.trim().length > 0;
+    return (
+      event.closure.kind === "complete" &&
+      stripBubbleBreaks(event.closure.content).trim().length > 0
+    );
   return RUN_OUTPUT_TYPES.has(event.type);
 };
 const contextTokens = (context: ContextSize): number | null =>

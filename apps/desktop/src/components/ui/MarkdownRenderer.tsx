@@ -15,7 +15,7 @@ import {
   type ReactNode
 } from "react";
 import { Checkbox } from "@/components/ui/Checkbox";
-import { stripCitationMarkers } from "@arden-hq/protocol/chat";
+import { stripBubbleBreaks, stripCitationMarkers } from "@arden-hq/protocol/chat";
 import { StreamingMarkdown, MarkdownContent } from "@/components/ui/StreamingMarkdown";
 import type { PluggableList } from "unified";
 import type { Components } from "react-markdown";
@@ -206,7 +206,10 @@ export const Markdown = memo(function Markdown({
   onToggleTask?: (index: number, checked: boolean) => void;
 }) {
   const source = useMemo(
-    () => escapeWikiLinkPipes(normalizeLatexMathDelimiters(stripCitationMarkers(content))),
+    () =>
+      escapeWikiLinkPipes(
+        normalizeLatexMathDelimiters(stripBubbleBreaks(stripCitationMarkers(content)))
+      ),
     [content]
   );
   const tickable = onToggleTask != null;

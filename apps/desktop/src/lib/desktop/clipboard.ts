@@ -1,8 +1,8 @@
-import { stripCitationMarkers } from "@arden-hq/protocol/chat";
+import { stripBubbleBreaks, stripCitationMarkers } from "@arden-hq/protocol/chat";
 import { clipboardBridge } from "@/lib/desktop/bridge";
 
 export async function copyText(raw: string): Promise<boolean> {
-  const text = stripCitationMarkers(raw);
+  const text = stripBubbleBreaks(stripCitationMarkers(raw));
   try {
     if (await clipboardBridge().writeText(text)) return true;
   } catch {}

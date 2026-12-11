@@ -2,6 +2,7 @@ import {
   HISTORY_WINDOW,
   TRANSCRIPT_ROLE,
   splitAttachedFiles,
+  stripBubbleBreaks,
   stripCitationMarkers,
   type TranscriptRow
 } from "@arden-hq/protocol/chat";
@@ -54,7 +55,7 @@ const HISTORY_PAGE_SIZE = 60;
 
 function rowTextOf(row: TranscriptRow): string {
   if (row.role === TRANSCRIPT_ROLE.assistant) {
-    return stripCitationMarkers(row.content).trim();
+    return stripBubbleBreaks(stripCitationMarkers(row.content)).trim();
   }
   if (row.role === TRANSCRIPT_ROLE.user || row.role === TRANSCRIPT_ROLE.automation) {
     const { text } = splitAttachedFiles(row.content);

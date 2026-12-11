@@ -1,4 +1,4 @@
-import { stripCitationMarkers } from "@arden-hq/protocol/chat";
+import { stripBubbleBreaks, stripCitationMarkers } from "@arden-hq/protocol/chat";
 import { markdownUrlTransform } from "@/lib/navigation/appDestination";
 
 export const INLINE_NODE_KIND = {
@@ -48,7 +48,7 @@ export function escapeInline(text: string): string {
 }
 
 export function parseInline(source: string): readonly InlineNode[] {
-  return merge(parseRun(stripCitationMarkers(source), true));
+  return merge(parseRun(stripBubbleBreaks(stripCitationMarkers(source)), true));
 }
 
 function inlinePlainText(nodes: readonly InlineNode[]): string {
