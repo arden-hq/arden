@@ -78,3 +78,34 @@ test("the serialized tooltip fade uses the reverse column and observes new child
   expect(scroller.style.getPropertyValue("--sf-top")).toBe("");
   scroller.remove();
 });
+
+test("horizontal scroll fade does not turn vertical wheel scrolling into horizontal scroll", async () => {
+  const { createScrollFadeRuntime, SCROLL_FADE_OPTIONS } = await import(
+    "@/components/ui/scrollFadeRuntime"
+  );
+  const { watchFade } = createScrollFadeRuntime(SCROLL_FADE_OPTIONS);
+  const scroller = document.createElement("div");
+  document.body.append(scroller);
+  let scrollLeft = 0;
+  Object.defineProperties(scroller, {
+    scrollWidth: { configurable: true, get: () => 800 },
+    clientWidth: { configurable: true, get: () => 300 },
+    scrollLeft: {
+      configurable: true,
+      get: () => scrollLeft,
+      set: (value: number) => {
+        scrollLeft = Math.max(0, Math.min(500, value));
+      }
+    }
+  });
+
+  const stop = watchFade(scroller, { x: true });
+  const event = new WheelEvent("wheel", { deltaY: 120, cancelable: true });
+  scroller.dispatchEvent(event);
+
+  expect(scrollLeft).toBe(0);
+  expect(event.defaultPrevented).toBe(false);
+
+  stop();
+  scroller.remove();
+});

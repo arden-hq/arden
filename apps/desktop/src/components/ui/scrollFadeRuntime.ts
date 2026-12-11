@@ -54,21 +54,6 @@ export function createScrollFadeRuntime({
       ramps[edge] = value;
       scroller.style.setProperty(`--sf-${edge}`, `${value}px`);
     };
-    const onWheel = (event: WheelEvent) => {
-      if (!reach.x || event.ctrlKey) return;
-      if (scroller.scrollWidth <= scroller.clientWidth + 1) return;
-      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || event.deltaY === 0) return;
-      const before = scroller.scrollLeft;
-      scroller.scrollLeft += event.deltaY;
-      if (scroller.scrollLeft !== before) event.preventDefault();
-    };
-    let wheelAttached = false;
-    const syncWheel = (overflowsX: boolean) => {
-      if (!reach.x || overflowsX === wheelAttached) return;
-      wheelAttached = overflowsX;
-      if (overflowsX) scroller.addEventListener("wheel", onWheel, { passive: false });
-      else scroller.removeEventListener("wheel", onWheel);
-    };
     const write = () => {
       const { top, bottom } = fadeReach(
         scroller.scrollTop,
@@ -79,7 +64,6 @@ export function createScrollFadeRuntime({
         reversed
       );
       const sideways = reach.x ? scroller.scrollWidth - scroller.clientWidth : 0;
-      syncWheel(sideways > 1);
       const scrollLeft = reach.x ? scroller.scrollLeft : 0;
       const left = sideways > 1 ? Math.min(Math.max(0, scrollLeft), X_REACH) : 0;
       const right = sideways > 1 ? Math.min(Math.max(0, sideways - scrollLeft), X_REACH) : 0;
@@ -169,7 +153,6 @@ export function createScrollFadeRuntime({
       pendingWrite = false;
       scroller.removeEventListener("scroll", scheduleWrite);
       scroller.removeEventListener("input", scheduleWrite);
-      syncWheel(false);
       resize.disconnect();
       rows.disconnect();
       scroller.style.removeProperty("--sf-top");

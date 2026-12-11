@@ -86,6 +86,20 @@ export function DocumentTabs({
     },
     { beforePaint: true }
   );
+  useEventListener(
+    scroller,
+    "wheel",
+    (event) => {
+      const list = scroller.current;
+      if (!list || event.ctrlKey) return;
+      if (list.scrollWidth <= list.clientWidth + 1) return;
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || event.deltaY === 0) return;
+      const before = list.scrollLeft;
+      list.scrollLeft += event.deltaY;
+      if (list.scrollLeft !== before) event.preventDefault();
+    },
+    { passive: false }
+  );
   useResizeObserver(
     () => {
       const list = scroller.current;
