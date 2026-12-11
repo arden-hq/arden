@@ -1,7 +1,13 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { zstdDecompressSync } from "node:zlib"
 import { ToolChoice } from "@arden-hq/loop"
+import { isRecord } from "@arden-hq/std/json"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
 import { makeOpenAiCodexRuntime } from "../src/providers/openai-codex/runtime.js"
+import { resolveCodexClientVersion } from "../src/providers/openai-codex/wire.js"
 
 const CATALOG_RESPONSE = JSON.stringify({
   models: [
@@ -118,9 +124,18 @@ describe("makeOpenAiCodexRuntime startup retries", () => {
       { id: "openai-codex/gpt-6.2-sol", serviceTiers: ["standard", "fast", "ultrafast"] },
       { id: "openai-codex/gpt-6-luna", serviceTiers: ["standard", "fast"] }
     ])
+    expect(runtime?.modelHost.defaults.chatModelId).toBe("openai-codex/gpt-6.2-sol")
+    expect(runtime?.modelHost.defaults.roles.helper.modelId).toBe("openai-codex/gpt-6-luna")
   })
 
-  it("sends session-id on Codex chat and approval review requests without cross-turn leakage", async () => {
+  it("sends codex-rs wire headers, zstd HTTP bodies, and input_developer instructions on chat and approval review", async () => {
+    const jwt = `h.${Buffer.from(
+      JSON.stringify({ "https://api.openai.com/auth": { chatgpt_data_residency: "us" } })
+    ).toString("base64url")}.s`
+    const residencyCred = {
+      accessToken: jwt,
+      headers: { "chatgpt-account-id": "acct-us" }
+    }
     const sseBody = (id: string, text: string) =>
       `event: response.completed\ndata: ${JSON.stringify({
         type: "response.completed",
@@ -144,10 +159,9 @@ describe("makeOpenAiCodexRuntime startup retries", () => {
         }
       })}\n\n`
 
-    const seen: Array<{
-      readonly sessionId: string | null
-      readonly underscoreSessionId: string | null
-      readonly turnState: string | null
+    const captured: Array<{
+      readonly headers: Record<string, string>
+      readonly body: Record<string, unknown>
     }> = []
     let callCount = 0
     const mockFetch: typeof globalThis.fetch = async (input, init) => {
@@ -155,11 +169,16 @@ describe("makeOpenAiCodexRuntime startup retries", () => {
       const headers = new Headers(
         init?.headers ?? (input instanceof Request ? input.headers : undefined)
       )
-      seen.push({
-        sessionId: headers.get("session-id"),
-        underscoreSessionId: headers.get("session_id"),
-        turnState: headers.get("x-codex-turn-state")
-      })
+      const rawBody = init?.body
+      const decodeBody = (): string => {
+        if (headers.get("content-encoding") === "zstd" && rawBody instanceof Uint8Array) {
+          return zstdDecompressSync(rawBody).toString("utf8")
+        }
+        return typeof rawBody === "string" ? rawBody : "{}"
+      }
+      const parsed: unknown = JSON.parse(decodeBody())
+      if (!isRecord(parsed)) throw new Error("Expected JSON object payload")
+      captured.push({ headers: Object.fromEntries(headers.entries()), body: parsed })
       const responseHeaders = new Headers({ "content-type": "text/event-stream" })
       if (callCount === 1) responseHeaders.set("x-codex-turn-state", "ts-session-a-1")
       return new Response(sseBody(`resp_${callCount}`, '{"ok":true}'), {
@@ -169,30 +188,30 @@ describe("makeOpenAiCodexRuntime startup retries", () => {
     }
 
     const runtime = await makeOpenAiCodexRuntime({
-      credentials: CREDENTIALS,
-      initialCredential: CREDENTIAL,
-      resolveClientVersion: async () => "0.42.0",
+      credentials: { get: async () => residencyCred },
+      initialCredential: residencyCred,
+      resolveClientVersion: async () => "0.174.0",
       httpGet: async () => new Response(CATALOG_RESPONSE, { status: 200 }),
       fetch: mockFetch
     })
     if (runtime === null) throw new Error("Expected Codex runtime")
 
-    const sendChat = async (cacheScope: string) => {
-      for await (const _ of await runtime.provider.stream({
-        messages: [{ role: ROLE.user, content: "ping" }],
-        model: "openai-codex/gpt-6.2-sol",
-        cacheScope,
-        tools: [],
-        deferredTools: [],
-        toolChoice: ToolChoice.NONE,
-        renderInteraction: () => "",
-        signal: new AbortController().signal
-      })) {
-        void _
-      }
+    for await (const _ of await runtime.provider.stream({
+      messages: [
+        { role: ROLE.system, content: "Arden base instructions." },
+        { role: ROLE.user, content: "ping" }
+      ],
+      model: "openai-codex/gpt-6.2-sol",
+      serviceTier: "fast",
+      cacheScope: "session-a",
+      tools: [],
+      deferredTools: [],
+      toolChoice: ToolChoice.NONE,
+      renderInteraction: () => "",
+      signal: new AbortController().signal
+    })) {
+      void _
     }
-
-    await sendChat("session-a")
     await runtime.approvalReview.complete({
       system: "review",
       user: "check",
@@ -204,9 +223,61 @@ describe("makeOpenAiCodexRuntime startup retries", () => {
       signal: new AbortController().signal
     })
 
-    expect(seen).toEqual([
-      { sessionId: "session-a", underscoreSessionId: null, turnState: null },
-      { sessionId: "session-a", underscoreSessionId: null, turnState: null }
+    expect(captured).toHaveLength(2)
+    expect(captured[0]?.headers["content-encoding"]).toBe("zstd")
+    expect(captured[0]?.headers["openai-beta"]).toBeUndefined()
+    expect(captured[0]?.headers["session-id"]).toBe("session-a")
+    expect(captured[0]?.headers["session_id"]).toBeUndefined()
+    expect(captured[0]?.headers["thread-id"]).toBe("session-a")
+    expect(captured[0]?.headers["x-client-request-id"]).toBe("session-a")
+    expect(captured[0]?.headers["x-codex-turn-state"]).toBeUndefined()
+    expect(captured[0]?.headers["x-codex-routing-hint"]).toBe("model=gpt-6.2-sol;tier=priority")
+    expect(captured[0]?.headers["x-codex-exclude"]).toBe("tools,usage.attribution")
+    expect(captured[0]?.headers["x-codex-exclude-stream-fields"]).toBe(
+      "delta.sequence_number,reasoning.added.encrypted_content"
+    )
+    expect(captured[0]?.headers["x-openai-internal-codex-residency"]).toBe("us")
+    expect(captured[0]?.body["instructions"]).toBeUndefined()
+    expect(captured[0]?.body["input"]).toEqual([
+      {
+        type: "message",
+        role: ROLE.developer,
+        content: [{ type: "input_text", text: "Arden base instructions." }]
+      },
+      { role: ROLE.user, content: "ping" }
     ])
+
+    expect(captured[1]?.headers["session-id"]).toBe("session-a")
+    expect(captured[1]?.headers["x-codex-turn-state"]).toBeUndefined()
+    expect(captured[1]?.headers["x-codex-guardian"]).toBe("reviewer")
+    expect(captured[1]?.headers["x-codex-routing-hint"]).toBeUndefined()
+    expect(captured[1]?.headers["x-codex-exclude"]).toBeUndefined()
+    expect(captured[1]?.body["instructions"]).toBeUndefined()
+  })
+
+  it("caches npm-discovered client version locally and falls back to it when npm fails", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "codex-version-cache-"))
+    try {
+      const codexCachePath = join(dir, "models_cache.json")
+      const fallbackCachePath = join(dir, "codex-client-version.json")
+      await writeFile(codexCachePath, "{malformed")
+      const discovered = await resolveCodexClientVersion({
+        codexCachePath,
+        fallbackCachePath,
+        startupGet: async () =>
+          new Response(JSON.stringify({ version: "0.180.0" }), { status: 200 })
+      })
+      expect(discovered).toBe("0.180.0")
+      const cached = await resolveCodexClientVersion({
+        codexCachePath,
+        fallbackCachePath,
+        startupGet: async () => {
+          throw new Error("npm offline")
+        }
+      })
+      expect(cached).toBe("0.180.0")
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })

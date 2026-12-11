@@ -27,6 +27,9 @@ export interface OpenAiCredentialSource {
 
 export interface OpenAiResponsesProviderOptions {
   readonly transport?: NonNullable<LibResponsesOptions["transport"]>
+  readonly websocketHeaders?: NonNullable<LibResponsesOptions["websocketHeaders"]>
+  readonly websocketPool?: NonNullable<LibResponsesOptions["websocketPool"]>
+  readonly requestHeaders?: NonNullable<LibResponsesOptions["requestHeaders"]>
   readonly observeWebSocketHeaders?: (headers: Headers) => void
   readonly observeWebSocketEvent?: (event: unknown) => void
   readonly capabilities?: ModelProvider["capabilities"]
@@ -38,6 +41,7 @@ export interface OpenAiResponsesProviderOptions {
   readonly idleTimeoutMs?: number
   readonly modelPrefix?: string
   readonly defaultInstructions?: string
+  readonly instructionsPlacement?: NonNullable<LibResponsesOptions["instructionsPlacement"]>
   readonly omitMaxOutputTokens?: boolean
   readonly cacheScopeHeader?: string
   readonly turnStateHeader?: string
@@ -137,6 +141,7 @@ const connectResponsesWebSocket = async ({
       )
     })
   } finally {
+    signal.removeEventListener("abort", abort)
     deadline.cancel()
   }
   return {

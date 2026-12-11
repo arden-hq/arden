@@ -28,9 +28,11 @@ import {
   OpenAiResponsesProviderError,
   responsesRoute,
   statusFailureCode,
+  type InstructionsPlacement,
   type ResponsesPayload
 } from "./request.js"
 import { makeEventMapper, responseStreamError } from "./response.js"
+import { makeResponsesWebSocketPool, type WebSocketPoolOptions } from "./websocket-pool.js"
 import {
   openResponsesSession,
   type ConnectResponsesWebSocket,
@@ -42,14 +44,19 @@ export {
   makePayload,
   OpenAiResponsesProviderError,
   statusFailureCode,
+  type InstructionsPlacement,
   type ResponsesPayload
 } from "./request.js"
+export type { WebSocketPoolOptions } from "./websocket-pool.js"
 export type { ConnectResponsesWebSocket, ResponsesWebSocket } from "./websocket.js"
 export type OpenAiResponsesAuthHeadersOptions = ProviderAuthHeadersOptions
 export type OpenAiResponsesAuth = ProviderAuth
 
 export interface OpenAiResponsesProviderOptions {
   readonly connectWebSocket?: ConnectResponsesWebSocket
+  readonly websocketHeaders?: Readonly<Record<string, string>>
+  readonly websocketPool?: boolean | WebSocketPoolOptions
+  readonly requestHeaders?: (request: ModelProviderRequest) => Readonly<Record<string, string>>
   readonly transport?: (model: string, serviceTier?: ServiceTier) => ResponsesTransport
   readonly capabilities?: ModelProvider["capabilities"]
   readonly auth: OpenAiResponsesAuth
@@ -61,6 +68,7 @@ export interface OpenAiResponsesProviderOptions {
   readonly maxAttempts?: number
   readonly modelPrefix?: string
   readonly defaultInstructions?: string
+  readonly instructionsPlacement?: InstructionsPlacement
   readonly omitMaxOutputTokens?: boolean
   readonly cacheScopeHeader?: string
   readonly turnStateHeader?: string
@@ -84,6 +92,9 @@ interface ResolvedOptions {
   readonly idleTimeoutMs: number
   readonly maxAttempts: number
   readonly cacheScopeHeader: string | undefined
+  readonly requestHeaders:
+    | ((request: ModelProviderRequest) => Readonly<Record<string, string>>)
+    | undefined
 }
 
 const streamResponse = (
@@ -97,6 +108,7 @@ const streamResponse = (
     url: options.url,
     auth: options.auth,
     headers: () => ({
+      ...options.requestHeaders?.(request),
       ...(options.cacheScopeHeader === undefined || request.cacheScope === undefined
         ? {}
         : { [options.cacheScopeHeader]: request.cacheScope }),
@@ -205,11 +217,17 @@ export const makeOpenAiResponsesProvider = (
     label,
     idleTimeoutMs: options.idleTimeoutMs ?? 120_000,
     maxAttempts: options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
-    cacheScopeHeader: options.cacheScopeHeader
+    cacheScopeHeader: options.cacheScopeHeader,
+    requestHeaders: options.requestHeaders
   })
   const modelPrefix = options.modelPrefix ?? ""
   const defaultInstructions = options.defaultInstructions
+  const instructionsPlacement = options.instructionsPlacement
   const connectWebSocket = options.connectWebSocket
+  const pool =
+    options.websocketPool === undefined || options.websocketPool === false
+      ? undefined
+      : makeResponsesWebSocketPool(options.websocketPool === true ? {} : options.websocketPool)
   const declared: NonNullable<ModelProvider["capabilities"]> =
     options.capabilities ?? (() => DEFAULT_CAPABILITIES)
   const capabilities: NonNullable<ModelProvider["capabilities"]> =
@@ -224,7 +242,11 @@ export const makeOpenAiResponsesProvider = (
       options.omitMaxOutputTokens === true
         ? (({ maxOutputTokens: _, ...rest }) => rest)(request)
         : request
-    const route = responsesRoute(await capabilities(request.model), resolved.providerId)
+    const route = responsesRoute(
+      await capabilities(request.model),
+      resolved.providerId,
+      instructionsPlacement
+    )
     const payload = makePayload(payloadRequest, modelPrefix, defaultInstructions, route)
     return streamWithEncryptedReasoningRecovery(
       request,
@@ -256,10 +278,18 @@ export const makeOpenAiResponsesProvider = (
                   forceRefresh,
                   errorClass: OpenAiResponsesProviderError
                 }),
+              ...(options.websocketHeaders === undefined
+                ? {}
+                : { websocketHeaders: options.websocketHeaders }),
+              ...(options.requestHeaders === undefined
+                ? {}
+                : { requestHeaders: options.requestHeaders }),
+              ...(pool === undefined ? {} : { pool }),
               baseUrl: resolved.baseUrl,
               providerId: resolved.providerId,
               modelPrefix,
               ...(defaultInstructions === undefined ? {} : { defaultInstructions }),
+              ...(instructionsPlacement === undefined ? {} : { instructionsPlacement }),
               ...(options.omitMaxOutputTokens === undefined
                 ? {}
                 : { omitMaxOutputTokens: options.omitMaxOutputTokens }),

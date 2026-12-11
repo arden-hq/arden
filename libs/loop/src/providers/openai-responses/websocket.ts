@@ -34,6 +34,7 @@ import {
   responseItems,
   responsesRoute,
   type InputItem,
+  type InstructionsPlacement,
   type RawResponseEvent,
   type ResponsesPayload
 } from "./request.js"
@@ -44,10 +45,15 @@ import {
   responseFailureMessage,
   responseMessage
 } from "./response.js"
+import {
+  authFingerprint,
+  type ResponseContinuation,
+  type ResponsesWebSocketPool
+} from "./websocket-pool.js"
 
 export type ResponsesTransport = "sse" | "websocket"
 type NextRequest = "create" | "automatic" | "required"
-type RecoveredRejection = "context" | "missing" | "encrypted_reasoning"
+type RecoveredRejection = "context" | "missing" | "encrypted_reasoning" | "limit"
 
 export interface ResponsesWebSocket {
   readonly isClosed: () => boolean
@@ -67,13 +73,6 @@ class ConnectionFailure extends Error {
   constructor(cause: unknown) {
     super("OpenAI WebSocket connection failed", { cause })
   }
-}
-
-interface ResponseContinuation {
-  readonly responseId: string
-  readonly properties: string
-  readonly input: ReadonlyArray<string>
-  readonly pendingInput: ReadonlyArray<InputItem>
 }
 
 const headerFromRecord = (
@@ -130,7 +129,8 @@ const continuationInput = (
 const RECOVERY_REASON: Readonly<Record<RecoveredRejection, string | undefined>> = {
   context: "turn context mismatch",
   missing: undefined,
-  encrypted_reasoning: "unverifiable encrypted reasoning"
+  encrypted_reasoning: "unverifiable encrypted reasoning",
+  limit: "WebSocket connection limit reached"
 }
 
 export interface FallbackStreamOptions {
@@ -142,10 +142,14 @@ export interface FallbackStreamOptions {
 export const openResponsesSession = (options: {
   readonly connect: ConnectResponsesWebSocket
   readonly headers: (signal: AbortSignal, forceRefresh: boolean) => Promise<Record<string, string>>
+  readonly websocketHeaders?: Readonly<Record<string, string>>
+  readonly requestHeaders?: (request: ModelProviderRequest) => Readonly<Record<string, string>>
+  readonly pool?: ResponsesWebSocketPool
   readonly baseUrl: string
   readonly providerId: string
   readonly modelPrefix: string
   readonly defaultInstructions?: string
+  readonly instructionsPlacement?: InstructionsPlacement
   readonly omitMaxOutputTokens?: boolean
   readonly maxAttempts: number
   readonly idleTimeoutMs: number
@@ -160,7 +164,15 @@ export const openResponsesSession = (options: {
 }): ModelProviderSession => {
   const lifetime = new AbortController()
   let connection:
-    | { readonly socket: ResponsesWebSocket; readonly events: AsyncIterator<unknown> }
+    | {
+        readonly socket: ResponsesWebSocket
+        readonly events: AsyncIterator<unknown>
+        readonly createdAt: number
+        readonly routeKey: string
+        readonly authKey: string
+        readonly portable: boolean
+        readonly boundToTurnState: boolean
+      }
     | undefined
   let saved: RawResponseEvent | undefined
   let next: NextRequest = "create"
@@ -171,10 +183,17 @@ export const openResponsesSession = (options: {
     | { readonly kind: "submitted"; readonly target: string }
     | { readonly kind: "accepted"; readonly target: string; readonly id: string }
     | undefined
-  let route: { readonly model: string; readonly cacheScope: string | undefined } | undefined
+  let route:
+    | {
+        readonly model: string
+        readonly cacheScope: string | undefined
+        readonly serviceTier: ServiceTier | undefined
+      }
+    | undefined
   let previous: ResponseContinuation | undefined
   let socketUnavailable = false
   let turnState: string | undefined
+  let inFlight = false
 
   const rememberTurnState = (value: string | null | undefined): void => {
     if (turnState !== undefined || options.turnStateHeader === undefined) return
@@ -203,8 +222,7 @@ export const openResponsesSession = (options: {
     )
   }
 
-  const close = (): void => {
-    connection?.socket.close()
+  const resetLocalState = (): void => {
     connection = undefined
     saved = undefined
     pending = undefined
@@ -213,6 +231,39 @@ export const openResponsesSession = (options: {
     priorInput = []
     steeredInput = []
     previous = undefined
+  }
+
+  const close = (): void => {
+    connection?.socket.close()
+    resetLocalState()
+  }
+
+  const releaseOrClose = (): void => {
+    const active = connection
+    if (
+      !inFlight &&
+      options.pool !== undefined &&
+      active !== undefined &&
+      active.portable &&
+      !active.boundToTurnState &&
+      !active.socket.isClosed() &&
+      next === "create" &&
+      pending === undefined &&
+      !socketUnavailable
+    ) {
+      const retainedPrevious = previous
+      resetLocalState()
+      options.pool.release({
+        routeKey: active.routeKey,
+        authKey: active.authKey,
+        socket: active.socket,
+        events: active.events,
+        createdAt: active.createdAt,
+        previous: retainedPrevious
+      })
+      return
+    }
+    close()
   }
 
   const streamAttempt = async function* (
@@ -226,11 +277,22 @@ export const openResponsesSession = (options: {
       capabilities.asyncTools !== DELIVERY_MODE.native
     if (
       route !== undefined &&
-      (route.model !== request.model || route.cacheScope !== request.cacheScope)
+      (route.model !== request.model ||
+        route.cacheScope !== request.cacheScope ||
+        route.serviceTier !== request.serviceTier)
     )
-      close()
+      releaseOrClose()
     if (portable && connection?.socket.isClosed()) close()
-    route = { model: request.model, cacheScope: request.cacheScope }
+    route = {
+      model: request.model,
+      cacheScope: request.cacheScope,
+      serviceTier: request.serviceTier
+    }
+    const routeKey = JSON.stringify([
+      request.model,
+      request.cacheScope ?? null,
+      request.serviceTier ?? null
+    ])
     const signal = AbortSignal.any([
       lifetime.signal,
       ...(request.signal === undefined ? [] : [request.signal])
@@ -239,21 +301,16 @@ export const openResponsesSession = (options: {
       options.omitMaxOutputTokens === true
         ? (({ maxOutputTokens: _, ...rest }) => rest)(request)
         : request
-    const payloadRoute = responsesRoute(capabilities, options.providerId)
+    const payloadRoute = responsesRoute(
+      capabilities,
+      options.providerId,
+      options.instructionsPlacement
+    )
     let payload = makePayload(requestPayload, options.modelPrefix, options.defaultInstructions, {
       ...payloadRoute,
       ...(recoveredRejections.has("encrypted_reasoning") ? { stripEncryptedReasoning: true } : {})
     })
     let delta: ReadonlyArray<InputItem> | undefined
-    if (capabilities.steering !== STEERING_MODE.native && previous !== undefined) {
-      const { input, stream: _, ...props } = payload
-      if (
-        JSON.stringify(props) === previous.properties &&
-        input.length >= previous.input.length &&
-        previous.input.every((item, i) => item === JSON.stringify(input[i]))
-      )
-        delta = [...previous.pendingInput, ...input.slice(previous.input.length)]
-    }
     const additionalInput = continuationInput(payload.input, priorInput, steeredInput)
     const automatic = next === "automatic"
     const carry = automatic ? additionalInput.filter((item) => item.role === ROLE.user) : []
@@ -311,16 +368,44 @@ export const openResponsesSession = (options: {
         })
     }
     const timer = every(100, poll)
-    const connect = async () => {
-      if (refreshHeaders) turnState = undefined
-      const headers = await options.headers(signal, refreshHeaders)
+    const connect = async (allowPooled = true) => {
+      const refreshing = refreshHeaders
+      if (refreshing) {
+        turnState = undefined
+        options.pool?.invalidate(routeKey)
+      }
+      const headers = await options.headers(signal, refreshing)
       refreshHeaders = false
+      const authKey = authFingerprint(headers)
+      if (allowPooled && !refreshing && portable && options.pool !== undefined) {
+        const pooled = options.pool.checkout({ routeKey, authKey })
+        if (pooled !== undefined) {
+          previous = pooled.previous
+          return {
+            socket: pooled.socket,
+            events: pooled.events,
+            createdAt: pooled.createdAt,
+            routeKey,
+            authKey,
+            portable,
+            boundToTurnState: false
+          }
+        }
+      }
       const turnStateHeader = options.turnStateHeader
+      const boundToTurnState = turnStateHeader !== undefined && turnState !== undefined
+      const dynamicHeaders = options.requestHeaders?.(request)
+      const connectAbort = new AbortController()
+      const forwardConnectAbort = () => connectAbort.abort(signal.reason)
+      if (signal.aborted) forwardConnectAbort()
+      else signal.addEventListener("abort", forwardConnectAbort, { once: true })
       const socket = await options
         .connect({
           url: `${options.baseUrl.replace(/^http/, "ws")}/responses`,
           headers: {
             ...headers,
+            ...options.websocketHeaders,
+            ...dynamicHeaders,
             ...(options.cacheScopeHeader === undefined || request.cacheScope === undefined
               ? {}
               : { [options.cacheScopeHeader]: request.cacheScope }),
@@ -334,15 +419,36 @@ export const openResponsesSession = (options: {
                 onUpgradeHeaders: (upgradeHeaders) =>
                   rememberTurnState(headerFromRecord(upgradeHeaders, turnStateHeader))
               }),
-          signal
+          signal: connectAbort.signal
         })
         .catch((cause: unknown) => {
           throw new ConnectionFailure(cause)
         })
-      return { socket, events: socket.events[Symbol.asyncIterator]() }
+        .finally(() => {
+          signal.removeEventListener("abort", forwardConnectAbort)
+        })
+      return {
+        socket,
+        events: socket.events[Symbol.asyncIterator](),
+        createdAt: options.pool?.now() ?? Date.now(),
+        routeKey,
+        authKey,
+        portable,
+        boundToTurnState
+      }
     }
+    inFlight = true
     try {
       connection ??= await connect()
+      if (capabilities.steering !== STEERING_MODE.native && previous !== undefined) {
+        const { input, stream: _, ...props } = payload
+        if (
+          JSON.stringify(props) === previous.properties &&
+          input.length >= previous.input.length &&
+          previous.input.every((item, i) => item === JSON.stringify(input[i]))
+        )
+          delta = [...previous.pendingInput, ...input.slice(previous.input.length)]
+      }
       if (next !== "automatic") {
         const clientMetadata = turnClientMetadata()
         if (next === "required" && responseId !== undefined) {
@@ -396,7 +502,7 @@ export const openResponsesSession = (options: {
         const event = asRecord(read.value)
         if (event === null || typeof event.type !== "string")
           throw new OpenAiResponsesProviderError("Invalid OpenAI WebSocket event")
-        if (event.type === "response.metadata") {
+        if (event.type === "response.metadata" || event.type === "codex.response.metadata") {
           if (options.turnStateHeader !== undefined) {
             rememberTurnState(headerFromRecord(asRecord(event.headers), options.turnStateHeader))
           }
@@ -419,6 +525,14 @@ export const openResponsesSession = (options: {
             !recoveredRejections.has("context")
           )
             recovery = "context"
+          else if (
+            event.type === "error" &&
+            code === "websocket_connection_limit_reached" &&
+            portable &&
+            !automatic &&
+            !recoveredRejections.has("limit")
+          )
+            recovery = "limit"
           else if (
             event.type === "error" &&
             code === "previous_response_not_found" &&
@@ -444,11 +558,14 @@ export const openResponsesSession = (options: {
           const reason = RECOVERY_REASON[recovery]
           if (reason !== undefined)
             yield { _tag: "ProviderStreamRetry", attempt: 1, maxAttempts: 2, delayMs: 0, reason }
-          if (recovery === "context") {
+          if (recovery === "context" || recovery === "limit") {
+            options.pool?.invalidate(routeKey)
             close()
-            connection = await connect()
+            delta = undefined
+            connection = await connect(false)
           } else if (recovery === "missing") {
             previous = undefined
+            delta = undefined
           } else {
             generating = false
             responseId = undefined
@@ -464,8 +581,9 @@ export const openResponsesSession = (options: {
               }
             )
             if (connection.socket.isClosed()) {
+              options.pool?.invalidate(routeKey)
               close()
-              connection = await connect()
+              connection = await connect(false)
             }
           }
           connection.socket.send(createResponseEvent(payload, undefined, turnClientMetadata()))
@@ -589,6 +707,7 @@ export const openResponsesSession = (options: {
       close()
       throw cause
     } finally {
+      inFlight = false
       generating = false
       timer.cancel()
       await pollWork
@@ -598,8 +717,8 @@ export const openResponsesSession = (options: {
 
   return {
     close: () => {
+      releaseOrClose()
       lifetime.abort()
-      close()
     },
     stream: async function* (request): AsyncGenerator<ModelStreamItem> {
       if (

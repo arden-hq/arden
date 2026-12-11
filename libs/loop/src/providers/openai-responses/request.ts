@@ -676,20 +676,25 @@ export interface ResponsesPayload {
   }
 }
 
+export type InstructionsPlacement = "top_level" | "input_developer"
+
 export interface ResponsesRoute {
   readonly agentMessages: DeliveryMode
   readonly asyncTools: DeliveryMode
   readonly providerId?: string
   readonly stripEncryptedReasoning?: boolean
+  readonly instructionsPlacement?: InstructionsPlacement
 }
 
 export const responsesRoute = (
   capabilities: ModelCapabilities,
-  providerId: string = DEFAULT_PROVIDER_ID
+  providerId: string = DEFAULT_PROVIDER_ID,
+  instructionsPlacement: InstructionsPlacement = "top_level"
 ): ResponsesRoute => ({
   agentMessages: capabilities.agentMessages ?? DELIVERY_MODE.message,
   asyncTools: capabilities.asyncTools ?? DELIVERY_MODE.message,
-  providerId
+  providerId,
+  instructionsPlacement
 })
 
 export const hasEncryptedReasoning = (payload: ResponsesPayload): boolean =>
@@ -786,6 +791,12 @@ const FUNCTION_CALL_HISTORY: ToolHistoryWire<InputItem> = {
   fail: (message) => new OpenAiResponsesProviderError(message)
 }
 
+const developerItem = (text: string): InputItem => ({
+  type: "message",
+  role: ROLE.developer,
+  content: [{ type: "input_text", text }]
+})
+
 const buildPayload = (
   request: ModelProviderRequest,
   modelPrefix: string,
@@ -800,7 +811,9 @@ const buildPayload = (
     api: API,
     requested_model: request.model
   }
+  const instructionsInInput = route.instructionsPlacement === "input_developer"
   const instructions: string[] = []
+  let sawSystemInstruction = false
   const batches: ToolHistoryBatch<InputItem>[] = []
   const push = (items: ReadonlyArray<InputItem>, deferWhileCallsPending: boolean) =>
     batches.push({ items, deferWhileCallsPending })
@@ -810,7 +823,11 @@ const buildPayload = (
   })) {
     if (message.role === ROLE.system) {
       const content = textContent(message)
-      if (content.length > 0) instructions.push(content)
+      if (content.length > 0) {
+        sawSystemInstruction = true
+        if (instructionsInInput) push([developerItem(content)], true)
+        else instructions.push(content)
+      }
     } else if (
       message.role === ROLE.developer &&
       request.toolSearch !== undefined &&
@@ -827,17 +844,7 @@ const buildPayload = (
       )
     } else if (message.role === ROLE.developer) {
       const content = textContent(message)
-      if (content.length > 0)
-        push(
-          [
-            {
-              type: "message",
-              role: ROLE.developer,
-              content: [{ type: "input_text", text: content }]
-            }
-          ],
-          true
-        )
+      if (content.length > 0) push([developerItem(content)], true)
     } else if (message.role === ROLE.interaction) {
       if (
         route.agentMessages === DELIVERY_MODE.native &&
@@ -969,7 +976,12 @@ const buildPayload = (
     throw new OpenAiResponsesProviderError("The OpenAI reasoning effort is not supported")
   if (request.serviceTier !== undefined && !SERVICE_TIERS.has(request.serviceTier))
     throw new OpenAiResponsesProviderError("The OpenAI service tier is not supported")
-  const finalInstructions = instructions.join("\n\n") || defaultInstructions
+  if (instructionsInInput && !sawSystemInstruction && defaultInstructions) {
+    batches.unshift({ items: [developerItem(defaultInstructions)], deferWhileCallsPending: true })
+  }
+  const finalInstructions = instructionsInInput
+    ? undefined
+    : instructions.join("\n\n") || defaultInstructions
   return {
     model,
     input: orderToolHistory(batches, FUNCTION_CALL_HISTORY),

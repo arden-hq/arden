@@ -21,10 +21,7 @@ import {
   setHeaders,
   type HttpClientRequest
 } from "effect/unstable/http/HttpClientRequest"
-import { readFile } from "node:fs/promises"
 import { release } from "node:os"
-import { join } from "node:path"
-import { isErrnoCode } from "../../fs/private-store.js"
 import { OPENAI_IMAGE_INPUT } from "../../lib/prompt-image.js"
 import type { ModelHost } from "../../models/host.js"
 import type { StoredPlanCredits as PlanCredits } from "../../models/plan-limits-shape.js"
@@ -37,21 +34,34 @@ import {
   type OpenAiCredentialSource,
   type OpenAiResponsesProviderOptions
 } from "../openai-responses/index.js"
-import { codexHome } from "./cli-login.js"
+import {
+  CODEX_SESSION_HEADER,
+  CODEX_TURN_STATE_HEADER,
+  CODEX_WEBSOCKET_HEADERS,
+  CODEX_WEBSOCKET_POOL_OPTIONS,
+  codexRequestHeaders,
+  resolveCodexClientVersion,
+  withCodexResidencyCredentials,
+  withCodexResidencyHeader,
+  withZstdResponsesFetch
+} from "./wire.js"
 
 const CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex"
 export const CODEX_MODEL_PREFIX = "openai-codex/"
 const PROVIDER_ID = "openai-codex"
 const PROVIDER = Object.freeze({ id: PROVIDER_ID, name: "OpenAI Codex" })
-const CODEX_SESSION_HEADER = "session-id"
-const CODEX_TURN_STATE_HEADER = "x-codex-turn-state"
 const CATALOG_TIMEOUT_MS = 15_000
 const STARTUP_MAX_ATTEMPTS = 3
 const WINDOWS = ["primary", "secondary"] as const
 const HISTORY_MS = 8 * 24 * 3_600_000
 const HISTORY_LIMIT = 2_000
-const CHAT_MODEL_PREFERENCE = ["gpt-6.1-sol", "gpt-6-sol", "gpt-5.5"] as const
-const HELPER_MODEL_PREFERENCE = ["gpt-6.1-luna", "gpt-6-luna", "gpt-5.4-mini"] as const
+const CHAT_MODEL_PREFERENCE = ["gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-sol", "gpt-5.5"] as const
+const HELPER_MODEL_PREFERENCE = [
+  "gpt-6.2-luna",
+  "gpt-6.1-luna",
+  "gpt-6-luna",
+  "gpt-5.4-mini"
+] as const
 
 type HttpGet = (
   url: string,
@@ -79,6 +89,8 @@ export interface OpenAiCodexRuntimeOptions {
   readonly catalogTimeoutMs?: number
   readonly appVersion?: string
   readonly resolveClientVersion?: () => Promise<string>
+  readonly versionCachePath?: string
+  readonly retainUsageAttribution?: boolean
 }
 
 export interface OpenAiCodexRuntime {
@@ -89,10 +101,6 @@ export interface OpenAiCodexRuntime {
   readonly planLimits: PlanLimitsSource
   readonly transcription: TranscriptionSource
 }
-
-const VersionSchema = Schema.String.check(Schema.isPattern(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/))
-const CacheVersionSchema = Schema.fromJsonString(Schema.Struct({ client_version: VersionSchema }))
-const PackageVersionSchema = Schema.Struct({ version: VersionSchema })
 
 const isTimeoutError = (error: unknown): boolean =>
   error instanceof Error &&
@@ -129,26 +137,6 @@ const startupGet = (
     undefined,
     STARTUP_MAX_ATTEMPTS
   )
-
-const resolveCodexClientVersion = async (httpGet: HttpGet, timeoutMs: number): Promise<string> => {
-  const cached = await readFile(join(codexHome(), "models_cache.json"), "utf8").catch(
-    (cause: unknown) => {
-      if (isErrnoCode(cause, "ENOENT")) return undefined
-      throw cause
-    }
-  )
-  if (cached !== undefined)
-    return Schema.decodeUnknownSync(CacheVersionSchema)(cached).client_version
-  const response = await startupGet(
-    httpGet,
-    "https://registry.npmjs.org/@openai/codex/latest",
-    undefined,
-    timeoutMs
-  )
-  if (!response.ok)
-    throw new Error(`Could not discover Codex client version (HTTP ${response.status})`)
-  return Schema.decodeUnknownSync(PackageVersionSchema)(await parseJsonBody(response)).version
-}
 
 const finite = (value: string | null): number | undefined => {
   if (value === null || value.trim() === "") return undefined
@@ -377,6 +365,14 @@ const makeCodexApprovalReview = (options: OpenAiResponsesProviderOptions): Appro
     ...options,
     providerId: options.providerId ?? PROVIDER_ID,
     headers: { ...options.headers, "x-codex-guardian": "reviewer" },
+    requestHeaders: (request) =>
+      codexRequestHeaders(request, {
+        modelPrefix: CODEX_MODEL_PREFIX,
+        retainUsageAttribution: false,
+        includeStreamExclusions: false,
+        includeRoutingHint: false
+      }),
+    instructionsPlacement: "input_developer",
     omitMaxOutputTokens: true,
     cacheScopeHeader: CODEX_SESSION_HEADER
   })
@@ -625,15 +621,30 @@ const makeHost = (catalog: ReadonlyArray<CatalogModel>): ModelHost => {
 export const makeOpenAiCodexRuntime = async (
   options: OpenAiCodexRuntimeOptions
 ): Promise<OpenAiCodexRuntime | null> => {
+  const credentials = withCodexResidencyCredentials(options.credentials)
+  const initialCredential = withCodexResidencyHeader(options.initialCredential)
+  const runtimeOptions: OpenAiCodexRuntimeOptions = {
+    ...options,
+    credentials,
+    initialCredential
+  }
   const baseUrl = (options.baseUrl ?? CODEX_BASE_URL).replace(/\/+$/, "")
   const httpGet = options.httpGet ?? nodeHttpGet
   const timeoutMs = options.catalogTimeoutMs ?? CATALOG_TIMEOUT_MS
+  const retainUsageAttribution = options.retainUsageAttribution === true
   const resolveVersion =
-    options.resolveClientVersion ?? (() => resolveCodexClientVersion(httpGet, timeoutMs))
+    options.resolveClientVersion ??
+    (() =>
+      resolveCodexClientVersion({
+        startupGet: (url) => startupGet(httpGet, url, undefined, timeoutMs),
+        ...(options.versionCachePath === undefined
+          ? {}
+          : { fallbackCachePath: options.versionCachePath })
+      }))
   let clientVersion: string | undefined
   const planLimits = makeCodexPlanLimits(async (signal) => {
     const response = await sendSignedIn(
-      options,
+      runtimeOptions,
       {
         baseUrl,
         clientVersion: clientVersion ?? (await resolveVersion()),
@@ -646,18 +657,22 @@ export const makeOpenAiCodexRuntime = async (
     return parseJsonBody(response)
   })
   const baseFetch = options.fetch ?? globalThis.fetch
-  const trackedFetch = planLimits.observingFetch(baseFetch)
-  const discover = async (initialCredential: OpenAiCredentialSnapshot) => {
+  const trackedFetch = withZstdResponsesFetch(planLimits.observingFetch(baseFetch))
+  const discover = async (snapshot: OpenAiCredentialSnapshot) => {
     const version = await resolveVersion()
     clientVersion = version
-    const catalog = await fetchLiveCatalog({ ...options, initialCredential }, baseUrl, version)
+    const catalog = await fetchLiveCatalog(
+      { ...runtimeOptions, initialCredential: withCodexResidencyHeader(snapshot) },
+      baseUrl,
+      version
+    )
     if (catalog.length === 0) throw new Error("Codex returned no visible models")
     return {
       modelHost: makeHost(catalog),
       approvalReview: makeCodexApprovalReview({
         baseUrl,
         providerId: PROVIDER_ID,
-        credentials: options.credentials,
+        credentials,
         modelPrefix: CODEX_MODEL_PREFIX,
         headers: codexClientHeaders(options.appVersion, version),
         fetch: trackedFetch
@@ -665,12 +680,17 @@ export const makeOpenAiCodexRuntime = async (
       provider: makeOpenAiResponsesProvider({
         baseUrl,
         providerId: PROVIDER_ID,
-        credentials: options.credentials,
+        credentials,
         modelPrefix: CODEX_MODEL_PREFIX,
-        headers: {
-          ...codexClientHeaders(options.appVersion, version),
-          "OpenAI-Beta": "responses_websockets=2026-02-06"
-        },
+        headers: codexClientHeaders(options.appVersion, version),
+        websocketHeaders: CODEX_WEBSOCKET_HEADERS,
+        websocketPool: CODEX_WEBSOCKET_POOL_OPTIONS,
+        requestHeaders: (request) =>
+          codexRequestHeaders(request, {
+            modelPrefix: CODEX_MODEL_PREFIX,
+            retainUsageAttribution
+          }),
+        instructionsPlacement: "input_developer",
         fetch: trackedFetch,
         transport: () => "websocket",
         observeWebSocketHeaders: planLimits.observeHeaders,
@@ -690,7 +710,7 @@ export const makeOpenAiCodexRuntime = async (
       })
     }
   }
-  const initial = await discover(options.initialCredential).catch((error: unknown) => {
+  const initial = await discover(initialCredential).catch((error: unknown) => {
     if (error instanceof CodexAuthenticationError) return null
     throw error
   })
@@ -715,7 +735,7 @@ export const makeOpenAiCodexRuntime = async (
         const extension = audio.mediaType.split(/[/;]/)[1] ?? "webm"
         const response = await retrying(async () => {
           const answer = await sendSignedIn(
-            options,
+            runtimeOptions,
             { baseUrl, clientVersion: version, path: "transcribe", signal },
             (url, headers) => {
               const form = new FormData()
@@ -754,7 +774,7 @@ export const makeOpenAiCodexRuntime = async (
       stream: (request) => current.provider.stream(request)
     },
     refreshModelHost: () => {
-      pending ??= options.credentials
+      pending ??= credentials
         .get({ signal: AbortSignal.timeout(options.catalogTimeoutMs ?? CATALOG_TIMEOUT_MS) })
         .then(discover)
         .then((next) => {
