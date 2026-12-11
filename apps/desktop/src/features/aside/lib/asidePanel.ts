@@ -39,6 +39,7 @@ export type AsideTab = "transcript" | "arden";
 interface AsideMainSurface {
   readonly kind: "main";
   readonly screen: AsideScreenAttachment | undefined;
+  readonly screenAvailable: boolean;
   readonly includeScreen: boolean;
   readonly screenTouched: boolean;
   readonly thinking: boolean;
@@ -75,6 +76,7 @@ export type AsidePanelEvent =
   | {
       readonly type: "tap";
       readonly screen: AsideScreenAttachment | undefined;
+      readonly screenAvailable?: boolean;
       readonly listen?: AsideListenPhase;
       readonly mode?: AsideAudioMode;
     }
@@ -96,20 +98,18 @@ export type AsidePanelEvent =
   | { readonly type: "listen-stopped"; readonly lines: number; readonly durationSec: number }
   | { readonly type: "listen-finished" }
   | { readonly type: "error"; readonly id: string; readonly message: string }
-  | { readonly type: "answer-elapsed"; readonly hovered: boolean }
   | { readonly type: "reopen-last" }
   | { readonly type: "anchor"; readonly edge: AsideAnchorEdge }
   | { readonly type: "sized"; readonly manual: boolean }
   | { readonly type: "toggle-close" }
   | { readonly type: "dismiss" };
 
-export const ASIDE_ANSWER_MS = 18_000;
-
 const NONE: AsideSurface = { kind: "none" };
 
 const EMPTY_MAIN: AsideMainSurface = {
   kind: "main",
   screen: undefined,
+  screenAvailable: false,
   includeScreen: false,
   screenTouched: false,
   thinking: false,
@@ -211,6 +211,7 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
       const isListening = listen === "listening";
       const nextScreen = isListening ? (event.screen ?? prev.screen) : event.screen;
       const fresh = state.surface.kind === "none" && !isListening;
+      const screenAvailable = nextScreen?.image !== undefined || event.screenAvailable === true;
       return {
         ...state,
         ...(fresh ? { turns: [], ardenUnread: false } : {}),
@@ -220,22 +221,36 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
         surface: {
           ...prev,
           screen: nextScreen,
-          includeScreen: isListening ? state.listenIncludeScreen : nextScreen?.image !== undefined,
+          screenAvailable: isListening ? prev.screenAvailable : screenAvailable,
+          includeScreen: isListening ? state.listenIncludeScreen : screenAvailable,
           screenTouched: isListening ? prev.screenTouched : false,
           thinking: false
         }
       };
     }
     case "screen-ready": {
-      if (state.surface.kind !== "main" || event.screen === undefined) return state;
-      let includeScreen = event.screen.image !== undefined;
-      if (state.listen === "listening") includeScreen = state.listenIncludeScreen;
-      else if (state.surface.screenTouched) includeScreen = state.surface.includeScreen;
+      if (state.surface.kind !== "main") return state;
+      const hasImage = event.screen?.image !== undefined;
+      if (state.listen === "listening") {
+        if (event.screen === undefined) return state;
+        return {
+          ...state,
+          surface: {
+            ...state.surface,
+            screen: event.screen,
+            screenAvailable: hasImage,
+            includeScreen: state.listenIncludeScreen
+          }
+        };
+      }
+      const includeScreen =
+        state.surface.screenTouched && hasImage ? state.surface.includeScreen : hasImage;
       return {
         ...state,
         surface: {
           ...state.surface,
           screen: event.screen,
+          screenAvailable: hasImage,
           includeScreen
         }
       };
@@ -243,7 +258,9 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
     case "toggle-screen": {
       if (
         state.surface.kind !== "main" ||
-        (state.surface.screen?.image === undefined && state.listen !== "listening")
+        (state.surface.screen?.image === undefined &&
+          !state.surface.screenAvailable &&
+          state.listen !== "listening")
       ) {
         return state;
       }
@@ -491,16 +508,6 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
         errorId: event.id,
         surface: { kind: "error", id: event.id, message: event.message }
       };
-    case "answer-elapsed":
-      if (
-        state.surface.kind !== "main" ||
-        state.surface.answer === undefined ||
-        state.surface.streaming ||
-        event.hovered
-      ) {
-        return state;
-      }
-      return { ...state, surface: restingSurface(state) };
     case "reopen-last":
       if (state.lastAnswer === undefined) return state;
       return {
@@ -619,9 +626,11 @@ export function parseAsideHostEvent(
           : undefined;
       const rawMode = value["mode"];
       const mode = rawMode === "mic" || rawMode === "both" ? rawMode : undefined;
+      const screenAvailable = value["screenAvailable"] === true ? true : undefined;
       return {
         type: "tap",
         screen: parseScreen(value["screen"]),
+        ...(screenAvailable === undefined ? {} : { screenAvailable }),
         ...(listen === undefined ? {} : { listen }),
         ...(mode === undefined ? {} : { mode })
       };

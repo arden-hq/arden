@@ -497,6 +497,9 @@ async function startApp(): Promise<void> {
     asideWindow,
     tray: serviceTray
   });
+  app.on("browser-window-focus", (_event, win) => {
+    if (win === getMainWindow()) asideHost?.noteAppWindowFocus();
+  });
   systemPermissions = createSystemPermissions({
     app,
     screenAccess: asideHost.screenAccess,

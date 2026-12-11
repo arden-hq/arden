@@ -257,6 +257,15 @@ func watch(chord: Chord) -> Never {
     let app = NSApplication.shared
     app.setActivationPolicy(.prohibited)
 
+    let selfPid = ProcessInfo.processInfo.processIdentifier
+    let parentPid = getppid()
+    let emitFrontApp: (NSRunningApplication?) -> Void = { running in
+        guard let pid = running?.processIdentifier, pid > 0, pid != selfPid, pid != parentPid else {
+            return
+        }
+        emitLine("app \(pid)")
+    }
+
     var down = false
     var tainted = false
 
@@ -284,11 +293,21 @@ func watch(chord: Chord) -> Never {
         }
     }
 
+    let appObserver = NSWorkspace.shared.notificationCenter.addObserver(
+        forName: NSWorkspace.didActivateApplicationNotification,
+        object: nil,
+        queue: nil
+    ) { note in
+        emitFrontApp(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+    }
+
     if flagsMonitor == nil {
         emitLine("unavailable")
         exit(1)
     }
     _ = keyMonitor
+    _ = appObserver
+    emitFrontApp(NSWorkspace.shared.frontmostApplication)
     emitLine("ready")
     app.run()
     exit(0)
@@ -305,7 +324,7 @@ func pictureable(_ window: [String: Any]) -> (id: Int, pid: pid_t, title: String
     return (id, pid, title, frame)
 }
 
-func frontWindow(excludeWindowId: Int? = nil) -> Never {
+func frontWindow(excludeWindowId: Int? = nil, preferPid: pid_t? = nil) -> Never {
     let front = NSWorkspace.shared.frontmostApplication
     let selfPid = ProcessInfo.processInfo.processIdentifier
     let parentPid = getppid()
@@ -319,8 +338,10 @@ func frontWindow(excludeWindowId: Int? = nil) -> Never {
         return true
     }
     let frontPid = front?.processIdentifier
-    let pick = (frontPid != nil && frontPid != parentPid
-        ? candidates.first { $0.pid == frontPid }
+    let preferredPid: pid_t? =
+        (frontPid != nil && frontPid != parentPid) ? frontPid : preferPid
+    let pick = (preferredPid != nil
+        ? candidates.first { $0.pid == preferredPid }
         : nil) ?? candidates.first
     guard let pick else {
         emitJSON(["kind": "none"])
@@ -550,8 +571,21 @@ case "--watch":
     let chord = chordArg.flatMap(Chord.init(rawValue:)) ?? .optCmd
     watch(chord: chord)
 case "--front-window":
-    let excludeArg = args.dropFirst().first == "--exclude-window-id" ? args.dropFirst(2).first : nil
-    frontWindow(excludeWindowId: excludeArg.flatMap(Int.init))
+    var excludeWindowId: Int? = nil
+    var preferPid: pid_t? = nil
+    var idx = 1
+    while idx < args.count {
+        if args[idx] == "--exclude-window-id", idx + 1 < args.count {
+            excludeWindowId = Int(args[idx + 1])
+            idx += 2
+        } else if args[idx] == "--prefer-pid", idx + 1 < args.count {
+            preferPid = Int32(args[idx + 1])
+            idx += 2
+        } else {
+            idx += 1
+        }
+    }
+    frontWindow(excludeWindowId: excludeWindowId, preferPid: preferPid)
 case "--request-screen-access":
     requestScreenAccess()
 case "--detect-media":

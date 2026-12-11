@@ -1,5 +1,4 @@
 export {
-  ASIDE_ANSWER_MS,
   ASIDE_PANEL_START,
   asidePanelReducer,
   parseAsideAnswer,

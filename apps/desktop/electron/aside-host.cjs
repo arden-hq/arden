@@ -258,6 +258,8 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
   let muted = false;
   let lastApp = "";
   let lastTitle = "";
+  /** @type {number | undefined} */
+  let lastExternalPid;
   /** @type {unknown} */
   let lastAnswerResult;
   /** @type {ReturnType<typeof setInterval> | undefined} */
@@ -364,10 +366,13 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
   const readFrontWindow = async () => {
     try {
       const asideId = asideWindow.getWindowId?.();
-      const args =
-        typeof asideId === "number" && Number.isInteger(asideId) && asideId > 0
-          ? ["--front-window", "--exclude-window-id", String(asideId)]
-          : ["--front-window"];
+      const args = ["--front-window"];
+      if (typeof asideId === "number" && Number.isInteger(asideId) && asideId > 0) {
+        args.push("--exclude-window-id", String(asideId));
+      }
+      if (lastExternalPid !== undefined) {
+        args.push("--prefer-pid", String(lastExternalPid));
+      }
       const { stdout } = await run(binary, args);
       const parsed = parseFrontWindow(parseJsonText(stdout));
       if (parsed) {
@@ -434,7 +439,15 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
       return;
     }
     const seq = ++screenSeq;
-    presentCapsule({ kind: "tap", listenState, mode: lastMode }, { focus: true });
+    presentCapsule(
+      {
+        kind: "tap",
+        listenState,
+        mode: lastMode,
+        screenAvailable: screenAccess() === "granted"
+      },
+      { focus: true }
+    );
     void captureScreen().then((screen) => {
       if (seq === screenSeq) {
         asideWindow.emit?.({ kind: "screen-ready", screen });
@@ -793,7 +806,10 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
         const word = line.trim();
         if (word === "ready") ready = true;
         else if (word === "down" || word === "up" || word === "cancel") gestures.handle(word);
-        else if (word === "unavailable") warn("modifier monitor unavailable");
+        else if (word.startsWith("app ")) {
+          const pid = Number.parseInt(word.slice(4), 10);
+          if (Number.isInteger(pid) && pid > 0) lastExternalPid = pid;
+        } else if (word === "unavailable") warn("modifier monitor unavailable");
       });
     }
     child.on("error", (err) => warn(`helper failed: ${errorMessage(err)}`));
@@ -850,6 +866,9 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
     start: watch,
     screenAccess,
     requestScreenAccess,
+    noteAppWindowFocus: () => {
+      lastExternalPid = undefined;
+    },
     stopListenOnSleep: () => {
       if (listenState === "listening") void stopListen();
     },
@@ -887,7 +906,11 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
             ensureEventsStream();
             const raw = isRecord(input) ? input : {};
             const wantLiveCapture = fieldOf(raw, "capture_screen") === true;
+            const seq = wantLiveCapture ? ++screenSeq : screenSeq;
             const liveScreen = wantLiveCapture ? await captureScreen() : undefined;
+            if (wantLiveCapture && liveScreen !== undefined && seq === screenSeq) {
+              asideWindow.emit?.({ kind: "screen-ready", screen: liveScreen });
+            }
             const rawImage = wantLiveCapture ? liveScreen?.image : fieldOf(raw, "image");
             const mediaType = isRecord(rawImage) ? fieldOf(rawImage, "media_type") : undefined;
             const imageData = isRecord(rawImage) ? fieldOf(rawImage, "data") : undefined;

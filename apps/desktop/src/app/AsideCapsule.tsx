@@ -54,7 +54,6 @@ import { StatusMark } from "@/components/ui/StatusMark";
 import { createTabs } from "@/components/ui/Tabs";
 import { Toolbar } from "@/components/ui/Toolbar";
 import {
-  ASIDE_ANSWER_MS,
   ASIDE_PANEL_START,
   asidePanelReducer,
   parseAsideAnswer,
@@ -95,6 +94,40 @@ const COPIED_MS = 1_400;
 const IDLE_VAD: AsideVadReading = { active: false, prob: 0 };
 const SILENT_LEVELS: AsideAudioLevels = { me: 0, them: 0 };
 const IDLE_VADS: AsideListenVads = { me: IDLE_VAD, them: IDLE_VAD, hold: IDLE_VAD };
+
+type AsideEventListener = (raw: unknown) => void;
+
+const asideEventQueue: unknown[] = [];
+let activeAsideListener: AsideEventListener | undefined;
+let asideBridgeSubscribed = false;
+
+function ensureAsideBridgeBuffer(): void {
+  if (asideBridgeSubscribed) return;
+  const ab = asideBridge();
+  if (ab === undefined) return;
+  asideBridgeSubscribed = true;
+  ab.onEvent((raw) => {
+    if (activeAsideListener !== undefined) {
+      activeAsideListener(raw);
+    } else {
+      asideEventQueue.push(raw);
+    }
+  });
+}
+
+ensureAsideBridgeBuffer();
+
+function subscribeAsideEvents(listener: AsideEventListener): () => void {
+  ensureAsideBridgeBuffer();
+  activeAsideListener = listener;
+  if (asideEventQueue.length > 0) {
+    const buffered = asideEventQueue.splice(0, asideEventQueue.length);
+    for (const raw of buffered) listener(raw);
+  }
+  return () => {
+    if (activeAsideListener === listener) activeAsideListener = undefined;
+  };
+}
 
 interface AsideListenVads extends AsideVadState {
   readonly hold: AsideVadReading;
@@ -177,8 +210,6 @@ export function AsideCapsule(): ReactElement {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const [inputFocused, setInputFocused] = useState(false);
   const [copied, setCopied] = useState(false);
   const [speaker, setSpeaker] = useState<AsideSpeaker>("none");
   const [focusTicket, setFocusTicket] = useState(0);
@@ -214,8 +245,6 @@ export function AsideCapsule(): ReactElement {
     setClosing(false);
     dispatch({ type: "dismiss" });
     setDraft("");
-    setHovered(false);
-    setInputFocused(false);
     setCopied(false);
     void asideBridge()?.close();
   }, [quietAudio]);
@@ -223,8 +252,6 @@ export function AsideCapsule(): ReactElement {
   const dismiss = useCallback(() => {
     if (listenRef.current === "listening") {
       setDraft("");
-      setHovered(false);
-      setInputFocused(false);
       setCopied(false);
       inputRef.current?.blur();
       dispatch({ type: "dismiss" });
@@ -234,9 +261,8 @@ export function AsideCapsule(): ReactElement {
   }, [listenRef]);
 
   useSubscription(() => {
-    const ab = asideBridge();
-    if (ab === undefined) return undefined;
-    return ab.onEvent((raw) => {
+    if (asideBridge() === undefined) return undefined;
+    return subscribeAsideEvents((raw) => {
       if (isRecord(raw) && raw["kind"] === "level") {
         const rms = readNumber(raw, "rms") ?? 0;
         levelsRef.current = {
@@ -286,7 +312,6 @@ export function AsideCapsule(): ReactElement {
       if (event.type === "tap") {
         useStore.setState({ prefs: loadPrefs() });
         setDraft("");
-        setHovered(false);
         setCopied(false);
         setFocusTicket((n) => n + 1);
       }
@@ -339,45 +364,19 @@ export function AsideCapsule(): ReactElement {
     [surface.kind]
   );
 
-  const hasSettledAnswer =
-    surface.kind === "main" && surface.answer !== undefined && !surface.streaming;
-  const answerAutoHidePaused = hovered || inputFocused || draft !== "";
-
-  useTimeout(
-    () => dismiss(),
-    hasSettledAnswer && state.listen === "off" && !answerAutoHidePaused && open
-      ? ASIDE_ANSWER_MS
-      : null,
-    { restartOn: [surface, state.listen, answerAutoHidePaused, open] }
-  );
-
   useTimeout(() => setCopied(false), copied ? COPIED_MS : null, { restartOn: [copied] });
 
   const handleAsk = async (prompt: string, handoff = false) => {
     const ab = asideBridge();
     if (ab === undefined || busy) return;
-    const screen = surface.kind === "main" ? surface.screen : undefined;
     const includeScreen = surface.kind === "main" && surface.includeScreen;
-    const captureLiveScreen =
-      includeScreen && (state.listen === "listening" || screen?.image === undefined);
-    let screenPayload: {
-      readonly capture_screen?: boolean;
-      readonly image?: { readonly media_type: "image/jpeg" | "image/png"; readonly data: string };
-    } = {};
-    if (captureLiveScreen) {
-      screenPayload = { capture_screen: true };
-    } else if (includeScreen && screen?.image !== undefined) {
-      screenPayload = { image: screen.image };
-    }
     setBusy(true);
     setCopied(false);
     dispatch({ type: "thinking", prompt });
     const raw = await ab
       .ask({
         ...(prompt === "" ? {} : { prompt }),
-        ...screenPayload,
-        ...(screen?.app_name === undefined ? {} : { app_name: screen.app_name }),
-        ...(screen?.window_title === undefined ? {} : { window_title: screen.window_title }),
+        ...(includeScreen ? { capture_screen: true } : {}),
         ...(handoff ? { handoff: true } : {})
       })
       .catch(() => undefined);
@@ -493,6 +492,7 @@ export function AsideCapsule(): ReactElement {
     const latest = state.turns[state.turns.length - 1];
     const jobLabel = latest === undefined ? undefined : formatJobLabel(latest.jobs);
     const hasImage = shown.screen?.image !== undefined;
+    const canToggleScreen = hasImage || shown.screenAvailable || listening;
     const screenLabel = shown.screen?.app_name?.trim() || "Screen";
     const typed = draft.trim() !== "";
     const canSubmit = typed || listening || shown.includeScreen;
@@ -700,8 +700,6 @@ export function AsideCapsule(): ReactElement {
             value={draft}
             disabled={busy || shown.streaming}
             onChange={(event) => setDraft(event.target.value)}
-            onFocus={() => setInputFocused(true)}
-            onBlur={() => setInputFocused(false)}
             onKeyDown={(event) => {
               if (isImeKey(event)) return;
               if (event.key === "Enter" && event.metaKey) {
@@ -714,7 +712,7 @@ export function AsideCapsule(): ReactElement {
                 (event.key === "s" || event.key === "S") &&
                 event.metaKey &&
                 event.shiftKey &&
-                (hasImage || listening)
+                canToggleScreen
               ) {
                 event.preventDefault();
                 dispatch({ type: "toggle-screen" });
@@ -728,7 +726,7 @@ export function AsideCapsule(): ReactElement {
             }}
             end={
               <Toolbar label="Ask actions" gap="xs">
-                {(hasImage || listening) && (
+                {canToggleScreen && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -910,8 +908,6 @@ export function AsideCapsule(): ReactElement {
             onAnimationComplete={() => {
               if (!open) finishClose();
             }}
-            onPointerEnter={() => setHovered(true)}
-            onPointerLeave={() => setHovered(false)}
             onKeyDown={(event) => {
               if (view.kind === "stopped") {
                 if (

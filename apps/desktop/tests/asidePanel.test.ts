@@ -8,19 +8,24 @@ import {
 
 describe("Aside panel reducer", () => {
   it("opens unified surface on tap and attaches async screen capture when ready", () => {
-    const s1 = asidePanelReducer(ASIDE_PANEL_START, { type: "tap", screen: undefined });
+    const s1 = asidePanelReducer(ASIDE_PANEL_START, {
+      type: "tap",
+      screen: undefined,
+      screenAvailable: true
+    });
     expect(s1.surface.kind).toBe("main");
-    if (s1.surface.kind === "main") expect(s1.surface.includeScreen).toBe(false);
+    if (s1.surface.kind === "main") expect(s1.surface.includeScreen).toBe(true);
 
+    const sOff = asidePanelReducer(s1, { type: "toggle-screen" });
     const screen = { image: { media_type: "image/jpeg" as const, data: "AAA" }, app_name: "Zoom" };
-    const s2 = asidePanelReducer(s1, { type: "screen-ready", screen });
-    if (s2.surface.kind === "main") expect(s2.surface.includeScreen).toBe(true);
+    const sRespected = asidePanelReducer(sOff, { type: "screen-ready", screen });
+    if (sRespected.surface.kind === "main") expect(sRespected.surface.includeScreen).toBe(false);
 
-    const s3 = asidePanelReducer(s2, { type: "toggle-screen" });
-    if (s3.surface.kind === "main") expect(s3.surface.includeScreen).toBe(false);
+    const sFailed = asidePanelReducer(s1, { type: "screen-ready", screen: undefined });
+    if (sFailed.surface.kind === "main") expect(sFailed.surface.includeScreen).toBe(false);
   });
 
-  it("streams answer deltas into unified surface and preserves auto-collapse when not listening", () => {
+  it("streams answer deltas into unified surface and keeps lastAnswer on dismiss", () => {
     const sThinking = asidePanelReducer(ASIDE_PANEL_START, { type: "thinking" });
     const sStream1 = asidePanelReducer(sThinking, { type: "answer-delta", delta: "First " });
     const sStream2 = asidePanelReducer(sStream1, { type: "answer-delta", delta: "sentence." });
@@ -38,10 +43,7 @@ describe("Aside panel reducer", () => {
       handedOff: false
     };
     const sFinal = asidePanelReducer(sStream2, { type: "answer", answer });
-    const sHovered = asidePanelReducer(sFinal, { type: "answer-elapsed", hovered: true });
-    expect(sHovered.surface.kind).toBe("main");
-
-    const sClosed = asidePanelReducer(sFinal, { type: "answer-elapsed", hovered: false });
+    const sClosed = asidePanelReducer(sFinal, { type: "dismiss" });
     expect(sClosed.surface.kind).toBe("none");
     expect(sClosed.lastAnswer).toEqual(answer);
 
@@ -208,6 +210,14 @@ describe("Aside panel reducer", () => {
   });
 
   it("parses host IPC events, muted state, live transcript, and tagged session links safely", () => {
+    expect(
+      parseAsideHostEvent({ kind: "tap", listenState: "off", screenAvailable: true }, () => "t0")
+    ).toEqual({
+      type: "tap",
+      screen: undefined,
+      screenAvailable: true,
+      listen: "off"
+    });
     expect(parseAsideHostEvent({ kind: "muted", muted: true }, () => "m1")).toEqual({
       type: "muted",
       muted: true

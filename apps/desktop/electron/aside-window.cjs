@@ -132,6 +132,11 @@ function createAsideSizing() {
 function createAsideWindow({ BrowserWindow, screen, url, openChat, openLink }) {
   /** @type {import("electron").BrowserWindow | null} */
   let asideWindow = null;
+  /** @type {{ payload: Record<string, unknown>, focus: boolean } | null} */
+  let pendingPresentation = null;
+  /** @type {Array<Record<string, unknown>>} */
+  let pendingEvents = [];
+  let loadAttached = false;
   let positioning = false;
   let currentWidth = ASIDE_DEFAULT_WIDTH;
   let currentHeight = ASIDE_MIN_HEIGHT;
@@ -245,6 +250,9 @@ function createAsideWindow({ BrowserWindow, screen, url, openChat, openLink }) {
     });
     win.on("closed", () => {
       asideWindow = null;
+      pendingPresentation = null;
+      pendingEvents = [];
+      loadAttached = false;
     });
     void win.loadURL(url);
     return win;
@@ -296,17 +304,38 @@ function createAsideWindow({ BrowserWindow, screen, url, openChat, openLink }) {
     const focus = options.focus === true;
     const win = create();
     if (win.webContents.isLoading()) {
-      win.webContents.once("did-finish-load", () => {
-        if (!win.isDestroyed()) deliver(win, payload, focus);
-      });
-    } else {
-      deliver(win, payload, focus);
+      pendingPresentation = { payload, focus };
+      if (!loadAttached) {
+        loadAttached = true;
+        win.webContents.once("did-finish-load", () => {
+          loadAttached = false;
+          const next = pendingPresentation;
+          const queued = pendingEvents;
+          pendingPresentation = null;
+          pendingEvents = [];
+          if (win.isDestroyed() || next === null) return;
+          deliver(win, next.payload, next.focus);
+          for (const event of queued) {
+            if (!win.isDestroyed()) win.webContents.send(ipc.aside.onEvent.channel, event);
+          }
+        });
+      }
+      return;
     }
+    deliver(win, payload, focus);
   }
 
   /** @param {Record<string, unknown>} payload */
   function emit(payload) {
-    if (asideWindow && !asideWindow.isDestroyed() && asideWindow.isVisible()) {
+    if (!asideWindow || asideWindow.isDestroyed()) return;
+    if (asideWindow.webContents.isLoading() && pendingPresentation !== null) {
+      if (payload["kind"] === "screen-ready") {
+        pendingEvents = pendingEvents.filter((item) => item["kind"] !== "screen-ready");
+      }
+      pendingEvents.push(payload);
+      return;
+    }
+    if (asideWindow.isVisible()) {
       asideWindow.webContents.send(ipc.aside.onEvent.channel, payload);
     }
   }
@@ -333,6 +362,8 @@ function createAsideWindow({ BrowserWindow, screen, url, openChat, openLink }) {
   }
 
   function hide() {
+    pendingPresentation = null;
+    pendingEvents = [];
     if (asideWindow && !asideWindow.isDestroyed() && asideWindow.isVisible()) {
       asideWindow.hide();
       asideWindow.webContents.send(ipc.window.onPresentationChange.channel, false);
