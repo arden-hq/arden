@@ -257,12 +257,21 @@ export const makeLocalInstructionRuntime = ({
       snapshotFor(),
       ...[...activeDirectories].map((directory) => snapshotFor(directory))
     ])
-    const sources = localInstructionManifest(snapshots.filter((snapshot) => snapshot !== undefined))
+    const seenPaths = new Set<string>()
+    const deduplicated = snapshots.flatMap((snapshot) => {
+      if (snapshot === undefined) return []
+      const freshSources = snapshot.sources.filter((source) => {
+        if (seenPaths.has(source.path)) return false
+        seenPaths.add(source.path)
+        return true
+      })
+      return freshSources.length === 0 ? [] : [{ ...snapshot, sources: freshSources }]
+    })
+    const sources = localInstructionManifest(deduplicated)
     onSources?.(sources)
-    const sections = snapshots.flatMap((snapshot) => {
+    const sections = deduplicated.flatMap((snapshot) => {
       const rendered = renderLocalInstructions(snapshot)
-      if (snapshot === undefined || rendered === undefined) return []
-      return [rendered]
+      return rendered === undefined ? [] : [rendered]
     })
     const evidence = {
       sources: sources.map((source) => ({ ...source })),

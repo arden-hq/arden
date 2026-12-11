@@ -40,6 +40,7 @@ export interface OpenAiResponsesProviderOptions {
   readonly defaultInstructions?: string
   readonly omitMaxOutputTokens?: boolean
   readonly cacheScopeHeader?: string
+  readonly turnStateHeader?: string
   readonly fetch?: typeof globalThis.fetch
 }
 
@@ -52,6 +53,7 @@ const connectResponsesWebSocket = async ({
   url,
   headers,
   signal,
+  onUpgradeHeaders,
   observeHeaders,
   observeEvent
 }: Parameters<ConnectResponsesWebSocket>[0] & {
@@ -61,9 +63,15 @@ const connectResponsesWebSocket = async ({
   const socket = new WebSocket(url, { headers: { ...headers }, maxPayload: 16 * 1024 * 1024 })
   socket.on("upgrade", (response) => {
     const out = new Headers()
+    const record: Record<string, string> = {}
     for (const [name, value] of Object.entries(response.headers)) {
-      if (value !== undefined) out.set(name, Array.isArray(value) ? value.join(", ") : value)
+      if (value !== undefined) {
+        const joined = Array.isArray(value) ? value.join(", ") : value
+        out.set(name, joined)
+        record[name] = joined
+      }
     }
+    onUpgradeHeaders?.(record)
     observeHeaders?.(out)
   })
   const queue: unknown[] = []

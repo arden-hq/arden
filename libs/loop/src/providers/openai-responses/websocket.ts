@@ -60,6 +60,7 @@ export type ConnectResponsesWebSocket = (options: {
   readonly url: string
   readonly headers: Readonly<Record<string, string>>
   readonly signal: AbortSignal
+  readonly onUpgradeHeaders?: (headers: Readonly<Record<string, string>>) => void
 }) => Promise<ResponsesWebSocket>
 
 class ConnectionFailure extends Error {
@@ -75,9 +76,25 @@ interface ResponseContinuation {
   readonly pendingInput: ReadonlyArray<InputItem>
 }
 
+const headerFromRecord = (
+  record: Readonly<Record<string, unknown>> | null,
+  target: string
+): string | undefined => {
+  if (record === null) return undefined
+  const lower = target.toLowerCase()
+  for (const [name, value] of Object.entries(record)) {
+    if (name.toLowerCase() === lower && typeof value === "string") {
+      const trimmed = value.trim()
+      if (trimmed.length > 0) return trimmed
+    }
+  }
+  return undefined
+}
+
 const createResponseEvent = (
   payload: ResponsesPayload,
-  continuation?: { readonly previousResponseId: string; readonly input: ResponsesPayload["input"] }
+  continuation?: { readonly previousResponseId: string; readonly input: ResponsesPayload["input"] },
+  clientMetadata?: Readonly<Record<string, string>>
 ): Readonly<Record<string, unknown>> => {
   const { stream: _, ...body } = payload
   return {
@@ -85,7 +102,8 @@ const createResponseEvent = (
     ...body,
     ...(continuation === undefined
       ? {}
-      : { previous_response_id: continuation.previousResponseId, input: continuation.input })
+      : { previous_response_id: continuation.previousResponseId, input: continuation.input }),
+    ...(clientMetadata === undefined ? {} : { client_metadata: clientMetadata })
   }
 }
 
@@ -115,6 +133,12 @@ const RECOVERY_REASON: Readonly<Record<RecoveredRejection, string | undefined>> 
   encrypted_reasoning: "unverifiable encrypted reasoning"
 }
 
+export interface FallbackStreamOptions {
+  readonly extraHeaders?: () => Readonly<Record<string, string>>
+  readonly onResponseHeaders?: (headers: Headers) => void
+  readonly onAuthRefresh?: () => void
+}
+
 export const openResponsesSession = (options: {
   readonly connect: ConnectResponsesWebSocket
   readonly headers: (signal: AbortSignal, forceRefresh: boolean) => Promise<Record<string, string>>
@@ -128,7 +152,11 @@ export const openResponsesSession = (options: {
   readonly capabilities: NonNullable<ModelProvider["capabilities"]>
   readonly transport: (model: string, serviceTier?: ServiceTier) => ResponsesTransport
   readonly cacheScopeHeader?: string
-  readonly fallback: ModelProvider["stream"]
+  readonly turnStateHeader?: string
+  readonly fallback: (
+    request: ModelProviderRequest,
+    fallbackOptions?: FallbackStreamOptions
+  ) => Promise<AsyncIterable<ModelStreamItem>>
 }): ModelProviderSession => {
   const lifetime = new AbortController()
   let connection:
@@ -146,6 +174,34 @@ export const openResponsesSession = (options: {
   let route: { readonly model: string; readonly cacheScope: string | undefined } | undefined
   let previous: ResponseContinuation | undefined
   let socketUnavailable = false
+  let turnState: string | undefined
+
+  const rememberTurnState = (value: string | null | undefined): void => {
+    if (turnState !== undefined || options.turnStateHeader === undefined) return
+    const trimmed = value?.trim()
+    if (trimmed !== undefined && trimmed.length > 0) turnState = trimmed
+  }
+
+  const turnClientMetadata = (): Readonly<Record<string, string>> | undefined =>
+    options.turnStateHeader !== undefined && turnState !== undefined
+      ? { [options.turnStateHeader]: turnState }
+      : undefined
+
+  const runFallback = (request: ModelProviderRequest) => {
+    const turnStateHeader = options.turnStateHeader
+    return options.fallback(
+      request,
+      turnStateHeader === undefined
+        ? undefined
+        : {
+            extraHeaders: () => (turnState === undefined ? {} : { [turnStateHeader]: turnState }),
+            onResponseHeaders: (headers) => rememberTurnState(headers.get(turnStateHeader)),
+            onAuthRefresh: () => {
+              turnState = undefined
+            }
+          }
+    )
+  }
 
   const close = (): void => {
     connection?.socket.close()
@@ -256,8 +312,10 @@ export const openResponsesSession = (options: {
     }
     const timer = every(100, poll)
     const connect = async () => {
+      if (refreshHeaders) turnState = undefined
       const headers = await options.headers(signal, refreshHeaders)
       refreshHeaders = false
+      const turnStateHeader = options.turnStateHeader
       const socket = await options
         .connect({
           url: `${options.baseUrl.replace(/^http/, "ws")}/responses`,
@@ -265,8 +323,17 @@ export const openResponsesSession = (options: {
             ...headers,
             ...(options.cacheScopeHeader === undefined || request.cacheScope === undefined
               ? {}
-              : { [options.cacheScopeHeader]: request.cacheScope })
+              : { [options.cacheScopeHeader]: request.cacheScope }),
+            ...(turnStateHeader === undefined || turnState === undefined
+              ? {}
+              : { [turnStateHeader]: turnState })
           },
+          ...(turnStateHeader === undefined
+            ? {}
+            : {
+                onUpgradeHeaders: (upgradeHeaders) =>
+                  rememberTurnState(headerFromRecord(upgradeHeaders, turnStateHeader))
+              }),
           signal
         })
         .catch((cause: unknown) => {
@@ -277,11 +344,16 @@ export const openResponsesSession = (options: {
     try {
       connection ??= await connect()
       if (next !== "automatic") {
+        const clientMetadata = turnClientMetadata()
         if (next === "required" && responseId !== undefined) {
           if (!additionalInput.some((item) => item.type === "function_call_output"))
             throw new OpenAiResponsesProviderError("Steering continuation requires tool output")
           connection.socket.send(
-            createResponseEvent(payload, { previousResponseId: responseId, input: additionalInput })
+            createResponseEvent(
+              payload,
+              { previousResponseId: responseId, input: additionalInput },
+              clientMetadata
+            )
           )
         } else {
           connection.socket.send(
@@ -289,7 +361,8 @@ export const openResponsesSession = (options: {
               payload,
               delta === undefined || previous === undefined
                 ? undefined
-                : { previousResponseId: previous.responseId, input: delta }
+                : { previousResponseId: previous.responseId, input: delta },
+              clientMetadata
             )
           )
         }
@@ -323,6 +396,12 @@ export const openResponsesSession = (options: {
         const event = asRecord(read.value)
         if (event === null || typeof event.type !== "string")
           throw new OpenAiResponsesProviderError("Invalid OpenAI WebSocket event")
+        if (event.type === "response.metadata") {
+          if (options.turnStateHeader !== undefined) {
+            rememberTurnState(headerFromRecord(asRecord(event.headers), options.turnStateHeader))
+          }
+          continue
+        }
         if (
           event.type.startsWith("response.") &&
           event.type !== "response.created" &&
@@ -389,7 +468,7 @@ export const openResponsesSession = (options: {
               connection = await connect()
             }
           }
-          connection.socket.send(createResponseEvent(payload))
+          connection.socket.send(createResponseEvent(payload, undefined, turnClientMetadata()))
           priorInput = payload.input
           continue
         }
@@ -528,7 +607,7 @@ export const openResponsesSession = (options: {
         socketUnavailable
       ) {
         close()
-        yield* await options.fallback(request)
+        yield* await runFallback(request)
         return
       }
       const signal = AbortSignal.any([
@@ -583,7 +662,7 @@ export const openResponsesSession = (options: {
             }
             if (fallbackDelayMs > 0) await backoffSleep(fallbackDelayMs, signal)
             signal.throwIfAborted()
-            yield* await options.fallback(request)
+            yield* await runFallback(request)
             return
           }
           yield {

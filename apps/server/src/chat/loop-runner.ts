@@ -70,6 +70,52 @@ import type {
   ChatRunnerToolRequest
 } from "./runner-contract.js"
 
+const hoistInitialStaticContext = (
+  messages: ReadonlyArray<ChatMessage>
+): ReadonlyArray<ChatMessage> => {
+  const firstNonSystem = messages.findIndex((message) => message.role !== ROLE.system)
+  if (firstNonSystem < 0) return messages
+  const first = messages[firstNonSystem]
+  if (first === undefined || first.role !== ROLE.user) return messages
+  let blockEnd = firstNonSystem + 1
+  while (blockEnd < messages.length && messages[blockEnd]?.role === ROLE.developer) {
+    blockEnd += 1
+  }
+  if (blockEnd === firstNonSystem + 1) return messages
+  const hoisted: Array<ChatMessage> = []
+  const keptAfterUser: Array<ChatMessage> = []
+  const seenSources = new Set<string>()
+  for (let index = firstNonSystem + 1; index < blockEnd; index += 1) {
+    const message = messages[index]
+    if (message === undefined) continue
+    const source =
+      typeof message.arden_context_source === "string" ? message.arden_context_source : undefined
+    const isStaticInstructions =
+      source === DEVELOPER_CONTEXT_SOURCE.globalInstructions ||
+      source === DEVELOPER_CONTEXT_SOURCE.localInstructions
+    const isStaticRuntime =
+      isRuntimeContextSource(source) && message.arden_context_update === "full"
+    if (
+      source !== undefined &&
+      (isStaticInstructions || isStaticRuntime) &&
+      !seenSources.has(source)
+    ) {
+      seenSources.add(source)
+      hoisted.push(message)
+    } else {
+      keptAfterUser.push(message)
+    }
+  }
+  if (hoisted.length === 0) return messages
+  return [
+    ...messages.slice(0, firstNonSystem),
+    ...hoisted,
+    first,
+    ...keptAfterUser,
+    ...messages.slice(blockEnd)
+  ]
+}
+
 const labelToolResults = (messages: ReadonlyArray<ChatMessage>): ReadonlyArray<ChatMessage> =>
   messages.map((message) => {
     if (message.role !== ROLE.tool) return message
@@ -717,6 +763,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
           ...(config.config?.prepareCanonicalHistory ?? [])
         ],
         projectModelRequest: [
+          (request) => ({ ...request, messages: hoistInitialStaticContext(request.messages) }),
           (request) => ({ ...request, messages: labelToolResults(request.messages) }),
           makeToolHistoryRepairProjection(config.onOrphanToolOutputs, input),
           ...(config.config?.projectModelRequest ?? []),

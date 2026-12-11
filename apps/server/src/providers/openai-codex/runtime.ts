@@ -43,6 +43,8 @@ const CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex"
 export const CODEX_MODEL_PREFIX = "openai-codex/"
 const PROVIDER_ID = "openai-codex"
 const PROVIDER = Object.freeze({ id: PROVIDER_ID, name: "OpenAI Codex" })
+const CODEX_SESSION_HEADER = "session-id"
+const CODEX_TURN_STATE_HEADER = "x-codex-turn-state"
 const CATALOG_TIMEOUT_MS = 15_000
 const STARTUP_MAX_ATTEMPTS = 3
 const WINDOWS = ["primary", "secondary"] as const
@@ -73,6 +75,7 @@ export interface OpenAiCodexRuntimeOptions {
   readonly initialCredential: OpenAiCredentialSnapshot
   readonly baseUrl?: string
   readonly httpGet?: HttpGet
+  readonly fetch?: typeof globalThis.fetch
   readonly catalogTimeoutMs?: number
   readonly appVersion?: string
   readonly resolveClientVersion?: () => Promise<string>
@@ -375,7 +378,7 @@ const makeCodexApprovalReview = (options: OpenAiResponsesProviderOptions): Appro
     providerId: options.providerId ?? PROVIDER_ID,
     headers: { ...options.headers, "x-codex-guardian": "reviewer" },
     omitMaxOutputTokens: true,
-    cacheScopeHeader: "session-id"
+    cacheScopeHeader: CODEX_SESSION_HEADER
   })
   const modelId = "openai-codex/codex-auto-review"
   return {
@@ -642,6 +645,8 @@ export const makeOpenAiCodexRuntime = async (
     if (!response.ok) throw new Error(`Codex usage request failed (HTTP ${response.status})`)
     return parseJsonBody(response)
   })
+  const baseFetch = options.fetch ?? globalThis.fetch
+  const trackedFetch = planLimits.observingFetch(baseFetch)
   const discover = async (initialCredential: OpenAiCredentialSnapshot) => {
     const version = await resolveVersion()
     clientVersion = version
@@ -655,7 +660,7 @@ export const makeOpenAiCodexRuntime = async (
         credentials: options.credentials,
         modelPrefix: CODEX_MODEL_PREFIX,
         headers: codexClientHeaders(options.appVersion, version),
-        fetch: planLimits.observingFetch(globalThis.fetch)
+        fetch: trackedFetch
       }),
       provider: makeOpenAiResponsesProvider({
         baseUrl,
@@ -666,7 +671,7 @@ export const makeOpenAiCodexRuntime = async (
           ...codexClientHeaders(options.appVersion, version),
           "OpenAI-Beta": "responses_websockets=2026-02-06"
         },
-        fetch: planLimits.observingFetch(globalThis.fetch),
+        fetch: trackedFetch,
         transport: () => "websocket",
         observeWebSocketHeaders: planLimits.observeHeaders,
         observeWebSocketEvent: planLimits.observeEvent,
@@ -680,7 +685,8 @@ export const makeOpenAiCodexRuntime = async (
           imageInput: { limits: OPENAI_IMAGE_INPUT }
         }),
         omitMaxOutputTokens: true,
-        cacheScopeHeader: "session-id"
+        cacheScopeHeader: CODEX_SESSION_HEADER,
+        turnStateHeader: CODEX_TURN_STATE_HEADER
       })
     }
   }

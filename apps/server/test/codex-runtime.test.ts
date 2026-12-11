@@ -1,3 +1,5 @@
+import { ToolChoice } from "@arden-hq/loop"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
 import { makeOpenAiCodexRuntime } from "../src/providers/openai-codex/runtime.js"
 
@@ -115,6 +117,96 @@ describe("makeOpenAiCodexRuntime startup retries", () => {
     ).toEqual([
       { id: "openai-codex/gpt-6.2-sol", serviceTiers: ["standard", "fast", "ultrafast"] },
       { id: "openai-codex/gpt-6-luna", serviceTiers: ["standard", "fast"] }
+    ])
+  })
+
+  it("sends session-id on Codex chat and approval review requests without cross-turn leakage", async () => {
+    const sseBody = (id: string, text: string) =>
+      `event: response.completed\ndata: ${JSON.stringify({
+        type: "response.completed",
+        response: {
+          id,
+          status: "completed",
+          output: [
+            {
+              id: `msg_${id}`,
+              type: "message",
+              role: "assistant",
+              status: "completed",
+              content: [{ type: "output_text", text, annotations: [], logprobs: [] }]
+            }
+          ],
+          usage: {
+            input_tokens: 10,
+            input_tokens_details: { cached_tokens: 0 },
+            output_tokens: 4
+          }
+        }
+      })}\n\n`
+
+    const seen: Array<{
+      readonly sessionId: string | null
+      readonly underscoreSessionId: string | null
+      readonly turnState: string | null
+    }> = []
+    let callCount = 0
+    const mockFetch: typeof globalThis.fetch = async (input, init) => {
+      callCount += 1
+      const headers = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined)
+      )
+      seen.push({
+        sessionId: headers.get("session-id"),
+        underscoreSessionId: headers.get("session_id"),
+        turnState: headers.get("x-codex-turn-state")
+      })
+      const responseHeaders = new Headers({ "content-type": "text/event-stream" })
+      if (callCount === 1) responseHeaders.set("x-codex-turn-state", "ts-session-a-1")
+      return new Response(sseBody(`resp_${callCount}`, '{"ok":true}'), {
+        status: 200,
+        headers: responseHeaders
+      })
+    }
+
+    const runtime = await makeOpenAiCodexRuntime({
+      credentials: CREDENTIALS,
+      initialCredential: CREDENTIAL,
+      resolveClientVersion: async () => "0.42.0",
+      httpGet: async () => new Response(CATALOG_RESPONSE, { status: 200 }),
+      fetch: mockFetch
+    })
+    if (runtime === null) throw new Error("Expected Codex runtime")
+
+    const sendChat = async (cacheScope: string) => {
+      for await (const _ of await runtime.provider.stream({
+        messages: [{ role: ROLE.user, content: "ping" }],
+        model: "openai-codex/gpt-6.2-sol",
+        cacheScope,
+        tools: [],
+        deferredTools: [],
+        toolChoice: ToolChoice.NONE,
+        renderInteraction: () => "",
+        signal: new AbortController().signal
+      })) {
+        void _
+      }
+    }
+
+    await sendChat("session-a")
+    await runtime.approvalReview.complete({
+      system: "review",
+      user: "check",
+      cacheScope: "session-a",
+      responseFormat: {
+        name: "review",
+        schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }
+      },
+      signal: new AbortController().signal
+    })
+
+    expect(seen).toEqual([
+      { sessionId: "session-a", underscoreSessionId: null, turnState: null },
+      { sessionId: "session-a", underscoreSessionId: null, turnState: null }
     ])
   })
 })

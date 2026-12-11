@@ -461,4 +461,220 @@ describe("OpenAI Responses provider", () => {
     expect(completionOf(fastItems).service_tier).toBe("priority")
     expect(completionOf(ultrafastItems).service_tier).toBe("ultrafast")
   })
+
+  it("pins turnStateHeader once per openSession across WebSocket client_metadata and reconnects, and resets on the next session", async () => {
+    const connectHeaders: Array<Readonly<Record<string, string>>> = []
+    const sentFrames: Array<Readonly<Record<string, unknown>>> = []
+    let socketIndex = 0
+
+    const provider = makeOpenAiResponsesProvider({
+      auth: staticAuth,
+      transport: () => "websocket",
+      cacheScopeHeader: "session-id",
+      turnStateHeader: "x-codex-turn-state",
+      connectWebSocket: async ({ headers }) => {
+        connectHeaders.push(headers)
+        const current = ++socketIndex
+        let closed = false
+        let wake: (() => void) | undefined
+        const queue: Array<unknown> = []
+        let frameCount = 0
+        return {
+          isClosed: () => closed,
+          close: () => {
+            closed = true
+            wake?.()
+          },
+          send: (event) => {
+            frameCount += 1
+            sentFrames.push(event)
+            if (current === 1 && frameCount === 1) {
+              queue.push({
+                type: "response.metadata",
+                headers: { "x-codex-turn-state": "ts-turn-1" }
+              })
+            } else if (current === 1 && frameCount === 2) {
+              queue.push({
+                type: "response.metadata",
+                headers: { "x-codex-turn-state": "ts-should-be-ignored" }
+              })
+            }
+            const id = `resp-${current}-${frameCount}`
+            queue.push(
+              { type: "response.created", response: { id } },
+              {
+                type: "response.completed",
+                response: {
+                  id,
+                  status: "completed",
+                  output: [
+                    {
+                      id: `msg-${id}`,
+                      type: "message",
+                      role: ROLE.assistant,
+                      content: [{ type: "output_text", text: "ok" }],
+                      status: "completed"
+                    }
+                  ],
+                  usage: {
+                    input_tokens: 10,
+                    input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+                    output_tokens: 2
+                  }
+                }
+              }
+            )
+            if (current === 1 && frameCount === 2) {
+              closed = true
+            }
+            wake?.()
+          },
+          events: {
+            async *[Symbol.asyncIterator]() {
+              while (!closed || queue.length > 0) {
+                if (queue.length > 0) {
+                  yield queue.shift()
+                  continue
+                }
+                await new Promise<void>((resolve) => {
+                  wake = resolve
+                })
+              }
+            }
+          }
+        }
+      }
+    })
+
+    const session1 = await provider.openSession?.()
+    if (session1 === undefined) throw new Error("Expected openSession")
+    try {
+      await collect(session1.stream({ ...baseRequest, cacheScope: "sess-1" }))
+      await collect(session1.stream({ ...baseRequest, cacheScope: "sess-1" }))
+      await collect(session1.stream({ ...baseRequest, cacheScope: "sess-1" }))
+    } finally {
+      await session1.close()
+    }
+
+    const session2 = await provider.openSession?.()
+    if (session2 === undefined) throw new Error("Expected second openSession")
+    try {
+      await collect(session2.stream({ ...baseRequest, cacheScope: "sess-1" }))
+    } finally {
+      await session2.close()
+    }
+
+    expect(connectHeaders.map((h) => h["session-id"])).toEqual(["sess-1", "sess-1", "sess-1"])
+    expect(connectHeaders.map((h) => h["x-codex-turn-state"])).toEqual([
+      undefined,
+      "ts-turn-1",
+      undefined
+    ])
+    expect(sentFrames.map((f) => f["client_metadata"])).toEqual([
+      undefined,
+      { "x-codex-turn-state": "ts-turn-1" },
+      { "x-codex-turn-state": "ts-turn-1" },
+      undefined
+    ])
+  })
+
+  it("propagates turnStateHeader across HTTP fallback retries, clears on 401 refresh, and resets across sessions", async () => {
+    const seenHeaders: Array<string | null> = []
+    let attempt = 0
+    const completedSse = (id: string, turnState?: string) =>
+      new Response(
+        `event: response.completed\ndata: ${JSON.stringify({
+          type: "response.completed",
+          response: {
+            id,
+            status: "completed",
+            output: [
+              {
+                id: `msg-${id}`,
+                type: "message",
+                role: ROLE.assistant,
+                content: [{ type: "output_text", text: "ok" }],
+                status: "completed"
+              }
+            ],
+            usage: {
+              input_tokens: 10,
+              input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+              output_tokens: 2
+            }
+          }
+        })}\n\n`,
+        {
+          status: 200,
+          headers: {
+            "content-type": "text/event-stream",
+            ...(turnState === undefined ? {} : { "x-codex-turn-state": turnState })
+          }
+        }
+      )
+
+    const mockFetch: typeof globalThis.fetch = async (input, init) => {
+      attempt += 1
+      const headers = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined)
+      )
+      seenHeaders.push(headers.get("x-codex-turn-state"))
+      if (attempt === 1) {
+        return new Response("", {
+          status: 200,
+          headers: { "content-type": "text/event-stream", "x-codex-turn-state": "ts-http-1" }
+        })
+      }
+      if (attempt === 2) return completedSse("r2", "ts-ignored")
+      if (attempt === 3) return completedSse("r3")
+      if (attempt === 4) {
+        return new Response(JSON.stringify({ error: { message: "expired" } }), {
+          status: 401,
+          headers: { "content-type": "application/json" }
+        })
+      }
+      if (attempt === 5) return completedSse("r5", "ts-http-2")
+      return completedSse(`r${attempt}`)
+    }
+
+    const provider = makeOpenAiResponsesProvider({
+      auth: staticAuth,
+      fetch: mockFetch,
+      transport: () => "sse",
+      connectWebSocket: async () => {
+        throw new Error("unused")
+      },
+      cacheScopeHeader: "session-id",
+      turnStateHeader: "x-codex-turn-state"
+    })
+
+    const session1 = await provider.openSession?.()
+    if (session1 === undefined) throw new Error("Expected openSession")
+    try {
+      await collect(session1.stream({ ...baseRequest, cacheScope: "sess-1" }))
+      await collect(session1.stream({ ...baseRequest, cacheScope: "sess-1" }))
+      await collect(session1.stream({ ...baseRequest, cacheScope: "sess-1" }))
+      await collect(session1.stream({ ...baseRequest, cacheScope: "sess-1" }))
+    } finally {
+      await session1.close()
+    }
+
+    const session2 = await provider.openSession?.()
+    if (session2 === undefined) throw new Error("Expected second openSession")
+    try {
+      await collect(session2.stream({ ...baseRequest, cacheScope: "sess-1" }))
+    } finally {
+      await session2.close()
+    }
+
+    expect(seenHeaders).toEqual([
+      null,
+      "ts-http-1",
+      "ts-http-1",
+      "ts-http-1",
+      null,
+      "ts-http-2",
+      null
+    ])
+  })
 })

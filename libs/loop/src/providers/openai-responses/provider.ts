@@ -34,6 +34,7 @@ import { makeEventMapper, responseStreamError } from "./response.js"
 import {
   openResponsesSession,
   type ConnectResponsesWebSocket,
+  type FallbackStreamOptions,
   type ResponsesTransport
 } from "./websocket.js"
 
@@ -62,6 +63,7 @@ export interface OpenAiResponsesProviderOptions {
   readonly defaultInstructions?: string
   readonly omitMaxOutputTokens?: boolean
   readonly cacheScopeHeader?: string
+  readonly turnStateHeader?: string
 }
 
 const LABEL = "OpenAI"
@@ -87,16 +89,22 @@ interface ResolvedOptions {
 const streamResponse = (
   request: ModelProviderRequest,
   options: ResolvedOptions,
-  payload: ResponsesPayload
+  payload: ResponsesPayload,
+  fallbackOptions?: FallbackStreamOptions
 ): AsyncGenerator<ModelStreamItem> => {
   const body = payload as unknown as OpenAI.Responses.ResponseCreateParamsStreaming
   return streamOpenAi({
     url: options.url,
     auth: options.auth,
-    headers:
-      options.cacheScopeHeader === undefined || request.cacheScope === undefined
+    headers: () => ({
+      ...(options.cacheScopeHeader === undefined || request.cacheScope === undefined
         ? {}
-        : { [options.cacheScopeHeader]: request.cacheScope },
+        : { [options.cacheScopeHeader]: request.cacheScope }),
+      ...fallbackOptions?.extraHeaders?.()
+    }),
+    ...(fallbackOptions?.onAuthRefresh === undefined
+      ? {}
+      : { onAuthRefresh: fallbackOptions.onAuthRefresh }),
     idleTimeoutMs: options.idleTimeoutMs,
     maxAttempts: options.maxAttempts,
     signal: request.signal,
@@ -112,7 +120,13 @@ const streamResponse = (
         options.label
       )
     },
-    open: ({ headers, signal }) => options.client.responses.create(body, { headers, signal }),
+    open: async ({ headers, signal }) => {
+      const { data, response } = await options.client.responses
+        .create(body, { headers, signal })
+        .withResponse()
+      fallbackOptions?.onResponseHeaders?.(response.headers)
+      return data
+    },
     mapper: (): OpenAiStreamMapper<unknown> => {
       const map = makeEventMapper({
         requestedModel: request.model,
@@ -137,11 +151,12 @@ const streamWithEncryptedReasoningRecovery = async function* (
   request: ModelProviderRequest,
   options: ResolvedOptions,
   payload: ResponsesPayload,
-  strippedPayload: () => ResponsesPayload
+  strippedPayload: () => ResponsesPayload,
+  fallbackOptions?: FallbackStreamOptions
 ): AsyncGenerator<ModelStreamItem> {
   let emitted = false
   try {
-    for await (const item of streamResponse(request, options, payload)) {
+    for await (const item of streamResponse(request, options, payload, fallbackOptions)) {
       if (item._tag !== MODEL_STREAM_ITEM_TAG.providerStreamRetry) emitted = true
       yield item
     }
@@ -162,7 +177,7 @@ const streamWithEncryptedReasoningRecovery = async function* (
     delayMs: 0,
     reason: "unverifiable encrypted reasoning"
   }
-  yield* streamResponse(request, options, strippedPayload())
+  yield* streamResponse(request, options, strippedPayload(), fallbackOptions)
 }
 
 export const makeOpenAiResponsesProvider = (
@@ -201,20 +216,29 @@ export const makeOpenAiResponsesProvider = (
     options.omitMaxOutputTokens === true
       ? async (model) => ({ ...(await declared(model)), outputLimit: "omitted" })
       : declared
-  const stream = async (request: ModelProviderRequest) => {
+  const streamWithOptions = async (
+    request: ModelProviderRequest,
+    fallbackOptions?: FallbackStreamOptions
+  ) => {
     const payloadRequest =
       options.omitMaxOutputTokens === true
         ? (({ maxOutputTokens: _, ...rest }) => rest)(request)
         : request
     const route = responsesRoute(await capabilities(request.model), resolved.providerId)
     const payload = makePayload(payloadRequest, modelPrefix, defaultInstructions, route)
-    return streamWithEncryptedReasoningRecovery(request, resolved, payload, () =>
-      makePayload(payloadRequest, modelPrefix, defaultInstructions, {
-        ...route,
-        stripEncryptedReasoning: true
-      })
+    return streamWithEncryptedReasoningRecovery(
+      request,
+      resolved,
+      payload,
+      () =>
+        makePayload(payloadRequest, modelPrefix, defaultInstructions, {
+          ...route,
+          stripEncryptedReasoning: true
+        }),
+      fallbackOptions
     )
   }
+  const stream = (request: ModelProviderRequest) => streamWithOptions(request)
   return Object.freeze({
     protocolVersion: MODEL_PROVIDER_PROTOCOL,
     capabilities,
@@ -246,7 +270,10 @@ export const makeOpenAiResponsesProvider = (
               ...(options.cacheScopeHeader === undefined
                 ? {}
                 : { cacheScopeHeader: options.cacheScopeHeader }),
-              fallback: stream
+              ...(options.turnStateHeader === undefined
+                ? {}
+                : { turnStateHeader: options.turnStateHeader }),
+              fallback: streamWithOptions
             })
         })
   })

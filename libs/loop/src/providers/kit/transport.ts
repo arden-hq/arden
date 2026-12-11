@@ -371,7 +371,8 @@ export interface OpenAiStreamMapper<Chunk> {
 export interface OpenAiStreamRequest<Chunk> {
   readonly url: string
   readonly auth: ProviderAuth | undefined
-  readonly headers: Readonly<Record<string, string>>
+  readonly headers: Readonly<Record<string, string>> | (() => Readonly<Record<string, string>>)
+  readonly onAuthRefresh?: () => void
   readonly idleTimeoutMs: number
   readonly maxAttempts: number
   readonly signal: AbortSignal | undefined
@@ -587,7 +588,7 @@ export const streamOpenAi = async function* <Chunk>(
             forceRefresh,
             errorClass: request.errorClass
           })),
-      ...request.headers
+      ...(typeof request.headers === "function" ? request.headers() : request.headers)
     }
     request.signal?.throwIfAborted()
     forceRefresh = false
@@ -644,6 +645,7 @@ export const streamOpenAi = async function* <Chunk>(
       ) {
         authRetried = true
         forceRefresh = true
+        request.onAuthRefresh?.()
         attempts -= 1
         continue
       }
