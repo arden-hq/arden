@@ -157,11 +157,6 @@ export const SHEET_ENTER_TRANSITION = {
 
 export const EXIT_FAST = { duration: MOTION.snap, ease: EASE_OUT } as const;
 
-export const SIDEBAR_TRANSITION = {
-  duration: MOTION.sheet,
-  ease: EASE_SNAP
-} as const;
-
 export const RISE_IN = {
   opacity: 0,
   y: DISTANCE.entry

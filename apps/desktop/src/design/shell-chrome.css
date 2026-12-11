@@ -38,6 +38,21 @@
   --browser-pane-room: calc(100vw - 24rem);
 }
 
+[data-rail-dock] {
+  transition:
+    opacity var(--motion-base) var(--ease-route),
+    visibility var(--motion-base);
+}
+
+[data-rail-dock][data-place="dock"] {
+  z-index: var(--z-base);
+}
+
+[data-rail-dock][data-collapsed="true"] {
+  opacity: 0;
+  visibility: hidden;
+}
+
 .board-shell-content {
   position: absolute;
   top: var(--stage-inset);
@@ -49,9 +64,18 @@
   box-shadow: var(--stage-shadow);
   --shell-lead-gap: 0px;
   --shell-trail-gap: 0px;
-  --stage-lead-clear: 0px;
-  left: var(--sidebar-width);
-  right: var(--stage-inset);
+  --stage-left: var(--sidebar-width);
+  --stage-width: calc(100vw - var(--stage-left) - var(--stage-right));
+  --stage-right: var(--stage-inset);
+  --stage-lead-clear: max(0px, calc(var(--chrome-chat-title-inset) - var(--stage-left)));
+  --chrome-chat-title-start: max(1.125rem, var(--stage-lead-clear));
+  left: var(--stage-left);
+  right: var(--stage-right);
+  transition: left var(--motion-base) var(--ease-route);
+}
+
+.board-shell-content[data-sidebar-hidden="true"] {
+  --stage-left: var(--stage-inset);
 }
 
 .stage-grain {
@@ -147,24 +171,20 @@
   transition: none;
 }
 
-.board-shell-content[data-sidebar-hidden="true"] {
-  --stage-lead-clear: calc(var(--chrome-chat-title-inset) - var(--stage-inset));
-  --chrome-chat-title-start: var(--stage-lead-clear);
-  left: var(--stage-inset);
-}
-
 .board-shell-content:is(
     [data-workspace="chat"],
     [data-workspace="space"]
   )[data-browser-open="true"] {
-  right: calc(var(--browser-pane-shown-width) + var(--stage-inset) * 2);
+  --stage-right: calc(var(--browser-pane-shown-width) + var(--stage-inset) * 2);
 }
 
 @media (max-width: 55rem) {
+  [data-rail-dock][data-place="dock"] {
+    z-index: var(--z-shell);
+  }
+
   .board-shell-content {
-    --stage-lead-clear: calc(var(--chrome-chat-title-inset) - var(--stage-inset));
-    --chrome-chat-title-start: var(--stage-lead-clear);
-    left: var(--stage-inset);
-    right: var(--stage-inset);
+    --stage-left: var(--stage-inset);
+    --stage-right: var(--stage-inset);
   }
 }

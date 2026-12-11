@@ -5,7 +5,6 @@ import { AnimatePresence } from "motion/react";
 import { openBrowserPage } from "@/actions/browserPane";
 import { AppSidebar } from "@/app/AppSidebar";
 import { RailDock } from "@/components/layout/RailDock";
-import { SIDEBAR_TRANSITION } from "@/lib/motion/tokens";
 import type { useNativePreview } from "@/app/shell/useNativePreview";
 import type { ShellState } from "@/app/shell/useShellState";
 import { SidebarToggle } from "@/components/domain/SidebarToggle";
@@ -79,10 +78,8 @@ export function WorkspaceShell({
         ref={sidebarPeekRef}
         place={browser.active && shell.browserFullBleed ? "overlay" : "dock"}
         collapsed={sidebar.collapsed}
-        onMoveStart={() => sidebar.setDrawerSettled(false)}
-        onMoveEnd={() => sidebar.setDrawerSettled(sidebar.collapsed)}
       >
-        <AppSidebar collapsed={sidebar.collapsed} settled={sidebar.drawerSettled} />
+        <AppSidebar />
         <SidebarResizeHandle />
       </RailDock>
       <SidebarToggle
@@ -115,10 +112,8 @@ export function WorkspaceShell({
         >
           <StageGrain centered={isChatWorkspace ? chatCentered : false} />
           <WorkspaceStage
-            geometryKey={`${sidebar.collapsed}:${route.workspace}:${browser.active && !browser.expanded}:${browser.expanded}`}
+            geometryKey={`${route.workspace}:${browser.active && !browser.expanded}:${browser.expanded}`}
             routeKey={route.key}
-            drawerKey={String(sidebar.collapsed)}
-            drawerTransition={SIDEBAR_TRANSITION}
           >
             <WorkspaceRouteHost routeKey={route.key}>{workspacePage(route)}</WorkspaceRouteHost>
           </WorkspaceStage>

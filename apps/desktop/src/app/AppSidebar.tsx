@@ -4,16 +4,10 @@ import { WorkspaceRail, WorkspaceRailFooter } from "@/components/workspace/Works
 import { useStore } from "@/stores";
 import { SpacesPlace } from "@/features/sessions";
 
-export function AppSidebar({
-  collapsed,
-  settled
-}: {
-  readonly collapsed: boolean;
-  readonly settled: boolean;
-}): React.JSX.Element {
+export function AppSidebar(): React.JSX.Element {
   return (
     <WorkspaceRail label="Sidebar">
-      {!(collapsed && settled) && <SidebarBody />}
+      <SidebarBody />
       <WorkspaceRailFooter label="Arden">
         <AppMenu />
       </WorkspaceRailFooter>

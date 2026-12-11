@@ -10,6 +10,10 @@
 }
 
 .board-chat__stage {
+  --chrome-chat-title-start: max(
+    1.125rem,
+    calc(var(--chrome-chat-title-inset) + 100% + var(--stage-right) - 100vw)
+  );
   height: 100%;
   isolation: isolate;
 }
@@ -396,6 +400,8 @@
 }
 
 .board-chat__under {
+  width: var(--stage-width, 100%);
+  align-self: center;
   position: relative;
   flex: 1 1 auto;
   min-height: 0;

@@ -20,8 +20,6 @@ export type UseShellStateResult = {
   sidebar: {
     collapsed: boolean;
     narrowWindow: boolean;
-    drawerSettled: boolean;
-    setDrawerSettled: React.Dispatch<React.SetStateAction<boolean>>;
     toggle: () => void;
   };
   browser: {

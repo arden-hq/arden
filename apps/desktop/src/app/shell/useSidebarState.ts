@@ -11,8 +11,6 @@ import { useMediaQuery } from "@/hooks/useMediaQuery";
 export type UseSidebarStateResult = {
   collapsed: boolean;
   narrowWindow: boolean;
-  drawerSettled: boolean;
-  setDrawerSettled: React.Dispatch<React.SetStateAction<boolean>>;
   toggle: () => void;
 };
 
@@ -32,7 +30,6 @@ export function useSidebarState({
     { sidebarHidden },
     narrowExpanded
   );
-  const [drawerSettled, setDrawerSettled] = useState(collapsed);
   const toggle = useCallback(() => {
     if (!collapsed) {
       setPref("sidebarHidden", true);
@@ -45,8 +42,6 @@ export function useSidebarState({
   return {
     collapsed,
     narrowWindow,
-    drawerSettled,
-    setDrawerSettled,
     toggle
   };
 }

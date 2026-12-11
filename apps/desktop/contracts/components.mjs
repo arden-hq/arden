@@ -206,10 +206,8 @@ export default [
   },
   {
     files: ["src/components/workspace/WorkspaceStage.tsx"],
-    require:
-      "CallExpression[callee.name='animate'] > ConditionalExpression[test.name='drawerMoved'][consequent.name='drawerTransition'] > Identifier[name='FURNITURE_TRANSITION']",
-    message:
-      "The stage recentres on FURNITURE_TRANSITION, or on the drawer's transition when the sidebar collapses or expands."
+    require: "CallExpression[callee.name='animate'] > Identifier[name='FURNITURE_TRANSITION']",
+    message: "The stage recentres on FURNITURE_TRANSITION. Sidebar motion belongs to the shell."
   },
   {
     files: ["src/components/workspace/WorkspaceStage.tsx"],
