@@ -2,106 +2,133 @@ import { useCallback, useRef, type RefObject } from "react";
 import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useOncePerFrame } from "@/lib/react/useFrames";
+import { useLatest } from "@/lib/react/useLatest";
+import { serializeEditor } from "@/features/chat/lib/mentionEditor";
 
-const observers = new WeakMap<HTMLElement, () => void>();
-
-function releaseComposerLayout({ body }: { body: HTMLElement }): void {
-  observers.get(body)?.();
-  observers.delete(body);
+interface ComposerMetrics {
+  inlineRoomPx: number;
+  lineHeightPx: number;
 }
 
-function measureComposerLayout({ body }: { body: HTMLElement }): void {
+function readComposerMetrics(body: HTMLElement): ComposerMetrics | null {
   const editor = body.querySelector<HTMLElement>(".board-composer__editor");
   const gap = body.querySelector<HTMLElement>(".composer-controls__space");
-  const envelope = body.closest<HTMLElement>(".height-glide");
-  if (!editor || !gap || !envelope) return;
+  if (!editor || !gap) return null;
   const bounds = body.getBoundingClientRect();
-  if (bounds.width <= 0) return;
+  if (bounds.width <= 0) return null;
   const free = gap.getBoundingClientRect();
-  body.style.setProperty("--composer-text-start", `${free.left - bounds.left}px`);
-  body.style.setProperty("--composer-text-end", `${bounds.right - free.right}px`);
-
-  const wasWide = body.hasAttribute("data-wide");
-  const row = body.querySelector<HTMLElement>(".board-composer__input-row");
-  if (!row) return;
-  body.removeAttribute("data-wide");
-  body.removeAttribute("data-expanded");
-  body.style.removeProperty("height");
-  const lineHeight = parseFloat(getComputedStyle(editor).lineHeight);
-  const expanded = editor.scrollHeight > lineHeight * 1.5;
-  body.toggleAttribute("data-expanded", expanded);
-  body.toggleAttribute("data-wide", expanded);
-  const targetHeight = body.getBoundingClientRect().height;
-  const availableHeight = envelope.getBoundingClientRect().height;
-  body.style.height = `${targetHeight}px`;
-  body.toggleAttribute("data-wide", expanded && (wasWide || availableHeight >= targetHeight - 0.5));
-
-  if (observers.has(body)) return;
-  const updateRoom = () => {
-    const toolbar = body.querySelector<HTMLElement>(".composer-controls");
-    if (!toolbar) return;
-    body.style.setProperty(
-      "--composer-text-room",
-      `${Math.max(0, toolbar.getBoundingClientRect().top - row.getBoundingClientRect().top)}px`
-    );
+  const lineHeightPx = parseFloat(getComputedStyle(editor).lineHeight);
+  const start = `${free.left - bounds.left}px`;
+  const end = `${bounds.right - free.right}px`;
+  if (body.style.getPropertyValue("--composer-text-start") !== start)
+    body.style.setProperty("--composer-text-start", start);
+  if (body.style.getPropertyValue("--composer-text-end") !== end)
+    body.style.setProperty("--composer-text-end", end);
+  return {
+    inlineRoomPx: Math.max(0, free.width),
+    lineHeightPx: Number.isFinite(lineHeightPx) && lineHeightPx > 0 ? lineHeightPx : 24
   };
-  const observer = new ResizeObserver(updateRoom);
-  observer.observe(envelope);
-  updateRoom();
-  const onTransitionEnd = (event: TransitionEvent) => {
-    if (event.target === envelope && event.propertyName === "height")
-      measureComposerLayout({ body });
-  };
-  envelope.addEventListener("transitionend", onTransitionEnd);
-  observers.set(body, () => {
-    observer.disconnect();
-    envelope.removeEventListener("transitionend", onTransitionEnd);
-  });
+}
+
+function isTrailingSentinel(node: ChildNode | undefined): boolean {
+  if (!node) return false;
+  if (node.nodeName === "BR") return true;
+  return node.nodeType === Node.TEXT_NODE && node.nodeValue === "\n";
+}
+
+function measureContentWidth(editor: HTMLElement): number {
+  let end = editor.childNodes.length;
+  while (end > 0 && isTrailingSentinel(editor.childNodes[end - 1])) end -= 1;
+  if (end === 0) return 0;
+  const range = document.createRange();
+  range.setStart(editor, 0);
+  range.setEnd(editor, end);
+  return range.getBoundingClientRect().width;
+}
+
+function shouldExpand(
+  body: HTMLElement,
+  editor: HTMLElement,
+  draft: string,
+  metrics: ComposerMetrics
+): boolean {
+  if (draft.length === 0) return false;
+  if (draft.includes("\n")) return true;
+  if (editor.scrollHeight > metrics.lineHeightPx * 1.5) return true;
+  if (!body.hasAttribute("data-expanded")) return false;
+  return measureContentWidth(editor) > Math.max(0, metrics.inlineRoomPx - 2);
+}
+
+function applyExpanded(body: HTMLElement, expanded: boolean): void {
+  if (body.style.height) body.style.removeProperty("height");
+  if (body.hasAttribute("data-expanded") !== expanded)
+    body.toggleAttribute("data-expanded", expanded);
 }
 
 export function useComposerLayout({
   bodyRef,
+  draft,
   content
 }: {
   bodyRef: RefObject<HTMLDivElement | null>;
+  draft: string;
   content: readonly unknown[];
 }): void {
-  const measure = useCallback(() => {
-    const body = bodyRef.current;
-    if (body) measureComposerLayout({ body });
-  }, [bodyRef]);
+  const widthRef = useRef<number | null>(null);
+  const metricsRef = useRef<ComposerMetrics | null>(null);
+  const draftRef = useLatest(draft);
+
+  const sync = useCallback(
+    (refreshMetrics: boolean, text: string) => {
+      const body = bodyRef.current;
+      if (!body) return;
+      if (refreshMetrics || metricsRef.current === null) {
+        const next = readComposerMetrics(body);
+        if (next === null) return;
+        metricsRef.current = next;
+      }
+      const editor = body.querySelector<HTMLElement>(".board-composer__editor");
+      if (!editor) return;
+      applyExpanded(body, shouldExpand(body, editor, text, metricsRef.current));
+    },
+    [bodyRef]
+  );
 
   useEventListener(
     bodyRef,
     "input",
     (event) => {
-      const editor = bodyRef.current?.querySelector(".board-composer__editor");
-      if (editor !== undefined && event.target === editor) queueMicrotask(measure);
+      const editor = bodyRef.current?.querySelector<HTMLElement>(".board-composer__editor");
+      if (editor && event.target === editor)
+        queueMicrotask(() => sync(false, serializeEditor(editor)));
     },
     { beforePaint: true }
   );
 
-  const width = useRef<number | null>(null);
-  const frame = useOncePerFrame(measure);
+  const frame = useOncePerFrame(() => sync(true, draftRef.current));
   useAfterLayout(() => {
     const body = bodyRef.current;
     if (!body) return;
-    width.current = body.clientWidth;
+    widthRef.current = body.clientWidth;
+    sync(true, draftRef.current);
     return () => {
-      releaseComposerLayout({ body });
       frame.cancel();
     };
-  }, [bodyRef, measure]);
+  }, [bodyRef, sync]);
+
   useResizeObserver(
     bodyRef,
     () => {
       const body = bodyRef.current;
-      if (!body || body.clientWidth === width.current) return;
-      width.current = body.clientWidth;
+      if (!body || body.clientWidth === widthRef.current) return;
+      widthRef.current = body.clientWidth;
       frame.request();
     },
-    [bodyRef, measure],
+    [bodyRef, sync],
     { beforePaint: true }
   );
-  useAfterLayout(measure, [measure, ...content]);
+
+  useAfterLayout(() => {
+    sync(false, draft);
+  }, [sync, draft, ...content]);
 }

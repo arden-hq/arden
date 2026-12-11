@@ -21,11 +21,12 @@ const bottomWritten = new WeakMap<HTMLElement, string>();
 const bottomHostOf = (node: HTMLElement): HTMLElement | null =>
   node.closest<HTMLElement>(".board-chat");
 
-export function writeChatBottom(host: HTMLElement, height: string): void {
-  if (bottomWritten.get(host) === height) return;
+export function writeChatBottom(host: HTMLElement, height: string): boolean {
+  if (bottomWritten.get(host) === height) return false;
   bottomWritten.set(host, height);
   for (const node of host.querySelectorAll<HTMLElement>(`[${READER}]`))
     node.style.setProperty(BOTTOM_PROPERTY, height);
+  return true;
 }
 
 export function clearChatBottom(host: HTMLElement): void {

@@ -6,6 +6,7 @@ import { parseAppDestinationHref } from "@/lib/navigation/appDestination";
 import { useCallback, useRef, useState } from "react";
 import { useTimeout } from "@/lib/react/useTimeout";
 import clsx from "clsx";
+import type { SessionListItem } from "@/api/types";
 import { useComposerLayout } from "@/features/chat/hooks/useComposerLayout";
 import { useComposerDraft } from "@/features/chat/hooks/useComposerDraft";
 import { useStore } from "@/stores";
@@ -63,6 +64,8 @@ import { handleComposerKey } from "@/features/chat/lib/composerKeys";
 import { ComposerBanners } from "@/features/chat/components/ComposerBanners";
 import { answerInComposer } from "@/stores/questions";
 
+const NO_SESSIONS: SessionListItem[] = [];
+
 export function Composer(): React.JSX.Element {
   const sessionId = useStore((state) => state.currentSessionId);
   return <SessionComposer sessionId={sessionId} />;
@@ -81,19 +84,18 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
   const connected = useStore((s) => s.connected);
   const editingId = useStore((s) => s.editingId);
   const queueEdit = useStore((s) => selectComposerDraft(s).mode === "queue-edit");
-  const setEditingId = useStore((s) => s.setEditingId);
+  const setEditingDraft = useStore((s) => s.setEditingDraft);
   const replyTo = useStore(selectReplyTo);
   const setReplyTo = useStore((s) => s.setReplyTo);
   const pickerIndex = useViewStore((s) => s.commandPickerIndex);
   const setPickerIndex = useViewStore((s) => s.setCommandPickerIndex);
   const skills = useStore((s) => s.skills);
-  const sessions = useStore((s) => s.sessions);
+  const hasChatRef = draft.includes("@");
+  const sessions = useStore((s) => (hasChatRef ? s.sessions : NO_SESSIONS));
   const pendingImages = useStore(selectPendingImages);
   const pendingFiles = useStore(selectPendingFiles);
   const removePendingFile = useStore((s) => s.removePendingFile);
-  const patchComposerDraft = useStore((s) => s.patchComposerDraft);
   const removePendingImage = useStore((s) => s.removePendingImage);
-  const clearPendingImages = useStore((s) => s.clearPendingImages);
   const outage = useServiceOutage();
   const idlePlaceholder = useStore(selectComposerPlaceholder);
   const placeholder = outage ? "Message Arden. It sends when it’s back." : idlePlaceholder;
@@ -163,28 +165,40 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
   useAfterLayout(() => {
     const el = inputRef.current;
     if (!el) return;
+    if (draft.length === 0) {
+      if (el.childNodes.length > 0) el.replaceChildren();
+      return;
+    }
     if (serializeEditor(el) === draft) return;
     renderDraft(el, draft, skills, sessions);
     if (document.activeElement === el) placeCaretAtEnd(el);
   }, [draft, skills, sessions]);
 
-  useComposerLayout({ bodyRef, content: [draft, skills, sessions] });
+  useComposerLayout({ bodyRef, draft, content: [skills, sessions] });
 
   useEventListener(document, "selectionchange", () => {
     const el = inputRef.current;
     if (!el || document.activeElement !== el) return;
-    setCaret(caretOffset(el));
+    if (draft.length === 0) return;
+    const at = caretOffset(el);
+    const hasTrigger = draft.includes("/") || draft.includes("@");
+    if (
+      !hasTrigger &&
+      history.completion === undefined &&
+      (at === draft.length) === (caret === draft.length)
+    )
+      return;
+    setCaret(at);
   });
 
   const [dragOver, setDragOver] = useState(false);
   if (sessionChanged && dragOver) setDragOver(false);
 
   function cancelEdit() {
-    setEditingId(null);
-    setDraft("");
-    clearPendingImages();
-    patchComposerDraft(composerDraftKey(sessionId), {
+    setEditingDraft(null, composerDraftKey(sessionId), {
       mode: "message",
+      text: "",
+      images: [],
       files: []
     });
   }
@@ -193,9 +207,8 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
     (message: import("@/stores").QueuedMessage) => {
       const { text, files, images } = draftOfMessage(message.text, message.images);
       cancelQueuedMessage(message.clientId);
-      setEditingId(null);
       answerInComposer(null);
-      patchComposerDraft(composerDraftKey(sessionId), {
+      setEditingDraft(null, composerDraftKey(sessionId), {
         mode: "queue-edit",
         text,
         files,
@@ -210,7 +223,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
         placeCaretAtEnd(el);
       });
     },
-    [patchComposerDraft, sessionId, setEditingId]
+    [sessionId, setEditingDraft]
   );
 
   const toolbar = (
@@ -271,7 +284,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
               for (const item of dropped) {
                 const end = serializeEditor(el).length;
                 if (item.kind === "chat") {
-                  const session = sessionById(sessions, item.session_id);
+                  const session = sessionById(useStore.getState().sessions, item.session_id);
                   if (session?.public_ref) insertChatMention(el, end, end, session);
                 } else {
                   insertEntityReference(el, end, end, item);
@@ -347,7 +360,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                 event.target.value = "";
               }}
             />
-            <HeightGlide snap={switching} pin="start" motion="fast">
+            <HeightGlide snap={switching} pin="start">
               <div ref={bodyRef} className="board-composer__body">
                 <ComposerInputRow>
                   <RichTextField
@@ -369,7 +382,8 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                     onInput={(e) => {
                       const el = e.currentTarget;
                       const text = serializeEditor(el);
-                      const at = caretOffset(el);
+                      if (text.length === 0 && el.childNodes.length > 0) el.replaceChildren();
+                      const at = text.length === 0 ? 0 : caretOffset(el);
                       const native = e.nativeEvent;
                       if (
                         native.inputType === "insertText" &&

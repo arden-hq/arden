@@ -315,12 +315,28 @@ export function Chat({
     if (!el) return;
     const host = el.closest<HTMLElement>(".board-chat") ?? document.documentElement;
     const stage = el.parentElement;
-    const write = (name: string, value: string) => {
-      if (host.style.getPropertyValue(name) !== value) host.style.setProperty(name, value);
+    const write = (name: string, value: string): boolean => {
+      if (host.style.getPropertyValue(name) === value) return false;
+      host.style.setProperty(name, value);
+      return true;
     };
-    const apply = () => {
-      writeChatBottom(host, `${el.getBoundingClientRect().height}px`);
-      if (stage) write("--chat-stage-h", `${stage.getBoundingClientRect().height}px`);
+    const targetBottomHeight = (): number => {
+      let height = el.getBoundingClientRect().height;
+      for (const glide of el.querySelectorAll<HTMLElement>(".height-glide")) {
+        const inner = glide.firstElementChild;
+        if (inner instanceof HTMLElement) {
+          height += inner.getBoundingClientRect().height - glide.getBoundingClientRect().height;
+        }
+      }
+      return Math.max(0, Math.round(height * 10) / 10);
+    };
+    const apply = (): boolean => {
+      const bottomHeight = targetBottomHeight();
+      const stageHeight = stage ? stage.getBoundingClientRect().height : undefined;
+      const bottomChanged = writeChatBottom(host, `${bottomHeight}px`);
+      const stageChanged =
+        stageHeight !== undefined ? write("--chat-stage-h", `${stageHeight}px`) : false;
+      return bottomChanged || stageChanged;
     };
     const unbind = bindChatInset({ element: el, apply });
     return () => {

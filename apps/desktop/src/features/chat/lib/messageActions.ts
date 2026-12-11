@@ -11,25 +11,24 @@ import { editStopsRun } from "@/actions/send-message";
 import { isWaitingQueuedMessage } from "@/features/chat/lib/messageShared";
 
 export function editMessage(id: string): void {
-  const message = useStore.getState().messages.get(id);
+  const state = useStore.getState();
+  const message = state.messages.get(id);
   if (!message) return;
-  useStore.getState().setEditingId(id);
-  useStore.getState().setReplyTo(null);
   const draft = draftOfMessage(
     message.content,
     message.role === UI_ROLE.user ? (message.images ?? []) : []
   );
-  const state = useStore.getState();
-  state.patchComposerDraft(composerDraftKey(state.currentSessionId), {
+  state.setEditingDraft(id, composerDraftKey(state.currentSessionId), {
     mode: "message",
     text: draft.text,
     files: draft.files,
-    images: draft.images
+    images: draft.images,
+    replyTo: null
   });
   afterFrames(1, () => {
     const input = document.querySelector<HTMLElement>("#message-input");
     if (!input) return;
-    input.focus();
+    input.focus({ preventScroll: true });
     placeCaretAtEnd(input);
   });
 }

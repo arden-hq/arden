@@ -43,23 +43,28 @@ interface VirtualSnapshot {
   readonly totalSize: number;
 }
 
-function sameSnapshot(a: VirtualSnapshot, b: VirtualSnapshot): boolean {
-  if (a.totalSize !== b.totalSize || a.items.length !== b.items.length) return false;
+function sameSnapshot(a: VirtualSnapshot, b: VirtualSnapshot, scrollMargin: number): boolean {
+  if (a.items.length !== b.items.length) return false;
+  if (a.items.length === 0) return true;
+  let endA = 0;
+  let endB = 0;
   for (let index = 0; index < a.items.length; index += 1) {
     const left = a.items[index];
     const right = b.items[index];
-    if (
-      !left ||
-      !right ||
-      left.key !== right.key ||
-      left.index !== right.index ||
-      left.start !== right.start ||
-      left.end !== right.end
-    ) {
-      return false;
-    }
+    if (!left || !right || left.key !== right.key || left.index !== right.index) return false;
+    const rawSpacerA = left.start - scrollMargin - endA;
+    const rawSpacerB = right.start - scrollMargin - endB;
+    const spacerA = rawSpacerA > 0.5 ? rawSpacerA : 0;
+    const spacerB = rawSpacerB > 0.5 ? rawSpacerB : 0;
+    if (Math.abs(spacerA - spacerB) > 0.5) return false;
+    endA = left.end - scrollMargin;
+    endB = right.end - scrollMargin;
   }
-  return true;
+  const rawRestA = a.totalSize - endA;
+  const rawRestB = b.totalSize - endB;
+  const restA = rawRestA > 0.5 ? rawRestA : 0;
+  const restB = rawRestB > 0.5 ? rawRestB : 0;
+  return Math.abs(restA - restB) <= 0.5;
 }
 
 function withMeasuring(flag: { current: boolean }, fn: () => void): void {
@@ -109,6 +114,7 @@ export function useChatWindow({
   const windowRef = useRef<HTMLDivElement | null>(null);
   const [gaps, setGaps] = useState<ChatGapLadder>(knownChatGapLadder);
   const [scrollMargin, setScrollMargin] = useState(0);
+  const scrollMarginRef = useRef(scrollMargin);
   const keepKeysRef = useRef<readonly string[]>([]);
   const revealedKeysRef = useRef<Set<string>>(new Set());
   const measuredHeightsRef = useRef<Map<string, number>>(new Map());
@@ -210,7 +216,9 @@ export function useChatWindow({
       totalSize: instance.getTotalSize()
     };
     const commit = () =>
-      setSnapshot((previous) => (sameSnapshot(previous, next) ? previous : next));
+      setSnapshot((previous) =>
+        sameSnapshot(previous, next, scrollMarginRef.current) ? previous : next
+      );
     if (sync && !measuringRef.current) flushSync(commit);
     else commit();
   }, []);
@@ -247,6 +255,7 @@ export function useChatWindow({
     gapsRef.current = gaps;
     pinnedIndexRef.current = pinnedIndex;
     estimatedHeightsRef.current = estimatedHeights;
+    scrollMarginRef.current = scrollMargin;
   });
 
   useAfterLayout(() => {

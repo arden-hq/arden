@@ -6,7 +6,6 @@ const ROLES =
   '[data-chat-role="user"], [data-chat-role="agent"], [data-chat-role="system"], [data-chat-role="work"]';
 const OBSERVED_ATTRIBUTES = [
   "class",
-  "style",
   "hidden",
   "data-chat-role",
   "data-join-above",

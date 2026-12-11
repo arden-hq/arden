@@ -53,11 +53,10 @@ export function useComposerPicker({
 }): ComposerPicker {
   const mention = useMemo(() => mentionQueryAt(draft, caret), [draft, caret]);
   const query = mention?.query ?? null;
+  const entityMention = mention?.trigger === MENTION_TRIGGER.entity;
   const allCommands = useCommandList();
-  const chatTargets = useChatTargetList(
-    mention?.trigger === MENTION_TRIGGER.entity ? (query ?? "") : ""
-  );
-  const entitySearch = useEntityReferences(mention?.trigger === MENTION_TRIGGER.entity);
+  const chatTargets = useChatTargetList(entityMention ? (query ?? "") : "", entityMention);
+  const entitySearch = useEntityReferences(entityMention);
   const referenceTargets = useMemo(
     (): CommandEntry[] =>
       filterEntityReferences(entitySearch.entries, query ?? "").map((reference) => ({

@@ -62,51 +62,122 @@ function atomicTokenLength(node: HTMLElement): number | undefined {
   return name === undefined ? undefined : name.length + 1;
 }
 
+function isBlockElement(node: Node): boolean {
+  return node instanceof HTMLElement && (node.nodeName === "DIV" || node.nodeName === "P");
+}
+
+function isSentinelText(root: HTMLElement | DocumentFragment, node: Node, value: string): boolean {
+  return root instanceof HTMLElement && value === "\n" && node.nextSibling === null;
+}
+
 export function serializeEditor(root: HTMLElement | DocumentFragment): string {
   let out = "";
-  let lastWasBr = false;
+  let lastWasSentinel = false;
   const visit = (node: Node) => {
     if (node.nodeType === Node.TEXT_NODE) {
       const value = node.nodeValue ?? "";
+      if (value.length === 0) return;
       out += value;
-      if (value.length > 0) lastWasBr = false;
+      lastWasSentinel = isSentinelText(root, node, value);
       return;
     }
     if (node instanceof HTMLElement && node.dataset.reference) {
       out += node.dataset.reference;
-      lastWasBr = false;
+      lastWasSentinel = false;
       return;
     }
     if (node instanceof HTMLElement && node.dataset.mention) {
       out += `/${node.dataset.mention}`;
-      lastWasBr = false;
+      lastWasSentinel = false;
       return;
     }
     if (node instanceof HTMLElement && node.dataset.chatRef) {
       out += `@${node.dataset.chatRef}`;
-      lastWasBr = false;
+      lastWasSentinel = false;
       return;
     }
     if (node.nodeName === "BR") {
       out += "\n";
-      lastWasBr = true;
+      lastWasSentinel = true;
       return;
+    }
+    if (isBlockElement(node) && out.length > 0 && !out.endsWith("\n")) {
+      out += "\n";
+      lastWasSentinel = false;
     }
     node.childNodes.forEach(visit);
   };
   root.childNodes.forEach(visit);
-  return lastWasBr ? out.slice(0, -1) : out;
+  return lastWasSentinel ? out.slice(0, -1) : out;
 }
 
 export function caretOffset(root: HTMLElement): number {
   const sel = window.getSelection();
   if (!sel || sel.rangeCount === 0) return serializeEditor(root).length;
   const range = sel.getRangeAt(0);
-  if (!root.contains(range.endContainer)) return serializeEditor(root).length;
-  const pre = document.createRange();
-  pre.selectNodeContents(root);
-  pre.setEnd(range.endContainer, range.endOffset);
-  return serializeEditor(pre.cloneContents()).length;
+  const { endContainer, endOffset } = range;
+  if (!root.contains(endContainer)) return serializeEditor(root).length;
+  let length = 0;
+  let lastChar = "";
+  let lastWasSentinel = false;
+  let reached = false;
+  const visit = (node: Node): void => {
+    if (reached) return;
+    if (node === endContainer) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const full = node.nodeValue ?? "";
+        const value = full.slice(0, endOffset);
+        if (value.length > 0) {
+          length += value.length;
+          lastChar = value.charAt(value.length - 1);
+          lastWasSentinel = endOffset >= full.length && isSentinelText(root, node, full);
+        }
+      } else {
+        const children = node.childNodes;
+        const limit = Math.min(endOffset, children.length);
+        for (let index = 0; index < limit; index += 1) {
+          const child = children[index];
+          if (child) visit(child);
+        }
+      }
+      reached = true;
+      return;
+    }
+    if (node.nodeType === Node.TEXT_NODE) {
+      const value = node.nodeValue ?? "";
+      if (value.length === 0) return;
+      length += value.length;
+      lastChar = value.charAt(value.length - 1);
+      lastWasSentinel = isSentinelText(root, node, value);
+      return;
+    }
+    if (node instanceof HTMLElement) {
+      const tokenLength = atomicTokenLength(node);
+      if (tokenLength !== undefined) {
+        length += tokenLength;
+        lastChar = "x";
+        lastWasSentinel = false;
+        return;
+      }
+    }
+    if (node.nodeName === "BR") {
+      length += 1;
+      lastChar = "\n";
+      lastWasSentinel = true;
+      return;
+    }
+    if (isBlockElement(node) && length > 0 && lastChar !== "\n") {
+      length += 1;
+      lastChar = "\n";
+      lastWasSentinel = false;
+    }
+    for (let child = node.firstChild; child !== null; child = child.nextSibling) {
+      visit(child);
+      if (reached) return;
+    }
+  };
+  visit(root);
+  return lastWasSentinel ? Math.max(0, length - 1) : length;
 }
 
 function domPosition(root: HTMLElement, target: number): { node: Node; offset: number } {
@@ -208,6 +279,7 @@ export function renderDraft(
     cursor = reference.end;
   }
   pieces.push(renderText(draft.slice(cursor)));
+  if (draft.endsWith("\n")) pieces.push("<br>");
   root.innerHTML = pieces.join("");
 }
 

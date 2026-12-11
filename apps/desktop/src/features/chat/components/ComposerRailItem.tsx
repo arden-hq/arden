@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { motion, useReducedMotionConfig } from "motion/react";
 import clsx from "clsx";
 import { Stack } from "@/components/layout/Layout";
@@ -8,6 +8,7 @@ import { composerSectionMotion } from "@/features/chat/lib/composerMotion";
 type RailTone = "plain" | "accent";
 
 export function ComposerRailItem({
+  ref,
   tone = "plain",
   icon,
   leading,
@@ -16,6 +17,7 @@ export function ComposerRailItem({
   closeLabel,
   children
 }: {
+  ref?: Ref<HTMLDivElement> | undefined;
   tone?: RailTone;
   icon?: ReactNode;
   leading?: ComposerRailItemLeading;
@@ -27,6 +29,7 @@ export function ComposerRailItem({
   const reducedMotion = useReducedMotionConfig();
   return (
     <motion.div
+      ref={ref}
       {...composerSectionMotion(reducedMotion)}
       role={role}
       data-tone={tone}

@@ -166,7 +166,6 @@ function persistComposerDrafts(composers: State["composers"]): boolean {
 
 function createDraftPersistence(): {
   readonly soon: (composers: State["composers"]) => void;
-  readonly now: (composers: State["composers"]) => void;
 } {
   let queued: State["composers"] | undefined;
   let timer: Cancel | undefined;
@@ -188,10 +187,6 @@ function createDraftPersistence(): {
     soon: (composers) => {
       queued = composers;
       timer ??= after(PERSIST_DELAY_MS, flush);
-    },
-    now: (composers) => {
-      queued = composers;
-      flush();
     }
   };
 }
@@ -290,6 +285,7 @@ function reduceComposerDraft(
 type ComposerDraftActions = Pick<
   Actions,
   | "patchComposerDraft"
+  | "setEditingDraft"
   | "consumeComposerDraft"
   | "appendDraftImages"
   | "appendDraftFiles"
@@ -298,7 +294,6 @@ type ComposerDraftActions = Pick<
   | "setReplyTo"
   | "addPendingImages"
   | "removePendingImage"
-  | "clearPendingImages"
 >;
 
 export function createComposerDraftActions(
@@ -309,16 +304,17 @@ export function createComposerDraftActions(
   const write = (
     keyOf: (state: State) => string,
     patch: (draft: ComposerDraft) => Partial<ComposerDraft>,
-    claim?: symbol
+    extra?:
+      | { readonly kind: "claim"; readonly claim: symbol }
+      | { readonly kind: "edit"; readonly editingId: string | null }
   ) =>
     set((state) => {
       const key = keyOf(state);
       const next = reduceComposerDraft(state.composers, key, patch(draftAt(state.composers, key)));
-      if (claim === undefined) pending.delete(key);
-      else pending.set(key, claim);
-      if (claim === undefined && next.composers.has(key)) persist.soon(next.composers);
-      else persist.now(next.composers);
-      return next;
+      if (extra?.kind === "claim") pending.set(key, extra.claim);
+      else pending.delete(key);
+      persist.soon(next.composers);
+      return extra?.kind === "edit" ? { ...next, editingId: extra.editingId } : next;
     });
   const patchStage = (patch: (draft: ComposerDraft) => Partial<ComposerDraft>) =>
     write((state) => composerDraftKey(state.currentSessionId), patch);
@@ -327,6 +323,12 @@ export function createComposerDraftActions(
       write(
         () => key,
         () => patch
+      ),
+    setEditingDraft: (editingId, key, patch) =>
+      write(
+        () => key,
+        () => patch,
+        { kind: "edit", editingId }
       ),
     consumeComposerDraft: (key, clear) => {
       const claim = Symbol();
@@ -337,7 +339,7 @@ export function createComposerDraftActions(
           submitted = draft;
           return clear;
         },
-        claim
+        { kind: "claim", claim }
       );
       return (restore) => {
         if (pending.get(key) !== claim) return false;
@@ -370,7 +372,6 @@ export function createComposerDraftActions(
     removePendingImage: (index) =>
       patchStage((draft) => ({
         images: draft.images.filter((_, itemIndex) => itemIndex !== index)
-      })),
-    clearPendingImages: () => patchStage(() => ({ images: [] }))
+      }))
   };
 }

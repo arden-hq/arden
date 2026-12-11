@@ -18,8 +18,9 @@ import { isForegroundRunStatus } from "@arden-hq/protocol/runs";
 import { revertSessionApi } from "@/api/sessions";
 import { getState, setState, type UiMessageImage } from "@/stores";
 import { jumpToLatest } from "@/actions/messageJump";
-import { reduceRunCompleted, reduceRunFailed, reduceRunStarted } from "@/stores/run-lifecycle";
+import { reduceRunFailed, reduceRunStarted } from "@/stores/run-lifecycle";
 import { withoutEditFence } from "@/stores/local-transcript";
+import { reduceAppendLocalMessage, reduceTruncateFrom } from "@/stores/transcript-actions";
 import { provisionSession } from "@/actions/sessions";
 import { refreshSessionSync, refreshSessionSyncIfDisconnected } from "@/session-sync/client";
 import { userErrorText } from "@/lib/format/userErrorText";
@@ -127,43 +128,88 @@ export async function sendMessage(
 
   const s = getState();
   const editingId = s.currentSessionId === sendSessionId && !options.fromQueue ? s.editingId : null;
+  const priorRun = editingId ? activeRunForEdit(s, sendSessionId) : null;
+  const rollback = editingId
+    ? {
+        messages: s.messages,
+        order: s.order,
+        transcriptDisplay: s.transcriptDisplay,
+        activityItemIndex: s.activityItemIndex,
+        activityChildrenIndex: s.activityChildrenIndex,
+        sessionView: s.sessionView,
+        localTranscript: s.localTranscript,
+        editingId
+      }
+    : null;
+
+  const terminalNote = options.fromQueue ? undefined : takeTypedTerminalNote(sendSessionId);
+  const messageText =
+    terminalNote === undefined ? trimmedText : `${trimmedText}\n\n${terminalNote}`;
+  const userMessageId = options.clientId ?? crypto.randomUUID();
+  const optimisticRow = userRow({
+    id: userMessageId,
+    turnId: userMessageId,
+    sourceMessageId: userMessageId,
+    content: messageText,
+    images: [...images],
+    replyTo: options.replyTo ?? null,
+    turn: turnMeta({ startedAt: Date.now(), endedAt: null, durationMs: null })
+  });
+  let appendedOnStage = false;
+  setState((state) => {
+    let working = state;
+    let patch: Partial<State> = {};
+    if (state.currentSessionId === sendSessionId) {
+      appendedOnStage = true;
+      if (editingId) {
+        const truncated = reduceTruncateFrom(working, editingId);
+        working = { ...working, ...truncated, editingId: null };
+        patch = { ...patch, ...truncated, editingId: null };
+      }
+      const appended = reduceAppendLocalMessage(working, optimisticRow);
+      working = { ...working, ...appended };
+      patch = { ...patch, ...appended };
+    }
+    const runPatch =
+      working.currentSessionId !== null
+        ? reduceRunStarted(working, {
+            runId: null,
+            turnId: userMessageId,
+            sessionId: sendSessionId
+          })
+        : { activeRunSessionIds: new Set(working.activeRunSessionIds).add(sendSessionId) };
+    return { ...patch, ...runPatch };
+  });
+  if (appendedOnStage) jumpToLatest("glide");
+
   if (editingId) {
     try {
-      await cancelActiveRunForEdit(sendSessionId);
+      await cancelActiveRunForEdit(
+        sendSessionId,
+        priorRun ?? activeRunForEdit(getState(), sendSessionId)
+      );
       await revertSessionApi({
         target: { kind: SESSION_TARGET.session, session_id: sendSessionId },
         to: { kind: REVERT_TO.message, message_id: editingId }
       });
     } catch (error) {
       restoreEditDraft(sendSessionId, options.editDraft, text, images);
-      if (getState().currentSessionId === sendSessionId) appendError(userErrorText(error));
+      if (rollback !== null && getState().currentSessionId === sendSessionId) {
+        setState((state) => ({
+          ...rollback,
+          ...reduceRunFailed(state, {
+            runId: null,
+            turnId: state.currentTurnId,
+            sessionId: sendSessionId
+          })
+        }));
+        appendError(userErrorText(error));
+      } else {
+        updateRunState(sendSessionId, false, null, null);
+      }
       return false;
     }
-    if (getState().currentSessionId === sendSessionId) {
-      s.truncateFrom(editingId);
-      s.setEditingId(null);
-    }
   }
-
-  const terminalNote = options.fromQueue ? undefined : takeTypedTerminalNote(sendSessionId);
-  const messageText =
-    terminalNote === undefined ? trimmedText : `${trimmedText}\n\n${terminalNote}`;
-  const userMessageId = options.clientId ?? crypto.randomUUID();
-  if (getState().currentSessionId === sendSessionId) {
-    s.appendLocalMessage(
-      userRow({
-        id: userMessageId,
-        turnId: userMessageId,
-        sourceMessageId: userMessageId,
-        content: messageText,
-        images: [...images],
-        replyTo: options.replyTo ?? null,
-        turn: turnMeta({ startedAt: Date.now(), endedAt: null, durationMs: null })
-      })
-    );
-    jumpToLatest("glide");
-  }
-  updateRunState(sendSessionId, true, null, userMessageId);
 
   try {
     const response = await sendChatMessageApi({
@@ -245,20 +291,14 @@ function activeRunForEdit(state: State, sessionId: string) {
 export const editStopsRun = (state: State, sessionId: string): boolean =>
   activeRunForEdit(state, sessionId).active;
 
-async function cancelActiveRunForEdit(sessionId: string): Promise<void> {
-  const { runId, active } = activeRunForEdit(getState(), sessionId);
-  if (!active) return;
+async function cancelActiveRunForEdit(
+  sessionId: string,
+  target: { readonly runId: string | null; readonly active: boolean }
+): Promise<void> {
+  if (!target.active) return;
   try {
-    await cancelRun(runId, sessionId, { holdQueue: true });
+    await cancelRun(target.runId, sessionId, { holdQueue: true });
   } catch (error) {
     if (!(error instanceof Error) || error.message !== RUN_NOT_FOUND) throw error;
   }
-  const latest = getState();
-  setState((current) =>
-    reduceRunCompleted(current, {
-      runId,
-      turnId: latest.currentSessionId === sessionId ? latest.currentTurnId : null,
-      sessionId
-    })
-  );
 }

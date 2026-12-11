@@ -64,10 +64,12 @@ export function createScrollEngine({
 
   function resized(entries: readonly ResizeObserverEntry[]): void {
     let geometry = false;
+    let layoutChanged = false;
     for (const entry of entries) {
       const target = entry.target;
       const key = rowKeys.get(target);
       if (key !== undefined && target instanceof HTMLElement) {
+        layoutChanged = true;
         const box = entry.borderBoxSize[0];
         port?.rowMeasured({
           key,
@@ -75,10 +77,17 @@ export function createScrollEngine({
           heightPx: Math.max(0, box?.blockSize ?? target.getBoundingClientRect().height),
           widthPx: box?.inlineSize ?? target.clientWidth
         });
-      } else if (target === inset?.element || target === scroller) geometry = true;
+      } else if (target === inset?.element) {
+        geometry = true;
+      } else if (target === scroller) {
+        geometry = true;
+        layoutChanged = true;
+      } else {
+        layoutChanged = true;
+      }
     }
-    if (geometry) inset?.apply();
-    reconcile("resize", true);
+    const insetChanged = geometry ? inset?.apply() !== false : false;
+    if (layoutChanged || insetChanged) reconcile("resize", true);
   }
 
   function transition(event: ScrollEvent): void {
@@ -194,7 +203,10 @@ export function createScrollEngine({
 
   function moved(element: HTMLElement, flush: boolean, allowSettle = true): void {
     if (allowSettle) settleAtTail(element);
-    followedAnchor = mode.kind === "following" ? capture(element, "bottom") : undefined;
+    followedAnchor =
+      mode.kind === "following" && followMotion === "glide" && !reducedMotion()
+        ? capture(element, "bottom")
+        : undefined;
     const keep: string[] = [];
     if (landing && landing.command.key !== undefined) keep.push(landing.command.key);
     if (mode.kind === "reading" && mode.anchor.key !== undefined) keep.push(mode.anchor.key);

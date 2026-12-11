@@ -1,11 +1,11 @@
 @property --scroll-edge-start {
   syntax: "<length>";
-  inherits: true;
+  inherits: false;
   initial-value: 28px;
 }
 @property --scroll-edge-end {
   syntax: "<length>";
-  inherits: true;
+  inherits: false;
   initial-value: 48px;
 }
 

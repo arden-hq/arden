@@ -17,19 +17,20 @@ export interface CommandEntry {
   session?: SessionListItem | undefined;
 }
 
-export function useChatTargetList(query: string): CommandEntry[] {
-  const sessions = useStore((s) => s.sessions);
-  const currentSessionId = useStore((s) => s.currentSessionId);
-  return useMemo(
-    () =>
-      filterChatTargets(sessions, query, currentSessionId).map((session) => ({
-        name: (nameText(session.name) ?? "").trim() || "untitled chat",
-        description: formatRelativePast(session.last_activity),
-        kind: "chat" as const,
-        session
-      })),
-    [sessions, query, currentSessionId]
-  );
+const EMPTY_COMMANDS: CommandEntry[] = [];
+
+export function useChatTargetList(query: string, enabled = true): CommandEntry[] {
+  const sessions = useStore((s) => (enabled ? s.sessions : undefined));
+  const currentSessionId = useStore((s) => (enabled ? s.currentSessionId : null));
+  return useMemo(() => {
+    if (!enabled || sessions === undefined) return EMPTY_COMMANDS;
+    return filterChatTargets(sessions, query, currentSessionId).map((session) => ({
+      name: (nameText(session.name) ?? "").trim() || "untitled chat",
+      description: formatRelativePast(session.last_activity),
+      kind: "chat" as const,
+      session
+    }));
+  }, [enabled, sessions, query, currentSessionId]);
 }
 
 export function useCommandList(): CommandEntry[] {

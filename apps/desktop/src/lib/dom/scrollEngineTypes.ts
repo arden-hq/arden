@@ -41,7 +41,7 @@ export interface ScrollWindowPort {
 
 export interface ScrollInset {
   readonly element: HTMLElement;
-  readonly apply: () => void;
+  readonly apply: () => boolean | void;
 }
 
 export interface ScrollEngine {

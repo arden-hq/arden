@@ -230,6 +230,7 @@ export interface Actions {
   setConnected: (connected: boolean) => void;
   setError: (error: string | null) => void;
   patchComposerDraft: (key: string, patch: Partial<ComposerDraft>) => void;
+  setEditingDraft: (editingId: string | null, key: string, patch: Partial<ComposerDraft>) => void;
   consumeComposerDraft: (key: string, clear: Partial<ComposerDraft>) => DraftSettlement;
   appendDraftImages: (key: string, images: UiMessageImage[]) => void;
   appendDraftFiles: (key: string, files: ReadonlyArray<AttachedFile>) => void;
@@ -237,7 +238,6 @@ export interface Actions {
   setDraft: (draft: string) => void;
   addPendingImages: (images: UiMessageImage[]) => void;
   removePendingImage: (index: number) => void;
-  clearPendingImages: () => void;
   setEditingId: (id: string | null) => void;
   setReplyTo: (replyTo: ReadonlyArray<ChatReplyContext> | null) => void;
   setAgentChatPeek: (peek: AgentChatPeekState | null) => void;

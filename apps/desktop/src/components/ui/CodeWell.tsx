@@ -64,7 +64,6 @@ export function CodeWell({
       data-code-size={size}
       data-hangs={padded ? "" : undefined}
       {...CORNER.row}
-      style={size === "compact" ? COMPACT_EDGE_STYLE : undefined}
       className={clsx(
         "arden-code-well scroll-frame min-w-0 max-w-full my-0 type-code [overflow-wrap:anywhere] whitespace-pre-wrap bg-[var(--well)]",
         padded && "[--hang-start:var(--space-3)] [--hang-end:var(--space-3)]",
@@ -76,6 +75,7 @@ export function CodeWell({
       <pre
         {...props}
         ref={body}
+        style={size === "compact" ? { ...COMPACT_EDGE_STYLE, ...props.style } : props.style}
         className={clsx(
           "scroll-frame__body my-0 type-[inherit] [white-space:inherit] rounded-[inherit] [overscroll-behavior:inherit]",
           padded ? "p-3" : "p-0"

@@ -106,18 +106,25 @@ const SCROLLING_OVERFLOW = new Set(["auto", "scroll"]);
 function anchorSurface(root: HTMLElement, target: Element): Element {
   let surface = target;
   for (let node = target.parentElement; node && node !== root; node = node.parentElement) {
-    if (SCROLLING_OVERFLOW.has(getComputedStyle(node).overflowY)) surface = node;
+    if (
+      node.scrollHeight > node.clientHeight &&
+      SCROLLING_OVERFLOW.has(getComputedStyle(node).overflowY)
+    )
+      surface = node;
   }
   return surface;
 }
 
 function isHiddenAnchor(root: HTMLElement, target: Element): boolean {
+  const rect = target.getBoundingClientRect();
+  if (rect.height > 0) return false;
+  if (rect.width > 0) return true;
   for (let node: Element | null = target; node !== null; node = node.parentElement) {
+    if (node instanceof HTMLElement && node.style.display === "none") return true;
     if (getComputedStyle(node).display === "none") return true;
     if (node === root) break;
   }
-  const rect = target.getBoundingClientRect();
-  return rect.width > 0 && rect.height === 0;
+  return false;
 }
 
 export function captureAnchor(

@@ -51,7 +51,6 @@ export function useComposerSend({
   const patchComposerDraft = useStore((s) => s.patchComposerDraft);
   const appendDraftImages = useStore((s) => s.appendDraftImages);
   const appendDraftFiles = useStore((s) => s.appendDraftFiles);
-  const clearPendingImages = useStore((s) => s.clearPendingImages);
   const tasksBySessionRef = useRef(new Map<string | null, { tasks: number; failed: boolean }>());
   const pendingSubmitRef = useRef<{ sessionId: string | null; delivery: Delivery } | null>(null);
   const [pendingBySession, setPendingBySession] = useState<ReadonlyMap<string | null, number>>(
@@ -145,9 +144,9 @@ export function useComposerSend({
       mode: "message",
       text: "",
       replyTo: null,
-      files: []
+      files: [],
+      images: []
     });
-    clearPendingImages();
     if (sent.sentFrom === undefined) remember(reason);
     if (snapshot.editingId) {
       void sendMessage(text, { images, editDraft: draft, clientId });

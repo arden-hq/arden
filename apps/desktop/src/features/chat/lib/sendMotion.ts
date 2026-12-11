@@ -1,6 +1,6 @@
 import { animate } from "motion/react";
 import { reduceMotion } from "@/lib/motion/reduceMotion";
-import { BLUR, DISTANCE, EASE_OUT, MOTION, SPRING_LAYOUT } from "@/lib/motion/tokens";
+import { DISTANCE, EASE_OUT, MOTION, SPRING_LAYOUT } from "@/lib/motion/tokens";
 
 interface Departure {
   readonly messageId: string;
@@ -60,12 +60,7 @@ export function isArrivingFromComposer(messageId: string): boolean {
 export function arriveFromComposer(row: HTMLElement, messageId: string): void {
   const composer = departure?.messageId === messageId ? departure.composer : undefined;
   departure = undefined;
-  const fade = animate(
-    row,
-    { opacity: [0, 1], filter: [`blur(${BLUR.subtle}px)`, "blur(0px)"] },
-    { duration: MOTION.base, ease: EASE_OUT }
-  );
-  void fade.then(() => row.style.removeProperty("filter"));
+  void animate(row, { opacity: [0, 1] }, { duration: MOTION.base, ease: EASE_OUT });
   if (!composer?.isConnected) return;
   const lift = composer.getBoundingClientRect().top - row.getBoundingClientRect().top;
   if (lift <= 0) return;

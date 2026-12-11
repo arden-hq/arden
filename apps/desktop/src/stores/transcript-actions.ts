@@ -46,14 +46,41 @@ type TranscriptActions = Pick<
   | "truncateFrom"
 >;
 
+export function reduceAppendLocalMessage(state: State, message: UiMessage): Partial<State> {
+  return {
+    ...appendVisibleMessage(state, message),
+    localTranscript: withLocalRow(state.localTranscript, message)
+  };
+}
+
+export function reduceTruncateFrom(state: State, id: string): Partial<State> {
+  const index = state.order.indexOf(id);
+  if (index < 0) return {};
+  const order = state.order.slice(0, index);
+  const messages = new Map<string, UiMessage>();
+  for (const key of order) {
+    const message = state.messages.get(key);
+    if (message) messages.set(key, message);
+  }
+  const removed = new Set(state.order.slice(index));
+  return {
+    ...commitRebuilt(state, messages, order),
+    sessionView: reduceTranscriptReverted(state.sessionView),
+    localTranscript: {
+      ...state.localTranscript,
+      rows: new Map([...state.localTranscript.rows].filter(([rowId]) => !removed.has(rowId))),
+      order: state.localTranscript.order.filter((rowId) => !removed.has(rowId)),
+      hiddenAfter: id,
+      hiddenIds: removed,
+      replacementId: null
+    }
+  };
+}
+
 export function createTranscriptActions(set: StoreSet): TranscriptActions {
   return {
     appendMessage: (message) => set((state) => appendVisibleMessage(state, message)),
-    appendLocalMessage: (message) =>
-      set((state) => ({
-        ...appendVisibleMessage(state, message),
-        localTranscript: withLocalRow(state.localTranscript, message)
-      })),
+    appendLocalMessage: (message) => set((state) => reduceAppendLocalMessage(state, message)),
     removeLocalMessage: (id) =>
       set((state) => {
         const localTranscript = withoutLocalRow(state.localTranscript, id);
@@ -205,29 +232,6 @@ export function createTranscriptActions(set: StoreSet): TranscriptActions {
         const settled = endTurnInMessages(state.messages, state.order, { endedAt, turnId });
         return settled === null ? state : commitChanged(state, settled.messages, settled.changed);
       }),
-    truncateFrom: (id) =>
-      set((state) => {
-        const index = state.order.indexOf(id);
-        if (index < 0) return state;
-        const order = state.order.slice(0, index);
-        const messages = new Map<string, UiMessage>();
-        for (const key of order) {
-          const message = state.messages.get(key);
-          if (message) messages.set(key, message);
-        }
-        const removed = new Set(state.order.slice(index));
-        return {
-          ...commitRebuilt(state, messages, order),
-          sessionView: reduceTranscriptReverted(state.sessionView),
-          localTranscript: {
-            ...state.localTranscript,
-            rows: new Map([...state.localTranscript.rows].filter(([rowId]) => !removed.has(rowId))),
-            order: state.localTranscript.order.filter((rowId) => !removed.has(rowId)),
-            hiddenAfter: id,
-            hiddenIds: removed,
-            replacementId: null
-          }
-        };
-      })
+    truncateFrom: (id) => set((state) => reduceTruncateFrom(state, id))
   };
 }
