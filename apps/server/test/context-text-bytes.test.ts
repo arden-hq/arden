@@ -12,6 +12,7 @@ import { DEFAULT_LIMIT_SETTINGS } from "@arden-hq/protocol/settings"
 import { Effect, Layer } from "effect"
 import { describe, expect, it } from "vitest"
 import { DATA_LOCATION, ServerConfig, type ServerConfigShape } from "../src/config/service.js"
+import { ALL_TOOLS_PROFILE } from "../src/tools/tool-profile.js"
 import { TIME_SINCE_LAST_MESSAGE_CONTEXT } from "../src/context/idle-gap.js"
 import {
   defaultCompactionSummaryTargetTokens,
@@ -108,7 +109,8 @@ const testConfig: ServerConfigShape = {
   commandSandbox: true,
   maxRunSteps: 20,
   memory: false,
-  userFacing: true
+  userFacing: true,
+  toolProfile: ALL_TOOLS_PROFILE
 }
 
 const dummyPlanLimits: PlanLimitsSource = {

@@ -39,6 +39,7 @@ import {
   type SqlitePersistenceOptions
 } from "../runtime/persistence-layer.js"
 import { RegistryWorkflowHost, ServerToolRegistry } from "../tools/registry.js"
+import type { InvalidToolProfileError } from "../tools/tool-profile.js"
 import { ManagedOutputs } from "../artifacts/managed-output/managed-output.js"
 import { wikiLayer } from "../wiki/service.js"
 import { automationWikiChangeSinkLayer } from "../automations/wiki-change-sink.js"
@@ -367,7 +368,13 @@ export const serverLayer = (
   | ChatEventStream
   | ChatStop
   | ModelProviderSwitch,
-  StorageStartupError | ServeError | AutomationStoreError | WikiError | SkillError | McpStoreError
+  | StorageStartupError
+  | ServeError
+  | AutomationStoreError
+  | WikiError
+  | SkillError
+  | McpStoreError
+  | InvalidToolProfileError
 > =>
   Layer.unwrap(
     Effect.gen(function* () {

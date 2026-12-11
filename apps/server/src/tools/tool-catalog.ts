@@ -53,12 +53,15 @@ export const groupOf = (tool: ServerTool): string | undefined => {
 export const preloadToolNames = (
   tools: ReadonlyArray<ServerTool>,
   preload: ChatPreload
-): ReadonlyArray<string> => [
-  ...preload.tools,
-  ...preload.groups.flatMap((group) =>
-    tools.filter((tool) => groupOf(tool) === group).map((tool) => tool.definition.name)
-  )
-]
+): ReadonlyArray<string> => {
+  const available = new Set(tools.map((tool) => tool.definition.name))
+  return [
+    ...preload.tools.filter((name) => available.has(name)),
+    ...preload.groups.flatMap((group) =>
+      tools.filter((tool) => groupOf(tool) === group).map((tool) => tool.definition.name)
+    )
+  ]
+}
 
 const inputs = (
   ...sources: ReadonlyArray<readonly [input: string, ...tools: Array<string>]>
@@ -242,14 +245,34 @@ export const catalogNameProblems = (tools: ReadonlyArray<ServerTool>): ReadonlyA
   ]
 }
 
+const TREE_AGENT_PRIVATE_SCOPES: ReadonlySet<ToolScopeKey> = new Set([
+  "agent_research",
+  "agent_code"
+])
+
 export const treeToolNames = (
   tools: ReadonlyArray<ServerTool>,
-  scopes: Record<ToolScopeKey, ReadonlySet<string>>
-): ReadonlySet<string> =>
-  new Set([
-    ...scopedRunToolNames(tools, scopes, "all", [], { kind: "tree" }),
-    ...tools.filter((tool) => groupOf(tool) !== undefined).map((tool) => tool.definition.name)
+  scopes: Record<ToolScopeKey, ReadonlySet<string>>,
+  activeScopes: ReadonlyArray<ToolScopeKey> = [],
+  hidden: ReadonlySet<string> = new Set()
+): ReadonlySet<string> => {
+  const base = scopedRunToolNames(tools, scopes, "all", [], { kind: "tree" })
+  const canSpawnAgents = base.has("spawn_agent") && !hidden.has("spawn_agent")
+  const active = new Set(activeScopes)
+  return new Set([
+    ...base,
+    ...tools
+      .filter((tool) => {
+        const privateScope = tool.meta.private_scope
+        if (!tool.meta.internal_catalog || privateScope === undefined) return false
+        return (
+          active.has(privateScope) ||
+          (canSpawnAgents && TREE_AGENT_PRIVATE_SCOPES.has(privateScope))
+        )
+      })
+      .map((tool) => tool.definition.name)
   ])
+}
 
 const ownedByScopes = (
   metadata: ServerToolMetadata,

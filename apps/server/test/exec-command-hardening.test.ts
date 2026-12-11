@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest"
 
 import { ConversationArtifacts } from "../src/artifacts/conversation.js"
 import { ServerConfig } from "../src/config/service.js"
+import { ALL_TOOLS_PROFILE } from "../src/tools/tool-profile.js"
 import { VaultKeys, type VaultKeysService } from "../src/credentials/vault-keys.js"
 import { PermissionRules, type PermissionRule } from "../src/persistence/permissions/rules.js"
 import { RunQueries } from "../src/persistence/runs/queries.js"
@@ -73,7 +74,8 @@ const buildShellTools = async (input: {
           commandSandbox: true,
           maxRunSteps: 10,
           memory: false,
-          userFacing: true
+          userFacing: true,
+          toolProfile: ALL_TOOLS_PROFILE
         })
       )
     )

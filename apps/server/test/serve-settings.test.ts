@@ -1,20 +1,16 @@
 import { newChat } from "./fixtures/new-chat.js"
 import { daemonDecoders, LOCAL_CAPABILITY_HEADER } from "@arden-hq/protocol/daemon"
 import { permissionDecoders } from "@arden-hq/protocol/permissions"
+import { toolDecoders } from "@arden-hq/protocol/tools"
 import { Schema } from "effect"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, it } from "vitest"
-import { offeredTools, readyLine, startConfigured } from "../src/serve/serve.js"
+import { readyLine, startConfigured, toolProfileFromSettings } from "../src/serve/serve.js"
 import { parseSettings, SettingsError } from "../src/serve/settings.js"
 import { startServerWithLocalAccess } from "../src/server.js"
-
-const catalog = [
-  { name: "exec_command", source: "_local" },
-  { name: "gmail_send", source: "gmail" },
-  { name: "spawn_agent", source: null }
-]
+import { ALL_TOOLS_PROFILE, TOOL_PROFILE } from "../src/tools/tool-profile.js"
 
 it("a settings file is refused with the reason when it cannot be applied", () => {
   const base = { dataDirectory: "/tmp/arden-settings" }
@@ -105,17 +101,27 @@ it("plain HTTP goes to any host only when no key is sent: a key never crosses th
   )
 })
 
-it("the offered tools are the allow-list, or the catalog minus the block-list", () => {
-  expect(offeredTools({}, catalog)).toBeUndefined()
-  expect([...(offeredTools({ tools: ["exec_command"] }, catalog) ?? [])]).toEqual(["exec_command"])
-  expect([
-    ...(offeredTools({ blockedTools: { sources: ["gmail"], tools: ["spawn_agent"] } }, catalog) ??
-      [])
-  ]).toEqual(["exec_command"])
-  expect(() => offeredTools({ tools: ["missing"] }, catalog)).toThrow(/Unknown tool: missing/)
-  expect(() =>
-    offeredTools({ blockedTools: { sources: ["missing"], tools: [] } }, catalog)
-  ).toThrow(/Unknown tool source: missing/)
+it("builds the server tool profile from settings tools, blockedTools, and mcpServers", () => {
+  expect(toolProfileFromSettings({})).toEqual(ALL_TOOLS_PROFILE)
+  expect(
+    toolProfileFromSettings({
+      tools: ["exec_command"],
+      mcpServers: [{ name: "linear", url: "https://mcp.linear.app/mcp" }]
+    })
+  ).toEqual({
+    kind: TOOL_PROFILE.only,
+    tools: ["exec_command"],
+    sources: ["mcp:linear"]
+  })
+  expect(
+    toolProfileFromSettings({
+      blockedTools: { sources: ["gmail"], tools: ["spawn_agent"] }
+    })
+  ).toEqual({
+    kind: TOOL_PROFILE.without,
+    tools: ["spawn_agent"],
+    sources: ["gmail"]
+  })
 })
 
 it("a configured server refuses the owner's own data folder", async () => {
@@ -161,12 +167,22 @@ it("a configured server starts with its settings in place and publishes its acce
       accessFile: join(dataDirectory, "cli-access.json"),
       usageFile: join(dataDirectory, "usage.json"),
       offeredTools: { kind: "listed", names: ["exec_command"] },
-      toolsWithoutRule: configured.applied.toolsWithoutRule,
+      toolsWithoutRule: [],
       mcpServers: [],
       provider: "responses",
       model: "test-model",
       contextWindow: 100_000
     })
+    const catalogResponse = toolDecoders.catalog(await (await configured.request("/tools")).json())
+    expect(catalogResponse.tools.map((tool) => tool.name)).toEqual(["exec_command"])
+    const toolRules = permissionDecoders
+      .rules(await (await configured.request("/permissions/rules")).json())
+      .rules.filter((entry) => entry.subject.kind === "tool")
+      .map((entry) => ({
+        tool: entry.subject.kind === "tool" ? entry.subject.tool : undefined,
+        decision: entry.decision
+      }))
+    expect(toolRules).toEqual([{ tool: "exec_command", decision: "allow" }])
     const access = daemonDecoders.cliAccess(
       JSON.parse(await readFile(configured.accessFile, "utf8"))
     )

@@ -20,6 +20,7 @@ import {
   type ManagedOutputWriter
 } from "../artifacts/managed-output/managed-output.js"
 import { validateProcedureCall } from "../browser/procedures/service.js"
+import { ServerConfig } from "../config/service.js"
 import type { ServerToolRun } from "../chat/runner-contract.js"
 import { APPROVAL_SOURCE } from "../execution/approval-source.js"
 import { authorityScopes } from "../execution/authority.js"
@@ -67,7 +68,7 @@ import { skillGuard } from "../skills/guard.js"
 import { WorkflowHost } from "../workflows/host.js"
 import type { ScriptHost } from "../workflows/runtime/contract.js"
 import { makeApprovalGate } from "./approval-gate.js"
-import { makeToolApprovalPolicy, reachOf, toolRule } from "./approval-policy.js"
+import { isHostedToolDenied, makeToolApprovalPolicy, reachOf, toolRule } from "./approval-policy.js"
 import { canonicalSiteRuleTool } from "../execution/rules.js"
 import { approvalReviewAuthority } from "./approval-review-authority.js"
 import { makeApprovalReview } from "./approval-review.js"
@@ -103,6 +104,13 @@ import { checkToolContract } from "./tool-contract.js"
 import { toolRefusal } from "./tool-failure.js"
 import { toolParametersJsonSchema } from "./tool-json-schema.js"
 import { runEffect } from "./tool-kit.js"
+import {
+  isMcpSourceName,
+  isMcpToolName,
+  TOOL_PROFILE,
+  toolAllowedByProfile,
+  validateStaticToolProfile
+} from "./tool-profile.js"
 import { scopedRunToolNames, scopedToolNames } from "./tool-scopes.js"
 import { vaultResultScrub } from "./vault.js"
 import { makeWorkflowNodeRunner } from "./workflow-node-runner.js"
@@ -154,6 +162,7 @@ export class ServerToolRegistry extends Context.Service<
       const researchWorkspace = yield* ResearchWorkspace
       const outputs = yield* ManagedOutputs
       const procedureStore = yield* BrowserProcedureStore
+      const config = yield* ServerConfig
       const approvalPolicy = makeToolApprovalPolicy({ policy, rules })
       const scrub = yield* vaultResultScrub
       const builtins = yield* builtinTools
@@ -165,13 +174,30 @@ export class ServerToolRegistry extends Context.Service<
       }
       const providers = yield* toolProviders
       yield* checkToolContract([...builtins, ...providers[0].catalog()])
-      const executionProfile = makeExecutionProfile(builtins)
+      const profile = config.toolProfile
+      const profileError = validateStaticToolProfile(
+        profile,
+        [...builtins, ...providers[0].catalog()]
+          .filter((tool) => !tool.meta.internal_catalog)
+          .map((tool) => ({ name: tool.definition.name, source: tool.meta.source }))
+      )
+      if (profileError !== undefined) return yield* Effect.fail(profileError)
+      const filterByProfile = (tools: ReadonlyArray<ServerTool>): ReadonlyArray<ServerTool> =>
+        profile.kind === TOOL_PROFILE.all
+          ? tools
+          : tools.filter((tool) =>
+              toolAllowedByProfile(profile, {
+                name: tool.definition.name,
+                source: tool.meta.source,
+                internalCatalog: tool.meta.internal_catalog
+              })
+            )
+      const visibleBuiltins = filterByProfile(builtins)
+      const executionProfile = makeExecutionProfile(visibleBuiltins)
       const listMcpServers = () =>
         mcpServers.list().pipe(Effect.mapError(rulesError("Could not read the connectors")))
-      const allTools = (): ReadonlyArray<ServerTool> => [
-        ...builtins,
-        ...providers.flatMap((provider) => provider.catalog())
-      ]
+      const allTools = (): ReadonlyArray<ServerTool> =>
+        filterByProfile([...builtins, ...providers.flatMap((provider) => provider.catalog())])
       const cardTool = (name: string): ServerTool | undefined =>
         allTools().find((tool) => tool.definition.name === name)
       const publicTools = () => allTools().filter((tool) => !tool.meta.internal_catalog)
@@ -372,8 +398,8 @@ export class ServerToolRegistry extends Context.Service<
         run: ServerToolRun,
         observed: ReturnType<typeof observedState>
       ): { readonly toolset: Toolset; readonly workflowHost: ScriptHost } => {
-        const runTools = providers.flatMap((provider) => provider.forRun(run))
-        const current = [...builtins, ...runTools]
+        const runTools = filterByProfile(providers.flatMap((provider) => provider.forRun(run)))
+        const current = [...visibleBuiltins, ...runTools]
         const scopes = scopedToolNames(current)
         const omitTools = options.omitTools
         const rawScopeNames = scopedRunToolNames(
@@ -562,34 +588,72 @@ export class ServerToolRegistry extends Context.Service<
           skillGuard(options.omitSkills === undefined ? {} : { omit: new Set(options.omitSkills) })
         ])
         const catalogScopes = options.declareTree === true ? (["all"] as const) : runScopeKeys
-        const declared =
+        const declared = (hiddenLocal: ReadonlySet<string>) =>
           options.declareTree === true
-            ? async () => {
-                const names = treeToolNames(current, scopes)
-                return current
-                  .filter(
-                    (tool) =>
-                      names.has(tool.definition.name) &&
-                      !(omitTools?.has(tool.definition.name) ?? false)
-                  )
-                  .map((tool) => tool.entry(toolParametersJsonSchema, TOOL_DISPLAY_TITLE))
-              }
-            : guarded.entries
+            ? Promise.resolve(
+                (() => {
+                  const names = treeToolNames(current, scopes, runScopeKeys, hiddenLocal)
+                  return current
+                    .filter(
+                      (tool) =>
+                        names.has(tool.definition.name) &&
+                        !(omitTools?.has(tool.definition.name) ?? false)
+                    )
+                    .map((tool) => tool.entry(toolParametersJsonSchema, TOOL_DISPLAY_TITLE))
+                })()
+              )
+            : Promise.resolve(guarded.entries())
+        const hostedTools = current.filter((tool) => tool.meta.hosted === true)
+        const readRulesForRun = () => runEffect(readRunRules(rules, run.authority))
+        const localHiddenOf = (runRules: Awaited<ReturnType<typeof readRulesForRun>>) =>
+          new Set(
+            current
+              .filter(
+                (tool) =>
+                  tool.meta.hosted !== true &&
+                  toolRule({ rules: runRules }, tool.definition) === PERMISSION_RULE_DECISION.never
+              )
+              .map((tool) => tool.definition.name)
+          )
+        const hostedHiddenOf = (runRules: Awaited<ReturnType<typeof readRulesForRun>>) =>
+          new Set(
+            hostedTools
+              .filter((tool) => isHostedToolDenied({ rules: runRules }, tool))
+              .map((tool) => tool.definition.name)
+          )
+        let hiddenLocalPromise: Promise<ReadonlySet<string>> | undefined
+        const readHidden = async (): Promise<{
+          readonly hiddenLocal: ReadonlySet<string>
+          readonly hiddenHosted: ReadonlySet<string>
+        }> => {
+          if (hiddenLocalPromise === undefined) {
+            const rulesPromise = readRulesForRun()
+            const pendingLocal = rulesPromise.then(localHiddenOf)
+            hiddenLocalPromise = pendingLocal
+            void pendingLocal.catch(() => {
+              if (hiddenLocalPromise === pendingLocal) hiddenLocalPromise = undefined
+            })
+            const runRules = await rulesPromise
+            return {
+              hiddenLocal: await pendingLocal,
+              hiddenHosted: hostedTools.length === 0 ? new Set() : hostedHiddenOf(runRules)
+            }
+          }
+          if (hostedTools.length === 0) {
+            return { hiddenLocal: await hiddenLocalPromise, hiddenHosted: new Set() }
+          }
+          const [hiddenLocal, runRules] = await Promise.all([hiddenLocalPromise, readRulesForRun()])
+          return { hiddenLocal, hiddenHosted: hostedHiddenOf(runRules) }
+        }
         return {
           toolset: {
             ...guarded,
             entries: async () => {
-              const [entries, runRules] = await Promise.all([
-                declared(),
-                runEffect(readRunRules(rules, run.authority))
-              ])
-              const allowed = entries.filter((entry) => {
-                const tool = byName.get(entry.meta.name)
-                return (
-                  tool === undefined ||
-                  toolRule({ rules: runRules }, tool.definition) !== PERMISSION_RULE_DECISION.never
-                )
-              })
+              const { hiddenLocal, hiddenHosted } = await readHidden()
+              const entries = await declared(hiddenLocal)
+              const allowed = entries.filter(
+                (entry) => !hiddenLocal.has(entry.meta.name) && !hiddenHosted.has(entry.meta.name)
+              )
               return applyToolCatalog(allowed, { scopes: catalogScopes, tools: byName })
             }
           },
@@ -597,8 +661,13 @@ export class ServerToolRegistry extends Context.Service<
         }
       }
 
+      const profileAllowsMcp =
+        profile.kind !== TOOL_PROFILE.only ||
+        profile.sources.some(isMcpSourceName) ||
+        profile.tools.some(isMcpToolName)
+
       const toolsRevision = () =>
-        providers.map((provider) => provider.revision?.() ?? "").join("\n")
+        profileAllowsMcp ? providers.map((provider) => provider.revision?.() ?? "").join("\n") : ""
 
       const bindRun =
         (scope: ToolScopeKey, options: ScopedToolsetOptions = {}) =>
@@ -633,8 +702,8 @@ export class ServerToolRegistry extends Context.Service<
           workflowHost: (scope, run) =>
             bindTools(scope, { omitTools: ONBOARDING_ONLY_TOOLS }, run, observedState())
               .workflowHost,
-          ownedTools: (scopes) => ownedToolNames(builtins, scopes),
-          preloadTools: (preload) => preloadToolNames(builtins, preload),
+          ownedTools: (scopes) => ownedToolNames(visibleBuiltins, scopes),
+          preloadTools: (preload) => preloadToolNames(visibleBuiltins, preload),
           applyApprovalEdits: ({ toolName, requested, patch }) => {
             const editor = cardTool(toolName)?.approvalEditor
             return editor === undefined

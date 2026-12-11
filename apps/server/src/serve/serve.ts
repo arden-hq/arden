@@ -53,6 +53,13 @@ import { LOCAL_ACCESS_HOST, type LocalAccess } from "../http/middleware/local-on
 import { mcpSource } from "../mcp/naming.js"
 import type { ModelHost } from "../models/host.js"
 import { cliAccessPath, publishCliAccess, withdrawCliAccess } from "../runtime/cli-access.js"
+import {
+  ALL_TOOLS_PROFILE,
+  isMcpSourceName,
+  isMcpToolName,
+  TOOL_PROFILE,
+  type ToolProfile
+} from "../tools/tool-profile.js"
 import { modelsFor } from "./models.js"
 import { SettingsError, type Settings } from "./settings.js"
 
@@ -178,40 +185,22 @@ export const meteredProvider = (provider: ModelProvider, options: MeterOptions):
 
 export type ToolSettings = Pick<Settings, "tools" | "blockedTools" | "mcpServers">
 
-export const offeredTools = (
-  settings: ToolSettings,
-  catalog: ReadonlyArray<{ readonly name: string; readonly source: string | null }>
-): ReadonlySet<string> | undefined => {
-  const known = (kind: string, wanted: ReadonlyArray<string>, present: ReadonlySet<string>) => {
-    for (const name of wanted)
-      if (!present.has(name)) throw new SettingsError(`Unknown ${kind}: ${name}`)
-  }
-  const tools = new Set(catalog.map((t) => t.name))
+export const toolProfileFromSettings = (settings: ToolSettings): ToolProfile => {
   if (settings.tools !== undefined) {
-    known("tool", settings.tools, tools)
-    const mcpSources = new Set((settings.mcpServers ?? []).map((server) => mcpSource(server.name)))
-    const allowed = new Set(settings.tools)
-    for (const tool of catalog)
-      if (tool.source !== null && mcpSources.has(tool.source)) allowed.add(tool.name)
-    return allowed
+    return {
+      kind: TOOL_PROFILE.only,
+      tools: settings.tools,
+      sources: (settings.mcpServers ?? []).map((server) => mcpSource(server.name))
+    }
   }
-  const blocked = settings.blockedTools
-  if (blocked === undefined) return undefined
-  known("tool", blocked.tools, tools)
-  known(
-    "tool source",
-    blocked.sources,
-    new Set(catalog.flatMap((t) => (t.source === null ? [] : [t.source])))
-  )
-  return new Set(
-    catalog
-      .filter(
-        (t) =>
-          !(t.source !== null && blocked.sources.includes(t.source)) &&
-          !blocked.tools.includes(t.name)
-      )
-      .map((t) => t.name)
-  )
+  if (settings.blockedTools !== undefined) {
+    return {
+      kind: TOOL_PROFILE.without,
+      tools: settings.blockedTools.tools,
+      sources: settings.blockedTools.sources
+    }
+  }
+  return ALL_TOOLS_PROFILE
 }
 
 type RuleSubject =
@@ -389,30 +378,53 @@ const applySettings = async ({
   }
 
   const catalog = toolDecoders.catalog(await call(toolRoutes.catalog))
-  const offered = offeredTools(settings, catalog.tools)
+  if (settings.tools !== undefined) {
+    const names = new Set(catalog.tools.map((tool) => tool.name))
+    for (const name of settings.tools) {
+      if (!names.has(name)) throw new SettingsError(`Unknown tool: ${name}`)
+    }
+  }
+  if (settings.blockedTools !== undefined) {
+    const mcpBlockedTools = settings.blockedTools.tools.filter(isMcpToolName)
+    const mcpBlockedSources = settings.blockedTools.sources.filter(isMcpSourceName)
+    if (mcpBlockedTools.length > 0 || mcpBlockedSources.length > 0) {
+      const servers = mcpDecoders.list(await call(mcpRoutes.collection)).servers
+      const knownMcpSources = new Set(servers.map((server) => mcpSource(server.name)))
+      const knownMcpTools = new Set(
+        servers.flatMap((server) => server.tools.map((tool) => tool.fullName))
+      )
+      for (const name of mcpBlockedTools) {
+        if (!knownMcpTools.has(name)) throw new SettingsError(`Unknown tool: ${name}`)
+      }
+      for (const source of mcpBlockedSources) {
+        if (!knownMcpSources.has(source)) throw new SettingsError(`Unknown tool source: ${source}`)
+      }
+    }
+  }
+  const offered =
+    settings.tools !== undefined || settings.blockedTools !== undefined
+      ? new Set(catalog.tools.map((tool) => tool.name))
+      : undefined
   const toolsWithoutRule: Array<string> = []
   if (offered !== undefined) {
-    const entries = catalog.tools.map((tool) => ({
-      tool,
-      wanted: offered.has(tool.name)
-    }))
+    const entries = catalog.tools.filter((tool) => offered.has(tool.name))
     const batch = (await call(
       `${permissionRoutes.rules}/batch`,
       "POST",
       JSON.stringify({
-        rules: entries.map(({ tool, wanted }) => ({
+        rules: entries.map((tool) => ({
           list: { kind: PERMISSION_RULE_LIST.global },
-          decision: wanted ? PERMISSION_RULE_DECISION.allow : PERMISSION_RULE_DECISION.never,
+          decision: PERMISSION_RULE_DECISION.allow,
           subject: { kind: PERMISSION_RULE_SUBJECT.tool, tool: tool.name }
         }))
       })
     )) as { readonly skipped: ReadonlyArray<number> }
     for (const index of batch.skipped) {
-      const entry = entries[index]
-      if (entry === undefined) continue
-      if (entry.wanted && settings.tools !== undefined)
-        throw new SettingsError(`Tool always asks the owner: ${entry.tool.name}`)
-      toolsWithoutRule.push(entry.tool.name)
+      const tool = entries[index]
+      if (tool === undefined) continue
+      if (settings.tools !== undefined)
+        throw new SettingsError(`Tool always asks the owner: ${tool.name}`)
+      toolsWithoutRule.push(tool.name)
     }
   }
   const subAgentLimits: IntelligenceSettingsPatch = (() => {
@@ -421,7 +433,6 @@ const applySettings = async ({
         { kind: INTELLIGENCE_SETTINGS_CHANGE.maxAgentDepth, value: 1 },
         { kind: INTELLIGENCE_SETTINGS_CHANGE.maxConcurrentAgents, value: 1 }
       ]
-    if (offered === undefined && settings.subAgents === undefined) return []
     return [
       {
         kind: INTELLIGENCE_SETTINGS_CHANGE.maxAgentDepth,
@@ -518,10 +529,12 @@ export const startConfigured = async <Server extends StartedServer>(
         }
   const token = () => randomBytes(32).toString("base64url")
   const owner = token()
+  const toolProfile = toolProfileFromSettings(settings)
   const server = await start({
     port: settings.port ?? 0,
     databasePath,
     userFacing: settings.userFacing ?? false,
+    ...(toolProfile.kind === TOOL_PROFILE.all ? {} : { toolProfile }),
     ...(settings.maxSteps === undefined ? {} : { maxRunSteps: settings.maxSteps }),
     ...(settings.workspace === undefined ? {} : { workFolder: settings.workspace }),
     ...(settings.memory === undefined ? {} : { memory: settings.memory }),
@@ -539,6 +552,16 @@ export const startConfigured = async <Server extends StartedServer>(
       cliCapability: token(),
       phoneCapability: token()
     }
+  }).catch((error: unknown) => {
+    if (
+      error instanceof Error &&
+      error.name === "ServerError" &&
+      "code" in error &&
+      error.code === "invalid_options"
+    ) {
+      throw new SettingsError(error.message)
+    }
+    throw error
   })
   const accessFile = cliAccessPath(databasePath)
   const request: ServerRequest = (path, init) =>

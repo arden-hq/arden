@@ -11,6 +11,7 @@ import type { ModelHost } from "../models/host.js"
 import type { PlanLimitsSource } from "../models/plan-limits.js"
 import type { StructuredOutputDialect } from "../models/structured-output.js"
 import type { DiagnosticsReporter } from "../runtime/diagnostics.js"
+import type { ToolProfile } from "../tools/tool-profile.js"
 
 export interface ServerOptions {
   readonly hostname?: string
@@ -26,6 +27,7 @@ export interface ServerOptions {
   readonly approvalMode?: ApprovalMode
   readonly workFolder?: string
   readonly userFacing?: boolean
+  readonly toolProfile?: ToolProfile
   readonly maxRunSteps?: number
   readonly provider?: ModelProvider
   readonly runner?: ChatRunner

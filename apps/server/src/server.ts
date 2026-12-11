@@ -12,6 +12,7 @@ import {
 import { closeServer, openServer } from "./runtime/layers.js"
 import type { LocalAccess } from "./http/middleware/local-only.js"
 import { ServerLifecycle } from "./runtime/lifecycle.js"
+import { InvalidToolProfileError } from "./tools/tool-profile.js"
 
 export interface ServerHandle {
   readonly hostname: string
@@ -200,6 +201,9 @@ const startConfiguredServer = async (options: HostedServerOptions): Promise<Serv
     await Effect.runPromise(Scope.close(scope, Exit.die(cause))).catch(() => undefined)
     if (Schema.isSchemaError(cause)) {
       throw new ServerError("Invalid server options", SERVER_ERROR_CODE.invalid_options)
+    }
+    if (cause instanceof InvalidToolProfileError) {
+      throw new ServerError(cause.message, SERVER_ERROR_CODE.invalid_options)
     }
     await Effect.runPromise(Effect.logError(cause)).catch(() => undefined)
     if (cause instanceof StorageStartupError && cause.operation === NEWER_DATA_OPERATION) {

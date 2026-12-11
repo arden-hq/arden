@@ -4,6 +4,7 @@ import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { Config, Context, Effect, Layer, Schema } from "effect"
 import { Option } from "effect"
+import { ALL_TOOLS_PROFILE, ToolProfileSchema, type ToolProfile } from "../tools/tool-profile.js"
 import type { ServerOptions } from "./options.js"
 
 const DEFAULT_HOSTNAME = "127.0.0.1"
@@ -37,6 +38,7 @@ export interface ServerConfigShape {
   readonly maxRunSteps: number
   readonly memory: boolean
   readonly userFacing: boolean
+  readonly toolProfile: ToolProfile
   readonly workFolder?: string
   readonly approvalMode?: ApprovalMode
 }
@@ -59,6 +61,7 @@ const ServerOptionsSchema = Schema.Struct({
   maxRunSteps: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   memory: Schema.optionalKey(Schema.Boolean),
   userFacing: Schema.optionalKey(Schema.Boolean),
+  toolProfile: Schema.optionalKey(ToolProfileSchema),
   workFolder: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
   approvalMode: Schema.optionalKey(Schema.Literals(APPROVAL_MODES))
 })
@@ -98,6 +101,7 @@ type ServerConfigInput = Pick<
   | "maxRunSteps"
   | "memory"
   | "userFacing"
+  | "toolProfile"
   | "workFolder"
   | "approvalMode"
 >
@@ -121,6 +125,7 @@ const fromOptions = Effect.fn("ServerConfig.fromOptions")(function* (
     maxRunSteps: parsed.maxRunSteps ?? DEFAULT_MAX_RUN_STEPS,
     memory: parsed.memory ?? true,
     userFacing: parsed.userFacing ?? true,
+    toolProfile: parsed.toolProfile ?? ALL_TOOLS_PROFILE,
     ...(parsed.workFolder === undefined ? {} : { workFolder: resolve(parsed.workFolder) }),
     ...(parsed.approvalMode === undefined ? {} : { approvalMode: parsed.approvalMode })
   })

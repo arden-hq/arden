@@ -104,25 +104,26 @@ would. The server applies the settings before the first prompt
 trial's model requests and tokens into `usage.json` and stops the trial at the
 profile's `maxModelRequests`. The evidence is saved next to the result:
 
-- **Tools.** Before the first prompt the server writes one permission rule per tool in
-  the server's catalog: `allow` for the profile's `tools`, `never` for the rest.
-  A profile may give `blockedTools` instead of `tools`: then every catalog tool
-  is allowed except the listed `sources` (whole groups) and `tools` (names).
-  Sub-agents are on, with the app's default limits, only when `spawn_agent` is
-  offered.
+- **Tools.** A configured server filters its tool registry directly from the
+  profile's `tools` (allow-list plus configured MCP servers) or `blockedTools`
+  (`sources` and `tools`). Before the first prompt the server writes `allow`
+  rules for offered tools so they run without approval cards. Sub-agents are
+  on, with the app's default limits, only when `spawn_agent` is offered.
   A sub-agent runs on the profile's model unless `extraModels` lists more and
-  the main model picks one.
-  A `never` rule keeps a tool out of what the model is offered. The rules are in
-  `permission-rules.json`, the catalog in `tool-catalog.json`.
-- **Tools that always ask.** A few tools take no rule because they always ask
-  the owner on a card (in 0.1.4: `space_archive`, `drive_upload`,
-  `drive_share_file`; the list is saved in `tools-without-rule.json`). They stay
-  offered. A profile may not name one. If the model calls one, or asks for a
-  connection, the runner declines the card and the model carries on; each
-  declined card is in `declined-requests.json`.
-- **Bookkeeping tools.** Tools outside the catalog (`set_chat_summary`,
-  `claim_record`, `claim_check`, `claim_review`, `evidence_record`) are always
-  offered.
+  the main model picks one. The rules are in `permission-rules.json`, the
+  offered catalog in `tool-catalog.json`.
+- **Tools that always ask.** A few tools (`memory_forget`, `space_archive`,
+  `drive_upload`, `drive_share_file`) always ask the owner on a card and take
+  no `allow` rule. When excluded by `tools` or `blockedTools`, they are hidden
+  from the model. A `tools` allow-list may not name one. When offered (for
+  example under `blockedTools` or an unrestricted profile), they appear in
+  `tools-without-rule.json`; if the model calls one, or asks for a connection,
+  the runner declines the card and the model carries on; each declined card is
+  in `declined-requests.json`.
+- **Internal tools.** Private helper tools (`set_chat_summary`) stay out of
+  chat trees. Research agent tools (`claim_record`, `claim_check`,
+  `claim_review`, `evidence_record`) join the shared chat tree only when
+  `spawn_agent` is offered.
 - **Working folder.** A chat has no working folder. The runner allows changes
   inside the task folder with a path rule, and starts every prompt with one
   sentence that names the folder. The benchmark's prompt follows unchanged.
