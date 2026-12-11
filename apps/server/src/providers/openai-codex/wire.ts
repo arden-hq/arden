@@ -14,12 +14,11 @@ import { codexHome } from "./cli-login.js"
 
 export const CODEX_SESSION_HEADER = "session-id"
 export const CODEX_TURN_STATE_HEADER = "x-codex-turn-state"
-export const CODEX_RESIDENCY_HEADER = "x-openai-internal-codex-residency"
+const CODEX_RESIDENCY_HEADER = "x-openai-internal-codex-residency"
 export const CODEX_WEBSOCKET_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   "OpenAI-Beta": "responses_websockets=2026-02-06"
 })
-export const CODEX_EXCLUDED_STREAM_FIELDS =
-  "delta.sequence_number,reasoning.added.encrypted_content"
+const CODEX_EXCLUDED_STREAM_FIELDS = "delta.sequence_number,reasoning.added.encrypted_content"
 export const CODEX_WEBSOCKET_POOL_OPTIONS = Object.freeze({
   maxAgeMs: 55 * 60_000,
   idleTimeoutMs: 5 * 60_000
@@ -37,7 +36,7 @@ const residencyValue = (value: unknown): string | undefined => {
   return trimmed
 }
 
-export const extractCodexResidency = (accessToken: string): string | undefined => {
+const extractCodexResidency = (accessToken: string): string | undefined => {
   const parts = accessToken.split(".")
   if (parts.length !== 3) return undefined
   const decoded = Encoding.decodeBase64UrlString(parts[1] ?? "")

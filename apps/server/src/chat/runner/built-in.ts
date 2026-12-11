@@ -66,7 +66,6 @@ import { RULES_PAGE_PATH } from "../../wiki/code-owned-pages.js"
 import { Wiki } from "../../wiki/service.js"
 import { makeLoopChatRunner } from "../loop-runner.js"
 import { LOOP_COMPACTION_RESULT, type LoopChatCompactionResult } from "../loop-runner-options.js"
-import { makeProviderSessionPool } from "../provider-session-pool.js"
 import type { StoredMessageDecodeError } from "../message-errors.js"
 import { boundAuthority } from "../run-authority.js"
 import { toChatRunnerMessages } from "../run-driver-support.js"
@@ -141,8 +140,6 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
   const automationQueue = yield* AutomationQueue
   const settingsStore = yield* IntelligenceSettingsStore
   const vaultKeys = yield* VaultKeys
-  const sessionPool = makeProviderSessionPool()
-  yield* Effect.addFinalizer(() => Effect.sync(() => sessionPool.closeAll()))
 
   const runEffect = <A, E>(effect: Effect.Effect<A, E>, signal?: AbortSignal): Promise<A> =>
     signal === undefined ? Effect.runPromise(effect) : Effect.runPromise(effect, { signal })
@@ -186,13 +183,11 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
     }
   })
 
-  return (route: ModelRoute): ChatRunner => {
-    sessionPool.evictOtherProviders(route.provider)
-    return endsKeySessions(
+  return (route: ModelRoute): ChatRunner =>
+    endsKeySessions(
       vaultKeys.end,
       makeLoopChatRunner({
         provider: route.provider,
-        sessionPool,
         modelContext: (model) => catalog.installed().models.get(model)?.context,
         onRequestComplete: (input) =>
           compaction.rememberRequest({ ...input, provider: route.provider }),
@@ -403,7 +398,6 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
           )
       })
     )
-  }
 })
 
 export const endsKeySessions = <I extends { readonly runId: string }, E extends object>(

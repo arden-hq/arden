@@ -706,43 +706,15 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
       automationId: input.automationId
     })
     const liveChat = input.interactiveChat === true
-    const sessionPool = config.sessionPool
     const meteredStream = (stream: ModelProvider["stream"]): ModelProvider["stream"] =>
       meter.stream(observe(stream))
-    const pooledOpenSession = (): ModelProvider["openSession"] => {
-      if (openSession === undefined) return undefined
-      if (!liveChat || sessionPool === undefined) {
-        return async () => {
-          const session = await openSession()
-          return { ...session, stream: meteredStream(session.stream) }
-        }
-      }
-      return async () => {
-        const lease = await sessionPool.acquire({
-          sessionId: input.sessionId,
-          provider: config.provider,
-          open: openSession
-        })
-        let streamFailed = false
-        const trackedStream: ModelProvider["stream"] = async function* (request) {
-          let completed = false
-          try {
-            yield* await lease.session.stream(request)
-            completed = true
-          } catch (cause) {
-            streamFailed = true
-            throw cause
-          } finally {
-            if (!completed) streamFailed = true
+    const resolvedOpenSession: ModelProvider["openSession"] =
+      openSession === undefined
+        ? undefined
+        : async () => {
+            const session = await openSession()
+            return { ...session, stream: meteredStream(session.stream) }
           }
-        }
-        return {
-          stream: meteredStream(trackedStream),
-          close: () => lease.release({ reusable: !streamFailed && !input.signal.aborted })
-        }
-      }
-    }
-    const resolvedOpenSession = pooledOpenSession()
     const agent = makeAgent(
       {
         ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),

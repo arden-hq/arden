@@ -18,7 +18,7 @@ export interface WebSocketPoolOptions {
   readonly now?: () => number
 }
 
-export interface PooledResponsesConnection {
+interface PooledResponsesConnection {
   readonly socket: ResponsesWebSocket
   readonly events: AsyncIterator<unknown>
   readonly createdAt: number

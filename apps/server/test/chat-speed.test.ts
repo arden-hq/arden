@@ -5,7 +5,6 @@ import {
   ToolChoice,
   type ModelProvider,
   type ModelProviderRequest,
-  type ModelProviderSession,
   type Toolset
 } from "@arden-hq/loop"
 import { CHAT_SENT_FROM } from "@arden-hq/protocol/chat"
@@ -15,7 +14,6 @@ import { Effect, Layer } from "effect"
 import { describe, expect, it, vi } from "vitest"
 import { makeLoopEventMapper } from "../src/chat/loop-events.js"
 import { makeLoopChatRunner } from "../src/chat/loop-runner.js"
-import { makeProviderSessionPool } from "../src/chat/provider-session-pool.js"
 import { isInteractiveTurnTrigger } from "../src/chat/run-driver-support.js"
 import type { ChatRunnerInput } from "../src/chat/runner-contract.js"
 import { makeTextBubbleBuffer } from "../src/chat/text-bubbles.js"
@@ -83,78 +81,7 @@ const makeRunnerInput = (sessionId: string, interactiveChat: boolean): ChatRunne
   signal: new AbortController().signal
 })
 
-describe("provider session pool and mixed host dispatch", () => {
-  it("reuses idle sessions per chat and closes in-use leases invalidated by eviction or closeAll", async () => {
-    const pool = makeProviderSessionPool({ idleTtlMs: 60_000, maxIdleSessions: 2 })
-    const closed: Array<number> = []
-    let nextId = 0
-    const makeProvider = (): {
-      readonly provider: ModelProvider
-      readonly open: () => ModelProviderSession
-    } => {
-      const open = (): ModelProviderSession => {
-        const id = ++nextId
-        return {
-          stream: async function* () {
-            yield {
-              _tag: MODEL_STREAM_ITEM_TAG.completed,
-              message: {
-                role: ROLE.assistant,
-                content: `s-${id}`,
-                reasoning_content: null,
-                tool_calls: null
-              },
-              finish_reason: "stop",
-              usage: { prompt_tokens: 1, completion_tokens: 1 }
-            }
-          },
-          close: () => {
-            closed.push(id)
-          }
-        }
-      }
-      return {
-        open,
-        provider: {
-          stream: async function* () {
-            yield {
-              _tag: MODEL_STREAM_ITEM_TAG.completed,
-              message: {
-                role: ROLE.assistant,
-                content: "ok",
-                reasoning_content: null,
-                tool_calls: null
-              },
-              finish_reason: "stop",
-              usage: { prompt_tokens: 1, completion_tokens: 1 }
-            }
-          },
-          openSession: open
-        }
-      }
-    }
-
-    const a = makeProvider()
-    const b = makeProvider()
-
-    const first = await pool.acquire({ sessionId: "chat-1", provider: a.provider, open: a.open })
-    await first.release({ reusable: true })
-    expect(pool.size()).toBe(1)
-
-    const second = await pool.acquire({ sessionId: "chat-1", provider: a.provider, open: a.open })
-    expect(second.session).toBe(first.session)
-    pool.evictOtherProviders(b.provider)
-    await second.release({ reusable: true })
-    expect(closed).toEqual([1])
-    expect(pool.size()).toBe(0)
-
-    const third = await pool.acquire({ sessionId: "chat-1", provider: b.provider, open: b.open })
-    pool.closeAll()
-    await third.release({ reusable: true })
-    expect(closed).toEqual([1, 2])
-    expect(pool.size()).toBe(0)
-  })
-
+describe("mixed host dispatch", () => {
   it("opens provider sessions for saved endpoints in ModelProviderSwitch", async () => {
     let sessionStreams = 0
     let rawStreams = 0
@@ -302,7 +229,7 @@ describe("interactive turn scoping", () => {
     ).toBe(false)
   })
 
-  it("applies 1h cache TTL and session pooling only when interactiveChat is true", async () => {
+  it("applies 1h cache TTL only when interactiveChat is true and closes provider sessions per turn", async () => {
     const requests: Array<ModelProviderRequest> = []
     let opens = 0
     let closes = 0
@@ -344,25 +271,22 @@ describe("interactive turn scoping", () => {
         }
       }
     }
-    const sessionPool = makeProviderSessionPool({ idleTtlMs: 60_000 })
-    const runner = makeLoopChatRunner({ provider, sessionPool, toolset: emptyToolset })
+    const runner = makeLoopChatRunner({ provider, toolset: emptyToolset })
 
     for await (const _ of runner(makeRunnerInput("live-1", true))) {
     }
     for await (const _ of runner(makeRunnerInput("live-1", true))) {
     }
     expect(requests[0]?.cacheTtl).toBe(CACHE_TTL.long)
-    expect(opens).toBe(1)
-    expect(closes).toBe(0)
+    expect(requests[1]?.cacheTtl).toBe(CACHE_TTL.long)
+    expect(opens).toBe(2)
+    expect(closes).toBe(2)
 
     for await (const _ of runner(makeRunnerInput("agent-1", false))) {
     }
     expect(requests[2]?.cacheTtl).toBeUndefined()
-    expect(opens).toBe(2)
-    expect(closes).toBe(1)
-
-    sessionPool.closeAll()
-    expect(closes).toBe(2)
+    expect(opens).toBe(3)
+    expect(closes).toBe(3)
   })
 })
 

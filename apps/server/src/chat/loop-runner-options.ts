@@ -18,7 +18,6 @@ import type { RuntimeContext } from "../context/runtime-update.js"
 import type { LocalTargetKind } from "../execution/local-target.js"
 import type { ModelDefinition } from "../models/host.js"
 import type { AutomationId } from "../persistence/automations/model.js"
-import type { ProviderSessionPool } from "./provider-session-pool.js"
 import type { ChatRunnerInput, ChatRunnerMessage, ServerToolRun } from "./runner-contract.js"
 
 export interface CompletedModelRequest {
@@ -69,7 +68,6 @@ export type LoopChatCompactionResult =
 
 export interface LoopChatRunnerOptions {
   readonly provider: ModelProvider
-  readonly sessionPool?: ProviderSessionPool
   readonly onRequestComplete?: (input: CompletedModelRequest) => void
   readonly toolset:
     | Toolset

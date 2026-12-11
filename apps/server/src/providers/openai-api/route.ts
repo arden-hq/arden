@@ -150,6 +150,7 @@ export const openAiApiProvider = (input: {
     providerId: input.providerId,
     ...(input.label === undefined ? {} : { label: input.label }),
     fetch: input.fetch,
+    websocketPool: true,
     transport: (_model, serviceTier) =>
       serviceTier === LOOP_SERVICE_TIER.ultrafast || isOpenAiApiHost(input.baseUrl)
         ? "websocket"

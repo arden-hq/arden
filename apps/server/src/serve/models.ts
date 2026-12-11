@@ -303,6 +303,7 @@ export const modelsFor = async (
     return {
       provider: makeOpenAiResponsesProvider({
         baseUrl: provider.baseUrl,
+        websocketPool: true,
         transport: (_model, serviceTier) =>
           serviceTier === LOOP_SERVICE_TIER.ultrafast || isOpenAiApiHost(provider.baseUrl)
             ? "websocket"
