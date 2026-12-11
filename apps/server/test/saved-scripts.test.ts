@@ -226,6 +226,8 @@ describe("saved Code Mode scripts", () => {
         })
       )
 
+      let arrived = 0
+      const bothRead = Promise.withResolvers<void>()
       const runConcurrent = async (id: string) => {
         const signal = new AbortController().signal
         const ledger = createRunStateLedger(store, signal)
@@ -236,7 +238,9 @@ describe("saved Code Mode scripts", () => {
           signal,
           executionProfileHash: "test-profile",
           tool: async () => {
-            await new Promise((r) => setTimeout(r, 25))
+            arrived += 1
+            if (arrived === 2) bothRead.resolve()
+            await bothRead.promise
             return { ok: true }
           },
           agent: () => Promise.resolve({}),
