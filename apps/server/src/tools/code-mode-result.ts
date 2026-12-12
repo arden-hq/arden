@@ -24,6 +24,13 @@ const parseJsonBody = (text: string, declaredJson: boolean): Schema.Json | undef
   return Option.getOrUndefined(decodeJson(trimmed))
 }
 
+const PAGE_FIELDS = "text?: string; json?: unknown"
+const PAGE_CURSOR = "{ offset: number; column: number }"
+const MATCH_CURSOR = "{ grep_offset: number }"
+const MATCH_FIELDS =
+  "matches?: number; rows?: Array<{ line: number; column: number; text: string; match: boolean; truncated: boolean }>"
+const READ_FIELDS = `total_lines?: number; has_more?: boolean; truncated?: boolean; next?: ${PAGE_CURSOR} | ${MATCH_CURSOR}; ${PAGE_FIELDS}; ${MATCH_FIELDS}`
+
 export const OUTPUT_SHAPES: Readonly<Record<string, string>> = {
   email_search:
     "{ account_ref: string; messages: Array<{ message_ref: string; thread_ref: string; from: string; to: string; subject: string; received_at: string | null; snippet: string }>; next_page_ref: string | null; incomplete: boolean; failed_message_count: number; failure_reasons: string[] }",
@@ -37,16 +44,12 @@ export const OUTPUT_SHAPES: Readonly<Record<string, string>> = {
     "{ account_ref: string; calendar_id: string; events: Array<{ event_ref: string; calendar_id: string; title: string; description: string; location: string; start: string; end: string; all_day: boolean; status: string; url: string | null; recurring_event_id: string | null; recurrence: string[]; meet_link: string | null; organizer: string | null; my_response: string | null; attendees: Array<{ email: string; response_status: string | null }> }>; next_page_ref: string | null }",
   drive_search:
     "{ account_ref: string; files: Array<{ file_ref: string; name: string; kind: string; mime_type: string; byte_length: string | null; modified_at: string | null; url: string }>; next_page_ref: string | null; incomplete_search: boolean }",
-  file_read:
-    "{ path: string; absolute_path?: string; bytes: number; total_lines?: number; has_more?: boolean; matches?: number; pdf_pages?: number; text?: string; json?: unknown; media_type?: string; width?: number; height?: number }",
-  web_fetch:
-    "{ requested_url: string; final_url: string; status: number; content_type: string; bytes: number; truncated: boolean; matches?: number; text: string; json?: unknown }",
-  wiki_read_page:
-    '{ page: { path: string; title: string; aliases: string[]; lifecycle: "active" | "redirect" }; offset: number; limit: number; total_lines: number; content_truncated: boolean; chars: number; over_budget: boolean; text: string; json?: unknown }',
+  file_read: `{ path: string; absolute_path?: string; bytes: number; ${READ_FIELDS}; pdf_pages?: number; media_type?: string; width?: number; height?: number }`,
+  web_fetch: `{ requested_url: string; final_url: string; status: number; content_type: string; bytes: number; truncated: boolean; total_lines?: number; has_more?: boolean; next?: ${MATCH_CURSOR}; ${MATCH_FIELDS}; text: string; json?: unknown }`,
+  wiki_read_page: `{ page: { path: string; title: string; aliases: string[]; lifecycle: "active" | "redirect" }; offset: number; limit: number; total_lines: number; content_truncated: boolean; chars: number; over_budget: boolean; next?: ${PAGE_CURSOR}; ${PAGE_FIELDS} }`,
   wiki_search:
     '{ query: string; entries: Array<{ path: string; title: string; aliases: string[]; lifecycle: "active" | "redirect"; snippet: string }> }',
-  browser_snapshot:
-    "{ text: string; json?: unknown; snapshot_ref?: string; tab?: { tab_ref: string; url: string; loading?: boolean }; [key: string]: unknown }",
+  browser_snapshot: `{ text: string; json?: unknown; next?: ${MATCH_CURSOR}; ${MATCH_FIELDS}; snapshot_ref?: string; tab?: { tab_ref: string; url: string; loading?: boolean }; [key: string]: unknown }`,
   browser_act:
     "{ page?: { text: string; json?: unknown; snapshot_ref?: string; tab?: { tab_ref: string; url: string; loading?: boolean }; [key: string]: unknown }; [key: string]: unknown }",
   browser_steps:
@@ -55,8 +58,7 @@ export const OUTPUT_SHAPES: Readonly<Record<string, string>> = {
     "{ messages?: Array<{ seq: number; role: string; text: string }>; has_more_after?: boolean; has_more_before?: boolean; items?: Array<{ cursor: number; tool_name: string; status: string; changes_state: boolean; payload: { text: string; total_chars: number }; continue_args: Record<string, unknown> | null }>; next_args?: Record<string, unknown> | null }",
   session_list:
     "{ items: Array<{ session_ref: string; name: string | null; session_type: string; space: string | null; last_activity: string; message_count: number; run_status: string | null; is_active: boolean }>; count: number; has_more: boolean; next_offset: number | null }",
-  exec_command:
-    '{ cwd: string; access: string; state: "exited"; exit_code: number; stdout_bytes: number; stderr_bytes: number; artifact_ref?: string; output_artifact_truncated: boolean } | { cwd: string; access: string; state: "running"; session_id: number }',
+  exec_command: `{ cwd: string; access: string; state: "exited"; exit_code: number; stdout_bytes: number; stderr_bytes: number; artifact_ref?: string; output_artifact_truncated: boolean } | { cwd: string; access: string; state: "running"; session_id: number } | { ${READ_FIELDS} }`,
   space_board_read:
     "{ space: { space_ref: string; name: string; instructions: string | null; page_path: string | null; inference: unknown }; entries: Array<{ task: Record<string, unknown>; task_url: string; comments: Array<Record<string, unknown>>; attachments: Array<Record<string, unknown>> }>; live_count: number; settled_shown: number }"
 }
@@ -75,6 +77,7 @@ type ScriptToolInputSource = {
 
 export type ScriptToolDescription = {
   readonly name: string
+  readonly agent_modes: ReadonlyArray<string>
   readonly signature: string
   readonly description: string
   readonly input_schema: Schema.Json
@@ -108,4 +111,4 @@ export type ScriptToolListEntry = {
 }
 
 export const SCRIPT_RETURNS =
-  "{ content: string, preview: string, data: object | null }. `content` is written for the model; do not parse it. `data` is the tool's structured result; when it has `text` that is the raw body, and `json` is that body parsed when it is JSON."
+  "{ content: string, preview: string, data: object | null }. `content` is written for the model; do not parse it. `data` is the tool's structured result; `text` holds the selected text and `json` the parsed body when available. For grep use `rows`. Continue a page with `next` on the original source."

@@ -170,7 +170,6 @@ export interface ScopedToolsetOptions {
   readonly intersectScopes?: ReadonlyArray<ToolScopeKey>
   readonly omitSkills?: ReadonlyArray<string>
   readonly omitTools?: ReadonlySet<string>
-  readonly declareTree?: boolean
   readonly shellByRules?: boolean
 }
 

@@ -32,13 +32,15 @@ import {
 } from "../contracts/index.js"
 import { addUsage, loadedToolNames, messageId, zeroUsage } from "../contracts/helpers.js"
 import { PROVIDER_ERROR_CODE, providerErrorCode, StructuredOutputError } from "../errors.js"
-import { makeSemaphore, type FairReadWriteLock, type Semaphore } from "../internal/concurrency.js"
+import { makeSemaphore } from "../internal/concurrency.js"
 import { decodeMessages, normalizeToolResult } from "../internal/validate.js"
 import {
+  claimToolExecution,
   decorateToolResult,
   dispatchToolCalls,
   type BackgroundedCall,
-  type DispatchOutput
+  type DispatchOutput,
+  type ToolConcurrency
 } from "../tools/dispatch.js"
 import { makeToolSearch } from "../tools/search.js"
 import { applyJsonSchemaConverter } from "../tools/tool.js"
@@ -125,7 +127,7 @@ interface RunState {
   deferredNames: ReadonlySet<string> | undefined
 }
 
-export interface Run {
+export interface Run extends ToolConcurrency {
   readonly wiring: AgentWiring
   readonly messages: ReadonlyArray<ChatMessage>
   readonly history: HistoryBuffer
@@ -135,9 +137,6 @@ export interface Run {
   readonly tryEmit?: (event: AgentEvent) => boolean
   readonly output?: AgentOutputOptions
   readonly responseFormat: ResponseFormat | null
-  readonly semaphore: Semaphore
-  readonly groups: Map<string, FairReadWriteLock>
-  readonly stateChanges: Semaphore
   readonly toolsController: AbortController
   readonly toolSignal: AbortSignal
   readonly backgroundSignal: AbortSignal
@@ -228,7 +227,7 @@ const finalizePaused = async (
   steps: number,
   paused: ReadonlyArray<ToolPaused>
 ): Promise<void> => {
-  const running = run.background.running()
+  const { running, paused: backgroundPaused } = await run.background.pause()
   const hold = run.wiring.hooks.holdBackgroundCalls
   if (running.length > 0 && hold !== undefined) {
     try {
@@ -244,7 +243,7 @@ const finalizePaused = async (
     "",
     StopReason.PAUSED,
     steps,
-    paused.map((e) => ({
+    [...paused, ...backgroundPaused].map((e) => ({
       tool_call_id: e.tool_id,
       name: e.name,
       args: { ...e.args },
@@ -301,19 +300,18 @@ const makeRun = (
     signal,
     clock: () => invoke("clock", wiring.clock),
     graceMs: wiring.config.backgroundGraceMs,
-    capacity: wiring.config.maxToolConcurrency,
     checkpoint: () => checkpointHistory(history, wiring),
     stop: stopBackground,
-    execute: ({ call, messages: isolated, appendMessages, metas, recovered, rejection }) =>
-      runTools(run, recovered === undefined ? [call] : [], [call.toolCall], metas, {
+    execute: async ({ call, messages: isolated, appendMessages, metas, recovered }) => {
+      const backgroundAdmission = state.inputAdmission
+      const result = await recovered
+      return runTools(run, result === undefined ? [call] : [], [call.toolCall], metas, {
         messages: isolated,
-        ...(appendMessages === undefined ? {} : { appendMessages }),
-        signal: run.backgroundSignal,
-        ...(rejection === undefined ? {} : { rejection }),
-        ...(recovered === undefined
-          ? {}
-          : { recoveredResults: new Map([[call.toolCall.id, recovered]]) })
+        appendMessages,
+        backgroundAdmission,
+        ...(result === undefined ? {} : { recoveredResults: new Map([[call.toolCall.id, result]]) })
       })
+    }
   })
   const run: Run = {
     wiring,
@@ -465,6 +463,10 @@ const callModel = async (run: Run, view: StepView): Promise<ModelTurnOutput> => 
           const pending = decodeMessages(
             await hookCall("getPendingMessages", () => wiring.hooks.getPendingMessages?.() ?? [])
           )
+          if (pending.some(isConversationalInput)) {
+            state.inputAdmission.pending = true
+            state.inputAdmission = { pending: false }
+          }
           steeringInput.push(...pending)
           run.history.append(...pending)
           if (pending.length > 0) await checkpointHistory(run.history, wiring)
@@ -530,11 +532,11 @@ const runTools = async (
     readonly recoveredResults?: ReadonlyMap<string, Required<ToolResult>>
     readonly rejection?: ToolResult
     readonly foreground?: boolean
-    readonly signal?: AbortSignal
+    readonly backgroundAdmission?: RunState["inputAdmission"]
   } = {}
 ): Promise<DispatchOutput> => {
   const { wiring, toolSignal } = run
-  const admission = run.state.inputAdmission
+  const admission = options.backgroundAdmission ?? run.state.inputAdmission
   const output = await dispatchToolCalls({
     messages: options.messages ?? run.messages,
     appendMessages: options.appendMessages ?? run.history.append,
@@ -563,7 +565,9 @@ const runTools = async (
     groups: run.groups,
     stateChanges: run.stateChanges,
     clock: wiring.clock,
-    signal: options.signal ?? toolSignal,
+    ...(options.backgroundAdmission !== undefined
+      ? { signal: run.backgroundSignal, start: run.background.start }
+      : { signal: toolSignal }),
     emit: (event) => (toolSignal.aborted ? Promise.resolve() : run.emit(event)),
     ...(run.tryEmit === undefined ? {} : { tryEmit: run.tryEmit }),
     ...(options.recoveredResults === undefined
@@ -607,6 +611,7 @@ const launchPendingBackground = async (run: Run): Promise<void> => {
   for (const held of claimed.values()) {
     if (run.backgroundSignal.aborted) held.stop()
     else run.backgroundSignal.addEventListener("abort", held.stop, { once: true })
+    claimToolExecution(run, held)
   }
   const unclaimed = pending.filter((c) => !claimed.has(c.toolCall.id))
   const recovered = await hookCall(
@@ -863,7 +868,7 @@ const runToolTurn = async (
   const backgroundCalls = others.filter((c) =>
     isBackgroundCall(c, view.metas.get(c.name), view.asyncMode)
   )
-  const bgOut = await run.background.launch({ calls: backgroundCalls, metas: view.metas })
+  await run.background.launch({ calls: backgroundCalls, metas: view.metas })
   const bgIds = new Set(backgroundCalls.map((c) => c.toolCall.id))
   const rem = await runTools(
     run,
@@ -872,12 +877,8 @@ const runToolTurn = async (
     view.metas,
     { foreground: true }
   )
-  const completions = [
-    ...state.streamedTools.output.completions,
-    ...bgOut.completions,
-    ...rem.completions
-  ]
-  const paused = [...state.streamedTools.output.paused, ...bgOut.paused, ...rem.paused]
+  const completions = [...state.streamedTools.output.completions, ...rem.completions]
+  const paused = [...state.streamedTools.output.paused, ...rem.paused]
   if (paused.length > 0) {
     state.step += 1
     await finalizePaused(run, state.step, paused)
@@ -920,7 +921,7 @@ const step = async (run: Run): Promise<boolean> => {
     return true
   }
   const drained = await drainPending(run)
-  state.inputAdmission = { pending: false }
+  if (state.inputAdmission.pending) state.inputAdmission = { pending: false }
   const newest = run.messages.at(-1)
   if (
     drained === 0 &&

@@ -599,8 +599,14 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
     if (input.model === null) {
       throw new Error("The Loop Chat runner requires a selected ModelHost model")
     }
+    const provider =
+      config.provider.requestBudget?.forRun(
+        input.sessionId === input.treeRootSessionId
+          ? { kind: "root" }
+          : { kind: "agent", signal: input.signal }
+      ) ?? config.provider
     const capabilities = await resolveModelCapabilities({
-      provider: config.provider,
+      provider,
       model: input.model
     })
     const imageInput = capabilities.imageInput
@@ -640,11 +646,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
     const entries = needsCatalog ? await sourceToolset.entries() : []
     const availableTools = entries
       .map(({ meta }) => meta)
-      .filter(
-        (meta) =>
-          (sourceToolset.runScope === undefined || sourceToolset.runScope.has(meta.name)) &&
-          (meta.hosted !== true || capabilities.hostedTools.includes(meta.name))
-      )
+      .filter((meta) => meta.hosted !== true || capabilities.hostedTools.includes(meta.name))
     const toolNames = new Set(availableTools.map((meta) => meta.name))
     const systemPrompt =
       typeof renderSystem === "function" ? () => renderSystem(toolNames) : renderSystem
@@ -712,7 +714,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
       report: (timing) => input.reportModelTiming?.(timing)
     })
     const observe = observeModelRequests(input.sessionId, config.onRequestComplete)
-    const openSession = config.provider.openSession
+    const openSession = provider.openSession
     const compact = config.compact
     const localTime = config.localTime
     const todoReminder = config.todoReminder
@@ -829,8 +831,8 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
         ...(preloadTools === undefined ? {} : { preloadTools }),
         ...config.agentOptions,
         provider: {
-          ...config.provider,
-          stream: meteredStream(config.provider.stream),
+          ...provider,
+          stream: meteredStream(provider.stream),
           ...(resolvedOpenSession === undefined ? {} : { openSession: resolvedOpenSession })
         },
         toolset,

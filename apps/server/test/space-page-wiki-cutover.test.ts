@@ -150,6 +150,25 @@ it("space-scoped wiki_* tools read, patch and edit the Space's page_id and refus
         })
       )
 
+      yield* Effect.promise(() =>
+        expect(
+          toolset.execute({
+            name: "wiki_read_page",
+            args: { path: alpha.page_path, column: 99999 },
+            toolCallId: "invalid-column"
+          })
+        ).rejects.toThrow(/column/)
+      )
+      yield* Effect.promise(() =>
+        expect(
+          toolset.execute({
+            name: "wiki_edit_page",
+            args: { path: alpha.page_path, body: "## Closed\n" },
+            toolCallId: "edit-before-read"
+          })
+        ).rejects.toThrow(/before changing it/)
+      )
+
       const readAlpha = yield* Effect.promise(() =>
         toolset.execute({
           name: "wiki_read_page",

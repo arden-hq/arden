@@ -585,7 +585,9 @@ it("keeps invocation_only tools hidden from describe and unknown-tool suggestion
   expect(await host.describe("internal_checkpoint")).toBeUndefined()
   expect(await host.describe("public_lookup")).toEqual({
     name: "public_lookup",
-    signature: "public_lookup(args: { query: string }): Promise<unknown>",
+    agent_modes: [],
+    signature:
+      "public_lookup(args: { query: string }): Promise<{ content: string; preview: string; data: unknown }>",
     description: "Public lookup",
     input_schema: {
       type: "object",
@@ -677,7 +679,9 @@ it("hides user never-denied tools from describe and unknown-tool suggestions liv
   expect(await host.describe("mail_delete")).toBeUndefined()
   expect(await host.describe("mail_read")).toEqual({
     name: "mail_read",
-    signature: "mail_read(args: { id: string }): Promise<unknown>",
+    agent_modes: [],
+    signature:
+      "mail_read(args: { id: string }): Promise<{ content: string; preview: string; data: unknown }>",
     description: "Read mail",
     input_schema: {
       type: "object",
@@ -801,7 +805,9 @@ it("describes tools with signatures, input_sources, and output_shape while enfor
 
   expect(await host.describe("email_read")).toEqual({
     name: "email_read",
-    signature: "email_read(args: { message_ref: string }): Promise<unknown>",
+    agent_modes: [],
+    signature:
+      "email_read(args: { message_ref: string }): Promise<{ content: string; preview: string; data: unknown }>",
     description: "Read one Gmail message by message_ref.",
     input_schema: {
       type: "object",
@@ -816,8 +822,9 @@ it("describes tools with signatures, input_sources, and output_shape while enfor
   })
   expect(await host.describe("mcp__linear__getIssue")).toEqual({
     name: "mcp__linear__getIssue",
+    agent_modes: [],
     signature:
-      "mcp__linear__getIssue(args: { issueId: string }): Promise<{ id: string; title: string }>",
+      "mcp__linear__getIssue(args: { issueId: string }): Promise<{ content: string; preview: string; data: { text: string; json?: unknown; structured_content?: { id: string; title: string } } }>",
     description: "Fetch a Linear issue.",
     input_schema: {
       type: "object",
@@ -825,7 +832,8 @@ it("describes tools with signatures, input_sources, and output_shape while enfor
       required: ["issueId"],
       additionalProperties: false
     },
-    output_shape: "{ id: string; title: string }",
+    output_shape:
+      "{ text: string; json?: unknown; structured_content?: { id: string; title: string } }",
     returns: SCRIPT_RETURNS,
     changes_state: false
   })
@@ -916,7 +924,8 @@ it("searches and lists discoverable tools while enforcing live denials and visib
     {
       name: "email_search",
       group: "email",
-      signature: "email_search(args: { query: string }): Promise<unknown>",
+      signature:
+        "email_search(args: { query: string }): Promise<{ content: string; preview: string; data: unknown }>",
       summary: "Searches your email.",
       changes_state: false,
       output_shape: OUTPUT_SHAPES["email_search"]
@@ -926,7 +935,10 @@ it("searches and lists discoverable tools while enforcing live denials and visib
     {
       name: "mcp__linear__listPullRequests",
       group: "mcp_linear",
-      signature: "mcp__linear__listPullRequests(args: { repo: string }): Promise<unknown>",
+      signature:
+        "mcp__linear__listPullRequests(args: { repo: string }): Promise<{ content: string; preview: string; data: { text: string; json?: unknown; structured_content?: Record<string, unknown> } }>",
+      output_shape:
+        "{ text: string; json?: unknown; structured_content?: Record<string, unknown> }",
       summary: "Fetch open pull requests.",
       changes_state: false
     }
@@ -935,7 +947,8 @@ it("searches and lists discoverable tools while enforcing live denials and visib
     {
       name: "email_search",
       group: "email",
-      signature: "email_search(args: { query: string }): Promise<unknown>",
+      signature:
+        "email_search(args: { query: string }): Promise<{ content: string; preview: string; data: unknown }>",
       summary: "Searches your email.",
       changes_state: false,
       output_shape: OUTPUT_SHAPES["email_search"]
@@ -946,7 +959,8 @@ it("searches and lists discoverable tools while enforcing live denials and visib
   ).toEqual([
     {
       name: "file_read",
-      signature: "file_read(args: { path: string }): Promise<unknown>",
+      signature:
+        "file_read(args: { path: string }): Promise<{ content: string; preview: string; data: unknown }>",
       summary: "Reads a file.",
       changes_state: false,
       output_shape: OUTPUT_SHAPES["file_read"]
@@ -964,7 +978,8 @@ it("searches and lists discoverable tools while enforcing live denials and visib
     {
       name: "email_search",
       group: "email",
-      signature: "email_search(args: { query: string }): Promise<unknown>",
+      signature:
+        "email_search(args: { query: string }): Promise<{ content: string; preview: string; data: unknown }>",
       summary: "Searches your email.",
       changes_state: false
     }
@@ -973,7 +988,8 @@ it("searches and lists discoverable tools while enforcing live denials and visib
     {
       name: "file_read",
       group: "other",
-      signature: "file_read(args: { path: string }): Promise<unknown>",
+      signature:
+        "file_read(args: { path: string }): Promise<{ content: string; preview: string; data: unknown }>",
       summary: "Reads a file.",
       changes_state: false
     }
@@ -984,14 +1000,16 @@ it("searches and lists discoverable tools while enforcing live denials and visib
     {
       name: "email_search",
       group: "email",
-      signature: "email_search(args: { query: string }): Promise<unknown>",
+      signature:
+        "email_search(args: { query: string }): Promise<{ content: string; preview: string; data: unknown }>",
       summary: "Searches your email.",
       changes_state: false
     },
     {
       name: "email_send",
       group: "email",
-      signature: "email_send(args: { to: string }): Promise<unknown>",
+      signature:
+        "email_send(args: { to: string }): Promise<{ content: string; preview: string; data: unknown }>",
       summary: "Sends an email.",
       changes_state: true
     }

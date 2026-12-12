@@ -13,6 +13,7 @@ const modes = [
   "memory",
   "wiki",
   "tool",
+  "worker-scope",
   "decline",
   "restart",
   "budget",
@@ -34,6 +35,13 @@ for (const mode of modes)
       const offered = (name) => request.tools?.some((tool) => tool.name === name)
       const outputs = request.input.filter((item) => item.type === "function_call_output")
       let call
+      if (mode === "worker-scope" && requests.length === 1)
+        call = {
+          name: "code_mode",
+          input: {
+            code: "return await agent('Read a sample file', {mode:'research',required_tools:['file_read']})"
+          }
+        }
       if (mode === "tool" && outputs.length === 0 && offered("exec_command"))
         call = {
           name: "exec_command",
@@ -128,6 +136,13 @@ for (const mode of modes)
               {
                 restricted: ["exec_command", "skill"],
                 tool: ["spawn_agent", "exec_command"],
+                "worker-scope": [
+                  "spawn_agent",
+                  "file_read",
+                  "file_write",
+                  "exec_command",
+                  "code_mode"
+                ],
                 wiki: ["wiki_search", "wiki_read_page", "wiki_list_pages"]
               }[mode] ?? []
           }),
@@ -234,6 +249,19 @@ for (const mode of modes)
         return
       }
       assert.equal(result.code, 0, result.log)
+      if (mode === "worker-scope") {
+        const catalogs = requests.map((request) => new Set(request.tools.map((tool) => tool.name)))
+        assert.ok(!catalogs[0].has("claim_record"))
+        const research = catalogs.filter((names) => names.has("claim_record"))
+        assert.ok(research.length > 0)
+        for (const names of research) {
+          assert.ok(names.has("file_read"))
+          for (const hidden of ["file_write", "exec_command", "code_mode"]) {
+            assert.ok(catalogs[0].has(hidden))
+            assert.ok(!names.has(hidden), `${hidden} was offered to a read-only worker`)
+          }
+        }
+      }
       if (mode === "tool") {
         const observed = await readFile(
           join(directory, "workspace/benchmark-tool.txt"),

@@ -819,6 +819,7 @@ const buildPayload = (
     batches.push({ items, deferWhileCallsPending })
   for (const message of projectToolHistory({
     messages: request.messages,
+    nativeAgentMessages: route.agentMessages === DELIVERY_MODE.native,
     nativeAsync: route.asyncTools === DELIVERY_MODE.native
   })) {
     if (message.role === ROLE.system) {

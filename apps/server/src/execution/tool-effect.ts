@@ -25,6 +25,9 @@ export interface EffectTarget {
 
 export const MAX_CALL_TARGETS = 50
 
+export const UNCONFIRMED_CHANGE_GUIDANCE =
+  "An acknowledgment alone does not confirm a change. Before reporting success, check the affected records together unless you already have their final state. If evidence conflicts or is unavailable, say what remains uncertain. Do not repeat a write that may have taken effect."
+
 export const EFFECT_TARGET_ORIGIN = { named: "named", created: "created" } as const
 export type EffectTargetOrigin = (typeof EFFECT_TARGET_ORIGIN)[keyof typeof EFFECT_TARGET_ORIGIN]
 

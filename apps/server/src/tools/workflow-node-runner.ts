@@ -190,6 +190,10 @@ export const makeWorkflowNodeRunner = (
     const args = {
       task: workflowAgentPrompt(request),
       mode: request.mode,
+      ...(request.workingDirectory === undefined
+        ? {}
+        : { working_directory: request.workingDirectory }),
+      ...(request.requiredTools === undefined ? {} : { required_tools: request.requiredTools }),
       model: selectedModel,
       ...(request.schema === undefined ? {} : { output_schema: request.schema }),
       ...(reasoningEffort == null ? {} : { reasoning_effort: reasoningEffort }),

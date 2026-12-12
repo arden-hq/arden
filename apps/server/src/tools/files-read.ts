@@ -9,7 +9,6 @@ import type { ManagedOutputWriter } from "../artifacts/managed-output/managed-ou
 import { decodeOpaque, encodeOpaque } from "../lib/opaque-ref.js"
 import { isManagedObjectRef } from "../persistence/managed-output/object-store.js"
 import { neverFoldersWithin, type LocalPathServices } from "../storage/local-paths.js"
-import { bodyFields } from "./code-mode-result.js"
 import { defineServerTool, type ServerTool } from "./define.js"
 import { cwdFor, displayFor, filesystemError, PathSchema, resolveFor } from "./file-tool-support.js"
 import {
@@ -31,8 +30,8 @@ import {
   ripgrepSearchCounts,
   ripgrepSearchFiles
 } from "./ripgrep.js"
-import type { ServerRunContext } from "./run-context.js"
-import { selectText, textSelectFields } from "./text-select.js"
+import { continuationColumn, presentToolText, readToolText } from "./text-page.js"
+import { textSelectFields } from "./text-select.js"
 import { toolRefusal } from "./tool-failure.js"
 import {
   defaultBool,
@@ -40,7 +39,6 @@ import {
   defaultStr,
   optStr,
   params,
-  readTextPage,
   readToolMeta,
   strField
 } from "./tool-kit.js"
@@ -69,10 +67,11 @@ const ReadParametersSchema = Schema.Struct({
     description:
       "Local file path or an arden:managed-output reference from this chat. Relative file paths use the current Local folder."
   }),
-  offset: defaultInt("First 1-based line to return (1-10,000,000). Defaults to 1.", 1, {
+  offset: defaultInt("First 1-based line to return. Defaults to 1.", 1, {
     min: 1,
-    max: 10_000_000
+    max: 100_000_000
   }),
+  column: continuationColumn,
   limit: defaultInt("Maximum lines to return (1-10,000). Defaults to 500.", 500, {
     min: 1,
     max: 10_000
@@ -106,47 +105,6 @@ const decodeCursor = (cursor: string | undefined, fingerprint: string): number =
     )
   }
   return value.offset
-}
-
-const offerPage = (
-  ctx: { readonly toolCallId: string; readonly run: ServerRunContext },
-  source: string,
-  window: { readonly offset: number; readonly limit: number }
-): void =>
-  ctx.run.codeMode.scriptFields(ctx.toolCallId, () =>
-    bodyFields(readTextPage(source, { ...window, format: "plain" }).content)
-  )
-
-const renderRead = (
-  text: string,
-  input: Schema.Schema.Type<typeof ReadParametersSchema>
-): {
-  readonly result: string
-  readonly preview: string
-  readonly total_lines: number
-  readonly has_more: boolean
-  readonly matches?: number
-} => {
-  if (input.grep !== undefined) {
-    const selected = selectText(text, input)
-    return {
-      result: selected.text,
-      preview: `${countOf(selected.matches, "matching line")} of ${selected.lines}`,
-      total_lines: selected.lines,
-      has_more: selected.truncated,
-      matches: selected.matches
-    }
-  }
-  const rendered = readTextPage(text, {
-    ...input,
-    format: input.line_numbers ? "numbered" : "plain"
-  })
-  return {
-    result: rendered.notice ? `${rendered.content}\n\n${rendered.notice}` : rendered.content,
-    preview: `Read ${rendered.shown} of ${rendered.total} lines`,
-    total_lines: rendered.total,
-    has_more: rendered.hasMore
-  }
 }
 
 const entryKind = (entry: {
@@ -218,7 +176,7 @@ export const fileReadTools = ({
       summary: "Reads a file on your Mac or one Arden made.",
       discovery: "always_loaded",
       description: [
-        "Read a known UTF-8 file with compact 1-based line numbers (number|text) by default; set line_numbers=false for plain text. Partial reads include the next 1-based offset when more content remains. To find something in a large file, set grep (a regular expression) instead of reading it all: it searches the whole file (offset, limit and line_numbers are ignored) and returns only the matching lines with grep_context lines around them.",
+        "Read a known UTF-8 file with compact 1-based line numbers (number|text) by default; set line_numbers=false for plain text. Use the returned offset and column to continue with the same path, even within a long line. To find something in a large file, set grep (a regular expression) instead of reading it all: it searches the whole file (offset, limit and line_numbers are ignored) and returns only the matching lines with grep_context lines around them.",
         "A PDF reads as its text, with a [Page N of M] line before each page, paged by the same offset and limit. A PNG, JPEG, GIF, WebP or HEIC image is shown to you as an image when this model takes images. Other binary files (Word, Excel, ZIP and the like) need conversion to text first.",
         "Files over 64 MiB are refused. Read a managed-output reference shown in a tool result through path. It must belong to this chat. Saved artifacts need a local copy first. Relative file paths use the current Local folder. Line-number prefixes are not file content. Omit them from edits."
       ].join(" "),
@@ -238,17 +196,13 @@ export const fileReadTools = ({
           const text = await outputs.read({ sessionId: ctx.run.sessionId, ref }).catch(() => {
             throw unavailable()
           })
-          const rendered = renderRead(text, input)
-          offerPage(ctx, text, input)
+          const rendered = presentToolText(ctx, readToolText(text, input))
           return {
-            result: rendered.result,
-            preview: rendered.preview,
+            ...rendered,
             data: {
               path: input.path,
               bytes: Buffer.byteLength(text, "utf8"),
-              total_lines: rendered.total_lines,
-              has_more: rendered.has_more,
-              ...(rendered.matches === undefined ? {} : { matches: rendered.matches })
+              ...rendered.data
             }
           }
         }
@@ -315,21 +269,17 @@ export const fileReadTools = ({
             )
           }
           const source = pdf === undefined ? bytes.toString("utf8") : pdf.text
-          const rendered = renderRead(source, input)
-          offerPage(ctx, source, input)
+          const rendered = presentToolText(ctx, readToolText(source, input))
           return {
             host: { source_refs },
-            result: rendered.result,
-            preview: rendered.preview,
+            ...rendered,
             data: {
               source_refs,
               path: displayFor(cwd, target),
               absolute_path: target,
               bytes: info.size,
               ...(pdf === undefined ? {} : { pdf_pages: pdf.pages }),
-              total_lines: rendered.total_lines,
-              has_more: rendered.has_more,
-              ...(rendered.matches === undefined ? {} : { matches: rendered.matches })
+              ...rendered.data
             }
           }
         } catch (cause) {

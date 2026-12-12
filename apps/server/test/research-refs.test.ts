@@ -16,29 +16,147 @@ import {
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { ResearchWorkspace, researchWorkspaceId } from "../src/research/workspace.js"
 import { researchEvidenceTools } from "../src/tools/research-evidence.js"
+import { captureResearchSources } from "../src/tools/research-capture.js"
+import { defineServerTool } from "../src/tools/define.js"
+import { readToolText, presentToolText } from "../src/tools/text-page.js"
+import { EMPTY_PARAMS, readToolMeta } from "../src/tools/tool-kit.js"
 import { partialService, serverRunContext } from "./kit.js"
 
+const researchSessions = (workspaceId: string) =>
+  partialService<SessionQueries["Service"]>("SessionQueries", {
+    loadHeaderSnapshot: () =>
+      Effect.succeed({
+        header: {
+          sessionId: "research-session",
+          name: "Research",
+          sessionType: SESSION_TYPE.agent,
+          spaceId: null,
+          originAutomationId: null,
+          archivedAt: null,
+          createdAt: "2026-12-09T00:00:00.000Z",
+          updatedAt: "2026-12-09T00:00:00.000Z",
+          publicRef: "research-session"
+        },
+        metadata: {
+          agent: {
+            mode: AGENT_MODE.research,
+            research_workspace_id: workspaceId
+          }
+        }
+      })
+  })
+
 describe("research refs", () => {
+  it("isolates concurrent reads and stores only the redacted source text", async () => {
+    const read = defineServerTool({
+      name: "read",
+      description: "Read a source",
+      parameters: EMPTY_PARAMS,
+      metadata: readToolMeta({ display_name: "Read", source: "_filesystem" }),
+      execute: async () => ""
+    })
+    const captured: string[] = []
+    const capture = captureResearchSources({
+      run: serverRunContext(),
+      sessions: researchSessions(researchWorkspaceId("quotes")),
+      tools: [read],
+      scrub: async (text) => text.replaceAll("private", "[redacted]"),
+      workspace: partialService<ResearchWorkspace["Service"]>("ResearchWorkspace", {
+        captureSources: ({ texts }) => {
+          const refs = texts.map((text) => `source-${captured.push(text)}`)
+          const revision = captured.length
+          return Effect.succeed({
+            revision,
+            changed: true,
+            result: { snapshot_refs: refs }
+          })
+        }
+      })
+    })
+    const run = serverRunContext({ offerSource: capture.offerSource })
+    const execute = capture.execute
+    if (execute === undefined) throw new Error("Missing capture middleware")
+    const done = Promise.withResolvers<void>()
+    const readPage = (id: string, text: string) =>
+      execute({ toolCallId: id, name: "read", args: {} }, async () => {
+        const output = presentToolText(
+          { run, toolCallId: id },
+          readToolText(text, {
+            offset: 1,
+            limit: 10,
+            grep: "hit",
+            grep_context: 0
+          })
+        )
+        if (id === "first") await done.promise
+        return {
+          content: output.result.replaceAll("private", "[redacted]"),
+          preview: output.preview
+        }
+      })
+    const first = readPage("first", "hit private\nhit two")
+    const second = await readPage("second", "hit three\nskip\nhit four")
+    done.resolve()
+    expect((await first).content).toContain("1|hit [redacted]")
+    expect(second.content).toContain("source-2")
+    expect((await readPage("none", "other")).content).not.toContain("Research snapshot")
+    expect(captured).toEqual(["hit three", "hit four", "hit [redacted]\nhit two"])
+  })
+
+  it("commits each read once and rolls the whole read back on a quota error", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "arden-passages-"))
+    const read = {
+      workspaceId: researchWorkspaceId("passages"),
+      operationId: randomUUID(),
+      locator: "report.txt",
+      title: "Report",
+      publishedAt: null,
+      texts: ["first", "second"]
+    }
+    try {
+      const [failure, saved, repeated] = await Effect.runPromise(
+        Effect.gen(function* () {
+          const workspace = yield* ResearchWorkspace
+          const failure = yield* workspace
+            .captureSources({
+              ...read,
+              texts: ["first", "x".repeat(2 * 1024 * 1024)]
+            })
+            .pipe(Effect.flip)
+          const saved = yield* workspace.captureSources(read)
+          const repeated = yield* workspace.captureSources(read)
+          return [failure, saved, repeated] as const
+        }).pipe(Effect.provide(ResearchWorkspace.layer(root)))
+      )
+      expect(failure.reason).toBe("quota")
+      expect(saved.revision).toBe(1)
+      expect(saved.result["snapshot_refs"]).toEqual(["source-1", "source-2"])
+      expect(repeated).toEqual({ ...saved, changed: false })
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it("numbers sources and claims inside the workspace, with no hash", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "arden-research-"))
     try {
       const refs = await Effect.runPromise(
         Effect.gen(function* () {
           const workspace = yield* ResearchWorkspace
-          const first = yield* workspace.captureSource({
+          const first = yield* workspace.captureSources({
             workspaceId: researchWorkspaceId("chat"),
             operationId: randomUUID(),
             locator: "https://example.com/a",
             title: "A",
-            text: "alpha",
+            texts: ["alpha"],
             publishedAt: null
           })
-          const second = yield* workspace.captureSource({
+          const second = yield* workspace.captureSources({
             workspaceId: researchWorkspaceId("chat"),
             operationId: randomUUID(),
             locator: "https://example.com/b",
             title: "B",
-            text: "beta",
+            texts: ["beta"],
             publishedAt: null
           })
           const claimOperation = randomUUID()
@@ -87,8 +205,8 @@ describe("research refs", () => {
           })
           const review = yield* workspace.review(researchWorkspaceId("chat"))
           return [
-            first.result["snapshot_ref"],
-            second.result["snapshot_ref"],
+            first.result["snapshot_refs"],
+            second.result["snapshot_refs"],
             claim.result["claim_ref"],
             replay.result["claim_ref"],
             evidence.result["evidence_ref"],
@@ -96,7 +214,14 @@ describe("research refs", () => {
           ]
         }).pipe(Effect.provide(ResearchWorkspace.layer(path.join(root, "research"))))
       )
-      expect(refs).toEqual(["source-1", "source-2", "claim-1", "claim-1", "evidence-1", "check-1"])
+      expect(refs).toEqual([
+        ["source-1"],
+        ["source-2"],
+        "claim-1",
+        "claim-1",
+        "evidence-1",
+        "check-1"
+      ])
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -116,31 +241,7 @@ describe("research refs", () => {
     const startedIndices: Array<number> = []
     const interruptedIndices: Array<number> = []
     const workspaceLayer = ResearchWorkspace.layer(path.join(root, "research"))
-    const sessionsLayer = Layer.succeed(
-      SessionQueries,
-      partialService<SessionQueries["Service"]>("SessionQueries", {
-        loadHeaderSnapshot: () =>
-          Effect.succeed({
-            header: {
-              sessionId: "research-session",
-              name: "Research",
-              sessionType: SESSION_TYPE.agent,
-              spaceId: null,
-              originAutomationId: null,
-              archivedAt: null,
-              createdAt: "2026-12-09T00:00:00.000Z",
-              updatedAt: "2026-12-09T00:00:00.000Z",
-              publicRef: "research-session"
-            },
-            metadata: {
-              agent: {
-                mode: AGENT_MODE.research,
-                research_workspace_id: workspaceId
-              }
-            }
-          })
-      })
-    )
+    const sessionsLayer = Layer.succeed(SessionQueries, researchSessions(workspaceId))
     const structuredLayer = Layer.succeed(
       StructuredCompletion,
       partialService<StructuredCompletion["Service"]>("StructuredCompletion", {
@@ -198,12 +299,12 @@ describe("research refs", () => {
           const claimCheck = tools.find((tool) => tool.definition.name === "claim_check")
           if (claimCheck === undefined) return yield* Effect.die("claim_check tool missing")
           const sourceText = "claim 1 claim 2 claim 3 claim 4 claim 5 claim 6 claim 7 claim 8"
-          let revision = (yield* workspace.captureSource({
+          let revision = (yield* workspace.captureSources({
             workspaceId,
             operationId: randomUUID(),
             locator: "https://example.com/report",
             title: "Report",
-            text: sourceText,
+            texts: [sourceText],
             publishedAt: null
           })).revision
           for (let index = 1; index <= 8; index += 1) {

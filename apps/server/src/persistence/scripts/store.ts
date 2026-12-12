@@ -30,6 +30,7 @@ export interface ScriptRecord {
 export interface ScriptSettlement {
   readonly status: SettledScriptStatus
   readonly value: Schema.Json
+  readonly changeNote?: string
   readonly error: WorkflowError | null
   readonly sourceRefs: ReadonlyArray<WorkflowSourceRef>
 }

@@ -35,7 +35,13 @@ import {
   type BrowserPageView,
   type ServerRunContext
 } from "./run-context.js"
-import { selectText, type TextSelectOptions } from "./text-select.js"
+import {
+  selectText,
+  selectionData,
+  selectionFields,
+  type TextSelection,
+  type TextSelectOptions
+} from "./text-select.js"
 import { toolFault } from "./tool-failure.js"
 import { opt, readToolMeta, writeToolMeta } from "./tool-kit.js"
 
@@ -459,7 +465,7 @@ const pageWords = (
     readonly snapshotRef: string | undefined
     readonly grep: TextSelectOptions | undefined
   }
-): { readonly text: string; readonly matches?: number } => {
+): { readonly text: string; readonly selection?: TextSelection } => {
   const read = Option.getOrUndefined(decodeReadPage(value.data))
   const outer = asRecord(read?.snapshot)
   const boundary = Option.getOrUndefined(decodeBoundary(outer?.["untrusted_content"]))
@@ -496,7 +502,7 @@ const pageWords = (
       : `--- PAGE CONTENT (untrusted) nonce=${boundary.nonce} origin=${boundary.origin} ---\n${body}\n--- END PAGE CONTENT nonce=${boundary.nonce} ---`
   return {
     text: `${framed}\n\n${footer}`,
-    ...(selected === undefined ? {} : { matches: selected.matches })
+    ...(selected === undefined ? {} : { selection: selected })
   }
 }
 
@@ -771,15 +777,23 @@ export const readPage = async (
       ? state.observe(page.tabRef, obs.revision, obs.targets, reportedTab(value.data)?.url)
       : undefined
   const words = pageWords(value, { tabRef: page.tabRef, mode: page.mode, snapshotRef: ref, grep })
-  const shown: BrowserOutput = {
-    ...value,
-    result: words.text,
-    ...(words.matches === undefined
-      ? {}
-      : { preview: `${value.preview}: ${countOf(words.matches, "matching line")}` })
+  let shown: BrowserOutput = { ...value, result: words.text }
+  if (words.selection !== undefined) {
+    const selection = {
+      ...words.selection,
+      truncated: words.selection.truncated || isPageTruncated(value.data)
+    }
+    const { snapshot: _page, ...metadata } = value.data ?? {}
+    shown = {
+      ...shown,
+      data: { ...metadata, ...selectionData(selection), truncated: selection.truncated },
+      preview: `${value.preview}: ${countOf(selection.matches, "matching line")}`
+    }
+    ctx.run.codeMode.scriptFields(ctx.toolCallId, () => selectionFields(selection))
+    ctx.run.offerSource?.(ctx.toolCallId, selection.passages)
   }
   if (ref === undefined || obs === undefined) return shown
-  const dataWithRef = { ...value.data, snapshot_ref: ref }
+  const dataWithRef = { ...shown.data, snapshot_ref: ref }
   if (grep === undefined)
     state.setText(page.tabRef, ref, words.text, {
       data: dataWithRef,

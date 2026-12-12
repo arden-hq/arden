@@ -10,6 +10,7 @@ import { SavedScriptStore, type SavedScriptDetail } from "../persistence/scripts
 import { ScriptStore, type ScriptRecord } from "../persistence/scripts/store.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { CODE_MODE_TOOL, NESTING } from "../persistence/tools/tool-roles.js"
+import { scriptResultText } from "../persistence/workflows/script-identity.js"
 import { currentMillis } from "../runtime/clock.js"
 import { scriptReference } from "../workflows/identity.js"
 import { validateQuickJsAsyncBody } from "../workflows/runtime/code-mode-runtime.js"
@@ -18,6 +19,7 @@ import { formatLogSection } from "../workflows/runtime/log-collector.js"
 import { SCRIPT_PROGRESS_STATUS } from "../workflows/runtime/nested-trace.js"
 import {
   SCRIPT_OUTCOME_STATUS,
+  scriptChangeNote,
   type ScriptOutcome,
   type ScriptProgress
 } from "../workflows/runtime/script-outcome.js"
@@ -42,6 +44,7 @@ import {
 import { defineServerTool, type ServerTool } from "./define.js"
 import type { ServerRunContext } from "./run-context.js"
 import { toolFault, toolRefusal } from "./tool-failure.js"
+import { checkAgentTools } from "./spawn-agent.js"
 import { optDesc, optInt, readToolMeta, runEffect } from "./tool-kit.js"
 
 export interface CodeModeServices {
@@ -96,7 +99,11 @@ const inlineResult = (outcome: ScriptOutcome) => {
   }
   const json = JSON.stringify(outcome.value, null, 2)
   return {
-    result: formattedLogs === undefined ? json : `${json}\n\nLogs:\n${formattedLogs}`,
+    result: scriptResultText({
+      value: formattedLogs === undefined ? json : `${json}\n\nLogs:\n${formattedLogs}`,
+      error: null,
+      changeNote: scriptChangeNote(outcome.tools)
+    }),
     preview: countOf(outcome.calls.length, "nested call"),
     data: {
       value: outcome.value,
@@ -272,6 +279,12 @@ export const executeCodeMode = async (
     async (request: ScriptAgentRequest, observer: ScriptAgentObserver): Promise<Schema.Json> => {
       if (options.lifecycle === "caller")
         throw toolRefusal("This script cannot start agents", "Agent unavailable")
+      await checkAgentTools(
+        ctx.run,
+        request.mode,
+        request.requiredTools,
+        request.model ?? { from: "background" }
+      )
       requestDetach("agent")
       return (await attached)(
         {
@@ -444,8 +457,8 @@ export const codeModeTools = Effect.gen(function* () {
       discovery: "always_loaded",
       description: [
         "Run deterministic JS/TS composing tools, saved scripts, KV state, and child agents. Pass inline `code` or saved `script` slug (e.g. 'job-radar' or 'job-radar@v2'). Use for 3+ calls with logic, fan-out, stateful collection/dedup, or filtering large output; call a single tool directly when you want its output as is.",
-        "Tools: `await tools.call(name, args)` or `await tools.<name>(args)` returns `{ content, preview, data }`. Use bare names (never prefixes). Discover in-scope tools inline via `await tools.search(query, limit?)`, `await tools.list(group?)`, and `await tools.describe(name)` without tool_search. Read structured values from `data` (`data.text` raw body, `data.json` parsed JSON, `data.page` after browser_act, `data.messages` from session_read); never JSON.parse `content`. Not callable inside scripts: `spawn_agent`, `agent_message`, and turn-ending tools. Every call uses normal approval gates and suspends/resumes durably.",
-        "Agents & concurrency: `agent(prompt, { mode, model, reasoning_effort, label, key, phase, schema })` runs a child (`research` default read-only, `code` sandboxed folder edits, `work` inherited permissions); omit `model` for Background model. `parallel(thunks)` and `pipeline(items, ...stages)` return `{ status, value | error }` outcomes; pass a keyed object to name branches for the user.",
+        "Tools: `await tools.call(name, args)` or `await tools.<name>(args)` returns `{ content, preview, data }`. Use bare names (never prefixes). Discover in-scope tools inline via `await tools.search(query, limit?)`, `await tools.list(group?)`, and `await tools.describe(name)` without tool_search. Read structured values from `data` (`data.text` selected text, `data.rows` for grep, `data.next` to continue on the same source, `data.json` parsed JSON, `data.structured_content` for MCP, `data.page` after browser_act, `data.messages` from session_read); never JSON.parse `content`. Not callable inside scripts: `spawn_agent`, `agent_message`, and turn-ending tools. Every call uses normal approval gates and suspends/resumes durably.",
+        "Agents & concurrency: `agent(prompt, { mode, working_directory, required_tools, model, reasoning_effort, label, key, phase, schema })` runs a child. Research (default) reads evidence without shell or Code Mode. Code requires working_directory for sandboxed folder work. Work inherits permissions. Check `(await tools.describe(name)).agent_modes` and list essential tool names in required_tools. Omit model for the Background model. `parallel(thunks)` and `pipeline(items, ...stages)` return `{ status, value | error }` outcomes; pass a keyed object to name branches for the user.",
         "State & composition: inline scripts have per-session KV `scratch` (`get`/`put`/`delete`/`list`); saved scripts have durable KV `state` (`get`/`put`/`delete`/`list`/`entries`), committed atomically on success. Call saved scripts via `await scripts.run(slug, args)`. Call `phase(title)` before major steps and `log`/`console.*` for records.",
         "Lifecycle & budgets: moves to background on first `agent()` call or after 10 s and delivers its result automatically (do not poll). `budget` exposes `total`, `spent()`, `remaining()`, `maxToolCalls`, `toolCallsSpent()`, `toolCallsRemaining()`, `timeoutMs`, and `await budget.time()` (`{ elapsedMs, remainingMs, timeoutMs }`). `Date` is fixed to start time; no timers, random, network, fs, or modules. Return compact JSON."
       ].join(" "),

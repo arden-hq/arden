@@ -23,6 +23,7 @@ export interface McpToolBinding {
   readonly title: string | null
   readonly description: string
   readonly inputSchema: Readonly<Record<string, unknown>>
+  readonly outputSchema?: Readonly<Record<string, unknown>>
   readonly validate: JsonSchemaValidator<Readonly<Record<string, unknown>>>
   readonly validateOutput?: JsonSchemaValidator<Readonly<Record<string, unknown>>>
   readonly contract: string
@@ -177,6 +178,7 @@ export const listMcpTools = async (
         ...(outputSchema === undefined
           ? {}
           : {
+              outputSchema,
               validateOutput: compileValidator(validator, outputSchema),
               outputContract: sha256Hex(engineOrderedJson(outputSchema))
             }),

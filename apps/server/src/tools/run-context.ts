@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto"
 import { Schema } from "effect"
 
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat"
+import type { AgentToolCatalog } from "./tool-catalog.js"
+import type { SourcePassage } from "./text-select.js"
 import type { ServerToolRun } from "../chat/runner-contract.js"
 import type { OfferOutcome, PermissionsView } from "./permission-offer.js"
 import type { OfferRequest } from "./permission-offer-facts.js"
@@ -290,7 +292,9 @@ export const makeBrowserObservationRegistry = ({
 }
 
 export interface ServerRunContext extends ServerToolRun {
+  readonly offerSource?: (toolCallId: string, passages: ReadonlyArray<SourcePassage>) => void
   readonly localTools: () => Promise<ReadonlySet<string>>
+  readonly agentTools: AgentToolCatalog["agentTools"]
   readonly approvalMode: ChatApprovalMode
   readonly observations: ObservationRegistry
   readonly browserObservations: BrowserObservationRegistry

@@ -1,5 +1,8 @@
+import { CHANGE_ENTRY_OUTCOME } from "@arden-hq/protocol/chat"
+import { ReceiptOutcomeSchema } from "@arden-hq/protocol/effect/chat"
 import { Schema } from "effect"
 
+import { UNCONFIRMED_CHANGE_GUIDANCE } from "../../execution/tool-effect.js"
 import type { ScriptAgentChildAttemptEvent, ScriptAgentMode } from "./contract.js"
 import type { ScriptProgressStatus, ScriptProgressTool } from "./nested-trace.js"
 
@@ -71,6 +74,7 @@ export type ScriptOutcome =
   | {
       readonly status: typeof SCRIPT_OUTCOME_STATUS.failed
       readonly error: ScriptError
+      readonly tools: ReadonlyArray<ScriptProgressTool>
       readonly calls: ReadonlyArray<string>
       readonly logs: ReadonlyArray<string>
       readonly phases: ReadonlyArray<string>
@@ -88,4 +92,82 @@ export interface ScriptError {
   readonly message: string
   readonly retryable: boolean
   readonly preview?: string
+}
+
+const hasOutcome = Schema.is(Schema.Struct({ call_outcome: ReceiptOutcomeSchema }))
+const MAX_RECOVERY_CALLS = 12
+
+const describeCalls = (calls: ReadonlyArray<string>): string => {
+  const shown = calls.slice(0, MAX_RECOVERY_CALLS)
+  const rest = calls.length - shown.length
+  return shown.join(", ") + (rest > 0 ? ` and ${rest} more` : "")
+}
+
+const scriptEffects = (tools: Iterable<ScriptProgressTool>) => {
+  const confirmed: Array<string> = []
+  const uncertain: Array<string> = []
+  const failed: Array<string> = []
+  let index = 0
+  for (const tool of tools) {
+    index++
+    if (!tool.changes_state) continue
+    const outcome = hasOutcome(tool.change_evidence)
+      ? tool.change_evidence.call_outcome
+      : CHANGE_ENTRY_OUTCOME.unknown
+    const call = `${tool.name} (#${index})`
+    switch (outcome) {
+      case CHANGE_ENTRY_OUTCOME.applied:
+        confirmed.push(call)
+        break
+      case CHANGE_ENTRY_OUTCOME.unknown:
+      case CHANGE_ENTRY_OUTCOME.unconfirmed:
+        uncertain.push(call)
+        break
+      case CHANGE_ENTRY_OUTCOME.noOp:
+        break
+      case CHANGE_ENTRY_OUTCOME.failed:
+        failed.push(call)
+        break
+    }
+  }
+  return { confirmed, uncertain, failed }
+}
+
+export const scriptChangeNote = (tools: Iterable<ScriptProgressTool>): string | undefined => {
+  const { uncertain, failed } = scriptEffects(tools)
+  if (uncertain.length === 0 && failed.length === 0) return undefined
+  const lines: string[] = []
+  if (failed.length > 0) lines.push(`Failed calls include ${describeCalls(failed)}.`)
+  if (uncertain.length > 0) {
+    lines.push(`No independent confirmation for ${describeCalls(uncertain)}.`)
+    lines.push(UNCONFIRMED_CHANGE_GUIDANCE)
+  } else {
+    lines.push(
+      "Use the service response to check what changed. If it leaves the outcome unclear, check the affected records before claiming success or retrying."
+    )
+  }
+  return lines.join(" ")
+}
+
+export const scriptRecoveryNote = (tools: Iterable<ScriptProgressTool>): string | undefined => {
+  const { confirmed, uncertain } = scriptEffects(tools)
+  if (confirmed.length === 0 && uncertain.length === 0) return undefined
+  const lines: string[] = []
+  if (confirmed.length > 0) {
+    lines.push(`Confirmed changes from ${describeCalls(confirmed)}. Do not repeat them.`)
+  }
+  if (uncertain.length > 0) {
+    lines.push(`Check ${describeCalls(uncertain)} before retrying. Their effects are unconfirmed.`)
+  }
+  return lines.join("\n")
+}
+
+export const withScriptEffects = (
+  error: ScriptError,
+  tools: Iterable<ScriptProgressTool>
+): ScriptError => {
+  const note = scriptRecoveryNote(tools)
+  return note === undefined
+    ? error
+    : { ...error, message: `${error.message}\n${note}`, retryable: false }
 }

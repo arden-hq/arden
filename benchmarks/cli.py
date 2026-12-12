@@ -16,7 +16,7 @@ from pathlib import Path
 from adapters.trace import export_traces
 from datasets import SUITES, case_for, official_prediction, read_rows
 from profile_env import profile_environment
-from stats import check_editable_globs, compare_candidates, load_scores
+from stats import check_editable_globs, compare_candidates, harbor_outcome, load_scores
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -71,22 +71,14 @@ def harbor_report(args):
         result = json.loads(result_path.read_text())
         if "verifier_result" not in result or "trial_name" not in result:
             continue
-        usage_files = list(result_path.parent.rglob("arden/observations/usage.json"))
-        tokens = billed_tokens(json.loads(usage_files[0].read_text())) if usage_files else None
-        rewards = (result.get("verifier_result") or {}).get("rewards") or {}
+        outcome, usage = harbor_outcome(result_path.parent, result)
+        tokens = billed_tokens(usage) if usage else None
         started, finished = result.get("started_at"), result.get("finished_at")
         rows.append(
             {
                 "trial": result["trial_name"],
-                # Harbor's `reward`, WildClawBench's `overall_score`, or a sole score.
-                "reward": rewards.get(
-                    "reward",
-                    rewards.get(
-                        "overall_score",
-                        next(iter(rewards.values())) if len(rewards) == 1 else None,
-                    ),
-                ),
-                "error": (result.get("exception_info") or {}).get("exception_type"),
+                "task": result.get("task_name") or result.get("id") or result_path.parent.name,
+                **outcome,
                 "tokens": tokens,
                 "dollars": dollars(tokens, prices) if tokens and prices else None,
                 "seconds": (

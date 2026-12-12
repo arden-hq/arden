@@ -534,7 +534,7 @@ export const makeScriptStore = ({
           : null,
       sourceRefs: boundedSourceRefs(settlement.sourceRefs)
     }
-    const body = scriptResultText({ value: settlement.value, error: settlement.error })
+    const body = scriptResultText(settlement)
     yield* sql`INSERT INTO automation_deliveries (
         delivery_id, task_id, delivered_at, subject, body, payload, status, created_at, destinations
       ) VALUES (${scriptResultDeliveryId({ workflowRef: ref, attempt })}, NULL, NULL,

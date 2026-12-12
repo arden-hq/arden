@@ -8,7 +8,10 @@ export const scriptAgentKey = (logicalKey: string, specificationHash: string): s
 export const scriptResultText = (result: {
   readonly value: Schema.Json
   readonly error: { readonly message: string } | null
+  readonly changeNote?: string | undefined
 }): string => {
-  if (result.error !== null) return result.error.message
-  return typeof result.value === "string" ? result.value : JSON.stringify(result.value, null, 2)
+  const body =
+    result.error?.message ??
+    (typeof result.value === "string" ? result.value : JSON.stringify(result.value, null, 2))
+  return result.changeNote === undefined ? body : `${result.changeNote}\n\n${body}`
 }

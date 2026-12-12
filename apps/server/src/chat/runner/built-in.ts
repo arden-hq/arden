@@ -24,7 +24,7 @@ import { composeTurnContext, type TurnContextServices } from "../../context/turn
 import { VaultKeys } from "../../credentials/vault-keys.js"
 import { authorityScopes } from "../../execution/authority.js"
 import { LOCAL_TARGET_KIND } from "../../execution/local-target.js"
-import { RUN_EXECUTION_MODE, runPolicyOf } from "../../execution/policy.js"
+import { runPolicyOf } from "../../execution/policy.js"
 import { onlyTools } from "../../execution/toolset-middleware.js"
 import { Memory } from "../../memory/service.js"
 import { ModelCatalog } from "../../models/catalog.js"
@@ -257,12 +257,7 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
                 { ...run, policy, authority },
                 {
                   omitSkills: omittedSkills(origin),
-                  ...(isOnboarding ? {} : { omitTools: ONBOARDING_ONLY_TOOLS }),
-                  declareTree:
-                    origin.source === SESSION_ORIGIN_SOURCE.agent ||
-                    (origin.source === SESSION_ORIGIN_SOURCE.personal &&
-                      policy.execution.mode === RUN_EXECUTION_MODE.inline) ||
-                    (origin.source === SESSION_ORIGIN_SOURCE.scheduledTask && origin.fork)
+                  ...(isOnboarding ? {} : { omitTools: ONBOARDING_ONLY_TOOLS })
                 }
               )
               if (

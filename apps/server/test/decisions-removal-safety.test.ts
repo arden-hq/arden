@@ -238,7 +238,6 @@ describe("I-13c safety facts", () => {
             const request = {
               parentToolCallId: "parent-call",
               index: 0,
-              occurrence: 0,
               logicalKey: "step-1",
               specificationHash: "spec-1",
               prompt: "Return JSON",

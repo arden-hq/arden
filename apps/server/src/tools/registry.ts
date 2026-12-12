@@ -23,7 +23,7 @@ import {
 } from "../artifacts/managed-output/managed-output.js"
 import { validateProcedureCall } from "../browser/procedures/service.js"
 import { ServerConfig } from "../config/service.js"
-import type { RunToolset, ServerToolRun } from "../chat/runner-contract.js"
+import type { ServerToolRun } from "../chat/runner-contract.js"
 import { APPROVAL_SOURCE } from "../execution/approval-source.js"
 import { authorityScopes } from "../execution/authority.js"
 import { RUN_CAPABILITY, type ToolScopeKey } from "../execution/policy.js"
@@ -100,10 +100,10 @@ import { projectCommandEntry } from "./command-input.js"
 import { namedCommandGrant } from "./shell-policy.js"
 import {
   applyToolCatalog,
+  makeAgentToolCatalog,
   ownedToolNames,
   preloadToolNames,
   refusalText,
-  treeToolNames,
   type ChatPreload
 } from "./tool-catalog.js"
 import { checkToolContract } from "./tool-contract.js"
@@ -136,8 +136,8 @@ export class ServerToolRegistry extends Context.Service<
     }) => Effect.Effect<CompiledWords, PermissionRulesError>
     readonly runToolset: (
       run: ServerToolRun,
-      options?: Pick<ScopedToolsetOptions, "omitSkills" | "declareTree">
-    ) => Effect.Effect<RunToolset>
+      options?: Pick<ScopedToolsetOptions, "omitSkills" | "omitTools">
+    ) => Effect.Effect<Toolset>
     readonly workflowHost: (scope: ToolScopeKey, run: ServerToolRun) => ScriptHost
     readonly ownedTools: (scopes: ReadonlyArray<ToolScopeKey>) => ReadonlyArray<string>
     readonly preloadTools: (preload: ChatPreload) => ReadonlyArray<string>
@@ -403,7 +403,7 @@ export class ServerToolRegistry extends Context.Service<
         options: ScopedToolsetOptions,
         run: ServerToolRun,
         observed: ReturnType<typeof observedState>
-      ): { readonly toolset: RunToolset; readonly workflowHost: ScriptHost } => {
+      ): { readonly toolset: Toolset; readonly workflowHost: ScriptHost } => {
         const runTools = filterByProfile(providers.flatMap((provider) => provider.forRun(run)))
         const current = [...visibleBuiltins, ...runTools]
         const scopes = scopedToolNames(current)
@@ -413,7 +413,7 @@ export class ServerToolRegistry extends Context.Service<
           scopes,
           scope,
           options.intersectScopes ?? [],
-          { kind: "run", actor: run.authority.actor },
+          run.authority.actor,
           options.shellByRules ?? false
         )
         const scopeNames =
@@ -491,26 +491,30 @@ export class ServerToolRegistry extends Context.Service<
           }
         })
         let bound: Toolset | undefined
+        const visibility = toolVisibility(current, scopeNames, () =>
+          runEffect(readRunRules(rules, run.authority))
+        )
+        const { agentTools, agentModes } = makeAgentToolCatalog({
+          run,
+          tools: byName,
+          scopeNames: scopes,
+          omitTools,
+          deniedTools: visibility.deniedTools,
+          provider: () => modelProvider.current()?.provider,
+          parent: async () => (await runEffect(runs.get(run.runId)))?.modelId,
+          background: async () =>
+            (await runEffect(models.snapshot())).effective.roles.background.modelId
+        })
         const codeMode = makeCodeModeHost({
           run,
+          agentModes,
           tools: current,
           scope: scopeNames,
           toolset: () => bound,
           browserObservations: observed.browserObservations,
           hydrateResult: (result) =>
             outputs.hydrateToolResult({ sessionId: run.sessionId, result }),
-          deniedTools: async () => {
-            const runRules = await runEffect(readRunRules(rules, run.authority))
-            return new Set(
-              current
-                .filter(
-                  (tool) =>
-                    toolRule({ rules: runRules }, tool.definition) ===
-                    PERMISSION_RULE_DECISION.never
-                )
-                .map((tool) => tool.definition.name)
-            )
-          },
+          deniedTools: visibility.deniedTools,
           validateCall: (request) =>
             validateProcedureCall(procedureStore, run.runId, request, observed.browserObservations)
         })
@@ -547,10 +551,17 @@ export class ServerToolRegistry extends Context.Service<
           concurrencyGroup: codeMode.concurrencyGroup
         }
         const runScopeKeys = [scope, ...(options.intersectScopes ?? [])]
-        const visibility = toolVisibility(current, scopeNames, () =>
-          runEffect(readRunRules(rules, run.authority))
-        )
         const localTools = visibility.localTools
+        const research =
+          scope === RUN_CAPABILITY.agentResearch
+            ? captureResearchSources({
+                run,
+                tools: current,
+                sessions,
+                workspace: researchWorkspace,
+                scrub
+              })
+            : undefined
         const coreToolset = createToolset(current, {
           toJsonSchema: toolParametersJsonSchema,
           approvals,
@@ -562,7 +573,9 @@ export class ServerToolRegistry extends Context.Service<
         })({
           ...run,
           ...observed,
+          ...(research === undefined ? {} : { offerSource: research.offerSource }),
           localTools,
+          agentTools,
           mayUseBrowserTab: async (tabRef, toolCallId) => {
             const owner = await runEffect(procedureStore.tabOwner(tabRef))
             if (owner === undefined) return true
@@ -586,47 +599,21 @@ export class ServerToolRegistry extends Context.Service<
             sessionId: run.sessionId,
             onResult: codeMode.captureResult
           }),
-          ...(scope === RUN_CAPABILITY.agentResearch
-            ? [
-                captureResearchSources({
-                  run,
-                  tools: current,
-                  sessions,
-                  workspace: researchWorkspace
-                })
-              ]
-            : [])
+          ...(research === undefined ? [] : [research])
         ])
         const guarded = withMiddleware(bound, [
           skillGuard(options.omitSkills === undefined ? {} : { omit: new Set(options.omitSkills) })
         ])
-        const catalogScopes = options.declareTree === true ? (["all"] as const) : runScopeKeys
-        const declared = (hiddenLocal: ReadonlySet<string>) =>
-          options.declareTree === true
-            ? Promise.resolve(
-                (() => {
-                  const names = treeToolNames(current, scopes, runScopeKeys, hiddenLocal)
-                  return current
-                    .filter(
-                      (tool) =>
-                        names.has(tool.definition.name) &&
-                        !(omitTools?.has(tool.definition.name) ?? false)
-                    )
-                    .map((tool) => tool.entry(toolParametersJsonSchema, TOOL_DISPLAY_TITLE))
-                })()
-              )
-            : Promise.resolve(guarded.entries())
         return {
           toolset: {
             ...guarded,
-            ...(options.declareTree === true ? { runScope: scopeNames } : {}),
             entries: async () => {
               const { hiddenLocal, hiddenHosted, tools } = await visibility.catalog()
-              const entries = await declared(hiddenLocal)
+              const entries = await guarded.entries()
               const allowed = entries.filter(
                 (entry) => !hiddenLocal.has(entry.meta.name) && !hiddenHosted.has(entry.meta.name)
               )
-              return applyToolCatalog(allowed, { scopes: catalogScopes, tools: byName }).map(
+              return applyToolCatalog(allowed, { scopes: runScopeKeys, tools: byName }).map(
                 (entry) =>
                   entry.meta.name === COMMAND_TOOL ? projectCommandEntry(entry, tools) : entry
               )
@@ -646,7 +633,7 @@ export class ServerToolRegistry extends Context.Service<
 
       const bindRun =
         (scope: ToolScopeKey, options: ScopedToolsetOptions = {}) =>
-        (run: ServerToolRun): RunToolset => {
+        (run: ServerToolRun): Toolset => {
           const observed = observedState()
           const revision = toolsRevision()
           return liveToolset({
@@ -724,10 +711,10 @@ const toolTitle = (tool: ServerTool, server: string | null): string => {
 
 const liveToolset = (options: {
   readonly revision: () => string
-  readonly build: () => RunToolset
-  readonly initial: { readonly revision: string; readonly toolset: RunToolset }
+  readonly build: () => Toolset
+  readonly initial: { readonly revision: string; readonly toolset: Toolset }
   readonly onBuildFailure?: (cause: unknown) => void
-}): RunToolset => {
+}): Toolset => {
   let built = options.initial
   let rebuilding: Promise<Toolset> | undefined
   let failedRevision: string | undefined
@@ -759,7 +746,6 @@ const liveToolset = (options: {
   const { displayTitle } = built.toolset
   return {
     ...(displayTitle === undefined ? {} : { displayTitle }),
-    ...(built.toolset.runScope === undefined ? {} : { runScope: built.toolset.runScope }),
     entries: async () => (await current()).entries(),
     metadata: async (name) => (await current()).metadata?.(name),
     loadedNames: async () => (await current()).loadedNames(),
@@ -801,6 +787,14 @@ const toolVisibility = (
   }
   return {
     localTools: async () => (await readLocal()).tools,
+    deniedTools: async () => {
+      const rules = await readRules()
+      return new Set(
+        current
+          .filter((tool) => toolRule({ rules }, tool.definition) === PERMISSION_RULE_DECISION.never)
+          .map((tool) => tool.definition.name)
+      )
+    },
     catalog: async () => {
       if (hosted.length === 0) return { ...(await readLocal()), hiddenHosted: new Set<string>() }
       const pending = readRules()

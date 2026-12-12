@@ -444,7 +444,8 @@ export const browserTools = Effect.gen(function* () {
             captureLearning: learning.captureLearning
           }
         )
-        ctx.run.codeMode.scriptFields(ctx.toolCallId, () => bodyFields(value.result))
+        if (input.grep === undefined)
+          ctx.run.codeMode.scriptFields(ctx.toolCallId, () => bodyFields(value.result))
         return browserOutput(await withBrowserProcedures(procedures, value))
       }
     }),

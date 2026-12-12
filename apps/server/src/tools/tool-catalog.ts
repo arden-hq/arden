@@ -1,16 +1,83 @@
-import type { ToolEntry, ToolInputSource } from "@arden-hq/loop"
-import { AGENT_MODE } from "@arden-hq/protocol/chat"
+import {
+  resolveModelCapabilities,
+  type ModelProvider,
+  type ToolEntry,
+  type ToolInputSource
+} from "@arden-hq/loop"
+import { AGENT_MODE, type AgentMode } from "@arden-hq/protocol/chat"
 import { Predicate } from "effect"
 
 import type { SpecialChat } from "../context/special-chat.js"
-import { ACTOR, type RunAuthority } from "../execution/authority.js"
+import { ACTOR, authorityScopes, type RunAuthority } from "../execution/authority.js"
+import { agentAccess } from "../execution/delegation.js"
 import { refusalPath } from "../execution/decide.js"
 import type { ToolScopeKey } from "../execution/policy.js"
 import { renderRefusal } from "../execution/refusal.js"
 import { parseMcpSource } from "../mcp/naming.js"
 import { ALWAYS_LOADED, discoveryOf, type ServerTool, type ServerToolMetadata } from "./define.js"
 import { toolParametersJsonSchema } from "./tool-json-schema.js"
-import { scopedRunToolNames } from "./tool-scopes.js"
+import { toolAvailableInScopes } from "./tool-scopes.js"
+
+export type AgentToolModel = string | { readonly from: "parent" | "background" }
+
+export interface AgentToolCatalog {
+  readonly agentTools: (input: {
+    readonly mode: AgentMode
+    readonly required: ReadonlyArray<string>
+    readonly model: AgentToolModel
+  }) => Promise<ReadonlySet<string>>
+  readonly agentModes: (tool: ServerTool) => ReadonlyArray<AgentMode>
+}
+
+export const inToolCatalog = (tool: ServerTool | undefined): boolean =>
+  tool?.meta.invocation_only !== true
+
+export const makeAgentToolCatalog = (options: {
+  readonly run: { readonly authority: RunAuthority; readonly runId: string }
+  readonly tools: ReadonlyMap<string, ServerTool>
+  readonly scopeNames: Record<ToolScopeKey, ReadonlySet<string>>
+  readonly omitTools: ReadonlySet<string> | undefined
+  readonly deniedTools: () => Promise<ReadonlySet<string>>
+  readonly provider: () => ModelProvider | undefined
+  readonly parent: () => Promise<string | null | undefined>
+  readonly background: () => Promise<string | null>
+}): AgentToolCatalog => {
+  const { run } = options
+  const inMode = (tool: ServerTool, mode: AgentMode): boolean => {
+    if (!inToolCatalog(tool) || options.omitTools?.has(tool.definition.name)) return false
+    const actor = run.authority.actor
+    if (actor.kind === ACTOR.agent && actor.mode !== AGENT_MODE.work && actor.mode !== mode)
+      return false
+    const access = agentAccess(run.authority, { mode, parentRunId: run.runId })
+    const scopes = authorityScopes(access)
+    return toolAvailableInScopes({
+      tool,
+      scopeNames: options.scopeNames,
+      scopes,
+      primaryScopes: [scopes[0]],
+      actor: access.actor
+    })
+  }
+  return {
+    agentModes: (tool) => Object.values(AGENT_MODE).filter((mode) => inMode(tool, mode)),
+    agentTools: async ({ mode, required, model }) => {
+      const denied = await options.deniedTools()
+      const visible = required.filter((name) => {
+        const tool = options.tools.get(name)
+        return tool !== undefined && !denied.has(name) && inMode(tool, mode)
+      })
+      const hosted = (name: string) => options.tools.get(name)?.meta.hosted === true
+      if (!visible.some(hosted)) return new Set(visible)
+      const selected = typeof model === "string" ? model : await options[model.from]()
+      const provider = options.provider()
+      const supported =
+        selected == null || provider === undefined
+          ? []
+          : (await resolveModelCapabilities({ provider, model: selected })).hostedTools
+      return new Set(visible.filter((name) => !hosted(name) || supported.includes(name)))
+    }
+  }
+}
 
 export interface ChatPreload {
   readonly tools: ReadonlyArray<string>
@@ -245,35 +312,6 @@ export const catalogNameProblems = (tools: ReadonlyArray<ServerTool>): ReadonlyA
   ]
 }
 
-const TREE_AGENT_PRIVATE_SCOPES: ReadonlySet<ToolScopeKey> = new Set([
-  "agent_research",
-  "agent_code"
-])
-
-export const treeToolNames = (
-  tools: ReadonlyArray<ServerTool>,
-  scopes: Record<ToolScopeKey, ReadonlySet<string>>,
-  activeScopes: ReadonlyArray<ToolScopeKey> = [],
-  hidden: ReadonlySet<string> = new Set()
-): ReadonlySet<string> => {
-  const base = scopedRunToolNames(tools, scopes, "all", [], { kind: "tree" })
-  const canSpawnAgents = base.has("spawn_agent") && !hidden.has("spawn_agent")
-  const active = new Set(activeScopes)
-  return new Set([
-    ...base,
-    ...tools
-      .filter((tool) => {
-        const privateScope = tool.meta.private_scope
-        if (!tool.meta.internal_catalog || privateScope === undefined) return false
-        return (
-          active.has(privateScope) ||
-          (canSpawnAgents && TREE_AGENT_PRIVATE_SCOPES.has(privateScope))
-        )
-      })
-      .map((tool) => tool.definition.name)
-  ])
-}
-
 const ownedByScopes = (
   metadata: ServerToolMetadata,
   scopes: ReadonlyArray<ToolScopeKey>
@@ -292,7 +330,7 @@ export const ownedToolNames = (
   tools
     .filter(
       (tool) =>
-        tool.meta.invocation_only !== true &&
+        inToolCatalog(tool) &&
         discoveryOf(tool.definition) !== ALWAYS_LOADED &&
         ownedByScopes(tool.meta, scopes)
     )
@@ -331,9 +369,7 @@ export const applyToolCatalog = (
     readonly tools: ReadonlyMap<string, ServerTool>
   }
 ): ReadonlyArray<ToolEntry> => {
-  const visible = entries.filter(
-    (entry) => context.tools.get(entry.meta.name)?.meta.invocation_only !== true
-  )
+  const visible = entries.filter((entry) => inToolCatalog(context.tools.get(entry.meta.name)))
   const [primary] = context.scopes
   if (primary === undefined || !BROAD_SCOPES.has(primary)) return visible
   return visible.map((entry) => {

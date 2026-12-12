@@ -10,6 +10,7 @@ import {
 import { errorMessage } from "@arden-hq/std/errors"
 import { Cause, Effect, Option, Result, Semaphore } from "effect"
 import { RecordedToolPause } from "../execution/recorded-tool-pause.js"
+import type { SessionRequestBudget } from "../models/provider.js"
 import type { ChatSendReceipt } from "../persistence/chat/send-contracts.js"
 import {
   CHAT_AGENT_SPAWN_REASON,
@@ -51,7 +52,8 @@ import { toolOutputEvent, toolProgressEvent, toolWaitingEvent } from "./loop-eve
 
 export interface ToolHost {
   readonly lifecycle: Semaphore.Semaphore
-  readonly launch: (run: ChatWriteResume) => Effect.Effect<void>
+  readonly reserveAgent?: SessionRequestBudget["reserveAgent"]
+  readonly launch: (run: ChatWriteResume, controller: AbortController) => Effect.Effect<void>
   readonly cancelAgent: (input: {
     readonly runId: string
   }) => Effect.Effect<void, ChatMessageFailure>
@@ -232,6 +234,7 @@ const spawnErrorPreview = (reason: ChatAgentSpawnError["reason"]): string => {
 }
 
 const spawnFailure = (cause: unknown): ToolExecutionError => {
+  if (cause instanceof ToolExecutionError) return cause
   if (cause instanceof ChatAgentSpawnError) {
     return new ToolExecutionError(cause.message, {
       preview: spawnErrorPreview(cause.reason),
@@ -555,22 +558,29 @@ export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* 
       return yield* Effect.uninterruptible(
         host.lifecycle.withPermit(
           Effect.gen(function* () {
-            const spawned = yield* commit
-            yield* host.launch(spawned.child).pipe(
+            const controller = new AbortController()
+            if (host.reserveAgent?.(controller.signal) === false)
+              return yield* Effect.fail(
+                toolRefusal(
+                  "The remaining model requests are reserved for existing agents and final delivery. Use the evidence already available and report any unfinished work.",
+                  "No requests for another agent"
+                )
+              )
+            const abort = Effect.sync(() => controller.abort())
+            const spawned = yield* commit.pipe(Effect.onError(() => abort))
+            yield* Effect.suspend(() => host.launch(spawned.child, controller)).pipe(
               Effect.catchCause((cause) =>
-                Effect.logError("Could not launch spawned agent Session", {
-                  childSessionId: spawned.child.sessionId,
-                  childRunId: spawned.child.runId,
-                  cause
-                })
+                Effect.andThen(
+                  abort,
+                  Effect.logError("Could not launch spawned agent Session", {
+                    childSessionId: spawned.child.sessionId,
+                    childRunId: spawned.child.runId,
+                    cause
+                  })
+                )
               )
             )
-            return {
-              content: spawned.result.content,
-              preview: spawned.result.preview,
-              ...(spawned.result.data === undefined ? {} : { data: spawned.result.data }),
-              ...(spawned.result.host === undefined ? {} : { host: spawned.result.host })
-            } satisfies ToolResult
+            return spawned.result
           })
         )
       )

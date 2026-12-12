@@ -108,12 +108,12 @@ const opposing = (a: ResearchEvidence["relation"], b: ResearchEvidence["relation
   (a === "supports" && b === "contradicts") || (a === "contradicts" && b === "supports")
 
 interface ResearchWorkspaceShape {
-  readonly captureSource: (input: {
+  readonly captureSources: (input: {
     readonly workspaceId: string
     readonly operationId: string
     readonly locator: string
     readonly title: string
-    readonly text: string
+    readonly texts: ReadonlyArray<string>
     readonly publishedAt: string | null
   }) => Effect.Effect<ResearchMutationReceipt, ResearchWorkspaceError>
   readonly claimRecord: (input: {
@@ -327,16 +327,15 @@ const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (roo
     )
 
   return ResearchWorkspace.of({
-    captureSource: (input) => {
-      const normalized = canonicalResearchText(input.text)
-      return mutate({
+    captureSources: (input) =>
+      mutate({
         workspaceId: input.workspaceId,
         expectedRevision: null,
         operationId: input.operationId,
         payload: {
           locator: input.locator,
           title: input.title,
-          text: input.text,
+          texts: input.texts,
           publishedAt: input.publishedAt
         },
         apply: (database, state, timestamp, nextRevision) => {
@@ -346,52 +345,53 @@ const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (roo
             throw fail("invalid", "Research source title is too long", input.workspaceId)
           if (input.publishedAt !== null && input.publishedAt.length > 128)
             throw fail("invalid", "Research source publication date is too long", input.workspaceId)
-          if (state.sources.length >= MAX_SOURCES)
+          if (input.texts.length === 0)
+            throw fail("invalid", "A research read needs a source.", input.workspaceId)
+          if (state.sources.length + input.texts.length > MAX_SOURCES)
             throw fail("quota", "Research source limit reached", input.workspaceId)
-          const bytes = Buffer.byteLength(input.text, "utf8")
-          if (bytes > MAX_SOURCE_BYTES) {
+          const bytes = input.texts.reduce((sum, text) => sum + Buffer.byteLength(text), 0)
+          if (bytes > MAX_SOURCE_BYTES)
             throw fail(
               "quota",
-              `One research source may be at most ${formatBytes(MAX_SOURCE_BYTES)}`,
+              `One research read may be at most ${formatBytes(MAX_SOURCE_BYTES)}`,
               input.workspaceId
             )
-          }
-          const rawHash = sha256Hex(input.text)
+          const insert = database.prepare(
+            `INSERT OR IGNORE INTO research_sources (workspace_id, raw_hash, canonical_text)
+             VALUES (?, ?, ?)`
+          )
           const totals = new Map(state.sources.map((s) => [s.rawHash, s.bytes]))
-          totals.set(rawHash, bytes)
-          if ([...totals.values()].reduce((a, b) => a + b, 0) > MAX_TOTAL_SOURCE_BYTES) {
+          const snapshots = input.texts.map((text, index): ResearchSourceSnapshot => {
+            const canonical = canonicalResearchText(text)
+            const rawHash = sha256Hex(text)
+            const size = Buffer.byteLength(text)
+            totals.set(rawHash, size)
+            insert.run(input.workspaceId, rawHash, canonical)
+            return {
+              snapshotRef: `source-${state.sources.length + index + 1}`,
+              locator: input.locator,
+              title: input.title,
+              rawHash,
+              canonicalHash: sha256Hex(canonical),
+              renderer: "plain-text-v1",
+              retrievedAt: timestamp,
+              publishedAt: input.publishedAt,
+              bytes: size,
+              characters: canonical.length
+            }
+          })
+          if ([...totals.values()].reduce((a, b) => a + b, 0) > MAX_TOTAL_SOURCE_BYTES)
             throw fail(
               "quota",
               `Research source storage exceeds ${formatBytes(MAX_TOTAL_SOURCE_BYTES)}`,
               input.workspaceId
             )
-          }
-          database
-            .prepare(
-              `INSERT OR IGNORE INTO research_sources (workspace_id, raw_hash, canonical_text)
-               VALUES (?, ?, ?)`
-            )
-            .run(input.workspaceId, rawHash, normalized)
-          const snapshotRef = `source-${state.sources.length + 1}`
-          const snapshot: ResearchSourceSnapshot = {
-            snapshotRef,
-            locator: input.locator,
-            title: input.title,
-            rawHash,
-            canonicalHash: sha256Hex(normalized),
-            renderer: "plain-text-v1",
-            retrievedAt: timestamp,
-            publishedAt: input.publishedAt,
-            bytes,
-            characters: normalized.length
-          }
           return {
-            state: { ...state, sources: [...state.sources, snapshot] },
-            result: { snapshot_ref: snapshotRef, revision: nextRevision }
+            state: { ...state, sources: [...state.sources, ...snapshots] },
+            result: { snapshot_refs: snapshots.map((s) => s.snapshotRef), revision: nextRevision }
           }
         }
-      })
-    },
+      }),
     claimRecord: (input) => {
       const statement = input.statement.trim()
       const qualifiers = input.qualifiers.map((v) => v.trim()).filter((v) => v.length > 0)

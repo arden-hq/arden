@@ -6,7 +6,7 @@ import { CODE_MODE_TOOL, NESTED_CALL_MARKERS } from "../../persistence/tools/too
 import type { ScriptStateOp } from "../../persistence/scripts/saved-store.js"
 import { scriptAgentKey } from "../../persistence/workflows/script-identity.js"
 import { currentMillis } from "../../runtime/clock.js"
-import { workflowNodeIdentity } from "../identity.js"
+import { workflowNodeIds } from "../identity.js"
 import {
   CODE_MODE_RUNTIME_NAME,
   executeCodeMode,
@@ -19,11 +19,16 @@ import {
   makeAbortableSemaphore,
   type AbortableReadWriteLock
 } from "./concurrency.js"
-import type { NestedCallFacts, ScriptAgentObserver, ScriptAgentRequest } from "./contract.js"
+import {
+  RequiredAgentTools,
+  type NestedCallFacts,
+  type ScriptAgentObserver,
+  type ScriptAgentRequest,
+  type ScriptAgentSpecification
+} from "./contract.js"
 import { createLogCollector } from "./log-collector.js"
 import {
   PREVIEW_CHARS,
-  SCRIPT_PROGRESS_STATUS,
   isJsonObject,
   nestedCallIds,
   resultPreview,
@@ -50,6 +55,7 @@ import {
   SCRIPT_ENVELOPE_STATUS,
   SCRIPT_OUTCOME_STATUS,
   isScriptEnvelope,
+  withScriptEffects,
   type ScriptError,
   type ScriptOutcome,
   type ScriptProgress,
@@ -63,7 +69,6 @@ const MAX_CONTROL_CALLS = 20_000
 const MAX_TOOL_CONCURRENCY = 4
 const SCRIPT_TIMEOUT_MS = 30 * 60 * 1_000
 const SCRIPT_OUTPUT_BYTES = 8 * 1_024 * 1_024
-const MAX_NOT_UNDONE_NAMES = 12
 
 const MAX_STATE_KEYS = 2_000
 const MAX_STATE_KEY_LENGTH = 256
@@ -130,7 +135,7 @@ export interface ScriptOptions {
         readonly args: Readonly<Record<string, Schema.Json>>
         readonly signal: AbortSignal
         readonly deadlineMs: number
-      }) => Promise<Schema.Json>)
+      }) => Promise<ScriptOutcome>)
     | undefined
 }
 
@@ -175,25 +180,6 @@ const scriptFailure = (
   }
 }
 
-const failureMessage = (
-  message: string,
-  line: number | undefined,
-  tools: ReadonlyArray<Pick<ScriptProgressTool, "name" | "status" | "changes_state">>
-): string => {
-  const where = line === undefined ? "" : ` (script line ${line})`
-  const counts = new Map<string, number>()
-  for (const tool of tools) {
-    if (tool.changes_state && tool.status !== SCRIPT_PROGRESS_STATUS.failed) {
-      counts.set(tool.name, (counts.get(tool.name) ?? 0) + 1)
-    }
-  }
-  if (counts.size === 0) return `${message}${where}`
-  const shown = [...counts].slice(0, MAX_NOT_UNDONE_NAMES)
-  const names = shown.map(([name, count]) => (count > 1 ? `${name} x${count}` : name)).join(", ")
-  const more = counts.size > shown.length ? `, and ${counts.size - shown.length} more` : ""
-  return `${message}${where}. Already done before the failure and not undone: ${names}${more}.`
-}
-
 export const executeScript = async (options: ScriptOptions): Promise<ScriptOutcome> => {
   const prepared = await prepareQuickJsAsyncBody(options.code)
   if (!prepared.ok) {
@@ -205,6 +191,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         retryable: false
       },
       calls: [],
+      tools: [],
       logs: [],
       phases: [],
       agents: []
@@ -224,6 +211,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
   const logCollector = createLogCollector()
   let localLaunches = 0
   let agentCount = 0
+  const nodeIdentity = workflowNodeIds(options.executionProfileHash, options.callIdPrefix)
   const spentLaunches = (): number =>
     options.sharedLaunchBudget === undefined ? localLaunches : options.sharedLaunchBudget.spent()
   const reserveLaunch = (): number => {
@@ -263,7 +251,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     options.parentToolCallId,
     `${NESTED_CALL_MARKERS[CODE_MODE_TOOL]}${options.callIdPrefix ?? ""}`
   )
-  const toolCalls: string[] = []
+  let toolCalls = 0
   const locks = new Map<string, AbortableReadWriteLock>()
   const inGroup = async <A>(
     group: string | null,
@@ -338,21 +326,19 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
   ): Promise<Schema.Json> => {
     const { name, args, phase } = request
     if (typeof name !== "string" || name.length === 0)
-      return Promise.resolve(
-        toolFailure("Tool name must not be empty", undefined, toolCalls.length)
-      )
+      return Promise.resolve(toolFailure("Tool name must not be empty", undefined, toolCalls))
     if (!isJsonObject(args))
       return Promise.resolve(
-        toolFailure("Tool arguments must be a JSON object", undefined, toolCalls.length)
+        toolFailure("Tool arguments must be a JSON object", undefined, toolCalls)
       )
     if (stickyLimitError !== undefined)
-      return Promise.resolve(toolFailure(stickyLimitError, undefined, toolCalls.length))
+      return Promise.resolve(toolFailure(stickyLimitError, undefined, toolCalls))
     if (signal.aborted)
-      return Promise.resolve(toolFailure("Code Mode was cancelled", undefined, toolCalls.length))
-    if (toolCalls.length >= maxToolCalls) {
+      return Promise.resolve(toolFailure("Code Mode was cancelled", undefined, toolCalls))
+    if (toolCalls >= maxToolCalls) {
       const message = `Code Mode allows at most ${maxToolCalls} tool calls`
       tripStickyLimit(message)
-      return Promise.resolve(toolFailure(message, undefined, toolCalls.length))
+      return Promise.resolve(toolFailure(message, undefined, toolCalls))
     }
     const toolCallId = nestedCallId(name, args)
     let entry: ScriptProgressTool = {
@@ -366,7 +352,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       preview: null
     }
     let recorded: NestedCallFacts = {}
-    toolCalls.push(name)
+    toolCalls++
     progressTools.set(toolCallId, entry)
     emitProgress()
     return inGroup(
@@ -405,7 +391,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
           kind: "script_tool_result",
           status: "succeeded",
           value,
-          toolCalls: toolCalls.length
+          toolCalls: toolCalls
         } as const
       },
       (cause: unknown) => {
@@ -424,7 +410,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         return toolFailure(
           errorMessage(cause, "Tool call failed"),
           cause instanceof ToolExecutionError ? cause.preview : undefined,
-          toolCalls.length
+          toolCalls
         )
       }
     )
@@ -435,13 +421,23 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     args: Readonly<Record<string, Schema.Json>>,
     signal: AbortSignal
   ): Promise<Schema.Json> => {
-    const { prompt, mode, model, reasoningEffort, label, key, occurrence, phase, schema } = args
+    const { prompt, mode, model, reasoningEffort, label, key, phase, schema } = args
     if (typeof prompt !== "string" || prompt.trim().length === 0)
       return Promise.reject(new Error("agent prompt must not be empty"))
     if (mode !== AGENT_MODE.research && mode !== AGENT_MODE.code && mode !== AGENT_MODE.work)
       return Promise.reject(new Error("agent mode must be research, code or work"))
-    if (typeof occurrence !== "number" || !Number.isInteger(occurrence) || occurrence < 0)
-      return Promise.reject(new Error("agent occurrence must be a natural number"))
+    const directory = optionalBoundedText(args["workingDirectory"], "working_directory", 4096)
+    if (mode === AGENT_MODE.code && directory === undefined)
+      return Promise.reject(new Error("A code agent requires working_directory."))
+    if (mode !== AGENT_MODE.code && directory !== undefined)
+      return Promise.reject(new Error("Only a code agent takes working_directory."))
+    const required = args["requiredTools"]
+    if (required !== undefined && !Schema.is(RequiredAgentTools)(required))
+      return Promise.reject(new Error("required_tools must list up to 64 tool names."))
+    const requirements = {
+      ...(directory === undefined ? {} : { workingDirectory: directory }),
+      ...(required === undefined ? {} : { requiredTools: [...new Set(required)].sort() })
+    }
     const normalizedLabel = optionalBoundedText(label, "agent label", 200)
     const normalizedModel = optionalBoundedText(model, "agent model", 512)
     const normalizedReasoningEffort = optionalBoundedText(
@@ -454,32 +450,10 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     const normalizedKey = optionalBoundedText(key, "agent key", 256)
     const normalizedPhase = optionalBoundedText(phase, "agent phase", 200)
     const normalizedSchema = isJsonObject(schema) ? schema : undefined
-    const identity = workflowNodeIdentity({
+    const specification: ScriptAgentSpecification = {
       prompt,
       mode,
-      ...(normalizedModel === undefined ? {} : { model: normalizedModel }),
-      ...(normalizedReasoningEffort === undefined
-        ? {}
-        : { reasoningEffort: normalizedReasoningEffort }),
-      label: normalizedLabel,
-      key: normalizedKey,
-      phase: normalizedPhase,
-      schema: normalizedSchema,
-      occurrence,
-      executionProfileHash: options.executionProfileHash
-    })
-    const logicalKey =
-      options.callIdPrefix === undefined
-        ? identity.logicalKey
-        : `${options.callIdPrefix}${identity.logicalKey}`
-    const agentRequest: ScriptAgentRequest = {
-      parentToolCallId: options.parentToolCallId,
-      index,
-      occurrence,
-      logicalKey,
-      specificationHash: identity.specificationHash,
-      prompt,
-      mode,
+      ...requirements,
       ...(normalizedModel === undefined ? {} : { model: normalizedModel }),
       ...(normalizedReasoningEffort === undefined
         ? {}
@@ -487,14 +461,22 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       ...(normalizedLabel === undefined ? {} : { label: normalizedLabel }),
       ...(normalizedKey === undefined ? {} : { key: normalizedKey }),
       ...(normalizedPhase === undefined ? {} : { phase: normalizedPhase }),
-      ...(normalizedSchema === undefined ? {} : { schema: normalizedSchema }),
+      ...(normalizedSchema === undefined ? {} : { schema: normalizedSchema })
+    }
+    const { logicalKey, specificationHash } = nodeIdentity(specification)
+    const agentRequest: ScriptAgentRequest = {
+      ...specification,
+      parentToolCallId: options.parentToolCallId,
+      index,
+      logicalKey,
+      specificationHash,
       signal
     }
     const phaseId = typeof args["phase_id"] === "string" ? args["phase_id"] : null
     if (phaseId !== null && normalizedPhase !== undefined) registerPhase(phaseId, normalizedPhase)
     let progress: ScriptProgressAgent = {
       reused_tool_call_id: null,
-      key: scriptAgentKey(logicalKey, identity.specificationHash),
+      key: scriptAgentKey(logicalKey, specificationHash),
       phase_id: phaseId,
       child_attempts: [],
       index,
@@ -711,8 +693,15 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       }
     }
     try {
-      const value = await options.subScript({ ref: ref.trim(), args, signal, deadlineMs })
-      return { kind: "script_subscript_result", status: "succeeded", value }
+      const child = await options.subScript({ ref: ref.trim(), args, signal, deadlineMs })
+      for (const tool of child.tools) {
+        progressTools.set(tool.tool_call_id, tool)
+        unreported.add(tool.tool_call_id)
+      }
+      if (child.tools.length > 0) emitProgress()
+      if (child.status === SCRIPT_OUTCOME_STATUS.failed)
+        return { kind: "script_subscript_result", status: "failed", message: child.error.message }
+      return { kind: "script_subscript_result", status: "succeeded", value: child.value }
     } catch (cause: unknown) {
       if (cause instanceof PauseRequested) {
         halted ??= cause
@@ -853,109 +842,61 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
   })
 
   if (halted !== undefined) throw halted
-  const agents = [...progressAgents.values()]
   const logs = logCollector.snapshot()
-  if (stickyLimitError !== undefined) {
-    return {
-      status: SCRIPT_OUTCOME_STATUS.failed,
-      error: {
-        code: "budget_exhausted",
-        message: stickyLimitError,
-        retryable: false
-      },
-      calls: toolCalls,
-      logs,
-      phases: [...progressPhases],
-      agents
-    }
-  }
-  if (outcome.status === "failed") {
-    const failure = scriptFailure(outcome.reason)
-    return {
-      status: SCRIPT_OUTCOME_STATUS.failed,
-      error: {
-        code: failure.code,
-        message: outcome.error,
-        retryable: failure.retryable
-      },
-      calls: toolCalls,
-      logs,
-      phases: [...progressPhases],
-      agents
-    }
-  }
-  if (!isScriptEnvelope(outcome.value)) {
-    return {
-      status: SCRIPT_OUTCOME_STATUS.failed,
-      error: {
-        code: "internal",
-        message: "Code Mode returned an invalid envelope",
-        retryable: true
-      },
-      calls: toolCalls,
-      logs,
-      phases: [...progressPhases],
-      agents
-    }
-  }
+  const tools = [...progressTools.values()]
+  const calls = tools.map((tool) => tool.name)
+  const failed = (error: ScriptError): ScriptOutcome => ({
+    status: SCRIPT_OUTCOME_STATUS.failed,
+    error: options.callIdPrefix === undefined ? withScriptEffects(error, tools) : error,
+    tools,
+    calls,
+    logs,
+    phases: [...progressPhases],
+    agents: [...progressAgents.values()]
+  })
+  if (stickyLimitError !== undefined)
+    return failed({ code: "budget_exhausted", message: stickyLimitError, retryable: false })
+  if (outcome.status === "failed")
+    return failed({ ...scriptFailure(outcome.reason), message: outcome.error })
+  if (!isScriptEnvelope(outcome.value))
+    return failed({
+      code: "internal",
+      message: "Code Mode returned an invalid envelope",
+      retryable: true
+    })
   if (outcome.value.status === SCRIPT_ENVELOPE_STATUS.failed) {
     const { line, ...error } = outcome.value.error
-    return {
-      status: SCRIPT_OUTCOME_STATUS.failed,
-      error: {
-        ...error,
-        message: failureMessage(readableRuntimeError(error.message), line, [
-          ...progressTools.values()
-        ])
-      },
-      calls: toolCalls,
-      logs,
-      phases: [...progressPhases],
-      agents
-    }
+    const where = line === undefined ? "" : ` (script line ${line})`
+    return failed({ ...error, message: readableRuntimeError(error.message) + where })
   }
   if (options.state !== undefined && pendingStateOps.size > 0) {
     try {
       await options.state.commit([...pendingStateOps.values()])
     } catch (cause: unknown) {
-      return {
-        status: SCRIPT_OUTCOME_STATUS.failed,
-        error: {
-          code: "internal",
-          message: errorMessage(cause, "Could not commit script state"),
-          retryable: true
-        },
-        calls: toolCalls,
-        logs,
-        phases: [...progressPhases],
-        agents
-      }
+      return failed({
+        code: "internal",
+        message: errorMessage(cause, "Could not commit script state"),
+        retryable: true
+      })
     }
   }
   if (scratchRun !== undefined) {
     try {
       scratchRun.commit()
     } catch (cause: unknown) {
-      return {
-        status: SCRIPT_OUTCOME_STATUS.failed,
-        error: {
-          code: "internal",
-          message: errorMessage(cause, "Could not commit session scratch"),
-          retryable: false
-        },
-        calls: toolCalls,
-        logs,
-        phases: [...progressPhases],
-        agents
-      }
+      return failed({
+        code: "internal",
+        message: errorMessage(cause, "Could not commit session scratch"),
+        retryable: false
+      })
     }
   }
   return {
     status: SCRIPT_OUTCOME_STATUS.completed,
     phase_entries: [...phaseEntries.values()],
     value: outcome.value.value,
-    calls: toolCalls,
-    tools: [...progressTools.values()],
+    calls,
+    tools,
     logs,
     phases: [...progressPhases]
   }

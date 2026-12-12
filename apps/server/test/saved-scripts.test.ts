@@ -470,6 +470,9 @@ describe("saved Code Mode scripts", () => {
         })
       })
       expect(siblingRes.status).toBe(SCRIPT_OUTCOME_STATUS.completed)
+      if (siblingRes.status === SCRIPT_OUTCOME_STATUS.completed) {
+        expect(siblingRes.tools.map((call) => call.name)).toEqual(["echo", "echo"])
+      }
       expect(seenParents.every((p) => p === "real-root-call-id")).toBe(true)
       expect(seenLogicalKeys.length).toBe(2)
       expect(seenLogicalKeys[0]).not.toBe(seenLogicalKeys[1])

@@ -40,7 +40,7 @@ export const buildScript = (
     delete globalThis.tools;
     const __AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
     const __userCode = ${JSON.stringify(userCode)};
-    const __state = { phase: undefined, phaseId: null, phaseCount: 0, logCount: 0, logsDone: false, phases: [], calls: 0, toolCalls: 0, launches: 0, occurrences: new Map() };
+    const __state = { phase: undefined, phaseId: null, phaseCount: 0, logCount: 0, logsDone: false, phases: [], calls: 0, toolCalls: 0, launches: 0 };
     const __limit = ${limits.maxAgents};
     const __maxToolCalls = ${limits.maxToolCalls};
     const __timeoutMs = ${limits.timeoutMs};
@@ -81,6 +81,7 @@ export const buildScript = (
       error: __consoleLog,
       debug: __consoleLog
     });
+    const __hostError = (message) => Object.assign(new Error(), { message });
     const __toolsBase = Object.freeze({
       describe,
       search: (query = "", limit) =>
@@ -101,7 +102,7 @@ export const buildScript = (
         if (response && response.kind === "script_tool_result") {
           if (typeof response.toolCalls === "number") __state.toolCalls = response.toolCalls;
           if (response.status === "succeeded") return response.value;
-          const error = new Error(response.message);
+          const error = __hostError(response.message);
           if (typeof response.preview === "string") error.preview = response.preview;
           throw error;
         }
@@ -129,24 +130,22 @@ export const buildScript = (
       __state.calls += 1;
       const request = {
         prompt: String(prompt),
-        mode: options.mode === "code" || options.mode === "work" ? options.mode : "research",
+        mode: options.mode === undefined ? "research" : options.mode,
+        workingDirectory: options.working_directory,
+        requiredTools: options.required_tools,
         model: options.model === undefined ? undefined : String(options.model),
         reasoningEffort: options.reasoning_effort === undefined ? undefined : String(options.reasoning_effort),
         label: options.label === undefined ? undefined : String(options.label),
         key: options.key === undefined ? undefined : String(options.key),
         phase: options.phase === undefined ? __state.phase : String(options.phase),
+        phase_id: options.phase === undefined ? __state.phaseId : "override:" + String(options.phase),
         schema: options.schema
       };
-      const fp = JSON.stringify(request);
-      const occ = __state.occurrences.get(fp) || 0;
-      __state.occurrences.set(fp, occ + 1);
-      request.occurrence = occ;
-      request.phase_id = options.phase === undefined ? __state.phaseId : "override:" + String(options.phase);
       const response = await __rpc("${SCRIPT_RPC_AGENT}", request);
       if (!response || response.kind !== "script_agent_result") throw new Error("the agent returned an invalid host envelope");
       __state.launches = response.launches;
       if (response.status === "succeeded") return response.value;
-      const error = new Error(response.error.message);
+      const error = __hostError(response.error.message);
       error.code = response.error.code;
       error.retryable = response.error.retryable;
       throw error;
@@ -242,7 +241,7 @@ export const buildScript = (
       const response = await __rpc("${SCRIPT_RPC_STATE}", { op, ...payload });
       if (response && response.kind === "script_state_result") {
         if (response.status === "succeeded") return response.value;
-        throw new Error(response.message);
+        throw __hostError(response.message);
       }
       throw new Error("state returned an invalid host envelope");
     };
@@ -257,7 +256,7 @@ export const buildScript = (
       const response = await __rpc("${SCRIPT_RPC_SCRATCH}", { op, ...payload });
       if (response && response.kind === "script_scratch_result") {
         if (response.status === "succeeded") return response.value;
-        throw new Error(response.message);
+        throw __hostError(response.message);
       }
       throw new Error("scratch returned an invalid host envelope");
     };
@@ -276,7 +275,7 @@ export const buildScript = (
         const response = await __rpc("${SCRIPT_RPC_SUBSCRIPT}", { ref: ref.trim(), args: callArgs });
         if (response && response.kind === "script_subscript_result") {
           if (response.status === "succeeded") return response.value;
-          throw new Error(response.message);
+          throw __hostError(response.message);
         }
         throw new Error("scripts.run returned an invalid host envelope");
       }

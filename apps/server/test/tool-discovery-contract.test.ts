@@ -1,14 +1,14 @@
 import { expect, it } from "vitest"
+import { ACTOR } from "../src/execution/authority.js"
 import { defineServerTool, type ToolDiscovery } from "../src/tools/define.js"
 import {
   applyToolCatalog,
   preloadToolNames,
   SPACE_CHAT_PRELOAD,
-  SPECIAL_CHAT_PRELOAD,
-  treeToolNames
+  SPECIAL_CHAT_PRELOAD
 } from "../src/tools/tool-catalog.js"
 import { EMPTY_PARAMS } from "../src/tools/tool-kit.js"
-import { scopedToolNames } from "../src/tools/tool-scopes.js"
+import { scopedRunToolNames, scopedToolNames } from "../src/tools/tool-scopes.js"
 import type { ToolScopeKey } from "../src/execution/policy.js"
 
 const tool = (
@@ -110,7 +110,7 @@ it("keeps space and special chat preloads lean so secondary tools load on demand
   expect(SPECIAL_CHAT_PRELOAD.onboarding.tools).not.toContain("wiki_read_page")
 })
 
-it("includes internal agent tools in treeToolNames only when spawn_agent or their own scope is active, and never leaks chat_summary", () => {
+it("advertises private agent tools only within the owning scope", () => {
   const exec = tool("exec_command", { discovery: "always_loaded" })
   const spawn = tool("spawn_agent", { discovery: "always_loaded" })
   const claim = tool("claim_record", {
@@ -124,21 +124,12 @@ it("includes internal agent tools in treeToolNames only when spawn_agent or thei
     privateScope: "chat_summary"
   })
 
-  const withoutSpawn = [exec, claim, summary]
-  expect([...treeToolNames(withoutSpawn, scopedToolNames(withoutSpawn), ["all"])]).toEqual([
-    "exec_command"
-  ])
-  expect([
-    ...treeToolNames(withoutSpawn, scopedToolNames(withoutSpawn), ["agent_research"])
-  ]).toEqual(["exec_command", "claim_record"])
-
-  const withSpawn = [exec, spawn, claim, summary]
-  expect([...treeToolNames(withSpawn, scopedToolNames(withSpawn), ["all"])]).toEqual([
-    "exec_command",
-    "spawn_agent",
-    "claim_record"
-  ])
-  expect([
-    ...treeToolNames(withSpawn, scopedToolNames(withSpawn), ["all"], new Set(["spawn_agent"]))
-  ]).toEqual(["exec_command", "spawn_agent"])
+  const tools = [exec, spawn, claim, summary]
+  const scopes = scopedToolNames(tools)
+  const names = (primary: ToolScopeKey) =>
+    scopedRunToolNames(tools, scopes, primary, [], { kind: ACTOR.unrecorded })
+  expect([...names("all")]).toEqual(["exec_command", "spawn_agent"])
+  expect(names("agent_research").has("claim_record")).toBe(true)
+  expect(names("agent_research").has("set_chat_summary")).toBe(false)
+  expect(names("agent_code").has("claim_record")).toBe(false)
 })

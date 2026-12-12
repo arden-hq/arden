@@ -19,6 +19,7 @@ import {
   readCommandOutput,
   yieldTime
 } from "./command-input.js"
+import { presentToolText } from "./text-page.js"
 import { ConversationArtifacts } from "../artifacts/conversation.js"
 import { ServerConfig } from "../config/service.js"
 import { VaultKeys, type VaultKeysService } from "../credentials/vault-keys.js"
@@ -349,7 +350,10 @@ const makeExecCommandTool = (
       const tools = await ctx.run.localTools()
       if ("read_output" in input) {
         effects.unchanged()
-        return readCommandOutput(services.outputs, ctx.run, input.read_output)
+        return presentToolText(
+          ctx,
+          await readCommandOutput(services.outputs, ctx.run, input.read_output)
+        )
       }
       const interactive = tools.has("write_stdin")
       if (!interactive && input.tty === true)

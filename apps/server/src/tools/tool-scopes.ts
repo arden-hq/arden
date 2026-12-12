@@ -18,8 +18,6 @@ type ToolSource = (typeof TOOL_SOURCE)[keyof typeof TOOL_SOURCE]
 const fromSource = (metadata: ServerToolMetadata, ...among: ReadonlyArray<ToolSource>): boolean =>
   among.some((source) => source === metadata.source)
 
-const TOOL_HOLDER = { run: "run", tree: "tree" } as const
-
 const USER_AUTOMATION_ACTOR = "user_automation"
 
 const CODE_AGENT_SOURCES = new Set(["_code", "_filesystem", "_skills", "_system", "_web"])
@@ -121,16 +119,12 @@ export const scopedToolNames = (
   }
 }
 
-export type ToolHolder =
-  | { readonly kind: typeof TOOL_HOLDER.run; readonly actor: Actor }
-  | { readonly kind: typeof TOOL_HOLDER.tree }
-
 export const scopedRunToolNames = (
   tools: ReadonlyArray<ServerTool>,
   scopes: ReturnType<typeof scopedToolNames>,
   primary: ToolScopeKey,
   intersections: ReadonlyArray<ToolScopeKey>,
-  holder: ToolHolder,
+  actor: Actor,
   shellByRules = false
 ): ReadonlySet<string> =>
   new Set(
@@ -141,7 +135,7 @@ export const scopedRunToolNames = (
           scopeNames: scopes,
           scopes: [primary, ...intersections],
           primaryScopes: [primary],
-          holder,
+          actor,
           shellByRules
         })
       })
@@ -153,16 +147,11 @@ export const toolAvailableInScopes = (input: {
   readonly scopeNames: Record<ToolScopeKey, ReadonlySet<string>>
   readonly scopes: ReadonlyArray<ToolScopeKey>
   readonly primaryScopes: ReadonlyArray<ToolScopeKey | undefined>
-  readonly holder: ToolHolder
+  readonly actor: Actor
   readonly shellByRules?: boolean
 }): boolean => {
   const metadata = input.tool.meta
-  if (
-    metadata.actor === USER_AUTOMATION_ACTOR &&
-    input.holder.kind === TOOL_HOLDER.run &&
-    !isUserAutomation(input.holder.actor)
-  )
-    return false
+  if (metadata.actor === USER_AUTOMATION_ACTOR && !isUserAutomation(input.actor)) return false
   const named = (scope: ToolScopeKey) => input.scopeNames[scope].has(input.tool.definition.name)
   if (metadata.internal_catalog && metadata.invocation_only !== true) {
     const privateScope = metadata.private_scope

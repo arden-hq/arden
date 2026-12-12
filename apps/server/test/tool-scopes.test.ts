@@ -91,10 +91,9 @@ const researchActor = {
   parent_run_id: "parent-run",
   root: ACTOR.taskWorker
 } as const
-const holder = { kind: "run", actor: researchActor } as const
 
 const available = (primary: ToolScopeKey, intersections: ReadonlyArray<ToolScopeKey>) => [
-  ...scopedRunToolNames(tools, scopes, primary, intersections, holder)
+  ...scopedRunToolNames(tools, scopes, primary, intersections, researchActor)
 ]
 
 it("keeps private_scope internal tools available when intersected with parent scopes", () => {
@@ -174,12 +173,7 @@ it("keeps claim_record reachable through reachOf for a Space task's research age
     }).available
 
   expect({
-    scoped: [
-      ...scopedRunToolNames(tools, scopes, primary, intersections, {
-        kind: "run",
-        actor: child.actor
-      })
-    ],
+    scoped: [...scopedRunToolNames(tools, scopes, primary, intersections, child.actor)],
     liveSpaceClaim: reachFor(RUN_CAPABILITY.space, claimRecord),
     livePrepClaim: reachFor(RUN_CAPABILITY.prep, claimRecord),
     liveNoneClaim: reachFor(RUN_CAPABILITY.none, claimRecord),

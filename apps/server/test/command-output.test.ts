@@ -78,6 +78,36 @@ it.each([0, 7])(
   }
 )
 
+it("continues an oversized line on the same reference without skipping Unicode", async () => {
+  const { outputs, run, invoke, close } = await scenario()
+  try {
+    const source = `${"a".repeat(32765)}${"🐳ƛ".repeat(19000)}end`
+    const result = await invoke(async () => ({ content: source, preview: "Long" }))
+    const ref = handle(result)
+    let column = 1
+    let recovered = ""
+    for (let i = 0; i < 8; i++) {
+      const page = await readCommandOutput(outputs, run, {
+        ref,
+        offset: 1,
+        column,
+        limit: 1,
+        grep_context: 0
+      })
+      const line = page.result.split("\n")[0]
+      expect(line?.startsWith("1|")).toBe(true)
+      recovered += line?.slice(2)
+      if (recovered.length >= source.length) break
+      const next = Number(/column=(\d+)/u.exec(page.result)?.[1])
+      expect(next).toBeGreaterThan(column)
+      column = next
+    }
+    expect(recovered === source).toBe(true)
+  } finally {
+    await close()
+  }
+})
+
 it("bounds selection with long lines and large grep context", async () => {
   const { outputs, run, invoke, close } = await scenario()
   try {
@@ -87,6 +117,21 @@ it("bounds selection with long lines and large grep context", async () => {
     const found = await readCommandOutput(outputs, run, { ...input, grep: "target" })
     expect(found.result).toContain("target")
     const many = await readCommandOutput(outputs, run, { ...input, grep: "ö" })
+    const next = many.data["next"]
+    expect(next).toMatchObject({ grep_offset: expect.any(Number) })
+    if (
+      next == null ||
+      typeof next !== "object" ||
+      !("grep_offset" in next) ||
+      typeof next.grep_offset !== "number"
+    )
+      throw new Error("Missing search cursor")
+    const more = await readCommandOutput(outputs, run, {
+      ...input,
+      grep: "ö",
+      grep_offset: next.grep_offset
+    })
+    expect(more.result.startsWith(`${next.grep_offset}|`)).toBe(true)
     const page = await readCommandOutput(outputs, run, input)
     expect(Buffer.byteLength(many.result)).toBeLessThan(50 * 1024)
     expect(Buffer.byteLength(page.result)).toBeLessThan(50 * 1024)

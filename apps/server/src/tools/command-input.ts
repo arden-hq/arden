@@ -1,11 +1,12 @@
-import { truncateToolResult, type ToolEntry } from "@arden-hq/loop"
+import type { ToolEntry } from "@arden-hq/loop"
 import { Predicate, Schema } from "effect"
 import type { ManagedOutputWriter } from "../artifacts/managed-output/managed-output.js"
 import { observedKey, type ServerRunContext } from "./run-context.js"
 import { networkReach, ShellAccessSchema } from "./shell-policy.js"
-import { selectText, textSelectFields } from "./text-select.js"
+import { continuationColumn, readToolText, type ToolText } from "./text-page.js"
+import { textSelectFields } from "./text-select.js"
 import { toolRefusal } from "./tool-failure.js"
-import { defaultInt, optBool, optDesc, optInt, optStr, readTextPage, strField } from "./tool-kit.js"
+import { defaultInt, optBool, optDesc, optInt, optStr, strField } from "./tool-kit.js"
 
 export const MAX_YIELD_INPUT_MS = 300_000
 const MAX_COMMAND_LENGTH = 128_000
@@ -37,6 +38,7 @@ const ExecuteSchema = Schema.Struct({
 const OutputSchema = Schema.Struct({
   ref: strField("The exact private output reference returned by this run's command.", 1, 256),
   offset: defaultInt("First line to read, starting at 1.", 1, { min: 1, max: 20_000_000 }),
+  column: continuationColumn,
   limit: defaultInt("Number of lines to return, up to 400.", 100, { min: 1, max: 400 }),
   ...textSelectFields
 }).annotate({
@@ -108,7 +110,7 @@ export const readCommandOutput = async (
   outputs: Pick<ManagedOutputWriter, "read" | "resolve">,
   run: ServerRunContext,
   input: typeof OutputSchema.Type
-): Promise<{ readonly result: string; readonly preview: string }> => {
+): Promise<ToolText> => {
   const missing = () =>
     toolRefusal(
       "This reference is not an available command output from this run. Check the original result. Do not repeat a write to recover its output.",
@@ -122,26 +124,5 @@ export const readCommandOutput = async (
   const text = await outputs.read({ sessionId, ref }).catch(() => {
     throw missing()
   })
-  const bounds = { maxBytes: 32 * 1024, maxLines: 400 }
-  if (input.grep !== undefined) {
-    const selected = selectText(text, input)
-    const content = truncateToolResult(selected.text, bounds)
-    return {
-      result:
-        content === selected.text
-          ? content
-          : `${content}\nNarrow the search or reduce grep_context to see more.`,
-      preview: `${selected.matches} matching lines`
-    }
-  }
-  const page = readTextPage(text, { ...input, format: "numbered" })
-  const content = truncateToolResult(page.content, bounds)
-  const note =
-    content === page.content
-      ? page.notice
-      : "Page cut to fit. Request fewer lines or use grep on the original reference."
-  return {
-    result: [content, note].filter(Boolean).join("\n"),
-    preview: `Read ${page.shown} of ${page.total} lines`
-  }
+  return readToolText(text, input)
 }

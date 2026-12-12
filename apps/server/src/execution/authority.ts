@@ -284,7 +284,7 @@ export const unrecordedAuthority = (sessionId: string): RunAuthority => ({
 })
 
 export const authorityScopes = (
-  authority: RunAuthority
+  authority: Pick<RunAuthority, "actor" | "reach">
 ): readonly [ToolScopeKey, ...Array<ToolScopeKey>] => [
   ...authority.reach.capabilities,
   ...(actsAsPerson(authority.actor) ? [] : [TOOL_SCOPE_KEY.worker])

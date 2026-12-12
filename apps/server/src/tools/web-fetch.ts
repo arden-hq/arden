@@ -15,7 +15,7 @@ import { bodyFields } from "./code-mode-result.js"
 import { defineServerTool, type ServerTool } from "./define.js"
 import { readHtml, WEB_FORMAT } from "./html-content.js"
 import { passage } from "./source-passage.js"
-import { selectText, textSelectFields } from "./text-select.js"
+import { selectText, selectionData, selectionFields, textSelectFields } from "./text-select.js"
 import { toolFault, toolRefusal } from "./tool-failure.js"
 import { defaultInt, EMPTY_PARAMS, params, readToolMeta } from "./tool-kit.js"
 
@@ -391,11 +391,18 @@ export const webFetchTools = Effect.sync((): ReadonlyArray<ServerTool> => [
           : { content: page.content.trim(), title: undefined }
         const content = rendered.content || "(page contained no readable text)"
         const json = mime === "application/json" || mime.endsWith("+json")
-        ctx.run.codeMode.scriptFields(ctx.toolCallId, () =>
-          bodyFields(rendered.content, { declaredJson: json })
+        const selected = selectText(content, input)
+        ctx.run.offerSource?.(
+          ctx.toolCallId,
+          rendered.content.length === 0 ? [] : selected.passages
+        )
+        const filtered = input.grep === undefined ? undefined : selectionFields(selected)
+        ctx.run.codeMode.scriptFields(
+          ctx.toolCallId,
+          () => filtered ?? bodyFields(rendered.content, { declaredJson: json })
         )
         const title = clipLine(rendered.title ?? page.url.toString(), 256)
-        const excerpt = passage(content)
+        const excerpt = passage(filtered?.text ?? rendered.content)
         const source_refs = [
           {
             provider: "web",
@@ -409,7 +416,6 @@ export const webFetchTools = Effect.sync((): ReadonlyArray<ServerTool> => [
             ...(excerpt === undefined ? {} : { excerpt })
           }
         ]
-        const selected = selectText(content, input)
         return {
           result: selected.text,
           preview:
@@ -423,7 +429,7 @@ export const webFetchTools = Effect.sync((): ReadonlyArray<ServerTool> => [
             content_type: page.contentType,
             bytes: page.bytes,
             truncated: selected.truncated,
-            ...(input.grep === undefined ? {} : { matches: selected.matches }),
+            ...(input.grep === undefined ? {} : selectionData(selected)),
             source_refs
           },
           host: { source_refs }

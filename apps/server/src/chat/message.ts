@@ -153,9 +153,13 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
           heldBackground
         })
 
-        const launch = (run: ChatWriteResume): Effect.Effect<void> => {
+        const launch = (
+          run: ChatWriteResume,
+          controller = new AbortController()
+        ): Effect.Effect<void> => {
           const runner = chatRunner.current()
-          if (runner === undefined || draining || !serverLifecycle.isAccepting()) return Effect.void
+          if (runner === undefined || draining || !serverLifecycle.isAccepting())
+            return Effect.sync(() => controller.abort())
           const host: RunHost = {
             ...toolHost,
             runner,
@@ -167,9 +171,11 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
               ? {}
               : { onInteractiveReplyComplete: boot.onInteractiveReplyComplete })
           }
-          const controller = new AbortController()
           const entry = { controller, sessionId: run.sessionId, stop: makeRunStop() }
-          activeRuns.set(run.runId, entry)
+          const release = Effect.sync(() => {
+            if (activeRuns.get(run.runId) === entry) activeRuns.delete(run.runId)
+            controller.abort()
+          })
           const resolveInteractiveSession =
             boot.userFacing !== false &&
             run.automation === null &&
@@ -218,15 +224,11 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
               { runId: run.runId, sessionId: run.sessionId }
             )
             .pipe(
-              Effect.ensuring(
-                Effect.sync(() => {
-                  if (activeRuns.get(run.runId) === entry) activeRuns.delete(run.runId)
-                  controller.abort()
-                })
-              ),
+              Effect.ensuring(release),
               Effect.ensuring(stopHeldOfEndedRuns(heldBackground, runs, [run.runId]))
             )
-          return FiberMap.run(fibers, run.runId, background)
+          activeRuns.set(run.runId, entry)
+          return FiberMap.run(fibers, run.runId, background).pipe(Effect.onError(() => release))
         }
 
         const launchStarted = (
@@ -430,6 +432,8 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
 
         const toolHost: ToolHost = {
           lifecycle,
+          reserveAgent: (signal) =>
+            modelProvider.current()?.provider.requestBudget?.reserveAgent(signal) ?? true,
           launch,
           cancelAgent,
           sendMessage: send,

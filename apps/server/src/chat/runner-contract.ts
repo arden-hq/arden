@@ -9,8 +9,7 @@ import type {
   HeldToolCall,
   ImageInput,
   JsonObject,
-  ToolResult,
-  Toolset
+  ToolResult
 } from "@arden-hq/loop"
 import type { HistoryChange } from "@arden-hq/loop"
 import type { StoredRunUsage as RunUsage } from "../persistence/runs/stored-result.js"
@@ -177,10 +176,6 @@ export interface ChatRunnerInput {
 }
 
 export type ChatRunner = (input: ChatRunnerInput) => AsyncIterable<AgentStreamEvent>
-
-export interface RunToolset extends Toolset {
-  readonly runScope?: ReadonlySet<string>
-}
 
 export interface ServerToolRun {
   readonly sessionId: string

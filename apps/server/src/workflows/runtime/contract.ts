@@ -1,5 +1,5 @@
 import type { ChatMessage, ToolCallRequest, ToolResult } from "@arden-hq/loop"
-import type { Schema } from "effect"
+import { Schema } from "effect"
 
 import type { AgentMode } from "../../sessions/agent-mode.js"
 import type { CallParent } from "../../persistence/tools/tool-roles.js"
@@ -44,21 +44,27 @@ export interface CodeModeHost {
 
 export type ScriptAgentMode = AgentMode
 
-export interface ScriptAgentRequest {
-  readonly beforeExecute?: ToolCallRequest["beforeExecute"]
-  readonly parentToolCallId: string
-  readonly index: number
-  readonly occurrence: number
-  readonly logicalKey: string
-  readonly specificationHash: string
+export const RequiredAgentTools = Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(64))
+
+export interface ScriptAgentSpecification {
   readonly prompt: string
   readonly mode: ScriptAgentMode
+  readonly workingDirectory?: string
+  readonly requiredTools?: ReadonlyArray<string>
   readonly model?: string
   readonly reasoningEffort?: string
   readonly label?: string
   readonly key?: string
   readonly phase?: string
   readonly schema?: Readonly<Record<string, Schema.Json>>
+}
+
+export interface ScriptAgentRequest extends ScriptAgentSpecification {
+  readonly beforeExecute?: ToolCallRequest["beforeExecute"]
+  readonly parentToolCallId: string
+  readonly index: number
+  readonly logicalKey: string
+  readonly specificationHash: string
   readonly signal: AbortSignal
 }
 

@@ -1,5 +1,5 @@
 import { ToolExecutionError, type ToolResult } from "@arden-hq/loop"
-import { Effect, Predicate } from "effect"
+import { Effect, Option, Predicate, Schema } from "effect"
 
 import { type ServerTool } from "./define.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
@@ -11,6 +11,7 @@ import { AGENT_MODE } from "@arden-hq/protocol/chat"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
 import { TOOL_SOURCE } from "./tool-scopes.js"
 import type { ServerRunContext } from "./run-context.js"
+import type { SourcePassage } from "./text-select.js"
 import type { ServerToolRun } from "../chat/runner-contract.js"
 import type { ToolsetMiddleware } from "../execution/toolset-middleware.js"
 import { workflowOperationId } from "../workflows/identity.js"
@@ -25,6 +26,8 @@ export const operationId = (
   },
   name: string
 ): string => workflowOperationId(ctx.run.runId, ctx.toolCallId, name)
+
+const snapshotRefs = Schema.decodeUnknownOption(Schema.Array(Schema.String))
 
 const sourceLocator = (
   source: Readonly<Record<string, unknown>> | undefined,
@@ -74,10 +77,15 @@ export const captureResearchSources = (options: {
   readonly tools: ReadonlyArray<ServerTool>
   readonly sessions: SessionQueries["Service"]
   readonly workspace: ResearchWorkspace["Service"]
-}): ToolsetMiddleware => {
+  readonly scrub: (text: string) => Promise<string>
+}): ToolsetMiddleware & Required<Pick<ServerRunContext, "offerSource">> => {
   const { run, sessions, workspace } = options
   const toolsByName = new Map(options.tools.map((tool) => [tool.definition.name, tool]))
+  const pending = new Map<string, ReadonlyArray<SourcePassage> | undefined>()
   return {
+    offerSource: (id, passages) => {
+      if (pending.has(id)) pending.set(id, passages)
+    },
     execute: async (request, next) => {
       const tool = toolsByName.get(request.name)
       if (
@@ -98,39 +106,59 @@ export const captureResearchSources = (options: {
           "This research agent has no workspace. Source reads are unavailable for every path; changing files will not repair it. Report the blocker instead of retrying other files.",
           "Research source capture failed"
         )
-      const result = await next(request)
+      const id = request.toolCallId
+      pending.set(id, undefined)
+      let result: ToolResult
+      let passages: ReadonlyArray<SourcePassage> | undefined
+      try {
+        result = await next(request)
+        passages = pending.get(id)
+      } finally {
+        pending.delete(id)
+      }
       if (result.is_error === true) return result
-      const source = sourceIdentity(tool, request.args, result)
+      const parts = passages?.filter((part) => part.text.length > 0)
+      if (parts?.length === 0) return result
+      const texts =
+        parts === undefined
+          ? [result.content]
+          : await Promise.all(parts.map((part) => options.scrub(part.text)))
       const captured = await runEffect(
         workspace
-          .captureSource({
+          .captureSources({
             workspaceId: agent.researchWorkspaceId,
-            operationId: workflowOperationId(
-              run.runId,
-              request.toolCallId,
-              "research_source_capture"
-            ),
-            ...source,
-            text: result.content
+            operationId: workflowOperationId(run.runId, id, "research_capture_passages"),
+            ...sourceIdentity(tool, request.args, result),
+            texts
           })
           .pipe(Effect.mapError(researchCaptureFailure)),
         request.signal
       )
-      const snapshotRef = captured.result["snapshot_ref"]
-      if (typeof snapshotRef !== "string")
+      const refs = snapshotRefs(captured.result["snapshot_refs"])
+      if (Option.isNone(refs) || refs.value.length !== texts.length)
         throw toolFault(
-          "Research source capture returned no snapshot reference",
+          "Research source references do not match the read",
           "Research source capture failed"
         )
+      const labels = refs.value.map((ref, index) => {
+        const part = parts?.[index]
+        if (part === undefined || texts.length === 1) return ref
+        const range =
+          part.firstLine === part.lastLine
+            ? `line ${part.firstLine}`
+            : `lines ${part.firstLine}-${part.lastLine}`
+        return `${ref} (${range})`
+      })
+      const revision = captured.revision
       return {
         ...result,
-        content: `${canonicalResearchText(result.content)}\n\n[Research snapshot: ${snapshotRef}; workspace revision: ${captured.revision}]`,
+        content: `${canonicalResearchText(result.content)}\n\n[Research snapshot: ${labels.join(", ")}; workspace revision: ${revision}]`,
         host: {
           ...result.host,
-          research_snapshot: {
-            snapshot_ref: snapshotRef,
-            revision: captured.revision
-          }
+          research_snapshot:
+            refs.value.length === 1
+              ? { snapshot_ref: refs.value[0], revision }
+              : { snapshot_refs: refs.value, revision }
         }
       }
     }

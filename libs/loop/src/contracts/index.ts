@@ -388,6 +388,10 @@ export interface ToolCallRequest {
 }
 export interface HeldToolCall {
   readonly toolCallId: string
+  readonly lock: {
+    readonly group: string
+    readonly mode: "read" | "write" | "ordered_write"
+  }
   readonly result: Promise<ToolResult | undefined>
   readonly stop: () => void
 }

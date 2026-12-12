@@ -239,7 +239,7 @@ export const researchEvidenceTools = Effect.gen(function* () {
       name: "evidence_record",
       discovery: { group: "research" },
       description:
-        "Bind an exact canonical-text span of an already captured source snapshot to a recorded claim. Every successful read tool result in a research run ends with its snapshot_ref; this tool does not fetch anything. The relation is provisional; counter-search before claim_check.",
+        "Bind an exact quote to a claim using a snapshot_ref from a source read. Quote one passage at a time. Omit display line numbers, truncation notices and page controls. A read without a snapshot has no text to cite. The relation is provisional. Check for contrary evidence before claim_check.",
       parameters: params({
         expected_revision: ExpectedRevisionSchema.annotate({ description: REVISION_DESC }),
         claim_ref: ClaimRefSchema.annotate({

@@ -68,26 +68,35 @@ const assertWithin = (
   if (wider.length > 0) throw new Error(`${producer}() widened ${wider.join(", ")}`)
 }
 
-export const narrow = (parent: RunAuthority, request: AgentRequest): RunAuthority => {
+export const agentAccess = (
+  parent: RunAuthority,
+  request: Pick<AgentRequest, "mode" | "parentRunId">
+): Pick<RunAuthority, "actor" | "reach"> => {
   const capabilities = narrowCapabilities(AGENT_CAPABILITY[request.mode], parent.reach.capabilities)
-  const child: RunAuthority = {
-    version: 1,
+  return {
     actor: {
       kind: ACTOR.agent,
       mode: request.mode,
       parent_run_id: request.parentRunId,
       root: rootOf(parent.actor)
     },
+    reach: {
+      capabilities,
+      resource_sessions: narrowResourceSessions(parent.reach.resource_sessions ?? [], capabilities)
+    }
+  }
+}
+
+export const narrow = (parent: RunAuthority, request: AgentRequest): RunAuthority => {
+  const child: RunAuthority = {
+    version: 1,
+    ...agentAccess(parent, request),
     owns: {
       session_id: request.sessionId,
       space_id: parent.owns.space_id,
       automation_id: parent.owns.automation_id,
       chain_depth: parent.owns.chain_depth,
       task_item_id: parent.owns.task_item_id ?? request.taskItemId
-    },
-    reach: {
-      capabilities,
-      resource_sessions: narrowResourceSessions(parent.reach.resource_sessions ?? [], capabilities)
     },
     approval: parent.approval,
     sandbox: childSandbox(parent.sandbox, request),

@@ -330,10 +330,18 @@ describe("tool result storage", () => {
 
   it("rebuilds the same tool transcript from a slim row after a restart", async () => {
     await withRig(async (rig) => {
+      const context = {
+        type: "context",
+        content_type: "status",
+        content: "Awaiting confirmation."
+      } as const
       const run = await Effect.runPromise(
         Effect.gen(function* () {
           const started = yield* startRun
-          yield* settle(identityOf(started, "large"), largeResult)
+          yield* settle(identityOf(started, "large"), {
+            ...largeResult,
+            model_content: [IMAGE, context]
+          })
           return started
         }).pipe(Effect.provide(storage(rig, { slim: true })))
       )
@@ -397,7 +405,7 @@ describe("tool result storage", () => {
           created_at: expect.any(String),
           tool_call_id: "large",
           content: largeResult.content,
-          model_content: [IMAGE]
+          model_content: [IMAGE, context]
         }
       ])
     })

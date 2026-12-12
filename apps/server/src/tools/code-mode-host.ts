@@ -11,6 +11,7 @@ import {
   type Toolset
 } from "@arden-hq/loop"
 import { Option, Schema } from "effect"
+import { SPAWN_AGENT_TOOL } from "../persistence/tools/tool-roles.js"
 
 import {
   BrowserObservationCheckpointSchema,
@@ -35,7 +36,7 @@ import {
 } from "./code-mode-result.js"
 import { summaryOf, type ServerTool } from "./define.js"
 import type { BrowserObservationRegistry } from "./run-context.js"
-import { groupOf, inputSourcesOf } from "./tool-catalog.js"
+import { groupOf, inputSourcesOf, inToolCatalog, type AgentToolCatalog } from "./tool-catalog.js"
 import { toolOutcomeError, toolRefusal } from "./tool-failure.js"
 import { toolParametersJsonSchema } from "./tool-json-schema.js"
 import { TOOL_SOURCE } from "./tool-scopes.js"
@@ -105,6 +106,7 @@ export const makeCodeModeHost = (options: {
   readonly run: ServerToolRun
   readonly tools: ReadonlyArray<ServerTool>
   readonly scope: ReadonlySet<string>
+  readonly agentModes?: AgentToolCatalog["agentModes"]
   readonly toolset: () => Toolset | undefined
   readonly hydrateResult?: (result: ToolResult) => Promise<ToolResult>
   readonly deniedTools?: () => Promise<ReadonlySet<string>>
@@ -125,7 +127,7 @@ export const makeCodeModeHost = (options: {
   const refusalFor = (tool: ServerTool) =>
     refusalReason(tool, options.scope.has(tool.definition.name))
   const isDiscoverable = (tool: ServerTool): boolean =>
-    tool.meta.invocation_only !== true && refusalFor(tool) === undefined
+    inToolCatalog(tool) && refusalFor(tool) === undefined
   const discoverable = tools.filter(isDiscoverable)
   const availableDiscoverable = async (): Promise<ReadonlyArray<ServerTool>> => {
     const denied = await options.deniedTools?.()
@@ -168,13 +170,14 @@ export const makeCodeModeHost = (options: {
       const outputSchema = outputSchemaOf(tool)
       const outputShape = outputShapeOf(tool.definition.name, outputSchema)
       const sources = inputSourcesOf(tool.definition.name)
+      const agentModes =
+        options.scope.has(SPAWN_AGENT_TOOL) && !denied?.has(SPAWN_AGENT_TOOL)
+          ? (options.agentModes?.(tool) ?? [])
+          : []
       return {
         name: tool.definition.name,
-        signature: renderToolSignature({
-          name: tool.definition.name,
-          parameters: entry.parameters,
-          ...(outputSchema === undefined ? {} : { outputSchema })
-        }),
+        agent_modes: agentModes,
+        signature: scriptSignature(tool.definition.name, entry.parameters, outputSchema),
         description: entry.description,
         input_schema: entry.parameters as Schema.Json,
         ...(sources !== undefined && sources.length > 0
@@ -222,11 +225,7 @@ export const makeCodeModeHost = (options: {
           {
             name,
             ...(record.group === undefined ? {} : { group: record.group }),
-            signature: renderToolSignature({
-              name,
-              parameters: record.entry.parameters,
-              ...(outputSchema === undefined ? {} : { outputSchema })
-            }),
+            signature: scriptSignature(name, record.entry.parameters, outputSchema),
             summary: toolSummary(record.tool, record.entry.description),
             changes_state: record.tool.meta.changes_state,
             ...(outputShape === undefined ? {} : { output_shape: outputShape })
@@ -261,11 +260,7 @@ export const makeCodeModeHost = (options: {
           return {
             name: tool.definition.name,
             group: groupOf(tool) ?? "other",
-            signature: renderToolSignature({
-              name: tool.definition.name,
-              parameters: entry.parameters,
-              ...(outputSchema === undefined ? {} : { outputSchema })
-            }),
+            signature: scriptSignature(tool.definition.name, entry.parameters, outputSchema),
             summary: toolSummary(tool, entry.description),
             changes_state: tool.meta.changes_state
           }
@@ -423,7 +418,7 @@ export const makeCodeModeHost = (options: {
   }
 }
 
-const outputSchemaOf = (tool: ServerTool): unknown => {
+const declaredOutput = (tool: ServerTool): unknown => {
   if ("outputSchema" in tool.definition && tool.definition.outputSchema !== undefined) {
     return tool.definition.outputSchema
   }
@@ -432,6 +427,35 @@ const outputSchemaOf = (tool: ServerTool): unknown => {
   }
   return undefined
 }
+
+const outputSchemaOf = (tool: ServerTool): unknown => {
+  const declared = declaredOutput(tool)
+  if (tool.meta.kind !== "mcp") return declared
+  return {
+    type: "object",
+    properties: {
+      text: { type: "string" },
+      json: {},
+      structured_content: declared ?? { type: "object" }
+    },
+    required: ["text"]
+  }
+}
+
+const scriptSignature = (
+  name: string,
+  parameters: Readonly<Record<string, unknown>>,
+  data: unknown
+): string =>
+  renderToolSignature({
+    name,
+    parameters,
+    outputSchema: {
+      type: "object",
+      properties: { content: { type: "string" }, preview: { type: "string" }, data: data ?? {} },
+      required: ["content", "preview", "data"]
+    }
+  })
 
 const toolSummary = (tool: ServerTool, description: string): string => {
   const defined = summaryOf(tool.definition)?.trim()

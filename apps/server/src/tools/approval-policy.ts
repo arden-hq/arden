@@ -65,7 +65,7 @@ export const reachOf = (input: {
         ...(live.currentScope === undefined ? [] : [live.currentScope])
       ],
       primaryScopes: [authority.reach.capabilities[0]],
-      holder: { kind: "run", actor: authority.actor },
+      actor: authority.actor,
       shellByRules: jobHoldsShell(authority, live.rules)
     }),
     unattended_scope:

@@ -10,6 +10,7 @@ import {
   type AgentEvent,
   type ChatMessage,
   type ContentBlock,
+  type HeldToolCall,
   type PendingToolCall,
   type ToolArgumentErrorCode,
   type ToolCall,
@@ -29,7 +30,6 @@ import { canRunInBackground, isToolPaused, messageId } from "../contracts/helper
 import { failedToolResult, PauseRequested, ToolExecutionError, toToolFailure } from "../errors.js"
 import {
   makeFairReadWriteLock,
-  makeSemaphore,
   type FairReadWriteLock,
   type Semaphore
 } from "../internal/concurrency.js"
@@ -226,18 +226,22 @@ const pausedEvent = (r: ResolvedCall, pause: PauseRequested): ToolPaused => ({
   detail: pause.detail ?? ""
 })
 
-export interface DispatchInput {
+export interface ToolConcurrency {
+  readonly groups: Map<string, FairReadWriteLock>
+  readonly stateChanges: Semaphore
+  readonly semaphore: Semaphore
+}
+
+export interface DispatchInput extends ToolConcurrency {
   readonly messages: ReadonlyArray<ChatMessage>
   readonly appendMessages: (...messages: ReadonlyArray<ChatMessage>) => void
   readonly calls: ReadonlyArray<PendingToolCall>
   readonly rawCalls: ReadonlyArray<ToolCall>
   readonly metas: ReadonlyMap<string, ToolMeta>
   readonly toolset: Toolset
+  readonly start?: (id: string, lock: HeldToolCall["lock"]) => boolean
   readonly beforeExecute?: () => Promise<ToolResult | undefined>
   readonly middleware: ReadonlyArray<ToolCallMiddleware>
-  readonly groups?: Map<string, FairReadWriteLock>
-  readonly stateChanges?: Semaphore
-  readonly semaphore: Semaphore
   readonly clock: () => number
   readonly signal: AbortSignal
   readonly emit: (event: AgentEvent) => Promise<void>
@@ -263,6 +267,7 @@ export interface CallSettlement {
 
 export interface BackgroundedCall {
   readonly call: PendingToolCall
+  readonly lock: HeldToolCall["lock"]
   readonly settled: Promise<CallSettlement>
 }
 
@@ -438,20 +443,38 @@ const executeCall = async (
   }
 }
 
-const executeOne = async (
-  resolved: ResolvedCall,
-  input: DispatchInput,
-  group: FairReadWriteLock,
-  stateChanges: Semaphore
-): Promise<Settlement> => {
+const groupFor = (limits: ToolConcurrency, key: string): FairReadWriteLock => {
+  const group = limits.groups.get(key) ?? makeFairReadWriteLock()
+  limits.groups.set(key, group)
+  return group
+}
+
+export const claimToolExecution = (limits: ToolConcurrency, held: HeldToolCall): void => {
+  const hold = (permit: Promise<() => void>) => {
+    void permit.then((release) => held.result.then(release, release))
+  }
+  hold(limits.semaphore.acquire())
+  hold(groupFor(limits, held.lock.group).acquire(held.lock.mode !== "read"))
+  if (held.lock.mode === "ordered_write") hold(limits.stateChanges.acquire())
+}
+
+const executeOne = async (resolved: ResolvedCall, input: DispatchInput): Promise<Settlement> => {
   const changesState = resolved.meta.changes_state === true
-  const unorder = changesState ? await stateChanges.acquire() : undefined
+  const group = resolved.meta.concurrency_group ?? resolved.call.name
+  const unorder = changesState ? await input.stateChanges.acquire() : undefined
   let unlock: (() => void) | undefined
   let release: (() => void) | undefined
   let handedOff = false
   try {
-    unlock = await group.acquire(changesState)
+    unlock = await groupFor(input, group).acquire(changesState)
     release = await input.semaphore.acquire()
+    if (
+      input.start?.(resolved.call.toolCall.id, {
+        group,
+        mode: changesState ? "ordered_write" : "read"
+      }) === false
+    )
+      return { kind: "cancelled" }
     const startedAt = input.clock()
     const bg =
       canRunInBackground(resolved.meta) && resolved.call.argumentError === undefined
@@ -485,6 +508,7 @@ const executeOne = async (
     moved()
     bg.adopt({
       call: resolved.call,
+      lock: { group, mode: changesState ? "write" : "read" },
       settled: execution.then(async (settlement): Promise<CallSettlement> => {
         if (settlement.kind !== "event") throw abortError()
         await input.emit(settlement.event)
@@ -585,8 +609,6 @@ export const dispatchToolCalls = async (input: DispatchInput): Promise<DispatchO
         await input.emit(event)
       }
     } else {
-      const groups = input.groups ?? new Map<string, FairReadWriteLock>()
-      const stateChanges = input.stateChanges ?? makeSemaphore(1)
       const settled = new EventQueue<Settlement>(Number.POSITIVE_INFINITY)
       const controller = new AbortController()
       const forwardAbort = () => controller.abort()
@@ -613,10 +635,7 @@ export const dispatchToolCalls = async (input: DispatchInput): Promise<DispatchO
       }
       try {
         for (const item of resolved) {
-          const key = item.meta.concurrency_group ?? item.call.name
-          const group = groups.get(key) ?? makeFairReadWriteLock()
-          groups.set(key, group)
-          void executeOne(item, batchInput, group, stateChanges)
+          void executeOne(item, batchInput)
             .then((s) => settled.push(s))
             .catch(() => settled.push({ kind: "cancelled" }))
         }

@@ -252,19 +252,52 @@ def _append_score(bucket: dict[str, list[float]], task: str, value: object) -> N
                 bucket.setdefault(task, []).append(float(entry))
 
 
+def harbor_outcome(directory: Path, result: dict) -> tuple[dict, dict | None]:
+    observations = directory / "agent/arden/observations"
+    usage = None
+    status = None
+    error = (result.get("exception_info") or {}).get("exception_type")
+    if observations.is_dir():
+        candidate = observations / "result.json"
+        if candidate.is_file():
+            status = json.loads(candidate.read_text()).get("status")
+        if status != "completed":
+            error = error or "IncompleteCandidate"
+        meter = observations / "usage.json"
+        if meter.is_file():
+            usage = json.loads(meter.read_text())
+    verifier = result.get("verifier_result")
+    rewards = verifier.get("rewards") if isinstance(verifier, dict) else None
+    if not isinstance(rewards, dict):
+        rewards = {}
+    grade = rewards.get("reward", rewards.get("overall_score"))
+    if grade is None and len(rewards) == 1:
+        grade = next(iter(rewards.values()))
+    execution = status or "unknown"
+    if error:
+        execution = "error"
+    elif usage and any(
+        usage.get(key)
+        for key in ("budgetExhausted", "agentWrapUps", "agentLaunchesRefused", "agentRequestsRefused")
+    ):
+        execution = "limited"
+    return {
+        "execution": execution,
+        "verifier_reward": grade,
+        "reward": None if error else grade,
+        "error": error,
+    }, usage
+
+
 def load_scores(source: Path) -> dict[str, list[float]]:
     scores: dict[str, list[float]] = {}
     if source.is_dir():
         for result_file in sorted(source.rglob("result.json")):
             data = json.loads(result_file.read_text())
             task = str(data.get("task_name") or data.get("id") or result_file.parent.name)
-            verifier = data.get("verifier_result") or {}
-            rewards = verifier.get("rewards") if isinstance(verifier, dict) else None
-            if isinstance(rewards, dict) and rewards:
-                value = rewards.get("reward", rewards.get("overall_score"))
-                if value is None and len(rewards) == 1:
-                    value = next(iter(rewards.values()))
-                _append_score(scores, task, value)
+            if "verifier_result" in data and ("trial_name" in data or data["verifier_result"]):
+                outcome, _ = harbor_outcome(result_file.parent, data)
+                _append_score(scores, task, outcome["reward"])
             elif "score" in data:
                 _append_score(scores, task, data["score"])
         return scores

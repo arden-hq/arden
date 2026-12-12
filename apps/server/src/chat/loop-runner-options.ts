@@ -5,9 +5,9 @@ import type {
   AgentOutputOptions,
   CompletionResponse,
   ImageInput,
-  ModelProvider,
   ModelProviderRequest,
-  ToolMeta
+  ToolMeta,
+  Toolset
 } from "@arden-hq/loop"
 import type { GlobalInstructionSnapshot } from "../context/global-instructions.js"
 import type {
@@ -17,13 +17,9 @@ import type {
 import type { RuntimeContext } from "../context/runtime-update.js"
 import type { LocalTargetKind } from "../execution/local-target.js"
 import type { ModelDefinition } from "../models/host.js"
+import type { SessionModelProvider } from "../models/provider.js"
 import type { AutomationId } from "../persistence/automations/model.js"
-import type {
-  ChatRunnerInput,
-  ChatRunnerMessage,
-  RunToolset,
-  ServerToolRun
-} from "./runner-contract.js"
+import type { ChatRunnerInput, ChatRunnerMessage, ServerToolRun } from "./runner-contract.js"
 
 export interface CompletedModelRequest {
   readonly sessionId: string
@@ -72,10 +68,10 @@ export type LoopChatCompactionResult =
   | { readonly kind: typeof LOOP_COMPACTION_RESULT.retryableError }
 
 export interface LoopChatRunnerOptions {
-  readonly provider: ModelProvider
+  readonly provider: SessionModelProvider
   readonly onRequestComplete?: (input: CompletedModelRequest) => void
   readonly toolset:
-    | RunToolset
+    | Toolset
     | ((input: {
         readonly sessionId: string
         readonly runId: string
@@ -92,7 +88,7 @@ export interface LoopChatRunnerOptions {
         readonly declareEffectTarget: ChatRunnerInput["tools"]["declareEffectTarget"]
         readonly modelUsage: NonNullable<ServerToolRun["modelUsage"]>
         readonly imageInput?: ImageInput
-      }) => RunToolset | PromiseLike<RunToolset>)
+      }) => Toolset | PromiseLike<Toolset>)
   readonly config?: Omit<
     AgentConfigInput,
     "model" | "reasoningEffort" | "serviceTier" | "toolCallMiddlewares" | "mintMessageId"

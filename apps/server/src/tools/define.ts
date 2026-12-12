@@ -11,7 +11,11 @@ import {
   type ToolResultOutput
 } from "@arden-hq/loop"
 import type { ApprovalPresentationDraft } from "../persistence/tools/approval-draft.js"
-import { TOOL_APPROVAL_ALTERNATIVE, ToolKindSchema } from "@arden-hq/protocol/chat"
+import {
+  CHANGE_ENTRY_OUTCOME,
+  TOOL_APPROVAL_ALTERNATIVE,
+  ToolKindSchema
+} from "@arden-hq/protocol/chat"
 import { ToolDisplaySchema } from "@arden-hq/protocol/effect/tools"
 import { Effect, Option, Predicate, Schema } from "effect"
 
@@ -31,11 +35,17 @@ import {
   MAX_CALL_TARGETS,
   TOOL_EFFECT,
   ToolEffectSchema,
+  UNCONFIRMED_CHANGE_GUIDANCE,
   type CallEffectLedger,
   type CallEffects,
   type EffectTarget
 } from "../execution/tool-effect.js"
-import { mutationReceiptHost, readMutationReceipt } from "../persistence/tools/mutation-receipt.js"
+import {
+  mutationOperationId,
+  mutationReceiptHost,
+  readOperationReceipt,
+  type MakeMutationReceiptInput
+} from "../persistence/tools/mutation-receipt.js"
 
 export const TOOL_REQUIREMENT = { boundary: "boundary" } as const
 const opt = Schema.optionalKey
@@ -123,6 +133,7 @@ export interface ServerToolDefinition<S extends StandardSchemaV1> extends Omit<
 > {
   readonly summary?: string
   readonly discovery?: ToolDiscovery
+  readonly outputSchema?: Readonly<Record<string, unknown>>
   readonly execute: (
     input: StandardSchemaV1.InferOutput<S>,
     ctx: ToolContext<ServerRunContext>,
@@ -336,12 +347,8 @@ const withReceipt = async (
   linked: ReadonlyMap<string, EffectTarget>
 ): Promise<ToolResultOutput> => {
   const identity = { runId: ctx.run.runId, toolCallId: ctx.toolCallId }
-  const receipt = (settled: "succeeded" | "threw") =>
-    mutationReceiptHost({
-      identity,
-      outcome: ledger.outcome(settled).outcome,
-      resource: { kind: "none" }
-    })
+  const receipt = (outcome: MakeMutationReceiptInput["outcome"]) =>
+    mutationReceiptHost({ identity, outcome, resource: { kind: "none" } })
   try {
     const output = await executed
     const original = typeof output === "string" ? { result: output } : output
@@ -375,8 +382,22 @@ const withReceipt = async (
               ]
             }
           }
-    if (readMutationReceipt(value.host) !== undefined) return value
-    return { ...value, host: { ...value.host, ...receipt("succeeded") } }
+    const supplied = readOperationReceipt(value.host, mutationOperationId(identity))
+    const outcome = supplied?.outcome ?? ledger.outcome("succeeded").outcome
+    const result =
+      supplied === undefined ? { ...value, host: { ...value.host, ...receipt(outcome) } } : value
+    if (outcome !== CHANGE_ENTRY_OUTCOME.unconfirmed) return result
+    return {
+      ...result,
+      model_content: [
+        ...(result.model_content ?? []),
+        {
+          type: "context",
+          content_type: "unconfirmed_change",
+          content: UNCONFIRMED_CHANGE_GUIDANCE
+        }
+      ]
+    }
   } catch (cause) {
     if (cause instanceof PauseRequested || ctx.signal.aborted) throw cause
     const failure = toToolFailure(cause)
@@ -385,7 +406,7 @@ const withReceipt = async (
       ...(failure.preview === undefined ? {} : { preview: failure.preview }),
       retryable: failure.retryable ?? (cause instanceof ToolExecutionError ? false : null),
       diagnosticRef: failure.diagnosticRef ?? `tool-call:${ctx.toolCallId}`,
-      host: { ...failure.host, ...receipt("threw") }
+      host: { ...failure.host, ...receipt(ledger.outcome("threw").outcome) }
     })
   }
 }

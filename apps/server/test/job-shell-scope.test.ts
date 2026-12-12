@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { expect, it } from "vitest"
+import { ACTOR } from "../src/execution/authority.js"
 import { defineServerTool, type ServerTool } from "../src/tools/define.js"
 import { scopedRunToolNames, scopedToolNames } from "../src/tools/tool-scopes.js"
 
@@ -24,7 +25,7 @@ const tool = (name: string, source: string, action: "read" | "write"): ServerToo
 
 const tools = [tool("wiki_read", "_wiki", "read"), tool("exec_command", "_shell", "write")]
 const scopes = scopedToolNames(tools)
-const holder = { kind: "tree" } as const
+const holder = { kind: ACTOR.unrecorded } as const
 
 it("adds the shell to a job's scope only when its rules give it", () => {
   const names = (shellByRules: boolean, intersections: Array<"worker">) => [

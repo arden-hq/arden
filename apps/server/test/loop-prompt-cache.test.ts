@@ -204,14 +204,12 @@ describe("loop prompt-cache stability", () => {
       },
       toolset: {
         ...emptyToolset,
-        runScope: new Set(["wiki_read_page", "skill"]),
         entries: () => [
           {
             description: "Read page",
             parameters: {},
             meta: { name: "wiki_read_page", deferred: true, group: "knowledge" }
           },
-          { description: "Parent only", parameters: {}, meta: { name: "app_open" } },
           {
             description: "Unsupported hosted",
             parameters: {},
@@ -230,6 +228,8 @@ describe("loop prompt-cache stability", () => {
       runner(makeRunnerInput({ messages: [{ role: ROLE.user, message_id: "u-1", content: "Hi" }] }))
     )
     expect(snapshots).toEqual([new Set(["wiki_read_page"])])
+    const tools = [...(requests[0]?.tools ?? []), ...(requests[0]?.deferredTools ?? [])]
+    expect(tools.map((tool) => tool.name)).toEqual(["wiki_read_page"])
     const prompt = requests[0]?.messages.find((message) => message.role === ROLE.system)?.content
     expect(prompt).toContain("wiki_read_page")
     expect(prompt).toContain("Trust boundary")

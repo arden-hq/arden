@@ -272,6 +272,17 @@ export const mutationReceiptHost = (
 })
 export const readMutationReceipt = (host: unknown): MutationReceiptV1 | undefined =>
   Predicate.isObject(host) ? Option.getOrUndefined(decodeReceipt(host.mutation_receipt)) : undefined
+
+export const readOperationReceipt = (
+  host: unknown,
+  operationId: string
+): MutationReceiptV1 | undefined => {
+  const receipt = readMutationReceipt(host)
+  return receipt?.operation_id === operationId && receipt.receipt_ref === operationId
+    ? receipt
+    : undefined
+}
+
 export const attachMutationReceipt = (
   result: ToolResult,
   input: MakeMutationReceiptInput
@@ -290,9 +301,7 @@ export const ensureMutationReceipt = (
   identity: MutationOperationIdentity,
   result: ToolResult
 ): ToolResult => {
-  const op = mutationOperationId(identity)
-  const receipt = readMutationReceipt(result.host)
-  if (receipt?.operation_id === op && receipt.receipt_ref === op) return result
+  if (readOperationReceipt(result.host, mutationOperationId(identity)) !== undefined) return result
   const notRun =
     result.host?.["not_run"] === NOT_RUN_HOST.not_run ||
     result.host?.["not_run"] === DIRECTION_REVIEW_HOST.not_run

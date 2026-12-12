@@ -52,6 +52,7 @@ import { ownerDataDirectory } from "../config/service.js"
 import { LOCAL_ACCESS_HOST, type LocalAccess } from "../http/middleware/local-only.js"
 import { mcpSource } from "../mcp/naming.js"
 import type { ModelHost } from "../models/host.js"
+import type { RequestActor, SessionModelProvider } from "../models/provider.js"
 import { cliAccessPath, publishCliAccess, withdrawCliAccess } from "../runtime/cli-access.js"
 import {
   ALL_TOOLS_PROFILE,
@@ -61,10 +62,10 @@ import {
   type ToolProfile
 } from "../tools/tool-profile.js"
 import { modelsFor } from "./models.js"
+import { makeRequestBudget, type PrepareRequest, type RequestUsage } from "./request-budget.js"
 import { SettingsError, type Settings } from "./settings.js"
 
-interface Usage {
-  modelRequests: number
+interface Usage extends RequestUsage {
   promptTokens: number
   completionTokens: number
   cacheReadTokens: number
@@ -84,6 +85,13 @@ const readUsage = (file: string): Usage => {
     const v = parseJsonText(readFileSync(file, "utf8")) as Partial<Record<keyof Usage, unknown>>
     return {
       modelRequests: count(v.modelRequests),
+      ...(v.agentWrapUps === undefined ? {} : { agentWrapUps: count(v.agentWrapUps) }),
+      ...(v.agentLaunchesRefused === undefined
+        ? {}
+        : { agentLaunchesRefused: count(v.agentLaunchesRefused) }),
+      ...(v.agentRequestsRefused === undefined
+        ? {}
+        : { agentRequestsRefused: count(v.agentRequestsRefused) }),
       promptTokens: count(v.promptTokens),
       completionTokens: count(v.completionTokens),
       cacheReadTokens: count(v.cacheReadTokens),
@@ -120,11 +128,21 @@ export interface MeterOptions {
   readonly toolSearch: boolean | undefined
 }
 
-export const meteredProvider = (provider: ModelProvider, options: MeterOptions): ModelProvider => {
+export const meteredProvider = (
+  provider: ModelProvider,
+  options: MeterOptions
+): SessionModelProvider => {
   const usage = readUsage(options.file)
   const save = (): void => writeAtomicSync(options.file, `${JSON.stringify(usage, null, 2)}\n`)
   save()
-  const metered = (stream: ModelProvider["stream"]): ModelProvider["stream"] =>
+  const budget =
+    options.maxModelRequests === undefined
+      ? undefined
+      : makeRequestBudget(options.maxModelRequests, usage, save)
+  const metered = (
+    stream: ModelProvider["stream"],
+    prepare: PrepareRequest | undefined
+  ): ModelProvider["stream"] =>
     async function* (request) {
       if (
         options.maxModelRequests !== undefined &&
@@ -134,10 +152,11 @@ export const meteredProvider = (provider: ModelProvider, options: MeterOptions):
         save()
         throw new Error(REQUEST_LIMIT_REACHED)
       }
+      const prepared = prepare?.(request) ?? request
       usage.modelRequests += 1
       let accounted = false
       try {
-        for await (const item of await stream(request)) {
+        for await (const item of await stream(prepared)) {
           if (typeof item === "object" && item !== null && "usage" in item) {
             accounted = true
             const used = item.usage as Record<string, unknown>
@@ -158,29 +177,35 @@ export const meteredProvider = (provider: ModelProvider, options: MeterOptions):
       }
     }
   const { capabilities, openSession } = provider
-  return {
-    protocolVersion: MODEL_PROVIDER_PROTOCOL,
-    ...(capabilities === undefined
-      ? {}
-      : {
-          capabilities: async (model: string) => {
-            const own = await capabilities(model)
-            return options.toolSearch === false ? { ...own, toolSearch: "none" as const } : own
-          }
-        }),
-    ...(openSession === undefined
-      ? {}
-      : {
-          openSession: async () => {
-            const session = await openSession()
-            return {
-              stream: metered((request) => session.stream(request)),
-              close: () => session.close()
+  const forRun = (actor?: RequestActor): ModelProvider => {
+    const prepare = budget?.prepareFor(actor)
+    return {
+      protocolVersion: MODEL_PROVIDER_PROTOCOL,
+      ...(capabilities === undefined
+        ? {}
+        : {
+            capabilities: async (model: string) => {
+              const own = await capabilities(model)
+              return options.toolSearch === false ? { ...own, toolSearch: "none" as const } : own
             }
-          }
-        }),
-    stream: metered((request) => provider.stream(request))
+          }),
+      ...(openSession === undefined
+        ? {}
+        : {
+            openSession: async () => {
+              const session = await openSession()
+              return {
+                stream: metered((request) => session.stream(request), prepare),
+                close: () => session.close()
+              }
+            }
+          }),
+      stream: metered((request) => provider.stream(request), prepare)
+    }
   }
+  return budget === undefined
+    ? forRun()
+    : { ...forRun(), requestBudget: { forRun, reserveAgent: budget.reserveAgent } }
 }
 
 export type ToolSettings = Pick<Settings, "tools" | "blockedTools" | "mcpServers">

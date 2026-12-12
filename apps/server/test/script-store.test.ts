@@ -98,6 +98,30 @@ const results = (sql: Sql) =>
   )
 
 describe("a script store", () => {
+  it("delivers the same warning for a detached script and preserves its original value", async () => {
+    const result = await withStore((store, sql) =>
+      Effect.gen(function* () {
+        yield* store.create(origin)
+        const record = yield* store.settle({
+          ref: origin.ref,
+          attempt: 1,
+          settlement: {
+            status: "succeeded",
+            value: "done",
+            error: null,
+            sourceRefs: [],
+            changeNote: "Check the service response."
+          }
+        })
+        return { status: record?.status, messages: yield* results(sql) }
+      })
+    )
+    expect(result).toEqual({
+      status: "succeeded",
+      messages: [["Check the service response.\n\ndone", 1, "succeeded"]]
+    })
+  })
+
   it("starts a script running and replays the same start without a new version", async () => {
     const result = await withStore((store) =>
       Effect.gen(function* () {

@@ -14,7 +14,7 @@ import {
   boundedLabel,
   boundedPlace,
   mutationOperationId,
-  readMutationReceipt,
+  readOperationReceipt,
   receiptResources,
   type ListedResource,
   type MutationOperationIdentity
@@ -115,8 +115,7 @@ export const projectChangeEvidence = (input: {
   readonly targets: ReadonlyArray<CallTarget>
 }): ChangeEvidence => {
   const op = mutationOperationId(input.identity)
-  const cand = readMutationReceipt(input.host)
-  const receipt = cand?.operation_id === op && cand.receipt_ref === op ? cand : undefined
+  const receipt = readOperationReceipt(input.host, op)
   const outcome = receipt?.outcome ?? "unknown"
   const entries: Array<ChangeEntry> = [
     ...input.entries,

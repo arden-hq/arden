@@ -1,5 +1,5 @@
 import { ToolExecutionError, type ToolApprovalContext, type ToolResult } from "@arden-hq/loop"
-import { AGENT_MODE, type ChatApprovalMode } from "@arden-hq/protocol/chat"
+import { AGENT_MODE, type AgentMode, type ChatApprovalMode } from "@arden-hq/protocol/chat"
 import { AgentModeSchema, PersistedChildAgentMetadataSchema } from "@arden-hq/protocol/effect/chat"
 import { DECISION_WORD } from "@arden-hq/protocol/permissions"
 import { INTERACTION_KIND, INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary"
@@ -24,6 +24,7 @@ import { STORE_REASON } from "../persistence/errors.js"
 import { WorkStore } from "../persistence/work/store.js"
 import { SPAWN_AGENT_TOOL } from "../persistence/tools/tool-roles.js"
 import { DataRoot } from "../runtime/data-root.js"
+import { RequiredAgentTools } from "../workflows/runtime/contract.js"
 import type { CodeAgentWorkspace } from "../sessions/agent-mode.js"
 import { chatHref, chatRefOf } from "../sessions/chat-href.js"
 import {
@@ -40,6 +41,7 @@ import {
 } from "./define.js"
 import { folderGrantFor, grantData, type FolderGrant } from "./folder-grant.js"
 import type { ServerRunContext } from "./run-context.js"
+import type { AgentToolModel } from "./tool-catalog.js"
 import { toolFailure, toolFault, toolRefusal } from "./tool-failure.js"
 import {
   approvalCard,
@@ -56,6 +58,10 @@ import {
 } from "./tool-kit.js"
 
 const ParametersSchema = Schema.Struct({
+  required_tools: optDesc(
+    RequiredAgentTools,
+    "Tool names the task requires. Arden checks the child's scope before starting it. Actions still need their usual permissions."
+  ),
   output_schema: optDesc(
     JsonObjectSchema,
     "JSON Schema for the child's final answer. Set when code or another agent must consume JSON fields; uses native structured output. Omit for a prose answer; never rely on reply text merely prompted to look like JSON."
@@ -85,7 +91,7 @@ const ParametersSchema = Schema.Struct({
   ),
   mode: AgentModeSchema.annotate({
     description:
-      "research is read-only; code writes and tests code in one Local folder (reads the machine except secrets, writes only there, no network or host access without approval); work performs other authorized one-off actions with inherited permissions."
+      "Research reads evidence without shell access or Code Mode. Code writes and tests in one Local folder with working_directory. Work handles other authorized actions with inherited permissions."
   }),
   working_directory: optStr(
     "Directory the code agent works in. Required when mode is code. A directory outside the Space's attached folders asks for approval unless this run uses Never ask.",
@@ -115,6 +121,22 @@ const ResultSchema = Schema.Struct({
 })
 
 type SpawnAgentInput = (typeof ParametersSchema)["Type"]
+
+export const checkAgentTools = async (
+  run: Pick<ServerRunContext, "agentTools">,
+  mode: AgentMode,
+  required: ReadonlyArray<string> | undefined,
+  model: AgentToolModel
+): Promise<void> => {
+  if (required === undefined || required.length === 0) return
+  const available = await run.agentTools({ mode, required, model })
+  const missing = required.filter((name) => !available.has(name))
+  if (missing.length > 0)
+    throw toolRefusal(
+      `A ${mode} agent cannot use ${missing.join(", ")} here. Prepare the input yourself or choose a mode authorized for the task.`,
+      "Required tools unavailable"
+    )
+}
 
 interface ResolvedWorkspace {
   readonly workspace: CodeAgentWorkspace
@@ -276,6 +298,28 @@ export const spawnAgentTools = Effect.gen(function* () {
     rules: yield* PermissionRules,
     dataDir: (yield* DataRoot).dir
   }
+  const prepareModel = async (
+    input: SpawnAgentInput,
+    ctx: { readonly run: ServerRunContext; readonly signal: AbortSignal }
+  ) => {
+    await validateRequestedModel(services.models, input, ctx.signal)
+    const background =
+      input.mode === AGENT_MODE.research && input.model === undefined && input.fork_context !== true
+        ? (await runEffect(services.modelSettings.snapshot(), ctx.signal)).effective.roles
+            .background
+        : undefined
+    const defaultModel =
+      background === undefined || background.modelId === null
+        ? undefined
+        : { model: background.modelId, reasoningEffort: background.reasoningEffort }
+    await checkAgentTools(
+      ctx.run,
+      input.mode,
+      input.required_tools,
+      input.model ?? defaultModel?.model ?? { from: "parent" }
+    )
+    return defaultModel
+  }
   return [
     defineServerTool({
       name: SPAWN_AGENT_TOOL,
@@ -286,7 +330,7 @@ export const spawnAgentTools = Effect.gen(function* () {
       parameters: Schema.toStandardSchemaV1(ParametersSchema),
       metadata: SPAWN_METADATA,
       approvalRequirement: async (input, ctx) => {
-        await validateRequestedModel(services.models, input, ctx.signal)
+        await prepareModel(input, ctx)
         const resolved = await resolveWorkspace(services, input, ctx)
         return resolved?.expandsAccess === true ? workspacePrompt(resolved) : undefined
       },
@@ -300,6 +344,7 @@ export const spawnAgentTools = Effect.gen(function* () {
           : workspacePrompt(resolved)
       },
       execute: async (input, ctx) => {
+        const defaultModel = await prepareModel(input, ctx)
         if (input.output_schema !== undefined) {
           const route = services.provider.current()
           const problem =
@@ -308,20 +353,8 @@ export const spawnAgentTools = Effect.gen(function* () {
               : outputSchemaProblem(input.output_schema, route.structuredOutputDialect)
           if (problem !== undefined) throw toolRefusal(problem, "Agent output schema unsupported")
         }
-        await validateRequestedModel(services.models, input, ctx.signal)
         const resolved = await resolveWorkspace(services, input, ctx)
         if (resolved !== null) verifyApproval(resolved, ctx.approval, ctx.run.approvalMode)
-        const background =
-          input.mode === AGENT_MODE.research &&
-          input.model === undefined &&
-          input.fork_context !== true
-            ? (await runEffect(services.modelSettings.snapshot(), ctx.signal)).effective.roles
-                .background
-            : undefined
-        const defaultModel =
-          background === undefined || background.modelId === null
-            ? undefined
-            : { model: background.modelId, reasoningEffort: background.reasoningEffort }
         const task =
           input.task_ref === undefined
             ? undefined

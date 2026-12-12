@@ -14,6 +14,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js"
 import { Effect, Schema } from "effect"
 
 import type { EffectTarget } from "../execution/tool-effect.js"
+import { bodyFields } from "../tools/code-mode-result.js"
 import {
   defineServerTool,
   type ServerApprovalPrompt,
@@ -277,16 +278,12 @@ const projectResult = (binding: McpToolBinding, result: CallToolResult) => {
   else if (omittedMedia.length > 0) content = omittedMedia.join("\n")
   else if (structured !== undefined) content = structured.text
 
-  const structuredUsedAsContent =
-    text.length === 0 && fallback.length === 0 && structured !== undefined
   return {
     content,
     data: {
       mcp_sources: sourceRefs,
       ...(omittedSourceRefs === 0 ? {} : { omitted_source_refs: omittedSourceRefs }),
-      ...(structured === undefined || structuredUsedAsContent
-        ? {}
-        : { structured_content: structured.value }),
+      ...(structured === undefined ? {} : { structured_content: structured.value }),
       ...(metadata === undefined ? {} : { metadata: metadata.value })
     },
     modelContent,
@@ -362,6 +359,7 @@ export const makeMcpTool = ({
       : `[MCP ${binding.serverName}] ${binding.description}`,
     parameters,
     parameterJsonSchema: binding.inputSchema,
+    ...(binding.outputSchema === undefined ? {} : { outputSchema: binding.outputSchema }),
     metadata: {
       display_name: bundled
         ? (binding.title ?? binding.remoteName)
@@ -383,11 +381,13 @@ export const makeMcpTool = ({
     },
     approvalPrompt: (input) => mcpApprovalPrompt(binding, cardTitle, preview, input),
     execute: async (input, ctx, effects) => {
-      const named = binding.readOnly ? undefined : mcpEffectTarget(binding, input)
-      const target = binding.readOnly
-        ? undefined
-        : (named ?? { source: mcpSource(binding.serverName), objectId: ctx.toolCallId })
-      if (target !== undefined) await effects.target(target)
+      if (!binding.readOnly) {
+        const target = mcpEffectTarget(binding, input) ?? {
+          source: mcpSource(binding.serverName),
+          objectId: ctx.toolCallId
+        }
+        await effects.target({ ...target, title: `${upperFirst(binding.serverName)}: ${words}` })
+      }
       try {
         const result = await connections.call({
           serverName: binding.serverName,
@@ -415,20 +415,6 @@ export const makeMcpTool = ({
             })
         })
         if (result.isError === true) effects.failed()
-        else effects.applied()
-        if (target !== undefined && result.isError !== true) {
-          const link = result.content.find((b) => b.type === "resource_link")
-          const linked =
-            link !== undefined && link.uri.length <= 8_192
-              ? {
-                  source: named?.source ?? mcpSource(binding.serverName),
-                  objectId: named?.objectId ?? link.uri,
-                  title: link.title ?? link.name,
-                  ...(/^https?:\/\//iu.test(link.uri) ? { href: link.uri } : {})
-                }
-              : { ...target, title: `${upperFirst(binding.serverName)}: ${words}` }
-          await effects.created(linked)
-        }
         const projected = projectResult(binding, result)
         if (result.isError === true) {
           throw toolRefusal(
@@ -436,6 +422,7 @@ export const makeMcpTool = ({
             `${binding.title ?? binding.remoteName} failed`
           )
         }
+        ctx.run.codeMode.scriptFields(ctx.toolCallId, () => bodyFields(projected.content))
         return {
           result: projected.content,
           preview: projected.content.slice(0, 100) || "Empty result",
@@ -457,6 +444,7 @@ const bindingKey = (binding: McpToolBinding): string =>
       binding.title,
       binding.description,
       binding.inputSchema,
+      binding.outputContract,
       binding.defaultApproval,
       binding.readOnly,
       binding.destructive,

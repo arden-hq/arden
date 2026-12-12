@@ -11,7 +11,11 @@ import {
 } from "../persistence/scripts/saved-store.js"
 import { ToolExecutionError } from "@arden-hq/loop"
 import type { ScriptAgentObserver, ScriptAgentRequest } from "./runtime/contract.js"
-import { SCRIPT_OUTCOME_STATUS, type ScriptOutcome } from "./runtime/script-outcome.js"
+import {
+  SCRIPT_OUTCOME_STATUS,
+  withScriptEffects,
+  type ScriptOutcome
+} from "./runtime/script-outcome.js"
 import {
   ScriptLaunchBudgetError,
   executeScript,
@@ -212,11 +216,15 @@ export const flushStateLedgerOnOutcome = async (
   } catch (cause: unknown) {
     return {
       status: SCRIPT_OUTCOME_STATUS.failed,
-      error: {
-        code: "internal",
-        message: errorMessage(cause, "Failed to commit script state"),
-        retryable: true
-      },
+      error: withScriptEffects(
+        {
+          code: "internal",
+          message: errorMessage(cause, "Failed to commit script state"),
+          retryable: true
+        },
+        outcome.tools
+      ),
+      tools: outcome.tools,
       calls: outcome.calls,
       logs: outcome.logs,
       phases: outcome.phases,
@@ -304,11 +312,13 @@ export const makeSubScriptRunner = (input: {
     )
 
     await recordSavedScriptOutcome(input.savedScripts, child.slug, childOutcome)
-    if (childOutcome.status !== SCRIPT_OUTCOME_STATUS.completed) {
-      throw new Error(
-        `Sub-script "${child.slug}@v${child.version}" failed: ${childOutcome.error.message}`
-      )
+    if (childOutcome.status === SCRIPT_OUTCOME_STATUS.completed) return childOutcome
+    return {
+      ...childOutcome,
+      error: {
+        ...childOutcome.error,
+        message: `Sub-script "${child.slug}@v${child.version}" failed: ${childOutcome.error.message}`
+      }
     }
-    return childOutcome.value
   }
 }

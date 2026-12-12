@@ -102,7 +102,12 @@ saved with the result), starts the server as its own process with
 would. The server applies the settings before the first prompt
 (`apps/server/src/serve/settings.ts` lists every field). It also counts the
 trial's model requests and tokens into `usage.json` and stops the trial at the
-profile's `maxModelRequests`. The evidence is saved next to the result:
+profile's `maxModelRequests`. Child agents share the limit. The server keeps
+up to three requests for progress, review and delivery and asks active workers
+for their findings before the limit. `agentWrapUps` counts those requests.
+`agentLaunchesRefused` counts agents declined before launch.
+`agentRequestsRefused` counts worker requests blocked to protect delivery.
+The evidence is saved next to the result.
 
 - **Tools.** A configured server filters its tool registry directly from the
   profile's `tools` (allow-list plus configured MCP servers) or `blockedTools`
@@ -290,8 +295,12 @@ default to `openai/gpt-4o-mini`), pass `--yes` so Harbor does not stop to confir
 
 Per-trial reward, tokens, dollars and seconds (prices in $ per million
 `input`, `cached_input`, `output` tokens).
-`reward_mean` is over graded trials only; `reward_mean_ungraded_as_zero`
-counts a trial with no reward (an error or a timeout) as zero:
+`verifier_reward` records the original grade, even if only some files were saved.
+An agent error or timeout leaves `reward` empty and keeps the trial out of
+paired comparisons. A completed trial that hit a worker limit keeps its grade
+and shows `execution: limited`. Check coverage before reusing its files.
+`reward_mean` covers graded trials. `reward_mean_ungraded_as_zero` counts
+ungraded trials as zero.
 
 ```bash
 python3 benchmarks/cli.py harbor-report --jobs-dir benchmarks/results/wildclaw --prices prices.json

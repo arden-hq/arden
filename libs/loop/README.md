@@ -82,10 +82,10 @@ A call that is still running after its budget moves to the background:
 
 Rules:
 
-- `metadata.background: true` starts a tool in the background at once. Use it for lookups the model must not wait for. Do not add a per-tool flag for slow tools.
+- `metadata.background: true` schedules a tool in the background. Use it for lookups the model can continue without. Do not add a per-tool flag for slow tools.
 - Three kinds of tool never move. Hosted tools run at the provider. Turn-ending tools must stand alone. Tools that already return a job handle (a child agent, a workflow, a detached process) declare `metadata.detached: true`. `createTool` refuses `background` on all three.
 - State-changing calls (`changes_state`) share one run-wide queue. They start one at a time, in the order the model asked for them. A call holds the queue until it settles or moves to the background. A moved call keeps its concurrency-group lock until it really settles.
-- At most `maxToolConcurrency` background calls can wait for delivery. Extra calls get a retryable error and do not start.
+- Background and foreground tools share `maxToolConcurrency` execution permits. Accepted calls wait for a permit and recheck pending input before execution. Finished calls release their permits immediately, even while their results await delivery.
 - Before each model request, the loop waits up to `backgroundGraceMs` (default 1000) for calls it just launched. A quick call then delivers its result in that request.
 - A pause does not cancel background calls. The loop hands them to `hooks.holdBackgroundCalls`. A resumed run asks `hooks.claimBackgroundCalls` for the calls still alive in the process. Calls lost to a restart go to `recoverToolCalls`.
 - Cancel or stop aborts all background calls. A new message never cancels one.
@@ -109,7 +109,7 @@ One implementation per concern, in the kit, so every adapter behaves the same:
 
 - `streamSse` is the connection loop: auth headers per attempt, one forced refresh on a 401 before anything was emitted, the error body read into the failure, the idle timeout, and the bounded retry announced by `ProviderStreamRetry`. An adapter supplies the URL, the body and an event mapper.
 - `classifyRejection` maps a refusal to a `ProviderErrorCode`. It holds the one table of context-overflow and model-unavailable wordings for every server we talk to. An overflow is decided by a structured class first, then HTTP 413, then the server's own message on a 400; a status that names its class (auth, throttle, unavailable) is never an overflow by prose. A router's relayed upstream error (OpenRouter's `metadata.raw`) is parsed as that upstream's own error body, and only its code and message field are read.
-- `projectToolHistory` turns stored tool messages into what a wire carries: a late result becomes context, media becomes a message. Run it before `orderToolHistory`.
+- `projectToolHistory` turns a late tool result into context and media into a message. Before a completion rendered as text, it adds a separate developer message naming only the source type. The result stays in the user channel. Native agent messages already carry their own origin. Run this projection before `orderToolHistory`.
 - `orderToolHistory` puts each tool output right after its call, holds context back while calls are pending, and closes an interrupted call with a "not recorded" output.
 - `contextBlockText` is how a `context` block reads to a model on any wire.
 - `reportedCost` reads the spend a response's usage reports, in US dollars, in OpenRouter's shape (`cost`, plus the upstream bill for a key of the person's own). It goes on `Usage.cost`, never computed from a price table. A total is the sum of every response's cost, and undefined as soon as one response reported none (llama.cpp and Codex report none), so a reported total is the whole spend and a reported 0 stays apart from "not reported".

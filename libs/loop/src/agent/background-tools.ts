@@ -28,14 +28,13 @@ import type { Run, StepView } from "./run.js"
 import { admitToolCalls, hookCall, loadDeferredCalls } from "./support.js"
 
 type JobState =
-  | { readonly kind: "running" }
+  | { readonly kind: "pending"; readonly held: HeldToolCall | undefined }
   | { readonly kind: "settled"; readonly outcome: CallSettlement }
   | { readonly kind: "failed"; readonly cause: unknown }
 
 interface BackgroundJob {
   readonly settled: Promise<void>
   readonly graceUntil: number
-  readonly held: HeldToolCall
   state: JobState
 }
 
@@ -44,14 +43,6 @@ interface BackgroundLaunch {
   readonly metas: ReadonlyMap<string, ToolMeta>
   readonly recovered?: ReadonlyMap<string, Required<ToolResult>>
   readonly claimed?: ReadonlyMap<string, HeldToolCall>
-}
-
-const capacityRejection: ToolResult = {
-  content:
-    "Background tool capacity is full. This call was not started. Wait for a pending tool result before retrying.",
-  preview: "Background capacity reached",
-  is_error: true,
-  retryable: true
 }
 
 export const isBackgroundCall = (
@@ -66,77 +57,73 @@ export const isBackgroundCall = (
 
 export class BackgroundTools {
   private readonly jobs = new Map<string, BackgroundJob>()
-  private replay: { readonly input: BackgroundLaunch; next: number } | undefined
-
   constructor(
     private readonly options: {
       readonly history: HistoryBuffer
       readonly signal: AbortSignal
       readonly clock: () => number
       readonly graceMs: number
-      readonly capacity: number
       readonly checkpoint: () => Promise<void>
       readonly stop: () => void
       readonly execute: (input: {
         readonly call: PendingToolCall
         readonly messages: ReadonlyArray<ChatMessage>
-        readonly appendMessages?: (...messages: ReadonlyArray<ChatMessage>) => void
+        readonly appendMessages: (...messages: ReadonlyArray<ChatMessage>) => void
         readonly metas: ReadonlyMap<string, ToolMeta>
-        readonly recovered?: Required<ToolResult>
-        readonly rejection?: ToolResult
+        readonly recovered: Promise<Required<ToolResult> | undefined>
       }) => Promise<DispatchOutput>
     }
   ) {}
 
   get pending(): boolean {
-    return this.jobs.size > 0 || this.replay !== undefined
+    return this.jobs.size > 0
   }
 
-  running(): ReadonlyArray<HeldToolCall> {
-    return [...this.jobs.values()].flatMap((job) =>
-      job.state.kind === "running" ? [job.held] : []
-    )
-  }
-
-  async launch(input: BackgroundLaunch): Promise<DispatchOutput> {
-    if (input.recovered !== undefined) {
-      this.replay = { input, next: 0 }
-      await this.fillReplay()
-      return { completions: [], paused: [] }
+  readonly start = (id: string, lock: HeldToolCall["lock"]): boolean => {
+    const job = this.jobs.get(id)
+    if (job === undefined) return false
+    job.state = {
+      kind: "pending",
+      held: {
+        toolCallId: id,
+        lock,
+        stop: this.options.stop,
+        result: job.settled.then(() => {
+          if (job.state.kind !== "settled") return undefined
+          const event = job.state.outcome.output.completions.find((item) => item.tool_id === id)
+          return event === undefined
+            ? undefined
+            : {
+                content: event.result,
+                preview: event.preview,
+                is_error: event.is_error,
+                retryable: event.retryable,
+                data: event.data,
+                message_extras: event.message_extras,
+                host: event.host,
+                model_content: event.model_content
+              }
+        })
+      }
     }
-    const available = Math.max(0, this.options.capacity - this.jobs.size)
-    const calls = input.calls.filter((call) => !this.jobs.has(call.toolCall.id))
-    await this.start({ ...input, calls: calls.slice(0, available) })
-    const completions: DispatchOutput["completions"][number][] = []
-    const paused: DispatchOutput["paused"][number][] = []
-    for (const call of calls.slice(available)) {
-      const output = await this.options.execute({
-        call,
-        messages: this.options.history.messages,
-        metas: input.metas,
-        rejection: capacityRejection
-      })
-      completions.push(...output.completions)
-      paused.push(...output.paused)
-    }
-    if (completions.length > 0) await this.options.checkpoint()
-    return { completions, paused }
+    return true
   }
 
-  private async fillReplay(): Promise<void> {
-    while (this.replay !== undefined && this.jobs.size < this.options.capacity) {
-      const replay = this.replay
-      const end = Math.min(
-        replay.input.calls.length,
-        replay.next + this.options.capacity - this.jobs.size
-      )
-      await this.start({ ...replay.input, calls: replay.input.calls.slice(replay.next, end) })
-      replay.next = end
-      if (end === replay.input.calls.length) this.replay = undefined
+  async pause(): Promise<{
+    readonly running: ReadonlyArray<HeldToolCall>
+    readonly paused: DispatchOutput["paused"]
+  }> {
+    const running: HeldToolCall[] = []
+    for (const [id, { state }] of this.jobs) {
+      if (state.kind !== "pending") continue
+      if (state.held !== undefined) running.push(state.held)
+      this.jobs.delete(id)
     }
+    const { paused } = await this.drain()
+    return { running, paused }
   }
 
-  private async start(input: BackgroundLaunch): Promise<void> {
+  async launch(input: BackgroundLaunch): Promise<void> {
     if (input.calls.length === 0) return
     for (const call of input.calls) {
       const id = call.toolCall.id
@@ -168,60 +155,37 @@ export class BackgroundTools {
       this.track(
         call,
         this.options.clock() + this.options.graceMs,
-        recovered
-          .then((result) =>
-            this.options.execute({
-              call,
-              messages: snapshot,
-              appendMessages: (...items) => {
-                produced.push(...items)
-              },
-              metas: input.metas,
-              ...(result === undefined ? {} : { recovered: result })
-            })
-          )
+        this.options
+          .execute({
+            call,
+            messages: snapshot,
+            appendMessages: (...items) => {
+              produced.push(...items)
+            },
+            metas: input.metas,
+            recovered
+          })
           .then((output) => ({ output, messages: produced })),
-        claimed?.stop ?? this.options.stop
+        claimed
       )
     }
   }
 
   adopt(backgrounded: BackgroundedCall): void {
-    this.track(backgrounded.call, 0, backgrounded.settled, this.options.stop)
+    this.track(backgrounded.call, 0, backgrounded.settled)
+    this.start(backgrounded.call.toolCall.id, backgrounded.lock)
   }
 
   private track(
     call: PendingToolCall,
     graceUntil: number,
     settled: Promise<CallSettlement>,
-    stop: () => void
+    held?: HeldToolCall
   ): void {
     const id = call.toolCall.id
     const job: BackgroundJob = {
       graceUntil,
-      held: {
-        toolCallId: id,
-        result: settled.then(
-          (outcome) => {
-            const event = outcome.output.completions.find((item) => item.tool_id === id)
-            return event === undefined
-              ? undefined
-              : {
-                  content: event.result,
-                  preview: event.preview,
-                  is_error: event.is_error,
-                  retryable: event.retryable,
-                  data: event.data,
-                  message_extras: event.message_extras,
-                  host: event.host,
-                  model_content: event.model_content
-                }
-          },
-          () => undefined
-        ),
-        stop
-      },
-      state: { kind: "running" },
+      state: { kind: "pending", held },
       settled: settled.then(
         (outcome) => {
           job.state = { kind: "settled", outcome }
@@ -245,7 +209,7 @@ export class BackgroundTools {
     if (
       options.wait === true &&
       this.jobs.size > 0 &&
-      ![...this.jobs.values()].some((job) => job.state.kind !== "running")
+      ![...this.jobs.values()].some((job) => job.state.kind !== "pending")
     ) {
       const completion = Promise.race([
         ...[...this.jobs.values()].map((job) => job.settled),
@@ -258,7 +222,7 @@ export class BackgroundTools {
     const paused: DispatchOutput["paused"][number][] = []
     for (const [id, job] of this.jobs) {
       if (job.state.kind === "failed") throw job.state.cause
-      if (job.state.kind === "running") continue
+      if (job.state.kind === "pending") continue
       changed = true
       this.options.history.append(...job.state.outcome.messages)
       completions.push(...job.state.outcome.output.completions)
@@ -266,14 +230,13 @@ export class BackgroundTools {
       this.jobs.delete(id)
     }
     if (changed) await this.options.checkpoint()
-    await this.fillReplay()
     return { completions, paused }
   }
 
   private async awaitGrace(): Promise<void> {
     const now = this.options.clock()
     const fresh = [...this.jobs.values()].filter(
-      (job) => job.state.kind === "running" && job.graceUntil > now
+      (job) => job.state.kind === "pending" && job.graceUntil > now
     )
     if (fresh.length === 0) return
     const closesInMs = Math.max(...fresh.map((job) => job.graceUntil)) - now
@@ -370,9 +333,7 @@ export class StreamingTools {
     await checkpoint()
     this.ids.add(raw.id)
     if (isBackgroundCall(call, meta, view.asyncMode)) {
-      const output = await run.background.launch({ calls: [call], metas: view.metas })
-      if (output.completions.length > 0 || output.paused.length > 0)
-        this.pending.push(Promise.resolve({ kind: "completed", output, messages: [] }))
+      await run.background.launch({ calls: [call], metas: view.metas })
       return
     }
     const snapshot = run.messages

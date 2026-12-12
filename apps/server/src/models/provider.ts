@@ -22,8 +22,21 @@ export interface TranscriptionSource {
   ) => Promise<string>
 }
 
+export type RequestActor =
+  | { readonly kind: "root" }
+  | { readonly kind: "agent"; readonly signal: AbortSignal }
+
+export interface SessionRequestBudget {
+  readonly forRun: (actor: RequestActor) => ModelProvider
+  readonly reserveAgent: (signal: AbortSignal) => boolean
+}
+
+export interface SessionModelProvider extends ModelProvider {
+  readonly requestBudget?: SessionRequestBudget
+}
+
 export interface ModelRoute {
-  readonly provider: ModelProvider
+  readonly provider: SessionModelProvider
   readonly structuredOutputDialect: StructuredOutputDialect
   readonly approvalReview: ApprovalReviewSource | undefined
   readonly planLimits: PlanLimitsSource | undefined
@@ -32,7 +45,7 @@ export interface ModelRoute {
 }
 
 export interface ModelRouteInput {
-  readonly provider: ModelProvider | undefined
+  readonly provider: SessionModelProvider | undefined
   readonly structuredOutputDialect?: StructuredOutputDialect | undefined
   readonly approvalReview?: ApprovalReviewSource | undefined
   readonly planLimits?: PlanLimitsSource | undefined

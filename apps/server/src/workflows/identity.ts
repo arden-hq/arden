@@ -2,23 +2,7 @@ import { canonicalJson } from "@arden-hq/std/json"
 import { Schema } from "effect"
 import { namedPublicRef } from "../persistence/public-ref.js"
 import { sha256Bytes, sha256Hex } from "@arden-hq/std/hash"
-
-interface WorkflowNodeSpecification {
-  readonly prompt: string
-  readonly mode: "research" | "code" | "work"
-  readonly model: string | null
-  readonly reasoning_effort: string | null
-  readonly label: string | null
-  readonly phase: string | null
-  readonly schema: Readonly<Record<string, Schema.Json>> | null
-  readonly execution_profile_hash: string
-}
-
-export interface WorkflowNodeIdentity {
-  readonly logicalKey: string
-  readonly specificationHash: string
-  readonly specification: WorkflowNodeSpecification
-}
+import type { ScriptAgentRequest, ScriptAgentSpecification } from "./runtime/contract.js"
 
 export const workflowHash = (value: Schema.Json): string => sha256Hex(canonicalJson(value))
 
@@ -48,32 +32,34 @@ export const workflowOperationId = (...parts: ReadonlyArray<string>): string => 
   ].join("-")
 }
 
-export const workflowNodeIdentity = (input: {
-  readonly prompt: string
-  readonly mode: "research" | "code" | "work"
-  readonly model?: string
-  readonly reasoningEffort?: string
-  readonly label: string | undefined
-  readonly key: string | undefined
-  readonly phase: string | undefined
-  readonly schema: Readonly<Record<string, Schema.Json>> | undefined
-  readonly occurrence: number
-  readonly executionProfileHash: string
-}): WorkflowNodeIdentity => {
-  const specification = {
-    prompt: input.prompt,
-    mode: input.mode,
-    model: input.model ?? null,
-    reasoning_effort: input.reasoningEffort ?? null,
-    label: input.label ?? null,
-    phase: input.phase ?? null,
-    schema: input.schema ?? null,
-    execution_profile_hash: input.executionProfileHash
-  } satisfies WorkflowNodeSpecification
-  const specificationHash = workflowHash(specification)
-  return {
-    logicalKey: input.key ?? `auto:${specificationHash.slice(0, 32)}:${input.occurrence}`,
-    specificationHash,
-    specification
+export const workflowNodeIds = (
+  executionProfileHash: string,
+  prefix = ""
+): ((
+  spec: ScriptAgentSpecification
+) => Pick<ScriptAgentRequest, "logicalKey" | "specificationHash">) => {
+  const occurrences = new Map<string, number>()
+  return (input) => {
+    const specificationHash = workflowHash({
+      prompt: input.prompt,
+      mode: input.mode,
+      ...(input.workingDirectory === undefined
+        ? {}
+        : { working_directory: input.workingDirectory }),
+      ...(input.requiredTools === undefined ? {} : { required_tools: input.requiredTools }),
+      model: input.model ?? null,
+      reasoning_effort: input.reasoningEffort ?? null,
+      label: input.label ?? null,
+      phase: input.phase ?? null,
+      schema: input.schema ?? null,
+      execution_profile_hash: executionProfileHash
+    })
+    if (input.key !== undefined) return { logicalKey: prefix + input.key, specificationHash }
+    const occurrence = occurrences.get(specificationHash) ?? 0
+    occurrences.set(specificationHash, occurrence + 1)
+    return {
+      logicalKey: `${prefix}auto:${specificationHash.slice(0, 32)}:${occurrence}`,
+      specificationHash
+    }
   }
 }

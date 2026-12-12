@@ -39,6 +39,8 @@ import { executeScript, type ScriptOptions } from "./runtime/script-runtime.js"
 import type { SessionScratchStore } from "./runtime/session-scratch.js"
 import {
   SCRIPT_OUTCOME_STATUS,
+  scriptChangeNote,
+  scriptRecoveryNote,
   type ScriptOutcome,
   type ScriptProgress
 } from "./runtime/script-outcome.js"
@@ -464,6 +466,7 @@ export const executeScriptAttempt = async (
         retryable: !cancelled
       },
       calls: [],
+      tools: [],
       logs: [],
       phases: [],
       agents: []
@@ -476,24 +479,40 @@ export const executeScriptAttempt = async (
   await Promise.allSettled([...inflight])
 
   const sourceRefs = [...sources.values()]
-  const value = outcome.status === SCRIPT_OUTCOME_STATUS.completed ? outcome.value : null
+  const agentError = (error: WorkflowError): WorkflowError => {
+    const note = scriptRecoveryNote(outcome.tools)
+    if (note === undefined) return error
+    return {
+      ...error,
+      message: `${error.message}\n${note}`,
+      retryable: false,
+      recovery: error.retryable ? NO_RECOVERY : error.recovery
+    }
+  }
   if (needsAttention !== undefined) {
     return {
       status: "needs_attention",
-      value,
+      value: outcome.status === SCRIPT_OUTCOME_STATUS.completed ? outcome.value : null,
       error: {
-        ...needsAttention,
+        ...agentError(needsAttention),
         preview: { kind: WORKFLOW_PREVIEW.line, text: attentionPreview(tally) }
       },
       sourceRefs
     }
   }
   if (outcome.status === SCRIPT_OUTCOME_STATUS.completed) {
-    return { status: "succeeded", value, error: null, sourceRefs }
+    const note = scriptChangeNote(outcome.tools)
+    return {
+      status: "succeeded",
+      value: outcome.value,
+      error: null,
+      sourceRefs,
+      ...(note === undefined ? {} : { changeNote: note })
+    }
   }
   const error =
     outcome.error.code === WORKFLOW_ERROR_CODE.agent_failed && lastAgentError !== undefined
-      ? lastAgentError
+      ? agentError(lastAgentError)
       : outcomeError(outcome)
   return {
     status:

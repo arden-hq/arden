@@ -1,7 +1,7 @@
 import type { ToolContext, ToolExecutionError } from "@arden-hq/loop"
 import { WIKI_PAGE_LIFECYCLE } from "@arden-hq/protocol/wiki"
 import { countOf } from "@arden-hq/std/count"
-import { clipLine, cutText, foldSpace } from "@arden-hq/std/text"
+import { clipLine, foldSpace } from "@arden-hq/std/text"
 import { Array as Arr, Effect, Option, Schema } from "effect"
 
 import {
@@ -41,6 +41,7 @@ import { chatLinkOf } from "./call-receipt.js"
 import { bodyFields } from "./code-mode-result.js"
 import { defineServerTool, type ServerTool } from "./define.js"
 import type { ServerRunContext } from "./run-context.js"
+import { continuationColumn, pagePassages, readTextPage } from "./text-page.js"
 import { toolRefusal } from "./tool-failure.js"
 import {
   applyTool,
@@ -51,7 +52,6 @@ import {
   optDesc,
   optInt,
   params,
-  readTextPage,
   runEffect,
   strField
 } from "./tool-kit.js"
@@ -126,22 +126,6 @@ const formatListingEntry = (entry: ListingEntry): string =>
   entry.kind === "directory"
     ? `[directory] ${entry.path}`
     : `[page] ${entry.path} — ${entry.title}${entry.chars === undefined ? "" : ` (${entry.chars} chars)`}`
-
-const boundedBody = (body: string, offset: number, limit: number) => {
-  const page = readTextPage(body, { offset, limit })
-  const sliced = page.content
-  const truncatedByChars = sliced.length > MAX_WIKI_CONTENT_CHARS
-  return {
-    content: truncatedByChars
-      ? cutText(sliced, MAX_WIKI_CONTENT_CHARS, {
-          suffix: `\n[truncated at ${MAX_WIKI_CONTENT_CHARS} characters]`
-        })
-      : [sliced, page.notice].filter(Boolean).join("\n\n"),
-    text: sliced,
-    totalLines: page.total,
-    truncated: truncatedByChars || page.hasMore
-  }
-}
 
 const nonEmptyBody = (description: string) =>
   Schema.String.check(Schema.isPattern(/\S/u), Schema.isMaxLength(MAX_WIKI_CONTENT_CHARS)).annotate(
@@ -311,6 +295,7 @@ const makeWikiTools = ({
     parameters: params({
       path: WikiPathSchema,
       offset: defaultInt("One-based first line to return. Defaults to 1.", 1, { min: 1 }),
+      column: continuationColumn,
       limit: defaultInt("Maximum lines to return, from 1 to 4000. Defaults to 500.", 500, {
         min: 1,
         max: 4_000
@@ -320,20 +305,9 @@ const makeWikiTools = ({
     execute: async (input, ctx) => {
       const snapshot = await loadSnapshot(wiki, ctx.signal)
       const record = requirePage(snapshot, input.path, readablePage)
-      if (wikiReads !== undefined && ctx.run.authority.actor.kind === ACTOR.person) {
-        await runEffect(
-          wikiReads.recordRead(record.page.pageId).pipe(Effect.catchCause(() => Effect.void)),
-          ctx.signal
-        )
-      }
-      if (snapshot.head !== null) ctx.run.observations.observeHead(snapshot.head)
-      ctx.run.observations.observe(record.page.pageId, record.resource.versionId)
-      const { content, text, totalLines, truncated } = boundedBody(
-        record.page.body,
-        input.offset,
-        input.limit
-      )
-      ctx.run.codeMode.scriptFields(ctx.toolCallId, () => bodyFields(text))
+      const page = readTextPage(record.page.body, input)
+      ctx.run.codeMode.scriptFields(ctx.toolCallId, () => bodyFields(page.plain))
+      ctx.run.offerSource?.(ctx.toolCallId, pagePassages(page, input.offset))
       const chars = record.page.body.length
       const coreBudget = corePageBudget({ path: record.resource.path, pageId: record.page.pageId })
       const overBudget =
@@ -406,11 +380,21 @@ const makeWikiTools = ({
           path: record.resource.path,
           title: record.page.title,
           use: "read",
-          body: record.page.body
+          body: page.plain
         })
       ]
+      if (page.shown > 0 || (chars === 0 && input.offset === 1 && (input.column ?? 1) === 1)) {
+        if (wikiReads !== undefined && ctx.run.authority.actor.kind === ACTOR.person) {
+          await runEffect(
+            wikiReads.recordRead(record.page.pageId).pipe(Effect.catchCause(() => Effect.void)),
+            ctx.signal
+          )
+        }
+        if (snapshot.head !== null) ctx.run.observations.observeHead(snapshot.head)
+        ctx.run.observations.observe(record.page.pageId, record.resource.versionId)
+      }
       return {
-        result: `${header.join("\n")}\n\n---\n${content}${status.length > 0 ? `\n\n---\n${status.join("\n")}` : ""}`,
+        result: `${header.join("\n")}\n\n---\n${page.content}${status.length > 0 ? `\n\n---\n${status.join("\n")}` : ""}`,
         preview: record.page.title,
         host: { source_refs },
         data: {
@@ -418,8 +402,9 @@ const makeWikiTools = ({
           page: pageData(record),
           offset: input.offset,
           limit: input.limit,
-          total_lines: totalLines,
-          content_truncated: truncated,
+          total_lines: page.total,
+          content_truncated: page.next !== undefined,
+          ...(page.next === undefined ? {} : { next: page.next }),
           chars,
           over_budget: overBudget
         }
