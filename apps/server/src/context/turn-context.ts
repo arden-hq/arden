@@ -1,8 +1,8 @@
 import { answerBlockText, readAnswerBlock } from "@arden-hq/answer-ui"
 import { blockHasControls, type AnswerBlockState } from "@arden-hq/answer-ui/state"
-import { ToolExecutionError } from "@arden-hq/loop"
+import type { ToolMeta } from "@arden-hq/loop"
 import { AGENT_MODE, answerBlockBodies } from "@arden-hq/protocol/chat"
-import { PERMISSION_RULE_DECISION, PERMISSION_RULE_LIST } from "@arden-hq/protocol/permissions"
+import { PERMISSION_RULE_DECISION } from "@arden-hq/protocol/permissions"
 import {
   answerWords,
   MEMORY_BUDGET_STATE,
@@ -25,11 +25,10 @@ import { CONTRACT_LINE } from "@arden-hq/protocol/spaces/work"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { byteLength, clipLine } from "@arden-hq/std/text"
 import { DateTime, Effect } from "effect"
-import { pathToFileURL } from "node:url"
 import { boundAuthority } from "../chat/run-authority.js"
 import type { ChatRunnerMessage } from "../chat/runner-contract.js"
 import { ACTOR, type Actor, type RunAuthority } from "../execution/authority.js"
-import { PATH, refusalPath, skipsCards, type Path } from "../execution/decide.js"
+import { PATH, refusalPath, type Path } from "../execution/decide.js"
 import { corePageBudget, STANDING_FACTS_PAGES } from "../memory/core-memory.js"
 import type { MemorySources, RenderedMemory } from "../memory/retrieval.js"
 import type { Memory, MemoryTurn } from "../memory/service.js"
@@ -62,12 +61,9 @@ import { renderTaskStateSection } from "../prompts/task-state.js"
 import { SKILL_TOOL_NAME } from "../skills/guard.js"
 import { loadSkillInstructions } from "../skills/instructions.js"
 import type { SkillCatalog } from "../skills/service.js"
-import { LOCAL_SANDBOX, sessionPathPolicy } from "../storage/local-paths.js"
-import { toolRule, type LiveRead, type ToolApprovalPolicy } from "../tools/approval-policy.js"
-import { APPROVAL_MODE_LABEL } from "../tools/onboarding.js"
-import { writeIdentity } from "../tools/wiki-identity.js"
-import { GLOBAL_WIKI_LOCATION_AUTHORITY, resolveWikiWriteBoundary } from "../wiki/authority.js"
+import { toolRule, type ToolApprovalPolicy } from "../tools/approval-policy.js"
 import type { Wiki } from "../wiki/service.js"
+import { effectiveAccessContext } from "./effective-access.js"
 import {
   isRuntimeContextSource,
   presentedRuntimeState,
@@ -123,6 +119,7 @@ export interface TurnContextServices {
 }
 
 interface TurnContextInput {
+  readonly availableTools: ReadonlyArray<ToolMeta>
   readonly sessionId: string
   readonly runId: string
   readonly messages: ReadonlyArray<ChatRunnerMessage>
@@ -218,6 +215,18 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
     )
   )
   const frozenEpochSections: ReadonlySet<string> = new Set(presented?.epoch ?? [])
+  const livePermissions = yield* Effect.suspend(() =>
+    services.permissions.live({ runId: input.runId, authority })
+  ).pipe(Effect.catchCause(() => Effect.succeed(undefined)))
+  const tools = new Map(input.availableTools.map((tool) => [tool.name, tool]))
+  const hasTool = (name: string): boolean => {
+    const tool = tools.get(name)
+    if (tool === undefined) return false
+    if (livePermissions === undefined) return true
+    const source = tool.host?.["source"]
+    const metadata = typeof source === "string" ? { source } : {}
+    return toolRule(livePermissions, { name, metadata }) !== PERMISSION_RULE_DECISION.never
+  }
   const { space, memoryContext } =
     reader === undefined
       ? { space: undefined, memoryContext: undefined }
@@ -228,7 +237,10 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
           spaceId: memoryAutomation ? undefined : (origin.header?.spaceId ?? undefined),
           memory: memoryEnabled ? memory : undefined,
           frozenEpochSections,
-          includeIndex: reader === "owner" || memoryAutomation
+          hasTool,
+          includeIndex:
+            (reader === "owner" || memoryAutomation) &&
+            (hasTool("wiki_read_page") || hasTool("wiki_search"))
         })
   const warnUndefined = (label: string) =>
     Effect.catchCause((cause: unknown) =>
@@ -240,13 +252,7 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
     origin.source === SESSION_ORIGIN_SOURCE.personal &&
     origin.special?.kind === SPECIAL_CHAT_KIND.aside
   const liveChat = isLiveChat(origin, input.messages, services.userFacing ?? true)
-  const livePermissions = yield* Effect.suspend(() =>
-    services.permissions.live({ runId: input.runId, authority })
-  ).pipe(Effect.catchCause(() => Effect.succeed(undefined)))
-  const toolBlocked = (name: string): boolean =>
-    livePermissions !== undefined &&
-    toolRule(livePermissions, { name, metadata: {} }) === PERMISSION_RULE_DECISION.never
-  const skillToolBlocked = toolBlocked(SKILL_TOOL_NAME)
+  const canLoadSkills = !isAside && hasTool(SKILL_TOOL_NAME)
   const context = yield* Effect.all(
     {
       task: services.work.continuationContext(input.runId),
@@ -307,20 +313,29 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
                 signal: input.signal,
                 authority,
                 livePermissions,
-                includeTaskReport: !toolBlocked("task_save_result"),
-                includeBrowser: !toolBlocked("browser_tabs"),
-                includePermissionsRead: !toolBlocked("permissions_read")
+                tools: input.availableTools,
+                hasTool
               })
             )
           : Effect.succeed(undefined),
-      skills:
-        isAside || skillToolBlocked
-          ? Effect.succeed(undefined)
-          : services.skills
-              .promptCatalog({ omit: new Set(omittedSkills(origin)) })
-              .pipe(warnUndefined("Skill catalog context failed")),
+      skills: !canLoadSkills
+        ? Effect.succeed(undefined)
+        : services.skills
+            .promptCatalog({
+              omit: new Set(omittedSkills(origin)),
+              hasTool,
+              memoryEnabled,
+              userFacing: services.userFacing ?? true,
+              sources: new Set(
+                input.availableTools.flatMap(({ name, host }) => {
+                  const source = host?.["source"]
+                  return typeof source === "string" && hasTool(name) ? [source] : []
+                })
+              )
+            })
+            .pipe(warnUndefined("Skill catalog context failed")),
       savedScripts:
-        isAside || toolBlocked("code_mode") || services.savedScripts === undefined
+        isAside || !hasTool("code_mode") || services.savedScripts === undefined
           ? Effect.succeed(undefined)
           : services.savedScripts
               .search({
@@ -337,26 +352,30 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
     { concurrency: 4 }
   )
   const preparedSkills =
-    origin.source === SESSION_ORIGIN_SOURCE.personal && !isAside && !skillToolBlocked
+    origin.source === SESSION_ORIGIN_SOURCE.personal && canLoadSkills
       ? yield* requestedSkillsContext(services.skills, input.messages)
       : []
-  const childRuns = yield* services.runs.currentForSessions(
-    context.directChildren.map((child) => child.sessionId)
-  )
   const hasDelegationOrFamily =
-    context.lineage.length > 1 || context.directChildren.length > 0 || !toolBlocked("spawn_agent")
-  const communication = hasDelegationOrFamily
-    ? renderPromptSection(
-        "Communication",
-        PROMPTS.communication({
-          role_guidance: liveChat
-            ? PROMPTS.conversationCommunication
-            : PROMPTS.executorCommunication
-        })
-      )
-    : undefined
+    context.lineage.length > 1 || context.directChildren.length > 0 || hasTool("spawn_agent")
+  const guidance = [
+    hasTool("spawn_agent") &&
+      (liveChat ? PROMPTS.conversationCommunication : PROMPTS.executorCommunication),
+    hasTool("spawn_agent") && PROMPTS.communication,
+    hasTool("agent_message") && PROMPTS.agentMessage,
+    hasTool("run_inspect") && hasDelegationOrFamily && PROMPTS.inspectChild,
+    hasTool("tell") && PROMPTS.tell
+  ]
+    .filter(Boolean)
+    .join("\n")
+  const communication = guidance ? renderPromptSection("Communication", guidance) : undefined
   const agentFamily = hasDelegationOrFamily
-    ? renderAgentFamilyContext(context.lineage, context.directChildren, childRuns)
+    ? renderAgentFamilyContext(
+        context.lineage,
+        context.directChildren,
+        yield* services.runs.currentForSessions(
+          context.directChildren.map((child) => child.sessionId)
+        )
+      )
     : undefined
   const authorityLine = renderAuthority(authority)
   const contractSections = taskContractSections(
@@ -438,14 +457,17 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
         "Starting context",
         origin.source === SESSION_ORIGIN_SOURCE.personal ? origin.starting : undefined
       ),
-      ...textSection("Threads between chats", renderThreadLocations(context.threads)),
+      ...textSection(
+        "Threads between chats",
+        renderThreadLocations(context.threads, hasTool("thread_bring_back"))
+      ),
       ...textSection(
         "Special chat",
         origin.source === SESSION_ORIGIN_SOURCE.personal ? origin.special?.context : undefined
       ),
       ...textSection("Capture Spaces", context.captureSpaces)
     ],
-    endNote: liveChat ? space?.threads : undefined
+    endNote: liveChat && hasTool("ask_user") ? space?.threads : undefined
   } satisfies RuntimeContext
 })
 
@@ -458,6 +480,7 @@ export const prefetchTurnMemory = Effect.fn("Context.prefetchTurnMemory")(functi
     readonly spaceId: string | undefined
     readonly memory: MemoryTurn | undefined
     readonly frozenEpochSections?: ReadonlySet<string>
+    readonly hasTool?: (name: string) => boolean
     readonly includeIndex?: boolean
   }
 ) {
@@ -495,7 +518,7 @@ export const prefetchTurnMemory = Effect.fn("Context.prefetchTurnMemory")(functi
         ? undefined
         : {
             ...spaceMemory,
-            rendered: renderSpaceContext(spaceMemory.view, SPACE_ROOM)
+            rendered: renderSpaceContext(spaceMemory.view, SPACE_ROOM, input.hasTool)
           },
     revision: input.memory?.revision ?? null
   })
@@ -852,96 +875,6 @@ const renderAuthority = (authority: RunAuthority): string | undefined => {
     case ACTOR.unrecorded:
       return `This run's authority was not recorded: you may read and record what you found, nothing more.${otherwise}`
   }
-}
-
-const permissionsLine = (
-  live: LiveRead,
-  person: boolean,
-  includePermissionsRead: boolean
-): string => {
-  const mode = skipsCards(live.mode)
-    ? `Approval mode: ${APPROVAL_MODE_LABEL[live.mode]}. Approved actions run directly without an approval card; when the user's request and constraints are clear (including delegated details resolved from context or an awaited reply), complete requested sends, posts, purchases, and writes directly instead of stopping at a draft unless a draft was asked for. Still ask the user when a required choice remains unresolved, a conflict with Memory arises, or a required check calls for confirmation.`
-    : `Approval mode: ${APPROVAL_MODE_LABEL[live.mode]}.`
-  if (!person || !includePermissionsRead) return mode
-  const own = live.rules.own
-  const global = live.rules.rules.filter(
-    (rule) => rule.list.kind === PERMISSION_RULE_LIST.global
-  ).length
-  const lists =
-    own === undefined
-      ? `${global} everywhere`
-      : `${live.rules.rules.length - global} ${own.kind === PERMISSION_RULE_LIST.space ? "in this Space" : "for Arden's own jobs"} and ${global} everywhere`
-  return `${mode} Permission rules: ${lists}. Read them with permissions_read before you say what the mode or a rule covers.`
-}
-
-const TASK_REPORT_LINE =
-  "Save Task reports with task_save_result when available; no Local folder or Memory write access is required."
-const BROWSER_ACCESS_LINE =
-  "For public page text, use web_fetch when sufficient. Integrated browser interaction requires Arden's mounted desktop host: check browser_tabs first. If unavailable, explain its repair once; do not repeat browser_open or substitute public fetching for private page state."
-
-const effectiveAccessContext = async (
-  services: TurnContextServices,
-  context: {
-    readonly sessionId: string
-    readonly runId: string
-    readonly signal: AbortSignal
-    readonly authority: RunAuthority
-    readonly livePermissions: LiveRead | undefined
-    readonly includeTaskReport: boolean
-    readonly includeBrowser: boolean
-    readonly includePermissionsRead: boolean
-  }
-): Promise<string> => {
-  const fileLink = (path: string): string => `[Local folder](${pathToFileURL(path).href})`
-  const permissions =
-    context.livePermissions === undefined
-      ? "The approval mode and rules could not be read. Do not say what they cover."
-      : permissionsLine(
-          context.livePermissions,
-          context.authority.actor.kind === ACTOR.person,
-          context.includePermissionsRead
-        )
-  const folders = await sessionPathPolicy(services, context).then(
-    (policy) => {
-      if (policy.sandbox === LOCAL_SANDBOX.codeAgent) {
-        if (policy.writeRoot === null || policy.cwd === null)
-          throw new Error("Code-agent folder is missing")
-        return `Code-agent writes stay inside ${fileLink(policy.writeRoot)}. File tools and commands read the whole machine except secret folders; commands have no network until approved. It works in ${fileLink(policy.cwd)}.`
-      }
-      return "Commands start in the home folder; use absolute or ~ paths. Reads work anywhere; writes follow the rules, then the approval mode. Folders Arden may change without asking are rules (permissions_read). Do not ask the user for a folder first: a write elsewhere asks on its card, which can keep its folder as a rule for this Space."
-    },
-    (cause: unknown) =>
-      cause instanceof ToolExecutionError
-        ? `Local folder unavailable: ${cause.message}`
-        : "Local folder authority could not be inspected. Do not guess a working directory."
-  )
-  const memory = await writeIdentity(services.runs, context)
-    .then(async ({ authority }) => {
-      if (authority._tag === GLOBAL_WIKI_LOCATION_AUTHORITY._tag) {
-        return "Memory location authority is global; available tools, approvals and Memory directory rules still apply."
-      }
-      const boundary = await Effect.runPromise(
-        Effect.gen(function* () {
-          const snapshot = yield* services.wiki.snapshot()
-          return yield* resolveWikiWriteBoundary(services.spaces, authority, snapshot, "update")
-        }),
-        { signal: context.signal }
-      )
-      if (boundary === undefined) throw new Error("Space Memory boundary was not resolved")
-      const href = boundary.pagePath.split("/").map(encodeURIComponent).join("/")
-      return `Memory writes belong to [Space Memory](arden:memory/${href}) and its owned namespace only. A README owns its directory; a leaf page owns itself and the matching directory. Other Memory can be read when the tool permits it.`
-    })
-    .catch((cause: unknown) =>
-      cause instanceof ToolExecutionError || cause instanceof Error
-        ? `Memory write boundary unavailable: ${cause.message} Repair the attached Memory in this Space; do not write elsewhere to bypass it.`
-        : "Memory write boundary could not be inspected. Do not assume write access."
-    )
-  const body = [
-    PROMPTS.effectiveAccess({ folders, memory, permissions }),
-    ...(context.includeTaskReport ? [TASK_REPORT_LINE] : []),
-    ...(context.includeBrowser ? [BROWSER_ACCESS_LINE] : [])
-  ].join("\n")
-  return renderPromptSection("Effective prerequisites", body)
 }
 
 const formatScriptInputs = (inputs: Readonly<Record<string, unknown>>): string => {

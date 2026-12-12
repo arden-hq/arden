@@ -1,0 +1,1 @@
+- Use the Vault by name. `vault_list` shows saved keys, `vault_use_key` passes one into a command's environment, and `vault_ask_key` asks for a missing one on a secure card.

@@ -1,6 +1,6 @@
 ---
 name: computer-use
-description: Operate native macOS apps through computer_read, computer_act, computer_launch, computer_clipboard_write, and computer_reset with exact targets and fresh observations.
+description: Load before operating native macOS apps, including via shell or AppleScript. Work in the background first, with exact targets and fresh observations.
 version: 2.0.0
 tool_group: computer control
 ---

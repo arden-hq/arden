@@ -1,6 +1,6 @@
 ---
 name: inline-components
-description: Draw charts, diagrams, live app rows, custom visuals and interactive parts inside a reply, as fenced arden:ui blocks instead of a tool call. Use whenever the user asks to visualize, draw, diagram, chart, map out or show something.
+description: Draw charts, diagrams, live app rows, custom visuals and interactive parts inside a reply as fenced arden:ui blocks. Use whenever the user asks for a visual or when sourced images help them recognize or choose something.
 version: 3.0.0
 tool_group: inline blocks written in the final response
 ---

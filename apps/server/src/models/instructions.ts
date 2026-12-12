@@ -16,5 +16,52 @@ export const withUntrustedDataRule = (instructions: string): string => {
   return prompt
 }
 
-export const baseSystemPrompt = (assistantName: string): string =>
-  withUntrustedDataRule(PROMPTS.chatBase({ assistantName }))
+export const baseSystemPrompt = ({
+  assistantName,
+  tools,
+  userFacing,
+  memoryEnabled
+}: {
+  readonly assistantName: string
+  readonly tools: ReadonlySet<string>
+  readonly userFacing: boolean
+  readonly memoryEnabled: boolean
+}): string => {
+  const has = (tool: string) => tools.has(tool)
+  const bullets = (sections: ReadonlyArray<string | false>) =>
+    sections.map((section) => (section ? `\n${section}` : "")).join("")
+  const access = [
+    has("permissions_read") && PROMPTS.chatPermissions,
+    has("permission_offer") && PROMPTS.chatPermissionOffer,
+    ["vault_list", "vault_use_key", "vault_ask_key"].every(has) && PROMPTS.chatVault,
+    has("browser_ask_secret") && PROMPTS.chatSecret,
+    has("vault_pay") && has("vault_checkout") && PROMPTS.chatPayments
+  ]
+  const work = [
+    has("script_save") && PROMPTS.chatSaveScript,
+    has("task_start") && has("automation_create") && PROMPTS.chatTasks,
+    (has("file_write") || has("exec_command")) && PROMPTS.chatScratch
+  ]
+  const lookup = [
+    has("wiki_search") && PROMPTS.chatWikiSearch,
+    has("wiki_read_page") && PROMPTS.chatWikiRead,
+    ["session_search_transcripts", "session_list", "session_read"].every(has) &&
+      PROMPTS.chatTranscripts
+  ]
+    .filter(Boolean)
+    .join("\n")
+  const guidance = joinPromptSections([
+    memoryEnabled && lookup ? PROMPTS.chatMemory({ lookup }) : undefined,
+    has("skill") ? PROMPTS.chatSkills : undefined,
+    userFacing && has("app_open") ? PROMPTS.chatReferences : undefined
+  ])
+  return PROMPTS.chatBase({
+    assistant_name: JSON.stringify(assistantName),
+    surface: userFacing ? " on their Mac" : "",
+    desktop_voice: bullets([userFacing && PROMPTS.desktopVoice]),
+    access: bullets(access),
+    work: bullets(work),
+    guidance: guidance === undefined ? "" : `${guidance}\n\n`,
+    untrusted_data_rule: UNTRUSTED_DATA_RULE
+  })
+}

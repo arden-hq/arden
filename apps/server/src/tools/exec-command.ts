@@ -8,6 +8,17 @@ import { Effect, Schema } from "effect"
 import { homedir } from "node:os"
 import path from "node:path"
 
+import {
+  ManagedOutputs,
+  type ManagedOutputWriter
+} from "../artifacts/managed-output/managed-output.js"
+import {
+  commandDescription,
+  CommandInputSchema,
+  MAX_YIELD_INPUT_MS,
+  readCommandOutput,
+  yieldTime
+} from "./command-input.js"
 import { ConversationArtifacts } from "../artifacts/conversation.js"
 import { ServerConfig } from "../config/service.js"
 import { VaultKeys, type VaultKeysService } from "../credentials/vault-keys.js"
@@ -57,8 +68,6 @@ import {
   commandSkipsCard,
   HOST_COMMAND_NEED,
   hostCommandNeed,
-  networkReach,
-  ShellAccessSchema,
   workingDirectory,
   type ResolvedShell,
   type TypedInto
@@ -72,7 +81,7 @@ import {
 } from "./shell-run.js"
 import { toolRefusal } from "./tool-failure.js"
 import { artifactHandle } from "../artifacts/artifact-handle.js"
-import { optBool, optDesc, optInt, optStr, params, runEffect, strField } from "./tool-kit.js"
+import { optStr, params, runEffect } from "./tool-kit.js"
 import {
   EMPTY_LINE,
   INTERRUPT,
@@ -94,13 +103,8 @@ const DEFAULT_YIELD_MS = 10_000
 const MAX_EXEC_YIELD_MS = 30_000
 const DEFAULT_WRITE_YIELD_MS = 1_000
 const MIN_POLL_YIELD_MS = 5_000
-const MAX_YIELD_INPUT_MS = 300_000
-const MIN_YIELD_MS = 250
-const MAX_COMMAND_LENGTH = 128_000
-
-const yieldTime = (description: string) => optInt(description, MIN_YIELD_MS, MAX_YIELD_INPUT_MS)
-
 interface ShellToolServices extends LocalPathServices {
+  readonly outputs: ManagedOutputWriter
   readonly rules: PermissionRules["Service"]
   readonly vault: VaultKeysService
   readonly artifacts?: ConversationArtifacts["Service"]
@@ -197,10 +201,15 @@ const exitedResult = async (
     (outcome.fullOutput.length > MAX_CAPTURE_BYTES || outcome.exitCode !== 0)
       ? await preserveOutput(outcome.fullOutput, outcome.fullOutputTruncated)
       : undefined
+  const tools = await ctx.run.localTools()
+  const hint =
+    tools.has("file_read") && tools.has("artifact_export")
+      ? " To read it, copy it to a file with artifact_export, then use file_read."
+      : ""
   const artifactNote =
     artifactRef === undefined
       ? ""
-      : `\n\n${outcome.fullOutputTruncated ? "Output head and tail (middle omitted)" : "Full output"}: ${outputHandle(artifactRef)}. To read it, copy it to a file with artifact_export, then use file_read.`
+      : `\n\n${outcome.fullOutputTruncated ? "Output head and tail (middle omitted)" : "Full output"}: ${outputHandle(artifactRef)}.${hint}`
   if (outcome.exitCode !== 0) {
     throw toolRefusal(`${outcome.output}${artifactNote}`, `Exit ${outcome.exitCode}`)
   }
@@ -279,39 +288,9 @@ const makeExecCommandTool = (
     name: COMMAND_TOOL,
     summary: "Runs a command in a terminal on your Mac.",
     discovery: "always_loaded",
-    description: [
-      "Run one Bash command in a fresh local process.",
-      "If it finishes within yield_time_ms you get its output; a non-zero exit fails the call with the output and the exit code. If it is still running (a dev server, a watcher, a long build, a prompt), you get the output so far and a session ID; the process keeps running and you can read it, type into it, or stop it with write_stdin.",
-      "No shell state persists between calls. Prefer file_read, file_list, file_find, file_search_text, file_write, and file_edit for ordinary file work.",
-      "Decide before you write the command: keep cmd to a few short lines. A file's content, a multi-step script or embedded data goes into a file with file_write first, and cmd only runs or uses that file. Do not put such text in a heredoc, echo or an inline script: file_write takes far more text than a command may hold.",
-      "Ordinary Chats default to host access; code agents default to their own folder's sandbox. A sandboxed command needs a workdir inside a folder a rule lets Arden change.",
-      "The sandbox reads the whole machine except secret folders (ssh and gpg keys, cloud logins, keychains, browser profiles, Arden's data), so installed CLIs, virtualenvs and toolchains run; it writes only its Local folder and temporary directories, has no network, and may list processes but signal only ones it started.",
-      "When a command needs more, run it again with the narrowest escalation instead of working around the sandbox: access=network when it only needs the network (a download, a package install, git over https, an API); access=host when it needs ssh, the user's saved logins or keys, Git config or a new repository (git init, clone, worktree add, remote add, git config; on macOS add, commit, branch, checkout and stash work in the sandbox), or changes outside the Local folder. Both follow the approval mode.",
-      `Approved network access reaches ${networkReach()}.`,
-      "Host access runs with no sandbox, with the user's HOME and PATH but without credential environment variables, and follows the chat's approval mode (the user may require their own approval for every host command). In a run no one is watching (an Automation, a Task's job, an agent a chat started), a host command that needs approval does not run then: its card waits for the user in this run's chat, and approving it runs the command. Skip it, finish the rest, and say in your report that it waits on the user's approval.",
-      "Cancellation after the process starts can leave side effects with unknown outcome, so inspect state before retrying."
-    ].join(" "),
-    parameters: params({
-      cmd: strField(
-        "Bash source passed to /bin/bash -c (1-128,000 characters). Each call starts a fresh process: quote paths and include all shell state the command needs.",
-        1,
-        MAX_COMMAND_LENGTH
-      ),
-      workdir: optStr(
-        "Directory to run in. Defaults to the current Local folder, must be inside allowed roots, and is required when no Local folder is set.",
-        1,
-        4_096
-      ),
-      access: optDesc(
-        ShellAccessSchema,
-        'Where the command runs. "sandbox" (the code-agent default): reads everything except secret folders, writes only the Local folder and temp, no network. "network": the same sandbox plus connections to other machines (not localhost or local sockets), for downloads, package installs, git over https and remote APIs; it follows the approval mode. "host" (the ordinary-Chat default): no sandbox, as the user would, behind approval; use it for ssh, saved logins or keys, and changes outside the Local folder.'
-      ),
-      tty: optBool(
-        "Run the command in a terminal with its input open, so write_stdin can answer its prompts and interactive tools behave as they would for a person. Defaults to false: input is closed, and a command that asks a question reads an empty answer."
-      ),
-      yield_time_ms: yieldTime(
-        "How long to wait for the command to finish before returning its session ID, in ms. Defaults to 10,000; waits at least 250 and at most 30,000, and larger values are cut to 30,000. The command keeps running after that."
-      )
+    description: commandDescription,
+    parameters: Schema.toStandardSchemaV1(CommandInputSchema, {
+      parseOptions: { onExcessProperty: "error" }
     }),
     metadata: {
       display: [
@@ -335,11 +314,15 @@ const makeExecCommandTool = (
       open_world: true,
       idempotent: false
     },
-    shellCommand: async (input, ctx) => ({
-      command: input.cmd,
-      cwd: (await workingDirectory(services, input, ctx)).cwd
-    }),
+    shellCommand: async (input, ctx) =>
+      "read_output" in input
+        ? undefined
+        : {
+            command: input.cmd,
+            cwd: (await workingDirectory(services, input, ctx)).cwd
+          },
     approvalRequirement: async (input, ctx) => {
+      if ("read_output" in input) return undefined
       const globCache: FlagNamedFileCache = new Map()
       const resolved = await workingDirectory(services, input, ctx)
       await refuseNeverPaths(input.cmd, resolved.cwd, resolved.policy, { cache: globCache })
@@ -353,6 +336,8 @@ const makeExecCommandTool = (
       })
     },
     approvalPrompt: async (input, ctx) => {
+      if ("read_output" in input)
+        return { preview: "Read a previous command result without running a process." }
       const resolved = await workingDirectory(services, input, ctx)
       return approvalPrompt({
         command: input.cmd,
@@ -361,6 +346,17 @@ const makeExecCommandTool = (
       })
     },
     execute: async (input, ctx, effects) => {
+      const tools = await ctx.run.localTools()
+      if ("read_output" in input) {
+        effects.unchanged()
+        return readCommandOutput(services.outputs, ctx.run, input.read_output)
+      }
+      const interactive = tools.has("write_stdin")
+      if (!interactive && input.tty === true)
+        throw toolRefusal(
+          "Interactive input is unavailable in this run. The command was not started.",
+          "Input unavailable"
+        )
       const globCache: FlagNamedFileCache = new Map()
       const resolved = await workingDirectory(services, input, ctx)
       const { cwd, policy, access } = resolved
@@ -445,13 +441,18 @@ const makeExecCommandTool = (
           })
         )
       let terminalId: number | undefined
+      const canExport =
+        services.artifacts !== undefined && tools.has("file_read") && tools.has("artifact_export")
       let outcome: Awaited<ReturnType<typeof runCommandUntil>>
       try {
         outcome = await runCommandUntil(input.cmd, cwd, ctx.signal, policy, {
           ...shell,
-          yieldMs: Math.min(input.yield_time_ms ?? DEFAULT_YIELD_MS, MAX_EXEC_YIELD_MS),
+          yieldMs: interactive
+            ? Math.min(input.yield_time_ms ?? DEFAULT_YIELD_MS, MAX_EXEC_YIELD_MS)
+            : MAX_YIELD_INPUT_MS,
+          waitForExit: !interactive,
+          fullOutput: canExport ? "artifact" : "managed",
           input: input.tty === true ? "pipe" : "closed",
-          captureFullOutput: services.artifacts !== undefined,
           spawn: (invocation, mode) => {
             const process = spawnLiveProcess(invocation, { input: mode })
             if (!readsOnly) effects.sent()
@@ -488,7 +489,9 @@ const makeExecCommandTool = (
             message: `Command output saved as ${outputHandle(artifactRef)}`,
             data: { artifact_ref: artifactRef, truncated: cause.outputTruncated }
           })
-        throw toolRefusal(`${cause.message}${reference}`, "Command interrupted")
+        const partial =
+          canExport || cause.output.length === 0 ? "" : `\n${cause.output.toString("utf8")}`
+        throw toolRefusal(`${cause.message}${reference}${partial}`, "Command interrupted")
       }
       if (outcome.state === COMMAND_STATE.running) {
         if (terminalId === undefined) throw new Error("A running command has no terminal.")
@@ -622,7 +625,7 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
       const terminal = reachableTerminal(services.terminals, input.session_id, ctx.run)
       if (terminal === undefined) {
         throw toolRefusal(
-          `No running command has session ID ${input.session_id} in this Chat. Start it again with exec_command.`,
+          `No running command has session ID ${input.session_id} in this Chat. Check the session ID and verify the outcome before retrying.`,
           "Unknown session"
         )
       }
@@ -692,7 +695,7 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
         const written = services.terminals.write(input.session_id, chars)
         if (written === TERMINAL_INPUT_STATUS.stdin_closed) {
           throw toolRefusal(
-            `Session ${input.session_id} was started without tty, so it cannot read input. Only "\\u0003" (Ctrl-C) reaches it; start the command again with tty=true to answer prompts.`,
+            `Session ${input.session_id} has closed input. Only "\\u0003" (Ctrl-C) reaches it. Interactive commands need tty=true at launch. Check for side effects before retrying.`,
             "Input closed"
           )
         }
@@ -739,6 +742,7 @@ export const shellTools = Effect.gen(function* () {
     runs: yield* RunQueries,
     rules: yield* PermissionRules,
     vault: yield* VaultKeys,
+    outputs: yield* ManagedOutputs,
     artifacts: yield* ConversationArtifacts,
     dataDir: (yield* DataRoot).dir,
     terminals: yield* TerminalSessions,

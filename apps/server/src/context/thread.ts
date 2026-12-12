@@ -29,18 +29,27 @@ const when = utcStamp
 const link = (chat: { readonly ref: string; readonly name: string }): string =>
   `[${chat.name}](${chatHref({ publicRef: chat.ref })})`
 
-const threadLine = (thread: ThreadRecord): string => {
+const threadLine = (thread: ThreadRecord, canBringBack: boolean): string => {
   const name = `"${thread.name}"`
+  const restore = canBringBack
+    ? ` If the user asks to continue it here, call thread_bring_back with thread_ref "${thread.ref}".`
+    : ""
   if (thread.side === THREAD_SIDE.source)
     return thread.location === THREAD_LOCATION.target
-      ? `- ${name} moved to ${link(thread.target)} on ${when(thread.at)}: the user chose to continue it there. Its work happens there; answer questions about it by pointing there. If the user asks to continue it here, call thread_bring_back with thread_ref "${thread.ref}".`
+      ? `- ${name} moved to ${link(thread.target)} on ${when(thread.at)}: the user chose to continue it there. Its work happens there; answer questions about it by pointing there.${restore}`
       : `- ${name} was brought back here from ${link(thread.target)} on ${when(thread.at)}; it continues here.`
   return thread.location === THREAD_LOCATION.target
     ? `- ${name} moved here from ${link(thread.source)} on ${when(thread.at)}: the user chose this chat for it. A message from that chat is the user's own message, forwarded.`
     : `- ${name} went back to ${link(thread.source)} on ${when(thread.at)}; it continues there, not here.`
 }
 
-export const renderThreadLocations = (threads: ReadonlyArray<ThreadRecord>): string | undefined =>
+export const renderThreadLocations = (
+  threads: ReadonlyArray<ThreadRecord>,
+  canBringBack: boolean
+): string | undefined =>
   threads.length === 0
     ? undefined
-    : renderPromptSection("Threads between chats", threads.map(threadLine).join("\n"))
+    : renderPromptSection(
+        "Threads between chats",
+        threads.map((thread) => threadLine(thread, canBringBack)).join("\n")
+      )

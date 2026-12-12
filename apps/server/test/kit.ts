@@ -103,6 +103,8 @@ export const serverRunContext = (overrides: Partial<ServerRunContext> = {}): Ser
     ...serverToolRun(),
     observations: makeObservationRegistry(),
     browserObservations: makeBrowserObservationRegistry({ newRef: () => snapshotRef(++refs) }),
+    localTools: async () =>
+      new Set(["exec_command", "write_stdin", "artifact_export", "file_read", "file_write"]),
     mayUseBrowserTab: async () => true,
     codeMode: codeModeHost(),
     scriptHost: fakeScriptHost(),

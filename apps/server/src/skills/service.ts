@@ -35,7 +35,7 @@ import { renderPromptSection } from "../prompts/format.js"
 import { atomicCompareAndSwap } from "../storage/local-revision.js"
 import {
   BUILT_IN_LIST,
-  BUILT_IN_SKILLS,
+  advertisedBuiltIns,
   builtInLoaded,
   builtInSkillByName,
   builtInUnchangeable,
@@ -216,7 +216,7 @@ const compactCatalog = (
   options: SkillCatalogPromptOptions
 ): string | undefined => {
   const omit = options.omit ?? new Set<string>()
-  const builtins = BUILT_IN_SKILLS.filter((skill) => !omit.has(skill.name))
+  const builtins = advertisedBuiltIns(options)
   const local = skills.filter(
     (skill) => skill.place.kind === SKILL_PLACE.local && skill.enabled && !omit.has(skill.name)
   )
@@ -240,7 +240,10 @@ const compactCatalog = (
   for (const [index, line] of lines.entries()) {
     const separator = index === 0 ? "\n\n" : "\n"
     if (output.length + line.length + separator.length > MAX_CATALOG_CHARS - 160) {
-      output += `\n\n${lines.length - index} more local Skills omitted. Use skill_list to discover them, or load an exact known name directly.`
+      const lookup = options.hasTool("skill_list")
+        ? "Use skill_list to discover them, or load an exact known name directly."
+        : "Load an exact known name directly."
+      output += `\n\n${lines.length - index} more local Skills omitted. ${lookup}`
       break
     }
     output += `${separator}${line}`
@@ -552,8 +555,7 @@ const make = Effect.fn("Skills.make")(function* (
       )
       return { name, status: "removed" } satisfies SkillRemoveReceipt
     }),
-    promptCatalog: (options = {}) =>
-      list().pipe(Effect.map((skills) => compactCatalog(skills, options)))
+    promptCatalog: (options) => list().pipe(Effect.map((skills) => compactCatalog(skills, options)))
   })
 })
 
@@ -577,7 +579,7 @@ export class SkillCatalog extends Context.Service<
     ) => Effect.Effect<SkillToggleReceipt, SkillError>
     readonly remove: (name: string) => Effect.Effect<SkillRemoveReceipt, SkillError>
     readonly promptCatalog: (
-      options?: SkillCatalogPromptOptions
+      options: SkillCatalogPromptOptions
     ) => Effect.Effect<string | undefined, SkillError>
   }
 >()("@arden-hq/server/skills/SkillCatalog") {}

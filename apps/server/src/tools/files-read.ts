@@ -219,12 +219,11 @@ export const fileReadTools = ({
       discovery: "always_loaded",
       description: [
         "Read a known UTF-8 file with compact 1-based line numbers (number|text) by default; set line_numbers=false for plain text. Partial reads include the next 1-based offset when more content remains. To find something in a large file, set grep (a regular expression) instead of reading it all: it searches the whole file (offset, limit and line_numbers are ignored) and returns only the matching lines with grep_context lines around them.",
-        "A PDF reads as its text, with a [Page N of M] line before each page, paged by the same offset and limit. A PNG, JPEG, GIF, WebP or HEIC image is shown to you as an image when this model takes images. Other binary files (Word, Excel, ZIP and the like) are refused; convert them with exec_command.",
-        "Files over 64 MiB are refused. Read a managed-output reference shown in a tool result through path; it must belong to this chat. Saved artifacts cannot be read here; copy one out with artifact_export first. Relative file paths use the current Local folder. Use file_find for names or file_search_text for content discovery. Line-number prefixes are not file content; omit them from edit/write inputs."
+        "A PDF reads as its text, with a [Page N of M] line before each page, paged by the same offset and limit. A PNG, JPEG, GIF, WebP or HEIC image is shown to you as an image when this model takes images. Other binary files (Word, Excel, ZIP and the like) need conversion to text first.",
+        "Files over 64 MiB are refused. Read a managed-output reference shown in a tool result through path. It must belong to this chat. Saved artifacts need a local copy first. Relative file paths use the current Local folder. Line-number prefixes are not file content. Omit them from edits."
       ].join(" "),
       parameters: Schema.toStandardSchemaV1(ReadParametersSchema),
       metadata: fsReadMeta("Read File", "Read a file on your Mac or one Arden made.", {
-        background: true,
         local_target: { arg: "path", kind: "file" }
       }),
       execute: async (input, ctx) => {
@@ -260,7 +259,7 @@ export const fileReadTools = ({
           if (!info.isFile()) throw toolRefusal(`${target} is not a file.`, "Not a file")
           if (info.size > MAX_READ_BYTES) {
             throw toolRefusal(
-              `File is larger than ${formatBytes(MAX_READ_BYTES)}. Read a smaller file or use exec_command with a bounded command.`,
+              `File is larger than ${formatBytes(MAX_READ_BYTES)}. Read a smaller extract.`,
               "File too large"
             )
           }
@@ -307,7 +306,11 @@ export const fileReadTools = ({
           const pdf = kind.kind === FILE_KIND.pdf ? await readPdfText(bytes) : undefined
           if (pdf !== undefined && pdf.kind !== PDF_TEXT.text) {
             throw toolRefusal(
-              pdfRefusal(name, pdf, ctx.run.imageInput !== undefined),
+              pdfRefusal(
+                name,
+                pdf,
+                ctx.run.imageInput !== undefined && (await ctx.run.localTools()).has("exec_command")
+              ),
               pdf.kind === PDF_TEXT.noText ? "PDF has no text" : "PDF not readable"
             )
           }
@@ -341,7 +344,7 @@ export const fileReadTools = ({
       discovery: "always_loaded",
       description: [
         "List one directory's immediate children with type, size, and modification time. A symbolic link shows kind other and its target's size. Folders the owner's rules hide are left out of the list and the total.",
-        "Continue with next_cursor and the same path/include_hidden values; use file_find for recursive discovery."
+        "Continue with next_cursor and the same path/include_hidden values."
       ].join(" "),
       parameters: params({
         path: defaultPath(
@@ -425,7 +428,7 @@ export const fileReadTools = ({
       discovery: "always_loaded",
       description: [
         "Find file paths recursively by glob. Files listed in .gitignore and other ignore files are skipped, as are .git, node_modules, .venv, __pycache__ and folders the owner's rules hide.",
-        "Results are capped without a cursor, so narrow path/pattern when has_more is true. A search stops with an error after 20 seconds. Use file_search_text to inspect contents."
+        "Results are capped without a cursor, so narrow path/pattern when has_more is true. A search stops with an error after 20 seconds."
       ].join(" "),
       parameters: params({
         path: defaultPath(
@@ -505,8 +508,7 @@ export const fileReadTools = ({
       description: [
         "Search local UTF-8 files for literal text, including hidden files by default, in content, files-only, or count mode.",
         "Files listed in .gitignore and other ignore files are not searched, nor are .git, node_modules, .venv, __pycache__ and folders the owner's rules hide. A search stops with an error after 20 seconds.",
-        "Continue with next_cursor only under the identical request; narrow path, glob, or query if the result window is exhausted.",
-        "Use file_find instead when only the file name or path is known."
+        "Continue with next_cursor only under the identical request. Narrow path, glob, or query if the result window is exhausted."
       ].join(" "),
       parameters: params({
         query: strField(

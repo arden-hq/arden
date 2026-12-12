@@ -495,6 +495,7 @@ export interface ProviderMessage {
 export interface CompletionResponse {
   readonly _tag: typeof MODEL_STREAM_ITEM_TAG.completed
   readonly continuation?: boolean
+  readonly has_final_answer?: boolean
   readonly message: ProviderMessage
   readonly finish_reason: FinishReason | null
   readonly usage: Partial<Usage> & Pick<Usage, "completion_tokens">

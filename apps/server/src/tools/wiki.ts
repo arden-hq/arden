@@ -23,6 +23,7 @@ import { WorkStore } from "../persistence/work/store.js"
 import { markedProducer, renderCollection, wikiCollections } from "../wiki/collections.js"
 import { WIKI_ERROR_REASON, WIKI_OPERATION, type WikiError } from "../wiki/errors.js"
 import { MAX_CLAIM_CHARS, claimKey, type RetractionChange } from "../wiki/forgotten.js"
+import { MEMORY_INDEX_SUMMARY_CHARS } from "../wiki/memory-index.js"
 import { outsideEditNotice } from "../wiki/outside-edits.js"
 import { loadPageAges, PAGE_AGE_RULE } from "../wiki/page-age.js"
 import {
@@ -149,6 +150,8 @@ const nonEmptyBody = (description: string) =>
     }
   )
 
+const SUMMARY_GUIDANCE = `One line for the Memory Index. Put the subject and the exact reusable fact (a decision, interface, value or rule and its scope) in the first ${MEMORY_INDEX_SUMMARY_CHARS} characters. Keep qualifiers. Leave sensitive details and long specifications in the body.`
+
 const PageCreateSchema = Schema.Struct({
   path: strField(
     "Relative POSIX .md path for one dedicated subject page, such as 'projects/dex.md' or 'resources/repos/acme.md'. Missing ordinary topic folders are scaffolded automatically.",
@@ -159,10 +162,7 @@ const PageCreateSchema = Schema.Struct({
   body: nonEmptyBody(
     "Required Markdown body with useful content, not an empty or title-only placeholder."
   ),
-  summary: optDesc(
-    Schema.String.check(Schema.isMaxLength(240)),
-    "Crisp one-line summary naming the exact subject and key nouns for the Memory Index."
-  ),
+  summary: optDesc(Schema.String.check(Schema.isMaxLength(240)), SUMMARY_GUIDANCE),
   aliases: optDesc(
     Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(4_096))).check(
       Schema.isMaxLength(100)
@@ -182,7 +182,7 @@ const PageEditSchema = Schema.Struct({
   ),
   summary: optDesc(
     Schema.String.check(Schema.isMaxLength(240)),
-    "Crisp one-line summary naming the exact subject and key nouns for the Memory Index. Empty string clears it. Omit to preserve it."
+    `${SUMMARY_GUIDANCE} Update it when the fact changes. Empty string clears it. Omit to preserve it.`
   ),
   aliases: optDesc(
     Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(4_096))).check(
@@ -305,7 +305,7 @@ const makeWikiTools = ({
     summary: "Reads a memory page.",
     discovery: "always_loaded",
     description:
-      "Read the current body of one wiki page by exact path, paginated by line. A moved or merged path reads the page that replaced it. This read is what wiki_edit_page, wiki_move_page, wiki_archive_page, wiki_merge_page and wiki_restore_page require first. " +
+      "Read the current body of one wiki page by exact path, paginated by line. A moved or merged path reads the page that replaced it. Read the original page before relying on an earlier convention or changing the page. " +
       "Before the body it lists page provenance (user-owned Memory vs imported/automation report); after the body it lists any observation period, producer and original source references, the Core Memory size limit when one applies, and a README's child pages. " +
       `It also says when the page last changed. ${PAGE_AGE_RULE}`,
     parameters: params({

@@ -75,6 +75,8 @@ type ManagedTextResult =
       readonly descriptor: ManagedOutputDescriptor
     }
 
+type OutputReader = "file_read" | "exec_command" | null
+
 export interface ManagedOutputWriter {
   readonly read: ManagedObjectStore["read"]
   readonly ownerDigests: ManagedObjectStore["ownerDigests"]
@@ -91,9 +93,11 @@ export interface ManagedOutputWriter {
     readonly text: string
     readonly source: ManagedOutputSource
     readonly format?: "text" | "json"
+    readonly reader?: OutputReader
     readonly force?: boolean
   }) => Promise<ManagedTextResult>
   readonly localizeToolResult: (input: {
+    readonly reader?: OutputReader
     readonly sessionId: string
     readonly result: ToolResult
     readonly source: ManagedOutputSource
@@ -112,18 +116,36 @@ export interface ManagedOutputWriter {
 export const managedOutputHandle = (descriptor: ManagedOutputDescriptor): string =>
   managedShortRef({ digest: descriptor.sha256, format: descriptor.format })
 
-const descriptorText = (descriptor: ManagedOutputDescriptor): string =>
-  [
+const descriptorText = (
+  descriptor: ManagedOutputDescriptor,
+  reader: OutputReader = "file_read"
+): string => {
+  const handle = managedOutputHandle(descriptor)
+  const lines = [
     "[Full output saved as a private managed object.]",
-    `Reference: ${managedOutputHandle(descriptor)}`,
+    `Reference: ${handle}`,
     `Bytes: ${descriptor.bytes}`,
-    `Format: ${descriptor.format}`,
-    `Use file_read with ${JSON.stringify({ path: managedOutputHandle(descriptor), offset: 1, limit: 400 })} to inspect it.`
-  ].join("\n")
+    `Format: ${descriptor.format}`
+  ]
+  if (reader === "file_read") {
+    lines.push(
+      `Use file_read with ${JSON.stringify({ path: handle, offset: 1, limit: 400 })} to inspect it.`
+    )
+  } else if (reader === "exec_command") {
+    lines.push(
+      `Inspect this output without running the command again. Call exec_command with ${JSON.stringify({ read_output: { ref: handle, offset: 1, limit: 100 } })}. Change offset or use grep inside read_output. Omit cmd.`
+    )
+  }
+  return lines.join("\n")
+}
 
-const localizedPreview = (text: string, descriptor: ManagedOutputDescriptor): string => {
+const localizedPreview = (
+  text: string,
+  descriptor: ManagedOutputDescriptor,
+  reader?: OutputReader
+): string => {
   const preview = truncateToolResult(text, PREVIEW_LIMIT)
-  return `${preview.length === 0 ? "(No textual preview.)" : preview}\n\n${descriptorText(descriptor)}`
+  return `${preview.length === 0 ? "(No textual preview.)" : preview}\n\n${descriptorText(descriptor, reader)}`
 }
 
 const SOURCE_REF_FIELDS = [
@@ -254,7 +276,11 @@ export const makeManagedOutputWriter = (
         source: input.source
       })
     )
-    return { status: "localized", content: localizedPreview(input.text, descriptor), descriptor }
+    return {
+      status: "localized",
+      content: localizedPreview(input.text, descriptor, input.reader),
+      descriptor
+    }
   }
 
   const copyToSession: ManagedOutputWriter["copyToSession"] = async (input) => {
@@ -336,6 +362,7 @@ export const makeManagedOutputWriter = (
       text: spill.text,
       source: input.source,
       format: spill.format,
+      ...(input.reader === undefined ? {} : { reader: input.reader }),
       force: true
     })
     if (localized.descriptor === null)
@@ -355,7 +382,7 @@ export const makeManagedOutputWriter = (
       ...input.result,
       content:
         oversizedData && !oversizedContent
-          ? [input.result.content, descriptorText(descriptor)].join("\n\n")
+          ? [input.result.content, descriptorText(descriptor, input.reader)].join("\n\n")
           : localized.content,
       preview: truncateToolResult(input.result.preview, LABEL_LIMIT),
       ...(oversizedData
@@ -370,6 +397,7 @@ export const makeManagedOutputWriter = (
         ...input.result.host,
         managed_output: compactDescriptor,
         managed_output_spill: spill.meta,
+        ...(input.reader === undefined ? {} : { managed_output_reader: input.reader }),
         source_refs: [...hostRefs, managedRef]
       }
     }
@@ -405,7 +433,8 @@ export const makeManagedOutputWriter = (
       case SPILL_KIND.data: {
         const parsed = parseJsonTextOrUndefined(saved)
         if (!isJsonObject(parsed)) throw new Error("Managed-output data payload is corrupt")
-        const suffix = `\n\n${descriptorText(descriptor)}`
+        const reader = input.result.host?.["managed_output_reader"]
+        const suffix = `\n\n${descriptorText(descriptor, reader === null || reader === "exec_command" ? reader : "file_read")}`
         const content = input.result.content.endsWith(suffix)
           ? input.result.content.slice(0, -suffix.length)
           : input.result.content

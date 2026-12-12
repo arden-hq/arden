@@ -1,0 +1,1 @@
+- Use `tell` for useful mid-run news to whoever's waiting on you — it reaches a running parent on its next step and leaves an idle parent asleep.

@@ -412,7 +412,7 @@ is not benchmark correctness, and there is no blended five-suite score.
 
 ```bash
 python3 -m unittest discover -s benchmarks/tests -p 'test_*.py'
-node --test benchmarks/tests/candidate.test.mjs benchmarks/tests/history.test.mjs benchmarks/tests/profile.test.mjs
+node --test benchmarks/tests/*.test.mjs
 ```
 
 Build first (`bun run build:libs && bun run build:server`); the runner imports
@@ -420,6 +420,30 @@ the built server. These tests use a local fake provider. They verify plumbing:
 tool rules, a sandboxed command in the task folder, a declined card, the memory
 switch, the request limit, restart, and compaction. They do not measure model
 quality or memory accuracy.
+
+### Live harness checks
+
+Use a fresh disposable benchmark image and a profile with deferred tool search
+and phased responses. The suite runs 19 independent trials with real model
+calls, capped at 12 requests and four minutes per trial, or the profile's
+lower limits. It replaces the tool list for each trial, disables MCP and runs
+commands inside the disposable container. Mount only the profile, test and a
+new results directory. Pass the credential variables named by the profile.
+
+```bash
+output=$(mktemp -d)
+docker run --rm -e CODEX_ACCESS_TOKEN -e CODEX_ACCOUNT_ID \
+  -v "$PWD/benchmarks/profiles/local-research.json:/profile.json:ro" \
+  -v "$PWD/benchmarks/tests/live-harness.mjs:/opt/arden/benchmarks/tests/live-harness.mjs:ro" \
+  -v "$output:/results" arden-bench \
+  node /opt/arden/benchmarks/tests/live-harness.mjs /profile.json /results --allow-model-calls
+```
+
+Compare first-request tokens across repeated runs with the same model and
+reasoning settings. Review the saved receipts, session and events for each
+failure. If a model omits a requested phase or tool call, the probe fails.
+
+### Previous runs
 
 Checked on 2026-11-10 with a fake provider, on arm64: the Docker image builds,
 `node-pty` compiles and opens a terminal in it, Bubblewrap runs, the Node tests

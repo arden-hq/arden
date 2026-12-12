@@ -14,7 +14,6 @@ import type { ShellAccess } from "../tools/shell-policy.js"
 import { currentMillis } from "../runtime/clock.js"
 
 const MAX_REPLAY_CHARS = 512 * 1024
-const MAX_READ_CHARS = 64 * 1024
 const MAX_DETACHED = 16
 const CTRL_C = "\u0003"
 const DISPOSE_GRACE_MS = 500
@@ -241,14 +240,7 @@ export const makeTerminalStore = (): TerminalStore => {
           if (oldest !== undefined) entry.readerCursors.delete(oldest)
         }
       }
-      if (unread.length <= MAX_READ_CHARS)
-        return { output: unread, omitted: dropped, exit: entry.info.exit }
-      const half = MAX_READ_CHARS / 2
-      return {
-        output: `${unread.slice(0, half)}\n[... ${unread.length - MAX_READ_CHARS} characters omitted ...]\n${unread.slice(-half)}`,
-        omitted: dropped,
-        exit: entry.info.exit
-      }
+      return { output: unread, omitted: dropped, exit: entry.info.exit }
     },
     wait: (id, { ms, signal }) =>
       new Promise((resolve) => {

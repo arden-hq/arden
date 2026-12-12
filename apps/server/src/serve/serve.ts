@@ -230,14 +230,12 @@ const applySettings = async ({
   request,
   settings,
   env,
-  signal,
-  keepAutomations = []
+  signal
 }: {
   readonly request: ServerRequest
   readonly settings: Settings
   readonly env: NodeJS.ProcessEnv
   readonly signal?: AbortSignal
-  readonly keepAutomations?: ReadonlyArray<string>
 }): Promise<AppliedSettings> => {
   const call = async (path: string, method = "GET", body?: string): Promise<unknown> => {
     const response = await request(path, {
@@ -292,9 +290,8 @@ const applySettings = async ({
     const { automations } = (await call("/automations")) as {
       readonly automations: ReadonlyArray<{ readonly task_id: string; readonly enabled: boolean }>
     }
-    for (const a of automations)
-      if (a.enabled && !keepAutomations.includes(a.task_id))
-        await call(`/automations/${encodeURIComponent(a.task_id)}/toggle`, "POST")
+    if (automations.some((a) => a.enabled && !settings.keepAutomations?.includes(a.task_id)))
+      throw new SettingsError("An Automation was still enabled after startup")
   }
 
   const mcpServers = settings.mcpServers ?? []
@@ -534,6 +531,9 @@ export const startConfigured = async <Server extends StartedServer>(
     port: settings.port ?? 0,
     databasePath,
     userFacing: settings.userFacing ?? false,
+    ...(settings.automations === false
+      ? { keepAutomationsAtStartup: new Set(settings.keepAutomations) }
+      : {}),
     ...(toolProfile.kind === TOOL_PROFILE.all ? {} : { toolProfile }),
     ...(settings.maxSteps === undefined ? {} : { maxRunSteps: settings.maxSteps }),
     ...(settings.workspace === undefined ? {} : { workFolder: settings.workspace }),
@@ -570,14 +570,7 @@ export const startConfigured = async <Server extends StartedServer>(
       headers: { ...(init?.headers as Record<string, string>), [LOCAL_CAPABILITY_HEADER]: owner }
     })
   try {
-    const applied = await applySettings({
-      request,
-      settings,
-      env,
-      ...(settings.keepAutomations === undefined
-        ? {}
-        : { keepAutomations: settings.keepAutomations })
-    })
+    const applied = await applySettings({ request, settings, env })
     await publishCliAccess(accessFile, {
       version: 1,
       serverUrl: server.url.href,

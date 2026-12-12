@@ -7,7 +7,7 @@ import type {
   ImageInput,
   ModelProvider,
   ModelProviderRequest,
-  Toolset
+  ToolMeta
 } from "@arden-hq/loop"
 import type { GlobalInstructionSnapshot } from "../context/global-instructions.js"
 import type {
@@ -18,7 +18,12 @@ import type { RuntimeContext } from "../context/runtime-update.js"
 import type { LocalTargetKind } from "../execution/local-target.js"
 import type { ModelDefinition } from "../models/host.js"
 import type { AutomationId } from "../persistence/automations/model.js"
-import type { ChatRunnerInput, ChatRunnerMessage, ServerToolRun } from "./runner-contract.js"
+import type {
+  ChatRunnerInput,
+  ChatRunnerMessage,
+  RunToolset,
+  ServerToolRun
+} from "./runner-contract.js"
 
 export interface CompletedModelRequest {
   readonly sessionId: string
@@ -70,7 +75,7 @@ export interface LoopChatRunnerOptions {
   readonly provider: ModelProvider
   readonly onRequestComplete?: (input: CompletedModelRequest) => void
   readonly toolset:
-    | Toolset
+    | RunToolset
     | ((input: {
         readonly sessionId: string
         readonly runId: string
@@ -87,12 +92,12 @@ export interface LoopChatRunnerOptions {
         readonly declareEffectTarget: ChatRunnerInput["tools"]["declareEffectTarget"]
         readonly modelUsage: NonNullable<ServerToolRun["modelUsage"]>
         readonly imageInput?: ImageInput
-      }) => Toolset | PromiseLike<Toolset>)
+      }) => RunToolset | PromiseLike<RunToolset>)
   readonly config?: Omit<
     AgentConfigInput,
     "model" | "reasoningEffort" | "serviceTier" | "toolCallMiddlewares" | "mintMessageId"
   >
-  readonly systemPrompt?: string | (() => string | PromiseLike<string>)
+  readonly systemPrompt?: string | ((tools: ReadonlySet<string>) => string | PromiseLike<string>)
   readonly globalInstructions?: () =>
     | GlobalInstructionSnapshot
     | PromiseLike<GlobalInstructionSnapshot>
@@ -112,6 +117,7 @@ export interface LoopChatRunnerOptions {
     readonly signal: AbortSignal
   }) => PromiseLike<ReadonlySet<string>>
   readonly systemContext?: (input: {
+    readonly availableTools: ReadonlyArray<ToolMeta>
     readonly sessionId: string
     readonly runId: string
     readonly automationId: AutomationId | null

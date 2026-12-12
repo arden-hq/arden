@@ -102,6 +102,35 @@ it("does not start a command after cancellation", async () => {
   }
 })
 
+it("stops a noninteractive command at its deadline without leaving a running session", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "arden-command-deadline-"))
+  const completed = path.join(directory, "completed")
+  try {
+    const pending = runCommandUntil(
+      "printf started; /bin/sleep 1; /usr/bin/touch completed",
+      directory,
+      AbortSignal.timeout(5000),
+      {
+        cwd: directory,
+        readRoots: null,
+        writeRoot: null,
+        stateRoot: "/nonexistent/arden-state",
+        sandbox: null,
+        pathRules: NO_PATH_RULES
+      },
+      { yieldMs: 300, waitForExit: true, fullOutput: "managed" }
+    )
+    await expect(pending).rejects.toMatchObject({
+      message: expect.stringContaining("was stopped"),
+      output: Buffer.from("started")
+    })
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    expect(await exists(completed)).toBe(false)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
 it("kills a running command when cancellation is requested", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "arden-running-bash-cancel-"))
   const started = path.join(directory, "started")

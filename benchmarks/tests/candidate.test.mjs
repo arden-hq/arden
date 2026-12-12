@@ -9,6 +9,7 @@ import { join, resolve } from "node:path"
 const root = resolve(import.meta.dirname, "../..")
 const modes = [
   "plain",
+  "restricted",
   "memory",
   "wiki",
   "tool",
@@ -120,12 +121,16 @@ for (const mode of modes)
       contextLimit: 32000,
       timeoutMs: 40000,
       maxModelRequests: mode === "budget" ? 1 : 30,
-      tools:
-        {
-          tool: ["spawn_agent", "exec_command"],
-          decline: ["space_create"],
-          wiki: ["wiki_search", "wiki_read_page", "wiki_list_pages"]
-        }[mode] ?? [],
+      ...(mode === "decline"
+        ? { blockedTools: { sources: [], tools: [] } }
+        : {
+            tools:
+              {
+                restricted: ["exec_command", "skill"],
+                tool: ["spawn_agent", "exec_command"],
+                wiki: ["wiki_search", "wiki_read_page", "wiki_list_pages"]
+              }[mode] ?? []
+          }),
       memory: withHistory || withWiki
     }
     await mkdir(join(directory, "workspace"))
@@ -285,6 +290,31 @@ for (const mode of modes)
       const settings = JSON.parse(await readFile(join(directory, "output/settings.json"), "utf8"))
       assert.equal(settings.memory, withHistory || withWiki)
       const serializedRequests = JSON.stringify(requests)
+      if (mode === "restricted") {
+        assert.equal(requests.length, 1)
+        const first = requests[0]
+        const shell = first.tools.find((tool) => tool.name === "exec_command")
+        assert.ok(shell?.parameters.properties.read_output)
+        assert.ok(!("tty" in shell.parameters.properties))
+        assert.ok(serializedRequests.includes("github"))
+        assert.ok(serializedRequests.includes("Trust boundary"))
+        for (const absent of [
+          "write_stdin",
+          "file_read",
+          "file_write",
+          "artifact_export",
+          "wiki_read_page",
+          "memory-dream",
+          "computer-use",
+          "fan-out",
+          "inline-components",
+          "run_inspect",
+          "spawn_agent",
+          "<bubble"
+        ]) {
+          assert.ok(!serializedRequests.includes(absent), `Restricted request mentioned ${absent}`)
+        }
+      }
       assert.equal(serializedRequests.includes("My project is Alpha."), withHistory)
       if (withWiki) {
         assert.ok(serializedRequests.includes("Core Memory"), "Core Memory missing from request")

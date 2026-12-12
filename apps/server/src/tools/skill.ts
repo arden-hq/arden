@@ -5,7 +5,6 @@ import { sha256Hex } from "@arden-hq/std/hash"
 import { Effect, Schema } from "effect"
 
 import { STORE_REASON } from "../persistence/errors.js"
-import { BUILT_IN_SKILLS } from "../skills/builtin.js"
 import type { SkillError } from "../skills/errors.js"
 import { SKILL_CREATE_TOOL_NAME, SKILL_TOOL_NAME, SKILL_UPDATE_TOOL_NAME } from "../skills/guard.js"
 import { loadSkillInstructions } from "../skills/instructions.js"
@@ -73,7 +72,8 @@ const FAILURE_PREVIEWS: Record<SkillError["reason"], string> = {
   unavailable: "Skill marketplace unavailable"
 }
 
-const NOT_FOUND_MESSAGE = `No Skill has that name. Built-in Skills: ${BUILT_IN_SKILLS.map((s) => s.name).join(", ")}. A tool group without one of these needs no Skill; call its tools directly. For a local Skill, use its exact name from the Skills list, or find it with skill_list.`
+const NOT_FOUND_MESSAGE =
+  "No Skill has that name. Check the exact name in the Skills catalog. If the tool group has no listed Skill, call its tools directly."
 
 const failure = (error: SkillError): ToolExecutionError =>
   toolFailure(
@@ -105,7 +105,7 @@ export const skillTools = Effect.gen(function* () {
       summary: "Loads a Skill’s instructions.",
       discovery: "always_loaded",
       description:
-        "Load one Skill by its exact name from the Skills list: a built-in Skill before the first call to the tool group it names, or a local Skill when its description matches the request. A tool group without a listed Skill needs none. Call directly, outside code_mode. Read a linked resource only when relevant; reload if instructions were lost through compaction.",
+        "Load one Skill by its exact name from the Skills list: a built-in Skill before the first call to the tool group it names, or a local Skill when its description matches the request. A tool group without a listed Skill needs none. Call this tool directly. Read a linked resource only when relevant; reload if instructions were lost through compaction.",
       parameters: params({
         name: SkillNameSchema.annotate({
           description:

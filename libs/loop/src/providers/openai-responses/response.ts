@@ -2,6 +2,7 @@ import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { clipLine, cutText } from "@arden-hq/std/text"
 import { PUBLIC_WEB_URL, publicWebUrl } from "@arden-hq/std/url"
 import {
+  ASSISTANT_TEXT_PHASE,
   FinishReason,
   TOOL_EXECUTION,
   type AssistantOutputPart,
@@ -292,6 +293,9 @@ const completion = (
   const cacheWrite = usage?.input_tokens_details.cache_write_tokens ?? 0
   return {
     _tag: "Completed",
+    has_final_answer: response.output.some(
+      (item) => item.type === "message" && item.phase === ASSISTANT_TEXT_PHASE.finalAnswer
+    ),
     message: {
       role: ROLE.assistant,
       content: rawText === null ? null : stripOpenAiCitations(rawText),

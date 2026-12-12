@@ -717,10 +717,14 @@ const resumeIncomplete = async (run: Run): Promise<boolean> => {
 const settleTextTurn = async (
   run: Run,
   view: StepView,
-  message: ProviderMessage,
+  turn: ModelTurnOutput,
   turnStart: number
 ): Promise<boolean> => {
   const { wiring, state } = run
+  const {
+    finalText,
+    response: { message }
+  } = turn
   const providerCalls = message.provider_tool_calls ?? []
   const providerLoaded = await loadDeferredCalls({
     calls: [],
@@ -762,7 +766,6 @@ const settleTextTurn = async (
     return false
   }
   if ((await drainPending(run)) > 0) return false
-  const finalText = (message.content ?? "").trim()
   if (!state.finalTextChecked && wiring.hooks.checkFinalText !== undefined) {
     state.finalTextChecked = true
     const correction = await hookCall("checkFinalText", () =>
@@ -976,7 +979,7 @@ const step = async (run: Run): Promise<boolean> => {
     }
     if (rawCalls.length > 0)
       appendBudgetDenials(run.history, undispatched, StopReason.MAX_OUTPUT_LENGTH)
-    await finalize(run, (message.content ?? "").trim(), StopReason.MAX_OUTPUT_LENGTH, state.step)
+    await finalize(run, turn.finalText, StopReason.MAX_OUTPUT_LENGTH, state.step)
     return true
   }
   state.outputLimitContinuations = 0
@@ -985,7 +988,7 @@ const step = async (run: Run): Promise<boolean> => {
     return false
   }
   return rawCalls.length === 0
-    ? settleTextTurn(run, view, message, turnStart)
+    ? settleTextTurn(run, view, turn, turnStart)
     : runToolTurn(run, view, message)
 }
 

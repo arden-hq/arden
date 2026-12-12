@@ -30,7 +30,7 @@ import { StructuredCompletion } from "../models/structured-completion.js"
 import { AutomationCatalog } from "../persistence/automations/catalog.js"
 import { DayActivity } from "../persistence/automations/day-activity.js"
 import { AutomationHandlerItems } from "../persistence/automations/handler-items.js"
-import { SYSTEM_HANDLER, type AutomationId } from "../persistence/automations/model.js"
+import { SYSTEM_HANDLER, AutomationId } from "../persistence/automations/model.js"
 import { AutomationQueue } from "../persistence/automations/queue.js"
 import {
   AUTOMATION_EVENT_SCREEN_KIND,
@@ -219,6 +219,11 @@ export const screenEventWake = (
     }
   })
 
+export const KeepAutomationsAtStartup = Context.Reference<ReadonlySet<string> | undefined>(
+  "@arden-hq/server/automations/KeepAutomationsAtStartup",
+  { defaultValue: () => undefined }
+)
+
 export class AutomationRuntime extends Context.Service<
   AutomationRuntime,
   {
@@ -258,6 +263,7 @@ export class AutomationRuntime extends Context.Service<
     AutomationRuntime,
     Effect.gen(function* () {
       const diagnostics = yield* Diagnostics
+      const keepAtStartup = yield* KeepAutomationsAtStartup
       const workerStatus = yield* WorkerStatus
       const settings = yield* IntelligenceSettingsStore
       const limitSettings = yield* LimitSettingsStore
@@ -364,7 +370,10 @@ export class AutomationRuntime extends Context.Service<
         if (!(yield* work.runsInChat(itemId))) {
           const settlement = yield* executeChat(job)
           if (yield* work.runsInChat(itemId))
-            yield* chat.continueTask({ itemId, sourceId: `handoff:${job.payload.automationRunId}` })
+            yield* chat.continueTask({
+              itemId,
+              sourceId: `handoff:${job.payload.automationRunId}`
+            })
           return settlement
         }
         yield* chat.continueTask({ itemId, sourceId: `wake:${job.payload.automationRunId}` })
@@ -446,6 +455,12 @@ export class AutomationRuntime extends Context.Service<
       const initialize = Effect.scoped(
         Effect.gen(function* () {
           yield* store.seedSystemAutomations(SYSTEM_AUTOMATION_SPECS)
+          if (keepAtStartup !== undefined) {
+            for (const task of yield* store.list()) {
+              if (task.enabled && !keepAtStartup.has(task.task_id))
+                yield* store.toggle(AutomationId.make(task.task_id))
+            }
+          }
           yield* diagnostics.startupPhase("automation_seeds_ready")
           yield* positions.maintenance.start(yield* wiki.head())
           yield* diagnostics.startupPhase("automation_wiki_ready")

@@ -1,0 +1,1 @@
+- To pay on a web page, use a saved card. `vault_pay` prompts Touch ID, then `vault_checkout` fills the card and clicks Pay. That tab then belongs to the user. Ask if the payment went through. If the site needs a code the Vault doesn't have, stop and tell the user.

@@ -37,6 +37,7 @@ def package(destination):
         ROOT / "benchmarks" / name
         for name in (
             "candidate.mjs",
+            "prompt-result.mjs",
             "history.mjs",
             "wiki-seed.mjs",
             "profile.mjs",

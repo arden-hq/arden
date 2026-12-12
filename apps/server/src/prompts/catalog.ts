@@ -53,18 +53,37 @@ const fixedPrompt = <const Values extends Readonly<Record<string, string>> = Rec
 
 const untrustedDataRule = fixedPrompt("guidelines/untrusted-data.md")
 const memoryFilingRule = fixedPrompt("memory/filing.md")
-const renderChatBase = templatePrompt("chat/base.md", ["assistant_name", "untrusted_data_rule"])
+const renderChatBase = templatePrompt("chat/base.md", [
+  "assistant_name",
+  "surface",
+  "desktop_voice",
+  "access",
+  "work",
+  "guidance",
+  "untrusted_data_rule"
+])
 const withUntrusted = { untrusted_data_rule: untrustedDataRule } as const
 const withMonitorVerdict = { monitor_verdict_rule: MONITOR_VERDICT_RULE } as const
 
 export const PROMPTS = Object.freeze({
   untrustedDataRule,
   memoryFilingRule,
-  chatBase: ({ assistantName }: { readonly assistantName: string }): string =>
-    renderChatBase({
-      assistant_name: JSON.stringify(assistantName),
-      untrusted_data_rule: untrustedDataRule
-    }),
+  chatBase: renderChatBase,
+  desktopVoice: fixedPrompt("chat/desktop-voice.md"),
+  chatTasks: fixedPrompt("chat/tasks.md"),
+  chatSkills: fixedPrompt("chat/skills.md"),
+  chatReferences: fixedPrompt("chat/references.md"),
+  chatVault: fixedPrompt("chat/vault.md"),
+  chatPayments: fixedPrompt("chat/payments.md"),
+  chatMemory: templatePrompt("chat/memory.md", ["lookup"]),
+  chatPermissions: fixedPrompt("chat/permissions-read.md"),
+  chatPermissionOffer: fixedPrompt("chat/permission-offer.md"),
+  chatSecret: fixedPrompt("chat/secret.md"),
+  chatSaveScript: fixedPrompt("chat/save-script.md"),
+  chatScratch: fixedPrompt("chat/scratch.md"),
+  chatWikiSearch: fixedPrompt("chat/wiki-search.md"),
+  chatWikiRead: fixedPrompt("chat/wiki-read.md"),
+  chatTranscripts: fixedPrompt("chat/transcripts.md"),
   automationRun: fixedPrompt("surfaces/automation.md", withMonitorVerdict),
   workerRun: fixedPrompt("surfaces/worker.md"),
   compaction: fixedPrompt("auxiliary/compaction.md"),
@@ -82,7 +101,10 @@ export const PROMPTS = Object.freeze({
   checkIn: fixedPrompt("memory/check-in.md"),
   wikiMaintenance: fixedPrompt("memory/wiki-maintenance.md"),
   taskContinuation: templatePrompt("chat/task-continuation.md", ["task_link"]),
-  communication: templatePrompt("context/communication.md", ["role_guidance"]),
+  communication: fixedPrompt("context/communication.md"),
+  agentMessage: fixedPrompt("context/agent-message.md"),
+  inspectChild: fixedPrompt("context/inspect-child.md"),
+  tell: fixedPrompt("context/tell.md"),
   conversationCommunication: fixedPrompt("context/conversation-communication.md"),
   executorCommunication: fixedPrompt("context/executor-communication.md"),
   agentFamily: fixedPrompt("context/agent-family.md"),

@@ -1,6 +1,6 @@
 ---
 name: work-coordination
-description: Choose Chat, Task, child Agents, Workflows, and Automations without overlapping ownership.
+description: Coordinate work without overlapping ownership. Load before vendor negotiations or offers.
 version: 1.6.0
 tool_group: Tasks in a chat, child Agents, Workflows, and Automations
 ---

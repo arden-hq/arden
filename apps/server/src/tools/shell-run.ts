@@ -164,7 +164,8 @@ export interface CommandRunning {
 
 interface CommandOptions extends ShellRuntimeOptions {
   readonly onOutput?: (frame: ToolOutputFrame) => Promise<void>
-  readonly captureFullOutput?: boolean
+  readonly fullOutput?: "artifact" | "managed"
+  readonly waitForExit?: boolean
   readonly input?: ProcessInput
   readonly spawn?: (invocation: ShellInvocation, input: ProcessInput) => LiveProcess
 }
@@ -194,6 +195,10 @@ export const runCommandUntil = async (
     const stdout = new BoundedCapture(MAX_CAPTURE_BYTES)
     const stderr = new BoundedCapture(MAX_CAPTURE_BYTES)
     const full = new BoundedCapture(MAX_ARTIFACT_BYTES)
+    const captured = () =>
+      options.fullOutput === "managed" && full.totalBytes > MAX_CAPTURE_BYTES
+        ? full.text()
+        : formatOutput(stdout, stderr)
     const live =
       options.onOutput === undefined
         ? undefined
@@ -215,26 +220,28 @@ export const runCommandUntil = async (
       if (live === undefined) effect()
       else void live.close().then(effect)
     }
-    const onAbort = (): void => {
+    const interrupt = (reason: string): void => {
       child.kill()
       finish(() =>
-        reject(
-          new CommandInterrupted(
-            "The command was cancelled after it started; its side effects may have landed.",
-            full.bytes(),
-            full.totalBytes > MAX_ARTIFACT_BYTES
-          )
-        )
+        reject(new CommandInterrupted(reason, full.bytes(), full.totalBytes > MAX_ARTIFACT_BYTES))
       )
     }
-    const timer = after(options.yieldMs, () =>
-      finish(() => resolve({ state: COMMAND_STATE.running, output: formatOutput(stdout, stderr) }))
-    )
+    const onAbort = (): void =>
+      interrupt("The command was cancelled after it started; its side effects may have landed.")
+    const timer = after(options.yieldMs, () => {
+      if (options.waitForExit) {
+        interrupt(
+          `The command exceeded ${options.yieldMs} ms and was stopped. Its effects may have landed. Inspect state before retrying.`
+        )
+        return
+      }
+      finish(() => resolve({ state: COMMAND_STATE.running, output: captured() }))
+    })
 
     signal.addEventListener("abort", onAbort, { once: true })
     const stopData = child.onData((stream, chunk) => {
       ;(stream === "stdout" ? stdout : stderr).append(chunk)
-      if (options.captureFullOutput) full.append(chunk)
+      if (options.fullOutput !== undefined) full.append(chunk)
       live?.write(stream, chunk)
     })
     const sandboxed = invocation.executable === BUBBLEWRAP_PATH
@@ -261,13 +268,13 @@ export const runCommandUntil = async (
         }
         const denial = sandboxDenialNote(policy, stderr.text())
         const output = [
-          formatOutput(stdout, stderr),
+          captured(),
           ...(exit.code === 0 ? [] : [`[exit code: ${exit.code}]`]),
           ...(denial === undefined ? [] : [denial])
         ]
           .filter((part) => part.length > 0)
           .join("\n")
-        if (exit.code !== 0 && !options.captureFullOutput) {
+        if (exit.code !== 0 && options.fullOutput === undefined) {
           reject(toolRefusal(output || "(no output)", `Exit ${exit.code}`))
           return
         }
@@ -277,7 +284,7 @@ export const runCommandUntil = async (
           exitCode: exit.code,
           stdoutBytes: stdout.totalBytes,
           stderrBytes: stderr.totalBytes,
-          ...(options.captureFullOutput ? { fullOutput: full.bytes() } : {}),
+          ...(options.fullOutput === undefined ? {} : { fullOutput: full.bytes() }),
           fullOutputTruncated: full.totalBytes > MAX_ARTIFACT_BYTES
         })
       })

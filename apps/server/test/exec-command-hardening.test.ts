@@ -5,6 +5,10 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
 
+import {
+  ManagedOutputs,
+  type ManagedOutputWriter
+} from "../src/artifacts/managed-output/managed-output.js"
 import { ConversationArtifacts } from "../src/artifacts/conversation.js"
 import { ServerConfig } from "../src/config/service.js"
 import { ALL_TOOLS_PROFILE } from "../src/tools/tool-profile.js"
@@ -17,7 +21,9 @@ import { dataRootLayer } from "../src/runtime/data-root.js"
 import { TerminalSessions } from "../src/terminals/service.js"
 import type { TerminalInfo, TerminalStore } from "../src/terminals/store.js"
 import { makeApprovalGate } from "../src/tools/approval-gate.js"
+import { projectCommandEntry } from "../src/tools/command-input.js"
 import { shellTools } from "../src/tools/exec-command.js"
+import { toolParametersJsonSchema } from "../src/tools/tool-json-schema.js"
 import { localRunAuthority, NO_RULES } from "./fixtures/local-policy.js"
 import { gatePolicy, partialService, serverRunContext } from "./kit.js"
 
@@ -61,6 +67,10 @@ const buildShellTools = async (input: {
       Effect.provide(
         dataRootLayer({ kind: "disk", databasePath: path.join(input.dataDir, "arden.db") })
       ),
+      Effect.provideService(
+        ManagedOutputs,
+        partialService<ManagedOutputWriter>("ManagedOutputs", {})
+      ),
       Effect.provideService(TerminalSessions, input.terminals),
       Effect.provideService(
         ServerConfig,
@@ -85,6 +95,30 @@ const buildShellTools = async (input: {
     throw new Error("Expected exec_command and write_stdin tools")
   return { execCommand, writeStdin }
 }
+
+it("projects command inputs by capability and rejects ambiguous read and execute requests", async () => {
+  const { execCommand } = await buildShellTools({
+    dataDir: tmpdir(),
+    terminals: partialService<TerminalStore>("TerminalStore", { subscribe: () => () => undefined })
+  })
+  const entry = execCommand.entry(toolParametersJsonSchema)
+  const restricted = projectCommandEntry(entry, new Set(["exec_command"]))
+  expect(restricted.parameters.properties).toHaveProperty("read_output")
+  expect(restricted.parameters.properties).not.toHaveProperty("tty")
+  expect(restricted.description).not.toMatch(/write_stdin|file_read|file_write/)
+  const full = projectCommandEntry(entry, new Set(["exec_command", "write_stdin", "file_read"]))
+  expect(full.parameters.properties).not.toHaveProperty("read_output")
+  expect(full.parameters.properties).toHaveProperty("tty")
+  expect(full.parameters.required).toContain("cmd")
+  expect(full.description).toContain("write_stdin")
+  const validate = execCommand.definition.parameters["~standard"].validate
+  const read = { read_output: { ref: "run-result" } }
+  expect((await validate(read)).issues).toBeUndefined()
+  expect((await validate({ cmd: "true" })).issues).toBeUndefined()
+  expect((await validate({})).issues).toBeDefined()
+  expect((await validate({ ...read, cmd: "true" })).issues).toBeDefined()
+  expect((await validate({ ...read, tty: true })).issues).toBeDefined()
+})
 
 describe("exec_command approval-gate to execute rescan", () => {
   it("rescans cwd at execution time and refuses when a flag-like file appears during review", async () => {

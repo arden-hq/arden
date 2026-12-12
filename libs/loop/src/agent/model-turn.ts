@@ -57,6 +57,7 @@ export interface ModelTurnInput {
 }
 
 export interface ModelTurnOutput {
+  readonly finalText: string
   readonly response: CompletionResponse
   readonly streamedToolInputIds: ReadonlySet<string>
   readonly lastTextId: string | null
@@ -284,6 +285,7 @@ export const runModelTurn = async (input: ModelTurnInput): Promise<ModelTurnOutp
   const persistedIds = new Set<string>()
   const persistedProviderCalls = new Map<string, ProviderToolCall>()
   const persistedTexts: string[] = []
+  const finalParts: string[] = []
   let fragments = 0
   const mintId = (kind: ReadablePartType, index: number): string =>
     input.mintMessageId === undefined
@@ -675,6 +677,8 @@ export const runModelTurn = async (input: ModelTurnInput): Promise<ModelTurnOutp
           for (const call of persisted.provider_tool_calls ?? [])
             persistedProviderCalls.set(call.id, call)
           for (const [index, part] of canonical.entries()) {
+            if (isTextPart(part) && part.phase === ASSISTANT_TEXT_PHASE.finalAnswer)
+              finalParts.push(part.text)
             const id = textIdsByPart.get(index)
             if (isTextPart(part) && part.phase !== undefined && id !== undefined)
               await input.emit({
@@ -843,6 +847,12 @@ export const runModelTurn = async (input: ModelTurnInput): Promise<ModelTurnOutp
     await retractDroppedCalls(validResponse.message)
     const canonicalParts =
       validResponse.message.output_parts ?? fallbackOutputParts(validResponse, parts)
+    if (finalParts.length === 0) {
+      for (const part of canonicalParts) {
+        if (isTextPart(part) && part.phase === ASSISTANT_TEXT_PHASE.finalAnswer)
+          finalParts.push(part.text)
+      }
+    }
     if (fragments === 0) {
       await reconcileOutputParts(canonicalParts, validResponse)
       if (counts.text === 0) {
@@ -889,5 +899,14 @@ export const runModelTurn = async (input: ModelTurnInput): Promise<ModelTurnOutp
       phase: resolved.phase
     })
   }
-  return { response: validResponse, streamedToolInputIds: toolInputIds, lastTextId }
+  const finalText =
+    finalParts.length > 0 || validResponse.has_final_answer === true
+      ? finalParts.join("")
+      : (validResponse.message.content ?? "")
+  return {
+    response: validResponse,
+    finalText: finalText.trim(),
+    streamedToolInputIds: toolInputIds,
+    lastTextId
+  }
 }

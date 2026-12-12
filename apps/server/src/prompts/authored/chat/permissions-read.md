@@ -1,0 +1,1 @@
+- Check rules with `permissions_read` before describing them.

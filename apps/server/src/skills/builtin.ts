@@ -1,11 +1,17 @@
 import { SKILL_PLACE, SKILL_VERSION, type Skill } from "@arden-hq/protocol/skills"
-import { parseSkillMetadata, type SkillLoadedContent } from "./skill-schemas.js"
+import {
+  parseSkillMetadata,
+  type SkillCatalogPromptOptions,
+  type SkillLoadedContent
+} from "./skill-schemas.js"
 import { catalogSignatures } from "@arden-hq/answer-ui"
 import { compilePromptTemplate, renderPromptTemplate } from "@arden-hq/prompt-template"
 import { PLATFORM } from "@arden-hq/std/process"
 import { Effect } from "effect"
 
 import { readAuthoredFile } from "../prompts/catalog.js"
+import { APPLE_APPS_SERVER_NAME } from "../mcp/apple-apps.js"
+import { mcpSource } from "../mcp/naming.js"
 import { type SkillError, skillError, type SkillOperation } from "./errors.js"
 
 export interface BuiltInSkill {
@@ -84,13 +90,48 @@ const readBuiltInSkill = (name: BuiltInSkillName): BuiltInSkill => {
 
 const MAC_ONLY: ReadonlySet<BuiltInSkillName> = new Set(["apple-apps"])
 
-export const BUILT_IN_SKILLS: ReadonlyArray<BuiltInSkill> = Object.freeze(
+const BUILT_IN_SKILLS: ReadonlyArray<BuiltInSkill> = Object.freeze(
   BUILT_IN_SKILL_NAMES.filter(
     (name) => process.platform === PLATFORM.darwin || !MAC_ONLY.has(name)
   ).map(readBuiltInSkill)
 )
 
 const byName = new Map<string, BuiltInSkill>(BUILT_IN_SKILLS.map((skill) => [skill.name, skill]))
+
+export const advertisedBuiltIns = ({
+  hasTool,
+  sources,
+  memoryEnabled,
+  userFacing,
+  omit
+}: SkillCatalogPromptOptions): ReadonlyArray<BuiltInSkill> => {
+  const visible: Record<BuiltInSkillName, boolean> = {
+    gmail: sources.has("gmail"),
+    calendar: sources.has("calendar"),
+    drive: sources.has("google_drive"),
+    browser: sources.has("_browser"),
+    "computer-use": sources.has("_computer") || (userFacing && hasTool("exec_command")),
+    github: hasTool("exec_command"),
+    "apple-apps": sources.has(mcpSource(APPLE_APPS_SERVER_NAME)),
+    "google-setup": hasTool("google_client_import"),
+    "space-work": hasTool("space_board_read") || hasTool("task_get"),
+    "arden-internals": [
+      "run_inspect",
+      "automation_diagnose",
+      "usage_report",
+      "usage_limits",
+      "model_catalog"
+    ].some(hasTool),
+    "automation-design": hasTool("automation_create") || hasTool("automation_update"),
+    "work-coordination": hasTool("task_start") || hasTool("automation_create"),
+    "fan-out": hasTool("spawn_agent") && hasTool("code_mode"),
+    "memory-dream": memoryEnabled && sources.has("_wiki"),
+    visualize: userFacing,
+    "inline-components": userFacing,
+    "skill-creator": hasTool("skill_create") || hasTool("skill_update")
+  }
+  return BUILT_IN_SKILLS.filter(({ name }) => visible[name] && !omit?.has(name))
+}
 
 export const builtInSkillByName = (name: string): BuiltInSkill | undefined => byName.get(name)
 

@@ -89,7 +89,7 @@ const readMutationSource = async (
     if (!info.isFile()) throw toolRefusal(`${target} is not a file.`, "Not a file")
     if (info.size > MAX_MUTATION_FILE_BYTES) {
       throw toolRefusal(
-        `The existing file is larger than ${formatBytes(MAX_MUTATION_FILE_BYTES)}, which file_edit cannot change. Use exec_command instead.`,
+        `The existing file exceeds the ${formatBytes(MAX_MUTATION_FILE_BYTES)} limit for file_edit.`,
         "File too large"
       )
     }
@@ -235,7 +235,7 @@ export const fileWriteTools = (services: LocalPathServices): ReadonlyArray<Serve
     description: [
       "Create or fully replace one UTF-8 file atomically. It may need the user's approval.",
       "The reviewed revision must still match when approval resumes; read and retry after a conflict.",
-      "Use file_edit for a localized change to an existing file.",
+      "Prefer a targeted edit for a localized change to an existing file.",
       "A missing parent folder is an error; create it first. Writing the content the file already has changes nothing."
     ].join(" "),
     parameters: Schema.toStandardSchemaV1(WriteParametersSchema),
@@ -313,8 +313,8 @@ export const fileWriteTools = (services: LocalPathServices): ReadonlyArray<Serve
     discovery: "always_loaded",
     description: [
       "Replace one exact, unique text block in an existing UTF-8 file. It may need the user's approval. Files over 8 MiB are refused.",
-      "Call file_read first; if old_text is missing or ambiguous, retry with current text and more surrounding context.",
-      "The reviewed revision must still match when approval resumes. Use file_write for creation or full replacement."
+      "Read the file first. If old_text is missing or ambiguous, retry with current text and more surrounding context.",
+      "The reviewed revision must still match when approval resumes."
     ].join(" "),
     parameters: Schema.toStandardSchemaV1(EditParametersSchema),
     metadata: fsWriteMeta("Edit File", "Edit a local file.", false),

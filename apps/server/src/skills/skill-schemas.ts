@@ -89,6 +89,10 @@ export interface SkillLoadedContent extends SkillContent {
 }
 
 export interface SkillCatalogPromptOptions {
+  readonly hasTool: (name: string) => boolean
+  readonly sources: ReadonlySet<string>
+  readonly memoryEnabled: boolean
+  readonly userFacing: boolean
   readonly omit?: ReadonlySet<string>
 }
 

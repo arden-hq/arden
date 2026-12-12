@@ -71,7 +71,7 @@ export const fileKind = (input: {
 }
 
 export const binaryRefusal = (name: string, label: string): string =>
-  `${name} is ${label}, not text, so file_read cannot read it; use exec_command to convert it to text first.`
+  `${name} is ${label}. Convert it to text before reading it with file_read.`
 
 export const PDF_TEXT = {
   text: "text",
@@ -120,7 +120,7 @@ export const readPdfText = async (bytes: Uint8Array): Promise<PdfText> => {
 export const pdfRefusal = (
   name: string,
   outcome: Exclude<PdfText, { readonly kind: "text" }>,
-  imagesShown: boolean
+  canRenderPages: boolean
 ): string => {
   if (outcome.kind === PDF_TEXT.locked) {
     return `${name} is a password-protected PDF, so file_read cannot read its text.`
@@ -130,7 +130,7 @@ export const pdfRefusal = (
   }
   return [
     `${name} is a PDF of ${countOf(outcome.pages, "page")} with no text layer (it is probably scanned), so it has no text to read.`,
-    ...(imagesShown
+    ...(canRenderPages
       ? [
           "To see it, render its pages to PNG files with exec_command and read those images with file_read."
         ]

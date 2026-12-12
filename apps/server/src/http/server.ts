@@ -44,7 +44,7 @@ import { ManagedOutputs } from "../artifacts/managed-output/managed-output.js"
 import { wikiLayer } from "../wiki/service.js"
 import { automationWikiChangeSinkLayer } from "../automations/wiki-change-sink.js"
 import { relayLayer } from "../relay/service.js"
-import { AutomationRuntime } from "../automations/runtime.js"
+import { AutomationRuntime, KeepAutomationsAtStartup } from "../automations/runtime.js"
 import { AutomationTriggerProducersRuntime } from "../automations/trigger-producers-runtime.js"
 import { CommunicationDeliveryRuntime } from "../continuity/delivery-runtime.js"
 import { WorkArrivalsRuntime } from "../work/arrivals-runtime.js"
@@ -287,7 +287,11 @@ const composeServer = (
     ),
     QueueHold.layer
   ).pipe(Layer.provide(services))
-  const automations = AutomationRuntime.layer.pipe(Layer.provide(chat), Layer.provide(services))
+  const automations = AutomationRuntime.layer.pipe(
+    Layer.provide(Layer.succeed(KeepAutomationsAtStartup, options.keepAutomationsAtStartup)),
+    Layer.provide(chat),
+    Layer.provide(services)
+  )
   const loopLayers = Layer.mergeAll(
     idleCompactionRuntime({ enabled: config.idleCompactionAfterMs > 0 }),
     EventLoopMonitor,

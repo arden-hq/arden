@@ -6,7 +6,7 @@ import { extractCalendarDay } from "./dated.js"
 import { activeRunPages, type PageRecord, type RunPage } from "./snapshot.js"
 
 const MAX_TITLE_CHARS = 48
-const MAX_SUMMARY_CHARS = 140
+export const MEMORY_INDEX_SUMMARY_CHARS = 140
 const MAX_EXPAND_FOLDER_PAGES = 40
 const MAX_RECENT_DAYS = 7
 const DORMANT_INDEX_DAYS = 30
@@ -75,8 +75,8 @@ const isReadmePath = (path: string): boolean => posix.basename(path).toLowerCase
 
 const clipSummary = (value: string): string => {
   const clean = value.trim().replace(/\s+/gu, " ")
-  if (clean.length <= MAX_SUMMARY_CHARS) return clean
-  return `${clean.slice(0, MAX_SUMMARY_CHARS - 1).trimEnd()}…`
+  if (clean.length <= MEMORY_INDEX_SUMMARY_CHARS) return clean
+  return `${clean.slice(0, MEMORY_INDEX_SUMMARY_CHARS - 1).trimEnd()}…`
 }
 
 const pageSummary = (record: PageRecord): string | undefined => {
@@ -176,8 +176,8 @@ const formatCollapsedFolder = (group: FolderGroup, maxLatestCount = 0): string =
   const detail = hasDistinctTitle ? `, ${group.readmeTitle}` : ""
   const latestFiles = maxLatestCount > 0 ? group.latestDatedFiles.slice(0, maxLatestCount) : []
   const latest = latestFiles.length > 0 ? `; latest: ${latestFiles.join(", ")}` : ""
-  if (group.folder === "") return `- (root) (${label}) — search with wiki_search`
-  return `- ${group.folder}/ (${label}${detail}${latest}) — wiki_search(directory=${JSON.stringify(group.folder)})`
+  if (group.folder === "") return `- (root) (${label})`
+  return `- ${group.folder}/ (${label}${detail}${latest})`
 }
 
 const buildGroups = (
@@ -255,10 +255,10 @@ const joinBytes = (lines: ReadonlyArray<string>): number => {
 }
 
 const morePagesLine = (remaining: number): string =>
-  `- (+${remaining} more ${remaining === 1 ? "page" : "pages"}; call wiki_search or wiki_list_pages)`
+  `- (+${remaining} more ${remaining === 1 ? "page" : "pages"})`
 
 const moreFoldersLine = (remaining: number): string =>
-  `- (+${remaining} more ${remaining === 1 ? "folder" : "folders"}; call wiki_list_pages)`
+  `- (+${remaining} more ${remaining === 1 ? "folder" : "folders"})`
 
 const renderRootCapped = (
   rootPages: ReadonlyArray<RunPage>,

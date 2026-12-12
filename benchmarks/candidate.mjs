@@ -28,16 +28,14 @@ import {
   STANDING_GRANT,
   TOOL_DECISION
 } from "../libs/protocol/dist/chat/index.js"
-import { RUN_FAILURE, RUN_RESULT, RUN_STATUS } from "../libs/protocol/dist/runs/index.js"
+import { RUN_FAILURE, RUN_STATUS } from "../libs/protocol/dist/runs/index.js"
 import { SERVER_EVENT_TYPE } from "../libs/protocol/dist/index.js"
 import { ERRNO, errorMessage, isErrnoCode } from "../libs/std/dist/errors.js"
 import { parseJsonText } from "../libs/std/dist/json-text.js"
 import { sleep } from "../libs/std/dist/sleep.js"
 import { importHistory } from "./history.mjs"
 import { seedWiki } from "./wiki-seed.mjs"
-
-const resultText = (run) =>
-  run?.result?.kind === RUN_RESULT.none ? "" : (run?.result?.result?.text ?? "")
+import { promptResult, resultText } from "./prompt-result.mjs"
 
 const failureMessage = (run) =>
   run.failure?.kind === RUN_FAILURE.failed ? run.failure.message : undefined
@@ -348,8 +346,7 @@ async function main() {
       })
       await client.wait(submitted, { signal, onEvent: decline(submitted.runId) })
       await settle()
-      const latest = (await client.listRuns({ sessionId })).runs.at(-1)
-      const run = await client.getRun(latest.run_id)
+      const run = await promptResult(client, sessionId, submitted.runId)
       runs.push(run)
       await save(join(output, `run-${index}.json`), run)
       if (run.status !== RUN_STATUS.completed)

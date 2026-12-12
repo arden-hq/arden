@@ -136,7 +136,8 @@ export const renderSpaceContext = (
     readonly maxBytes: number
     readonly instructionsBytes: number
     readonly pageBytes: number
-  }
+  },
+  hasTool: (name: string) => boolean = () => true
 ): { readonly text: string; readonly page: SpacePageShown | undefined } => {
   const intro = [
     "## Current Space",
@@ -150,7 +151,17 @@ export const renderSpaceContext = (
       ? []
       : [`The Space's own conversation: ${chatLine(view.conversation).slice(2)}`])
   ].join("\n")
-  const navigation = PROMPTS.spaceNavigation
+  const navigation = [
+    "session_list",
+    "session_search_transcripts",
+    "session_read",
+    "space_board_read",
+    "ask_user"
+  ].every(hasTool)
+    ? PROMPTS.spaceNavigation
+    : ""
+  const board = hasTool("space_board_read") ? " — use space_board_read" : ""
+  const chats = hasTool("session_list") ? " — use session_list" : ""
   const instructionsTitle = "\n\nSpace instructions:\n"
   const roomInHead =
     maxBytes - byteLength(intro) - byteLength(instructionsTitle) - byteLength(navigation) - 4
@@ -178,7 +189,7 @@ export const renderSpaceContext = (
     fitList({
       title: `Open questions (${view.questions.length}):`,
       lines: view.questions.map(questionLine),
-      more: (count) => `+${count} more open questions — use space_board_read`,
+      more: (count) => `+${count} more open questions${board}`,
       budget: remaining
     })
   )
@@ -186,7 +197,7 @@ export const renderSpaceContext = (
     fitList({
       title: `Tasks (${open.length} open, ${totalSettled} settled):`,
       lines: [...open, ...settled].map(taskLine),
-      more: (count) => `+${count + hiddenTasks} more Tasks — use space_board_read`,
+      more: (count) => `+${count + hiddenTasks} more Tasks${board}`,
       budget: remaining,
       hidden: hiddenTasks
     })
@@ -195,7 +206,7 @@ export const renderSpaceContext = (
     fitList({
       title: "Other recent chats in this Space:",
       lines: view.chats.map(chatLine),
-      more: (count) => `+${count} more chats — use session_list`,
+      more: (count) => `+${count} more chats${chats}`,
       budget: remaining
     })
   )
@@ -209,7 +220,7 @@ export const renderSpaceContext = (
         ? { outcome: "dropped", sent: 0 }
         : { outcome: page.sent === view.page.content.length ? "whole" : "cut", sent: page.sent }
   }
-  return { text: [head, ...blocks, navigation].join("\n\n"), page: shown }
+  return { text: [head, ...blocks, navigation].filter(Boolean).join("\n\n"), page: shown }
 }
 
 export const spaceFacts = (view: SpaceView): SpaceFacts => ({

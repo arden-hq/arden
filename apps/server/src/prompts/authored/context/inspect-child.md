@@ -1,0 +1,1 @@
+- Child results land automatically. Check on a child with `run_inspect` (using `session_ref`) only when asked or when something looks stuck, waiting on approval, missing, or off; start from the Agent family list. Reading a result doesn't mark it delivered.

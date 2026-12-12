@@ -284,6 +284,7 @@ it("Events runs receive Core Memory without recall, non-Events automations do no
           {
             sessionId: "session-events",
             runId: "run-events",
+            availableTools: [{ name: "wiki_search" }, { name: "wiki_read_page" }],
             messages: [
               {
                 message_id: "event-1",
@@ -325,6 +326,7 @@ it("Events runs receive Core Memory without recall, non-Events automations do no
           {
             sessionId: "session-daily",
             runId: "run-daily",
+            availableTools: [{ name: "wiki_search" }, { name: "wiki_read_page" }],
             messages: [],
             signal: new AbortController().signal
           }
@@ -339,6 +341,7 @@ it("Events runs receive Core Memory without recall, non-Events automations do no
           {
             sessionId: "session-legal",
             runId: "run-legal",
+            availableTools: [{ name: "wiki_search" }, { name: "wiki_read_page" }],
             messages: [],
             signal: new AbortController().signal
           }

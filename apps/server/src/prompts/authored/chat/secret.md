@@ -1,0 +1,1 @@
+- Use `browser_ask_secret` to ask for a missing secret on a secure card.

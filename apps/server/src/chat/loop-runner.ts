@@ -19,6 +19,7 @@ import {
   type ModelProvider,
   type ModelRequestProjection,
   type ToolCallRequest,
+  type ToolMeta,
   type ToolResult,
   type Toolset
 } from "@arden-hq/loop"
@@ -63,6 +64,7 @@ import {
   type LoopChatRunnerOptions
 } from "./loop-runner-options.js"
 import { makeModelRequestMeter, responseUsage } from "./model-request-meter.js"
+import { isInteractiveTurnTrigger } from "./run-driver-support.js"
 import type {
   ChatRunner,
   ChatRunnerContextReport,
@@ -211,9 +213,11 @@ const observeModelRequests =
 const toLoopMessages = (messages: ReadonlyArray<ChatRunnerMessage>): ReadonlyArray<ChatMessage> =>
   messages.map((message) => ({ ...message }))
 
+type BoundSystemPrompt = string | (() => string | PromiseLike<string>)
+
 const initialMessages = async (
   input: ChatRunnerInput,
-  systemPrompt: LoopChatRunnerOptions["systemPrompt"]
+  systemPrompt: BoundSystemPrompt | undefined
 ): Promise<ReadonlyArray<ChatMessage>> => {
   const messages = toLoopMessages(input.messages)
   if (messages[0]?.role === ROLE.system) return messages
@@ -248,7 +252,7 @@ const MAX_CONSECUTIVE_OVERFLOW_FAILURES = 3
 export const makeCompactionStep = (
   compact: NonNullable<LoopChatRunnerOptions["compact"]>,
   input: ChatRunnerInput,
-  systemPrompt?: LoopChatRunnerOptions["systemPrompt"]
+  systemPrompt?: BoundSystemPrompt
 ): CanonicalHistoryStep => {
   let consecutiveFailures = 0
   let skipProactiveSteps = 0
@@ -518,6 +522,7 @@ const runtimeContextUpdate = (
 const makeSystemContextStep = (
   systemContext: NonNullable<LoopChatRunnerOptions["systemContext"]>,
   input: ChatRunnerInput,
+  availableTools: ReadonlyArray<ToolMeta>,
   directionReviews: () => number
 ): CanonicalHistoryStep => {
   let cacheKey: string | null = null
@@ -557,6 +562,7 @@ const makeSystemContextStep = (
     ])
     if (cacheKey !== key) {
       cached = await systemContext({
+        availableTools,
         sessionId: input.sessionId,
         runId: input.runId,
         automationId: input.automationId,
@@ -629,6 +635,19 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
             ...(imageInput === undefined ? {} : { imageInput })
           })
         : config.toolset
+    const renderSystem = config.systemPrompt
+    const needsCatalog = typeof renderSystem === "function" || config.systemContext !== undefined
+    const entries = needsCatalog ? await sourceToolset.entries() : []
+    const availableTools = entries
+      .map(({ meta }) => meta)
+      .filter(
+        (meta) =>
+          (sourceToolset.runScope === undefined || sourceToolset.runScope.has(meta.name)) &&
+          (meta.hosted !== true || capabilities.hostedTools.includes(meta.name))
+      )
+    const toolNames = new Set(availableTools.map((meta) => meta.name))
+    const systemPrompt =
+      typeof renderSystem === "function" ? () => renderSystem(toolNames) : renderSystem
     const toolMetadata = (name: string) => sourceToolset.metadata?.(name)
     const durableRequest = async (request: {
       readonly toolCallId: string
@@ -715,6 +734,11 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
             const session = await openSession()
             return { ...session, stream: meteredStream(session.stream) }
           }
+    const output = await config.output?.(input)
+    const needsReply =
+      output === undefined &&
+      input.automationId === null &&
+      isInteractiveTurnTrigger(input.messages)
     const agent = makeAgent(
       {
         ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
@@ -734,7 +758,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
                 makeCompactionStep(
                   (request) => meter.measure("compaction", () => compact(request)),
                   input,
-                  config.systemPrompt
+                  systemPrompt
                 )
               ]),
           ...(config.globalInstructions === undefined
@@ -766,7 +790,14 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
             : []),
           ...(config.systemContext === undefined
             ? []
-            : [makeSystemContextStep(config.systemContext, input, () => directionReviews)]),
+            : [
+                makeSystemContextStep(
+                  config.systemContext,
+                  input,
+                  availableTools,
+                  () => directionReviews
+                )
+              ]),
           ...(maxSteps === undefined ? [] : [makeStepLimitStep(input, maxSteps)]),
           tokenBudgetStep,
           ...(localTime === undefined ? [] : [makeLocalTimeStep(localTime, input)]),
@@ -866,8 +897,8 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
             : {
                 checkFinalText: (text: string) => {
                   if (text.length === 0) {
-                    return config.output === undefined
-                      ? "Your previous message had no visible reply. Write a direct final response to the user."
+                    return needsReply
+                      ? "Your previous message had no final answer. Respond directly using the results you already have. Do not repeat completed actions."
                       : undefined
                   }
                   return answerBlockCorrection(text, (callId) =>
@@ -891,9 +922,8 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
       }
     )
 
-    const output = await config.output?.(input)
     try {
-      for await (const event of agent.stream(await initialMessages(input, config.systemPrompt), {
+      for await (const event of agent.stream(await initialMessages(input, systemPrompt), {
         signal: input.signal,
         ...(output === undefined ? {} : { output })
       })) {

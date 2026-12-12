@@ -17,15 +17,17 @@ import { Context, Effect, Layer, Option, Schema } from "effect"
 
 import {
   ManagedOutputs,
+  managedOutputHandle,
+  readManagedOutputDescriptor,
   type ManagedOutputWriter
 } from "../artifacts/managed-output/managed-output.js"
 import { validateProcedureCall } from "../browser/procedures/service.js"
 import { ServerConfig } from "../config/service.js"
-import type { ServerToolRun } from "../chat/runner-contract.js"
+import type { RunToolset, ServerToolRun } from "../chat/runner-contract.js"
 import { APPROVAL_SOURCE } from "../execution/approval-source.js"
 import { authorityScopes } from "../execution/authority.js"
 import { RUN_CAPABILITY, type ToolScopeKey } from "../execution/policy.js"
-import { readCommandViews, readJobShell, readRunRules } from "../execution/rules.js"
+import { readCommandViews, readJobShell, readRunRules, type RunRules } from "../execution/rules.js"
 import { TOOL_DISPLAY_TITLE } from "../execution/tool-call-presentation.js"
 import { withMiddleware, type ToolsetMiddleware } from "../execution/toolset-middleware.js"
 import { canonicalRulePath } from "../fs/protected-paths.js"
@@ -89,8 +91,12 @@ import { compileWords, type CompiledWords } from "./rule-compile.js"
 import {
   makeBrowserObservationRegistry,
   makeObservationRegistry,
+  observedKey,
+  type ObservationRegistry,
   type ServerRunContext
 } from "./run-context.js"
+import { COMMAND_TOOL } from "../persistence/permissions/command-policy.js"
+import { projectCommandEntry } from "./command-input.js"
 import { namedCommandGrant } from "./shell-policy.js"
 import {
   applyToolCatalog,
@@ -131,7 +137,7 @@ export class ServerToolRegistry extends Context.Service<
     readonly runToolset: (
       run: ServerToolRun,
       options?: Pick<ScopedToolsetOptions, "omitSkills" | "declareTree">
-    ) => Effect.Effect<Toolset>
+    ) => Effect.Effect<RunToolset>
     readonly workflowHost: (scope: ToolScopeKey, run: ServerToolRun) => ScriptHost
     readonly ownedTools: (scopes: ReadonlyArray<ToolScopeKey>) => ReadonlyArray<string>
     readonly preloadTools: (preload: ChatPreload) => ReadonlyArray<string>
@@ -397,7 +403,7 @@ export class ServerToolRegistry extends Context.Service<
         options: ScopedToolsetOptions,
         run: ServerToolRun,
         observed: ReturnType<typeof observedState>
-      ): { readonly toolset: Toolset; readonly workflowHost: ScriptHost } => {
+      ): { readonly toolset: RunToolset; readonly workflowHost: ScriptHost } => {
         const runTools = filterByProfile(providers.flatMap((provider) => provider.forRun(run)))
         const current = [...visibleBuiltins, ...runTools]
         const scopes = scopedToolNames(current)
@@ -541,6 +547,10 @@ export class ServerToolRegistry extends Context.Service<
           concurrencyGroup: codeMode.concurrencyGroup
         }
         const runScopeKeys = [scope, ...(options.intersectScopes ?? [])]
+        const visibility = toolVisibility(current, scopeNames, () =>
+          runEffect(readRunRules(rules, run.authority))
+        )
+        const localTools = visibility.localTools
         const coreToolset = createToolset(current, {
           toJsonSchema: toolParametersJsonSchema,
           approvals,
@@ -552,6 +562,7 @@ export class ServerToolRegistry extends Context.Service<
         })({
           ...run,
           ...observed,
+          localTools,
           mayUseBrowserTab: async (tabRef, toolCallId) => {
             const owner = await runEffect(procedureStore.tabOwner(tabRef))
             if (owner === undefined) return true
@@ -570,6 +581,8 @@ export class ServerToolRegistry extends Context.Service<
         bound = withMiddleware(coreToolset, [
           localizeOutputs({
             outputs,
+            localTools,
+            observations: observed.observations,
             sessionId: run.sessionId,
             onResult: codeMode.captureResult
           }),
@@ -603,58 +616,20 @@ export class ServerToolRegistry extends Context.Service<
                 })()
               )
             : Promise.resolve(guarded.entries())
-        const hostedTools = current.filter((tool) => tool.meta.hosted === true)
-        const readRulesForRun = () => runEffect(readRunRules(rules, run.authority))
-        const localHiddenOf = (runRules: Awaited<ReturnType<typeof readRulesForRun>>) =>
-          new Set(
-            current
-              .filter(
-                (tool) =>
-                  tool.meta.hosted !== true &&
-                  toolRule({ rules: runRules }, tool.definition) === PERMISSION_RULE_DECISION.never
-              )
-              .map((tool) => tool.definition.name)
-          )
-        const hostedHiddenOf = (runRules: Awaited<ReturnType<typeof readRulesForRun>>) =>
-          new Set(
-            hostedTools
-              .filter((tool) => isHostedToolDenied({ rules: runRules }, tool))
-              .map((tool) => tool.definition.name)
-          )
-        let hiddenLocalPromise: Promise<ReadonlySet<string>> | undefined
-        const readHidden = async (): Promise<{
-          readonly hiddenLocal: ReadonlySet<string>
-          readonly hiddenHosted: ReadonlySet<string>
-        }> => {
-          if (hiddenLocalPromise === undefined) {
-            const rulesPromise = readRulesForRun()
-            const pendingLocal = rulesPromise.then(localHiddenOf)
-            hiddenLocalPromise = pendingLocal
-            void pendingLocal.catch(() => {
-              if (hiddenLocalPromise === pendingLocal) hiddenLocalPromise = undefined
-            })
-            const runRules = await rulesPromise
-            return {
-              hiddenLocal: await pendingLocal,
-              hiddenHosted: hostedTools.length === 0 ? new Set() : hostedHiddenOf(runRules)
-            }
-          }
-          if (hostedTools.length === 0) {
-            return { hiddenLocal: await hiddenLocalPromise, hiddenHosted: new Set() }
-          }
-          const [hiddenLocal, runRules] = await Promise.all([hiddenLocalPromise, readRulesForRun()])
-          return { hiddenLocal, hiddenHosted: hostedHiddenOf(runRules) }
-        }
         return {
           toolset: {
             ...guarded,
+            ...(options.declareTree === true ? { runScope: scopeNames } : {}),
             entries: async () => {
-              const { hiddenLocal, hiddenHosted } = await readHidden()
+              const { hiddenLocal, hiddenHosted, tools } = await visibility.catalog()
               const entries = await declared(hiddenLocal)
               const allowed = entries.filter(
                 (entry) => !hiddenLocal.has(entry.meta.name) && !hiddenHosted.has(entry.meta.name)
               )
-              return applyToolCatalog(allowed, { scopes: catalogScopes, tools: byName })
+              return applyToolCatalog(allowed, { scopes: catalogScopes, tools: byName }).map(
+                (entry) =>
+                  entry.meta.name === COMMAND_TOOL ? projectCommandEntry(entry, tools) : entry
+              )
             }
           },
           workflowHost: scriptHost
@@ -671,7 +646,7 @@ export class ServerToolRegistry extends Context.Service<
 
       const bindRun =
         (scope: ToolScopeKey, options: ScopedToolsetOptions = {}) =>
-        (run: ServerToolRun): Toolset => {
+        (run: ServerToolRun): RunToolset => {
           const observed = observedState()
           const revision = toolsRevision()
           return liveToolset({
@@ -749,10 +724,10 @@ const toolTitle = (tool: ServerTool, server: string | null): string => {
 
 const liveToolset = (options: {
   readonly revision: () => string
-  readonly build: () => Toolset
-  readonly initial: { readonly revision: string; readonly toolset: Toolset }
+  readonly build: () => RunToolset
+  readonly initial: { readonly revision: string; readonly toolset: RunToolset }
   readonly onBuildFailure?: (cause: unknown) => void
-}): Toolset => {
+}): RunToolset => {
   let built = options.initial
   let rebuilding: Promise<Toolset> | undefined
   let failedRevision: string | undefined
@@ -784,6 +759,7 @@ const liveToolset = (options: {
   const { displayTitle } = built.toolset
   return {
     ...(displayTitle === undefined ? {} : { displayTitle }),
+    ...(built.toolset.runScope === undefined ? {} : { runScope: built.toolset.runScope }),
     entries: async () => (await current()).entries(),
     metadata: async (name) => (await current()).metadata?.(name),
     loadedNames: async () => (await current()).loadedNames(),
@@ -795,17 +771,81 @@ const liveToolset = (options: {
   }
 }
 
+const toolVisibility = (
+  current: ReadonlyArray<ServerTool>,
+  scope: ReadonlySet<string>,
+  readRules: () => Promise<RunRules>
+) => {
+  const hosted = current.filter((tool) => tool.meta.hosted === true)
+  const local = (rules: RunRules) => {
+    const hiddenLocal = new Set<string>()
+    const tools = new Set<string>()
+    for (const tool of current) {
+      if (tool.meta.hosted === true) continue
+      const { name } = tool.definition
+      if (toolRule({ rules }, tool.definition) === PERMISSION_RULE_DECISION.never)
+        hiddenLocal.add(name)
+      else if (scope.has(name)) tools.add(name)
+    }
+    return { hiddenLocal, tools }
+  }
+  let cached: Promise<ReturnType<typeof local>> | undefined
+  const readLocal = (rules?: Promise<RunRules>) => {
+    if (cached !== undefined) return cached
+    const pending = (rules ?? readRules()).then(local)
+    cached = pending
+    void pending.catch(() => {
+      if (cached === pending) cached = undefined
+    })
+    return pending
+  }
+  return {
+    localTools: async () => (await readLocal()).tools,
+    catalog: async () => {
+      if (hosted.length === 0) return { ...(await readLocal()), hiddenHosted: new Set<string>() }
+      const pending = readRules()
+      const [visible, rules] = await Promise.all([readLocal(pending), pending])
+      const hiddenHosted = new Set(
+        hosted
+          .filter((tool) => isHostedToolDenied({ rules }, tool))
+          .map((tool) => tool.definition.name)
+      )
+      return { ...visible, hiddenHosted }
+    }
+  }
+}
+
 export const localizeOutputs = (options: {
   readonly outputs: Pick<ManagedOutputWriter, "localizeToolResult">
+  readonly localTools?: ServerRunContext["localTools"]
+  readonly observations?: ObservationRegistry
   readonly sessionId: string
   readonly onResult?: (request: ToolCallRequest, result: ToolResult) => void
 }): ToolsetMiddleware => {
-  const localize = (request: ToolCallRequest, result: ToolResult): Promise<ToolResult> =>
-    options.outputs.localizeToolResult({
+  const localize = async (request: ToolCallRequest, result: ToolResult): Promise<ToolResult> => {
+    const tools = await options.localTools?.()
+    const useCommand =
+      (request.name === COMMAND_TOOL || request.name === "write_stdin") &&
+      tools?.has(COMMAND_TOOL) &&
+      !tools.has("file_read")
+    const localized = await options.outputs.localizeToolResult({
       sessionId: options.sessionId,
+      ...(tools === undefined || tools.has("file_read")
+        ? {}
+        : { reader: useCommand ? COMMAND_TOOL : null }),
       result,
       source: { kind: "tool", name: request.name, call_id: request.toolCallId }
     })
+    if (useCommand && localized !== result) {
+      const descriptor = readManagedOutputDescriptor(localized.host?.["managed_output"])
+      if (descriptor !== null)
+        options.observations?.observe(
+          observedKey.commandOutput(managedOutputHandle(descriptor)),
+          descriptor.ref
+        )
+    }
+    return localized
+  }
   return {
     execute: async (request, next) => {
       let result: ToolResult

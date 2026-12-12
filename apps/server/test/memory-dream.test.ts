@@ -140,6 +140,17 @@ describe("Memory Dream and granular Wiki integration", () => {
     expect(hits.map((hit) => hit.record.resource.path)).toEqual(["resources/repos/acme.md"])
   })
 
+  it("preserves the exact leading contract in a clipped index summary without exposing page details", () => {
+    const signature = "Studio exports use render(job, *, dpi=600) for print only."
+    const page = makeRunPage("resources/press.md", "Press", "Separate access instructions.", {
+      summary: `${signature} ${"Additional context. ".repeat(8)}`
+    })
+    const { text } = buildMemoryIndex([page], { maxBytes: 500 })
+    expect(text).toContain(signature)
+    expect(text.endsWith("…")).toBe(true)
+    expect(text).not.toContain("Separate access instructions.")
+  })
+
   it("labels provenance cleanly for owner, imported, retained, and automation pages", () => {
     const active = [
       makeRunPage("projects/atlas.md", "Atlas", "Notes."),

@@ -138,6 +138,7 @@ const composeFor = (
     return yield* composeTurnContext(services, originOf(header), {
       sessionId,
       runId,
+      availableTools: [],
       messages: [],
       signal: new AbortController().signal
     })

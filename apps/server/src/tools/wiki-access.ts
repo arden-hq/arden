@@ -47,8 +47,7 @@ export const MergedWikiPathSchema = WikiPathSchema.annotate({
 export const wikiReadMeta = (
   display_name: string,
   approval_preview: string
-): ServerToolMetadataInput =>
-  readToolMeta({ display_name, approval_preview, source: "_wiki", background: true })
+): ServerToolMetadataInput => readToolMeta({ display_name, approval_preview, source: "_wiki" })
 
 export const wikiWriteMeta = <T extends Partial<ServerToolMetadataInput>>(
   meta: T & Pick<ServerToolMetadataInput, "display_name" | "approval_preview" | "destructive">

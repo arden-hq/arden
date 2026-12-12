@@ -12,7 +12,9 @@ import { describe, expect, it } from "vitest"
 import { DEVELOPER_CONTEXT_SOURCE } from "../src/chat/local-instruction-runtime.js"
 import { makeLoopChatRunner } from "../src/chat/loop-runner.js"
 import type { ChatRunnerInput, ChatRunnerMessage } from "../src/chat/runner-contract.js"
+import { baseSystemPrompt } from "../src/models/instructions.js"
 import { RUNTIME_SECTION, SECTION_LIFETIME } from "../src/context/runtime-update.js"
+import { wikiReadMeta } from "../src/tools/wiki-access.js"
 
 const emptyToolset: Toolset = {
   entries: () => [],
@@ -110,6 +112,149 @@ const completedToolCall = (id: string, name: string) => ({
 })
 
 describe("loop prompt-cache stability", () => {
+  it("retries one empty reply with an unstructured output resolver and leaves a silent wake alone", async () => {
+    const user: ChatRunnerMessage = {
+      role: ROLE.user,
+      message_id: "u-1",
+      content: "Check the docket."
+    }
+    const run = async (messages: ReadonlyArray<ChatRunnerMessage>) => {
+      const requests: Array<ModelProviderRequest> = []
+      const runner = makeLoopChatRunner({
+        provider: {
+          protocolVersion: MODEL_PROVIDER_PROTOCOL,
+          stream: (request) => {
+            requests.push(request)
+            return [completedText(requests.length === 1 ? "" : "Recovered.")]
+          }
+        },
+        toolset: emptyToolset,
+        systemPrompt: "Answer briefly.",
+        output: async () => undefined
+      })
+      const result = await runToResult(runner(makeRunnerInput({ messages })))
+      return { count: requests.length, text: result.text }
+    }
+    expect(await run([user])).toEqual({ count: 2, text: "Recovered." })
+    expect(
+      await run([
+        user,
+        { role: ROLE.assistant, message_id: "answered", content: "Done." },
+        {
+          role: ROLE.interaction,
+          kind: "completion",
+          from: { source: "tool", id: "job-1", name: "exec_command" },
+          outcome: "completed",
+          content: "The command exited."
+        }
+      ])
+    ).toEqual({ count: 1, text: "" })
+  })
+
+  it("delivers a fast Memory read to the very next request", async () => {
+    const requests: Array<ModelProviderRequest> = []
+    const name = "wiki_read_page"
+    const read = wikiReadMeta("Read page", "Read one page.")
+    const meta = {
+      name,
+      changes_state: read.changes_state,
+      ...(read.background === true ? { background: true } : {})
+    }
+    const content = "The workshop closes at 4 PM on Thursdays."
+    const runner = makeLoopChatRunner({
+      provider: {
+        protocolVersion: MODEL_PROVIDER_PROTOCOL,
+        stream: (request) => {
+          requests.push(request)
+          return requests.length === 1
+            ? [completedToolCall("read-1", name)]
+            : [completedText("4 PM")]
+        }
+      },
+      toolset: {
+        ...emptyToolset,
+        entries: () => [{ description: "Read page", parameters: {}, meta }],
+        metadata: () => meta,
+        execute: () => ({ content, preview: "Workshop hours" })
+      },
+      systemPrompt: "Use Memory."
+    })
+    await runToResult(
+      runner(
+        makeRunnerInput({
+          messages: [{ role: ROLE.user, message_id: "u-1", content: "Thursday hours?" }]
+        })
+      )
+    )
+    expect(requests).toHaveLength(2)
+    const replies = requests[1]?.messages.filter((message) => message.role === ROLE.tool)
+    expect(replies?.map((message) => message.content)).toEqual([content])
+  })
+
+  it("projects the same callable and discoverable tools into the system and turn prompts", async () => {
+    const requests: Array<ModelProviderRequest> = []
+    const snapshots: Array<ReadonlySet<string>> = []
+    const runner = makeLoopChatRunner({
+      provider: {
+        protocolVersion: MODEL_PROVIDER_PROTOCOL,
+        stream: (request) => {
+          requests.push(request)
+          return [completedText("Done.")]
+        }
+      },
+      toolset: {
+        ...emptyToolset,
+        runScope: new Set(["wiki_read_page", "skill"]),
+        entries: () => [
+          {
+            description: "Read page",
+            parameters: {},
+            meta: { name: "wiki_read_page", deferred: true, group: "knowledge" }
+          },
+          { description: "Parent only", parameters: {}, meta: { name: "app_open" } },
+          {
+            description: "Unsupported hosted",
+            parameters: {},
+            meta: { name: "skill", hosted: true }
+          }
+        ]
+      },
+      systemPrompt: (tools) =>
+        baseSystemPrompt({ assistantName: "Arden", tools, userFacing: false, memoryEnabled: true }),
+      systemContext: async ({ availableTools }) => {
+        snapshots.push(new Set(availableTools.map((tool) => tool.name)))
+        return { sections: [], endNote: undefined }
+      }
+    })
+    await runToResult(
+      runner(makeRunnerInput({ messages: [{ role: ROLE.user, message_id: "u-1", content: "Hi" }] }))
+    )
+    expect(snapshots).toEqual([new Set(["wiki_read_page"])])
+    const prompt = requests[0]?.messages.find((message) => message.role === ROLE.system)?.content
+    expect(prompt).toContain("wiki_read_page")
+    expect(prompt).toContain("Trust boundary")
+    expect(prompt).not.toMatch(/## Skills|wiki_search|app_open|<bubble|vault_list|session_read/u)
+  })
+
+  it("keeps desktop and deferred guidance when available and respects the Memory switch", () => {
+    const tools = new Set([
+      "app_open",
+      "wiki_read_page",
+      "skill",
+      "script_save",
+      "permission_offer"
+    ])
+    const prompt = baseSystemPrompt({
+      assistantName: "Arden",
+      tools,
+      userFacing: true,
+      memoryEnabled: false
+    })
+    for (const item of ["app_open", "<bubble", "## Skills", "script_save", "permission_offer"])
+      expect(prompt).toContain(item)
+    expect(prompt).not.toContain("wiki_read_page")
+  })
+
   it("deduplicates overlapping local instruction sources and aligns evidence digests with rendered content", async () => {
     const requests: Array<ModelProviderRequest> = []
     const provider: ModelProvider = {

@@ -62,6 +62,7 @@ export interface PowerHost {
 }
 
 export interface HostedServerOptions extends ServerOptions {
+  readonly keepAutomationsAtStartup?: ReadonlySet<string>
   readonly localAccess?: LocalAccess | undefined
   readonly browserBroker?: BrowserBroker | undefined
   readonly vaultKeys?: VaultKeyBroker | undefined

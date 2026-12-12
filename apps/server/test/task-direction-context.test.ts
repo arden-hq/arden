@@ -100,6 +100,7 @@ const composed = (runId: string) =>
         {
           sessionId: "session-1",
           runId,
+          availableTools: [],
           messages: [],
           signal: new AbortController().signal
         }

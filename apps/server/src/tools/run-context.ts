@@ -28,6 +28,7 @@ export const ObservationSnapshotSchema = Schema.Struct({
 type ObservationSnapshot = typeof ObservationSnapshotSchema.Type
 
 export const observedKey = {
+  commandOutput: (handle: string): string => `command-output:${handle}`,
   task: (itemId: string): string => `task:${itemId}`,
   space: (spaceRef: string): string => `space:${spaceRef}`,
   skill: (name: string, resource: string | undefined): string =>
@@ -289,6 +290,7 @@ export const makeBrowserObservationRegistry = ({
 }
 
 export interface ServerRunContext extends ServerToolRun {
+  readonly localTools: () => Promise<ReadonlySet<string>>
   readonly approvalMode: ChatApprovalMode
   readonly observations: ObservationRegistry
   readonly browserObservations: BrowserObservationRegistry

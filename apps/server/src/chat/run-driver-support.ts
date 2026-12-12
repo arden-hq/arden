@@ -365,13 +365,15 @@ export interface RunTotals {
 }
 
 export const isInteractiveTurnTrigger = (
-  messages: ReadonlyArray<StoredMessageEnvelope>
+  messages: ReadonlyArray<StoredMessageEnvelope | ChatRunnerMessage>
 ): boolean => {
   const trigger = messages.findLast(
     (message) => message.role === ROLE.user || message.role === ROLE.interaction
   )
   return (
-    trigger !== undefined && trigger.role === ROLE.user && trigger.sent_from !== CHAT_SENT_FROM.cli
+    trigger !== undefined &&
+    trigger.role === ROLE.user &&
+    trigger["sent_from"] !== CHAT_SENT_FROM.cli
   )
 }
 

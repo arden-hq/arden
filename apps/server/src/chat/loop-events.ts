@@ -1,4 +1,4 @@
-import { AGENT_EVENT_TAG, StopReason, type AgentEvent } from "@arden-hq/loop"
+import { AGENT_EVENT_TAG, ASSISTANT_TEXT_PHASE, StopReason, type AgentEvent } from "@arden-hq/loop"
 import type { ChatProjectionEvent } from "@arden-hq/protocol"
 import {
   GMAIL_SEND,
@@ -260,6 +260,7 @@ export const makeLoopEventMapper = (
   const textRecordIds = new Map<string, string>()
   const endedTextIds = new Set<string>()
   const endedTextOrder: Array<string> = []
+  const finalIds = new Set<string>()
   const currentText = new Map<string, string>()
   const currentReasoning = new Map<string, string>()
   const supersededIds: Array<string> = [...priorSuperseded]
@@ -339,6 +340,7 @@ export const makeLoopEventMapper = (
         ]
       }
       case AGENT_EVENT_TAG.textPhaseResolved:
+        if (event.phase === ASSISTANT_TEXT_PHASE.finalAnswer) finalIds.add(textId(event.message_id))
         return [
           [
             {
@@ -409,6 +411,7 @@ export const makeLoopEventMapper = (
           textRecordIds.delete(sourceId)
           startedTextIds.delete(sourceId)
           endedTextIds.delete(sourceId)
+          finalIds.delete(sourceId)
           currentText.delete(sourceId)
           currentReasoning.delete(sourceId)
           const endedAt = endedTextOrder.indexOf(sourceId)
@@ -485,12 +488,16 @@ export const makeLoopEventMapper = (
       bubbles?.flush(messageId)
       const turnStart = endedTextOrder.indexOf(messageId)
       const turnIds = turnStart < 0 ? [] : endedTextOrder.slice(turnStart)
-      const streamed = turnIds.map((id) => currentText.get(id) ?? "").join("")
+      const answerIds = turnIds.filter((id) => finalIds.has(id))
+      const streamed = (answerIds.length > 0 ? answerIds : turnIds)
+        .map((id) => currentText.get(id) ?? "")
+        .join("")
       if (turnIds.length > 0 && streamed.trim() === content.trim()) return []
       if (turnIds.length > 1) {
         for (const id of turnIds) {
           startedTextIds.delete(id)
           endedTextIds.delete(id)
+          finalIds.delete(id)
           currentText.delete(id)
         }
         endedTextOrder.splice(turnStart, turnIds.length)

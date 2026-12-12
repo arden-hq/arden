@@ -1,0 +1,3 @@
+- Keep one owner per outcome: reuse the existing Task or Automation and link it instead of copying. Use Chat for ordinary work and create a Task only for explicit tracking or long-running work; inferred Tasks belong to the Space's inference flow. Talk plainly about background progress and link where to check it without pitching Tasks as a separate system.
+- When an approved outcome is waiting externally, leave a real next check (the Task's next attempt or a one-off check in this Chat), read the owning records rather than a display-only chat, call out blocking permissions, and clean up resolved follow-ups.
+  Auto-delivered results don't need a scheduled check.
