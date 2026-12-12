@@ -111,6 +111,104 @@ describe("structured output", () => {
 })
 
 describe("final text check", () => {
+  it("checks and parses only the explicit final text while preserving all provider output", async () => {
+    const original = response('Checking.{"verdict":"ok"}')
+    const output_parts = [
+      { type: "text", phase: "commentary", text: "Checking." },
+      { type: "text", phase: "final_answer", text: '{"verdict":' },
+      { type: "text", phase: "final_answer", text: '"ok"}' }
+    ] as const
+    const checked: string[] = []
+    const agent = makeAgent(
+      { model: "test-model" },
+      {
+        provider: {
+          protocolVersion: MODEL_PROVIDER_PROTOCOL,
+          capabilities: () => ({ hostedTools: [], structuredOutput: "native" }),
+          stream: () => [{ ...original, message: { ...original.message, output_parts } }]
+        },
+        toolset: emptyToolset,
+        hooks: {
+          checkFinalText: (text) => {
+            checked.push(text)
+            return undefined
+          }
+        }
+      }
+    )
+    const result = await agent.run([{ role: ROLE.user, content: "judge" }], { output })
+    expect(result.text).toBe('{"verdict":"ok"}')
+    expect(checked).toEqual([result.text])
+    expect(result.object).toEqual({ verdict: "ok" })
+    expect(lastOf(result.messages)).toMatchObject({
+      content: original.message.content,
+      output_parts
+    })
+  })
+
+  it.each(["stop", "length"] as const)(
+    "uses the final fragment with a %s finish",
+    async (finish_reason) => {
+      const original = response("Progress.Answer.")
+      const agent = makeAgent(
+        { model: "test-model" },
+        {
+          provider: {
+            protocolVersion: MODEL_PROVIDER_PROTOCOL,
+            stream: () => [
+              {
+                _tag: "OutputItemReady",
+                message: {
+                  ...response("Progress.").message,
+                  output_parts: [{ type: "text", text: "Progress.", phase: "commentary" }]
+                }
+              },
+              {
+                _tag: "OutputItemReady",
+                message: {
+                  ...response("Answer.").message,
+                  output_parts: [{ type: "text", text: "Answer.", phase: "final_answer" }]
+                }
+              },
+              { ...original, finish_reason }
+            ]
+          },
+          toolset: emptyToolset
+        }
+      )
+      const result = await agent.run([{ role: ROLE.user, content: "test" }])
+      expect(result.text).toBe("Answer.")
+      expect(result.messages.slice(-2).map((message) => message.content)).toEqual([
+        "Progress.",
+        "Answer."
+      ])
+    }
+  )
+
+  it("preserves ordinary provider text when no final phase was specified", async () => {
+    const original = response("Only text.")
+    const agent = makeAgent(
+      { model: "test-model" },
+      {
+        provider: {
+          protocolVersion: MODEL_PROVIDER_PROTOCOL,
+          stream: () => [
+            {
+              ...original,
+              message: {
+                ...original.message,
+                output_parts: [{ type: "text", phase: "commentary", text: "Only text." }]
+              }
+            }
+          ]
+        },
+        toolset: emptyToolset
+      }
+    )
+    const result = await agent.run([{ role: ROLE.user, content: "test" }])
+    expect(result.text).toBe("Only text.")
+  })
+
   it("corrects the final answer once, then keeps the second answer even if it still fails", async () => {
     const script = scripted(["first answer", "second answer", "never requested"])
     const checked: string[] = []

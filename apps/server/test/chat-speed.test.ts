@@ -317,6 +317,19 @@ describe("server bubble buffering", () => {
     expect(buffer.flush("m3")).toBe("<bubble/>\n")
   })
 
+  it("keeps streamed progress and answer records when only the explicit answer is returned", () => {
+    const mapper = makeLoopEventMapper("progress", "run")
+    for (const [message_id, content, phase] of [
+      ["progress", "Processing.", "commentary"],
+      ["answer", "All done.", "final_answer"]
+    ] as const) {
+      mapper.map({ _tag: AGENT_EVENT_TAG.textEnded, message_id, content })
+      mapper.map({ _tag: AGENT_EVENT_TAG.textPhaseResolved, message_id, phase })
+    }
+    expect(mapper.finalText("progress", "All done.")).toEqual([])
+    expect(mapper.hasEnded("answer")).toBe(true)
+  })
+
   it("flushes trailing buffered text cleanly on textEnded and on abort via flushPending", () => {
     const mapper = makeLoopEventMapper("msg-1", "run-1", [], { bufferBubbles: true })
     const deltas: Array<string> = []

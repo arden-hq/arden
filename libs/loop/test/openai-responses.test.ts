@@ -15,6 +15,61 @@ import {
 } from "./openai-responses-kit.js"
 
 describe("OpenAI Responses provider", () => {
+  it("lets the answer check recover an explicit blank final after commentary", async () => {
+    const replies = [
+      {
+        ...simpleCompleted,
+        output: [
+          {
+            ...simpleCompleted.output[0],
+            id: "msg-progress",
+            phase: "commentary",
+            content: [{ type: "output_text", text: "Checking." }]
+          },
+          {
+            ...simpleCompleted.output[0],
+            id: "msg-blank",
+            phase: "final_answer",
+            content: [{ type: "output_text", text: "" }]
+          }
+        ]
+      },
+      simpleCompleted
+    ]
+    const transport = makeTransport(
+      replies.map(
+        (response) => () =>
+          sseResponse((control) => {
+            control.send({ type: "response.completed", response })
+            control.end()
+          })
+      )
+    )
+    const checked: string[] = []
+    const result = await makeAgent(
+      { model: "gpt-5.4" },
+      {
+        provider: makeOpenAiResponsesProvider({ auth: staticAuth, fetch: transport.fetchImpl }),
+        toolset: {
+          entries: () => [],
+          loadedNames: () => new Set(),
+          load: () => {},
+          execute: () => ({ content: "", preview: "" })
+        },
+        hooks: {
+          checkFinalText: (text) => {
+            checked.push(text)
+            return text.length === 0 ? "Give the final answer." : undefined
+          }
+        }
+      }
+    ).run([{ role: ROLE.user, content: "Check the receipt." }])
+    expect(checked).toEqual([""])
+    expect(transport.requests).toHaveLength(2)
+    expect(result.text).toBe("Recovered.")
+    expect(result.messages.some((message) => message.content === "Checking.")).toBe(true)
+  })
+
   it("maps deltas, function-call args, and usage without double-counting cache reads or writes", async () => {
     const transport = makeTransport([
       () =>
