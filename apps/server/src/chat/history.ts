@@ -35,6 +35,7 @@ import { contentText } from "../lib/text.js"
 import { STORE_REASON } from "../persistence/errors.js"
 import { ChatEventStore } from "../persistence/events/store.js"
 import { ModelStore } from "../persistence/models/store.js"
+import { MessageReactionStore } from "../persistence/reactions/store.js"
 import { RunQueries } from "../persistence/runs/queries.js"
 import type { SessionHistoryHeader } from "../persistence/sessions/model.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
@@ -360,6 +361,7 @@ export class ChatHistory extends Context.Service<ChatHistory, ChatHistoryShape>(
         const turns = yield* SessionTurnQueries
         const journal = yield* ChatEventStore
         const tools = yield* ToolHistoryQueries
+        const reactions = yield* MessageReactionStore
 
         const agentParentSource = Effect.fn("ChatHistory.agentParentSource")(function* (
           header: SessionHistoryHeader
@@ -441,6 +443,7 @@ export class ChatHistory extends Context.Service<ChatHistory, ChatHistoryShape>(
           const messages = yield* projectConversationMessages(
             transcript,
             tools,
+            reactions,
             sessionId,
             records,
             parentSource
@@ -559,6 +562,7 @@ export class ChatHistory extends Context.Service<ChatHistory, ChatHistoryShape>(
           const conversationMessages = yield* projectConversationMessages(
             transcript,
             tools,
+            reactions,
             input.sessionId,
             turnConversationRecords,
             parentSource
@@ -710,6 +714,7 @@ export class ChatHistory extends Context.Service<ChatHistory, ChatHistoryShape>(
 const projectConversationMessages = Effect.fn("ChatHistory.projectConversationMessages")(function* (
   transcript: TranscriptQueries["Service"],
   tools: ToolHistoryQueries["Service"],
+  reactions: MessageReactionStore["Service"],
   sessionId: string,
   records: ReadonlyArray<StampedTranscriptMessageRecord>,
   parentSource: ChatHandoffSource | undefined
@@ -726,16 +731,25 @@ const projectConversationMessages = Effect.fn("ChatHistory.projectConversationMe
     pinnedIds.length === 0
       ? new Map<string, ToolExecutionResultMetadata>()
       : yield* tools.historyResultMetadata({ sessionId, toolCallIds: pinnedIds })
-  return yield* projectMessages(
-    records.filter(isConversationRecord),
-    resultMetadata,
-    "conversation",
-    {
-      pinnedResults,
-      parentSource,
-      assignment: parentSource === undefined ? undefined : yield* tools.agentAssignment(sessionId)
-    }
-  )
+  const conversation = records.filter(isConversationRecord)
+  const reacted = yield* reactions
+    .forMessages(
+      sessionId,
+      conversation
+        .filter((record) => record.role === ROLE.user || record.role === ROLE.assistant)
+        .map((record) => record.messageId)
+    )
+    .pipe(
+      Effect.mapError(
+        (cause) => new ChatHistoryError({ message: "Could not read message reactions", cause })
+      )
+    )
+  return yield* projectMessages(conversation, resultMetadata, "conversation", {
+    pinnedResults,
+    parentSource,
+    assignment: parentSource === undefined ? undefined : yield* tools.agentAssignment(sessionId),
+    reactions: reacted
+  })
 })
 
 const projectTurnWork = Effect.fn("ChatHistory.projectTurnWork")(function* (

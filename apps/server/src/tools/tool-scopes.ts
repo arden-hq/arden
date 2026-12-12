@@ -31,6 +31,7 @@ const WORKER_EXCLUDED_SOURCES = new Set([
   "_goals",
   "_sessions",
   "_todos",
+  "_chat",
   "_app",
   "_skills"
 ])

@@ -54,6 +54,7 @@ export function userRow(fields: Fields<UserMessage>): UserMessage {
     fromChat: null,
     forwardedFrom: null,
     turnShell: false,
+    reactions: [],
     ...fields,
     role: UI_ROLE.user
   };
@@ -83,6 +84,8 @@ export function assistantRow(fields: Fields<AssistantMessage>): AssistantMessage
     assistantPhase: null,
     replacesAnswer: false,
     beingFixed: false,
+    reactionMessageId: null,
+    reactions: [],
     ...fields,
     role: UI_ROLE.assistant
   };

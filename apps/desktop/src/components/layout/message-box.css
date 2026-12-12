@@ -28,7 +28,9 @@
 
 :is(.board-user, .board-assistant) > .layout-message-box {
   position: relative;
-  transition: transform var(--motion-sheet) var(--ease-snap);
+  transition:
+    transform var(--motion-sheet) var(--ease-snap),
+    margin-block-end var(--motion-base) var(--smooth-out);
 }
 :is(.board-user, .board-assistant)[data-swipe-active] > .layout-message-box {
   transition: none;

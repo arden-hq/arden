@@ -56,9 +56,15 @@ export interface ChatWriteStartInput {
   readonly automationContextMode?: AutomationContextMode
   readonly outputSchema?: JsonObject
   readonly continuesTask?: TaskStepCause
+  readonly reactionWake?: ReactionWakeRef
   readonly capture?: ChatCaptureInput
   readonly fromQueue?: true
   readonly opensOnboarding?: true
+}
+
+export interface ReactionWakeRef {
+  readonly messageId: string
+  readonly wakeKey: string
 }
 
 export interface ChatCaptureInput {

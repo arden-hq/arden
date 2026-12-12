@@ -105,6 +105,7 @@ import {
   ShieldCheck as ShieldCheckData,
   SlidersHorizontal as SlidersHorizontalData,
   SmartPhone01Icon as SmartPhone01IconData,
+  SmilePlusIcon as SmilePlusIconData,
   Sparkles as SparklesData,
   SquareLock02Icon as SquareLock02IconData,
   SquarePen as SquarePenData,
@@ -319,6 +320,7 @@ export const ShieldOff = defineIcon(ShieldBanIconData, "ShieldOff");
 export const Settings = defineIcon(SettingsData, "Settings");
 export const SlidersHorizontal = defineIcon(SlidersHorizontalData, "SlidersHorizontal");
 export const Smartphone = defineIcon(SmartPhone01IconData, "Smartphone");
+export const SmilePlus = defineIcon(SmilePlusIconData, "SmilePlus");
 export const Sparkles = defineIcon(SparklesData, "Sparkles");
 export const Stop = defineIcon(StopIconData, "Stop");
 export const Sun = defineIcon(SunData, "Sun");

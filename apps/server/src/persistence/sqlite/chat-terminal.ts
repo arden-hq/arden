@@ -44,7 +44,7 @@ import {
   hideFromActiveContext,
   mapFailure,
   readableConversationSql,
-  turnTouchesRecencySql,
+  turnRecencySql,
   validateInput,
   writeError
 } from "./session-rows.js"
@@ -279,9 +279,7 @@ const terminateRunInTransaction = Effect.fn("SqliteChatWriteStore.terminateRun")
     WHERE run_id = ${run.run_id}`
     yield* sql`
     UPDATE sessions
-    SET last_activity = CASE
-      WHEN ${turnTouchesRecencySql(sql, { sessionId: run.session_id, turnId: run.turn_id })}
-      THEN ${timestamp} ELSE last_activity END
+    SET last_activity = ${turnRecencySql(sql, { sessionId: run.session_id, turnId: run.turn_id, at: timestamp })}
     WHERE session_id = ${run.session_id}`
     yield* sql`
     UPDATE chat_idempotency_keys SET status = ${options.status}, updated_at = ${timestamp}
@@ -507,9 +505,7 @@ const makeChatFinish = ({
           yield* sql`
             UPDATE sessions
             SET metadata = ${metadataJson},
-                last_activity = CASE
-                  WHEN ${turnTouchesRecencySql(sql, { sessionId: run.session_id, turnId: run.turn_id })}
-                  THEN ${timestamp} ELSE last_activity END,
+                last_activity = ${turnRecencySql(sql, { sessionId: run.session_id, turnId: run.turn_id, at: timestamp })},
                 has_unread = CASE WHEN ${readableConversationSql(sql)} AND EXISTS (
                   SELECT 1 FROM session_messages AS m
                   WHERE m.session_id = ${run.session_id}

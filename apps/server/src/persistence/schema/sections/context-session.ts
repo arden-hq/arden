@@ -1,4 +1,9 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
+import {
+  MESSAGE_REACTIONS_REMOVAL_TRIGGER,
+  MESSAGE_REACTIONS_TABLE,
+  MESSAGE_REACTIONS_WAKE_INDEX
+} from "../../migrations/0234_message_reactions.js"
 import type { OperationalSchemaSection } from "../section.js"
 
 export const contextSessionSchemaSection = {
@@ -13,6 +18,7 @@ export const contextSessionSchemaSection = {
     "chat_event_cursors",
     "chat_event_deliveries",
     "answer_block_state",
+    "message_reactions",
     "message_turns",
     "session_pending_archives",
     "memory_capture_unread"
@@ -37,7 +43,8 @@ export const contextSessionSchemaSection = {
     "idx_sessions_automation_channel",
     "idx_sessions_capture_owner",
     "idx_memory_capture_unread_position",
-    "idx_memory_capture_unread_open"
+    "idx_memory_capture_unread_open",
+    "idx_message_reactions_wake_due"
   ],
   triggers: [
     "session_messages_role_insert",
@@ -48,7 +55,8 @@ export const contextSessionSchemaSection = {
     "sessions_archive_drops_pending",
     "chat_positions_cut_at_removal",
     "memory_capture_owner_chat_starts",
-    "memory_capture_owner_chat_starts_after_copies"
+    "memory_capture_owner_chat_starts_after_copies",
+    "message_reactions_cut_at_removal"
   ],
   statements: [
     `CREATE TABLE sessions (
@@ -173,6 +181,9 @@ export const contextSessionSchemaSection = {
       updated_at TEXT NOT NULL,
       PRIMARY KEY (session_id, message_id, block_index)
     ) WITHOUT ROWID`,
+    MESSAGE_REACTIONS_TABLE,
+    MESSAGE_REACTIONS_WAKE_INDEX,
+    MESSAGE_REACTIONS_REMOVAL_TRIGGER,
     "CREATE INDEX idx_sessions_space_activity ON sessions(space_id, last_activity DESC)",
     "CREATE INDEX idx_sessions_parent_activity ON sessions(parent_session_id, started_at)",
     `CREATE UNIQUE INDEX idx_sessions_agent_origin

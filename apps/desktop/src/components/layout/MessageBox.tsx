@@ -1,13 +1,16 @@
 import type { ReactNode } from "react";
 import "./message-box.css";
+import "./reaction.css";
 
 export function MessageBox({
   tray,
   above,
+  foot,
   children
 }: {
   readonly tray?: ReactNode;
   readonly above?: ReactNode;
+  readonly foot?: ReactNode;
   readonly children: ReactNode;
 }): ReactNode {
   return (
@@ -19,6 +22,7 @@ export function MessageBox({
         </div>
       )}
       {children}
+      {foot && <div className="layout-message-box__foot">{foot}</div>}
     </div>
   );
 }

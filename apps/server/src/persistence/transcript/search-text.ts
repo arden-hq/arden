@@ -8,6 +8,7 @@ import {
   stripCitationMarkers
 } from "@arden-hq/protocol/chat"
 import { isChatEventsMessage } from "./chat-events.js"
+import { isReactionWake } from "./interaction.js"
 import type { StoredMessageEnvelope } from "./model.js"
 
 export const transcriptSearchText = (message: StoredMessageEnvelope): string | null => {
@@ -16,7 +17,8 @@ export const transcriptSearchText = (message: StoredMessageEnvelope): string | n
     message.role === ROLE.handoff ||
     message.superseded === true ||
     typeof message.forked_from === "string" ||
-    isChatEventsMessage(message)
+    isChatEventsMessage(message) ||
+    isReactionWake(message)
   )
     return null
   const text = replaceAnswerBlocks(

@@ -18,6 +18,7 @@ export interface ServerOptions {
   readonly port?: number
   readonly version?: string
   readonly idleCompactionAfterMs?: number
+  readonly reactionWakeDelayMs?: number
   readonly databasePath?: string
   readonly managedOutputRoot?: string
   readonly llamaServer?: string

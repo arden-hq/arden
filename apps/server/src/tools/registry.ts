@@ -726,7 +726,6 @@ export const RegistryWorkflowHost = Layer.effect(
 )
 
 const UNLISTED_TOOL_DISPLAY: Readonly<Record<string, ToolDisplay>> = {
-  no_reply: [{ fact: "trail", value: "hidden" }],
   automation_blocked: [{ fact: "row", value: "blocked" }],
   load_tools: [{ fact: "result", value: "tool_list" }],
   tool_search: [{ fact: "result", value: "tool_list" }]

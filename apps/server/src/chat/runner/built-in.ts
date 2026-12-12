@@ -59,6 +59,7 @@ import {
   sessionPathPolicy
 } from "../../storage/local-paths.js"
 import { makeToolApprovalPolicy } from "../../tools/approval-policy.js"
+import { NO_REPLY_TOOL_NAME } from "../../tools/no-reply.js"
 import { ONBOARDING_ONLY_TOOLS } from "../../tools/onboarding.js"
 import { ServerToolRegistry } from "../../tools/registry.js"
 import { SPACE_CHAT_PRELOAD, SPECIAL_CHAT_PRELOAD } from "../../tools/tool-catalog.js"
@@ -71,7 +72,7 @@ import { boundAuthority } from "../run-authority.js"
 import { toChatRunnerMessages } from "../run-driver-support.js"
 import type { ChatRunner } from "../runner-contract.js"
 
-const ASIDE_TOOLS: ReadonlySet<string> = new Set([
+export const ASIDE_TOOLS: ReadonlySet<string> = new Set([
   "wiki_search",
   "wiki_read_page",
   "wiki_list_pages",
@@ -79,7 +80,8 @@ const ASIDE_TOOLS: ReadonlySet<string> = new Set([
   "session_read",
   "session_list",
   "spawn_agent",
-  "session_send_message"
+  "session_send_message",
+  NO_REPLY_TOOL_NAME
 ])
 
 const stoppedEarly = (reason: StopReason, maxRunSteps: number): string => {

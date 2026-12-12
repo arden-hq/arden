@@ -69,6 +69,7 @@ const buildShellTools = async (input: {
           port: 0,
           version: "0.0.0-test",
           idleCompactionAfterMs: 0,
+          reactionWakeDelayMs: 0,
           data: { kind: "disk", databasePath: path.join(input.dataDir, "arden.db") },
           sharedSkillRoots: [],
           commandSandbox: true,

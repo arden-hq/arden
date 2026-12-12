@@ -6,6 +6,7 @@ import {
   FORWARDED_FROM,
   FROM_CHAT,
   QUESTION_ANSWER_ROW,
+  REACTION_SENDER_ID,
   REASONING_ROW,
   STEER_STAMP,
   TEXT_PHASE,
@@ -147,6 +148,7 @@ export const userTranscriptRow = (
   fromChat: null,
   forwardedFrom: null,
   turnShell: false,
+  reactions: [],
   ...patch
 })
 const automationTranscriptRow = (
@@ -633,7 +635,8 @@ function projectUserOrInteractionRow(
           update:
             msg.role === ROLE.interaction && msg.update.kind === UPDATE_ROW.update
               ? msg.update.update
-              : null
+              : null,
+          ...(msg.role === ROLE.user ? { reactions: msg.reactions } : {})
         })
   )
   if (startsTurn) builder.turnOwnerId = stampedAt ? msg.message_id : null
@@ -725,6 +728,12 @@ export function projectMessagesToRows(
     }
 
     if (msg.role === ROLE.user || msg.role === ROLE.interaction) {
+      if (
+        msg.role === ROLE.interaction &&
+        msg.from.source === INTERACTION_SOURCE.harness &&
+        msg.from.id === REACTION_SENDER_ID
+      )
+        continue
       projectUserOrInteractionRow(builder, msg, stampedAt, replyTo)
       continue
     }
@@ -757,6 +766,7 @@ export function projectMessagesToRows(
     const appendText = (
       text: string,
       ownsStableId: boolean,
+      holdsReactions: boolean,
       phase: OutputTextPhase | undefined,
       sourcePartIndex: number | null
     ) => {
@@ -777,7 +787,9 @@ export function projectMessagesToRows(
         replyTo: ownsStableId ? replyTo : null,
         assistantPhase: phase !== undefined && phase !== TEXT_PHASE.unmarked ? phase : null,
         replacesAnswer: false,
-        beingFixed: false
+        beingFixed: false,
+        reactionMessageId: sourceMessageId,
+        reactions: holdsReactions ? msg.reactions : []
       })
     }
     const appendToolCall = (call: HistoryToolCall, sourcePartIndex: number | null) => {
@@ -802,10 +814,17 @@ export function projectMessagesToRows(
       const byId = new Map<string, Array<HistoryToolCall>>()
       for (const c of msg.tool_calls) byId.set(c.id, [...(byId.get(c.id) ?? []), c])
       const firstText = msg.output_parts.findIndex((p) => p.type === "text")
+      const lastText = msg.output_parts.findLastIndex((p) => p.type === "text" && p.text.trim())
       for (const [partIndex, part] of msg.output_parts.entries()) {
         if (part.type === "reasoning") appendReasoning(part.text, part.source_index)
         else if (part.type === "text")
-          appendText(part.text, partIndex === firstText, part.phase, part.source_index)
+          appendText(
+            part.text,
+            partIndex === firstText,
+            partIndex === lastText,
+            part.phase,
+            part.source_index
+          )
         else {
           const sameId = byId.get(part.tool_call_id) ?? []
           const call =
@@ -818,7 +837,7 @@ export function projectMessagesToRows(
     }
 
     if (msg.reasoning.kind === REASONING_ROW.reasoned) appendReasoning(msg.reasoning.text, null)
-    if (msg.content) appendText(msg.content, true, undefined, null)
+    if (msg.content) appendText(msg.content, true, true, undefined, null)
     for (const c of msg.tool_calls)
       if (serverToolFacts(c.name).trail === TOOL_DISPLAY_TRAIL.plan) appendToolCall(c, null)
     for (const c of msg.tool_calls)

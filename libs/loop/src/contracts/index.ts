@@ -285,6 +285,9 @@ export const callEndsTurn = (
 export const mayEndTurn = (meta: { readonly ends_turn?: EndsTurn } | undefined): boolean =>
   meta?.ends_turn !== undefined && meta.ends_turn !== false
 
+export const ENDS_TURN_TEXT = { result: "result", none: "none" } as const
+export type EndsTurnText = (typeof ENDS_TURN_TEXT)[keyof typeof ENDS_TURN_TEXT]
+
 export interface ToolInputSource {
   readonly input: string
   readonly tools: ReadonlyArray<string>
@@ -298,6 +301,7 @@ export interface ToolMeta {
   readonly changes_state?: boolean
   readonly concurrency_group?: string | null
   readonly ends_turn?: EndsTurn
+  readonly ends_turn_text?: EndsTurnText
   readonly deferred?: boolean
   readonly direct_only?: boolean
   readonly group?: string

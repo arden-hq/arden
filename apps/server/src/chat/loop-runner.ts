@@ -705,6 +705,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
       runId: input.runId,
       automationId: input.automationId
     })
+    const output = await config.output?.(input)
     const liveChat = input.interactiveChat === true
     const meteredStream = (stream: ModelProvider["stream"]): ModelProvider["stream"] =>
       meter.stream(observe(stream))
@@ -866,7 +867,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
             : {
                 checkFinalText: (text: string) => {
                   if (text.length === 0) {
-                    return config.output === undefined
+                    return output === undefined
                       ? "Your previous message had no visible reply. Write a direct final response to the user."
                       : undefined
                   }
@@ -891,7 +892,6 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
       }
     )
 
-    const output = await config.output?.(input)
     try {
       for await (const event of agent.stream(await initialMessages(input, config.systemPrompt), {
         signal: input.signal,

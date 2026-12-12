@@ -344,6 +344,7 @@ export default [
       "src/components/ui/Badge.tsx",
       "src/components/ui/Chip.tsx",
       "src/components/ui/StatusMark.tsx",
+      "src/components/ui/ReactionPill.tsx",
       "src/components/ui/Slider.tsx",
       "src/features/chat/components/InlineFigures.tsx",
       "src/components/ui/AgentCursor.tsx",

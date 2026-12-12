@@ -4,6 +4,7 @@ import { ROLE } from "@arden-hq/std/message-vocabulary"
 import {
   CANONICAL_HISTORY_RESULT,
   DELIVERY_MODE,
+  ENDS_TURN_TEXT,
   STRUCTURED_OUTPUT_SUPPORT,
   TOOL_SEARCH_MODE,
   callEndsTurn,
@@ -219,31 +220,67 @@ export const applyModelRequestProjections = async (
   return current
 }
 
-export const turnEndingToolBatchRejection = (
+interface TurnEndingContext {
+  readonly structuredOutput: boolean
+  readonly visibleText: boolean
+}
+
+export const turnEndingContext = (
+  output: AgentOutputOptions | undefined,
+  text: string | null
+): TurnEndingContext => ({
+  structuredOutput: output !== undefined,
+  visibleText: (text ?? "").trim().length > 0
+})
+
+const turnEndingRefusal = (content: string, preview: string): ToolResult => ({
+  content,
+  preview,
+  is_error: true,
+  retryable: false
+})
+
+export const turnEndingToolRejection = (
   calls: ReadonlyArray<PendingToolCall>,
-  metas: ReadonlyMap<string, ToolMeta>
-): ToolResult | null =>
-  calls.length > 1 && calls.some((call) => callEndsTurn(metas.get(call.name), call.args))
-    ? {
-        content:
-          "Not run: a turn-ending tool must be the only call in its step. " +
-          "Call it again by itself once the other work is done and its results are in.",
-        preview: "Call it by itself",
-        is_error: true,
-        retryable: false
-      }
-    : null
+  metas: ReadonlyMap<string, ToolMeta>,
+  context: TurnEndingContext
+): ToolResult | null => {
+  const ending = calls.filter((call) => callEndsTurn(metas.get(call.name), call.args))
+  if (ending.length === 0) return null
+  if (calls.length > 1)
+    return turnEndingRefusal(
+      "Not run: a turn-ending tool must be the only call in its step. " +
+        "Call it again by itself once the other work is done and its results are in.",
+      "Call it by itself"
+    )
+  if (!ending.some((call) => metas.get(call.name)?.ends_turn_text === ENDS_TURN_TEXT.none))
+    return null
+  if (context.structuredOutput)
+    return turnEndingRefusal(
+      "Not run: this request needs a structured reply, so the turn cannot end without one. " +
+        "Reply with the requested output instead.",
+      "Structured reply needed"
+    )
+  if (context.visibleText)
+    return turnEndingRefusal(
+      "Not run: this reply already has visible text, so it cannot also end without a reply. " +
+        "Either send the text alone, or call this tool alone with no text.",
+      "Reply already has text"
+    )
+  return null
+}
 
 export const turnEndingBatchRefusal = (
   calls: ReadonlyArray<PendingToolCall>,
   rawCalls: ReadonlyArray<ToolCall>,
-  metas: ReadonlyMap<string, ToolMeta>
+  metas: ReadonlyMap<string, ToolMeta>,
+  context: TurnEndingContext
 ): {
   readonly rejection: ToolResult
   readonly refused: ReadonlyArray<PendingToolCall>
   readonly refusedRaw: ReadonlyArray<ToolCall>
 } | null => {
-  const rejection = turnEndingToolBatchRejection(calls, metas)
+  const rejection = turnEndingToolRejection(calls, metas, context)
   if (rejection === null) return null
   const refused = calls.filter((call) => callEndsTurn(metas.get(call.name), call.args))
   const refusedIds = new Set(refused.map((call) => call.toolCall.id))
@@ -260,12 +297,13 @@ export const nextNoProgressCount = (
     : 0
 
 export const terminalCompletionText = (
-  completions: ReadonlyArray<ToolCompleted>
+  completions: ReadonlyArray<ToolCompleted>,
+  metas: ReadonlyMap<string, ToolMeta>
 ): string | undefined => {
   const terminal = completions.find((event) => event.ends_turn && !event.is_error)
-  return terminal === undefined
-    ? undefined
-    : terminal.result.trim() || terminal.preview.trim() || undefined
+  if (terminal === undefined) return undefined
+  if (metas.get(terminal.name)?.ends_turn_text === ENDS_TURN_TEXT.none) return ""
+  return terminal.result.trim() || terminal.preview.trim() || undefined
 }
 
 export const budgetDenialResult = (reason: StopReason): Required<ToolResult> =>
@@ -336,8 +374,9 @@ export const recoveredTerminalText = (
 ): string | undefined => {
   for (const call of calls) {
     const result = recovered.get(call.toolCall.id)
-    if (!callEndsTurn(metas.get(call.name), call.args) || result === undefined || result.is_error)
-      continue
+    const meta = metas.get(call.name)
+    if (!callEndsTurn(meta, call.args) || result === undefined || result.is_error) continue
+    if (meta?.ends_turn_text === ENDS_TURN_TEXT.none) return ""
     const text = result.content.trim() || result.preview.trim()
     if (text.length > 0) return text
   }
@@ -350,17 +389,29 @@ export const incompleteToolStep = (
 ): {
   readonly rawToolCalls: ReadonlyArray<ToolCall>
   readonly pendingCalls: ReadonlyArray<PendingToolCall>
+  readonly text: string
 } | null => {
   const completedIds = new Set<string>()
   const rawToolCalls: ToolCall[] = []
+  const texts = new Map<string, string>()
   for (const message of [...messages].reverse()) {
     if (message.role === ROLE.tool) completedIds.add(message.tool_call_id)
-    else if (message.role === ROLE.assistant) rawToolCalls.unshift(...(message.tool_calls ?? []))
+    else if (message.role === ROLE.assistant) {
+      rawToolCalls.unshift(...(message.tool_calls ?? []))
+      const text = typeof message.content === "string" ? message.content : ""
+      for (const call of message.tool_calls ?? []) texts.set(call.id, text)
+    }
   }
   const pendingCalls = parseToolCalls(rawToolCalls, displayTitle).filter(
     (call) => !completedIds.has(call.toolCall.id)
   )
-  return pendingCalls.length === 0 ? null : { rawToolCalls, pendingCalls }
+  return pendingCalls.length === 0
+    ? null
+    : {
+        rawToolCalls,
+        pendingCalls,
+        text: pendingCalls.map((call) => texts.get(call.toolCall.id) ?? "").join("")
+      }
 }
 
 export const admitToolCalls = ({

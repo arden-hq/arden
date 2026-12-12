@@ -3,6 +3,7 @@ import { NonNegativeIntSchema, withExtras } from "../common/schema.js"
 import { ChatUpdateSchema, CommunicationEnvelopeSchema } from "./communication-schema.js"
 import { HistoryToolCallSchema, ToolCallStatusSchema } from "./history-tool-call.js"
 import { AgentResultSchema, interactionSenderFields } from "./interaction.js"
+import { MessageReactionSchema } from "./reactions.js"
 import {
   chatIdentifier,
   chatMessage,
@@ -235,7 +236,8 @@ const HistoryUserMessageSchema = withExtras({
   images: Schema.Array(HistoryImageSchema),
   question_answer: QuestionAnswerRowSchema,
   sent_from: SentFromSchema,
-  forwarded_from: ForwardedFromSchema
+  forwarded_from: ForwardedFromSchema,
+  reactions: Schema.Array(MessageReactionSchema)
 })
 
 const HistoryInteractionMessageSchema = Schema.Union([
@@ -249,7 +251,8 @@ const HistoryAssistantMessageSchema = withExtras({
   tool_calls: Schema.Array(HistoryToolCallSchema),
   output_parts: Schema.Array(HistoryAssistantOutputPartSchema),
   reasoning: ReasoningRowSchema,
-  automation: AutomationRowSchema
+  automation: AutomationRowSchema,
+  reactions: Schema.Array(MessageReactionSchema)
 })
 
 const HistoryToolMessageSchema = withExtras({

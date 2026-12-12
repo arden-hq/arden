@@ -280,6 +280,14 @@ export const makeBranchCreation = (
             WHERE saved.session_id = ${validSessionId} AND EXISTS (
               SELECT 1 FROM session_messages
               WHERE session_id = ${branchId} AND message_id = saved.message_id)`
+          yield* sql`
+            INSERT INTO message_reactions (session_id, message_id, actor, emoji, created_at, updated_at)
+            SELECT ${branchId}, reaction.message_id, reaction.actor, reaction.emoji,
+              reaction.created_at, reaction.updated_at
+            FROM message_reactions AS reaction
+            WHERE reaction.session_id = ${validSessionId} AND EXISTS (
+              SELECT 1 FROM session_messages
+              WHERE session_id = ${branchId} AND message_id = reaction.message_id)`
           const normalizedContext = yield* prepareForkContext({
             history: selectedMessages,
             parentSessionId: validSessionId,

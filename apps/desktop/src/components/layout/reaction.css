@@ -1,0 +1,205 @@
+/* Reactions pin onto the bubble's bottom edge: the foot hangs from the box,
+   tucked over the bubble's border, flush with the bubble's start edge for
+   Arden and end edge for the user. The part that hangs below is reserved as
+   the box's bottom margin while a pill is present, so it pushes the next
+   message down and eases open and shut with the pill, while the box itself,
+   and the side tray inside it, never changes size. */
+.layout-message-box:has(> .layout-message-box__foot > [data-present]) {
+  margin-block-end: 0.875rem;
+}
+.layout-message-box__foot {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline: 0;
+  z-index: 1;
+  display: flex;
+  gap: var(--space-1);
+  margin-block-start: -0.5rem;
+  padding-inline: var(--space-2-5);
+  pointer-events: none;
+}
+.layout-message-box__foot > * {
+  pointer-events: auto;
+}
+.reaction-pill-slot {
+  display: flex;
+}
+.board-user > .layout-message-box > .layout-message-box__foot {
+  justify-content: flex-end;
+}
+
+/* A pill is a tiny bubble in the reactor's own material: your reaction wears
+   the user bubble, Arden's wears the assistant bubble. A paper seam notches it
+   into the bubble's edge without a drop shadow or dark outline. */
+.reaction-pill {
+  display: inline-grid;
+  place-items: center;
+  block-size: 1.375rem;
+  min-inline-size: 1.75rem;
+  padding-inline: var(--space-1-5);
+  border-radius: var(--r-pill);
+  color: var(--ink);
+  background: var(--bubble-fill);
+  box-shadow:
+    var(--shadow-bubble),
+    0 0 0 2px var(--paper);
+  line-height: 1;
+  user-select: none;
+  transition:
+    transform var(--motion-snap) var(--ease-snap),
+    box-shadow var(--motion-snap) var(--smooth-out);
+}
+.reaction-pill__emoji {
+  display: block;
+  grid-area: 1 / 1;
+  font-size: 13px;
+  line-height: 1;
+}
+.reaction-pill[data-mine] {
+  background: var(--user-bubble-bg);
+  box-shadow:
+    var(--shadow-user-bubble),
+    0 0 0 2px var(--paper);
+}
+button.reaction-pill {
+  cursor: pointer;
+}
+button.reaction-pill:hover,
+button.reaction-pill[aria-expanded="true"] {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--user-bubble-border), var(--accent) 18%),
+    0 0 0 2px var(--paper);
+}
+button.reaction-pill:active {
+  transform: scale(0.96);
+}
+button.reaction-pill:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--paper),
+    var(--focus-ring);
+}
+
+.surface-panel.surface-popover.reaction-bar[data-popover-inset] {
+  --surface-inset: var(--space-1);
+}
+.reaction-bar__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-0-5);
+}
+.reaction-bar__divider {
+  align-self: stretch;
+  inline-size: var(--border-width);
+  margin-block: var(--space-1-5);
+  margin-inline: var(--space-0-5);
+  background: var(--line);
+}
+
+.reaction-choice {
+  display: grid;
+  place-items: center;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  border-radius: var(--r-control);
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    transform var(--motion-snap) var(--ease-snap),
+    background-color var(--motion-snap) var(--smooth-out),
+    color var(--motion-snap) var(--smooth-out);
+}
+.reaction-choice:is(:hover, :focus-visible) {
+  outline: none;
+  background: var(--state-hover-bg);
+  color: var(--ink);
+}
+.reaction-bar .reaction-choice:not([data-more]):hover {
+  transform: scale(1.08);
+}
+.reaction-choice:active {
+  transform: scale(0.94);
+}
+.reaction-choice[aria-pressed="true"] {
+  background: var(--user-bubble-bg);
+  box-shadow: var(--shadow-user-bubble);
+}
+
+.reaction-grid {
+  display: flex;
+  flex-direction: column;
+  inline-size: 17rem;
+  max-inline-size: calc(100vw - 2rem);
+  animation: reaction-grid-in var(--motion-base) var(--smooth-out) backwards;
+}
+.reaction-grid__search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: 2rem;
+  margin-inline: calc(-1 * var(--surface-inset, var(--space-1)));
+  margin-block-start: calc(-1 * var(--surface-inset, var(--space-1)));
+  padding-block: var(--space-1);
+  padding-inline: var(--space-3) var(--space-1);
+  border-block-end: var(--border-width) solid var(--line);
+  color: var(--muted);
+  font-size: var(--text-label);
+}
+.reaction-grid__search > svg {
+  flex: none;
+}
+.reaction-grid__scroll {
+  max-block-size: 15rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-block-end: var(--space-1);
+}
+.reaction-grid__title {
+  padding-block: var(--space-2) var(--space-1);
+  padding-inline: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-metadata);
+}
+.reaction-grid__cells {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  justify-items: center;
+}
+.reaction-grid .reaction-choice {
+  inline-size: 1.875rem;
+  block-size: 1.875rem;
+  font-size: 17px;
+}
+.reaction-grid__empty {
+  padding-block: var(--space-4);
+  color: var(--muted);
+  font-size: var(--text-label);
+  text-align: center;
+}
+
+@keyframes reaction-grid-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+:where(:root[data-reduce-motion="true"]) {
+  .reaction-grid {
+    animation: none;
+  }
+  .reaction-pill,
+  .reaction-choice {
+    transition: none;
+  }
+  .reaction-bar .reaction-choice:not([data-more]):hover {
+    transform: none;
+  }
+}

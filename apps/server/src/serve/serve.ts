@@ -544,6 +544,9 @@ export const startConfigured = async <Server extends StartedServer>(
     ...(settings.idleCompactionAfterMs === undefined
       ? {}
       : { idleCompactionAfterMs: settings.idleCompactionAfterMs }),
+    ...(settings.reactionWakeDelayMs === undefined
+      ? {}
+      : { reactionWakeDelayMs: settings.reactionWakeDelayMs }),
     ...models,
     localAccess: {
       host: LOCAL_ACCESS_HOST.configured,

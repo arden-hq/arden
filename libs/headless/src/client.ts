@@ -6,6 +6,7 @@ import {
   chatDecoders,
   chatRequests,
   chatRoutes,
+  HISTORY_WINDOW,
   RECEIPT_RUN,
   SENT_FROM,
   type CancelInput,
@@ -13,6 +14,9 @@ import {
   type ChatDelivery,
   type ChatMessageInput,
   type ChatReceiptStatus,
+  type HistoryResponse,
+  type HistoryWindow,
+  type MessageReactionsResponse,
   type QueuedCancelResponse,
   type QueuedChatMessage,
   type ConnectionResultInput,
@@ -294,6 +298,50 @@ export class HeadlessClient {
       await this.#requestJson(chatRoutes.queuedMessage({ sessionId, clientId }), {
         method: "DELETE"
       })
+    )
+  }
+
+  async setReaction(input: {
+    readonly sessionId: string
+    readonly messageId: string
+    readonly emoji: string
+  }): Promise<MessageReactionsResponse> {
+    return chatDecoders.reactions(
+      await this.#requestJson(
+        chatRoutes.reaction({ sessionId: input.sessionId, messageId: input.messageId }),
+        {
+          method: "PUT",
+          body: chatRequests.reaction({ emoji: input.emoji })
+        }
+      )
+    )
+  }
+
+  async clearReaction(input: {
+    readonly sessionId: string
+    readonly messageId: string
+  }): Promise<MessageReactionsResponse> {
+    return chatDecoders.reactions(
+      await this.#requestJson(
+        chatRoutes.reaction({ sessionId: input.sessionId, messageId: input.messageId }),
+        { method: "DELETE" }
+      )
+    )
+  }
+
+  async getHistory(
+    sessionId: string,
+    options: { readonly limit?: number; readonly window?: HistoryWindow } = {}
+  ): Promise<HistoryResponse> {
+    return chatDecoders.history(
+      await this.#requestJson(
+        chatRoutes.history({
+          sessionId,
+          limit: options.limit ?? 100,
+          window: options.window ?? { kind: HISTORY_WINDOW.latest }
+        }),
+        { method: "GET" }
+      )
     )
   }
 

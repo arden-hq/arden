@@ -48,6 +48,7 @@ import { AutomationRuntime } from "../automations/runtime.js"
 import { AutomationTriggerProducersRuntime } from "../automations/trigger-producers-runtime.js"
 import { CommunicationDeliveryRuntime } from "../continuity/delivery-runtime.js"
 import { WorkArrivalsRuntime } from "../work/arrivals-runtime.js"
+import { ReactionWakesRuntime } from "../chat/reaction-wakes-runtime.js"
 import { signalsControlLayer } from "../signals/control.js"
 import { signalRuntimeLayer } from "../signals/runtime.js"
 import { capabilityOfferRuntime } from "../mcp/offer-runtime.js"
@@ -292,6 +293,7 @@ const composeServer = (
     idleCompactionRuntime({ enabled: config.idleCompactionAfterMs > 0 }),
     EventLoopMonitor,
     WorkArrivalsRuntime,
+    ReactionWakesRuntime,
     TerminalNoticesRuntime,
     ArchivePendingRuntime,
     QueueDispatchRuntime,

@@ -14,6 +14,7 @@ import { LeftToRightListBullet, PencilEdit02, Reply } from "@/components/icons";
 import { MessageBox } from "@/components/layout/MessageBox";
 import { chatDoorDoneAction } from "@/domain/approval/doneAction";
 import { ReplyLines } from "@/features/chat/components/MessageReplies";
+import { MessageReactButton, MessageReactions } from "@/features/chat/components/MessageReactions";
 import { ContinuityMark } from "@/features/chat/lib/continuityMark";
 import { selectReplyIndex } from "@/stores/reply-index";
 import { sessionByRef } from "@/stores/session-sets";
@@ -51,6 +52,7 @@ export function MessageFrame({
   const replyTo = useStore((s) => selectReplyIndex(s).quotes.get(id));
   return (
     <MessageBox
+      foot={<MessageReactions id={id} />}
       above={
         replyTo !== undefined && replyTo.length > 0 ? (
           <ReplyLines replyTo={replyTo} side={side} />
@@ -174,6 +176,7 @@ function MessageActionButtons({ id, role }: { id: string; role: MessageRole }) {
       >
         <Reply size={ICON.SM} />
       </Button>
+      {role === UI_ROLE.assistant && <MessageReactButton id={id} />}
       {role === UI_ROLE.user && (
         <Button
           iconOnly

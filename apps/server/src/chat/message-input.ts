@@ -13,6 +13,7 @@ import { ChatUpdateSchema } from "@arden-hq/protocol/effect/chat"
 import type {
   ChatAutomationOrigin,
   ChatCaptureInput,
+  ReactionWakeRef,
   TaskStepCause
 } from "../persistence/chat/store.js"
 import type { StoredMessageEnvelope } from "../persistence/transcript/model.js"
@@ -46,6 +47,7 @@ export interface ChatSendInput extends Omit<ChatMessageFields, "capture"> {
   readonly fromChat?: ChatHandoffSource
   readonly forwardedFrom?: ChatForwardedSource
   readonly continuesTask?: TaskStepCause
+  readonly reactionWake?: ReactionWakeRef
   readonly capture?: ChatCaptureInput["via"]
   readonly fromQueue?: true
   readonly opensOnboarding?: true

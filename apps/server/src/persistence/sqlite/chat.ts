@@ -74,7 +74,7 @@ import { recordMemoryContextInTransaction, recordModelRunUsage } from "./run-aut
 import { runOwnsLiveWork } from "./run-liveness.js"
 import { fenceRunCancellation, scriptOwnsRun } from "./run-cause.js"
 import { staleStreamedIds } from "../transcript/minted-ids.js"
-import { mapFailure, turnTouchesRecencySql, validateInput, writeError } from "./session-rows.js"
+import { mapFailure, turnRecencySql, validateInput, writeError } from "./session-rows.js"
 import { StoredMessageEnvelopeSchema } from "../transcript/model.js"
 
 const checkpointInputSchema = Schema.Struct({
@@ -259,9 +259,7 @@ const makeChatCheckpoint = ({ writer, chatEvents, sessionEvents }: ChatDeps) => 
           if (appended.length === 0 && advancesCheckpoint) {
             yield* sql`
               UPDATE sessions
-              SET last_activity = CASE
-                WHEN ${turnTouchesRecencySql(sql, { sessionId: run.session_id, turnId: run.turn_id })}
-                THEN ${timestamp} ELSE last_activity END
+              SET last_activity = ${turnRecencySql(sql, { sessionId: run.session_id, turnId: run.turn_id, at: timestamp })}
               WHERE session_id = ${run.session_id}`
           }
           if (valid.lastInputTokens !== undefined && valid.lastInputTokens > 0) {
@@ -385,7 +383,9 @@ const makeChatRecovery = ({
           if (claimed.length !== 1) return null
           yield* sql`UPDATE chat_idempotency_keys SET status = 'running', updated_at = ${timestamp}
             WHERE run_id = ${run.run_id} AND client_id = ${run.client_id}`
-          yield* sql`UPDATE sessions SET last_activity = ${timestamp} WHERE session_id = ${run.session_id}`
+          yield* sql`UPDATE sessions
+            SET last_activity = ${turnRecencySql(sql, { sessionId: run.session_id, turnId: run.turn_id, at: timestamp })}
+            WHERE session_id = ${run.session_id}`
           const resumed = yield* chatEvents.appendInTransaction({
             sessionId: run.session_id,
             events: [

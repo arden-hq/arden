@@ -49,7 +49,8 @@ const userMessage = (index: number, size = 60_000): HistoryMessage => ({
   images: [],
   question_answer: { kind: QUESTION_ANSWER_ROW.none },
   sent_from: { kind: SENT_FROM.typed },
-  forwarded_from: { kind: FORWARDED_FROM.original }
+  forwarded_from: { kind: FORWARDED_FROM.original },
+  reactions: []
 })
 
 const SnapshotPayload = Schema.fromJsonString(

@@ -30,7 +30,7 @@ import {
 import { decodeJson } from "./json.js"
 import { executionBudgetExpired } from "./execution-budgets.js"
 import { keyMessageJson } from "./chat-transcript.js"
-import { loadActiveContext } from "./session-rows.js"
+import { loadActiveContext, turnRecencySql } from "./session-rows.js"
 import { readAgentSessionMetadata } from "../../sessions/agent-mode.js"
 import {
   appendRunSettledInTransaction,
@@ -117,6 +117,7 @@ const recoverChatRunInTransaction = Effect.fn("SqlitePersistence.recoverChatRun"
 ) {
   if (run.turn_id === null || run.turn_id.length === 0)
     return yield* recoveryError(new Error(`Active Chat run ${run.run_id} has no durable turn id`))
+  const turnId = run.turn_id
   const lastActive = yield* lastActiveAt(sql, run.run_id, timestamp)
   yield* sql`DELETE FROM tool_calls
     WHERE run_id = ${run.run_id} AND tool_name IN ${sql.in(REPLAYABLE_CONTROL_TOOLS)} AND status = 'running'`
@@ -230,7 +231,9 @@ const recoverChatRunInTransaction = Effect.fn("SqlitePersistence.recoverChatRun"
       WHERE run_id = ${run.run_id} AND status IN ${activeRunStatusList}`
     if (committed !== null)
       yield* chatEvents.setCheckpointInTransaction(run.session_id, committed.headSequence)
-    yield* sql`UPDATE sessions SET last_activity = ${timestamp} WHERE session_id = ${run.session_id}`
+    yield* sql`UPDATE sessions
+      SET last_activity = ${turnRecencySql(sql, { sessionId: run.session_id, turnId, at: timestamp })}
+      WHERE session_id = ${run.session_id}`
     yield* sessionEvents.appendInTransaction("session_activity", run.session_id)
     return { settled: false }
   }
@@ -254,7 +257,9 @@ const recoverChatRunInTransaction = Effect.fn("SqlitePersistence.recoverChatRun"
               '$[#]', json_object('at', ${timestamp}, 'cause', ${cause.stopReason}))
           ) END
       WHERE run_id = ${run.run_id} AND status IN ${activeRunStatusList}`
-    yield* sql`UPDATE sessions SET last_activity = ${timestamp} WHERE session_id = ${run.session_id}`
+    yield* sql`UPDATE sessions
+      SET last_activity = ${turnRecencySql(sql, { sessionId: run.session_id, turnId, at: timestamp })}
+      WHERE session_id = ${run.session_id}`
     yield* sessionEvents.appendInTransaction("session_activity", run.session_id)
     return { settled: false }
   }
@@ -364,7 +369,9 @@ const recoverChatRunInTransaction = Effect.fn("SqlitePersistence.recoverChatRun"
       terminal: runTerminal(outcome, settleCause)
     }
   )
-  yield* sql`UPDATE sessions SET last_activity = ${timestamp} WHERE session_id = ${run.session_id}`
+  yield* sql`UPDATE sessions
+    SET last_activity = ${turnRecencySql(sql, { sessionId: run.session_id, turnId, at: timestamp })}
+    WHERE session_id = ${run.session_id}`
   yield* appendRunSettledInTransaction(sql, sessionEvents, run.run_id)
   yield* sessionEvents.appendInTransaction("session_activity", run.session_id)
   return { settled: true }
@@ -429,7 +436,9 @@ const quarantineChatRunInTransaction = Effect.fn("SqlitePersistence.quarantineCh
       }
     }
   )
-  yield* sql`UPDATE sessions SET last_activity = ${timestamp} WHERE session_id = ${run.session_id}`
+  yield* sql`UPDATE sessions
+    SET last_activity = ${turnRecencySql(sql, { sessionId: run.session_id, turnId, at: timestamp })}
+    WHERE session_id = ${run.session_id}`
   yield* appendRunSettledInTransaction(sql, sessionEvents, run.run_id)
   yield* sessionEvents.appendInTransaction("session_activity", run.session_id)
 })

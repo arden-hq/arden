@@ -59,6 +59,7 @@ import { retireNov2026Backfills } from "./0230_retire_nov_2026_backfills.js"
 import { spaceTasksWorkPageIndexes } from "./0231_space_tasks_work_page_indexes.js"
 import { modelServiceTier } from "./0232_model_service_tier.js"
 import { sessionServiceTier } from "./0233_session_service_tier.js"
+import { messageReactions } from "./0234_message_reactions.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -140,7 +141,8 @@ export const migrations: ReadonlyArray<Migration> = [
   retireNov2026Backfills,
   spaceTasksWorkPageIndexes,
   modelServiceTier,
-  sessionServiceTier
+  sessionServiceTier,
+  messageReactions
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

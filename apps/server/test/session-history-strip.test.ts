@@ -136,7 +136,8 @@ it("reduces a 60-message history payload by roughly half when raw arrays are str
           images: [],
           question_answer: { kind: QUESTION_ANSWER_ROW.none },
           sent_from: { kind: SENT_FROM.typed },
-          forwarded_from: { kind: FORWARDED_FROM.original }
+          forwarded_from: { kind: FORWARDED_FROM.original },
+          reactions: []
         }
       : {
           message_id: `a${index}`,
@@ -153,7 +154,8 @@ it("reduces a 60-message history payload by roughly half when raw arrays are str
           reasoning: { kind: REASONING_ROW.none },
           tool_calls: [],
           output_parts: [{ type: "text", text: "a".repeat(1200), source_index: 0 }],
-          automation: { kind: AUTOMATION_ROW.none }
+          automation: { kind: AUTOMATION_ROW.none },
+          reactions: []
         }
   )
   const base: Omit<HistoryRows, "transcript"> = {

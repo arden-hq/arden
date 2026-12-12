@@ -1,3 +1,4 @@
+import type { MessageReaction } from "@arden-hq/protocol/chat";
 import { mergePagedHistoryMessage } from "@/stores/history-window";
 import {
   applyLiveTranscriptEvents,
@@ -6,6 +7,7 @@ import {
 } from "@/stores/live-transcript";
 import { emptyLocalTranscript, withLocalRow, withoutLocalRow } from "@/stores/local-transcript";
 import { UI_ROLE, type UiMessage } from "@/stores/message-types";
+import { reactedRows } from "@/stores/reaction-holder";
 import { reduceTranscriptReverted } from "@/stores/session-view";
 import { commitChanged, commitRebuilt, commitTranscript } from "@/stores/transcript-commit";
 import { unknownWork } from "@/stores/turn-work";
@@ -44,6 +46,7 @@ type TranscriptActions = Pick<
   | "applyTranscriptEvents"
   | "endTurn"
   | "truncateFrom"
+  | "setMessageReactions"
 >;
 
 export function reduceAppendLocalMessage(state: State, message: UiMessage): Partial<State> {
@@ -75,6 +78,24 @@ export function reduceTruncateFrom(state: State, id: string): Partial<State> {
       replacementId: null
     }
   };
+}
+
+function reduceMessageReactions(
+  state: State,
+  sessionId: string,
+  ownerId: string,
+  reactions: ReadonlyArray<MessageReaction>
+): Partial<State> {
+  if (state.currentSessionId !== sessionId) return {};
+  const updated = reactedRows(state, ownerId, reactions);
+  if (updated.length === 0) return {};
+  const messages = new Map(state.messages);
+  for (const row of updated) messages.set(row.id, row);
+  return commitChanged(
+    state,
+    messages,
+    updated.map((row) => row.id)
+  );
 }
 
 export function createTranscriptActions(set: StoreSet): TranscriptActions {
@@ -232,6 +253,8 @@ export function createTranscriptActions(set: StoreSet): TranscriptActions {
         const settled = endTurnInMessages(state.messages, state.order, { endedAt, turnId });
         return settled === null ? state : commitChanged(state, settled.messages, settled.changed);
       }),
-    truncateFrom: (id) => set((state) => reduceTruncateFrom(state, id))
+    truncateFrom: (id) => set((state) => reduceTruncateFrom(state, id)),
+    setMessageReactions: (sessionId, ownerId, reactions) =>
+      set((state) => reduceMessageReactions(state, sessionId, ownerId, reactions))
   };
 }
