@@ -214,6 +214,74 @@ class PatchExport(unittest.TestCase):
 
 
 class HarborReport(unittest.TestCase):
+    def test_scores_use_only_the_trials_own_observations(self):
+        from stats import load_scores
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            write_json(
+                root / "trial/result.json",
+                {"trial_name": "trial", "verifier_result": {"rewards": {"reward": 1}}},
+            )
+            write_json(root / "trial/work/arden/observations/result.json", {"status": "error"})
+            write_json(root / "other/result.json", {"verifier_result": None, "score": 0.75})
+            self.assertEqual(load_scores(root), {"trial": [1.0], "other": [0.75]})
+
+    def test_completed_files_do_not_turn_failed_runs_into_successes(self):
+        import argparse
+        import contextlib
+        import io
+        from cli import harbor_report
+        from stats import load_scores
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for label in ("complete", "failed", "exception", "limited", "refused"):
+                trial = root / label
+                write_json(
+                    trial / "result.json",
+                    {
+                        "trial_name": label,
+                        "task_name": "import",
+                        "verifier_result": {"rewards": {"reward": 1.0}},
+                        "exception_info": {"exception_type": "AgentTimeoutError"}
+                        if label == "exception" else None,
+                    },
+                )
+                observations = trial / "agent/arden/observations"
+                write_json(
+                    observations / "result.json",
+                    {"status": "error" if label == "failed" else "completed"},
+                )
+                write_json(
+                    observations / "usage.json",
+                    {
+                        "modelRequests": 4,
+                        "promptTokens": 100,
+                        "cacheReadTokens": 0,
+                        "completionTokens": 11,
+                        "cacheWriteTokens": 0,
+                        "agentWrapUps": int(label == "limited"),
+                        "agentLaunchesRefused": int(label == "refused"),
+                    },
+                )
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                harbor_report(argparse.Namespace(jobs_dir=str(root), prices=None))
+            report = json.loads(printed.getvalue())
+            rows = {row["trial"]: row for row in report["rows"]}
+            self.assertEqual(rows["failed"]["verifier_reward"], 1)
+            self.assertIsNone(rows["failed"]["reward"])
+            self.assertIsNone(rows["exception"]["reward"])
+            self.assertEqual(rows["limited"]["execution"], "limited")
+            self.assertEqual(rows["refused"]["execution"], "limited")
+            self.assertEqual(rows["complete"]["execution"], "completed")
+            self.assertEqual(report["graded"], 3)
+            self.assertEqual(report["reward_mean_ungraded_as_zero"], 0.6)
+            self.assertEqual(load_scores(root), {"import": [1.0, 1.0, 1.0]})
+            write_json(root / "report.json", report)
+            self.assertEqual(load_scores(root / "report.json"), load_scores(root))
+
     def test_ungraded_trials_count_and_utc_times_parse(self):
         import argparse
         import contextlib

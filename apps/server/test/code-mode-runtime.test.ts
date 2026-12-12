@@ -161,6 +161,32 @@ it("keeps a failed tool's plain line on the script failure it caused", async () 
   expect(outcome.error.preview).toBe("A step in the browser didn't confirm it finished")
 })
 
+it("keeps host errors readable when a script returns settled results", async () => {
+  const outcome = await executeScript({
+    code: `return Promise.allSettled([tools.lookup(), agent("inspect")])`,
+    args: {},
+    parentToolCallId: "parent",
+    signal: signal(),
+    executionProfileHash: "profile",
+    agent: async () => {
+      throw new ToolExecutionError("No capacity", { retryable: false })
+    },
+    tool: async () => {
+      throw new Error("No match")
+    }
+  })
+  expect(outcome).toMatchObject({
+    status: "completed",
+    value: [
+      { status: "rejected", reason: { message: expect.stringContaining("No match") } },
+      {
+        status: "rejected",
+        reason: { message: expect.stringContaining("No capacity"), retryable: false }
+      }
+    ]
+  })
+})
+
 it("gives a failure the script raised itself no tool line", async () => {
   const outcome = await executeScript({
     code: `throw new Error("stop");`,
@@ -175,6 +201,69 @@ it("gives a failure the script raised itself no tool line", async () => {
   expect(outcome.status).toBe("failed")
   if (outcome.status !== "failed") return
   expect(outcome.error.preview).toBeUndefined()
+})
+
+it("binds an agent's workspace and required tools to its replay identity", async () => {
+  const hashes = new Set<string>()
+  const run = (options: Record<string, unknown>) =>
+    executeScript({
+      code: `return await agent("inspect", ${JSON.stringify(options)})`,
+      args: {},
+      parentToolCallId: "parent",
+      signal: signal(),
+      executionProfileHash: "profile",
+      agent: async (request) => {
+        hashes.add(request.specificationHash)
+        return { folder: request.workingDirectory ?? null, tools: request.requiredTools ?? [] }
+      },
+      tool: async () => null
+    })
+  const options = { mode: "code", working_directory: "/project", required_tools: ["file_read"] }
+  expect(await run(options)).toMatchObject({
+    status: "completed",
+    value: { folder: "/project", tools: ["file_read"] }
+  })
+  await run({ ...options, working_directory: "/another" })
+  await run({ ...options, required_tools: ["file_list"] })
+  expect(hashes.size).toBe(3)
+  for (const invalid of [
+    { mode: "typo" },
+    { mode: "code" },
+    { required_tools: 1 },
+    { working_directory: "/project" }
+  ])
+    expect((await run(invalid)).status).toBe("failed")
+  expect(hashes.size).toBe(3)
+})
+
+it("keeps unkeyed agent calls distinct when equivalent tool requirements are reordered", async () => {
+  const run = async (tools: string[]) => {
+    const keys: string[] = []
+    const outcome = await executeScript({
+      code: `
+        const inspect = (required_tools, key) => agent("inspect", { required_tools, key });
+        await inspect(["find", "read"]);
+        await inspect(["find", "read"], "review");
+        await inspect(args.tools);
+        await inspect(args.tools, "review");
+      `,
+      args: { tools },
+      parentToolCallId: "parent",
+      signal: signal(),
+      executionProfileHash: "profile",
+      agent: async ({ logicalKey }) => {
+        keys.push(logicalKey)
+        return null
+      },
+      tool: async () => null
+    })
+    expect(outcome.status).toBe("completed")
+    return keys
+  }
+  const keys = await run(["read", "find"])
+  expect(keys).toEqual([expect.any(String), "review", expect.any(String), "review"])
+  expect(keys[0]).not.toBe(keys[2])
+  expect(await run(["find", "read", "read"])).toEqual(keys)
 })
 
 it("keeps branch names through a replay without changing any call id", async () => {
@@ -304,6 +393,80 @@ it("puts what a nested call read and changed on its trace entry", async () => {
     },
     { name: "other", status: "completed" }
   ])
+})
+
+it("uses actual effects for recovery, including repeated tools and missing receipts", async () => {
+  const outcome = await executeScript({
+    code: `for (const record of ["a", "b", "c", "d", "e"]) await tools.update({record});
+      throw new Error("stop")`,
+    args: {},
+    parentToolCallId: "call-1",
+    signal: signal(),
+    executionProfileHash: "profile",
+    agent: async () => null,
+    changesState: () => true,
+    tool: async ({ onSettled, args }) => {
+      const effects = new Map([
+        ["a", "applied"],
+        ["b", "no_op"],
+        ["c", "unconfirmed"],
+        ["d", "failed"]
+      ])
+      const effect = effects.get(String(args["record"]))
+      if (effect !== undefined) onSettled({ change_evidence: { call_outcome: effect } })
+      return null
+    }
+  })
+  expect(outcome.status).toBe("failed")
+  if (outcome.status !== "failed") return
+  expect(outcome.error.message).toContain("Confirmed changes from update (#1)")
+  expect(outcome.error.message).toContain("Check update (#3), update (#5) before retrying")
+  expect(outcome.error.message).not.toMatch(/#2|#4/u)
+  expect(outcome.error.retryable).toBe(false)
+})
+
+it("reports missing confirmation and caught failures even when the script returns success", async () => {
+  const run = serverRunContext()
+  const result = await executeCodeModeTool(
+    {
+      code: `await tools.save({}); await tools.send({}); try { await tools.edit({}) } catch {} return { success: true }`
+    },
+    {
+      toolCallId: "tc-settled",
+      signal: signal(),
+      messages: [],
+      run: {
+        ...run,
+        codeMode: {
+          ...run.codeMode,
+          changesState: () => true,
+          call: async ({ name, onSettled }) => {
+            if (name === "edit") {
+              onSettled({ change_evidence: { call_outcome: "failed" } })
+              throw new ToolExecutionError("Unavailable")
+            }
+            onSettled({
+              change_evidence: { call_outcome: name === "save" ? "applied" : "unconfirmed" }
+            })
+            return { content: "received", preview: "sent", data: null }
+          }
+        }
+      }
+    },
+    {
+      store: partialService<ScriptStore["Service"]>("ScriptStore", {}),
+      runner: partialService<ScriptRunner["Service"]>("ScriptRunner", {}),
+      sessions: partialService<SessionQueries["Service"]>("SessionQueries", {
+        loadHistoryHeader: () => Effect.succeed(sessionHeader())
+      })
+    },
+    { lifecycle: "caller" }
+  )
+  expect(result.data).toMatchObject({ value: { success: true } })
+  expect(result.result).toContain("Failed calls include edit (#3)")
+  expect(result.result).toContain("No independent confirmation for send (#2)")
+  expect(result.result).toContain("Do not repeat a write")
+  expect(result.result).not.toContain("save (#1)")
 })
 
 it("disposes cleanly when a host tool call settles after abort", async () => {

@@ -355,69 +355,126 @@ it.each(["native", "message"] as const)(
 )
 
 it.each(["native", "message"] as const)(
-  "bounds undelivered %s work, rejects excess calls, and admits a retry after delivery",
+  "queues excess %s calls in order, bounds execution and delivers every result once",
   async (mode) => {
-    const calls = ["first", "excess-a", "excess-b", "retry"].map((id) => ({
+    const calls = Array.from({ length: 9 }, (_, index) => ({
       ...call,
-      id,
+      id: `read-${index}`,
       ...(mode === "native" ? { async: true } : {})
     }))
     const executed: string[] = []
     const events: AgentStreamEvent[] = []
+    let active = 0
+    let peak = 0
     let step = 0
-    let retried = false
     const agent = makeAgent(
-      { model: "test", maxToolConcurrency: 1, backgroundGraceMs: 0, maxIterations: 8 },
+      { model: "test", maxToolConcurrency: 2, maxIterations: 8 },
       {
         provider: {
           protocolVersion: MODEL_PROVIDER_PROTOCOL,
           capabilities: () => ({ hostedTools: [], structuredOutput: "none", asyncTools: mode }),
-          stream: ({ messages }) => {
-            step += 1
-            if (step === 1) return [response(calls.slice(0, 3), "")]
-            const firstDelivered =
-              mode === "native"
-                ? messages.some(
-                    (message) => message.role === ROLE.tool && message.tool_call_id === "first"
-                  )
-                : lateResults(messages).includes("first")
-            if (firstDelivered && !retried) {
-              retried = true
-              return [response(calls.slice(3), "")]
-            }
-            return [response()]
-          }
+          stream: () => [step++ === 0 ? response(calls, "") : response()]
         },
-        toolset: toolset((request) => {
-          executed.push(request.toolCallId)
-          return { content: request.toolCallId, preview: "Finished" }
+        toolset: toolset(async ({ toolCallId }) => {
+          executed.push(toolCallId)
+          peak = Math.max(peak, ++active)
+          await new Promise<void>((resolve) => setImmediate(resolve))
+          active--
+          return { content: toolCallId, preview: "Finished" }
         })
       }
     )
     for await (const event of agent.stream([{ role: ROLE.user, content: "Go" }])) events.push(event)
+    const ids = calls.map((c) => c.id)
+    expect(peak).toBe(2)
+    expect(executed).toEqual(ids)
     const completions = events.flatMap((event) =>
-      "_tag" in event && event._tag === "ToolCompleted"
-        ? [{ id: event.tool_id, error: event.is_error, retryable: event.retryable }]
-        : []
+      "_tag" in event && event._tag === "ToolCompleted" && !event.is_error ? [event.tool_id] : []
     )
-    expect(executed).toEqual(["first", "retry"])
-    expect(completions.sort((a, b) => a.id.localeCompare(b.id))).toEqual([
-      { id: "excess-a", error: true, retryable: true },
-      { id: "excess-b", error: true, retryable: true },
-      { id: "first", error: false, retryable: null },
-      { id: "retry", error: false, retryable: null }
-    ])
+    expect(completions).toEqual(ids)
     const result = events.at(-1)
     if (result === undefined || "_tag" in result) throw new Error("Expected the final result")
+    expect(lateResults(result.messages)).toEqual(ids)
     expect(
       result.messages.flatMap((message) =>
         message.role === ROLE.tool && message.async_tool_launch !== undefined
           ? [message.async_tool_launch.call_id]
           : []
       )
-    ).toEqual(["first", "retry"])
+    ).toEqual(ids)
   }
 )
+
+it("does not start queued background reads after cancellation", async () => {
+  const started = deferred()
+  const release = deferred()
+  const executed: string[] = []
+  const controller = new AbortController()
+  const agent = makeAgent(
+    { model: "test", maxToolConcurrency: 1 },
+    {
+      provider: {
+        protocolVersion: MODEL_PROVIDER_PROTOCOL,
+        stream: () => [response([call, { ...call, id: "queued" }], "")]
+      },
+      toolset: toolset(async ({ toolCallId }) => {
+        executed.push(toolCallId)
+        started.resolve()
+        await release.promise
+        return { content: "done", preview: "Done" }
+      })
+    }
+  )
+  const running = agent.run([{ role: ROLE.user, content: "Go" }], { signal: controller.signal })
+  await started.promise
+  controller.abort()
+  try {
+    await expect(running).rejects.toMatchObject({ name: "AbortError" })
+  } finally {
+    release.resolve()
+    await new Promise<void>((resolve) => setImmediate(resolve))
+  }
+  expect(executed).toEqual([call.id])
+})
+
+it("rechecks admission for queued calls after another turn takes new input", async () => {
+  const release = deferred()
+  const executed: string[] = []
+  let step = 0
+  let taken = false
+  const agent = makeAgent(
+    { model: "test", maxToolConcurrency: 1, backgroundGraceMs: 0, maxIterations: 8 },
+    {
+      provider: {
+        protocolVersion: MODEL_PROVIDER_PROTOCOL,
+        stream: () => {
+          step++
+          if (step === 1) return [response([call, { ...call, id: "queued" }], "")]
+          if (step === 2) return [response([], "Waiting")]
+          release.resolve()
+          return [response()]
+        }
+      },
+      toolset: toolset(async ({ toolCallId }) => {
+        executed.push(toolCallId)
+        await release.promise
+        return { content: "done", preview: "Done" }
+      }),
+      hooks: {
+        getPendingMessages: () => {
+          if (taken || step < 2) return []
+          taken = true
+          return [{ role: ROLE.user, content: "Stop looking now" }]
+        }
+      }
+    }
+  )
+  const result = await agent.run([{ role: ROLE.user, content: "Go" }])
+  expect(taken).toBe(true)
+  expect(executed).toEqual([call.id])
+  expect(lateResults(result.messages)).toEqual([call.id, "queued"])
+  expect(JSON.stringify(result.messages)).toContain("new input is waiting")
+})
 
 it("waits for a pending result instead of spinning on empty provider continuations", async () => {
   const ready = deferred<void>()

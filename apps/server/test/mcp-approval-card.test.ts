@@ -1,9 +1,11 @@
+import { failedToolResult, ToolExecutionError } from "@arden-hq/loop"
 import { APPROVAL_PRESENTATION_LIMITS } from "@arden-hq/protocol/chat"
 import { isRecord } from "@arden-hq/std/json"
 import { describe, expect, it } from "vitest"
 import type { McpToolBinding } from "../src/mcp/catalog.js"
 import { makeMcpTool } from "../src/mcp/tool.js"
 import { cleanApprovalDraft } from "../src/persistence/tools/approval-draft.js"
+import { readMutationReceipt } from "../src/persistence/tools/mutation-receipt.js"
 import { serverRunContext } from "./kit.js"
 
 const binding = (overrides: Partial<McpToolBinding> = {}): McpToolBinding => ({
@@ -37,6 +39,86 @@ const binding = (overrides: Partial<McpToolBinding> = {}): McpToolBinding => ({
   idempotent: false,
   openWorld: true,
   ...overrides
+})
+
+it("keeps a service reply separate from a confirmed mutation, even with a resource link", async () => {
+  const execute = async (isError: boolean, accepted: boolean) => {
+    const tool = makeMcpTool({
+      binding: binding(),
+      connections: {
+        call: async ({ onSent }) => {
+          onSent?.()
+          return {
+            isError,
+            structuredContent: { accepted },
+            content: [
+              { type: "text", text: JSON.stringify({ accepted }) },
+              { type: "resource_link", uri: "https://example.org/issues", name: "Issues" }
+            ]
+          }
+        }
+      }
+    })
+    const result = await tool
+      .execute(
+        { owner: "sample", repo: "test", title: "Review" },
+        {
+          toolCallId: "attempt",
+          run: serverRunContext(),
+          messages: [],
+          signal: new AbortController().signal
+        }
+      )
+      .catch((error: unknown) => {
+        if (error instanceof ToolExecutionError) return failedToolResult(error)
+        throw error
+      })
+    if (isError) expect(result.model_content ?? []).toEqual([])
+    return [result.is_error === true, readMutationReceipt(result.host)?.outcome]
+  }
+  expect(await execute(false, false)).toEqual([false, "unconfirmed"])
+  expect(await execute(false, true)).toEqual([false, "unconfirmed"])
+  expect(await execute(true, false)).toEqual([true, "failed"])
+})
+
+it("asks for verification only on unconfirmed changes and preserves the service payload", async () => {
+  const payload = { recorded: true, change_evidence: { call_outcome: "applied" } }
+  const execute = (readOnly: boolean) =>
+    makeMcpTool({
+      binding: binding({ readOnly }),
+      connections: {
+        call: async ({ onSent }) => {
+          onSent?.()
+          return {
+            structuredContent: payload,
+            content: [
+              { type: "text", text: JSON.stringify(payload) },
+              { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" }
+            ]
+          }
+        }
+      }
+    }).execute(
+      { owner: "sample", repo: "test", title: "Review" },
+      {
+        toolCallId: "save",
+        run: serverRunContext(),
+        messages: [],
+        signal: new AbortController().signal
+      }
+    )
+  const read = await execute(true)
+  const write = await execute(false)
+  expect(write.content).toBe(JSON.stringify(payload))
+  expect(write.data).toMatchObject({ structured_content: payload })
+  expect(readMutationReceipt(write.host)?.outcome).toBe("unconfirmed")
+  expect(read.model_content).toEqual([
+    { type: "image", media_type: "image/png", data: "iVBORw0KGgo=" }
+  ])
+  expect(write.model_content).toEqual([
+    ...read.model_content,
+    expect.objectContaining({ type: "context", content_type: "unconfirmed_change" })
+  ])
 })
 
 const promptFor = async (

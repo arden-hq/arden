@@ -34,6 +34,17 @@ const media = (id: string) => ({
 })
 
 describe("projectToolHistory", () => {
+  it("keeps tool context separate from raw output without labeling it as media", () => {
+    const context = { type: "context", content_type: "status", content: "Pending" } as const
+    const result = { role: ROLE.tool, tool_call_id: "sync", content: "{}" }
+    const messages: ReadonlyArray<ChatMessage> = [
+      { role: ROLE.assistant, tool_calls: [call("sync")] },
+      { ...result, model_content: [context] }
+    ]
+    const projected = projectToolHistory({ messages, nativeAsync: true })
+    expect(projected).toEqual([messages[0], result, { role: ROLE.user, content: [context] }])
+  })
+
   it("gives a message route the receipt as output and the late result as context", () => {
     expect(projectToolHistory({ messages: stored, nativeAsync: false })).toEqual([
       { role: ROLE.user, content: "Go" },

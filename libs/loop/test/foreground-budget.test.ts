@@ -335,6 +335,43 @@ it("a moved call that later asks for approval pauses the run, and the resumed ru
   expect(deliveries(resumed.messages)).toEqual([{ id: "slow", content: "done" }])
 })
 
+it("keeps a finished background result when a foreground call pauses", async () => {
+  const ready = deferred()
+  const provider = scripted([callOf("read"), callOf("ask")], [])
+  let approved = false
+  let reads = 0
+  const agent = () =>
+    makeAgent(
+      { model: "test", maxToolConcurrency: 2 },
+      {
+        provider,
+        toolset: toolsetOf(
+          [{ name: "read", background: true }, { name: "ask" }],
+          async ({ name }) => {
+            if (name === "read") {
+              reads++
+              ready.resolve()
+              return { content: "original", preview: "Read" }
+            }
+            if (!approved) {
+              await ready.promise
+              await flushTimers()
+              throw new PauseRequested("approval")
+            }
+            return { content: "approved", preview: "Approved" }
+          }
+        )
+      }
+    )
+  const first = await agent().run([{ role: ROLE.user, content: "Go" }])
+  expect(first.stop_reason).toBe("paused")
+  approved = true
+  const resumed = await agent().run(first.messages)
+  expect(reads).toEqual(1)
+  expect(deliveries(first.messages)).toEqual([{ id: "read", content: "original" }])
+  expect(deliveries(resumed.messages)).toEqual(deliveries(first.messages))
+})
+
 const pausedBesideLongCall = async () => {
   const finish = deferred()
   const held = new Map<string, HeldToolCall>()
@@ -404,6 +441,97 @@ it("approving while a held background call still runs delivers its result once, 
   expect(deliveries(result.messages)).toEqual([{ id: "long", content: "long result" }])
   expect(result.stop_reason).toBe("end_turn")
 })
+
+it.each(["permit", "group", "steering", "steered retry", "second pause"])(
+  "handles %s when background work resumes",
+  async (scenario) => {
+    const held = new Map<string, HeldToolCall>()
+    const started: string[] = []
+    const release = deferred()
+    const claimed = deferred()
+    const taken = deferred()
+    const pending: ChatMessage[] = []
+    const grouped = scenario === "group"
+    const repeated = scenario === "second pause"
+    const retry = scenario === "steered retry"
+    const steering = scenario === "steering" || retry
+    const names = grouped || repeated ? ["ask", "long"] : ["ask", "long", "queued"]
+    const provider = scripted(
+      names.map((name) => callOf(name)),
+      []
+    )
+    const agent = (phase: "initial" | "again" | "resume") =>
+      makeAgent(
+        {
+          model: "test",
+          maxToolConcurrency: grouped || repeated ? 2 : 1,
+          backgroundGraceMs: 0,
+          maxIterations: 8
+        },
+        {
+          provider,
+          toolset: toolsetOf(
+            names
+              .filter((name) => !grouped || phase === "initial" || name !== "long")
+              .map((name) => ({
+                name,
+                background: true,
+                ...(grouped ? { concurrency_group: "files", changes_state: name === "long" } : {})
+              })),
+            async ({ name }) => {
+              started.push(`${phase} ${name}`)
+              if (name === "ask" && phase !== "resume") throw new PauseRequested("approval")
+              if (name === "long") {
+                await release.promise
+                if (retry && phase === "initial") throw new PauseRequested("approval")
+              }
+              return { content: name, preview: name }
+            }
+          ),
+          hooks: {
+            holdBackgroundCalls: (calls) => {
+              for (const call of calls) held.set(call.toolCallId, call)
+            },
+            claimBackgroundCalls: () => {
+              if (phase === "resume") claimed.resolve()
+              return held
+            },
+            getPendingMessages: () => {
+              if (pending.length > 0) taken.resolve()
+              return pending.splice(0)
+            },
+            hasPendingInput: () => pending.length > 0
+          }
+        }
+      )
+    const first = await agent("initial").run([{ role: ROLE.user, content: "Go" }])
+    const paused = repeated ? await agent("again").run(first.messages) : first
+    expect(paused.stop_reason).toBe("paused")
+    if (steering) pending.push({ role: ROLE.user, content: "Stop looking" })
+    const resumed = agent("resume").run(paused.messages)
+    await claimed.promise
+    if (steering) await taken.promise
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    const beforeRelease = [...started]
+    release.resolve()
+    const result = await resumed
+    expect(result.stop_reason).toBe("end_turn")
+    const completed = deliveries(result.messages).sort((a, b) => a.id.localeCompare(b.id))
+    expect(completed).toEqual(
+      names.map((id) => ({
+        id,
+        content: steering && (id !== "long" || retry) ? expect.stringContaining("new input") : id
+      }))
+    )
+    const initial = ["initial ask", "initial long"]
+    if (repeated) initial.push("again ask", "resume ask")
+    expect(beforeRelease).toEqual(initial)
+    const after = started.slice(beforeRelease.length).sort()
+    if (scenario === "permit") expect(after).toEqual(["resume ask", "resume queued"])
+    else if (grouped) expect(after).toEqual(["resume ask"])
+    else expect(after).toEqual([])
+  }
+)
 
 it("stopping a paused run aborts the background calls its pause left running", async () => {
   const setup = await pausedBesideLongCall()
