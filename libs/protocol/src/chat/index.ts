@@ -5,6 +5,7 @@ import { ChangeEvidenceSchema } from "./change-evidence.js"
 import { PersistedChildAgentMetadataSchema } from "./child-agent.js"
 import { CommunicationEnvelopeSchema } from "./communication-schema.js"
 import { GmailSendReceiptSchema } from "./gmail-receipt.js"
+import { MessageReactionsResponseSchema, SetMessageReactionRequestSchema } from "./reactions.js"
 import {
   HistoryResponseSchema,
   ReadResponseSchema,
@@ -27,6 +28,7 @@ import {
   QueuedChatMessageSchema,
   QueuedChatMessagesSchema,
   QueuedMessageAddressSchema,
+  ReactionAddressSchema,
   ReorderChatQueueInputSchema,
   SessionIdAddressSchema,
   ToolCallRouteOptionsSchema,
@@ -60,6 +62,7 @@ export * from "./run-failure.js"
 export * from "./restart-words.js"
 export * from "./tool-display.js"
 export * from "./capability-proposal.js"
+export * from "./reactions.js"
 
 const imageWire = (images: ReadonlyArray<ChatImageInput>) =>
   images.map((image) => ({ type: "image" as const, media_type: image.mediaType, data: image.data }))
@@ -94,7 +97,8 @@ export const chatDecoders = {
     strict
   ),
   communication: decoderFor(CommunicationEnvelopeSchema, "Invalid communication envelope"),
-  gmailSendReceipt: decoderFor(GmailSendReceiptSchema, "Invalid Gmail send receipt")
+  gmailSendReceipt: decoderFor(GmailSendReceiptSchema, "Invalid Gmail send receipt"),
+  reactions: decoderFor(MessageReactionsResponseSchema, "Invalid message reactions response")
 } as const
 
 export const chatRequests = {
@@ -180,6 +184,11 @@ export const chatRequests = {
         sent_from: input.sentFrom
       }),
     "Invalid queued-message request"
+  ),
+  reaction: routeFor(
+    SetMessageReactionRequestSchema,
+    (input) => JSON.stringify({ emoji: input.emoji }),
+    "Invalid message reaction request"
   )
 } as const
 
@@ -265,5 +274,11 @@ export const chatRoutes = {
     ({ clientId, sessionId }) =>
       `/sessions/${encodeURIComponent(sessionId)}/queue/${encodeURIComponent(clientId)}`,
     "Invalid queued-message route"
+  ),
+  reaction: routeFor(
+    ReactionAddressSchema,
+    ({ messageId, sessionId }) =>
+      `/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/reaction`,
+    "Invalid message reaction route"
   )
 } as const

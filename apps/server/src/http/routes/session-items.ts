@@ -1,4 +1,9 @@
 import {
+  MessageReactionsResponseSchema,
+  SetMessageReactionRequestSchema,
+  type MessageReactionsResponse
+} from "@arden-hq/protocol/chat"
+import {
   DismissInboxRequestSchema,
   InboxViewSchema,
   MarkInboxReadRequestSchema
@@ -39,11 +44,13 @@ import { TERMINAL_STATE, type SessionTerminal } from "@arden-hq/protocol/session
 import { Effect, Schema } from "effect"
 import { ManagedOutputs } from "../../artifacts/managed-output/managed-output.js"
 import { ChatMessage } from "../../chat/message.js"
+import { ServerConfig } from "../../config/service.js"
 import {
   AnswerBlockStore,
   type SavedAnswerBlockRecord
 } from "../../persistence/answer-blocks/store.js"
 import { InboxStore, type InboxEntry, type InboxState } from "../../persistence/inbox/store.js"
+import { MessageReactionStore, type MessageReactions } from "../../persistence/reactions/store.js"
 import { wireRunQuestion } from "../../persistence/runs/stored-question.js"
 import { ScriptJournal } from "../../persistence/scripts/journal.js"
 import { ScriptResults } from "../../persistence/scripts/results.js"
@@ -189,6 +196,16 @@ const scriptAccessError = (error: unknown) => {
 }
 
 const sessionIdParam = { sessionId: Schema.NonEmptyString }
+const reactionParams = {
+  sessionId: Schema.NonEmptyString,
+  messageId: Schema.NonEmptyString
+}
+const reactionsToWire = (value: MessageReactions): MessageReactionsResponse => ({
+  session_id: value.sessionId,
+  message_id: value.messageId,
+  reactions: [...value.reactions],
+  wake: value.wake
+})
 const terminalParams = {
   sessionId: Schema.NonEmptyString,
   terminalId: Schema.FiniteFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1))
@@ -200,6 +217,8 @@ export const sessionItemRoutes = defineRoutes(
     const inbox = yield* InboxStore
     const todos = yield* TodoStore
     const blocks = yield* AnswerBlockStore
+    const reactions = yield* MessageReactionStore
+    const reactionWakeDelayMs = (yield* ServerConfig).reactionWakeDelayMs
     const terminals = yield* TerminalSessions
     const scriptStore = yield* ScriptStore
     const journal = yield* ScriptJournal
@@ -286,6 +305,8 @@ export const sessionItemRoutes = defineRoutes(
       inbox,
       todos,
       blocks,
+      reactions,
+      reactionWakeDelayMs,
       terminals,
       ownedTerminal,
       getScript,
@@ -369,6 +390,37 @@ export const sessionItemRoutes = defineRoutes(
             state: payload.state
           })
           .pipe(Effect.map(blockToWire))
+    ),
+    r.put(
+      "/sessions/:sessionId/messages/:messageId/reaction",
+      {
+        success: MessageReactionsResponseSchema,
+        params: reactionParams,
+        payload: SetMessageReactionRequestSchema
+      },
+      ({ params, payload }, { reactions, reactionWakeDelayMs }) =>
+        reactions
+          .setUser({
+            sessionId: params.sessionId,
+            messageId: params.messageId,
+            emoji: payload.emoji,
+            wakeDelayMs: reactionWakeDelayMs
+          })
+          .pipe(Effect.map(reactionsToWire))
+    ),
+    r.delete(
+      "/sessions/:sessionId/messages/:messageId/reaction",
+      {
+        success: MessageReactionsResponseSchema,
+        params: reactionParams
+      },
+      ({ params }, { reactions }) =>
+        reactions
+          .clearUser({
+            sessionId: params.sessionId,
+            messageId: params.messageId
+          })
+          .pipe(Effect.map(reactionsToWire))
     ),
     r.get(
       "/sessions/:sessionId/terminals",

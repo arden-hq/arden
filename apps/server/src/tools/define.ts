@@ -1,5 +1,6 @@
 import {
   createTool,
+  ENDS_TURN_TEXT,
   PauseRequested,
   ToolExecutionError,
   toToolFailure,
@@ -87,6 +88,7 @@ const ServerToolMetadataInputSchema = Schema.Struct({
       Schema.Struct({ argument: Schema.String, equals: Schema.String })
     ])
   ),
+  ends_turn_text: opt(Schema.Literals(Object.values(ENDS_TURN_TEXT))),
   approval_bypass: opt(Schema.Boolean),
   requirement: opt(Schema.Literal(TOOL_REQUIREMENT.boundary)),
   always_ask: opt(Schema.Boolean),

@@ -350,6 +350,8 @@ function applySessionDocumentEventsInternal(
         batch.discardMessages(event.message_ids);
         flushHeld();
       }
+    } else if (event.type === "message_reactions_updated") {
+      batch.setReactions(event.message_id, event.reactions);
     } else if (event.type === "model_response_reset" && answerRetry?.state === "retrying") {
       mutableHeldRetryEvents = filterResetHeldEvents(
         heldRetryEvents,

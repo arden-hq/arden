@@ -112,7 +112,8 @@ const SettingsSchema = Schema.Struct({
   ),
   skillRoots: Schema.optionalKey(Schema.Array(absolute)),
   commandSandbox: Schema.optionalKey(Schema.Boolean),
-  idleCompactionAfterMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)))
+  idleCompactionAfterMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  reactionWakeDelayMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)))
 })
 
 export type Settings = typeof SettingsSchema.Type

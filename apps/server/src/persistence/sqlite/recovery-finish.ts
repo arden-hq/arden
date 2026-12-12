@@ -22,6 +22,7 @@ import { transcriptSearchText } from "../transcript/search-text.js"
 import { announceAnswers } from "./chat-queue.js"
 import { assistantTextStart, hasResumableTail, releaseKeyMessageCopies } from "./chat-transcript.js"
 import { decodeJson, encodeJson } from "./json.js"
+import { turnRecencySql } from "./session-rows.js"
 import { activeRunStatusList } from "./status-sets.js"
 import { appendSessionTurn } from "./turns.js"
 import type { RunTerminal } from "../runs/ending.js"
@@ -205,7 +206,7 @@ export const appendRecoveredMessagesInTransaction = Effect.fn(
     UPDATE sessions
     SET active_message_count = active_message_count + ${stamped.length},
         visible_message_count = visible_message_count + ${visibleMessageCount(stamped)},
-        last_activity = ${timestamp}
+        last_activity = ${turnRecencySql(sql, { sessionId: run.session_id, turnId: run.turn_id, at: timestamp })}
     WHERE session_id = ${run.session_id}
   `
   yield* appendSessionTurn(sql, {

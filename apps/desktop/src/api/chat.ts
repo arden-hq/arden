@@ -27,6 +27,7 @@ import {
   type HistoryPage,
   type HistoryResponse,
   type HistoryWindow,
+  type MessageReactionsResponse,
   type QueuedChatMessages,
   type ToolCallResponse,
   type ToolCallRouteOptions,
@@ -149,6 +150,26 @@ export async function cancelQueuedMessageApi(sessionId: string, clientId: string
     chatDecoders.queuedCancellation,
     { method: "DELETE" }
   );
+}
+
+export function setMessageReaction(
+  sessionId: string,
+  messageId: string,
+  emoji: string
+): Promise<MessageReactionsResponse> {
+  return apiDecoded(chatRoutes.reaction({ sessionId, messageId }), chatDecoders.reactions, {
+    method: "PUT",
+    body: chatRequests.reaction({ emoji })
+  });
+}
+
+export function clearMessageReaction(
+  sessionId: string,
+  messageId: string
+): Promise<MessageReactionsResponse> {
+  return apiDecoded(chatRoutes.reaction({ sessionId, messageId }), chatDecoders.reactions, {
+    method: "DELETE"
+  });
 }
 
 export async function submitConnectionResultApi(input: ConnectionResultInput): Promise<void> {

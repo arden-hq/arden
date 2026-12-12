@@ -334,3 +334,9 @@ export const EnqueueChatMessageInputSchema = Schema.Struct({
   sentFrom: SentFromSchema
 }).check(queuedMessageContent)
 export type EnqueueChatMessageInput = typeof EnqueueChatMessageInputSchema.Type
+
+export const ReactionAddressSchema = Schema.Struct({
+  sessionId: chatIdentifier,
+  messageId: chatIdentifier
+})
+export type ReactionAddress = typeof ReactionAddressSchema.Type

@@ -1,8 +1,10 @@
 import { errorMessage } from "@arden-hq/std/errors"
 import {
   CONTENT_BLOCK_TYPE,
+  mayEndTurn,
   type ChatMessage,
   type EndsTurn,
+  type EndsTurnText,
   type JsonObject,
   type ModelContentBlock,
   type StandardSchemaV1,
@@ -58,6 +60,7 @@ export interface LoopToolMetadata {
   readonly group?: string
   readonly input_sources?: ReadonlyArray<ToolInputSource>
   readonly ends_turn?: EndsTurn
+  readonly ends_turn_text?: EndsTurnText
   readonly approval?: ToolApprovalPolicy
 }
 
@@ -207,6 +210,10 @@ export const createTool = <
     throw new TypeError(
       `createTool(${definition.name}): hosted, turn-ending and detached tools cannot run in the background`
     )
+  if (definition.metadata.ends_turn_text !== undefined && !mayEndTurn(definition.metadata))
+    throw new TypeError(
+      `createTool(${definition.name}): ends_turn_text requires a turn-ending tool`
+    )
   if (
     definition.metadata.foreground_budget_ms !== undefined &&
     (typeof definition.metadata.foreground_budget_ms !== "number" ||
@@ -228,6 +235,9 @@ export const createTool = <
     changes_state: definition.metadata.changes_state ?? false,
     concurrency_group: definition.metadata.concurrency_group ?? null,
     ends_turn: definition.metadata.ends_turn ?? false,
+    ...(definition.metadata.ends_turn_text === undefined
+      ? {}
+      : { ends_turn_text: definition.metadata.ends_turn_text }),
     deferred: definition.metadata.deferred ?? false,
     ...(definition.metadata.group === undefined ? {} : { group: definition.metadata.group }),
     ...(definition.metadata.input_sources === undefined

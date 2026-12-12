@@ -22,7 +22,10 @@ import { formatAsideTurnMessage } from "../src/aside/types.js"
 import { ChatStop, END_RESULT } from "../src/chat/chat-stop.js"
 import { ChatMessage } from "../src/chat/message.js"
 import type { ChatRunner } from "../src/chat/runner-contract.js"
+import { ASIDE_TOOLS } from "../src/chat/runner/built-in.js"
 import { onlyTools } from "../src/execution/toolset-middleware.js"
+import { PROMPTS } from "../src/prompts/catalog.js"
+import { NO_REPLY_TOOL_NAME } from "../src/tools/no-reply.js"
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
@@ -159,6 +162,12 @@ describe("Aside session lifecycle and async-only toolset", () => {
     expect(denied.is_error).toBe(true)
     const allowed = await restricted.execute({ id: "2", name: "spawn_agent", arguments: {} })
     expect(allowed.is_error).toBe(false)
+  })
+
+  it("lets Aside end a reaction wake with the tool the wake prompt names", () => {
+    const wake = PROMPTS.reactionWake({ emoji: "👍", message_excerpt: "Done." })
+    expect(wake).toContain(`\`${NO_REPLY_TOOL_NAME}\``)
+    expect(ASIDE_TOOLS.has(NO_REPLY_TOOL_NAME)).toBe(true)
   })
 
   it("runs multi-turn Aside chat hidden from sidebar, keeps Main clean, and hands off once", async () => {

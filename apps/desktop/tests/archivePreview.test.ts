@@ -118,7 +118,8 @@ function userRow(id: string, content: string): TranscriptRow {
     connection: null,
     fromChat: null,
     forwardedFrom: null,
-    turnShell: false
+    turnShell: false,
+    reactions: []
   };
 }
 
@@ -160,7 +161,9 @@ function assistantRow(id: string, content: string): TranscriptRow {
     replyTo: null,
     assistantPhase: null,
     replacesAnswer: false,
-    beingFixed: false
+    beingFixed: false,
+    reactionMessageId: id,
+    reactions: []
   };
 }
 
@@ -371,7 +374,8 @@ test("ArchivePreview renders server-projected automation and attributed interact
           source_index: 0
         }
       ],
-      automation: { kind: AUTOMATION_ROW.none }
+      automation: { kind: AUTOMATION_ROW.none },
+      reactions: []
     },
     {
       message_id: "wf-turn-1",

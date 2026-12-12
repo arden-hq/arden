@@ -102,6 +102,7 @@ export const tableTells = {
   },
   chat_event_deliveries: { silent: internal },
   answer_block_state: { silent: transcript },
+  message_reactions: { silent: transcript },
   message_turns: { silent: transcript },
   memory_capture_unread: { silent: internal },
   chat_runs: { silent: run },

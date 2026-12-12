@@ -17,6 +17,7 @@ import { PostStore } from "../posts/store.js"
 import { ChatWriteStore } from "../chat/store.js"
 import { TodoStore } from "../todos/store.js"
 import { AnswerBlockStore } from "../answer-blocks/store.js"
+import { MessageReactionStore } from "../reactions/store.js"
 import { SummaryStore } from "../summaries/store.js"
 import { InboxStore } from "../inbox/store.js"
 import { ToolExecutionStore } from "../tools/store.js"
@@ -53,6 +54,7 @@ import { makeSessionTurnQueries } from "./turns.js"
 import { makeChatWriteStore } from "./chat.js"
 import { makeTodoStore } from "./todos.js"
 import { makeAnswerBlockStore } from "./chat-events.js"
+import { makeMessageReactionStore } from "./message-reactions.js"
 import { makeInboxStore } from "./inbox.js"
 import { makeToolStores } from "./tools.js"
 import { ApprovalPolicyStore } from "../permissions/approval-policy.js"
@@ -240,6 +242,7 @@ const persistencePorts = (built: BuiltStores) => {
     Context.make(DeferredToolCalls, makeDeferredToolCalls(deps)),
     Context.make(TodoStore, makeTodoStore(deps)),
     Context.make(AnswerBlockStore, makeAnswerBlockStore(deps)),
+    Context.make(MessageReactionStore, makeMessageReactionStore(deps)),
     Context.make(SummaryStore, makeSummaryStore(deps)),
     Context.make(InboxStore, makeInboxStore(deps)),
     Context.make(ModelStore, built.models),

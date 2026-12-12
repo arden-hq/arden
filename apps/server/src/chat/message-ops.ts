@@ -503,6 +503,7 @@ export const makePrepare = ({
         ...(input.fromQueue === undefined ? {} : { fromQueue: true }),
         ...(input.opensOnboarding === undefined ? {} : { opensOnboarding: true }),
         ...(input.continuesTask === undefined ? {} : { continuesTask: input.continuesTask }),
+        ...(input.reactionWake === undefined ? {} : { reactionWake: input.reactionWake }),
         ...(input.capture === undefined
           ? {}
           : {

@@ -42,6 +42,7 @@ import {
   type HistoryMessage,
   type HistoryResponse,
   type HistoryToolCall,
+  type MessageReaction,
   type ReasoningRow,
   type ToolCallStatus,
   type ToolData,
@@ -440,12 +441,14 @@ export interface MessageSources {
   readonly pinnedResults: ReadonlyMap<string, string>
   readonly parentSource: ChatHandoffSource | undefined
   readonly assignment: AgentAssignment | undefined
+  readonly reactions: ReadonlyMap<string, ReadonlyArray<MessageReaction>>
 }
 
 export const workSources = (parentSource: ChatHandoffSource | undefined): MessageSources => ({
   pinnedResults: new Map(),
   parentSource,
-  assignment: undefined
+  assignment: undefined,
+  reactions: new Map()
 })
 
 export const projectMessages = Effect.fn("ChatHistory.projectMessages")(function* (
@@ -462,7 +465,8 @@ export const projectMessages = Effect.fn("ChatHistory.projectMessages")(function
       surface,
       options.pinnedResults,
       options.parentSource,
-      options.assignment
+      options.assignment,
+      options.reactions.get(record.messageId) ?? []
     )
     if (projected === null) continue
     for (const warning of projected.warnings) {
@@ -549,7 +553,8 @@ export const projectMessage = (
   surface: Surface,
   pinnedResults: ReadonlyMap<string, string>,
   parentSource: ChatHandoffSource | undefined,
-  assignment: AgentAssignment | undefined
+  assignment: AgentAssignment | undefined,
+  reactions: ReadonlyArray<MessageReaction> = []
 ): ProjectedMessage | null => {
   if (record.role === ROLE.system || record.role === ROLE.developer || record.role === ROLE.handoff)
     return null
@@ -589,7 +594,8 @@ export const projectMessage = (
         reasoning: assistant.reasoning,
         automation: conversation
           ? automationRow(envelope.automation)
-          : { kind: AUTOMATION_ROW.none }
+          : { kind: AUTOMATION_ROW.none },
+        reactions
       },
       warnings: assistant.warnings
     }
@@ -623,7 +629,8 @@ export const projectMessage = (
             ? { kind: QUESTION_ANSWER_ROW.none }
             : { kind: QUESTION_ANSWER_ROW.answer, question_id: questionAnswer.question_id },
         sent_from: storedSentFrom(envelope.sent_from),
-        forwarded_from: storedForwardedFrom(envelope.forwarded_from)
+        forwarded_from: storedForwardedFrom(envelope.forwarded_from),
+        reactions
       },
       warnings: []
     }

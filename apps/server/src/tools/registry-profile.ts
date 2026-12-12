@@ -49,6 +49,7 @@ import { spaceTools } from "./spaces.js"
 import { wikiOperationTools } from "./wiki-operations.js"
 import { wikiChangeTools } from "./wiki-change.js"
 import { todoTools } from "./todos.js"
+import { noReplyTools } from "./no-reply.js"
 import {
   bindRunGoogleAccounts,
   makeGoogleAccountListTool,
@@ -65,6 +66,7 @@ import { toolParametersJsonSchema } from "./tool-json-schema.js"
 export const builtinTools = Effect.all([
   internalStateTools,
   todoTools,
+  noReplyTools,
   directivesTools,
   sessionSearchTools,
   chatSummaryTools,

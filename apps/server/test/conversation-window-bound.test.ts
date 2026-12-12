@@ -52,7 +52,8 @@ const userMessage = (index: number, size = 60_000, hiddenContextSize = 0): Histo
   images: [],
   question_answer: { kind: QUESTION_ANSWER_ROW.none },
   sent_from: { kind: SENT_FROM.typed },
-  forwarded_from: { kind: FORWARDED_FROM.original }
+  forwarded_from: { kind: FORWARDED_FROM.original },
+  reactions: []
 })
 
 const historyFromMessages = (messages: ReadonlyArray<HistoryMessage>): HistoryRows => {

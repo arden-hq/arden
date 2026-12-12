@@ -99,6 +99,7 @@ export { default as ShieldCheck } from "@hugeicons/core-free-icons/SecurityCheck
 export { default as Settings } from "@hugeicons/core-free-icons/Settings01Icon";
 export { default as SlidersHorizontal } from "@hugeicons/core-free-icons/SlidersHorizontalIcon";
 export { default as SmartPhone01Icon } from "@hugeicons/core-free-icons/SmartPhone01Icon";
+export { default as SmilePlusIcon } from "@hugeicons/core-free-icons/SmilePlusIcon";
 export { default as Sparkles } from "@hugeicons/core-free-icons/SparklesIcon";
 export { default as StopIcon } from "@hugeicons/core-free-icons/StopIcon";
 export { default as Sun } from "@hugeicons/core-free-icons/Sun01Icon";

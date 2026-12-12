@@ -7,7 +7,8 @@ import {
   isRetryableRunFailure,
   runFailureText,
   type HistoryResponse,
-  type InteractionSender
+  type InteractionSender,
+  type MessageReaction
 } from "@arden-hq/protocol/chat";
 import { TODO_EXPLANATION } from "@arden-hq/protocol/sessions/todos";
 import { continuesArdenWork } from "@/domain/chat/chatGroups";
@@ -35,6 +36,7 @@ import {
   withoutDiscarded
 } from "@/stores/live-transcript-rows";
 import { UI_ROLE, type ActivityMessage, type UiMessage } from "@/stores/message-types";
+import { reactedRows } from "@/stores/reaction-holder";
 import { foregroundActiveRunId, foregroundActiveTurnId } from "@/stores/runtime-snapshot";
 import { mergeSourceRefs } from "@/stores/sourceRefs";
 import { toolDataOf } from "@/stores/tool-result-event";
@@ -72,6 +74,7 @@ export interface LiveTranscriptBatch {
   readonly markBeingFixed: (messageIds: ReadonlyArray<string>) => void;
   readonly clearBeingFixed: () => void;
   readonly discardMessages: (messageIds: ReadonlyArray<string>) => void;
+  readonly setReactions: (ownerId: string, reactions: ReadonlyArray<MessageReaction>) => void;
   readonly hasActivityItem: (itemId: string) => boolean;
   readonly hasPendingToolCall: (itemId: string) => boolean;
   readonly getMessage: (id: string) => UiMessage | undefined;
@@ -807,6 +810,9 @@ export function beginLiveTranscriptBatch(
       orderOwned = true;
       rebuildActivityIndex();
       orderChanged = true;
+    },
+    setReactions: (ownerId, reactions) => {
+      for (const row of reactedRows({ messages, order }, ownerId, reactions)) setMsg(row);
     },
     hasActivityItem: (itemId) => activityItemIndex.has(itemId),
     hasPendingToolCall: (itemId) => pendingToolCalls.has(itemId),

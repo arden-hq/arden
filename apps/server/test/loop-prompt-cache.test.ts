@@ -233,12 +233,14 @@ describe("loop prompt-cache stability", () => {
     const prompt = requests[0]?.messages.find((message) => message.role === ROLE.system)?.content
     expect(prompt).toContain("wiki_read_page")
     expect(prompt).toContain("Trust boundary")
+    expect(prompt).not.toContain("no_reply")
     expect(prompt).not.toMatch(/## Skills|wiki_search|app_open|<bubble|vault_list|session_read/u)
   })
 
   it("keeps desktop and deferred guidance when available and respects the Memory switch", () => {
     const tools = new Set([
       "app_open",
+      "no_reply",
       "wiki_read_page",
       "skill",
       "script_save",
@@ -252,6 +254,7 @@ describe("loop prompt-cache stability", () => {
     })
     for (const item of ["app_open", "<bubble", "## Skills", "script_save", "permission_offer"])
       expect(prompt).toContain(item)
+    expect(prompt).toContain("no_reply")
     expect(prompt).not.toContain("wiki_read_page")
   })
 

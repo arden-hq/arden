@@ -54,6 +54,7 @@ import {
 } from "./background-tools.js"
 import {
   harnessNotice,
+  hasToolSearchHistory,
   isConversationalInput,
   isHumanMessage,
   makeHistoryBuffer,
@@ -84,7 +85,8 @@ import {
   resolveModelCapabilities,
   terminalCompletionText,
   turnEndingBatchRefusal,
-  turnEndingToolBatchRejection,
+  turnEndingContext,
+  turnEndingToolRejection,
   validateOutputText,
   type AgentOutputOptions
 } from "./support.js"
@@ -339,17 +341,6 @@ const makeRun = (
   }
   return run
 }
-
-const hasToolSearchHistory = (messages: ReadonlyArray<ChatMessage>): boolean =>
-  messages.some(
-    (message) =>
-      (message.role === ROLE.developer &&
-        (message.deferred_catalog === true || (message.loaded_tools?.length ?? 0) > 0)) ||
-      (message.role === ROLE.assistant &&
-        (message.provider_tool_calls ?? []).some(
-          (call) => call.name === "tool_search" || (call.loaded_tool_names?.length ?? 0) > 0
-        ))
-  )
 
 const prepare = async (run: Run, contextOverflow = false): Promise<StepView> => {
   const { wiring, state } = run
@@ -685,7 +676,8 @@ const resumeIncomplete = async (run: Run): Promise<boolean> => {
   const callsToExecute = incomplete.pendingCalls.filter((c) => !recovered.has(c.toolCall.id))
   const missingIds = new Set(incomplete.pendingCalls.map((c) => c.toolCall.id))
   const missingRaw = incomplete.rawToolCalls.filter((c) => missingIds.has(c.id))
-  const rejection = turnEndingToolBatchRejection(incomplete.pendingCalls, metas)
+  const ending = turnEndingContext(run.output, incomplete.text)
+  const rejection = turnEndingToolRejection(incomplete.pendingCalls, metas, ending)
   if (rejection === null && !reserveToolCalls(run, callsToExecute.length)) {
     const denial = budgetDenialResult(StopReason.MAX_TOOL_CALLS)
     const settled = new Map(recovered)
@@ -708,7 +700,7 @@ const resumeIncomplete = async (run: Run): Promise<boolean> => {
   if (rejection === null) {
     const terminal =
       recoveredTerminalText(incomplete.pendingCalls, recovered, metas) ??
-      terminalCompletionText(executed.completions)
+      terminalCompletionText(executed.completions, metas)
     if (terminal !== undefined) {
       await stepFinished(run)
       await finalize(run, terminal, StopReason.END_TURN, 1)
@@ -838,7 +830,8 @@ const runToolTurn = async (
     providerCalls: message.provider_tool_calls ?? [],
     load: (names) => wiring.toolset.load(names)
   })
-  const refusal = turnEndingBatchRefusal(calls, rawCalls, view.metas)
+  const ending = turnEndingContext(run.output, message.content)
+  const refusal = turnEndingBatchRefusal(calls, rawCalls, view.metas, ending)
   if (refusal !== null) {
     await runTools(run, refusal.refused, refusal.refusedRaw, view.metas, {
       rejection: refusal.rejection
@@ -884,7 +877,7 @@ const runToolTurn = async (
     await finalizePaused(run, state.step, paused)
     return true
   }
-  const terminal = terminalCompletionText(completions)
+  const terminal = terminalCompletionText(completions, view.metas)
   if (terminal !== undefined) {
     state.step += 1
     await stepFinished(run)

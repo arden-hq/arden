@@ -1,6 +1,6 @@
 import type { StoreApi } from "zustand";
 import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
-import type { ChatReplyContext } from "@arden-hq/protocol/chat";
+import type { ChatReplyContext, MessageReaction } from "@arden-hq/protocol/chat";
 import type { LiveTranscriptState } from "@/stores/live-transcript";
 import type { Skill } from "@arden-hq/protocol/skills";
 import type { HistoryPage } from "@/api/chat";
@@ -227,6 +227,11 @@ export interface Actions {
   ) => void;
   endTurn: (endedAt: number, turnId: string | null) => void;
   truncateFrom: (id: string) => void;
+  setMessageReactions: (
+    sessionId: string,
+    ownerId: string,
+    reactions: ReadonlyArray<MessageReaction>
+  ) => void;
   setConnected: (connected: boolean) => void;
   setError: (error: string | null) => void;
   patchComposerDraft: (key: string, patch: Partial<ComposerDraft>) => void;

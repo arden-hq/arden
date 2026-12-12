@@ -18,6 +18,7 @@ export const SERVER_EVENT_TYPE = {
   textMessagePhase: "TEXT_MESSAGE_PHASE",
   messageIngested: "message_ingested",
   transcriptChanged: "transcript_changed",
+  messageReactionsUpdated: "message_reactions_updated",
   compactionStarted: "compaction_started",
   compactionFinished: "compaction_finished",
   focusUpdated: "focus_updated",

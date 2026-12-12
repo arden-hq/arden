@@ -2,6 +2,7 @@ import type { InteractionKind } from "@arden-hq/loop"
 import {
   ACTOR_NAME,
   INTERACTION_PREVIEW,
+  REACTION_SENDER_ID,
   RUN_CAUSE,
   SENDER_ADDRESS,
   SENDER_CAUSE,
@@ -14,6 +15,7 @@ import {
   INTERACTION_KIND,
   INTERACTION_KINDS,
   INTERACTION_OUTCOMES,
+  INTERACTION_SOURCE,
   INTERACTION_SOURCES,
   ROLE
 } from "@arden-hq/std/message-vocabulary"
@@ -107,6 +109,23 @@ export const senderOf = (m: {
   readonly content?: unknown
 }): StoredInteractionSender | undefined =>
   m.role === ROLE.interaction ? Option.getOrUndefined(decodeSender(m)) : undefined
+
+export const REACTION_WAKE_SENDER = {
+  source: INTERACTION_SOURCE.harness,
+  id: REACTION_SENDER_ID
+} as const
+
+export const isReactionWake = (m: {
+  readonly role: string
+  readonly content?: unknown
+}): boolean => {
+  const sender = senderOf(m)
+  return (
+    sender !== undefined &&
+    sender.from.source === REACTION_WAKE_SENDER.source &&
+    sender.from.id === REACTION_WAKE_SENDER.id
+  )
+}
 
 export const wireSenderOf = (m: {
   readonly role: string

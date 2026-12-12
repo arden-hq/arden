@@ -38,6 +38,7 @@ import { decodeJson, decodeJsonWith, encodeJsonWith } from "./json.js"
 import { keyMessageJson, loadLiveSession, schedulingForSession } from "./chat-transcript.js"
 import { liftChat, mapFailure, validateInput, writeError } from "./session-rows.js"
 import { markOnboarding, onboardingRefusal } from "./session-lifecycle.js"
+import { reactionWakeIsLive } from "./message-reactions.js"
 import { readDefaultApprovalMode } from "./permission-rules.js"
 import { type StoredMessageEnvelope, StoredMessageEnvelopeSchema } from "../transcript/model.js"
 import {
@@ -173,6 +174,9 @@ const chatAdmissionInputSchema = Schema.Struct({
       itemId: Schema.NonEmptyString,
       afterRunId: Schema.optionalKey(Schema.NonEmptyString)
     })
+  ),
+  reactionWake: Schema.optionalKey(
+    Schema.Struct({ messageId: Schema.NonEmptyString, wakeKey: Schema.NonEmptyString })
   ),
   fromQueue: Schema.optionalKey(Schema.Literal(true)),
   opensOnboarding: Schema.optionalKey(Schema.Literal(true)),
@@ -496,6 +500,11 @@ export const admissionGate = Effect.fn("SqliteChatWriteStore.admissionGate")(fun
       CHAT_CONFLICT_KIND.permanent
     )
   }
+  if (
+    valid.reactionWake !== undefined &&
+    !(yield* reactionWakeIsLive(sql, valid.sessionId, valid.reactionWake))
+  )
+    return yield* conflict("The reaction changed before Arden saw it", CHAT_CONFLICT_KIND.permanent)
   if (valid.opensOnboarding === true) {
     const refusal = yield* onboardingRefusal(sql, valid.sessionId)
     if (refusal !== undefined) return yield* conflict(refusal)

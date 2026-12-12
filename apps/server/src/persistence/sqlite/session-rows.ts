@@ -25,6 +25,7 @@ import {
 } from "../transcript/model.js"
 import { SessionReadState, SessionReadStateError } from "../sessions/read-state.js"
 import { SessionStoreError } from "../sessions/store.js"
+import { REACTION_WAKE_SENDER } from "../transcript/interaction.js"
 import { decodeJsonWith } from "./json.js"
 import { conversationMessagePredicate, messageTurnIdSql } from "./turns.js"
 import { ownerJoin } from "./automation-rows.js"
@@ -620,12 +621,25 @@ export const turnTouchesRecencySql = (
 ): Statement<Row> => sql`(
   NOT EXISTS (SELECT 1 FROM session_messages AS update_input
     WHERE update_input.session_id = ${options.sessionId} AND update_input.message_id = ${options.turnId}
-      AND json_type(update_input.message_json, '$.update') = 'object')
+      AND (json_type(update_input.message_json, '$.update') = 'object'
+        OR (update_input.role = ${ROLE.interaction}
+          AND json_extract(update_input.message_json, '$.from.source') = ${REACTION_WAKE_SENDER.source}
+          AND json_extract(update_input.message_json, '$.from.id') = ${REACTION_WAKE_SENDER.id})))
   OR EXISTS (SELECT 1 FROM session_messages AS m
     WHERE m.session_id = ${options.sessionId}
       AND ${messageTurnIdSql(sql, "m")} = ${options.turnId}
       AND m.role = ${ROLE.assistant}
       AND ${conversationMessagePredicate(sql)}))`
+
+export const turnRecencySql = (
+  sql: SqlClient.SqlClient,
+  options: { readonly sessionId: string; readonly turnId: string | undefined; readonly at: string }
+): Statement<Row> =>
+  options.turnId === undefined
+    ? sql`${options.at}`
+    : sql`CASE
+      WHEN ${turnTouchesRecencySql(sql, { sessionId: options.sessionId, turnId: options.turnId })}
+      THEN ${options.at} ELSE last_activity END`
 
 export const liftChat = Effect.fn("SessionUnread.liftChat")(function* (
   sql: SqlClient.SqlClient,

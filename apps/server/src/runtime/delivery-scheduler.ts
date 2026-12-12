@@ -8,7 +8,8 @@ export const DELIVERY_OUTBOX = {
   revokedRuns: "revoked_runs",
   scriptResults: "script_results",
   communication: "communication",
-  posts: "posts"
+  posts: "posts",
+  reactionWakes: "reaction_wakes"
 } as const
 
 export type OutboxKey = (typeof DELIVERY_OUTBOX)[keyof typeof DELIVERY_OUTBOX]

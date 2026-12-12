@@ -324,6 +324,17 @@ const preloadRecord = (
   )
 }
 
+export const hasToolSearchHistory = (messages: ReadonlyArray<ChatMessage>): boolean =>
+  messages.some(
+    (message) =>
+      (message.role === ROLE.developer &&
+        (message.deferred_catalog === true || (message.loaded_tools?.length ?? 0) > 0)) ||
+      (message.role === ROLE.assistant &&
+        (message.provider_tool_calls ?? []).some(
+          (call) => call.name === "tool_search" || (call.loaded_tool_names?.length ?? 0) > 0
+        ))
+  )
+
 const hasDeferredCatalog = (messages: ReadonlyArray<ChatMessage>): boolean =>
   messages.some((message) => message.role === ROLE.developer && message.deferred_catalog === true)
 

@@ -13,6 +13,34 @@ import {
   type RuntimeApprovalSnapshot,
   type RuntimeConnectionSnapshot
 } from "@arden-hq/protocol/chat";
+import type { SessionListItem, SessionType } from "@arden-hq/protocol/sessions";
+
+export const listedSession = (sessionId: string, sessionType: SessionType): SessionListItem => ({
+  session_id: sessionId,
+  public_ref: `ref-${sessionId}`,
+  started_at: "2026-12-12T10:00:00.000Z",
+  last_activity: "2026-12-12T10:00:00.000Z",
+  name: { kind: "named", name: "Chat" },
+  message_count: 1,
+  space: { kind: "none" },
+  chat_model: { kind: "inherited" },
+  service_tier: { kind: "inherited" },
+  session_type: sessionType,
+  origin_automation: { kind: "none" },
+  parent: { kind: "none" },
+  presentation: { kind: "conversation", role: "topic" },
+  current_activity: { kind: "idle" },
+  has_unread: false,
+  run: { kind: "none" },
+  checkpoint_seq: 0,
+  latest_event_seq: 0,
+  pending_approvals_count: 0,
+  pending_connections_count: 0,
+  triage: { kind: "none" },
+  fork: { kind: "none" },
+  thread_source: { kind: "none" },
+  origin: "ordinary"
+});
 
 export function idleHistory({
   sessionId,

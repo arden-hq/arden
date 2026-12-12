@@ -91,7 +91,8 @@ const userMsg = (id: string, seq: number, content: string): HistoryMessage => ({
   images: [],
   question_answer: { kind: QUESTION_ANSWER_ROW.none },
   sent_from: { kind: SENT_FROM.typed },
-  forwarded_from: { kind: FORWARDED_FROM.original }
+  forwarded_from: { kind: FORWARDED_FROM.original },
+  reactions: []
 })
 
 const asstMsg = (
@@ -108,6 +109,7 @@ const asstMsg = (
   compact: false,
   reasoning: { kind: REASONING_ROW.none },
   automation: { kind: AUTOMATION_ROW.none },
+  reactions: [],
   tool_calls: [],
   output_parts: [],
   ...patch
@@ -231,6 +233,48 @@ describe("Canonical server transcript projection", () => {
     }
     expect(canonical.rows[4]?.role).toBe(TRANSCRIPT_ROLE.error)
     expect(canonical.rows[4]?.id).toBe(`error:${turnId}`)
+  })
+
+  it("keeps each text bubble's own source id and points reactions at the parent message", () => {
+    const turnId = "turn-split"
+    const reaction = { actor: "user" as const, emoji: "👍", updated_at: "2026-01-01T00:00:06.000Z" }
+    const canonical = projectHistoryTranscript({
+      messages: [
+        userMsg(turnId, 1, "Check file"),
+        asstMsg({
+          message_id: "a1",
+          turn_id: turnId,
+          seq: 2,
+          content: "First part.\nSecond part.",
+          tool_calls: [makeCall("call-1", "file_read")],
+          reactions: [reaction],
+          output_parts: [
+            { type: "text", text: "First part.", phase: "commentary", source_index: 0 },
+            {
+              type: "tool_call",
+              tool_call_id: "call-1",
+              execution: TOOL_EXECUTION.runtime,
+              source_index: 1
+            },
+            { type: "text", text: "Second part.", phase: "final_answer", source_index: 2 }
+          ]
+        })
+      ],
+      active_work_tail: { kind: ACTIVE_WORK.idle },
+      runtime: baseRuntime,
+      page: emptyPage,
+      turn_shells: []
+    })
+
+    const bubbles = canonical.rows.flatMap((row) =>
+      row.role === TRANSCRIPT_ROLE.assistant
+        ? [[row.id, row.sourceMessageId, row.reactionMessageId, row.reactions] as const]
+        : []
+    )
+    expect(bubbles).toEqual([
+      ["a1", "a1", "a1", []],
+      ["a1-text-2", "a1-text-2", "a1", [reaction]]
+    ])
   })
 
   it("splits turn-work activity groups at conversation boundaries and sets historyAddress", () => {

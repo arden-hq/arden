@@ -10,6 +10,7 @@ import type { ServerOptions } from "./options.js"
 const DEFAULT_HOSTNAME = "127.0.0.1"
 const DEFAULT_PORT = 6877
 const DEFAULT_IDLE_COMPACTION_AFTER_MS = 4 * 60_000
+const DEFAULT_REACTION_WAKE_DELAY_MS = 2_000
 const DEFAULT_VERSION = "0.0.0-dev"
 const DEFAULT_MAX_RUN_STEPS = 200
 const IN_MEMORY_DATABASE = ":memory:"
@@ -31,6 +32,7 @@ export interface ServerConfigShape {
   readonly port: number
   readonly version: string
   readonly idleCompactionAfterMs: number
+  readonly reactionWakeDelayMs: number
   readonly data: DataLocation
   readonly llamaServer?: string
   readonly sharedSkillRoots: ReadonlyArray<string>
@@ -52,6 +54,7 @@ const ServerOptionsSchema = Schema.Struct({
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(65535))
   ),
   idleCompactionAfterMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  reactionWakeDelayMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   version: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
   databasePath: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
   managedOutputRoot: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
@@ -97,6 +100,7 @@ type ServerConfigInput = Pick<
   | "llamaServer"
   | "sharedSkillRoots"
   | "idleCompactionAfterMs"
+  | "reactionWakeDelayMs"
   | "commandSandbox"
   | "maxRunSteps"
   | "memory"
@@ -116,6 +120,7 @@ const fromOptions = Effect.fn("ServerConfig.fromOptions")(function* (
     port: parsed.port ?? DEFAULT_PORT,
     version: parsed.version ?? DEFAULT_VERSION,
     idleCompactionAfterMs: parsed.idleCompactionAfterMs ?? DEFAULT_IDLE_COMPACTION_AFTER_MS,
+    reactionWakeDelayMs: parsed.reactionWakeDelayMs ?? DEFAULT_REACTION_WAKE_DELAY_MS,
     data,
     ...(parsed.llamaServer === undefined ? {} : { llamaServer: resolve(parsed.llamaServer) }),
     sharedSkillRoots: (parsed.sharedSkillRoots ?? defaultSharedSkillRoots(data)).map((root) =>
@@ -139,6 +144,10 @@ const environmentConfig = Config.all({
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
     "ARDEN_IDLE_COMPACTION_AFTER_MS"
   ).pipe(Config.withDefault(DEFAULT_IDLE_COMPACTION_AFTER_MS)),
+  reactionWakeDelayMs: Config.schema(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    "ARDEN_REACTION_WAKE_DELAY_MS"
+  ).pipe(Config.withDefault(DEFAULT_REACTION_WAKE_DELAY_MS)),
   hostname: Config.string("ARDEN_HOST").pipe(Config.withDefault(DEFAULT_HOSTNAME)),
   port: Config.int("ARDEN_PORT").pipe(Config.withDefault(DEFAULT_PORT)),
   version: Config.string("ARDEN_VERSION").pipe(Config.withDefault(DEFAULT_VERSION)),

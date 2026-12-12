@@ -66,6 +66,7 @@ export const TOOL_META: Record<string, ToolMeta> = {
   skill: { verb: "Loaded a skill", icon: "wrench" },
   playbook: { verb: "Loaded a playbook", icon: "wrench" },
   notify: { verb: "Notified you", icon: "bell" },
+  no_reply: { verb: "Finished without a reply", icon: "dot" },
   todo_update: { verb: "Updated the plan", icon: "list" },
 
   web_search: { verb: "Searched the web", icon: "globe" },

@@ -51,6 +51,7 @@ export const baseSystemPrompt = ({
     .filter(Boolean)
     .join("\n")
   const guidance = joinPromptSections([
+    has("no_reply") ? PROMPTS.chatReactions : undefined,
     memoryEnabled && lookup ? PROMPTS.chatMemory({ lookup }) : undefined,
     has("skill") ? PROMPTS.chatSkills : undefined,
     userFacing && has("app_open") ? PROMPTS.chatReferences : undefined

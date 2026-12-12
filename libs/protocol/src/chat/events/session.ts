@@ -7,6 +7,7 @@ import {
   sessionEvent,
   NonNegativeIntSchema
 } from "../../common/schema.js"
+import { MessageReactionSchema } from "../reactions.js"
 
 export const COMPACTION_OUTCOME = {
   succeeded: "succeeded",
@@ -22,6 +23,11 @@ export const MessageIngestedEventSchema = event(SERVER_EVENT_TYPE.messageIngeste
 })
 
 export const TranscriptChangedEventSchema = event(SERVER_EVENT_TYPE.transcriptChanged, {})
+
+export const MessageReactionsUpdatedEventSchema = event(SERVER_EVENT_TYPE.messageReactionsUpdated, {
+  message_id: Schema.String,
+  reactions: Schema.Array(MessageReactionSchema)
+})
 
 export const CompactionStartedEventSchema = event(SERVER_EVENT_TYPE.compactionStarted, {
   run_id: Schema.String,
@@ -84,6 +90,7 @@ export const TodoUpdatedEventSchema = event(SERVER_EVENT_TYPE.todoUpdated, {
 export const sessionStateEventSchemas = [
   MessageIngestedEventSchema,
   TranscriptChangedEventSchema,
+  MessageReactionsUpdatedEventSchema,
   CompactionStartedEventSchema,
   CompactionFinishedEventSchema,
   FocusUpdatedEventSchema,

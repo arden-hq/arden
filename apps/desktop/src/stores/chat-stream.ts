@@ -264,6 +264,10 @@ export function applyAcceptedServerEvent(
       );
     return noEffects;
   }
+  if (event.type === "message_reactions_updated") {
+    s.setMessageReactions(event.session_id, event.message_id, event.reactions);
+    return noEffects;
+  }
   if (event.type === "session_updated") {
     setState((state) => reduceSessionRenamed(state, event));
     return noEffects;

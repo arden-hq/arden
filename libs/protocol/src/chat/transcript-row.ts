@@ -25,6 +25,7 @@ import {
 } from "./history-message-schema.js"
 import { TurnToolCallCountSchema } from "./history-page-schema.js"
 import { AgentResultSchema, InteractionSenderSchema } from "./interaction.js"
+import { MessageReactionSchema } from "./reactions.js"
 
 export const TRANSCRIPT_ROLE = {
   user: "user",
@@ -377,7 +378,8 @@ export const TranscriptUserRowSchema = Schema.Struct({
       messageId: Schema.String
     })
   ),
-  turnShell: Schema.Boolean
+  turnShell: Schema.Boolean,
+  reactions: Schema.Array(MessageReactionSchema)
 })
 export type TranscriptUserRow = typeof TranscriptUserRowSchema.Type
 
@@ -402,7 +404,9 @@ export const TranscriptAssistantRowSchema = Schema.Struct({
     Schema.Literals([TEXT_PHASE.commentary, TEXT_PHASE.finalAnswer] as const)
   ),
   replacesAnswer: Schema.Boolean,
-  beingFixed: Schema.Boolean
+  beingFixed: Schema.Boolean,
+  reactionMessageId: NullableString,
+  reactions: Schema.Array(MessageReactionSchema)
 })
 export type TranscriptAssistantRow = typeof TranscriptAssistantRowSchema.Type
 
