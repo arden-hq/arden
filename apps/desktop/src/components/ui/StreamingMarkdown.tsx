@@ -28,6 +28,7 @@ interface StreamingMarkdownProps {
   readonly remarkPlugins: PluggableList;
   readonly source: string;
   readonly healTail?: boolean | undefined;
+  readonly animateWords?: boolean;
 }
 
 interface StreamingBlock {
@@ -114,6 +115,7 @@ export const StreamingMarkdown = memo(function StreamingMarkdown({
   rehypePlugins,
   remarkPlugins,
   source,
+  animateWords = true,
   healTail = true
 }: StreamingMarkdownProps): ReactNode {
   const reducedMotion = useReducedMotionConfig();
@@ -137,7 +139,7 @@ export const StreamingMarkdown = memo(function StreamingMarkdown({
         content={block.content}
         syntax={block.syntax}
         sharedCacheKey={healTail && index === blocks.length - 1 ? null : (block.cacheKey ?? null)}
-        streaming={healTail && !reducedMotion && index === blocks.length - 1}
+        streaming={healTail && animateWords && !reducedMotion && index === blocks.length - 1}
       />
     </FenceTail>
   ));

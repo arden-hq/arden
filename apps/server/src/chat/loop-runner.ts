@@ -4,6 +4,7 @@ import {
   CACHE_TTL,
   CANONICAL_HISTORY_RESULT,
   MODEL_STREAM_ITEM_TAG,
+  STRUCTURED_OUTPUT_SUPPORT,
   StopReason,
   ToolChoice,
   makeAgent,
@@ -65,6 +66,7 @@ import {
 } from "./loop-runner-options.js"
 import { makeModelRequestMeter, responseUsage } from "./model-request-meter.js"
 import { isInteractiveTurnTrigger } from "./run-driver-support.js"
+import { withStructuredReplies } from "./structured-reply.js"
 import type {
   ChatRunner,
   ChatRunnerContextReport,
@@ -648,8 +650,16 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
       .map(({ meta }) => meta)
       .filter((meta) => meta.hosted !== true || capabilities.hostedTools.includes(meta.name))
     const toolNames = new Set(availableTools.map((meta) => meta.name))
+    const output = await config.output?.(input)
+    const liveChat = input.interactiveChat === true
+    const chatFormat =
+      capabilities.structuredOutput === STRUCTURED_OUTPUT_SUPPORT.native ? "messages" : "markers"
+    const replyMode =
+      liveChat && input.automationId === null && input.outputSchema === null && output === undefined
+        ? chatFormat
+        : undefined
     const systemPrompt =
-      typeof renderSystem === "function" ? () => renderSystem(toolNames) : renderSystem
+      typeof renderSystem === "function" ? () => renderSystem(toolNames, replyMode) : renderSystem
     const toolMetadata = (name: string) => sourceToolset.metadata?.(name)
     const durableRequest = async (request: {
       readonly toolCallId: string
@@ -726,9 +736,8 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
       runId: input.runId,
       automationId: input.automationId
     })
-    const liveChat = input.interactiveChat === true
     const meteredStream = (stream: ModelProvider["stream"]): ModelProvider["stream"] =>
-      meter.stream(observe(stream))
+      meter.stream(observe(replyMode === "messages" ? withStructuredReplies(stream) : stream))
     const resolvedOpenSession: ModelProvider["openSession"] =
       openSession === undefined
         ? undefined
@@ -736,7 +745,6 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
             const session = await openSession()
             return { ...session, stream: meteredStream(session.stream) }
           }
-    const output = await config.output?.(input)
     const needsReply =
       output === undefined &&
       input.automationId === null &&

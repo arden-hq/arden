@@ -197,13 +197,14 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
           input.outputSchema === null
             ? undefined
             : chatOutputOptions(input.outputSchema, route.structuredOutputDialect),
-        systemPrompt: (tools) =>
+        systemPrompt: (tools, replyMode) =>
           runEffect(
             settingsStore.settings().pipe(
               Effect.map((settings) =>
                 baseSystemPrompt({
                   assistantName: settings.assistantName,
                   tools,
+                  replyMode,
                   userFacing,
                   memoryEnabled
                 })

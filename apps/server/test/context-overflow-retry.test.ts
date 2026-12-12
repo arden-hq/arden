@@ -207,7 +207,7 @@ it(
         const isTurnTwo =
           request.cacheScope !== undefined &&
           request.toolChoice !== ToolChoice.NONE &&
-          request.responseFormat === undefined &&
+          request.responseFormat?.name === "desktop_reply" &&
           request.messages.some(
             (m) =>
               m.role === ROLE.user &&
@@ -227,7 +227,7 @@ it(
             _tag: "Completed",
             message: {
               role: ROLE.assistant,
-              content: `Reply: ${"detail ".repeat(120)}`,
+              content: JSON.stringify({ messages: [`Reply: ${"detail ".repeat(120)}`] }),
               tool_calls: null,
               reasoning_content: null
             },

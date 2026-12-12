@@ -16,15 +16,19 @@ export const withUntrustedDataRule = (instructions: string): string => {
   return prompt
 }
 
+export type ChatReplyMode = "messages" | "markers"
+
 export const baseSystemPrompt = ({
   assistantName,
   tools,
   userFacing,
+  replyMode,
   memoryEnabled
 }: {
   readonly assistantName: string
   readonly tools: ReadonlySet<string>
   readonly userFacing: boolean
+  readonly replyMode: ChatReplyMode | undefined
   readonly memoryEnabled: boolean
 }): string => {
   const has = (tool: string) => tools.has(tool)
@@ -39,6 +43,7 @@ export const baseSystemPrompt = ({
   ]
   const work = [
     has("script_save") && PROMPTS.chatSaveScript,
+    userFacing && replyMode !== undefined && has("artifact_save") && PROMPTS.chatSaveArtifact,
     has("task_start") && has("automation_create") && PROMPTS.chatTasks,
     (has("file_write") || has("exec_command")) && PROMPTS.chatScratch
   ]
@@ -59,7 +64,11 @@ export const baseSystemPrompt = ({
   return PROMPTS.chatBase({
     assistant_name: JSON.stringify(assistantName),
     surface: userFacing ? " on their Mac" : "",
-    desktop_voice: bullets([userFacing && PROMPTS.desktopVoice]),
+    desktop_voice: bullets([
+      userFacing && replyMode !== undefined && PROMPTS.desktopVoice,
+      userFacing && replyMode === "messages" && PROMPTS.structuredReply,
+      userFacing && replyMode === "markers" && PROMPTS.bubbleBreak
+    ]),
     access: bullets(access),
     work: bullets(work),
     guidance: guidance === undefined ? "" : `${guidance}\n\n`,

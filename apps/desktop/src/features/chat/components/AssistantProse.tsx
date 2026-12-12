@@ -51,19 +51,19 @@ function ProseBlock({
   sessionId,
   streaming,
   wasStreaming,
-  answerHost
+  bubble = false
 }: {
   readonly content: string;
   readonly sessionId: string | null;
   readonly streaming: boolean;
   readonly wasStreaming: boolean;
-  readonly answerHost: boolean;
+  readonly bubble?: boolean;
 }) {
   const parts = useMemo(() => splitVisualizationProse(content), [content]);
   return (
     <div
       className="board-assistant__content"
-      data-answer-host={answerHost ? "" : undefined}
+      data-answer-host={bubble ? undefined : ""}
       data-column=""
     >
       {parts.map((part, index) => {
@@ -74,6 +74,7 @@ function ProseBlock({
               content={part.content}
               streaming={streaming && index === parts.length - 1}
               live={wasStreaming}
+              animateWords={!bubble}
               externalLinkFavicons
               column
               className="board-assistant__prose break-words"
@@ -148,9 +149,9 @@ export const AssistantProse = memo(function AssistantProse({
                   <ProseBlock
                     content={block}
                     sessionId={sessionId}
-                    streaming={false}
+                    streaming={streaming && index === bubbles.length - 1}
                     wasStreaming={false}
-                    answerHost={false}
+                    bubble
                   />
                 </Bubble>
               ))}
@@ -162,7 +163,6 @@ export const AssistantProse = memo(function AssistantProse({
             sessionId={sessionId}
             streaming={streaming}
             wasStreaming={wasStreaming}
-            answerHost
           />
         )}
       </ImageGroup>

@@ -1,3 +1,4 @@
+const BUBBLE_BREAK = "<bubble/>"
 const BUBBLE_BREAK_LINE = /^ {0,3}<bubble\s*\/?>[ \t]*$/iu
 const BUBBLE_BREAK_HINT = /<bubble/iu
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})[^\n]*$/u
@@ -52,6 +53,9 @@ const findBubbleBreaks = (markdown: string): ReadonlyArray<BreakSpan> => {
   return breaks
 }
 
+export const joinMarkdownBubbles = (messages: ReadonlyArray<string>): string =>
+  messages.filter((part) => part.trim().length > 0).join(`\n${BUBBLE_BREAK}\n`)
+
 export const splitMarkdownBubbles = (markdown: string): ReadonlyArray<string> => {
   if (markdown.trim().length === 0) return []
   const breaks = findBubbleBreaks(markdown)
@@ -81,25 +85,11 @@ export const stripBubbleBreaks = (text: string): string => {
 export const splitReadyMarkdownBubbles = (
   markdown: string
 ): { readonly ready: ReadonlyArray<string>; readonly remainder: string } => {
-  const lastNewline = markdown.lastIndexOf("\n")
-  if (lastNewline < 0) return { ready: [], remainder: markdown }
-  const committed = markdown.slice(0, lastNewline + 1)
-  const trailingPartial = markdown.slice(lastNewline + 1)
-
-  const breaks = findBubbleBreaks(committed)
-  if (breaks.length === 0) return { ready: [], remainder: markdown }
-
-  const ready: Array<string> = []
-  let chunkStart = 0
-  let contentStart = 0
-  for (const span of breaks) {
-    if (committed.slice(contentStart, span.start).trim().length > 0) {
-      ready.push(committed.slice(chunkStart, span.end))
-      chunkStart = span.end
-    }
-    contentStart = span.end
-  }
-
-  if (ready.length === 0) return { ready: [], remainder: markdown }
-  return { ready, remainder: committed.slice(chunkStart) + trailingPartial }
+  const start = markdown.lastIndexOf("\n") + 1
+  const candidate = markdown.slice(start).trimStart().toLowerCase()
+  const pending =
+    candidate.startsWith("<") &&
+    (BUBBLE_BREAK.startsWith(candidate) || /^<bubble[ \t]*\/?[ \t]*$/u.test(candidate))
+  const ready = pending ? markdown.slice(0, start) : markdown
+  return { ready: ready.length > 0 ? [ready] : [], remainder: markdown.slice(ready.length) }
 }

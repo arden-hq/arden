@@ -218,7 +218,13 @@ describe("loop prompt-cache stability", () => {
         ]
       },
       systemPrompt: (tools) =>
-        baseSystemPrompt({ assistantName: "Arden", tools, userFacing: false, memoryEnabled: true }),
+        baseSystemPrompt({
+          assistantName: "Arden",
+          tools,
+          replyMode: undefined,
+          userFacing: false,
+          memoryEnabled: true
+        }),
       systemContext: async ({ availableTools }) => {
         snapshots.push(new Set(availableTools.map((tool) => tool.name)))
         return { sections: [], endNote: undefined }
@@ -248,6 +254,7 @@ describe("loop prompt-cache stability", () => {
     ])
     const prompt = baseSystemPrompt({
       assistantName: "Arden",
+      replyMode: "markers",
       tools,
       userFacing: true,
       memoryEnabled: false
@@ -256,6 +263,25 @@ describe("loop prompt-cache stability", () => {
       expect(prompt).toContain(item)
     expect(prompt).toContain("no_reply")
     expect(prompt).not.toContain("wiki_read_page")
+  })
+
+  it("keeps message formatting and chat artifacts scoped to the available tools and surface", () => {
+    const input = {
+      assistantName: "Arden",
+      userFacing: true,
+      memoryEnabled: false,
+      tools: new Set(["artifact_save", "no_reply"])
+    }
+    const chat = baseSystemPrompt({ ...input, replyMode: "messages" })
+    expect(chat).toContain("artifact_save")
+    expect(chat).toContain("no_reply")
+    expect(chat).not.toContain("<bubble")
+    expect(baseSystemPrompt({ ...input, replyMode: "markers", tools: new Set() })).not.toContain(
+      "artifact_save"
+    )
+    expect(baseSystemPrompt({ ...input, replyMode: undefined })).not.toMatch(
+      /<bubble|artifact_save/u
+    )
   })
 
   it("deduplicates overlapping local instruction sources and aligns evidence digests with rendered content", async () => {

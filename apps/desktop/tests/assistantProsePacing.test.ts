@@ -66,6 +66,21 @@ test("AssistantProse renders stacked bubbles with one answer host, zero word-str
   expect(container.querySelectorAll("[data-answer-host]").length).toBe(1);
   expect(container.innerHTML).not.toContain("streaming-word-in");
   expect(arriving()).toEqual([false, true, true]);
+  const link = "First.\n<bubble/>\n[Full plan](file:///private/tmp/experiment";
+  await render(link, true, true);
+  expect(container.textContent).not.toContain("file://");
+  await act(async () => {
+    await import("@/components/ui/MarkdownRenderer");
+  });
+  await render(`${link}.m`, true, true);
+  expect(container.innerHTML).not.toContain("streaming-word-in");
+  expect(container.textContent).toContain("Full plan");
+  expect(container.textContent).not.toContain("file://");
+  expect(container.querySelector("a")).toBeNull();
+  await render(`${link}.md)`, false, true);
+  expect(container.querySelector("a")?.getAttribute("data-local-file-path")).toBe(
+    "/private/tmp/experiment.md"
+  );
   await act(async () => root.unmount());
 
   const history = createRoot(container);

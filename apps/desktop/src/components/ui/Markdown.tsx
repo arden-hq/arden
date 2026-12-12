@@ -21,7 +21,15 @@ const LazyProseLink = lazyComponent(() => markdownReady.then((module) => module.
 export function Markdown(props: ComponentProps<Renderer["Markdown"]>): React.JSX.Element {
   if (renderer !== null) return <renderer.Markdown {...props} />;
   return (
-    <Suspense fallback={<PlainMarkdown content={props.content} className={props.className} />}>
+    <Suspense
+      fallback={
+        props.streaming ? (
+          <PendingLayout />
+        ) : (
+          <PlainMarkdown content={props.content} className={props.className} />
+        )
+      }
+    >
       <LazyMarkdown {...props} />
     </Suspense>
   );

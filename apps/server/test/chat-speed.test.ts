@@ -1,6 +1,7 @@
 import {
   AGENT_EVENT_TAG,
   CACHE_TTL,
+  MODEL_PROVIDER_PROTOCOL,
   MODEL_STREAM_ITEM_TAG,
   ToolChoice,
   type ModelProvider,
@@ -16,6 +17,7 @@ import { makeLoopEventMapper } from "../src/chat/loop-events.js"
 import { makeLoopChatRunner } from "../src/chat/loop-runner.js"
 import { isInteractiveTurnTrigger } from "../src/chat/run-driver-support.js"
 import type { ChatRunnerInput } from "../src/chat/runner-contract.js"
+import { withStructuredReplies } from "../src/chat/structured-reply.js"
 import { makeTextBubbleBuffer } from "../src/chat/text-bubbles.js"
 import { IdleCompactionQueue } from "../src/context/service.js"
 import { ModelCatalog } from "../src/models/catalog.js"
@@ -291,30 +293,99 @@ describe("interactive turn scoping", () => {
 })
 
 describe("server bubble buffering", () => {
-  it("emits bubbles only on completed standalone <bubble/> lines outside code fences", () => {
+  it("streams ordinary prose and only holds a possible unfinished separator", () => {
     const buffer = makeTextBubbleBuffer()
+    expect(buffer.push("m1", "First")).toEqual(["First"])
+    expect(buffer.push("m1", " answer.\n\nMore.\n<bub")).toEqual([" answer.\n\nMore.\n"])
+    expect(buffer.push("m1", "ble")).toEqual([])
+    expect(buffer.push("m1", "/>\n- Reason")).toEqual(["<bubble/>\n- Reason"])
+    expect(buffer.flush("m1")).toBe("")
 
-    expect(buffer.push("m1", "First paragraph.\n\nSecond paragraph.\n")).toEqual([])
-    expect(buffer.push("m1", "<bubble/>")).toEqual([])
-    expect(buffer.push("m1", "\n- Item 1\n- Item 2\n")).toEqual([
-      "First paragraph.\n\nSecond paragraph.\n<bubble/>\n"
-    ])
-    expect(buffer.push("m1", "<bubble/>\nClosing note.")).toEqual([
-      "- Item 1\n- Item 2\n<bubble/>\n"
-    ])
-    expect(buffer.flush("m1")).toBe("Closing note.")
+    expect(buffer.push("m2", "<bu")).toEqual([])
+    expect(buffer.push("m2", "tton>")).toEqual(["<button>"])
+    expect(buffer.push("m3", "A <bubble/> is literal.")).toEqual(["A <bubble/> is literal."])
+    expect(buffer.push("m4", "<")).toEqual([])
+    buffer.reset("m4")
+    expect(buffer.flushAll()).toEqual([])
+  })
 
-    expect(buffer.push("m2", "```md\nInside fence\n<bubble/>\nStill inside\n```\n")).toEqual([])
-    expect(buffer.push("m2", "<bubble/>\nAfter fence.")).toEqual([
-      "```md\nInside fence\n<bubble/>\nStill inside\n```\n<bubble/>\n"
-    ])
-    expect(buffer.flush("m2")).toBe("After fence.")
-
-    expect(buffer.push("m3", "<bubble/>\n")).toEqual([])
-    expect(buffer.push("m3", "Actual reply.\n<bubble/>\n<bubble/>\n")).toEqual([
-      "<bubble/>\nActual reply.\n<bubble/>\n"
-    ])
-    expect(buffer.flush("m3")).toBe("<bubble/>\n")
+  it("streams and checkpoints the same bubbles only for native interactive chat", async () => {
+    const messages = ['First "answer" 👍', "Reason.\n\n- One\n- Two"]
+    const raw = JSON.stringify({ messages })
+    const answer = messages.join("\n<bubble/>\n")
+    const requests: Array<ModelProviderRequest> = []
+    const saved: Array<unknown> = []
+    const remembered: Array<{ readonly name: string | undefined; readonly text: string | null }> =
+      []
+    const provider: ModelProvider = {
+      protocolVersion: MODEL_PROVIDER_PROTOCOL,
+      capabilities: () => ({ hostedTools: [], structuredOutput: "native" }),
+      stream: async function* (request) {
+        requests.push(request)
+        const content = request.responseFormat ? raw : "Plain"
+        for (const chunk of content.split("")) {
+          yield { _tag: MODEL_STREAM_ITEM_TAG.textDelta, content: chunk }
+        }
+        const message = {
+          role: ROLE.assistant,
+          content,
+          reasoning_content: null,
+          tool_calls: null,
+          output_parts: [{ type: "text", text: content, phase: "final_answer" }],
+          provider_state: { original: content }
+        } as const
+        yield { _tag: MODEL_STREAM_ITEM_TAG.outputItemReady, message }
+        yield {
+          _tag: MODEL_STREAM_ITEM_TAG.completed,
+          model: request.model,
+          message,
+          finish_reason: "stop",
+          usage: { prompt_tokens: 10, completion_tokens: 8 }
+        }
+      }
+    }
+    const runner = makeLoopChatRunner({
+      provider,
+      toolset: emptyToolset,
+      onRequestComplete: ({ request, response }) => {
+        remembered.push({ name: request.responseFormat?.name, text: response.message.content })
+      },
+      systemPrompt: (_tools, replyMode) => (replyMode === "messages" ? "Structured" : "Plain")
+    })
+    const mapper = makeLoopEventMapper("msg-live", "run-live", [], { bufferBubbles: true })
+    const deltas: Array<string> = []
+    for await (const event of runner({
+      ...makeRunnerInput("live", true),
+      checkpointMessages: async (items) => {
+        saved.push(...items.filter((item) => item.role === ROLE.assistant))
+      }
+    })) {
+      if (!("_tag" in event)) {
+        expect(event.text).toBe(answer)
+        continue
+      }
+      for (const emitted of mapper.map(event).flat()) {
+        if (emitted.type === "TEXT_MESSAGE_CONTENT") deltas.push(emitted.delta)
+      }
+    }
+    expect(requests[0]?.responseFormat?.name).toBe("desktop_reply")
+    expect(requests[0]?.messages[0]?.content).toBe("Structured")
+    expect(remembered).toEqual([{ name: undefined, text: answer }])
+    expect(deltas[0]).toBe("F")
+    expect(deltas.join("")).toBe(answer)
+    expect(saved).toContainEqual(
+      expect.objectContaining({
+        content: answer,
+        output_parts: [
+          expect.objectContaining({ type: "text", text: answer, phase: "final_answer" })
+        ],
+        provider_state: { original: raw }
+      })
+    )
+    for await (const _ of runner(makeRunnerInput("worker", false))) {
+    }
+    expect(requests[1]?.responseFormat).toBeUndefined()
+    expect(requests[1]?.messages[0]?.content).toBe("Plain")
   })
 
   it("keeps streamed progress and answer records when only the explicit answer is returned", () => {
@@ -330,28 +401,96 @@ describe("server bubble buffering", () => {
     expect(mapper.hasEnded("answer")).toBe(true)
   })
 
-  it("flushes trailing buffered text cleanly on textEnded and on abort via flushPending", () => {
+  it("flushes a possible tag on abort without holding back earlier text", () => {
     const mapper = makeLoopEventMapper("msg-1", "run-1", [], { bufferBubbles: true })
     const deltas: Array<string> = []
-    for (const piece of ["Hello ", "world.\n<bubble/>\n", "Second ", "bubble."]) {
-      for (const batch of mapper.map({
-        _tag: AGENT_EVENT_TAG.textDelta,
-        message_id: "msg-1",
-        content: piece
-      })) {
-        for (const event of batch) {
-          if (event.type === "TEXT_MESSAGE_CONTENT") deltas.push(event.delta)
-        }
-      }
-    }
-    expect(deltas).toEqual(["Hello world.\n<bubble/>\n"])
-
-    for (const batch of mapper.flushPending()) {
-      for (const event of batch) {
+    for (const piece of ["Hello ", "world.\n<bub", "ble/>\nSecond", " bubble.\n<"]) {
+      for (const event of mapper
+        .map({
+          _tag: AGENT_EVENT_TAG.textDelta,
+          message_id: "msg-1",
+          content: piece
+        })
+        .flat()) {
         if (event.type === "TEXT_MESSAGE_CONTENT") deltas.push(event.delta)
       }
     }
-    expect(deltas).toEqual(["Hello world.\n<bubble/>\n", "Second bubble."])
+    expect(deltas).toEqual(["Hello ", "world.\n", "<bubble/>\nSecond", " bubble.\n"])
+    expect(mapper.flushPending().flat()).toContainEqual({
+      type: "TEXT_MESSAGE_CONTENT",
+      message_id: "msg-1",
+      delta: "<"
+    })
+    expect(mapper.flushPending()).toEqual([])
+  })
+})
+
+describe("structured chat delivery", () => {
+  const request: ModelProviderRequest = {
+    model: "test",
+    messages: [],
+    renderInteraction: () => "",
+    tools: [],
+    deferredTools: [],
+    toolChoice: ToolChoice.AUTO
+  }
+  const delta = (content: string) => ({ _tag: MODEL_STREAM_ITEM_TAG.textDelta, content }) as const
+  const message = (content: string) =>
+    ({
+      role: ROLE.assistant,
+      content,
+      reasoning_content: null,
+      tool_calls: null
+    }) as const
+
+  it("keeps plain progress and resets incomplete JSON at a retry and a message boundary", async () => {
+    const progress = {
+      _tag: MODEL_STREAM_ITEM_TAG.outputItemReady,
+      message: message("Checking.")
+    } as const
+    const retry = {
+      _tag: MODEL_STREAM_ITEM_TAG.providerStreamRetry,
+      attempt: 2,
+      maxAttempts: 3
+    } as const
+    const completion = {
+      _tag: MODEL_STREAM_ITEM_TAG.completed,
+      usage: { completion_tokens: 5 },
+      model: request.model,
+      finish_reason: "length"
+    } as const
+    const partial = '{"messages":["Done.","A\\nB'
+    const run = withStructuredReplies(() => [
+      delta("Checking."),
+      progress,
+      delta('{"messages":["Old'),
+      retry,
+      delta('{"messages":["Done."'),
+      delta(',"A\\nB'),
+      { ...completion, message: message(partial) }
+    ])
+    expect(await Array.fromAsync(await run(request))).toEqual([
+      delta("Checking."),
+      progress,
+      delta("Old"),
+      retry,
+      delta("Done."),
+      delta("\n<bubble/>\nA\nB"),
+      { ...completion, message: message("Done.\n<bubble/>\nA\nB") }
+    ])
+  })
+
+  it("leaves an explicit format and text untouched even when it has a messages field", async () => {
+    const explicit = {
+      ...request,
+      responseFormat: { name: "analysis", schema: { type: "object" } }
+    }
+    const events = [delta('{"messages":["Exact output."]}')]
+    const run = withStructuredReplies((received) => {
+      expect(received).toEqual(explicit)
+      return events
+    })
+    expect(await Array.fromAsync(await run(explicit))).toEqual(events)
   })
 })
 

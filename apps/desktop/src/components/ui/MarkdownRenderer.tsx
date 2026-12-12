@@ -188,6 +188,7 @@ export const Markdown = memo(function Markdown({
   content,
   className,
   streaming = false,
+  animateWords = true,
   live = false,
   provenance = false,
   externalLinkFavicons = false,
@@ -199,6 +200,7 @@ export const Markdown = memo(function Markdown({
   className?: string;
   column?: boolean;
   streaming?: boolean;
+  animateWords?: boolean;
   live?: boolean;
   provenance?: boolean;
   externalLinkFavicons?: boolean;
@@ -244,6 +246,7 @@ export const Markdown = memo(function Markdown({
       remarkPlugins={remarkPlugins}
       source={source}
       healTail={streaming}
+      animateWords={animateWords}
     />
   ) : (
     <MarkdownContent
