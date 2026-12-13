@@ -16,19 +16,17 @@ export const withUntrustedDataRule = (instructions: string): string => {
   return prompt
 }
 
-export type ChatReplyMode = "messages" | "markers"
-
 export const baseSystemPrompt = ({
   assistantName,
   tools,
   userFacing,
-  replyMode,
+  interactive,
   memoryEnabled
 }: {
   readonly assistantName: string
   readonly tools: ReadonlySet<string>
   readonly userFacing: boolean
-  readonly replyMode: ChatReplyMode | undefined
+  readonly interactive: boolean
   readonly memoryEnabled: boolean
 }): string => {
   const has = (tool: string) => tools.has(tool)
@@ -43,7 +41,7 @@ export const baseSystemPrompt = ({
   ]
   const work = [
     has("script_save") && PROMPTS.chatSaveScript,
-    userFacing && replyMode !== undefined && has("artifact_save") && PROMPTS.chatSaveArtifact,
+    userFacing && interactive && has("artifact_save") && PROMPTS.chatSaveArtifact,
     has("task_start") && has("automation_create") && PROMPTS.chatTasks,
     (has("file_write") || has("exec_command")) && PROMPTS.chatScratch
   ]
@@ -64,11 +62,7 @@ export const baseSystemPrompt = ({
   return PROMPTS.chatBase({
     assistant_name: JSON.stringify(assistantName),
     surface: userFacing ? " on their Mac" : "",
-    desktop_voice: bullets([
-      userFacing && replyMode !== undefined && PROMPTS.desktopVoice,
-      userFacing && replyMode === "messages" && PROMPTS.structuredReply,
-      userFacing && replyMode === "markers" && PROMPTS.bubbleBreak
-    ]),
+    desktop_voice: bullets([userFacing && interactive && PROMPTS.desktopVoice]),
     access: bullets(access),
     work: bullets(work),
     guidance: guidance === undefined ? "" : `${guidance}\n\n`,

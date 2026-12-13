@@ -4,7 +4,6 @@ import {
   CACHE_TTL,
   CANONICAL_HISTORY_RESULT,
   MODEL_STREAM_ITEM_TAG,
-  STRUCTURED_OUTPUT_SUPPORT,
   StopReason,
   ToolChoice,
   makeAgent,
@@ -66,7 +65,6 @@ import {
 } from "./loop-runner-options.js"
 import { makeModelRequestMeter, responseUsage } from "./model-request-meter.js"
 import { isInteractiveTurnTrigger } from "./run-driver-support.js"
-import { withStructuredReplies } from "./structured-reply.js"
 import type {
   ChatRunner,
   ChatRunnerContextReport,
@@ -652,14 +650,10 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
     const toolNames = new Set(availableTools.map((meta) => meta.name))
     const output = await config.output?.(input)
     const liveChat = input.interactiveChat === true
-    const chatFormat =
-      capabilities.structuredOutput === STRUCTURED_OUTPUT_SUPPORT.native ? "messages" : "markers"
-    const replyMode =
+    const interactive =
       liveChat && input.automationId === null && input.outputSchema === null && output === undefined
-        ? chatFormat
-        : undefined
     const systemPrompt =
-      typeof renderSystem === "function" ? () => renderSystem(toolNames, replyMode) : renderSystem
+      typeof renderSystem === "function" ? () => renderSystem(toolNames, interactive) : renderSystem
     const toolMetadata = (name: string) => sourceToolset.metadata?.(name)
     const durableRequest = async (request: {
       readonly toolCallId: string
@@ -737,7 +731,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
       automationId: input.automationId
     })
     const meteredStream = (stream: ModelProvider["stream"]): ModelProvider["stream"] =>
-      meter.stream(observe(replyMode === "messages" ? withStructuredReplies(stream) : stream))
+      meter.stream(observe(stream))
     const resolvedOpenSession: ModelProvider["openSession"] =
       openSession === undefined
         ? undefined

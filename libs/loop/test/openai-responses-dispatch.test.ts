@@ -3,8 +3,9 @@ import { expect, it } from "vitest"
 import { makeAgent } from "../src/index.js"
 
 import { makeOpenAiResponsesProvider } from "../src/providers/openai-responses/provider.js"
-import { deferred, recordOf, recordsOf } from "./kit.js"
+import { collect, deferred, recordOf, recordsOf } from "./kit.js"
 import {
+  baseRequest,
   makeTransport,
   simpleCompleted,
   sseResponse,
@@ -148,3 +149,69 @@ it.each([false, true, undefined])(
     })
   }
 )
+
+it("synthesizes a non-empty id when web_search_call omits or empties id and rejects empty function call_id", async () => {
+  const provider = makeOpenAiResponsesProvider({
+    auth: staticAuth,
+    fetch: async () =>
+      sseResponse((control) => {
+        control.send({
+          type: "response.completed",
+          response: {
+            id: "resp-ws-empty-id",
+            status: "completed",
+            output: [
+              {
+                id: "",
+                type: "web_search_call",
+                status: "completed",
+                action: { type: "search", query: "halo" }
+              }
+            ],
+            usage: {
+              input_tokens: 10,
+              input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+              output_tokens: 2
+            }
+          }
+        })
+        control.end()
+      })
+  })
+  const items = await collect(provider.stream(baseRequest))
+  const completed = items.find((item) => item._tag === "Completed")
+  expect(completed?.message.output_parts).toEqual([
+    {
+      type: "tool_call",
+      tool_call_id: expect.stringMatching(/^.+$/u),
+      execution: "provider"
+    }
+  ])
+
+  const emptyCallId = makeOpenAiResponsesProvider({
+    auth: staticAuth,
+    fetch: async () =>
+      sseResponse((control) => {
+        control.send({
+          type: "response.completed",
+          response: {
+            id: "resp-fn-empty-call-id",
+            status: "completed",
+            output: [
+              {
+                type: "function_call",
+                call_id: "",
+                name: "lookup",
+                arguments: "{}",
+                status: "completed"
+              }
+            ]
+          }
+        })
+        control.end()
+      })
+  })
+  await expect(collect(emptyCallId.stream(baseRequest))).rejects.toThrow(
+    /unsupported output item: function_call/u
+  )
+})

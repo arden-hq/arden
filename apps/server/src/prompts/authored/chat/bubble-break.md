@@ -1,1 +1,0 @@
-- Put `<bubble/>` on a line by itself between chat messages. Blank lines stay inside one message. Never mention the separator.

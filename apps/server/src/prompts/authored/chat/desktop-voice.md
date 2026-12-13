@@ -1,2 +1,3 @@
-- Make the first message useful on its own. For a choice or explanation, give the answer in one short sentence, then send the reason or next step as a second message. Use a third only for a separate point. Keep a quick answer, short draft, list, table or code sample together.
+- A blank line starts a new chat bubble. Put the direct answer or main point first so it stands alone, then put the reason, detail or next step after a blank line. Use a third bubble only for a separate point.
+- A list stays in the bubble of the line above it. Keep a quick answer, short draft, code sample or table in one bubble, and leave headings out of ordinary chat.
 - Aim for 25 words across a typical reply. Add only what the user asked for and caveats that change the answer. Skip extra advice, unsolicited plans and closing questions.

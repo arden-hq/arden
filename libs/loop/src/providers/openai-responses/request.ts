@@ -196,6 +196,8 @@ export const asRecord = (value: unknown): Readonly<Record<string, unknown>> | nu
   isRecord(value) ? value : null
 export const stringValue = (value: unknown): string | null =>
   typeof value === "string" ? value : null
+const nonEmptyString = (value: unknown): string | null =>
+  typeof value === "string" && value.length > 0 ? value : null
 
 export const incompleteReason = (
   event: RawResponseEvent | undefined
@@ -243,7 +245,7 @@ export const normalizeOutputItem = (value: unknown, fallbackId: string): OutputI
       throw new SemanticResponseError("OpenAI returned invalid message content")
     })
     return {
-      id: stringValue(raw.id) ?? fallbackId,
+      id: nonEmptyString(raw.id) ?? fallbackId,
       type: "message",
       role: ROLE.assistant,
       content,
@@ -254,7 +256,7 @@ export const normalizeOutputItem = (value: unknown, fallbackId: string): OutputI
   if (raw !== null && type === "reasoning") {
     return {
       type: "reasoning",
-      id: stringValue(raw.id) ?? fallbackId,
+      id: nonEmptyString(raw.id) ?? fallbackId,
       ...(typeof raw.encrypted_content === "string" && raw.encrypted_content.length > 0
         ? { encrypted_content: raw.encrypted_content }
         : {}),
@@ -269,6 +271,7 @@ export const normalizeOutputItem = (value: unknown, fallbackId: string): OutputI
     raw !== null &&
     type === "function_call" &&
     typeof raw.call_id === "string" &&
+    raw.call_id.length > 0 &&
     typeof raw.name === "string" &&
     typeof raw.arguments === "string"
   ) {
@@ -290,7 +293,7 @@ export const normalizeOutputItem = (value: unknown, fallbackId: string): OutputI
     (typeof raw.call_id === "string" || raw.call_id === null || raw.call_id === undefined)
   ) {
     return {
-      id: stringValue(raw.id) ?? fallbackId,
+      id: nonEmptyString(raw.id) ?? fallbackId,
       type: "tool_search_call",
       call_id: stringValue(raw.call_id),
       execution: raw.execution,
@@ -303,7 +306,7 @@ export const normalizeOutputItem = (value: unknown, fallbackId: string): OutputI
       throw new SemanticResponseError("OpenAI returned an invalid web search action")
     return {
       ...raw,
-      id: stringValue(raw.id) ?? fallbackId,
+      id: nonEmptyString(raw.id) ?? fallbackId,
       type: "web_search_call",
       status: itemStatus(raw.status),
       ...(raw.action === undefined ? {} : { action: raw.action as Record<string, unknown> })

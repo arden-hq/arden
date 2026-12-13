@@ -17,7 +17,6 @@ import type {
 import type { RuntimeContext } from "../context/runtime-update.js"
 import type { LocalTargetKind } from "../execution/local-target.js"
 import type { ModelDefinition } from "../models/host.js"
-import type { ChatReplyMode } from "../models/instructions.js"
 import type { SessionModelProvider } from "../models/provider.js"
 import type { AutomationId } from "../persistence/automations/model.js"
 import type { ChatRunnerInput, ChatRunnerMessage, ServerToolRun } from "./runner-contract.js"
@@ -96,10 +95,7 @@ export interface LoopChatRunnerOptions {
   >
   readonly systemPrompt?:
     | string
-    | ((
-        tools: ReadonlySet<string>,
-        replyMode: ChatReplyMode | undefined
-      ) => string | PromiseLike<string>)
+    | ((tools: ReadonlySet<string>, interactive: boolean) => string | PromiseLike<string>)
   readonly globalInstructions?: () =>
     | GlobalInstructionSnapshot
     | PromiseLike<GlobalInstructionSnapshot>

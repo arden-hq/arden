@@ -221,7 +221,7 @@ describe("loop prompt-cache stability", () => {
         baseSystemPrompt({
           assistantName: "Arden",
           tools,
-          replyMode: undefined,
+          interactive: false,
           userFacing: false,
           memoryEnabled: true
         }),
@@ -240,7 +240,9 @@ describe("loop prompt-cache stability", () => {
     expect(prompt).toContain("wiki_read_page")
     expect(prompt).toContain("Trust boundary")
     expect(prompt).not.toContain("no_reply")
-    expect(prompt).not.toMatch(/## Skills|wiki_search|app_open|<bubble|vault_list|session_read/u)
+    expect(prompt).not.toMatch(
+      /## Skills|wiki_search|app_open|blank line starts a new chat bubble|vault_list|session_read/u
+    )
   })
 
   it("keeps desktop and deferred guidance when available and respects the Memory switch", () => {
@@ -254,12 +256,18 @@ describe("loop prompt-cache stability", () => {
     ])
     const prompt = baseSystemPrompt({
       assistantName: "Arden",
-      replyMode: "markers",
+      interactive: true,
       tools,
       userFacing: true,
       memoryEnabled: false
     })
-    for (const item of ["app_open", "<bubble", "## Skills", "script_save", "permission_offer"])
+    for (const item of [
+      "app_open",
+      "blank line starts a new chat bubble",
+      "## Skills",
+      "script_save",
+      "permission_offer"
+    ])
       expect(prompt).toContain(item)
     expect(prompt).toContain("no_reply")
     expect(prompt).not.toContain("wiki_read_page")
@@ -272,22 +280,23 @@ describe("loop prompt-cache stability", () => {
       memoryEnabled: false,
       tools: new Set(["artifact_save", "no_reply"])
     }
-    const chat = baseSystemPrompt({ ...input, replyMode: "messages" })
+    const chat = baseSystemPrompt({ ...input, interactive: true })
     expect(
       baseSystemPrompt({
         ...input,
-        replyMode: "messages",
+        interactive: true,
         tools: new Set([...input.tools, "email_compose"])
       })
     ).toBe(chat)
     expect(chat).toContain("artifact_save")
     expect(chat).toContain("no_reply")
+    expect(chat).toContain("blank line starts a new chat bubble")
     expect(chat).not.toContain("<bubble")
-    expect(baseSystemPrompt({ ...input, replyMode: "markers", tools: new Set() })).not.toContain(
+    expect(baseSystemPrompt({ ...input, interactive: true, tools: new Set() })).not.toContain(
       "artifact_save"
     )
-    expect(baseSystemPrompt({ ...input, replyMode: undefined })).not.toMatch(
-      /<bubble|artifact_save/u
+    expect(baseSystemPrompt({ ...input, interactive: false })).not.toMatch(
+      /blank line starts a new chat bubble|artifact_save/u
     )
   })
 

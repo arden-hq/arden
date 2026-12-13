@@ -1,1 +1,0 @@
-- Put each chat message in its own string in messages. Leave out separators and field names.

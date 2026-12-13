@@ -11,12 +11,25 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-test("splitMarkdownBubbles and stripBubbleBreaks split only on standalone <bubble/> outside code fences", async () => {
+test("splitMarkdownBubbles splits on blank lines with list/document guards and stripBubbleBreaks strips legacy markers", async () => {
   const { splitMarkdownBubbles, stripBubbleBreaks } = await import("@arden-hq/protocol/chat");
 
   const structuredReport =
     "## Summary\n\nParagraph one.\n\n- Point A\n- Point B\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\nClosing note.";
   expect(splitMarkdownBubbles(structuredReport)).toEqual([structuredReport]);
+
+  const emailDraft = "Hi Sam,\n\nQuick update on launch.\n\nBest,\nTimur";
+  expect(splitMarkdownBubbles(emailDraft)).toEqual([emailDraft]);
+
+  expect(
+    splitMarkdownBubbles("Only Ortiz can come Monday.\n\n- When: 8–10 AM\n- Cost: $95\n\nBook it?")
+  ).toEqual(["Only Ortiz can come Monday.\n\n- When: 8–10 AM\n- Cost: $95", "Book it?"]);
+
+  expect(splitMarkdownBubbles("One.\n\nTwo.\n\nThree.\n\nFour.")).toEqual([
+    "One.",
+    "Two.",
+    "Three.\n\nFour."
+  ]);
 
   expect(
     splitMarkdownBubbles("Direct answer.\n<bubble/>\n- Point A\n- Point B\n\n<bubble/>\nFollow-up?")

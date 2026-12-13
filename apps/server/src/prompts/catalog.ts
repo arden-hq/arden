@@ -70,8 +70,6 @@ export const PROMPTS = Object.freeze({
   memoryFilingRule,
   chatBase: renderChatBase,
   desktopVoice: fixedPrompt("chat/desktop-voice.md"),
-  structuredReply: fixedPrompt("chat/structured-reply.md"),
-  bubbleBreak: fixedPrompt("chat/bubble-break.md"),
   chatReactions: fixedPrompt("chat/reactions.md"),
   chatTasks: fixedPrompt("chat/tasks.md"),
   chatSkills: fixedPrompt("chat/skills.md"),
