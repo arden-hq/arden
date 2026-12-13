@@ -377,11 +377,12 @@ describe("browser perf and residency invariants", () => {
     expect(tab.viewScale).toBeCloseTo(0.54, 4);
   });
 
-  test("createBrowserViews clips top corners square while rounding bottom corners", () => {
+  test("the browser page uses a composited clip with square top and rounded bottom corners", () => {
     const instances: FakeView[] = [];
     class FakeView {
       bounds = { x: 0, y: 0, width: 0, height: 0 };
       radius = 0;
+      backgroundBlur: number | undefined;
       visible = true;
       children: FakeView[] = [];
       constructor() {
@@ -395,6 +396,9 @@ describe("browser perf and residency invariants", () => {
       }
       setBounds(next: { x: number; y: number; width: number; height: number }) {
         this.bounds = { ...next };
+      }
+      setBackgroundBlur(next: number) {
+        this.backgroundBlur = next;
       }
       setBorderRadius(next: number) {
         this.radius = next;
@@ -431,6 +435,7 @@ describe("browser perf and residency invariants", () => {
     expect(clipView?.bounds).toEqual({ x: 792, y: 56, width: 520, height: 816 });
     expect(clipView?.radius).toBe(0);
     expect(roundView?.bounds).toEqual({ x: 0, y: -14, width: 520, height: 830 });
+    expect(roundView?.backgroundBlur).toBe(0);
     expect(roundView?.radius).toBe(14);
     expect(webView?.bounds).toEqual({ x: 0, y: 14, width: 520, height: 816 });
     expect(webView?.radius).toBe(0);

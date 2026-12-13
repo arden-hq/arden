@@ -2,6 +2,7 @@ const { layoutFor } = require("./browser-placements.ts");
 
 const PARKED_BOUNDS = Object.freeze({ x: 0, y: 0, width: 1280, height: 720 });
 const EMULATE_SETTLE_MS = 80;
+const NO_BLUR_FOR_CLIP_LAYER = 0;
 
 /**
  * @typedef {{
@@ -17,6 +18,7 @@ const EMULATE_SETTLE_MS = 80;
  *   addChildView: (child: any) => void,
  *   removeChildView: (child: any) => void,
  *   setBounds: (bounds: { x: number, y: number, width: number, height: number }) => void,
+ *   setBackgroundBlur: (radius: number) => void,
  *   setBorderRadius: (radius: number) => void,
  *   setVisible: (visible: boolean) => void,
  * }} NativeViewLike
@@ -80,6 +82,7 @@ function createBrowserViews({ View, WebContentsView }) {
       const clipView = View ? new View() : null;
       const roundView = View ? new View() : null;
       if (clipView && roundView) {
+        roundView.setBackgroundBlur(NO_BLUR_FOR_CLIP_LAYER);
         clipView.addChildView(roundView);
         roundView.addChildView(view);
       }
