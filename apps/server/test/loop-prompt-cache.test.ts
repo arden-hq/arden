@@ -273,6 +273,13 @@ describe("loop prompt-cache stability", () => {
       tools: new Set(["artifact_save", "no_reply"])
     }
     const chat = baseSystemPrompt({ ...input, replyMode: "messages" })
+    expect(
+      baseSystemPrompt({
+        ...input,
+        replyMode: "messages",
+        tools: new Set([...input.tools, "email_compose"])
+      })
+    ).toBe(chat)
     expect(chat).toContain("artifact_save")
     expect(chat).toContain("no_reply")
     expect(chat).not.toContain("<bubble")

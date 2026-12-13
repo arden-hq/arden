@@ -33,7 +33,7 @@ const triggers = (table: string, spec: ToldTable): ReadonlyArray<string> => {
     compare === undefined
       ? ""
       : ` WHEN ${compare.map((value) => `${at(value, "OLD")} IS NOT ${at(value, "NEW")}`).join(" OR ")}`
-  const flags = `${flag(spec.nameChanged)}, ${flag(spec.unlistedChanged)}`
+  const flags = `${flag(spec.nameChanged)}, ${flag(spec.unlistedChanged?.when)}`
   const moved =
     spec.scope === undefined
       ? ""
@@ -57,6 +57,9 @@ const toldSpec = (source: string) => toldTables.find((told) => told.table === so
 export const scopedSource = (source: string): boolean => toldSpec(source)?.scope !== undefined
 
 export const scopeKind = (source: string): TellKind | undefined => toldSpec(source)?.scopeTells
+
+export const unlistedKind = (source: string): TellKind | undefined =>
+  toldSpec(source)?.unlistedChanged?.tell
 
 const askTables = [
   "run_questions",

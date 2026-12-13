@@ -23,7 +23,10 @@ export const runHoldsWorkSql = (sql: SqlClient.SqlClient, alias: string): Statem
   return sql`(${run.status} IN ${activeRunStatusList} OR ${runOwnsLiveWork(sql, run.runId)})`
 }
 
-const runLivenessSql = (sql: SqlClient.SqlClient, alias: string) => {
+export const runLivenessSql = (
+  sql: SqlClient.SqlClient,
+  alias: string
+): Statement.Statement<Row> => {
   const run = runColumns(sql, alias)
   return sql`(CASE
     WHEN ${runAuthorityState(sql, run.metadata, run.runId, run.sessionId)} != 'active'

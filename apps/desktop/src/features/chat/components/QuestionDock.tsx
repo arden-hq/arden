@@ -12,6 +12,7 @@ import { subscribeDockLanding, type DrawnQuestion } from "@/lib/navigation/chatL
 import { useChatWork } from "./chatQuestionHooks";
 import { useWaitingPages, type DockPage } from "./chatApprovals";
 import { ForeignSource } from "./ChatQuestions";
+import { MailDraft } from "./MailDraft";
 import { ApprovalBanner } from "./ApprovalBanner";
 import { Pager } from "@/components/ui/Pager";
 import { DockCard } from "@/components/layout/DockCard";
@@ -19,7 +20,7 @@ import { useSubscription } from "@/lib/react/useSubscription";
 import { writeChatDock } from "@/features/chat/lib/messageShared";
 
 export function QuestionDock({ sessionId }: { sessionId: string }): React.JSX.Element | null {
-  const pages = useWaitingPages();
+  const pages = useWaitingPages(sessionId);
   const focusedApproval = useStore((s) => s.focusedApproval);
   const loaded = useChatWork((work) => work?.questionsLoaded ?? false);
   const reducedMotion = useReducedMotionConfig() ?? false;
@@ -34,7 +35,12 @@ export function QuestionDock({ sessionId }: { sessionId: string }): React.JSX.El
       key:
         focusedApproval === null
           ? place.key
-          : `approval:${focusedApproval.runId}:${focusedApproval.toolId}`,
+          : pages.find(
+              (page) =>
+                page.kind === "approval" &&
+                page.approval.runId === focusedApproval.runId &&
+                page.approval.toolId === focusedApproval.toolId
+            )?.key,
       index: focusedApproval === null ? place.index : 0,
       focus: focusedApproval
     });
@@ -76,7 +82,7 @@ export function QuestionDock({ sessionId }: { sessionId: string }): React.JSX.El
       landings={landings}
       docked={shown !== undefined}
       arrive={settled ? "slide" : "snap"}
-      label="Arden’s question"
+      label={page.kind === "mail" ? "Email drafts" : "Arden’s question"}
       onGone={() => setHeld(undefined)}
       onRoom={writeChatDock}
       pager={pager}
@@ -99,6 +105,8 @@ function DockedPage({
 }) {
   const mutable = useChatWork((work) => work?.mutable ?? false);
   switch (page.kind) {
+    case "mail":
+      return <MailDraft card={page.card} sessionId={sessionId} live={live} />;
     case "approval":
       return <ApprovalBanner docked={{ approval: page.approval, shortcut: live }} />;
     case "task-connection":

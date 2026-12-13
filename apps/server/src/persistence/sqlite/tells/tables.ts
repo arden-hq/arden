@@ -6,6 +6,7 @@ export const TASK_ATTACHMENT_TABLE = "space_task_attachments"
 type SchemaTable = (typeof databaseSchema.tables)[number]
 
 export type TellKind =
+  | "mail"
   | "session"
   | "space"
   | "automation"
@@ -22,7 +23,7 @@ interface ToldTable {
   readonly columns?: ReadonlyArray<string>
   readonly compare?: ReadonlyArray<string>
   readonly nameChanged?: string
-  readonly unlistedChanged?: string
+  readonly unlistedChanged?: { readonly tell: TellKind; readonly when: string }
 }
 
 interface SilentTable {
@@ -85,9 +86,15 @@ export const tableTells = {
       ].map((path) => metadataPath(path))
     ],
     nameChanged: "OLD.name IS NOT NEW.name",
-    unlistedChanged: sessionPermissionPaths
-      .map((path) => `${metadataPath(path, "OLD")} IS NOT ${metadataPath(path, "NEW")}`)
-      .join(" OR ")
+    unlistedChanged: {
+      tell: "permission",
+      when: [
+        "OLD.space_id IS NOT NEW.space_id",
+        ...sessionPermissionPaths.map(
+          (path) => `${metadataPath(path, "OLD")} IS NOT ${metadataPath(path, "NEW")}`
+        )
+      ].join(" OR ")
+    }
   },
   drive_uploads: {
     silent: "Internal upload identity survives retries; the tool result reports the uploaded file."
@@ -101,6 +108,8 @@ export const tableTells = {
     silent: "No screen shows the wish; the archive it leads to is told as the chat's change."
   },
   chat_event_deliveries: { silent: internal },
+  mail_compositions: { tell: "mail", id: "CAST({row}.id AS TEXT)" },
+  mail_composition_viewers: { silent: "Written with the draft, which tells all of its viewers." },
   answer_block_state: { silent: transcript },
   message_reactions: { silent: transcript },
   message_turns: { silent: transcript },

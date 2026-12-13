@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto"
 import { Schema } from "effect"
 
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat"
+import type { MailReply } from "../persistence/mail/store.js"
+import type { MailAccessLookup } from "./mail-access.js"
 import type { AgentToolCatalog } from "./tool-catalog.js"
 import type { SourcePassage } from "./text-select.js"
 import type { ServerToolRun } from "../chat/runner-contract.js"
@@ -12,7 +14,11 @@ import type { BrowserObservationCheckpoint, BrowserPageView } from "../browser/o
 export type { BrowserPageView } from "../browser/observation.js"
 export type { ChatSendReceipt as SentReceipt } from "../persistence/chat/send-contracts.js"
 
+type ReplyTo = (all: boolean) => MailReply
+
 export interface ObservationRegistry {
+  readonly rememberReply: (ref: string, resolve: ReplyTo) => void
+  readonly replyTo: (ref: string, all: boolean) => MailReply | undefined
   readonly observeHead: (head: string) => void
   readonly observedHead: () => string | undefined
   readonly observe: (id: string, version: string) => void
@@ -30,6 +36,7 @@ export const ObservationSnapshotSchema = Schema.Struct({
 type ObservationSnapshot = typeof ObservationSnapshotSchema.Type
 
 export const observedKey = {
+  mail: (ref: string): string => `mail:${ref}`,
   commandOutput: (handle: string): string => `command-output:${handle}`,
   task: (itemId: string): string => `task:${itemId}`,
   space: (spaceRef: string): string => `space:${spaceRef}`,
@@ -42,6 +49,7 @@ const MAX_OBSERVATIONS = 256
 
 export const makeObservationRegistry = (): ObservationRegistry => {
   const versions = new Map<string, string>()
+  const replies = new Map<string, ReplyTo>()
   let head: string | undefined
   const observe = (id: string, version: string): void => {
     versions.delete(id)
@@ -55,6 +63,15 @@ export const makeObservationRegistry = (): ObservationRegistry => {
     if (!versions.has(id)) observe(id, version)
   }
   return {
+    rememberReply: (ref, resolve) => {
+      replies.delete(ref)
+      if (replies.size >= MAX_OBSERVATIONS) {
+        const oldest = replies.keys().next().value
+        if (oldest !== undefined) replies.delete(oldest)
+      }
+      replies.set(ref, resolve)
+    },
+    replyTo: (ref, all) => replies.get(ref)?.(all),
     observeHead: (value: string): void => {
       head = value
     },
@@ -296,6 +313,8 @@ export interface ServerRunContext extends ServerToolRun {
   readonly localTools: () => Promise<ReadonlySet<string>>
   readonly agentTools: AgentToolCatalog["agentTools"]
   readonly approvalMode: ChatApprovalMode
+  readonly mailAccess?: MailAccessLookup
+  readonly revalidateAction?: () => Promise<void>
   readonly observations: ObservationRegistry
   readonly browserObservations: BrowserObservationRegistry
   readonly mayUseBrowserTab: (tabRef: string, toolCallId: string | undefined) => Promise<boolean>

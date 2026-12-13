@@ -128,6 +128,7 @@ export const McpServerChangedEventSchema = event(SERVER_EVENT_TYPE.mcpServerChan
 })
 
 const EntityKindSchema = Schema.Literals([
+  "mail",
   "session",
   "space",
   "automation",

@@ -1,3 +1,7 @@
+import type { MailCard } from "@arden-hq/protocol/sessions/mail";
+import { draftsAwaitingReview } from "@/domain/approval/approvalMail";
+import { useMailDrafts } from "@/stores/mail";
+import { approvalKey } from "@/domain/approval/approvalEdits";
 import { useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { Automation } from "@arden-hq/protocol/automations";
@@ -7,13 +11,7 @@ import {
   type RunApprovalWork
 } from "@arden-hq/protocol/runs";
 import type { SpaceWorkPage } from "@arden-hq/protocol/spaces/work";
-import {
-  APPROVAL_DECISION,
-  respondToApproval,
-  respondToApprovalForSpace,
-  standingGrantOf,
-  type ApprovalDecision
-} from "@/actions/approvals";
+import { APPROVAL_DECISION, answerApprovalCard, type ApprovalDecision } from "@/actions/approvals";
 import { listGoogleAccounts } from "@/api/google";
 import { runApprovalConnection } from "@/domain/approval/approvalFields";
 import { taskTitle } from "@/domain/task/title";
@@ -48,15 +46,7 @@ export function dismissApprovalDecision(
   onDismissWith: ApprovalDismiss
 ): void {
   onDismissWith(decision === APPROVAL_DECISION.reject ? "reject" : "approve", () =>
-    decision === APPROVAL_DECISION.allowForSpace
-      ? respondToApprovalForSpace(approval.toolId, approval.runId ?? undefined)
-      : respondToApproval(
-          approval.toolId,
-          decision !== APPROVAL_DECISION.reject,
-          "",
-          standingGrantOf(decision),
-          approval.runId
-        )
+    answerApprovalCard(approval, decision)
   );
 }
 
@@ -66,7 +56,7 @@ export function dismissApprovalOutcome(
   onDismissWith: ApprovalDismiss
 ): void {
   onDismissWith(approved ? "approve" : "reject", () =>
-    respondToApproval(approval.toolId, approved, "", "none", approval.runId)
+    answerApprovalCard(approval, approved ? APPROVAL_DECISION.approve : APPROVAL_DECISION.reject)
   );
 }
 
@@ -80,6 +70,7 @@ type TaskRunApproval = SpaceWorkPage["approvals"][number];
 const NO_TASK_APPROVALS: readonly TaskRunApproval[] = [];
 
 export type DockPage =
+  | { readonly kind: "mail"; readonly key: string; readonly card: MailCard }
   | { readonly kind: "approval"; readonly key: string; readonly approval: ChatApproval }
   | { readonly kind: "task-connection"; readonly key: string; readonly approval: TaskRunApproval }
   | { readonly kind: "question"; readonly key: string; readonly item: DrawnQuestion };
@@ -168,7 +159,8 @@ export function useTaskConnections(): readonly TaskRunApproval[] {
   );
 }
 
-export function useWaitingPages(): DockPage[] {
+export function useWaitingPages(sessionId: string): DockPage[] {
+  const drafts = useMailDrafts(sessionId);
   const shownInPeek = useTaskStore((state) => state.peekShowingRequestsFor);
   const open = useChatWork(
     useShallow((work) =>
@@ -207,7 +199,7 @@ export function useWaitingPages(): DockPage[] {
   return [
     ...visibleApprovals.map((approval): DockPage => ({
       kind: "approval",
-      key: `approval:${approval.runId}:${approval.toolId}`,
+      key: `approval:${approvalKey(approval)}`,
       approval
     })),
     ...visibleConnections.map((approval): DockPage => ({
@@ -219,6 +211,11 @@ export function useWaitingPages(): DockPage[] {
       kind: "question",
       key: item.question.question_id,
       item
+    })),
+    ...draftsAwaitingReview(drafts, visibleApprovals).map((card): DockPage => ({
+      kind: "mail",
+      key: JSON.stringify(["mail", sessionId, card.ref]),
+      card
     }))
   ];
 }

@@ -43,6 +43,7 @@ import {
 } from "@/features/automations/lib/schedule";
 import type { AutomationPreset } from "@/features/automations/lib/templates";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
+import { usePermissionsRevision } from "@/hooks/usePermissionsRevision";
 import { useMutationState } from "@/hooks/useMutationState";
 import { useTimeTicker } from "@/hooks/useTimeTicker";
 import { LOAD_PHASE } from "@/lib/data/loadView";
@@ -241,6 +242,7 @@ export function useAutomationDetail({
   useMirror(unsaved, (d) => onDirtyChange?.(d), { restartOn: [onDirtyChange] });
   useSubscription(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
+  const permissionsRevision = usePermissionsRevision();
   let permissionChatId: string | null = null;
   if (automation) permissionChatId = automationPermissionChat(automation);
   else if (sharedChat && form.setup?.chat.kind === "yours")
@@ -260,10 +262,12 @@ export function useAutomationDetail({
           if (!signal.aborted) setLoadedPerm({ chat: permissionChatId, permission: value });
         })
         .catch(() => {
-          if (!signal.aborted) actions.fail("Couldn’t load permissions.");
+          if (signal.aborted) return;
+          setLoadedPerm(null);
+          actions.fail("Couldn’t load permissions.");
         });
     },
-    [permissionChatId, actions.fail]
+    [permissionChatId, actions.fail, permissionsRevision]
   );
 
   const changeMode = async (next: ChatApprovalMode) => {

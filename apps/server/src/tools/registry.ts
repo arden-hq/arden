@@ -13,7 +13,7 @@ import {
   type NewPermissionRule
 } from "@arden-hq/protocol/permissions"
 import type { ToolCatalogResponse, ToolDisplay } from "@arden-hq/protocol/tools"
-import { Context, Effect, Layer, Option, Schema } from "effect"
+import { Context, Effect, Layer } from "effect"
 
 import {
   ManagedOutputs,
@@ -39,7 +39,7 @@ import { ModelProviderService } from "../models/provider.js"
 import { StructuredCompletion } from "../models/structured-completion.js"
 import { AutomationCatalog } from "../persistence/automations/catalog.js"
 import { BrowserProcedureStore } from "../persistence/browser-procedures/store.js"
-import { JsonObjectSchema } from "../persistence/json.js"
+import { deferApproval } from "./defer-approval.js"
 import { McpStore } from "../persistence/mcp/store.js"
 import { ModelStore } from "../persistence/models/store.js"
 import { ApprovalPolicyStore } from "../persistence/permissions/approval-policy.js"
@@ -54,7 +54,6 @@ import { PermissionStore } from "../persistence/permissions/store.js"
 import { RunQueries } from "../persistence/runs/queries.js"
 import { SessionLifecycleEvents } from "../persistence/sessions/events.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
-import { cleanApprovalDraft } from "../persistence/tools/approval-draft.js"
 import { DeferredToolCalls } from "../persistence/tools/deferred.js"
 import {
   ToolExecutionStore,
@@ -71,11 +70,13 @@ import { WorkflowHost } from "../workflows/host.js"
 import type { ScriptHost } from "../workflows/runtime/contract.js"
 import { makeApprovalGate } from "./approval-gate.js"
 import { isHostedToolDenied, makeToolApprovalPolicy, reachOf, toolRule } from "./approval-policy.js"
+import { readOnlyAccess } from "../execution/decide.js"
+import { toolFacts } from "./approval-decision.js"
 import { canonicalSiteRuleTool } from "../execution/rules.js"
 import { approvalReviewAuthority } from "./approval-review-authority.js"
 import { makeApprovalReview } from "./approval-review.js"
 import { makeCodeModeHost } from "./code-mode-host.js"
-import { summaryOf, type ServerTool } from "./define.js"
+import { draftToolOf, summaryOf, type ServerTool } from "./define.js"
 import { makePermissionOffers } from "./permission-offer.js"
 import { ONBOARDING_ONLY_TOOLS } from "./onboarding.js"
 import {
@@ -121,6 +122,10 @@ import { scopedRunToolNames, scopedToolNames } from "./tool-scopes.js"
 import { vaultResultScrub } from "./vault.js"
 import { makeWorkflowNodeRunner } from "./workflow-node-runner.js"
 
+import { GoogleConnections } from "../google/service.js"
+import { MailStore } from "../persistence/mail/store.js"
+import { mailAccessFor, type MailAccessLookup } from "./mail-access.js"
+
 export class ServerToolRegistry extends Context.Service<
   ServerToolRegistry,
   {
@@ -134,6 +139,7 @@ export class ServerToolRegistry extends Context.Service<
       readonly decision?: RuleDecision
       readonly sessionId: string | null
     }) => Effect.Effect<CompiledWords, PermissionRulesError>
+    readonly mailAccess: MailAccessLookup
     readonly runToolset: (
       run: ServerToolRun,
       options?: Pick<ScopedToolsetOptions, "omitSkills" | "omitTools">
@@ -154,6 +160,7 @@ export class ServerToolRegistry extends Context.Service<
       const policy = yield* ApprovalPolicyStore
       const transcript = yield* TranscriptQueries
       const runs = yield* RunQueries
+      const google = yield* GoogleConnections
       const sessionEvents = yield* SessionLifecycleEvents
       const sessions = yield* SessionQueries
       const automations = yield* AutomationCatalog
@@ -198,12 +205,23 @@ export class ServerToolRegistry extends Context.Service<
                 internalCatalog: tool.meta.internal_catalog
               })
             )
-      const visibleBuiltins = filterByProfile(builtins)
+      const visibleBuiltins = filterByProfile(builtins).filter(
+        (tool) => config.userFacing || tool.definition.name !== "email_compose"
+      )
       const executionProfile = makeExecutionProfile(visibleBuiltins)
       const listMcpServers = () =>
         mcpServers.list().pipe(Effect.mapError(rulesError("Could not read the connectors")))
-      const allTools = (): ReadonlyArray<ServerTool> =>
-        filterByProfile([...builtins, ...providers.flatMap((provider) => provider.catalog())])
+      const allTools = (): ReadonlyArray<ServerTool> => [
+        ...visibleBuiltins,
+        ...filterByProfile(providers.flatMap((provider) => provider.catalog()))
+      ]
+      const mailAccess = mailAccessFor({
+        policy: approvalPolicy,
+        runs,
+        google,
+        drafts: yield* MailStore,
+        tools: allTools
+      })
       const cardTool = (name: string): ServerTool | undefined =>
         allTools().find((tool) => tool.definition.name === name)
       const publicTools = () => allTools().filter((tool) => !tool.meta.internal_catalog)
@@ -223,7 +241,14 @@ export class ServerToolRegistry extends Context.Service<
             const tool = tools.get(name)
             if (tool === undefined) return undefined
             const server = serverOf(tool)
-            return { title: toolTitle(tool, server), server }
+            const facts = toolFacts(tool.definition)
+            return {
+              title: toolTitle(tool, server),
+              server,
+              readOnly: readOnlyAccess(facts),
+              alwaysAsk: facts.always_ask,
+              standing: facts.standing === "always"
+            }
           },
           connector: (server) => titles.get(server)
         } satisfies RuleNames
@@ -434,32 +459,7 @@ export class ServerToolRegistry extends Context.Service<
           review: approvalReview,
           policy: {
             live: (current) => runEffect(approvalPolicy.live(current)),
-            defer: ({ run: current, toolCallId, name, args, changesState, prompt }) =>
-              runEffect(
-                Effect.gen(function* () {
-                  const decoded = Schema.decodeUnknownOption(JsonObjectSchema)(args)
-                  if (Option.isNone(decoded))
-                    return yield* Effect.die(new Error(`${name} arguments are not JSON`))
-                  const presentation = cleanApprovalDraft(prompt.presentation)
-                  return yield* deferred.defer({
-                    call: {
-                      runId: current.runId,
-                      sessionId: current.sessionId,
-                      toolCallId,
-                      toolName: name,
-                      arguments: decoded.value,
-                      changesState,
-                      data: prompt.data
-                    },
-                    prompt: {
-                      ...(prompt.preview === undefined ? {} : { preview: prompt.preview }),
-                      ...(prompt.diff === undefined ? {} : { diff: prompt.diff }),
-                      ...(prompt.data === undefined ? {} : { data: prompt.data }),
-                      ...(presentation === undefined ? {} : { presentation })
-                    }
-                  })
-                })
-              ),
+            defer: deferApproval(deferred),
             offer: async ({ run: current, toolCallId, name, site }) => {
               const targetName = site === undefined ? name : canonicalSiteRuleTool(name)
               const tool = byName.get(targetName)
@@ -573,6 +573,7 @@ export class ServerToolRegistry extends Context.Service<
         })({
           ...run,
           ...observed,
+          mailAccess,
           ...(research === undefined ? {} : { offerSource: research.offerSource }),
           localTools,
           agentTools,
@@ -653,6 +654,7 @@ export class ServerToolRegistry extends Context.Service<
       return ServerToolRegistry.of(
         Object.freeze({
           catalog,
+          mailAccess,
           ruleNames,
           settingsRuleSubjects,
           compileWords: compileFor,
@@ -672,7 +674,8 @@ export class ServerToolRegistry extends Context.Service<
               ? { _tag: "Refused", reason: "This tool takes no edits on its approval card" }
               : editor.apply(requested, patch)
           },
-          offersApprovalDraft: (toolName) => cardTool(toolName)?.offersDraft === true
+          offersApprovalDraft: (toolName) =>
+            draftToolOf(cardTool(toolName)?.definition) !== undefined
         })
       )
     })

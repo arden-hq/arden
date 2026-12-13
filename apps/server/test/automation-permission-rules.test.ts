@@ -34,7 +34,7 @@ import { withTempDatabase } from "./fixtures/temp-database.js"
 const policy = (spaceId: string | null): RunPolicy => ({
   budget_id: "budget",
   budget_generation: 0,
-  execution: { mode: "inline", observe: false },
+  execution: { mode: "inline" },
   capabilities: ["all"],
   auto_approve: false,
   google_accounts: null,
@@ -89,7 +89,7 @@ const decideBrowser = (
   }
 ) =>
   ruleDecision(
-    { own: options.own, automation: options.automation, rules } satisfies RunRules,
+    { ...options, own: options.own, rules } satisfies RunRules,
     matchesTool({ tool: "browser_act", server: null, site: undefined })
   )
 
@@ -141,7 +141,7 @@ describe("automation permission rule precedence", () => {
       "never"
     ],
     [
-      "automation ask narrows space allow that beat global ask",
+      "automation ask and global ask both apply above a Space allow",
       [toolRule(GLOBAL, "ask"), toolRule(SPACE, "allow"), toolRule(AUTO, "ask")],
       "ask"
     ],
@@ -316,6 +316,87 @@ describe("automation permission rules HTTP API", () => {
         { list, decision: "ask", subject: words }
       ])
 
+      const current = async () =>
+        permissionDecoders.scopedRules(
+          await (await server.fetch(permissionRoutes.automationRules(automation.task_id))).json()
+        )
+      const global = {
+        list: { kind: "global" },
+        decision: "never",
+        subject: { kind: "tool", tool: "email_reply" }
+      }
+      expect((await send("POST", permissionRoutes.rules, global)).status).toBe(200)
+      const { inherited } = await current()
+      expect(inherited).toMatchObject([global])
+      const grant = { list, subject: { kind: "tool", tool: "email_send" }, decision: "allow" }
+      const save = (body: unknown) => send("POST", permissionRoutes.rules, body)
+      expect((await save(grant)).status).toBe(200)
+      expect((await save(grant)).status).toBe(409)
+      const rule = (await current()).rules.find(
+        (item) => item.subject.kind === "tool" && item.subject.tool === "email_send"
+      )
+      expect(rule).toMatchObject(grant)
+      if (!rule) throw new Error("Missing email rule")
+      const ask = {
+        list: { kind: "global" },
+        decision: "ask",
+        subject: { kind: "tool", tool: "email_send" }
+      }
+      expect((await send("POST", permissionRoutes.rules, ask)).status).toBe(200)
+      const page = await current()
+      const inheritedAsk = page.inherited.find((item) => item.decision === "ask")
+      expect(inheritedAsk).toMatchObject(ask)
+      expect(page.stricter).toContainEqual({ rule_id: rule.id, by: inheritedAsk?.id })
+      expect(page.read_only.blocked).toContain(rule.id)
+      expect(page.read_only.blocked).toContain(inheritedAsk?.id)
+      expect(page.requires_approval).not.toContain(inheritedAsk?.id)
+      expect(page.requires_approval).not.toContain(rule.id)
+      const spaceList = { kind: "space", space_id: space.space_id }
+      const spaceRule = { list: spaceList, decision: "allow", subject: ask.subject }
+      expect((await send("POST", permissionRoutes.rules, spaceRule)).status).toBe(200)
+      const pageOfSpace = permissionDecoders.scopedRules(
+        await (await server.fetch(permissionRoutes.spaceRules(space.space_id))).json()
+      )
+      expect(pageOfSpace.rules).toMatchObject([spaceRule])
+      expect(pageOfSpace.requires_approval).toEqual([])
+      expect(pageOfSpace.read_only.blocked).toContain(pageOfSpace.rules[0]?.id)
+      expect(pageOfSpace.stricter).toContainEqual({
+        rule_id: pageOfSpace.rules[0]?.id,
+        by: inheritedAsk?.id
+      })
+      for (const tool of ["email_search", "email_draft", "automation_update", "exec_command"]) {
+        expect(
+          (await save({ list, decision: "allow", subject: { kind: "tool", tool } })).status
+        ).toBe(200)
+      }
+      const refreshed = await current()
+      const limits = refreshed.rules.flatMap((item) =>
+        item.subject.kind === "tool"
+          ? [
+              {
+                tool: item.subject.tool,
+                blocked: refreshed.read_only.blocked.includes(item.id),
+                asks: refreshed.requires_approval.includes(item.id)
+              }
+            ]
+          : []
+      )
+      expect(limits.toSorted((a, b) => a.tool.localeCompare(b.tool))).toEqual([
+        { tool: "automation_update", blocked: true, asks: true },
+        { tool: "email_draft", blocked: true, asks: false },
+        { tool: "email_search", blocked: false, asks: false },
+        { tool: "email_send", blocked: true, asks: false },
+        { tool: "exec_command", blocked: false, asks: false }
+      ])
+      const partial = refreshed.rules.filter((item) =>
+        refreshed.read_only.limited.includes(item.id)
+      )
+      expect(partial.map((item) => item.subject)).toContainEqual(
+        expect.objectContaining({ kind: "tool", tool: "exec_command" })
+      )
+      expect(partial.map((item) => item.subject)).not.toContainEqual(
+        expect.objectContaining({ kind: "tool", tool: "email_search" })
+      )
       const missing = await send("POST", permissionRoutes.rules, {
         list: { kind: "automation", automation_id: "no-such-automation" },
         decision: "never",

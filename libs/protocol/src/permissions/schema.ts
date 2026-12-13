@@ -134,6 +134,19 @@ export const PermissionRuleListResponseSchema = withExtras({
   rules: Schema.Array(PermissionRuleItemSchema)
 })
 
+export const ScopedPermissionRulesSchema = withExtras({
+  rules: Schema.Array(PermissionRuleItemSchema),
+  inherited: Schema.Array(PermissionRuleItemSchema),
+  read_only: Schema.Struct({
+    blocked: Schema.Array(PermissionIdSchema),
+    limited: Schema.Array(PermissionIdSchema)
+  }),
+  requires_approval: Schema.Array(PermissionIdSchema),
+  stricter: Schema.Array(Schema.Struct({ rule_id: PermissionIdSchema, by: PermissionIdSchema }))
+})
+
+export type ScopedPermissionRules = typeof ScopedPermissionRulesSchema.Type
+
 const CompiledSubjectSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(PERMISSION_RULE_SUBJECT.tool), tool: boundedNonEmpty(256) }),
   Schema.Struct({

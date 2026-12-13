@@ -18,7 +18,7 @@ import { journalRunIdSql } from "./journal-retention.js"
 import { parkedOnQuota, quotaPauseUntil } from "./run-wait.js"
 import { readCause } from "./run-cause.js"
 import { readMemoryContext, readRunAuthority } from "./run-authority.js"
-import { readRunLiveness, runMayActSql } from "./run-liveness.js"
+import { readRunLiveness, runMayActSql, runLivenessSql } from "./run-liveness.js"
 import { runAncestors, sessionDescendants } from "./tree-walk.js"
 import {
   type ActiveRunSnapshot,
@@ -134,10 +134,26 @@ const readChatWork = Effect.fn("ChatWork.read")(function* (
 })
 
 export const runGoogleAccounts = Effect.fn("RunQueries.googleAccounts")(
-  function* (sql: SqlClient.SqlClient, runId: string, service: GoogleServiceId) {
+  function* (
+    sql: SqlClient.SqlClient,
+    runId: string,
+    service: GoogleServiceId,
+    mailDispatchId?: string
+  ) {
+    const live =
+      mailDispatchId === undefined || service !== "gmail"
+        ? runMayActSql(sql, "run")
+        : sql`(run.status IN ${activeRunStatusList} OR run.status = 'completed')
+          AND ${runLivenessSql(sql, "run")} != 'revoked' AND EXISTS (
+        SELECT 1 FROM mail_compositions AS draft JOIN tool_calls AS dispatch
+          ON dispatch.run_id=draft.run_id AND dispatch.tool_call_id=draft.dispatch_id
+            AND dispatch.tool_name=draft.dispatch_tool AND dispatch.status='running'
+        WHERE draft.run_id=run.run_id AND draft.session_id=run.session_id
+          AND draft.state IN ('saving','sending') AND draft.dispatch_id=${mailDispatchId}
+      )`
     const [row] = yield* sql<{ readonly policy: string | null }>`
       SELECT json_extract(run.metadata_json, '$.run_policy') AS policy FROM chat_runs AS run
-      WHERE run.run_id = ${runId} AND ${runMayActSql(sql, "run")}`
+      WHERE run.run_id = ${runId} AND ${live}`
     if (!row?.policy) return []
     const policy = yield* decodeJson(RunPolicySchema, row.policy)
     return policy.google_accounts === null
@@ -424,7 +440,8 @@ export const makeRunQueries = ({
     progress,
     waitingToolCalls,
     events,
-    googleAccounts: (runId, service) => runGoogleAccounts(sql, runId, service),
+    googleAccounts: (runId, service, mailDispatchId) =>
+      runGoogleAccounts(sql, runId, service, mailDispatchId),
     listActive: () => activeSnapshot(),
     active: (runId) => activeSnapshot(runId).pipe(Effect.map((s) => s.runs[0])),
     chatWork: (id) =>

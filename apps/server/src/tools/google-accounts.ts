@@ -105,6 +105,7 @@ export const bindRunGoogleAccounts = (options: {
   readonly runs: RunQueries["Service"]
   readonly runId: string
   readonly grants: ReadonlyArray<GoogleAccountGrant> | null
+  readonly mailDispatchId?: string | undefined
 }): GoogleToolConnections => ({
   accounts: () =>
     options.google.accounts().flatMap((account) => {
@@ -122,16 +123,18 @@ export const bindRunGoogleAccounts = (options: {
       access: {
         allowedAccountIds: () =>
           Effect.runPromise(
-            options.runs.googleAccounts(options.runId, request.service).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new GoogleConnectionError({
-                    reason: "storage",
-                    message: "Run account access is unavailable",
-                    cause
-                  })
+            options.runs
+              .googleAccounts(options.runId, request.service, options.mailDispatchId)
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new GoogleConnectionError({
+                      reason: "storage",
+                      message: "Run account access is unavailable",
+                      cause
+                    })
+                )
               )
-            )
           )
       }
     })

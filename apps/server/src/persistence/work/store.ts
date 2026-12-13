@@ -159,10 +159,11 @@ export class WorkStore extends Context.Service<
     readonly history: (
       input: RecordedHistoryInput
     ) => Effect.Effect<RecordedHistoryPage, WorkStoreError>
-    readonly reportNoChange: (
-      runId: string,
-      reason: string
-    ) => Effect.Effect<{ readonly quiet: boolean }, WorkStoreError>
+    readonly reportNoChange: (input: {
+      readonly runId: string
+      readonly reason: string
+      readonly requestedToolCallId: string | undefined
+    }) => Effect.Effect<"quiet" | "deliver" | "finished", WorkStoreError>
     readonly tell: (input: {
       readonly runId: string
       readonly toolCallId: string

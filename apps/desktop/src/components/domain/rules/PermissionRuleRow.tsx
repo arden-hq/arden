@@ -21,7 +21,6 @@ import {
 import { Button } from "@/components/ui/Button";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import type { LineEnd } from "@/components/ui/lineEnd";
-import { ValueTrigger } from "@/components/ui/ValueTrigger";
 import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
 import {
   RULE_SENTENCE,
@@ -59,6 +58,7 @@ interface RuleRowParts {
   readonly icon: ReactNode;
   readonly title: ReactNode;
   readonly state: ReactNode | undefined;
+  readonly detail: string | undefined;
   readonly end: LineEnd;
   readonly onContextMenu: ((event: MouseEvent<HTMLElement>) => void) | undefined;
 }
@@ -70,17 +70,17 @@ export function PermissionRuleRow({
   state,
   busy,
   chassis,
-  trigger = "more",
+  detail,
   onDecide,
   onRemove,
   onSaved
 }: {
   rule: PermissionRuleItem;
   onSaved?: ((rules: PermissionRuleItem[]) => void) | undefined;
-  state: string | undefined;
+  state: ReactNode;
   busy: boolean;
   chassis: RuleRowChassis;
-  trigger?: PermissionRuleRowTrigger;
+  detail?: string | undefined;
   onDecide: (decision: PermissionRuleDecision) => void;
   onRemove: () => void;
 }): React.JSX.Element {
@@ -96,22 +96,39 @@ export function PermissionRuleRow({
       if (decision !== rule.decision) onDecide(decision);
     }
   }));
-  const remove: MenuEntry = { id: "remove", label: "Remove", tone: "danger", run: onRemove };
+  const remove: MenuEntry = {
+    id: "remove",
+    label: "Remove rule",
+    tone: "danger",
+    run: onRemove
+  };
   const words = rule.subject.kind === "words" ? rule.subject.text : undefined;
   const edit: MenuEntry[] =
     words !== undefined && onSaved !== undefined
       ? [{ id: "edit", label: "Edit words…", run: () => setEditing(true) }]
       : [];
-  const entries = [...choices, SEPARATOR, ...edit, remove];
+  const context = {
+    automation: "This Automation",
+    space: "This Space",
+    global: "Global rule",
+    system: "Arden’s own jobs"
+  }[rule.list.kind];
+  const caption =
+    words === undefined && choices.length === 1
+      ? `${context} (${RULE_DECISION_WORD[rule.decision]})`
+      : context;
+  const entries: MenuEntry[] = [
+    { id: "scope", type: "heading", label: caption },
+    ...(words === undefined && choices.length > 1 ? [...choices, SEPARATOR] : edit),
+    remove
+  ];
   return (
     <>
       {chassis({
         icon: <RuleIcon icon={RULE_ICON[rule.subject.kind]} />,
         title: words ?? <RuleWords sentence={sentence} />,
-        state:
-          state === undefined ? undefined : (
-            <span className="text-muted type-meta whitespace-nowrap">{state}</span>
-          ),
+        detail,
+        state,
         onContextMenu: busy
           ? undefined
           : (event) => {
@@ -123,38 +140,23 @@ export function PermissionRuleRow({
                 source: "pointer"
               });
             },
-        end:
-          trigger === "value"
-            ? {
-                kind: "value",
-                node: (
-                  <ValueTrigger
-                    label={`${RULE_DECISION_WORD[rule.decision]}: ${text}`}
-                    open={menu !== null}
-                    disabled={busy}
-                    onOpen={(event) => setMenu(menuUnder(event, "end"))}
-                  >
-                    {RULE_DECISION_WORD[rule.decision]}
-                  </ValueTrigger>
-                )
-              }
-            : {
-                kind: "icon",
-                node: (
-                  <Button
-                    iconOnly
-                    iconTone="muted"
-                    size="sm"
-                    aria-label={`More for ${text}`}
-                    aria-haspopup="menu"
-                    aria-expanded={menu !== null}
-                    disabled={busy}
-                    onClick={(event) => setMenu(menuUnder(event, "end"))}
-                  >
-                    <MoreHorizontal size={ICON.SM} />
-                  </Button>
-                )
-              }
+        end: {
+          kind: "icon",
+          node: (
+            <Button
+              iconOnly
+              iconTone="muted"
+              size="sm"
+              aria-label={`More for ${text}`}
+              aria-haspopup="menu"
+              aria-expanded={menu !== null}
+              disabled={busy}
+              onClick={(event) => setMenu(menuUnder(event, "end"))}
+            >
+              <MoreHorizontal size={ICON.SM} />
+            </Button>
+          )
+        }
       })}
       <ContextMenu
         state={menu}
@@ -176,8 +178,6 @@ export function PermissionRuleRow({
   );
 }
 
-type PermissionRuleRowTrigger = "more" | "value";
-
 export function LockedRuleRow({
   category,
   title,
@@ -191,6 +191,7 @@ export function LockedRuleRow({
     icon: <RuleIcon icon={LOCKED_ICON[category]} />,
     title,
     state: undefined,
+    detail: undefined,
     onContextMenu: undefined,
     end: {
       kind: "icon",

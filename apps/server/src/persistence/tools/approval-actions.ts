@@ -19,7 +19,6 @@ import { RULE_SAVED_IN, type RuleSavedIn } from "@arden-hq/protocol/runs"
 import {
   TOOL_DISPLAY_BY_NAME,
   TOOL_DISPLAY_CARD,
-  TOOL_DISPLAY_MAIL,
   toolDisplayFact,
   type ToolDisplay
 } from "@arden-hq/protocol/tools"
@@ -51,7 +50,6 @@ const CAL_TOOLS =
 export const SERVER_TOOL_DISPLAY: Readonly<Record<string, ToolDisplay>> = {
   ...TOOL_DISPLAY_BY_NAME,
   ...Object.fromEntries(CAL_TOOLS.split(" ").map((t) => [t, CAL_CARD])),
-  email_draft: [{ fact: "mail", value: TOOL_DISPLAY_MAIL.draft }],
   vault_use_key: [{ fact: "card", value: TOOL_DISPLAY_CARD.vaultKeyUse }],
   vault_ask_key: [{ fact: "card", value: TOOL_DISPLAY_CARD.vaultKeyAsk }],
   vault_pay: [{ fact: "card", value: TOOL_DISPLAY_CARD.vaultCardPay }],

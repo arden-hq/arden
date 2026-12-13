@@ -347,7 +347,11 @@ export const makeToolExecutions = ({
                       SELECT 1 AS present FROM pending_approvals
                       WHERE run_id = ${id.runId} AND session_id = ${id.sessionId}
                         AND tool_call_id = ${deferredId} AND tool_name = ${id.toolName}
-                        AND delivery_mode = 'deferred' AND status = 'approved' LIMIT 1`
+                        AND delivery_mode = 'deferred' AND status = 'approved'
+                      UNION ALL SELECT 1 AS present FROM mail_compositions
+                      WHERE run_id = ${id.runId} AND session_id = ${id.sessionId}
+                        AND tool_call_id = ${deferredId} AND dispatch_id = ${id.toolCallId}
+                        AND dispatch_tool = ${id.toolName} AND state IN ('saving', 'sending') LIMIT 1`
               if (detached.size === 0 && approved.length === 0)
                 return yield* toolError("begin", "conflict", "Owning chat run is not active", id)
             }

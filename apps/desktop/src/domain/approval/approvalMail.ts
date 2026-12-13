@@ -1,4 +1,8 @@
+import type { MailCard } from "@arden-hq/protocol/sessions/mail";
+import type { ApprovalState } from "@/stores/activity-types";
 import {
+  APPROVAL_CARD_DETAIL,
+  EDITABLE_KIND,
   MAIL_EDIT_BODY_KEY,
   MAIL_EDIT_FIELD,
   type MailApprovalEdit,
@@ -47,4 +51,24 @@ export function mailWordsWith(edit: MailApprovalEdit, saved: CallArguments | und
 
 export function mailWordsSendable(words: MailWords, edit: MailApprovalEdit | null = null): boolean {
   return edit?.body_key === MAIL_EDIT_BODY_KEY.note || words.body.trim() !== "";
+}
+
+export function draftsAwaitingReview(
+  cards: readonly MailCard[],
+  approvals: readonly ApprovalState[]
+): readonly MailCard[] {
+  if (cards.length === 0 || approvals.length === 0) return cards;
+  const reviewing = new Set<string>();
+  for (const approval of approvals) {
+    const edit = approval.presentation?.editable;
+    if (
+      approval.actions.detail.kind !== APPROVAL_CARD_DETAIL.mail ||
+      !edit ||
+      edit.kind === EDITABLE_KIND.fixed
+    )
+      continue;
+    const ref = edit.arguments["draft_ref"];
+    if (typeof ref === "string") reviewing.add(ref);
+  }
+  return cards.filter((card) => !reviewing.has(card.ref));
 }

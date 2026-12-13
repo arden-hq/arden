@@ -13,6 +13,7 @@ import {
   hasAskTouches,
   scopedSource,
   scopeKind,
+  unlistedKind,
   type Touch
 } from "./capture.js"
 import { tellInOwnSavepoint } from "./savepoint.js"
@@ -131,6 +132,22 @@ const tellers: Record<
   (context: TellContext, rows: ReadonlyArray<Touched>) => ReadonlyArray<Tell>
 > = {
   session: (context, rows) => tellSessions(context, rows),
+  mail: (context, rows) => [
+    {
+      what: "email drafts",
+      tell: Effect.gen(function* () {
+        const { sql } = context
+        const viewers = yield* sql<{
+          readonly viewer_session_id: string
+        }>`SELECT DISTINCT viewer_session_id
+        FROM mail_composition_viewers WHERE composition_id IN ${sql.in(rows.map((row) => row.id))}`
+        if (viewers.length === 0 || viewers.length > LIST_LIMIT)
+          return yield* entityChanged(context, "mail", null)
+        for (const viewer of viewers)
+          yield* entityChanged(context, "mail", viewer.viewer_session_id)
+      })
+    }
+  ],
   space: (context, rows) =>
     rowsOrList(context, "space", rows, (row) => [
       { what: `Space ${row.id}`, tell: entityChanged(context, "space", row.id) }
@@ -174,6 +191,10 @@ const groupTouches = (touches: ReadonlyArray<Touch>) => {
   }
   for (const touch of touches) {
     if (touch.id !== null) add(touch.kind, touch.id, touch)
+    if (touch.unlisted !== 0 && touch.id !== null) {
+      const changed = unlistedKind(touch.source)
+      if (changed !== undefined) add(changed, touch.id, touch)
+    }
     const also = scopeKind(touch.source)
     if (also !== undefined && touch.scope !== null) add(also, touch.scope, touch)
   }

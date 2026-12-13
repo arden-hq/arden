@@ -11,7 +11,11 @@ import { focusChoiceRoutes as focusChoiceHttpRoutes } from "../src/http/routes/s
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { FocusChoiceStore } from "../src/persistence/focus-choices/store.js"
 import { baselineStatements } from "../src/persistence/migrations/0173_baseline.js"
-import { BASELINE_VERSION, migrations } from "../src/persistence/migrations/index.js"
+import {
+  BASELINE_VERSION,
+  LATEST_SCHEMA_VERSION,
+  migrations
+} from "../src/persistence/migrations/index.js"
 import { pendingMigrationSteps } from "../src/persistence/migrations/runner.js"
 import { AuthorityHistoryStore } from "../src/persistence/permissions/history.js"
 import { PermissionStore } from "../src/persistence/permissions/store.js"
@@ -213,6 +217,7 @@ describe("0209 collapse_ask_side_tables migration", () => {
           }
         ])
 
+        runUpTo(database, 209, LATEST_SCHEMA_VERSION)
         for (const statement of captureStatements) database.exec(statement)
       } finally {
         database.close()

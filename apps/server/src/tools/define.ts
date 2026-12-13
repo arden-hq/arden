@@ -227,10 +227,16 @@ export const impactOf = (definition: object): ImpactOf | undefined => IMPACTS.ge
 export const shellCommandOf = (definition: object): ShellCommandOf | undefined =>
   SHELL_COMMANDS.get(definition)
 
+export const draftToolOf = (definition: object | undefined): "email_draft" | undefined =>
+  definition !== undefined &&
+  "approvalDraft" in definition &&
+  typeof definition.approvalDraft === "function"
+    ? "email_draft"
+    : undefined
+
 export interface ServerTool extends Tool<ServerRunContext, ServerToolMetadataInput> {
   readonly meta: ServerToolMetadata
   readonly approvalEditor?: ApprovalEditor
-  readonly offersDraft?: true
 }
 
 export const defineServerTool = <S extends StandardSchemaV1>(
@@ -296,22 +302,21 @@ export const defineServerTool = <S extends StandardSchemaV1>(
           })
         })
       })
-      const run = (
-        runInput: StandardSchemaV1.InferOutput<S>,
-        runCtx: ToolContext<ServerRunContext>
-      ) => {
-        if (runCtx.approval?.alternative !== TOOL_APPROVAL_ALTERNATIVE.draft) {
-          return definition.execute(runInput, runCtx, ledger)
-        }
-        if (draft === undefined) {
-          throw new ToolExecutionError("This call cannot be saved as a draft.", {
-            preview: "No draft",
-            retryable: false
-          })
-        }
-        return draft(runInput, runCtx, ledger)
-      }
-      const executed = executeEdited({ ...definition, execute: run }, input, ctx)
+      const perform =
+        ctx.approval?.alternative === TOOL_APPROVAL_ALTERNATIVE.draft ? draft : definition.execute
+      if (perform === undefined)
+        throw new ToolExecutionError("This call cannot be saved as a draft.", {
+          preview: "No draft",
+          retryable: false
+        })
+      const executed = executeEdited(
+        {
+          ...definition,
+          execute: (args, context) => perform(args, context, ledger)
+        },
+        input,
+        ctx
+      )
       return metadata.changes_state ? withReceipt(executed, ledger, ctx, linked) : executed
     }
   })
@@ -326,7 +331,6 @@ export const defineServerTool = <S extends StandardSchemaV1>(
     ...(edits === undefined
       ? {}
       : { approvalEditor: makeApprovalEditor(definition.parameters, edits) }),
-    ...(draft === undefined ? {} : { offersDraft: true as const }),
     meta: {
       ...metadata,
       default_approval: metadata.default_approval ?? "approve",

@@ -365,6 +365,7 @@ export interface ToolApprovalEdits {
   readonly arguments: JsonObject
 }
 export interface ToolApprovalContext {
+  readonly requestedToolCallId?: string
   readonly approved: true
   readonly reviewer?: true
   readonly feedback: string | null

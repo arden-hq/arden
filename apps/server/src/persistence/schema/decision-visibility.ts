@@ -17,8 +17,9 @@ export const decisionLineageSql = (sourceId: "NEW.session_id" | "?"): string => 
 
 const sourceKindSql = "CASE WHEN NEW.delivery_mode = 'deferred' THEN 'deferred' ELSE 'run' END"
 
-const creatorRoute = `UNION ALL
-      SELECT creator.session_id, 'automation_creator_v1'
+export const automationOwnerSql = (
+  runId: "?" | "NEW.run_id"
+): string => `      SELECT creator.session_id, 'automation_creator_v1'
       FROM chat_runs AS asking
       JOIN scheduled_tasks AS automation ON automation.task_id = COALESCE(
           json_extract(asking.metadata_json, '$.run_policy.automation_id'),
@@ -32,7 +33,10 @@ const creatorRoute = `UNION ALL
           json_extract(creating.metadata_json, '$.run_policy.authority_session_id'),
           creating.session_id)
         AND creator.session_type = 'chat'
-      WHERE asking.run_id = NEW.run_id AND NEW.kind = 'tool_approval'
+      WHERE asking.run_id = ${runId}`
+
+const creatorRoute = `UNION ALL
+${automationOwnerSql("NEW.run_id")} AND NEW.kind = 'tool_approval'
         AND creator.session_id NOT IN (
           SELECT session_id FROM (${decisionLineageSql("NEW.session_id")}))`
 

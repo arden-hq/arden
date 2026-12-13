@@ -37,7 +37,11 @@ export interface TaskStepCause {
 export const REQUEST_HASH_VERSION = 3
 
 export interface ChatWriteStartInput {
-  readonly approvalReply?: { readonly runId: string; readonly toolId: string }
+  readonly approvalReply?: {
+    readonly runId: string
+    readonly toolId: string
+    readonly askedAt: string
+  }
   readonly deliveryId?: string
   readonly admittedWith?: ReadonlyArray<string>
   readonly sessionId: string

@@ -13,6 +13,7 @@ import {
   PATH_ACTION,
   PATH_DOING,
   PERMISSION_RULE_DECISION,
+  guidanceDetail,
   PERMISSION_RULE_LIST,
   PERMISSION_RULE_SUBJECT,
   RULE_ACTION,
@@ -283,7 +284,7 @@ const OFFER_REFUSAL: Record<OfferRefusal, string> = {
   already_set: "This is already set that way.",
   own_rule:
     "A command's own rule judges each call: offer its prefix with permission_offer (permission.command).",
-  own_record: "This tool is the run's own record; it always runs.",
+  own_record: "The person can manage rules for this tool in Settings.",
   does_not_ask: "This tool already runs without asking.",
   mode_elsewhere:
     "This run's approval mode is set by its Space or job, not by a chat; the person changes it there.",
@@ -409,7 +410,9 @@ const offerPrompt = (
     case PERMISSION_CHANGE.path:
       return `${STANDING_DECISION_WORD[change.decision]} ${PATH_DOING[change.access]} ${collapseHome(change.path)}?`
     case PERMISSION_CHANGE.words:
-      return `${STANDING_DECISION_WORD[change.decision]} ${quoted(change.text)}?`
+      return change.rules?.length
+        ? `${STANDING_DECISION_WORD[change.decision]} ${quoted(change.text)}?`
+        : `Save ${quoted(change.text)} as guidance for ${APPROVAL_MODE_LABEL.safe}?`
     case PERMISSION_CHANGE.rule: {
       if (held === undefined) return ""
       const rule = `${quoted(label)} ${held.list.kind === PERMISSION_RULE_LIST.space ? "in this Space" : "everywhere"}`
@@ -425,7 +428,7 @@ const wordsDetail = (
   tools: ReadonlyArray<ServerTool>
 ): string | null => {
   const rules = change.rules ?? []
-  if (rules.length === 0) return null
+  if (rules.length === 0) return guidanceDetail(change.decision)
   return rules
     .map((rule) => `- ${RULE_DECISION_WORD[rule.decision]}: ${subjectWords(rule.subject, tools)}`)
     .join("\n")

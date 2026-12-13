@@ -20,6 +20,15 @@ export const RULE_DECISION_WORD: Record<PermissionRuleDecision, DecisionWord> = 
   never: DECISION_WORD.deny
 }
 
+export const GUIDANCE_PREFERENCE: Record<PermissionRuleDecision, string> = {
+  allow: "Suggests allowing",
+  ask: "Suggests asking",
+  never: "Suggests blocking"
+}
+
+export const guidanceDetail = (decision: PermissionRuleDecision): string =>
+  `“${RULE_DECISION_WORD[decision]}” guides Auto mode. This preference can’t block an action or grant permission.`
+
 export const STANDING_DECISION_WORD: Record<PermissionRuleDecision, DecisionWord> = {
   allow: DECISION_WORD.alwaysAllow,
   ask: DECISION_WORD.alwaysAsk,

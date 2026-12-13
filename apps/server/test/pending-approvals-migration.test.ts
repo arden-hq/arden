@@ -1,7 +1,11 @@
 import { DatabaseSync } from "node:sqlite"
 import { describe, expect, it } from "vitest"
 import { baselineStatements } from "../src/persistence/migrations/0173_baseline.js"
-import { BASELINE_VERSION, migrations } from "../src/persistence/migrations/index.js"
+import {
+  BASELINE_VERSION,
+  LATEST_SCHEMA_VERSION,
+  migrations
+} from "../src/persistence/migrations/index.js"
 import { pendingMigrationSteps } from "../src/persistence/migrations/runner.js"
 import { captureStatements } from "../src/persistence/sqlite/tells/capture.js"
 
@@ -232,6 +236,7 @@ describe("0205 pending_approvals migration", () => {
           .all()
       ).toEqual([{ source_kind: "run", run_id: "run-orphan", tool_call_id: "orphan-call" }])
 
+      runUpTo(database, 205, LATEST_SCHEMA_VERSION)
       for (const statement of captureStatements) database.exec(statement)
 
       database.exec(`UPDATE space_tasks SET status = 'cancelled', updated_at = '${RESOLVED}'

@@ -16,6 +16,8 @@ import { CommunicationStore } from "../continuity/store.js"
 import { PostStore } from "../posts/store.js"
 import { ChatWriteStore } from "../chat/store.js"
 import { TodoStore } from "../todos/store.js"
+import { MailStore } from "../mail/store.js"
+import { makeMailStore } from "./mail.js"
 import { AnswerBlockStore } from "../answer-blocks/store.js"
 import { MessageReactionStore } from "../reactions/store.js"
 import { SummaryStore } from "../summaries/store.js"
@@ -241,6 +243,7 @@ const persistencePorts = (built: BuiltStores) => {
     Context.make(ApprovalPolicyStore, makeApprovalPolicyStore(deps)),
     Context.make(DeferredToolCalls, makeDeferredToolCalls(deps)),
     Context.make(TodoStore, makeTodoStore(deps)),
+    Context.make(MailStore, makeMailStore(deps)),
     Context.make(AnswerBlockStore, makeAnswerBlockStore(deps)),
     Context.make(MessageReactionStore, makeMessageReactionStore(deps)),
     Context.make(SummaryStore, makeSummaryStore(deps)),

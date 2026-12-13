@@ -7,8 +7,14 @@ import {
   type ToolApprovalPrompt,
   type ToolResult
 } from "@arden-hq/loop"
-import type { ChatApprovalMode } from "@arden-hq/protocol/chat"
+import {
+  EDITABLE_KIND,
+  TOOL_APPROVAL_ALTERNATIVE,
+  type ChatApprovalMode
+} from "@arden-hq/protocol/chat"
+import { isRecord, sameJson } from "@arden-hq/std/json"
 import { Option, Schema } from "effect"
+import { linkedMailApproval, type LinkedMailApproval } from "./mail-access.js"
 import { RuleSavedInSchema, type RuleSavedIn } from "@arden-hq/protocol/effect/runs"
 import { homedir } from "node:os"
 import {
@@ -41,6 +47,7 @@ import { COMMAND_TOOL } from "../persistence/permissions/command-policy.js"
 import { withHelperRule } from "./shell-policy.js"
 import {
   approvalCardEnricherOf,
+  draftToolOf,
   impactOf,
   shellCommandOf,
   siteOf,
@@ -104,6 +111,11 @@ export const makeApprovalGate =
   }): ToolApprovalGate<ServerRunContext, ServerToolMetadataInput> =>
   async (call, execute) => {
     const { definition, input } = call
+    const draft = draftToolOf(definition)
+    const saving = call.ctx.approval?.alternative === TOOL_APPROVAL_ALTERNATIVE.draft
+    if (saving && (draft === undefined || call.ctx.approval?.grantStanding === true))
+      throw pausedRefusal("This call cannot be saved as a draft.", "No draft")
+    const name = saving && draft !== undefined ? draft : definition.name
     const live = await services.policy.live(call.ctx.run)
     const mode = live.mode
     const ctx = withAdoptedReads({
@@ -112,10 +124,7 @@ export const makeApprovalGate =
     })
     const refused = async (cause: unknown): Promise<never> => {
       if (!isRefusal(cause)) throw cause
-      throw withBreaker(
-        cause,
-        await services.policy.refusals({ run: ctx.run, name: definition.name })
-      )
+      throw withBreaker(cause, await services.policy.refusals({ run: ctx.run, name }))
     }
     const forced = definition.metadata.always_ask === true
     const shell = shellCommandOf(definition)
@@ -128,40 +137,67 @@ export const makeApprovalGate =
       }
     )
     const requirement = definition.approvalRequirement
-    const required =
-      requirement === undefined ||
-      command.floor !== undefined ||
-      waivesRequirement(mode, definition.metadata)
-        ? undefined
-        : await Promise.resolve()
-            .then(() => requirement(input, ctx))
-            .catch(refused)
+    let required: ToolApprovalPrompt | undefined
     const site = siteOf(definition)?.(input)
-    const rule = toolRule(live, definition, site)
-    const facts = toolFacts(definition)
+    const operation = { ...definition, name }
+    const rule = toolRule(live, operation, site)
+    const facts = toolFacts(operation)
     const impact = impactOf(definition)?.(input, ctx) ?? defaultImpact(facts)
-    const decision = decide(
-      ctx.run.authority,
-      { state: live.state, mode, rule },
-      {
-        tool: facts,
-        ...services.policy.reach({ run: ctx.run, name: definition.name, live }),
-        ...command,
-        target: undefined,
-        requirement: required !== undefined,
-        user_only: required !== undefined && userOnlyCard(required),
-        impact,
-        approved: ctx.approval !== undefined
-      }
-    )
-    if (decision.kind === VERDICT.deny)
+    let linked: LinkedMailApproval | undefined
+    const evaluate = (current: LiveRead, target: string) =>
+      decide(
+        ctx.run.authority,
+        {
+          state: current.state,
+          mode: current.mode,
+          rule: toolRule(current, { name: target, metadata: definition.metadata }, site)
+        },
+        {
+          tool: { ...facts, name: target },
+          ...services.policy.reach({ run: ctx.run, name: target, live: current }),
+          ...command,
+          target: undefined,
+          requirement: required !== undefined || linked?.reviewer !== undefined,
+          user_only:
+            linked?.reviewer === "user" || (required !== undefined && userOnlyCard(required)),
+          impact,
+          approved: ctx.approval !== undefined
+        }
+      )
+    const checked = async (current: LiveRead) => {
+      const result = evaluate(current, name)
+      if (result.kind !== VERDICT.deny) return result
       return refused(
         refusalError({
-          what: `${definition.name} is not allowed in this run: ${DENY_REASON[decision.rule]}`,
-          rule: decision.rule,
-          instead: decision.instead
+          what: `${name} is not allowed in this run: ${DENY_REASON[result.rule]}`,
+          rule: result.rule,
+          instead: result.instead
         })
       )
+    }
+    const initial = await checked(live)
+    if (draft !== undefined || name === "email_draft")
+      linked = await linkedMailApproval(ctx.run, input, name === "email_draft" ? "save" : "send")
+    const revalidateAction = async (): Promise<void> => {
+      ctx.signal.throwIfAborted()
+      const latest = await services.policy.live(ctx.run)
+      if (!sameJson(latest, live)) {
+        await checked(latest)
+        throw pausedRefusal(
+          "Your permissions changed. Review this action again.",
+          "Permissions changed"
+        )
+      }
+      ctx.signal.throwIfAborted()
+    }
+    const guarded = { ...ctx, run: { ...ctx.run, revalidateAction } }
+    if (requirement !== undefined && !waivesRequirement(mode, definition.metadata)) {
+      required = await Promise.resolve()
+        .then(() => requirement(input, guarded))
+        .catch(refused)
+    }
+    const decision =
+      required === undefined && linked?.reviewer === undefined ? initial : await checked(live)
     if (decision.kind === VERDICT.ask) {
       if (
         definition.metadata.changes_state &&
@@ -179,7 +215,7 @@ export const makeApprovalGate =
                 summaryOf(definition) ??
                 definition.description
             }
-          : await definition.approvalPrompt(input, ctx))
+          : await definition.approvalPrompt(input, guarded))
       const review = decision.presentation.helper
         ? await services
             .review({
@@ -202,13 +238,27 @@ export const makeApprovalGate =
               why: { kind: APPROVAL_REVIEW_ASK.failed }
             }))
         : undefined
-      if (review?.verdict !== APPROVAL_REVIEW_VERDICT.allow) {
+      const latest = review === undefined ? live : await services.policy.live(ctx.run)
+      const changed = !sameJson(latest, live)
+      if (changed) await checked(latest)
+      if (review?.verdict !== APPROVAL_REVIEW_VERDICT.allow || changed) {
         if (decision.presentation.delivery === ASK_DELIVERY.refuse) throw liveStateRefusal()
         const enrich = required === undefined ? approvalCardEnricherOf(definition) : undefined
-        const cardPrompt = enrich === undefined ? prompt : await enrich(input, ctx, prompt)
-        const note = cardNote(decision.reason, review?.why)
+        const enriched = enrich === undefined ? prompt : await enrich(input, ctx, prompt)
+        const cardPrompt =
+          draft !== undefined &&
+          (linked?.canSave === false || evaluate(latest, draft).kind === VERDICT.deny)
+            ? withoutDraft(enriched)
+            : enriched
+        const note = changed
+          ? "Your permissions changed. Review this action again."
+          : cardNote(
+              decision.reason,
+              review?.verdict === APPROVAL_REVIEW_VERDICT.ask ? review.why : undefined
+            )
         const noted = note === undefined ? cardPrompt : withWhy(cardPrompt, note)
         const rule =
+          !changed &&
           review?.verdict === APPROVAL_REVIEW_VERDICT.ask &&
           review.why.kind === APPROVAL_REVIEW_ASK.judged
             ? review.why.rule
@@ -220,7 +270,7 @@ export const makeApprovalGate =
               : noted,
             ctx.run
           ),
-          decision.presentation.delivery === ASK_DELIVERY.pause
+          decision.presentation.delivery === ASK_DELIVERY.pause && !changed
             ? cardGrantSubject({ reason: decision.reason, definition, site })
             : undefined
         )
@@ -248,7 +298,7 @@ export const makeApprovalGate =
         throw new PauseRequested("approval", pauseCard.preview, pauseCard)
       }
       ctx.signal.throwIfAborted()
-      const result = await execute({ ...ctx, approval: helperApproval(prompt) }).catch(refused)
+      const result = await execute({ ...guarded, approval: helperApproval(prompt) }).catch(refused)
       if (site !== undefined && review.lowRisk === true)
         await services.policy
           .offer({
@@ -260,10 +310,15 @@ export const makeApprovalGate =
           .catch(() => undefined)
       return withApprovalFact(result, { by: "helper", decision: "approved", reason: review.reason })
     }
-    const result = await execute(ctx).catch(refused)
+    ctx.signal.throwIfAborted()
+    if (definition.metadata.changes_state && (requirement !== undefined || shell !== undefined))
+      await revalidateAction()
+    const result = await execute(guarded).catch(refused)
     if (
       decision.kind === VERDICT.allow &&
       decision.by === ALLOW_BY.user &&
+      !saving &&
+      !forced &&
       impact.kind !== CALL_IMPACT.locked
     )
       await services.policy
@@ -292,6 +347,17 @@ const DENY_REASON: Record<DenyRule, string> = {
   reach: "it is outside what this run may use",
   boundary: "it reaches outside what this run owns",
   read_only: "this run is read-only"
+}
+
+const withoutDraft = (prompt: ToolApprovalPrompt): ToolApprovalPrompt => {
+  const p = prompt.presentation
+  if (!isRecord(p) || !isRecord(p.editable) || p.editable.kind !== EDITABLE_KIND.mailDraft)
+    return prompt
+  const { fields, arguments: args } = p.editable
+  return {
+    ...prompt,
+    presentation: { ...p, editable: { kind: EDITABLE_KIND.arguments, fields, arguments: args } }
+  }
 }
 
 const userOnlyCard = (prompt: ToolApprovalPrompt): boolean => prompt.data?.["reviewer"] === "user"

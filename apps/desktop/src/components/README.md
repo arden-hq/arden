@@ -178,7 +178,7 @@ Props live in each file. `ui/README.md` has the details per primitive,
 | Ask | `domain/AskBlock`, `ui/AskShell` | An agent question with choices. |
 | Approval layout | `ui/CardParts` (`CardContent`, `CardActions`); `layout/ApprovalCardParts` (`ApprovalHeading`, `ApprovalFrame`, `ApprovalSections`, `ApprovalFacts`) | One CardContent payload/actions boundary serves Ask, Banner decisions, automation and the native secret form. Existing hosts retain their heads/forms/animation. `layout/card-layout.css` owns tracks, conditional sections and inset hairlines; document20, ordinary16 and editor0 remain distinct. Native browser/iPhone/Memory decisions keep host geometry. CardActions is the sole `data-card-actions` parent and pager reservation is applied there once. Mail/automation facts consume final FactList; fields expose actual intrinsic interiors. Open capability lists use the same content slot with their security row role and ordinary flow; settled capability stays in SettledCard. |
 | Approval | `domain/ApprovalDecisionRow`, `domain/TaskApproval` | An approval ask and its decision. |
-| Permission rule | `domain/rules/PermissionRuleRow`, `AddRule` | A permission rule row and Add rule. |
+| Permission rule | `domain/rules/PermissionRuleRow`, `AddRule`, `ScopedRules` | Settings, Space and Automation rules and inherited limits. |
 
 ## Styles
 

@@ -1,4 +1,5 @@
 import {
+  ScopedPermissionRulesSchema,
   CommandSandboxResponseSchema,
   DefaultApprovalModeSchema,
   NewPermissionRuleSchema,
@@ -21,7 +22,9 @@ import {
   type PermissionRuleSubject
 } from "@arden-hq/protocol/permissions"
 import { Effect, Schema } from "effect"
-import { sameList } from "../../execution/rules.js"
+import { automationPermissionChat } from "@arden-hq/protocol/automations"
+import { caseFoldingDisk } from "../../storage/local-paths.js"
+import { sameList, stricterRules, type RunRules } from "../../execution/rules.js"
 import { AutomationCatalog } from "../../persistence/automations/catalog.js"
 import { AutomationId } from "../../persistence/automations/model.js"
 import { ApprovalPolicyStore } from "../../persistence/permissions/approval-policy.js"
@@ -35,6 +38,7 @@ import {
   type RuleList,
   type RuleSubject
 } from "../../persistence/permissions/rules.js"
+import { SessionQueries } from "../../persistence/sessions/queries.js"
 import { SpaceStore } from "../../persistence/spaces/store.js"
 import { resolveCommandSandbox } from "../../runtime/command-sandbox.js"
 import { ServerToolRegistry } from "../../tools/registry.js"
@@ -130,6 +134,36 @@ const ruleItems = (
           : { kind: PERMISSION_RULE_ORIGIN.words, rule_id: rule.fromRuleId }
     }))
 
+const ruleLimits = (run: RunRules, names: RuleNames) => {
+  const blocked: string[] = []
+  const limited: string[] = []
+  const requires_approval: string[] = []
+  for (const { id, subject } of run.rules) {
+    if (subject.kind === "path" && subject.access === "change") {
+      blocked.push(id)
+      continue
+    }
+    if (
+      subject.kind === "command" ||
+      subject.kind === "connector" ||
+      subject.kind === "host_commands"
+    ) {
+      limited.push(id)
+      continue
+    }
+    if (subject.kind !== "tool" && subject.kind !== "site") continue
+    const tool = names.tool(subject.tool)
+    if (tool?.readOnly === "blocked") blocked.push(id)
+    else if (tool?.readOnly === "limited") limited.push(id)
+    if (tool?.alwaysAsk || (run.automation && tool?.standing)) requires_approval.push(id)
+  }
+  return {
+    stricter: stricterRules(run, caseFoldingDisk),
+    read_only: { blocked, limited },
+    requires_approval
+  }
+}
+
 const ruleNotFound = (message: string) =>
   new PermissionRulesError({ operation: "save", reason: "not_found", message })
 
@@ -149,6 +183,7 @@ export const permissionRoutes = defineRoutes(
     const policy = yield* ApprovalPolicyStore
     const rules = yield* PermissionRules
     const tools = yield* ServerToolRegistry
+    const sessions = yield* SessionQueries
     const spaces = yield* SpaceStore
     const automations = yield* AutomationCatalog
 
@@ -173,9 +208,54 @@ export const permissionRoutes = defineRoutes(
           const automation = yield* automations
             .get(AutomationId.make(list.automation_id))
             .pipe(Effect.orElseSucceed(() => null))
-          if (automation === null) return yield* ruleNotFound("That Automation was not found")
+          if (automation?.kind !== "user")
+            return yield* ruleNotFound("That Automation was not found")
           return { kind: PERMISSION_RULE_LIST.automation, automationId: list.automation_id }
         }
+      }
+    })
+
+    const spaceRules = Effect.fn("PermissionRoutes.spaceRules")(function* (spaceId: string) {
+      const own = yield* listOf({ kind: "space", space_id: spaceId })
+      const [saved, names] = yield* Effect.all([
+        rules.inLists([own, { kind: "global" }]),
+        tools.ruleNames()
+      ])
+      return {
+        rules: ruleItems(saved, names, { kind: "space", spaceId }),
+        inherited: ruleItems(saved, names, { kind: "settings" }),
+        ...ruleLimits({ own, rules: saved }, names)
+      }
+    })
+
+    const automationRules = Effect.fn("PermissionRoutes.automationRules")(function* (
+      automationId: string
+    ) {
+      const automation = yield* automations.get(AutomationId.make(automationId))
+      if (automation?.kind !== "user") return yield* ruleNotFound("That Automation was not found")
+      const chatId = automationPermissionChat(automation)
+      const chat = chatId === null ? null : yield* sessions.loadHistoryHeader(chatId)
+      const spaceId = chat?.spaceId ?? null
+      const [saved, names] = yield* Effect.all([
+        rules.inLists([
+          { kind: "global" },
+          { kind: "automation", automationId },
+          ...(spaceId === null ? [] : [{ kind: "space" as const, spaceId }])
+        ]),
+        tools.ruleNames()
+      ])
+      const run: RunRules = {
+        rules: saved,
+        own: spaceId === null ? undefined : { kind: "space", spaceId },
+        automation: { kind: "automation", automationId }
+      }
+      return {
+        rules: ruleItems(saved, names, { kind: "automation", automationId }),
+        inherited: [
+          ...ruleItems(saved, names, { kind: "settings" }),
+          ...(spaceId === null ? [] : ruleItems(saved, names, { kind: "space", spaceId }))
+        ],
+        ...ruleLimits(run, names)
       }
     })
 
@@ -278,7 +358,18 @@ export const permissionRoutes = defineRoutes(
       return yield* listed(pageOf(list))
     })
 
-    return { policy, rules, listed, listOf, saveRule, saveBatch, compileWords, saveWords }
+    return {
+      policy,
+      rules,
+      listed,
+      listOf,
+      automationRules,
+      spaceRules,
+      saveRule,
+      saveBatch,
+      compileWords,
+      saveWords
+    }
   }),
   (r) => [
     r.get(
@@ -312,19 +403,13 @@ export const permissionRoutes = defineRoutes(
     ),
     r.get(
       "/permissions/rules/spaces/:spaceId",
-      { success: PermissionRuleListResponseSchema, params: { spaceId: PermissionIdSchema } },
-      ({ params }, { listOf, listed }) =>
-        listOf({ kind: "space", space_id: params.spaceId }).pipe(
-          Effect.flatMap((list) => listed(pageOf(list)))
-        )
+      { success: ScopedPermissionRulesSchema, params: { spaceId: PermissionIdSchema } },
+      ({ params }, { spaceRules }) => spaceRules(params.spaceId)
     ),
     r.get(
       "/permissions/rules/automations/:automationId",
-      { success: PermissionRuleListResponseSchema, params: { automationId: PermissionIdSchema } },
-      ({ params }, { listOf, listed }) =>
-        listOf({ kind: "automation", automation_id: params.automationId }).pipe(
-          Effect.flatMap((list) => listed(pageOf(list)))
-        )
+      { success: ScopedPermissionRulesSchema, params: { automationId: PermissionIdSchema } },
+      ({ params }, { automationRules }) => automationRules(params.automationId)
     ),
     r.post(
       "/permissions/rules",

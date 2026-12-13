@@ -1,3 +1,4 @@
+import { validRecipient } from "@arden-hq/protocol/sessions/mail"
 import { cutBytes } from "@arden-hq/std/text"
 import { Effect, Schema } from "effect"
 
@@ -336,9 +337,6 @@ export const rawForward = ({
     messageId
   })
 }
-
-export const validRecipient = (value: string): boolean =>
-  value === value.trim() && /^[^@\s]+@[^@\s]+$/u.test(value) && !/[\r\n]/u.test(value)
 
 const mailboxAddress = (value: string): string | undefined => {
   const trimmed = value.trim()

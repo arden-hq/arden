@@ -1,3 +1,4 @@
+import { validRecipient } from "@arden-hq/protocol/sessions/mail"
 import { ToolExecutionError } from "@arden-hq/loop"
 import { isFulfilled, isRejected } from "@arden-hq/std/attempt"
 import { countOf } from "@arden-hq/std/count"
@@ -20,6 +21,7 @@ import {
   type GoogleToolConnections
 } from "./google-accounts.js"
 import { gmailAttachmentTool } from "./google-gmail-attachment.js"
+import type { MailStore } from "../persistence/mail/store.js"
 import { gmailDraftTool, saveCardDraft } from "./google-gmail-draft.js"
 import {
   GMAIL_API,
@@ -32,8 +34,7 @@ import {
   messageDate,
   payloadText,
   rawMessage,
-  thread,
-  validRecipient
+  thread
 } from "./google-gmail-mime.js"
 import { gmailModifyTools } from "./google-gmail-modify.js"
 import {
@@ -49,7 +50,7 @@ import {
   threadRef
 } from "./google-gmail-refs.js"
 import { gmailForwardTool } from "./google-gmail-draft.js"
-import { gmailSend, gmailSendTools, localMessageId } from "./google-gmail-send.js"
+import { gmailSend, gmailSendTools, localMessageId, rememberReply } from "./google-gmail-send.js"
 import {
   decodeGoogle,
   googleReadMeta,
@@ -236,12 +237,14 @@ const unsubscribeRefusal = (method: UnsubscribeMethod): ToolExecutionError =>
 
 export const makeGmailTools = ({
   google,
+  drafts,
   paths,
   files
 }: {
   readonly google: GoogleToolConnections
   readonly files: SharedFileAccess
   readonly paths: LocalPathServices
+  readonly drafts?: MailStore["Service"]
 }): ReadonlyArray<ServerTool> => {
   const call = makeGoogleClient(google, "gmail")
   const emails = connectedAccountEmails(google, "gmail")
@@ -570,6 +573,7 @@ export const makeGmailTools = ({
         if (item.id !== ref.id) {
           throw toolRefusal("Gmail returned a different message.", "Invalid Gmail response")
         }
+        rememberReply(ctx.run.observations, response.account.email, item)
         const content = payloadText(item.payload)
         const details = {
           message_ref: input.message_ref,
@@ -645,7 +649,8 @@ export const makeGmailTools = ({
         if (item.id !== ref.id) {
           throw toolRefusal("Gmail returned a different thread.", "Invalid Gmail response")
         }
-        const messages = chronologicalMessages(item.messages).map((entry) => {
+        const originals = chronologicalMessages(item.messages)
+        const messages = originals.map((entry) => {
           const content = payloadText(entry.payload)
           const body = boundedThreadBody(content.text)
           return {
@@ -702,6 +707,10 @@ export const makeGmailTools = ({
           outputTruncated ||= entry.body_truncated || bounded.truncated
         }
         const nextOffset = offset + pageMessages.length
+        for (const entry of originals.slice(offset, nextOffset)) {
+          if (entry.threadId === item.id)
+            rememberReply(ctx.run.observations, response.account.email, entry)
+        }
         const nextPageRef = nextOffset < messages.length ? threadPageRef(ref, nextOffset) : null
         const subject = messages.at(-1)?.subject ?? "(no subject)"
         const newest =
@@ -749,13 +758,14 @@ export const makeGmailTools = ({
     }),
     gmailAttachmentTool({ google, emails, paths, files }),
     ...gmailSendTools({
+      drafts,
       google,
       emails,
       files,
       saveDraft: (request) => saveCardDraft({ google, ...request })
     }),
     gmailForwardTool({ google, emails, files }),
-    gmailDraftTool({ google, emails, files }),
+    gmailDraftTool({ google, emails, files, drafts }),
     ...gmailModifyTools({ google, emails }),
     defineServerTool({
       name: "email_unsubscribe",
@@ -820,6 +830,7 @@ export const makeGmailTools = ({
         if (method.kind === "mailto") {
           const sent = await gmailSend({
             google,
+            revalidateAction: ctx.run.revalidateAction,
             account: found.account,
             subject: method.subject,
             body: {

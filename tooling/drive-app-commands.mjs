@@ -143,6 +143,17 @@ export const appCommands = {
     )
     if (opened.error !== undefined) fail(opened.error)
     const { sessionId } = opened
+    if (scene === "mail") {
+      await waitFor(
+        cdp,
+        () => document.querySelector("[data-mail-draft] textarea")?.value.includes("Hi Mira"),
+        undefined,
+        "an editable email draft",
+        30_000
+      )
+      console.log("Editable draft opened in the test chat")
+      return
+    }
     if (scene === TERMINAL_SCENE) {
       await waitFor(
         cdp,

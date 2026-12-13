@@ -1,5 +1,6 @@
 import {
   type ApprovalMode,
+  type ScopedPermissionRules,
   permissionDecoders,
   permissionRoutes,
   type NewPermissionRule,
@@ -56,9 +57,12 @@ export async function listRules(): Promise<PermissionRuleItem[]> {
   return [...response.rules];
 }
 
-export async function listSpaceRules(spaceId: string): Promise<PermissionRuleItem[]> {
-  const response = await apiDecoded(permissionRoutes.spaceRules(spaceId), permissionDecoders.rules);
-  return [...response.rules];
+export function listSpaceRules(spaceId: string): Promise<ScopedPermissionRules> {
+  return apiDecoded(permissionRoutes.spaceRules(spaceId), permissionDecoders.scopedRules);
+}
+
+export function listAutomationRules(automationId: string): Promise<ScopedPermissionRules> {
+  return apiDecoded(permissionRoutes.automationRules(automationId), permissionDecoders.scopedRules);
 }
 
 async function writeRules(

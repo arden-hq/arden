@@ -23,10 +23,20 @@ export type AutomationRuleList = Extract<
   { readonly kind: typeof PERMISSION_RULE_LIST.automation }
 >
 
-export const automationRuleList = (authority: RunAuthority): AutomationRuleList | undefined =>
-  isUserAutomation(authority.actor) && authority.owns.automation_id !== null
-    ? { kind: PERMISSION_RULE_LIST.automation, automationId: authority.owns.automation_id }
+export const automationRuleList = (authority: RunAuthority): AutomationRuleList | undefined => {
+  const { actor, owns, approval } = authority
+  if (owns.automation_id === null) return undefined
+  const delegated =
+    actor.kind === ACTOR.agent &&
+    actor.root === ACTOR.automation &&
+    !approvalSources(approval.follows).some(
+      (source) =>
+        source.kind === APPROVAL_SOURCE.automation && source.automation_id === owns.automation_id
+    )
+  return isUserAutomation(actor) || delegated
+    ? { kind: PERMISSION_RULE_LIST.automation, automationId: owns.automation_id }
     : undefined
+}
 
 export const ownRuleList = (authority: RunAuthority): RuleList | undefined => {
   if (authority.owns.space_id !== null)
@@ -116,30 +126,21 @@ export const sameList = (left: RuleList, right: RuleList): boolean => {
 
 const RANK: Record<RuleDecision, number> = { allow: 0, ask: 1, never: 2 }
 
-const strongest = (rules: ReadonlyArray<PermissionRule>): RuleDecision | undefined =>
-  rules.reduce<RuleDecision | undefined>(
-    (held, rule) => (held === undefined || RANK[rule.decision] > RANK[held] ? rule.decision : held),
-    undefined
-  )
+const applies = (run: RunRules, list: RuleList): boolean =>
+  list.kind === PERMISSION_RULE_LIST.global ||
+  (run.own !== undefined && sameList(list, run.own)) ||
+  (run.automation !== undefined && sameList(list, run.automation))
 
-export const ruleDecision = (
-  run: RunRules,
-  matches: (subject: RuleSubject) => boolean
-): RuleDecision | undefined => {
-  const matched = run.rules.filter((rule) => matches(rule.subject))
-  const own = run.own
-  const global = matched.filter((rule) => rule.list.kind === PERMISSION_RULE_LIST.global)
-  const ownRules = own === undefined ? [] : matched.filter((rule) => sameList(rule.list, own))
-  const inherited = global.some((rule) => rule.decision === PERMISSION_RULE_DECISION.never)
-    ? PERMISSION_RULE_DECISION.never
-    : (strongest(ownRules) ?? strongest(global))
-  const automation = run.automation
-  if (automation === undefined) return inherited
-  const auto = strongest(matched.filter((rule) => sameList(rule.list, automation)))
-  if (auto === undefined) return inherited
-  if (inherited === undefined) return auto
-  return RANK[auto] >= RANK[inherited] ? auto : inherited
-}
+type RuleMatch = (subject: RuleSubject, decision: RuleDecision) => boolean
+
+const decidingRule = (run: RunRules, matches: RuleMatch): PermissionRule | undefined =>
+  run.rules.reduce<PermissionRule | undefined>((held, rule) => {
+    if (!applies(run, rule.list) || !matches(rule.subject, rule.decision)) return held
+    return held === undefined || RANK[rule.decision] > RANK[held.decision] ? rule : held
+  }, undefined)
+
+export const ruleDecision = (run: RunRules, matches: RuleMatch): RuleDecision | undefined =>
+  decidingRule(run, matches)?.decision
 
 const BROWSER_ACTION_SITE_TOOLS = new Set(["browser_act", "browser_steps"])
 export const CANONICAL_BROWSER_SITE_TOOL = "browser_act"
@@ -191,6 +192,43 @@ export const matchesCommand =
 export const matchesHostCommands = (subject: RuleSubject): boolean =>
   subject.kind === PERMISSION_RULE_SUBJECT.hostCommands
 
+const governsSubject = (subject: RuleSubject, foldCase: boolean): RuleMatch => {
+  switch (subject.kind) {
+    case "tool":
+      return matchesTool({ tool: subject.tool, server: subject.server, site: undefined })
+    case "site":
+      return matchesTool({ tool: subject.tool, server: null, site: subject.origin })
+    case "connector":
+      return (held) => held.kind === "connector" && held.server === subject.server
+    case "command": {
+      const matches = matchesCommand({
+        executable: subject.executable,
+        arguments: subject.argumentPrefix
+      })
+      return (held) => matchesHostCommands(held) || matches(held)
+    }
+    case "vault_key":
+      return matchesVaultKey(subject.keyId)
+    case "path":
+      return matchesPath({ lexical: subject.path, real: subject.path }, subject.access, foldCase)
+    case "words":
+    case "host_commands":
+      return () => false
+  }
+}
+
+export const stricterRules = (
+  run: RunRules,
+  foldCase: boolean
+): ReadonlyArray<{ readonly rule_id: string; readonly by: string }> =>
+  run.rules.flatMap((rule) => {
+    if (rule.decision === PERMISSION_RULE_DECISION.never) return []
+    const winner = decidingRule(run, governsSubject(rule.subject, foldCase))
+    return winner !== undefined && RANK[winner.decision] > RANK[rule.decision]
+      ? [{ rule_id: rule.id, by: winner.id }]
+      : []
+  })
+
 export interface WordsRule {
   readonly text: string
   readonly decision: RuleDecision
@@ -237,17 +275,7 @@ export interface PathTarget {
 const within = (root: string, target: string, foldCase: boolean): boolean =>
   foldCase ? isWithin(root.toLowerCase(), target.toLowerCase()) : isWithin(root, target)
 
-export const pathDecision = (
-  run: RunRules,
-  target: PathTarget,
-  access: PathAccess,
-  foldCase: boolean
-): RuleDecision | undefined => {
-  const paths = run.rules.flatMap((rule) =>
-    rule.subject.kind === PERMISSION_RULE_SUBJECT.path
-      ? [{ rule, path: rule.subject.path, access: rule.subject.access }]
-      : []
-  )
+const matchesPath = (target: PathTarget, access: PathAccess, foldCase: boolean): RuleMatch => {
   const governs = (held: PathAccess, decision: RuleDecision) =>
     held === access ||
     (access === PERMISSION_PATH_ACCESS.read &&
@@ -256,32 +284,18 @@ export const pathDecision = (
     (access === PERMISSION_PATH_ACCESS.change &&
       held === PERMISSION_PATH_ACCESS.read &&
       decision === PERMISSION_RULE_DECISION.never)
-  const never = paths.some(
-    ({ rule, path, access: held }) =>
-      rule.decision === PERMISSION_RULE_DECISION.never &&
-      governs(held, PERMISSION_RULE_DECISION.never) &&
-      (within(path, target.lexical, foldCase) || within(path, target.real, foldCase))
-  )
-  if (never) return PERMISSION_RULE_DECISION.never
-  const automation = run.automation
-  const own = run.own
-  const rank = (rule: PermissionRule) => {
-    if (automation !== undefined && sameList(rule.list, automation)) return 2
-    if (own !== undefined && sameList(rule.list, own)) return 1
-    return 0
-  }
-  const held = paths
-    .filter(
-      ({ rule, path, access: kind }) =>
-        rule.decision !== PERMISSION_RULE_DECISION.never &&
-        governs(kind, rule.decision) &&
-        within(path, target.real, false)
-    )
-    .sort(
-      (left, right) =>
-        right.path.length - left.path.length ||
-        rank(right.rule) - rank(left.rule) ||
-        RANK[right.rule.decision] - RANK[left.rule.decision]
-    )
-  return held[0]?.rule.decision
+  return (subject, decision) =>
+    subject.kind === PERMISSION_RULE_SUBJECT.path &&
+    governs(subject.access, decision) &&
+    (decision === PERMISSION_RULE_DECISION.never
+      ? within(subject.path, target.lexical, foldCase) ||
+        within(subject.path, target.real, foldCase)
+      : within(subject.path, target.real, false))
 }
+
+export const pathDecision = (
+  run: RunRules,
+  target: PathTarget,
+  access: PathAccess,
+  foldCase: boolean
+): RuleDecision | undefined => ruleDecision(run, matchesPath(target, access, foldCase))

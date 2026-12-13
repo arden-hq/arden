@@ -13,6 +13,9 @@ import { isApiStatus } from "@/api/core";
 import { saveRule } from "@/api/permissions";
 import { dialogBridge } from "@/lib/desktop/bridge";
 import { listToolsApi } from "@/api/settings";
+import { Stack } from "@/components/layout/Layout";
+import { Select } from "@/components/ui/Select";
+import { RULE_DECISIONS } from "./ruleGroups";
 import { InlineError } from "@/components/ui/InlineError";
 import { Button } from "@/components/ui/Button";
 import { ContextMenu } from "@/components/ui/ContextMenu";
@@ -31,12 +34,20 @@ import { quoted } from "@arden-hq/std/count";
 import { RULE_ICON } from "./PermissionRuleRow";
 import { WordsRuleDialog } from "./WordsRuleDialog";
 
-type Draft = "words" | "command" | "tool";
+type DraftState = { readonly list: PermissionRuleList } & (
+  | { readonly kind: "words" | "command" | "tool" }
+  | {
+      readonly kind: "decision";
+      readonly title: string;
+      readonly subject: NewPermissionRule["subject"];
+    }
+);
 
-const DRAFT_TITLE: Record<Draft, string> = {
+const DRAFT_TITLE: Record<DraftState["kind"], string> = {
   words: "Rule in your words",
   command: "Command",
-  tool: "Tool"
+  tool: "Tool",
+  decision: "Choose a rule"
 };
 
 const FOLDER_RULES = [
@@ -46,8 +57,8 @@ const FOLDER_RULES = [
 ] as const;
 
 const addError = (cause: unknown): string => {
-  if (isApiStatus(cause, 409)) return "That rule is already on the list.";
-  return isApiStatus(cause, 422) ? "Arden keeps no rule for that." : "Couldn’t add it. Try again.";
+  if (isApiStatus(cause, 409)) return "This rule already exists.";
+  return isApiStatus(cause, 422) ? "Can’t save this rule." : "Couldn’t add it. Try again.";
 };
 
 const readTools = async (): Promise<ToolCatalogEntry[]> => [...(await listToolsApi()).tools];
@@ -84,17 +95,15 @@ export function AddRule({
 }): React.JSX.Element {
   const servers = useMcpServers();
   const [menu, setMenu] = useState<MenuAt | null>(null);
-  const [draft, setDraft] = useState<{ readonly kind: Draft; readonly list: PermissionRuleList }>();
+  const [draft, setDraft] = useState<DraftState>();
   const { busy: saving, error: saveError, run, reset } = useMutationState();
   const error = saveError ?? undefined;
 
   const save = async (
     target: PermissionRuleList,
     subject: NewPermissionRule["subject"],
-    chosen?: NewPermissionRule["decision"]
+    decision: NewPermissionRule["decision"]
   ) => {
-    let decision: NewPermissionRule["decision"] = chosen ?? "allow";
-    if (subject.kind === "host_commands") decision = "ask";
     await run(async () => {
       const next = await saveRule({ list: target, decision, subject });
       onSaved(next);
@@ -103,7 +112,7 @@ export function AddRule({
   };
 
   const held = (target: PermissionRuleList) => rules.filter((rule) => sameList(rule.list, target));
-  const open = (kind: Draft, target: PermissionRuleList) => {
+  const open = (kind: "words" | "command" | "tool", target: PermissionRuleList) => {
     reset();
     setDraft({ kind, list: target });
   };
@@ -155,7 +164,13 @@ export function AddRule({
               children: connectors.map((server) => ({
                 id: server.name,
                 label: `${RULE_ACTION.use} ${server.name}`,
-                run: () => void save(target, { kind: "connector", server: server.name })
+                run: () =>
+                  setDraft({
+                    kind: "decision",
+                    list: target,
+                    title: server.name,
+                    subject: { kind: "connector", server: server.name }
+                  })
               }))
             }
           ]),
@@ -167,7 +182,7 @@ export function AddRule({
               id: "host",
               label: ruleText(ruleSentence({ kind: "host_commands" })),
               icon: RULE_ICON.host_commands,
-              run: () => void save(target, { kind: "host_commands" })
+              run: () => void save(target, { kind: "host_commands" }, "ask")
             }
           ])
     ];
@@ -194,16 +209,31 @@ export function AddRule({
       <ToolPick
         ruled={ruledTools}
         error={error}
-        onPick={(tool) => void save(draft.list, { kind: "tool", tool })}
+        onPick={(tool, title) =>
+          setDraft({ kind: "decision", list: draft.list, title, subject: { kind: "tool", tool } })
+        }
       />
     );
-  else if (draft !== undefined)
+  else if (draft?.kind === "decision")
     draftBody = (
-      <TextDraft
-        key={draft.kind}
-        draft="command"
+      <ChooseRule
+        title={draft.title}
         error={error}
-        onSubmit={(text) => void save(draft.list, { kind: "command", command: text })}
+        onSave={(decision) => void save(draft.list, draft.subject, decision)}
+      />
+    );
+  else if (draft?.kind === "command")
+    draftBody = (
+      <CommandDraft
+        error={error}
+        onSubmit={(text) =>
+          setDraft({
+            kind: "decision",
+            list: draft.list,
+            title: text,
+            subject: { kind: "command", command: text }
+          })
+        }
       />
     );
 
@@ -243,7 +273,7 @@ export function AddRule({
                     Cancel
                   </Button>
                   <Button variant="primary" type="submit" form="add-rule" disabled={saving}>
-                    Add rule
+                    {draft?.kind === "command" ? "Next" : "Add rule"}
                   </Button>
                 </>
               )
@@ -255,12 +285,10 @@ export function AddRule({
   );
 }
 
-function TextDraft({
-  draft,
+function CommandDraft({
   error,
   onSubmit
 }: {
-  draft: TextDraftDraft;
   error: string | undefined;
   onSubmit: (text: string) => void;
 }) {
@@ -275,9 +303,9 @@ function TextDraft({
     >
       <Input
         autoFocus
-        aria-label={DRAFT_TITLE[draft]}
-        placeholder={draft === "command" ? "gh pr view" : "Edit your email"}
-        className={draft === "command" ? "font-mono" : undefined}
+        aria-label={DRAFT_TITLE.command}
+        placeholder="gh pr view"
+        className="font-mono"
         value={text}
         error={error}
         onChange={(event) => setText(event.target.value)}
@@ -286,7 +314,36 @@ function TextDraft({
   );
 }
 
-type TextDraftDraft = "command";
+function ChooseRule({
+  title,
+  error,
+  onSave
+}: {
+  title: string;
+  error: string | undefined;
+  onSave: (decision: NewPermissionRule["decision"]) => void;
+}) {
+  const [decision, setDecision] = useState<NewPermissionRule["decision"]>("ask");
+  return (
+    <Stack
+      as="form"
+      gap="sm"
+      id="add-rule"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave(decision);
+      }}
+    >
+      <Select
+        label={title}
+        value={decision}
+        options={RULE_DECISIONS.map((value) => ({ value, label: RULE_DECISION_WORD[value] }))}
+        onChange={setDecision}
+      />
+      {error !== undefined && <InlineError>{error}</InlineError>}
+    </Stack>
+  );
+}
 
 function ToolPick({
   ruled,
@@ -295,7 +352,7 @@ function ToolPick({
 }: {
   ruled: ReadonlySet<string>;
   error: string | undefined;
-  onPick: (tool: string) => void;
+  onPick: (tool: string, title: string) => void;
 }) {
   const read = useQuery({ queryKey: ["tools"], queryFn: readTools }, queryClient);
   const [query, setQuery] = useState("");
@@ -319,7 +376,7 @@ function ToolPick({
             key={tool.name}
             as="button"
             label={toolDisplayName(tool.displayName)}
-            onClick={() => onPick(tool.name)}
+            onClick={() => onPick(tool.name, toolDisplayName(tool.displayName))}
           />
         ))}
       </div>

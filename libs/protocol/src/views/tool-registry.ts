@@ -76,6 +76,7 @@ export const TOOL_META: Record<string, ToolMeta> = {
   email_thread_search: { verb: "Searched email threads", icon: "mail" },
   email_read: { verb: "Read an email", icon: "mail" },
   email_thread_read: { verb: "Read an email thread", icon: "mail" },
+  email_compose: { verb: "Wrote an email draft", icon: "mail" },
   email_send: { verb: "Sent an email", icon: "mail" },
   email_reply: { verb: "Replied to an email", icon: "mail" },
   email_draft: { verb: "Saved an email draft", icon: "mail" },

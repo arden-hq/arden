@@ -146,13 +146,24 @@ export const reportTools = Effect.gen(function* () {
             host: await verdictReceipt(sessions, ctx, `Issue (${input.category}): ${input.detail}`)
           }
         }
-        const { quiet } = await applyTool(
+        const outcome = await applyTool(
           effects,
-          work.reportNoChange(ctx.run.runId, input.evidence),
+          work.reportNoChange({
+            runId: ctx.run.runId,
+            reason: input.evidence,
+            requestedToolCallId: ctx.approval?.requestedToolCallId
+          }),
           ctx.signal,
           "Report not recorded"
         )
         const host = await verdictReceipt(sessions, ctx, `No change: ${input.evidence}`)
+        if (outcome === "finished")
+          return {
+            host,
+            result: `No change recorded after the run finished. ${input.evidence}`,
+            preview: "No change recorded"
+          }
+        const quiet = outcome === "quiet"
         return {
           host,
           result: quiet

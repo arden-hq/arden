@@ -168,7 +168,7 @@ export interface State {
   decisionReceipts: readonly DecisionReceipt[];
   pendingConnections: PendingConnection[];
   focusedApproval: { runId: string; toolId: string } | null;
-  visibleApproval: { sessionId: string; runId: string; toolId: string } | null;
+  visibleApproval: { sessionId: string; runId: string; toolId: string; askedAt: string } | null;
   queuedMessages: QueuedMessage[];
   pendingSteers: PendingSteer[];
   stoppingRunId: string | null;

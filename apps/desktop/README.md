@@ -79,6 +79,7 @@ Requests take no body. The endpoint cannot run JavaScript and cannot write to ot
 | Command | What it does |
 | --- | --- |
 | `status`, `stop` | Is a driven app running; quit it |
+| `live mail` | On a `--seed` app, have the fake model write a local email and wait for the editable draft. No Gmail connection is needed. |
 | `live browser\|terminal` | On a `--seed` app: send a scripted message through the fake model server and wait for the browser pane or the terminal drawer with Stop visible |
 | `live cursor [name]` | With `just app test --seed --drive --show`, capture the native cursor tag during a seeded browser hover. The PNG goes into `.local/drive/` |
 | `open chat\|task\|automation "<title>"` | Open one by its title through the app's own navigation and wait until it has rendered (a chat waits for its transcript, queued messages and approvals) |

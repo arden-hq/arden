@@ -129,7 +129,15 @@ it("denies the addressed approval and admits its reason once", async () => {
         requestHash: "reply",
         assistantMessageId: "reply-answer",
         wake: true,
-        approvalReply: { runId: run.runId, toolId: "second" },
+        approvalReply: {
+          runId: run.runId,
+          toolId: "second",
+          askedAt:
+            (yield* sql<{
+              requested_at: string
+            }>`SELECT requested_at FROM pending_approvals WHERE run_id = ${run.runId} AND tool_call_id = ${"second"}`)[0]
+              ?.requested_at ?? ""
+        },
         message: {
           message_id: "reply",
           client_id: "reply",
@@ -138,6 +146,14 @@ it("denies the addressed approval and admits its reason once", async () => {
           created_at: "2026-10-28T00:01:00.000Z"
         }
       }
+      expect(
+        (yield* chat
+          .receive({
+            ...reply,
+            approvalReply: { ...reply.approvalReply, askedAt: "2026-10-01T00:00:00.000Z" }
+          })
+          .pipe(Effect.result))._tag
+      ).toBe("Failure")
       expect(
         (yield* chat.receive({ ...reply, sessionId: other.sessionId }).pipe(Effect.result))._tag
       ).toBe("Failure")
@@ -176,7 +192,15 @@ it("denies the addressed approval and admits its reason once", async () => {
           .receive({
             ...reply,
             requestHash: "changed",
-            approvalReply: { runId: run.runId, toolId: "first" }
+            approvalReply: {
+              runId: run.runId,
+              toolId: "first",
+              askedAt:
+                (yield* sql<{
+                  requested_at: string
+                }>`SELECT requested_at FROM pending_approvals WHERE run_id = ${run.runId} AND tool_call_id = ${"first"}`)[0]
+                  ?.requested_at ?? ""
+            }
           })
           .pipe(Effect.result))._tag
       ).toBe("Failure")
@@ -242,7 +266,15 @@ it("atomically denies a deferred card and admits one ordinary reason", async () 
         requestHash: "reply",
         assistantMessageId: "reply-answer",
         wake: true,
-        approvalReply: { runId: run.runId, toolId: "deferred" },
+        approvalReply: {
+          runId: run.runId,
+          toolId: "deferred",
+          askedAt:
+            (yield* sql<{
+              requested_at: string
+            }>`SELECT requested_at FROM pending_approvals WHERE run_id = ${run.runId} AND tool_call_id = ${"deferred"}`)[0]
+              ?.requested_at ?? ""
+        },
         message: {
           message_id: "reply",
           client_id: "reply",
@@ -326,7 +358,15 @@ it("routes a visible child's denial reason once to each recipient", async () => 
         requestHash: "reply",
         assistantMessageId: "reply-answer",
         wake: true,
-        approvalReply: { runId: child.runId, toolId: "child-read" },
+        approvalReply: {
+          runId: child.runId,
+          toolId: "child-read",
+          askedAt:
+            (yield* sql<{
+              requested_at: string
+            }>`SELECT requested_at FROM pending_approvals WHERE run_id = ${child.runId} AND tool_call_id = ${"child-read"}`)[0]
+              ?.requested_at ?? ""
+        },
         message: {
           message_id: "reply",
           client_id: "reply",

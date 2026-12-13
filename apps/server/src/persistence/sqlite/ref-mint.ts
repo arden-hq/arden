@@ -4,11 +4,12 @@ import type { SqlClient } from "effect/unstable/sql"
 import { namedPublicRef, REF_SUFFIX_LENGTHS } from "../public-ref.js"
 
 const REF_COLUMN = {
+  mail: { table: "mail_compositions", column: "ref" },
   spaces: { table: "spaces", column: "space_ref" },
   tasks: { table: "space_tasks", column: "task_ref" }
 } as const
 
-export const REF_OWNER = { spaces: "spaces", tasks: "tasks" } as const
+export const REF_OWNER = { mail: "mail", spaces: "spaces", tasks: "tasks" } as const
 
 type RefOwner = (typeof REF_OWNER)[keyof typeof REF_OWNER]
 

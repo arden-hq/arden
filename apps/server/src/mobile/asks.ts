@@ -128,6 +128,18 @@ function approvalChange(approval: RunApproval): MobileChange {
     presentation.body.label === COMMAND_BODY_LABEL
   )
     return { kind: "command", command: presentation.body.text }
+  const mail = approval.actions.detail
+  if (mail.kind === "mail") {
+    const files = presentation?.attachments.map((attachment) => attachment.name) ?? []
+    const headers = [
+      `From: ${mail.from}`,
+      `To: ${mail.to.join(", ")}`,
+      ...(mail.cc.length ? [`Cc: ${mail.cc.join(", ")}`] : []),
+      `Subject: ${mail.subject}`,
+      ...(files.length ? [`Attachments: ${files.join(", ")}`] : [])
+    ]
+    return { kind: "summary", text: [...headers, "", mail.body].join("\n") }
+  }
   const fields = (presentation?.fields ?? [])
     .filter((f) => f.value.trim().length > 0)
     .slice(0, 2)

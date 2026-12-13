@@ -4,6 +4,7 @@ import { fetchSpaceDetail, fetchSpacesOverview, refreshSpaces } from "@/actions/
 import { fetchInbox } from "@/actions/inbox-view";
 import { invalidateSessionCollectionsRefreshes, refreshSessions } from "@/actions/session-roster";
 import { announcePermissionsChanged } from "@/api/permissions";
+import { refreshMail } from "@/stores/mail";
 import { coalesce } from "@/lib/data/coalesce";
 import { useStore } from "@/stores";
 import { sessionPages } from "@/stores/session-pages";
@@ -16,6 +17,7 @@ function rereadOpenSpace(spaceId: string | null): void {
 }
 
 const rereads: Record<EntityKind, (id: string | null) => void> = {
+  mail: refreshMail,
   session: () => {
     invalidateSessionCollectionsRefreshes();
     coalesce("entity:sessions", () =>

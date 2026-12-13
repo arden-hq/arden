@@ -12,22 +12,15 @@ import { generateSpaceInstructions, updateSpaceSettings } from "@/actions/spaces
 import { performSpaceAction, runSpaceAction } from "@/actions/spaces/effects";
 import { fetchSpaceDetail } from "@/actions/spaces/records";
 import { listSpaceRules } from "@/api/permissions";
-import { AddRule } from "@/components/domain/rules/AddRule";
-import {
-  PermissionRuleRow,
-  type RuleRowChassis
-} from "@/components/domain/rules/PermissionRuleRow";
-import { RULE_DECISIONS, rulesDeciding, ruleState } from "@/components/domain/rules/ruleGroups";
+import { ScopedRules } from "@/components/domain/rules/ScopedRules";
+import { ruleCount } from "@/components/domain/rules/ruleGroups";
 import { useRuleList } from "@/components/domain/rules/useRuleList";
 import { SpaceStateMark } from "@/components/domain/space-mark/SpaceName";
 import { ArrowLeft, Plus, ShieldCheck, X } from "@/components/icons";
 import { Stack, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
-import { SpaceEditorialHeader, SpaceListCard } from "@/components/layout/SpacePeekLayout";
+import { SpaceEditorialHeader } from "@/components/layout/SpacePeekLayout";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { Button } from "@/components/ui/Button";
-import { EmptyLine } from "@/components/ui/EmptyLine";
-import { InlineError } from "@/components/ui/InlineError";
-import { ListRow } from "@/components/ui/ListRow";
 import { NestedViews } from "@/components/ui/NestedViews";
 import { NoteTextarea } from "@/components/ui/NoteField";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
@@ -333,7 +326,7 @@ function SpaceEditorialHead({
   );
   const rules = useSpaceRules(spaceKey);
   const rulesCount =
-    rules.rules !== undefined && rules.rules.length > 0 ? rules.rules.length : undefined;
+    rules.rules !== undefined && rules.rules.length > 0 ? ruleCount(rules.rules) : undefined;
 
   const save = async () => {
     if (!mutable || writing) return;
@@ -456,70 +449,18 @@ function SpaceEditorialHead({
   );
 }
 
-const ruleRow: RuleRowChassis = ({ icon, title, state, end, onContextMenu }) => (
-  <ListRow lead={icon} label={title} meta={state} end={end} onContextMenu={onContextMenu} />
-);
-
 function SpaceRules({ spaceKey }: { spaceKey: string }) {
   const mutable = useSpaceMutable();
   const { mode } = useDefaultApprovalMode();
   const rules = useSpaceRules(spaceKey);
-  const all = rules.rules ?? [];
-  const ordered = RULE_DECISIONS.flatMap((decision) => rulesDeciding(all, decision));
   return (
     <SurfaceBody kind="peek">
-      <Stack gap="sm">
-        {ordered.length > 0 && (
-          <SpaceListCard label="Space rules">
-            {ordered.map((rule) => (
-              <PermissionRuleRow
-                key={rule.id}
-                rule={rule}
-                state={mode === undefined ? undefined : ruleState(rule, mode)}
-                busy={rules.busy(rule) || !mutable}
-                chassis={ruleRow}
-                trigger="value"
-                onDecide={(next) => {
-                  if (mutable) rules.decide(rule, next);
-                }}
-                onRemove={() => {
-                  if (mutable) rules.remove(rule);
-                }}
-                onSaved={mutable ? rules.saved : undefined}
-              />
-            ))}
-          </SpaceListCard>
-        )}
-        {rules.readFailed && (
-          <InlineError onRetry={() => void rules.refresh()}>Couldn’t read the rules.</InlineError>
-        )}
-        {rules.failed && <InlineError>Couldn’t change the rule. Try again.</InlineError>}
-        {!rules.readFailed && ordered.length === 0 && (
-          <EmptyLine>No rules for this Space</EmptyLine>
-        )}
-        {mutable && (
-          <AddRule
-            list={{ kind: "space", space_id: spaceKey }}
-            rules={all}
-            align="start"
-            trigger={({ open, expanded, disabled }) => (
-              <Button
-                size="sm"
-                variant="ghost"
-                textRole="add"
-                leadingIcon={<Plus size={ICON.SM} aria-hidden />}
-                aria-haspopup="menu"
-                aria-expanded={expanded}
-                disabled={disabled || !mutable}
-                onClick={open}
-              >
-                Add rule
-              </Button>
-            )}
-            onSaved={rules.saved}
-          />
-        )}
-      </Stack>
+      <ScopedRules
+        list={{ kind: "space", space_id: spaceKey }}
+        rules={rules}
+        mutable={mutable}
+        mode={mode}
+      />
     </SurfaceBody>
   );
 }

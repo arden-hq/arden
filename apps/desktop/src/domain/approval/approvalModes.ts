@@ -12,25 +12,25 @@ const APPROVAL_MODE_BY_KEY: Record<ChatApprovalMode, ApprovalModeEntry> = {
   read_only: {
     key: "read_only",
     label: "Read only",
-    detail: "Can read, but can’t change anything.",
+    detail: "Drafts stay in chat. No file or app changes.",
     Icon: ShieldCheck
   },
   ask: {
     key: "ask",
     label: "Ask every time",
-    detail: "Every command and change waits for you.",
+    detail: "Asks before changes unless a rule allows them.",
     Icon: ShieldCheck
   },
   safe: {
     key: "safe",
     label: "Auto",
-    detail: "A reviewer checks each change and asks you when unsure.",
+    detail: "Reviews changes and asks when unsure.",
     Icon: Shield
   },
   allow: {
     key: "allow",
     label: "Never ask",
-    detail: "Everything runs. Only Arden’s blocklist applies.",
+    detail: "Skips routine prompts. Rules and required checks still apply.",
     Icon: ShieldOff
   }
 };

@@ -130,7 +130,11 @@ const answerChatTaskQuestionByTypingInTransaction = Effect.fn("Task.answerByTypi
 })
 
 interface TypedInput {
-  readonly approvalReply?: { readonly runId: string; readonly toolId: string }
+  readonly approvalReply?: {
+    readonly runId: string
+    readonly toolId: string
+    readonly askedAt: string
+  }
   readonly deliveryId?: string
   readonly automation?: unknown
   readonly modelRole?: string
@@ -196,6 +200,7 @@ const denyApprovalReplyInTransaction = Effect.fn("Chat.denyApprovalReplyInTransa
     yield* makeDeferredDecisionInTransaction({ sql, sessionEvents })({
       runId: address.runId,
       toolCallId: address.toolId,
+      askedAt: address.askedAt,
       approved: false,
       result: ""
     }).pipe(mapConflict)
@@ -211,7 +216,7 @@ const denyApprovalReplyInTransaction = Effect.fn("Chat.denyApprovalReplyInTransa
         attachFolderToSpace: false,
         edits: null,
         alternative: null,
-        askedAt: undefined
+        askedAt: address.askedAt
       },
       timestamp: options.now,
       approvedFolders: new Map()

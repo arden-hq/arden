@@ -1,4 +1,4 @@
-import { AUTOMATION_PERMISSION_RULES_IDENTITY } from "../../migrations/0204_automation_permission_rules.js"
+import { PERMISSION_RULE_ORIGINS } from "../../migrations/0235_permission_rule_origins.js"
 import { ASK_PERMISSION_RULES_TABLE } from "../../migrations/0209_collapse_ask_side_tables.js"
 import type { OperationalSchemaSection } from "../section.js"
 
@@ -32,7 +32,7 @@ export const capabilitiesSchemaSection = {
       updated_at TEXT NOT NULL
     )`,
     ASK_PERMISSION_RULES_TABLE,
-    AUTOMATION_PERMISSION_RULES_IDENTITY,
+    PERMISSION_RULE_ORIGINS,
     `CREATE TRIGGER space_archive_drops_rules AFTER UPDATE OF archived_at ON spaces
       WHEN OLD.archived_at IS NULL AND NEW.archived_at IS NOT NULL BEGIN
       DELETE FROM permission_rules WHERE list_kind = 'space' AND space_id = NEW.space_id;

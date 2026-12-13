@@ -46,6 +46,7 @@ export class DeferredCalls extends Context.Service<
         const toolset = yield* registry.runToolset(run)
         const toolCallId = deferredFollowUpId(call.toolCallId)
         const approval = {
+          requestedToolCallId: call.toolCallId,
           approved: true as const,
           feedback: null,
           ...(call.grantStanding === undefined ? {} : { grantStanding: call.grantStanding }),

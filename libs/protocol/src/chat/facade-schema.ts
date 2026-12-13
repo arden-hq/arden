@@ -81,6 +81,7 @@ export const ChatMessageInputSchema = Schema.Struct({
     Schema.Struct({ kind: Schema.Literal(APPROVAL_REPLY.none) }),
     Schema.Struct({
       kind: Schema.Literal(APPROVAL_REPLY.deny),
+      askedAt: Schema.NonEmptyString,
       runId: chatIdentifier,
       toolId: chatIdentifier
     })

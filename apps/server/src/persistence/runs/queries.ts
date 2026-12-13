@@ -145,7 +145,8 @@ export class RunQueries extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<string>, RunQueryFailure>
     readonly googleAccounts: (
       runId: string,
-      service: GoogleServiceId
+      service: GoogleServiceId,
+      mailDispatchId?: string
     ) => Effect.Effect<ReadonlyArray<string> | null, RunQueryError>
     readonly get: (runId: string) => Effect.Effect<ChatRunRecord | null, RunQueryFailure>
     readonly sessionId: (runId: string) => Effect.Effect<string | undefined, RunQueryError>

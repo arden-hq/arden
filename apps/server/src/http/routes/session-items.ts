@@ -43,6 +43,13 @@ import type { SavedAnswerBlock } from "@arden-hq/protocol/sessions/answer-blocks
 import { TERMINAL_STATE, type SessionTerminal } from "@arden-hq/protocol/sessions/terminals"
 import { Effect, Schema } from "effect"
 import { ManagedOutputs } from "../../artifacts/managed-output/managed-output.js"
+import {
+  MailListSchema,
+  MailChangeSchema,
+  MailCardSchema
+} from "@arden-hq/protocol/effect/sessions/mail"
+import { mailCards } from "../../chat/mail.js"
+import { CallerIsTheApp } from "../middleware/local-only.js"
 import { ChatMessage } from "../../chat/message.js"
 import { ServerConfig } from "../../config/service.js"
 import {
@@ -76,6 +83,7 @@ import { WorkflowHost } from "../../workflows/host.js"
 import { ScriptRunner } from "../../workflows/script-runner.js"
 import {
   type HttpReplyError,
+  forbidden,
   internalError,
   notFound,
   serviceUnavailable,
@@ -214,6 +222,8 @@ const scriptParams = { workflowRef: WorkflowRefSchema }
 
 export const sessionItemRoutes = defineRoutes(
   Effect.gen(function* () {
+    const mail = yield* mailCards
+    yield* mail.recover.pipe(Effect.orDie)
     const inbox = yield* InboxStore
     const todos = yield* TodoStore
     const blocks = yield* AnswerBlockStore
@@ -303,6 +313,7 @@ export const sessionItemRoutes = defineRoutes(
 
     return {
       inbox,
+      mail,
       todos,
       blocks,
       reactions,
@@ -334,6 +345,20 @@ export const sessionItemRoutes = defineRoutes(
               : payload
           )
           .pipe(Effect.map(inboxToWire))
+    ),
+    r.get(
+      "/sessions/:sessionId/email-drafts",
+      { success: MailListSchema, params: sessionIdParam },
+      ({ params }, { mail }) => mail.list(params.sessionId)
+    ),
+    r.post(
+      "/sessions/:sessionId/email-drafts",
+      { success: MailCardSchema, params: sessionIdParam, payload: MailChangeSchema },
+      ({ params, payload }, { mail }) =>
+        CallerIsTheApp.pipe(
+          Effect.flatMap((app) => (app ? Effect.void : forbidden())),
+          Effect.andThen(mail.change(params.sessionId, payload))
+        )
     ),
     r.get(
       "/sessions/:sessionId/todo",

@@ -145,6 +145,13 @@ const deny = (
   instead: ReadonlyArray<Path>
 ): Extract<Decision, { kind: typeof VERDICT.deny }> => ({ kind: VERDICT.deny, rule, instead })
 
+export type ReadOnlyAccess = "full" | "limited" | "blocked"
+
+export const readOnlyAccess = (tool: ToolFacts): ReadOnlyAccess => {
+  if (tool.effect === TOOL_EFFECT.runRecord || readsOnly(tool)) return "full"
+  return tool.read_only_mode === "self_gated" ? "limited" : "blocked"
+}
+
 const evaluate = (authority: RunAuthority, live: LiveSettings, call: CallFacts): Answer => {
   const runRecord = call.tool.effect === TOOL_EFFECT.runRecord
   const helper =
@@ -158,11 +165,15 @@ const evaluate = (authority: RunAuthority, live: LiveSettings, call: CallFacts):
   if (!call.available) return deny("reach", refusalPath(authority.actor))
   const bounded = call.target === undefined ? undefined : boundary(authority, call.target)
   if (bounded?.kind === VERDICT.deny) return deny("boundary", bounded.instead)
-  if (runRecord) return allow("rule")
-  const reads =
-    readsOnly(call.tool) || (call.tool.read_only_mode === "self_gated" && call.reads_only)
-  if (live.mode === APPROVAL_MODE.readOnly && !reads)
-    return deny("read_only", refusalPath(authority.actor))
+  if (runRecord)
+    return live.state === "active" && live.rule === PERMISSION_RULE_DECISION.ask
+      ? ask("override", false)
+      : allow("rule")
+  if (live.mode === APPROVAL_MODE.readOnly) {
+    const access = readOnlyAccess(call.tool)
+    if (access === "blocked" || (access === "limited" && !call.reads_only))
+      return deny("read_only", refusalPath(authority.actor))
+  }
   if (call.tool.always_ask) return ask("always_ask", false)
   const standingChange =
     call.tool.standing === "always" || (call.tool.standing === "requirement" && call.requirement)

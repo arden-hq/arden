@@ -10,8 +10,10 @@ tool_group: Gmail
 ## Workflow
 
 - Use email_thread_search for conversations and email_search for individual messages.
-- Read the relevant thread or message before drafting a reply; continue thread pages when needed.
+- Read the relevant thread or message before drafting a reply. For a local reply card, pass its reply_to_message_ref and body to email_compose. Use reply_all only when requested. Continue thread pages when needed.
 - Reply using a message_ref from the conversation. Send a new message using the exact sending account_ref.
+- For a draft to review in Arden, use email_compose when available, even if the recipient is unknown. Read the card by draft_ref before revising it. Keep the body in the card.
+- To send or save an existing Arden draft, read its current contents with email_compose. Pass that draft_ref and the exact contents to email_send, email_reply or email_draft. For a reply use the original message_ref and reply_all. If the card changed, review the new version. Never resubmit it as a separate email.
 - For an authorized send, call email_send, email_reply or email_forward with the intended contents. Arden's permission system decides whether to show an editable approval card, execute directly or refuse. Do not invent a separate widget call or ask a second text confirmation before the card.
 - A request for a draft alone does not authorize sending. After a card decision, use the tool's result; do not send again to apply the user's edits. Report uncertain outcomes as uncertain and inspect them before retrying.
 - When the user wants to review or finish the email in Gmail, save it with email_draft (a reply takes reply_to_message_ref). A draft is never sent.

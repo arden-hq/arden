@@ -140,7 +140,11 @@ const loadReceipt = Effect.fn("SqliteChatWriteStore.loadReceipt")(function* (
 const chatAdmissionInputSchema = Schema.Struct({
   wake: Schema.optionalKey(Schema.Boolean),
   approvalReply: Schema.optionalKey(
-    Schema.Struct({ runId: Schema.NonEmptyString, toolId: Schema.NonEmptyString })
+    Schema.Struct({
+      runId: Schema.NonEmptyString,
+      toolId: Schema.NonEmptyString,
+      askedAt: Schema.NonEmptyString
+    })
   ),
   deliveryId: Schema.optionalKey(Schema.NonEmptyString),
   admittedWith: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),

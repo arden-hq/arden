@@ -384,9 +384,9 @@ describe("an offer from the person's words in any mode", () => {
     asked.length = 0
     compiledInputs.length = 0
     for (const [text, decision, prompt] of [
-      ["sending replies", "allow", "Always allow “sending replies”?"],
-      ["sending an email", "ask", "Always ask before “sending an email”?"],
-      ["drafting messages in X", "never", "Always deny “drafting messages in X”?"]
+      ["sending replies", "allow", "Save “sending replies” as guidance for Auto?"],
+      ["sending an email", "ask", "Save “sending an email” as guidance for Auto?"],
+      ["drafting messages in X", "never", "Save “drafting messages in X” as guidance for Auto?"]
     ] as const) {
       await offersIn().offer({
         run: serverRunContext(),
@@ -397,6 +397,8 @@ describe("an offer from the person's words in any mode", () => {
       })
       const latest = asked.at(-1)
       expect(latest?.content.prompt).toBe(prompt)
+      const preference = { allow: "Allow", ask: "Ask", never: "Deny" }[decision]
+      expect(latest?.content.detail).toContain(`“${preference}”`)
       expect(latest?.permissionOffer?.change).toEqual({
         kind: "words",
         text,
@@ -437,7 +439,7 @@ describe("an offer from the person's words in any mode", () => {
       source: { kind: "message" }
     })
     expect(asked[0]?.permissionOffer?.change).toMatchObject({ kind: "words", rules: [] })
-    expect(asked[0]?.content.detail).toBeNull()
+    expect(asked[0]?.content.detail).toContain("can’t block an action")
   })
 })
 

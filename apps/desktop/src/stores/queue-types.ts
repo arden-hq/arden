@@ -22,7 +22,11 @@ export type QueuedMessage = QueuedMessageBase &
   );
 
 export interface PendingSteer {
-  approvalReply: { readonly runId: string; readonly toolId: string } | null;
+  approvalReply: {
+    readonly runId: string;
+    readonly toolId: string;
+    readonly askedAt: string;
+  } | null;
   sessionId: string;
   message: UserMessage;
 }

@@ -80,6 +80,47 @@ it("a second rule for the same subject in the same list replaces the first, and 
   )
 })
 
+it("keeps an independent rule and both spoken restrictions until each is removed", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const rules = yield* PermissionRules
+      const source = { kind: "settings" } as const
+      const list = { kind: "global" } as const
+      const direct = yield* rules.save({ list, subject: browser, decision: "allow", source })
+      const ask = yield* rules.saveWords({
+        list,
+        text: "Ask to use the browser",
+        decision: "ask",
+        rules: [{ subject: browser, decision: "ask" }],
+        source,
+        replaces: { kind: "nothing" }
+      })
+      const never = yield* rules.saveWords({
+        list,
+        text: "Do not use the browser",
+        decision: "never",
+        rules: [{ subject: browser, decision: "never" }],
+        source,
+        replaces: { kind: "nothing" }
+      })
+      const selected = () =>
+        rules.list().pipe(
+          Effect.map((all) =>
+            all
+              .filter((rule) => rule.subject.kind === "tool")
+              .map((rule) => rule.decision)
+              .sort()
+          )
+        )
+      expect(yield* selected()).toEqual(["allow", "ask", "never"])
+      yield* rules.change({ ruleId: never.id, decision: "remove", source })
+      expect(yield* selected()).toEqual(["allow", "ask"])
+      yield* rules.change({ ruleId: ask.id, decision: "remove", source })
+      expect(yield* rules.list()).toEqual([direct])
+    })
+  )
+})
+
 it("a card's or an offer's allow never lands over a rule the person set", async () => {
   await withTempDatabase(
     Effect.gen(function* () {

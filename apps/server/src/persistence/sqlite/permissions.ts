@@ -60,10 +60,10 @@ import {
 import { isUserAutomationPurpose } from "../job-classification.js"
 import { mcpSource, parseMcpSource } from "../../mcp/naming.js"
 import { type PersistenceDeps } from "./deps.js"
-import { ownRuleList } from "../../execution/rules.js"
+import { automationRuleList, ownRuleList } from "../../execution/rules.js"
 import { ownerPolicy, readWorkOwner } from "./automation-rows.js"
 import { readRunAuthority, storedAuthority } from "./run-authority.js"
-import { rootOf, type RunAuthority } from "../../execution/authority.js"
+import { ACTOR, rootOf, type RunAuthority } from "../../execution/authority.js"
 import { toolGrantSubject } from "../permissions/tool-grant.js"
 import {
   type RuleList,
@@ -126,15 +126,45 @@ export const makeApprovalPolicyStore = ({
     readonly authority: RunAuthority
   }) {
     const key = input.authority.owns.automation_id
-    const [row] = yield* sql<{ readonly state: RunAuthorityState }>`
-      SELECT ${runAuthorityState(sql, sql`r.metadata_json`, sql`r.run_id`, sql`r.session_id`)} AS state
+    const root = rootOf(input.authority.actor)
+    const validOwner =
+      root !== ACTOR.automation
+        ? sql`1`
+        : sql`EXISTS (
+        SELECT 1 FROM chat_runs AS origin JOIN scheduled_tasks AS job ON job.task_id = ${key}
+        WHERE origin.run_id = COALESCE(json_extract(r.authority_json, '$.delegation.chain[0]'), r.run_id)
+          AND json_extract(origin.authority_json, '$.actor.kind') = 'automation'
+          AND json_extract(origin.authority_json, '$.actor.automation_id') = job.task_id
+          AND json_extract(r.authority_json, '$.owns.automation_id') = job.task_id
+          AND json_extract(r.metadata_json, '$.run_policy.automation_id') = job.task_id
+          AND json_extract(r.metadata_json, '$.run_policy.automation_instruction_revision_id')
+            IS job.instruction_revision_id
+          AND json_extract(origin.metadata_json, '$.run_policy.automation_instruction_revision_id')
+            IS job.instruction_revision_id
+      )`
+    const [row] = yield* sql<{ readonly state: RunAuthorityState; readonly valid_owner: number }>`
+      SELECT ${runAuthorityState(sql, sql`r.metadata_json`, sql`r.run_id`, sql`r.session_id`)} AS state, ${validOwner} AS valid_owner
       FROM chat_runs r WHERE r.run_id = ${input.runId}`
     if (!row)
       return yield* new ApprovalPolicyError({ reason: "not_found", message: "Run not found" })
     const owner =
-      key !== null && ["automation", "task_worker"].includes(rootOf(input.authority.actor))
+      key !== null && (root === ACTOR.automation || root === ACTOR.taskWorker)
         ? yield* readWorkOwner(sql, key)
         : undefined
+    if (root === ACTOR.automation) {
+      const userJob =
+        owner?.kind === JOB_SUBJECT_KIND.automation && isUserAutomationPurpose(owner.purpose)
+      if (
+        !row.valid_owner ||
+        owner?.kind !== JOB_SUBJECT_KIND.automation ||
+        userJob !== (automationRuleList(input.authority) !== undefined)
+      )
+        return {
+          state: RUN_AUTHORITY_STATE.revoked,
+          mode: "read_only" as const,
+          currentScope: undefined
+        }
+    }
     const modes = yield* Effect.forEach(
       approvalSources(input.authority.approval.follows),
       sourceMode
@@ -521,7 +551,8 @@ export const makePermissionStore = ({
                   OR (json_extract(approval.payload_json, '$.approval_data.origin') = ${origin}
                     AND json_extract(approval.payload_json, '$.approval_data.reviewer') IS NOT 'user'))
                 AND approval.delivery_mode = 'pause' AND approval.kind = 'tool_approval'
-                AND approval.status = 'approved') AS approvals,
+                AND approval.status = 'approved'
+                AND json_extract(approval.resolution_json, '$.alternative') IS NULL) AS approvals,
             CASE WHEN ${browserSite} = 1 THEN
               (SELECT COUNT(*) FROM chat_runs AS session_run
                 JOIN approval_reviews AS review ON review.run_id = session_run.run_id

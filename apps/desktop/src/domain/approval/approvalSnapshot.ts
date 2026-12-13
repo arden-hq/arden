@@ -102,7 +102,3 @@ export function approvalFromRun(approval: RunApproval): ApprovalState {
     actions: approval.actions
   };
 }
-
-export function approvalAnsweredBy(approval: ApprovalState, address: ApprovalAddress): boolean {
-  return approval.toolId === address.toolId && approval.runId === address.runId;
-}

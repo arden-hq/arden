@@ -64,7 +64,7 @@ function runApprovalMutation(
   ) {
     throw new Error("This approval does not offer that decision.");
   }
-  const address = { runId: item.run_id, toolId: item.tool_call_id };
+  const address = { runId: item.run_id, toolId: item.tool_call_id, askedAt: item.at };
   const mutation =
     decision === RUN_APPROVAL_DECISION.allowForSpace
       ? () => respondToApprovalForSpaceAt(address)

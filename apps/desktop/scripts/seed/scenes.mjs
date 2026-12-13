@@ -1,4 +1,8 @@
 export const SCENES = {
+  mail: {
+    space: "Reading list",
+    message: "Draft a note to Mira asking if she can review the agenda on Friday."
+  },
   browser: {
     space: "Reading list",
     message: "Open the pricing page and hover over the Team plan."

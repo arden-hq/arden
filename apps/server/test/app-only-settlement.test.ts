@@ -212,6 +212,29 @@ it("a card only the Arden app can grant is granted from the desktop, not from th
         })
       })
 
+    const changeDraft = (secret: string, action: string) =>
+      server?.fetch("/sessions/shop/email-drafts", {
+        method: "POST",
+        headers: { "content-type": "application/json", [LOCAL_CAPABILITY_HEADER]: secret },
+        body: JSON.stringify({
+          ref: "mail~absent",
+          revision: 1,
+          action,
+          content: {
+            account: "owner@example.org",
+            to: "sam@example.org",
+            cc: "",
+            subject: "Lunch",
+            body: "Tomorrow?"
+          }
+        })
+      })
+    for (const action of ["edit", "save", "send", "discard"]) {
+      for (const secret of [access.cliCapability, access.phoneCapability])
+        expect((await changeDraft(secret, action))?.status).toBe(403)
+    }
+    expect((await changeDraft(access.capability, "edit"))?.status).toBe(409)
+
     expect((await fromPhone(shop, "pay", true)).state).toBe("rejected")
     expect(statusOf(databasePath, shop, "pay")).toEqual({ status: "pending" })
     expect((await fromPhone(shop, "pay-denied", false)).state).toBe("done")

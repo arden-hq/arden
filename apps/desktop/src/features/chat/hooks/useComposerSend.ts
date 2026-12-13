@@ -6,6 +6,8 @@ import { enqueueMessage } from "@/actions/queued-messages";
 import { sendMessage } from "@/actions/send-message";
 import { departComposer } from "@/features/chat/lib/sendMotion";
 import { steerMessage } from "@/actions/steering";
+import { showNotice } from "@/lib/toast/toast";
+import { flushMailEdits } from "@/domain/approval/mailBuffer";
 import { denyApprovalByReply } from "@/actions/approvals";
 import { parseBuiltinCommand, runBuiltinCommand } from "@/actions/builtins";
 import { useStore } from "@/stores";
@@ -121,7 +123,8 @@ export function useComposerSend({
       const settleDraft = snapshot.consumeComposerDraft(key, { text: "" });
       void denyApprovalByReply(reason, {
         runId: visibleApproval.runId,
-        toolId: visibleApproval.toolId
+        toolId: visibleApproval.toolId,
+        askedAt: visibleApproval.askedAt
       }).then((accepted) => {
         const answering = useQuestionStore.getState().answering;
         settleDraft(!accepted && answering?.sessionId !== snapshot.currentSessionId);
@@ -134,36 +137,63 @@ export function useComposerSend({
       patchComposerDraft(key, { text: "", replyTo: null, files: [] });
       return;
     }
-    const isRunning = snapshot.running;
-    const isQueueFull = snapshot.queuedMessages.length >= QUEUE_CAP;
-    if (isRunning && delivery === "queue" && isQueueFull) return;
-    const lands = !isRunning || delivery === "steer" || replyTo !== null;
-    const clientId = lands ? crypto.randomUUID() : undefined;
-    departComposer(inputRef.current, clientId);
-    patchComposerDraft(key, {
-      mode: "message",
-      text: "",
-      replyTo: null,
-      files: [],
-      images: []
-    });
-    if (sent.sentFrom === undefined) remember(reason);
-    if (snapshot.editingId) {
-      void sendMessage(text, { images, editDraft: draft, clientId });
-      return;
-    }
-    if (isRunning) {
-      void (delivery === "steer" || replyTo !== null
-        ? steerMessage(text, { ...sent, clientId, ...(replyTo === null ? {} : { replyTo }) })
-        : enqueueMessage(text, sent));
-      inputRef.current?.focus({ preventScroll: true });
-    } else {
-      void sendMessage(text, {
-        ...sent,
-        clientId,
-        ...(replyTo === null ? {} : { replyTo })
+    const deliver = () => {
+      const current = useStore.getState();
+      const isRunning = current.running;
+      const isQueueFull = current.queuedMessages.length >= QUEUE_CAP;
+      if (isRunning && delivery === "queue" && isQueueFull) return;
+      const lands = !isRunning || delivery === "steer" || replyTo !== null;
+      const clientId = lands ? crypto.randomUUID() : undefined;
+      departComposer(inputRef.current, clientId);
+      patchComposerDraft(key, {
+        mode: "message",
+        text: "",
+        replyTo: null,
+        files: [],
+        images: []
       });
-    }
+      if (sent.sentFrom === undefined) remember(reason);
+      if (snapshot.editingId) {
+        void sendMessage(text, { images, editDraft: draft, clientId });
+        return;
+      }
+      if (isRunning) {
+        void (delivery === "steer" || replyTo !== null
+          ? steerMessage(text, { ...sent, clientId, ...(replyTo === null ? {} : { replyTo }) })
+          : enqueueMessage(text, sent));
+        inputRef.current?.focus({ preventScroll: true });
+      } else {
+        void sendMessage(text, {
+          ...sent,
+          clientId,
+          ...(replyTo === null ? {} : { replyTo })
+        });
+      }
+    };
+    const saving = flushMailEdits(snapshot.currentSessionId);
+    if (!saving) return deliver();
+    void saving.then((saved) => {
+      if (!mounted.current) return;
+      const current = useStore.getState();
+      if (
+        current.currentSessionId !== snapshot.currentSessionId ||
+        current.editingId !== snapshot.editingId ||
+        current.visibleApproval !== snapshot.visibleApproval ||
+        selectComposerDraft(current) !== draft
+      )
+        return;
+      if (!saved) {
+        showNotice(
+          {
+            title: "Chat message paused",
+            detail: "Review the unsaved email edits or minimize the draft to continue chatting."
+          },
+          "pending-mail-edit"
+        );
+        return;
+      }
+      deliver();
+    });
   }
 
   async function attachFiles(source: FileList | File[] | { text: string } | null) {

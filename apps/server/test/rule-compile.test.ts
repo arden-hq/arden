@@ -48,6 +48,7 @@ it("passes an explicit decision into the compiler and holds the result to it", a
       seenUsers.push(input.user)
       return Effect.succeed({
         decision: "ask",
+        scope: "unconditional",
         rules: [
           {
             kind: "tool",
@@ -103,5 +104,69 @@ it("passes an explicit decision into the compiler and holds the result to it", a
   )
   expect(seenUsers[1]).toBe("ask before sending an email")
   expect(inferred.decision).toBe("ask")
-  expect(inferred.rules[0]?.decision).toBe("ask")
+  expect(inferred.rules.map(({ decision }) => decision)).toEqual(["ask"])
 })
+
+it.each([
+  ["conditional", "allow", "allow", []],
+  ["unclear", "never", "never", []],
+  ["unconditional", "never", "allow", []],
+  ["unconditional", "ask", "ask", ["email_send"]]
+] as const)(
+  "validates %s %s with suggested %s before preview",
+  async (scope, decision, action, expected) => {
+    const structured = partialService<StructuredCompletion["Service"]>("StructuredCompletion", {
+      run: () =>
+        Effect.succeed({
+          decision,
+          scope,
+          rules: [
+            {
+              kind: "tool",
+              decision: action,
+              tool: "email_send",
+              server: null,
+              command: null,
+              path: null,
+              access: null
+            }
+          ]
+        })
+    })
+    const result = await Effect.runPromise(
+      compileWords({
+        text: "Saving drafts",
+        role: "helper",
+        sessionId: null,
+        structured,
+        tools: [],
+        connectors: [],
+        subjects: (subject) =>
+          Effect.succeed(subject.kind === "tool" ? [{ ...subject, server: null }] : [])
+      })
+    )
+    expect(result.decision).toBe(decision)
+    expect(result.rules.map(({ wire }) => (wire.kind === "tool" ? wire.tool : undefined))).toEqual(
+      expected
+    )
+  }
+)
+
+it.each(["email_send", "email_reply", "email_forward", "session_send_message", "forward_message"])(
+  "supports all general rule decisions for %s",
+  async (tool) => {
+    const subject = { kind: "tool" as const, tool }
+    const { kept, dropped } = await Effect.runPromise(
+      checkCompiled(
+        [
+          { decision: "allow", wire: subject },
+          { decision: "ask", wire: subject },
+          { decision: "never", wire: subject }
+        ],
+        () => Effect.succeed([{ ...subject, server: null }])
+      )
+    )
+    expect(kept.map(({ decision }) => decision)).toEqual(["allow", "ask", "never"])
+    expect(dropped).toEqual([])
+  }
+)

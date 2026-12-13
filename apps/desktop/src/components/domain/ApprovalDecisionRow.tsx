@@ -21,6 +21,11 @@ export type ApprovalDecisionRowProps = {
   allowDisabled?: boolean | undefined;
   focusDecision?: ApprovalDecisionRowPropsFocusDecision | undefined;
   onDecision: (decision: ApprovalDecision, reason?: string) => void;
+  onAlternative?:
+    | ((
+        decision: Extract<ApprovalState["actions"]["alternative"], { kind: "offered" }>["decision"]
+      ) => void)
+    | undefined;
   shortcut?: string | readonly string[] | undefined;
   context?: ReactNode;
   children?: ReactNode;
@@ -61,6 +66,7 @@ function DecisionRow({
   allowDisabled = false,
   focusDecision,
   onDecision,
+  onAlternative,
   shortcut,
   context,
   children
@@ -97,6 +103,7 @@ function DecisionRow({
       onDecision={onDecision}
     />
   );
+  const alternative = approval?.actions.alternative;
   const reject = (
     <Button
       size="sm"
@@ -117,6 +124,16 @@ function DecisionRow({
             end={
               <>
                 {children}
+                {onAlternative && alternative?.kind === "offered" && canApprove && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={disabled || allowDisabled}
+                    onClick={() => onAlternative(alternative.decision)}
+                  >
+                    {alternative.label}
+                  </Button>
+                )}
                 {reject}
                 {grant}
                 {approve}

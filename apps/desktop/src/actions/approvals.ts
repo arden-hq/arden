@@ -1,3 +1,4 @@
+import { sameJson } from "@arden-hq/std/json";
 import { presentationGrant } from "@/domain/approval/approvalFields";
 import { appendError } from "@/actions/_shared";
 import { GooglePermissionIssue } from "@/domain/approval/googleConsent";
@@ -5,6 +6,7 @@ import type { JsonValue } from "@arden-hq/protocol";
 import {
   APPROVAL_ACTION_DECISION,
   APPROVAL_ALTERNATIVE,
+  APPROVAL_CARD_DETAIL,
   APPROVED_AS,
   ARGUMENT_EDITS,
   DECISION_ASKED,
@@ -16,7 +18,7 @@ import {
   type StandingGrant as ProtocolStandingGrant,
   type ToolResultInput
 } from "@arden-hq/protocol/chat";
-import { getChatHistoryApi, submitToolResult } from "@/api/chat";
+import { submitToolResult } from "@/api/chat";
 import { answerHere } from "@/actions/decisions";
 import { steerMessage } from "@/actions/steering";
 import { ApiError } from "@/api/core";
@@ -27,12 +29,15 @@ import { allowGoogleGrant } from "@/actions/googleGrant";
 import { approveWhenGranted, type GrantNeed } from "@/domain/approval/grantConsent";
 import { getState, type ApprovalState, type State } from "@/stores";
 import type { RunApproval } from "@arden-hq/protocol/runs";
-import { clearApprovalEditsDraft } from "@/domain/approval/approvalEdits";
 import {
-  approvalAnsweredBy,
-  approvalFromRun,
-  type ApprovalAddress
-} from "@/domain/approval/approvalSnapshot";
+  approvalKey,
+  getApprovalEditsDraft,
+  setApprovalEditsDraft,
+  setSubmission,
+  useApprovalSubmissions,
+  type CallArguments
+} from "@/domain/approval/approvalEdits";
+import { approvalFromRun, type ApprovalAddress } from "@/domain/approval/approvalSnapshot";
 import { userErrorText } from "@/lib/format/userErrorText";
 import {
   dropReview,
@@ -172,11 +177,17 @@ function reviewOf(approval: ApprovalState, resolution: ApprovalResolution): Revi
   };
 }
 
+type ApprovalTarget = ApprovalAddress & { readonly askedAt: string | null };
+
 async function submitApprovalResolution(
-  address: ApprovalAddress,
+  address: ApprovalTarget,
   resolution: ApprovalResolution
 ): Promise<void> {
   const pending = pendingDecisionAt(address);
+  const askedAt = address.askedAt;
+  const draft = getApprovalEditsDraft(address);
+  if (pending && askedAt !== pending.askedAt)
+    throw new Error("This request changed. Review it again.");
   if (pending) {
     const offersStanding = (decision: ApprovalDecision) =>
       pending.actions.standing.some((option) => option.decision === decision);
@@ -202,23 +213,35 @@ async function submitApprovalResolution(
       throw new Error("This approval does not offer that decision.");
     }
   }
-  if (resolution.approved && resolution.alternative === undefined) {
-    await approveWhenGranted(
-      presentationGrant(pending?.presentation) ?? resolution.need,
-      allowGoogleGrant
-    );
-  }
   const own = getState().pendingApprovals.some(
-    (approval) =>
-      approval.toolId === address.toolId &&
-      (approval.runId === null || approval.runId === address.runId)
+    (approval) => approvalKey(approval) === approvalKey(address)
   );
+  if (resolution.approved) {
+    const detail = pending?.actions.detail;
+    if (resolution.alternative === "draft") {
+      const account = detail?.kind === APPROVAL_CARD_DETAIL.mail ? detail.edit?.account : undefined;
+      if (!account) throw new Error("Save draft is no longer available.");
+      await allowGoogleGrant({ grant: "gmail_drafts", account });
+    } else {
+      await approveWhenGranted(
+        presentationGrant(pending?.presentation) ?? resolution.need,
+        allowGoogleGrant
+      );
+    }
+    const current = pendingDecisionAt(address);
+    if (
+      (pending &&
+        (!current || current.askedAt !== askedAt || !sameJson(pending.actions, current.actions))) ||
+      draft !== getApprovalEditsDraft(address)
+    )
+      throw new Error("This request changed. Review it again.");
+  }
   const decision = {
     address: {
       kind: "approval",
       runId: address.runId,
       toolId: address.toolId,
-      askedAt: pending?.askedAt ?? null
+      askedAt
     },
     sessionId: pending?.sessionId ?? null,
     attempt: crypto.randomUUID()
@@ -227,20 +250,9 @@ async function submitApprovalResolution(
   if (review !== undefined) holdReview(review);
   try {
     await answerHere(decision, async () => {
-      try {
-        await submitToolResult(toolResultInput(address, resolution, pending?.askedAt ?? null));
-      } catch (error) {
-        if (!(error instanceof ApiError) || !pending?.sessionId) throw error;
-        const { runtime } = await getChatHistoryApi({ sessionId: pending.sessionId, limit: 1 });
-        if (
-          runtime.pending_approvals.some(
-            (item) => item.run_id === address.runId && item.tool_id === address.toolId
-          )
-        )
-          throw error;
-      }
-      if (getState().pendingApprovals.some((approval) => approvalAnsweredBy(approval, address)))
-        clearApprovalEditsDraft(address.toolId);
+      await submitToolResult(toolResultInput(address, resolution, askedAt));
+      if (draft !== undefined && draft === getApprovalEditsDraft(address))
+        setApprovalEditsDraft(address, undefined);
     });
     if (resolution.attachFolderToSpace) {
       void refreshSpaces().catch(() => undefined);
@@ -258,7 +270,7 @@ async function submitApprovalResolution(
 }
 
 export async function respondToApprovalAt(
-  address: ApprovalAddress,
+  address: ApprovalTarget,
   approved: boolean,
   feedback = "",
   standing: StandingGrant = "none",
@@ -273,7 +285,7 @@ export async function respondToApprovalAt(
   });
 }
 
-export async function respondToApprovalForSpaceAt(address: ApprovalAddress): Promise<void> {
+export async function respondToApprovalForSpaceAt(address: ApprovalTarget): Promise<void> {
   await submitApprovalResolution(address, {
     approved: true,
     feedback: "",
@@ -282,121 +294,74 @@ export async function respondToApprovalForSpaceAt(address: ApprovalAddress): Pro
   });
 }
 
-export async function respondToApproval(
-  toolId: string,
-  approved: boolean,
-  feedback = "",
-  standing: StandingGrant = "none",
-  runIdHint: string | null = null
+export async function answerApprovalCard(
+  approval: ApprovalState,
+  decision: ApprovalDecision | typeof APPROVAL_ACTION_DECISION.saveDraft,
+  edits?: CallArguments
 ): Promise<void> {
-  const s = getState();
-  const approval = s.pendingApprovals.find(
-    (a) => a.toolId === toolId && (runIdHint === null || a.runId === runIdHint)
-  );
-  const runId = runIdHint ?? approval?.runId ?? s.currentRunId;
-  if (!runId) return;
+  const { runId, toolId, askedAt } = approval;
+  const key = approvalKey(approval);
+  if (useApprovalSubmissions.getState().get(key)?.kind === "busy") return;
+  setSubmission(approval, { kind: "busy" });
   try {
-    await respondToApprovalAt({ runId, toolId }, approved, feedback, standing);
+    if (runId === null || askedAt === null)
+      throw new Error("Reopen this chat to review the latest request.");
+    const address = { runId, toolId, askedAt };
+    const current = pendingDecisionAt(address);
+    if (!current || current.askedAt !== askedAt || !sameJson(approval.actions, current.actions))
+      throw new Error("This request changed. Review it again.");
+    const saving = decision === APPROVAL_ACTION_DECISION.saveDraft;
+    const approved = decision !== APPROVAL_DECISION.reject;
+    if (
+      approved &&
+      approval.actions.editable &&
+      !sameJson(edits ?? null, getApprovalEditsDraft(address) ?? null)
+    )
+      throw new Error("Your edits changed. Review them again.");
+    await submitApprovalResolution(address, {
+      approved,
+      feedback: "",
+      standing: saving ? "none" : standingGrantOf(decision),
+      attachFolderToSpace: decision === APPROVAL_DECISION.allowForSpace,
+      editedArguments: approved ? edits : undefined,
+      alternative: saving ? "draft" : undefined
+    });
+    setSubmission(approval, undefined);
   } catch (error) {
-    reportApprovalFailure(error);
-    return;
+    if (error instanceof GooglePermissionIssue) {
+      setSubmission(approval, undefined);
+      return;
+    }
+    const message =
+      error instanceof ApiError && error.status === 409
+        ? "This request changed. Your edits are still here. Review the latest request before trying again."
+        : userErrorText(error);
+    setSubmission(approval, { kind: "error", message });
+    if (!getState().pendingApprovals.some((candidate) => approvalKey(candidate) === key))
+      appendError(message);
   }
-}
-
-export async function respondToApprovalWithEdits(
-  toolId: string,
-  editedArguments: Readonly<Record<string, JsonValue>>,
-  runIdHint: string | null = null,
-  { standing = "none" }: { standing?: StandingGrant } = {}
-): Promise<void> {
-  const state = getState();
-  const approval = state.pendingApprovals.find(
-    (candidate) =>
-      candidate.toolId === toolId && (runIdHint === null || candidate.runId === runIdHint)
-  );
-  const runId = runIdHint ?? approval?.runId ?? state.currentRunId;
-  if (!runId) return;
-  try {
-    await submitApprovalResolution(
-      { runId, toolId },
-      {
-        approved: true,
-        feedback: "",
-        standing,
-        attachFolderToSpace: false,
-        editedArguments
-      }
-    );
-  } catch (error) {
-    reportApprovalFailure(error);
-  }
-}
-
-export async function respondToApprovalAsDraft(
-  toolId: string,
-  editedArguments: Readonly<Record<string, JsonValue>> | undefined,
-  runIdHint?: string
-): Promise<void> {
-  const state = getState();
-  const approval = state.pendingApprovals.find(
-    (candidate) =>
-      candidate.toolId === toolId && (runIdHint === null || candidate.runId === runIdHint)
-  );
-  const runId = runIdHint ?? approval?.runId ?? state.currentRunId;
-  if (!runId) return;
-  try {
-    await submitApprovalResolution(
-      { runId, toolId },
-      {
-        approved: true,
-        feedback: "",
-        standing: "none",
-        attachFolderToSpace: false,
-        editedArguments,
-        alternative: "draft"
-      }
-    );
-  } catch (error) {
-    reportApprovalFailure(error);
-  }
-}
-
-export async function respondToApprovalForSpace(toolId: string, runIdHint?: string): Promise<void> {
-  const state = getState();
-  const approval = state.pendingApprovals.find(
-    (candidate) =>
-      candidate.toolId === toolId && (runIdHint === null || candidate.runId === runIdHint)
-  );
-  const runId = runIdHint ?? approval?.runId ?? state.currentRunId;
-  if (!runId) return;
-  try {
-    await respondToApprovalForSpaceAt({ runId, toolId });
-  } catch (error) {
-    reportApprovalFailure(error);
-  }
-}
-
-function reportApprovalFailure(error: unknown): void {
-  if (error instanceof GooglePermissionIssue) return;
-  appendError(userErrorText(error));
 }
 
 class ReplyNotSent extends Error {}
 
-export function denyApprovalByReply(reason: string, address: ApprovalAddress): Promise<boolean> {
+export function denyApprovalByReply(
+  reason: string,
+  address: ApprovalAddress & { readonly askedAt: string }
+): Promise<boolean> {
   const pending = getState().pendingApprovals.find(
     (approval) => approval.runId === address.runId && approval.toolId === address.toolId
   );
-  const review: ReviewedApproval | undefined =
-    pending === undefined
-      ? undefined
-      : {
-          approval: pending,
-          choice: REVIEW_CHOICE.deny,
-          grant: REVIEW_ONCE,
-          edits: REVIEW_AS_ASKED
-        };
-  if (review !== undefined) holdReview(review);
+  if (!pending || pending.askedAt !== address.askedAt) {
+    appendError("This request changed. Review it again.");
+    return Promise.resolve(false);
+  }
+  const review: ReviewedApproval = {
+    approval: pending,
+    choice: REVIEW_CHOICE.deny,
+    grant: REVIEW_ONCE,
+    edits: REVIEW_AS_ASKED
+  };
+  holdReview(review);
   const sent = steerMessage(reason, { approvalReply: address });
   answerHere(
     {
@@ -404,7 +369,7 @@ export function denyApprovalByReply(reason: string, address: ApprovalAddress): P
         kind: "approval",
         runId: address.runId,
         toolId: address.toolId,
-        askedAt: pending?.askedAt ?? null
+        askedAt: address.askedAt
       },
       sessionId: pending?.sessionId ?? null,
       attempt: crypto.randomUUID()

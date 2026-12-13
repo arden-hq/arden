@@ -19,13 +19,7 @@ import {
 } from "@/components/layout/ApprovalCardParts";
 import { useStore, type ApprovalState } from "@/stores/index";
 import { useTimeTicker } from "@/hooks/useTimeTicker";
-import {
-  APPROVAL_DECISION,
-  respondToApproval,
-  respondToApprovalWithEdits,
-  standingGrantOf,
-  type StandingGrant
-} from "@/actions/approvals";
+import { APPROVAL_DECISION, answerApprovalCard } from "@/actions/approvals";
 import { APPROVAL_MODES, approvalModeOf } from "@/domain/approval/approvalModes";
 import {
   getApprovalEditsDraft,
@@ -93,10 +87,10 @@ export function AutomationApprovalCard({
   live: boolean;
   onDismissWith: Dismiss;
 }): React.JSX.Element {
-  const { toolId, presentation } = approval;
+  const { presentation } = approval;
   const { requested, fields } = automation;
   const [current, setCurrentState] = useState<CallArguments>(() => {
-    const saved = getApprovalEditsDraft(toolId);
+    const saved = getApprovalEditsDraft(approval);
     return saved === undefined ? requested : { ...requested, ...saved };
   });
   const [instructionsOpen, setInstructionsOpen] = useState(false);
@@ -113,7 +107,7 @@ export function AutomationApprovalCard({
   const setCurrent = (next: CallArguments) => {
     setCurrentState(next);
     setApprovalEditsDraft(
-      toolId,
+      approval,
       ROWS.some((row) => rowEdited(row, requested, next)) ? editablePatch(fields, next) : undefined
     );
   };
@@ -122,14 +116,6 @@ export function AutomationApprovalCard({
   const reset = (row: AutomationCardRow) => setCurrent(resetRow(row, requested, current));
   const field = (label: string) => presentation?.fields.find((f) => f.label === label)?.value;
 
-  const create = (standing: StandingGrant) =>
-    onDismissWith("approve", () =>
-      changes === 0
-        ? respondToApproval(toolId, true, "", standing, approval.runId)
-        : respondToApprovalWithEdits(toolId, editablePatch(fields, current), approval.runId, {
-            standing
-          })
-    );
   const name = typeof current["name"] === "string" ? current["name"] : "";
   const prompt = typeof current["prompt"] === "string" ? current["prompt"] : "";
   const destination = destinationOf(current);
@@ -387,11 +373,13 @@ export function AutomationApprovalCard({
           </ApprovalSections>
         }
         onDecision={(decision) => {
-          if (decision !== APPROVAL_DECISION.reject) create(standingGrantOf(decision));
-          else
-            onDismissWith("reject", () =>
-              respondToApproval(toolId, false, "", "none", approval.runId)
-            );
+          onDismissWith(decision === APPROVAL_DECISION.reject ? "reject" : "approve", () =>
+            answerApprovalCard(
+              approval,
+              decision,
+              changes === 0 ? undefined : editablePatch(fields, current)
+            )
+          );
         }}
       />
     </ApprovalFrame>

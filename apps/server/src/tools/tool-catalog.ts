@@ -232,14 +232,25 @@ const INPUT_SOURCES: Readonly<Record<string, ReadonlyArray<ToolInputSource>>> = 
   task_comment: taskKeySources,
   task_save_result: inputs(["task_ref", "space_board_read"]),
   task_move_here: inputs(["task_ref", "space_board_read"]),
+  email_compose: inputs(
+    ["draft_ref", "email_compose"],
+    ["reply_to_message_ref", "email_read", "email_thread_read"],
+    ["account_ref", "google_accounts_list"]
+  ),
   email_read: gmailMsgSources,
   email_reply: inputs(
+    ["draft_ref", "email_compose"],
     ["message_ref", "email_search", "email_thread_read"],
     ["attachments", "chat_files_list"]
   ),
   email_thread_read: inputs(["thread_ref", "email_search", "email_thread_search"]),
-  email_send: inputs(["account_ref", "google_accounts_list"], ["attachments", "chat_files_list"]),
+  email_send: inputs(
+    ["draft_ref", "email_compose"],
+    ["account_ref", "google_accounts_list"],
+    ["attachments", "chat_files_list"]
+  ),
   email_draft: inputs(
+    ["draft_ref", "email_compose"],
     ["account_ref", "google_accounts_list"],
     ["reply_to_message_ref", "email_search", "email_thread_read"],
     ["attachments", "chat_files_list"]

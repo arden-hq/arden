@@ -7,10 +7,10 @@ import { ChatMessage } from "../src/chat/message.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { DeferredToolCalls } from "../src/persistence/tools/deferred.js"
-import { ToolExecutionStore } from "../src/persistence/tools/store.js"
+import { ToolExecutionStore, type ApprovalEditsInput } from "../src/persistence/tools/store.js"
 import { ServerLifecycle, serverLifecycleLayer } from "../src/runtime/lifecycle.js"
 import { makeApprovalGate } from "../src/tools/approval-gate.js"
-import type { ServerApprovalEdits } from "../src/tools/approval-edits.js"
+import { makeApprovalEditor, type ServerApprovalEdits } from "../src/tools/approval-edits.js"
 import { DEFERRED_DECISION, DeferredCalls } from "../src/tools/deferred-calls.js"
 import { defineServerTool } from "../src/tools/define.js"
 import { ServerToolRegistry } from "../src/tools/registry.js"
@@ -49,10 +49,6 @@ const mailEdits: ServerApprovalEdits<typeof MailArgs.Type> = {
   }
 }
 
-const unused = (): never => {
-  throw new Error("not used by this test")
-}
-
 const makeRunContext = (sessionId: string, runId: string) =>
   serverRunContext({
     sessionId,
@@ -60,31 +56,90 @@ const makeRunContext = (sessionId: string, runId: string) =>
     policy: {
       budget_id: runId,
       budget_generation: 0,
-      execution: { mode: "worker", observe: false },
+      execution: { mode: "worker" },
       capabilities: ["all"],
       auto_approve: false,
       google_accounts: null,
       space: null
     },
-    approvalMode: "ask",
-    codeMode: {
-      call: unused,
-      changesState: () => false,
-      describe: () => undefined,
-      scriptFields: () => undefined
-    },
-    scriptHost: {
-      executionProfile: {
-        hash: "unused",
-        modes: { research: { changesState: false }, code: { changesState: true } }
-      },
-      agent: unused,
-      tool: unused,
-      changesState: () => false
-    }
+    approvalMode: "ask"
   })
 
 describe("editable deferred drafts", () => {
+  it.each(["pause", "deferred"])(
+    "accepts only an identical %s answer after the first edit wins",
+    async (delivery) => {
+      const editor = makeApprovalEditor(Schema.toStandardSchemaV1(MailArgs), mailEdits)
+      await withTempDatabase(
+        Effect.gen(function* () {
+          const sessions = yield* SessionStore
+          const chat = yield* ChatWriteStore
+          const tools = yield* ToolExecutionStore
+          const deferred = yield* DeferredToolCalls
+          const session = yield* sessions.create({ name: "Review" })
+          const started = yield* chat.start({
+            sessionId: session.sessionId,
+            clientId: "start",
+            requestHash: "review",
+            assistantMessageId: "answer",
+            message: {
+              message_id: "start",
+              client_id: "start",
+              role: ROLE.user,
+              content: "Review",
+              created_at: AT
+            }
+          })
+          if (started._tag !== "Started") return yield* Effect.die("Run did not start")
+          const id = { runId: started.runId, toolCallId: delivery }
+          const args = { recipient: "mia@example.org", subject: "Subject", body: "First draft" }
+          const call = {
+            ...id,
+            sessionId: session.sessionId,
+            toolName: "email_send",
+            arguments: args,
+            changesState: true
+          }
+          yield* tools.begin(call)
+          if (delivery === "deferred") {
+            yield* deferred.defer({
+              call: { ...call, data: undefined },
+              prompt: { preview: "Send email" }
+            })
+            yield* tools.complete(call, { content: "Waiting", preview: "Waiting", is_error: false })
+          } else yield* tools.pause(call, { reason: "approval", preview: "Send email" })
+          const submit = (body: string, alternative = false) => {
+            const edits: ApprovalEditsInput = {
+              patch: { body, subject: "Subject" },
+              apply: ({ requested, patch }) => editor.apply(requested, patch)
+            }
+            const answer = {
+              ...id,
+              approved: true,
+              edits,
+              ...(alternative
+                ? { alternative: { kind: "draft" as const, offeredBy: () => true } }
+                : {})
+            }
+            return delivery === "deferred"
+              ? deferred.decide({ ...answer, result: "" }).pipe(Effect.asVoid)
+              : tools.resolve(answer).pipe(Effect.asVoid)
+          }
+          yield* submit("First")
+          yield* submit("First")
+          expect((yield* Effect.flip(submit("Second"))).reason).toBe("conflict")
+          expect((yield* Effect.flip(submit("First", true))).reason).toBe("conflict")
+          if (delivery === "deferred") {
+            const waiting = yield* deferred.approvedUnrun()
+            expect(waiting.map((action) => action.edited?.arguments)).toEqual([
+              { ...args, body: "First" }
+            ])
+          }
+        })
+      )
+    }
+  )
+
   it("executes an approved deferred call with edited arguments and runs approvalDraft on draft alternative", async () => {
     const sent: Array<typeof MailArgs.Type> = []
     const drafted: Array<typeof MailArgs.Type> = []
@@ -204,13 +259,10 @@ describe("editable deferred drafts", () => {
               Layer.provide(Layer.succeed(DeferredToolCalls, deferredStore)),
               Layer.provide(lifecycleLayer),
               Layer.provide(
-                Layer.succeed(
-                  ChatMessage,
-                  partialService<ChatMessage["Service"]>("ChatMessage", {
-                    detachedRun: ({ sessionId, runId }) =>
-                      Effect.succeed(makeRunContext(sessionId, runId))
-                  })
-                )
+                Layer.mock(ChatMessage, {
+                  detachedRun: ({ sessionId, runId }) =>
+                    Effect.succeed(makeRunContext(sessionId, runId))
+                })
               ),
               Layer.provide(
                 Layer.succeed(
@@ -225,7 +277,7 @@ describe("editable deferred drafts", () => {
                             review: async () => ({ verdict: "ask", why: { kind: "failed" } }),
                             policy: gatePolicy("ask")
                           })
-                        })(run)
+                        })(serverRunContext(run))
                       )
                   })
                 )

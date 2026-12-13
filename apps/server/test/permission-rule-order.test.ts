@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest"
+import { APPROVAL_MODES } from "@arden-hq/protocol/permissions"
+import { call, tool } from "./authority-decide-kit.js"
+import { narrow } from "../src/execution/delegation.js"
 import { deriveAuthority, type AdmissionFacts } from "../src/execution/authority.js"
 import type { RunPolicy } from "../src/execution/policy.js"
 import {
@@ -8,6 +11,7 @@ import {
   pathDecision,
   ruleDecision,
   ruleListsOf,
+  stricterRules,
   type RunRules
 } from "../src/execution/rules.js"
 import type {
@@ -21,7 +25,7 @@ import { decide, type CallFacts, type ToolFacts } from "../src/execution/decide.
 const policy = (spaceId: string | null): RunPolicy => ({
   budget_id: "budget",
   budget_generation: 0,
-  execution: { mode: "inline", observe: false },
+  execution: { mode: "inline" },
   capabilities: ["all"],
   auto_approve: false,
   google_accounts: null,
@@ -88,6 +92,82 @@ describe("which lists a run reads", () => {
   })
 })
 
+it("applies the strictest matching rule across scopes, modes, delegation and one-time approvals", () => {
+  const job = automation("user_automation", "lab")
+  const delegate = (mode: "work" | "research" | "code", parent = job) =>
+    narrow(parent, {
+      mode,
+      sessionId: mode,
+      parentRunId: "parent",
+      workspaceRoot: null,
+      taskItemId: null
+    })
+  const local = { kind: "automation", automationId: "auto" } as const
+  const target = tool("browser_act", { action: "write", default_approval: "ask" })
+  const options = [undefined, "allow", "ask", "never"] as const
+  const matches = matchesTool({ tool: "browser_act", server: null, site: undefined })
+  for (const parent of [
+    job,
+    delegate("work"),
+    delegate("work", delegate("work")),
+    delegate("research"),
+    delegate("code")
+  ]) {
+    expect(ruleListsOf(parent)).toEqual([local, LAB, GLOBAL])
+    const available = parent.actor.kind !== "agent" || parent.actor.mode === "work"
+    for (const global of options)
+      for (const space of options)
+        for (const own of options) {
+          const rules = [
+            ...(global === undefined ? [] : [rule(GLOBAL, global)]),
+            ...(space === undefined ? [] : [rule(LAB, space)]),
+            ...(own === undefined ? [] : [rule(local, own)])
+          ]
+          const strongest = (["never", "ask", "allow"] as const).find((key) =>
+            [global, space, own].includes(key)
+          )
+          const read = { own: LAB, automation: local, rules }
+          const decision = ruleDecision(read, matches)
+          expect(decision).toBe(strongest)
+          expect(ruleDecision({ ...read, rules: [...rules].reverse() }, matches)).toBe(strongest)
+          for (const mode of APPROVAL_MODES)
+            for (const approved of [false, true]) {
+              const verdict = decide(
+                parent,
+                { mode, state: "active", rule: decision },
+                call(target, { available, approved })
+              )
+              const blocked = mode === "read_only" || !available || strongest === "never"
+              const allowed =
+                approved || strongest === "allow" || (strongest === undefined && mode === "allow")
+              const permitted = allowed ? "allow" : "ask"
+              expect(verdict.kind).toBe(blocked ? "deny" : permitted)
+            }
+        }
+  }
+  expect(ruleListsOf(delegate("work", automation("system", null)))).toEqual([
+    { kind: "system" },
+    GLOBAL
+  ])
+})
+
+it("honors an explicit Ask for local records during a run and leaves final bookkeeping alone", () => {
+  const record = call(tool("email_compose", { action: "write", effect: "run_record" }))
+  const chat = admitted({})
+  for (const mode of APPROVAL_MODES) {
+    const live = { mode, state: "active", rule: "ask" } as const
+    expect(decide(chat, live, record)).toMatchObject({
+      kind: "ask",
+      reason: "override",
+      presentation: { helper: false, delivery: "pause" }
+    })
+    expect(decide(chat, live, { ...record, approved: true }).kind).toBe("allow")
+    expect(decide(chat, { ...live, rule: undefined }, record).kind).toBe("allow")
+    expect(decide(chat, { ...live, rule: "never" }, record).kind).toBe("deny")
+    expect(decide(chat, { ...live, state: "settling" }, record).kind).toBe("allow")
+  }
+})
+
 describe("the order the rules decide in", () => {
   it.each([
     [
@@ -97,10 +177,10 @@ describe("the order the rules decide in", () => {
       "ask"
     ],
     [
-      "a Space allow beats a global ask inside the Space",
+      "a global ask still asks inside a Space with an allow",
       LAB,
       [rule(GLOBAL, "ask"), rule(LAB, "allow")],
-      "allow"
+      "ask"
     ],
     [
       "a global never is a floor no Space allow lifts",
@@ -170,6 +250,17 @@ describe("the order the rules decide in", () => {
 })
 
 describe("a host command", () => {
+  it("reports a global ask even for a specifically allowed command", () => {
+    const allow: PermissionRule = {
+      ...rule(LAB, "allow"),
+      subject: { kind: "command", executable: "/usr/bin/git", argumentPrefix: ["status"] }
+    }
+    const ask: PermissionRule = { ...rule(GLOBAL, "ask"), subject: { kind: "host_commands" } }
+    expect(stricterRules({ own: LAB, rules: [allow, ask] }, false)).toEqual([
+      { rule_id: allow.id, by: ask.id }
+    ])
+  })
+
   it.each([
     [
       "host ask with a command allow",
@@ -342,6 +433,19 @@ describe("a path rule", () => {
       access,
       foldCase
     )
+
+  it("shows the same folder override as the disk enforces", () => {
+    const block = pathRule(GLOBAL, "never", "/Users/me/Documents", "read")
+    const folder = "/Users/me/documents/work"
+    const allow = pathRule(LAB, "allow", folder, "change")
+    const rules = [allow, block]
+    for (const foldCase of [false, true]) {
+      expect(decides(rules, folder, "change", foldCase)).toBe(foldCase ? "never" : "allow")
+      expect(stricterRules({ own: LAB, rules }, foldCase)).toEqual(
+        foldCase ? [{ rule_id: allow.id, by: block.id }] : []
+      )
+    }
+  })
 
   it("never in any list wins over an allow, a deeper one too", () => {
     const rules = [

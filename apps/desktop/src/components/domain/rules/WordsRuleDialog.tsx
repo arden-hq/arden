@@ -1,4 +1,8 @@
-import { WORDS_RULE_REPLACES } from "@arden-hq/protocol/permissions";
+import {
+  guidanceDetail,
+  RULE_DECISION_WORD,
+  WORDS_RULE_REPLACES
+} from "@arden-hq/protocol/permissions";
 import { useState, type FormEvent } from "react";
 import { useMutationState } from "@/hooks/useMutationState";
 import type {
@@ -6,8 +10,9 @@ import type {
   PermissionRuleList,
   PermissionWordsCompiled
 } from "@arden-hq/protocol/permissions";
-import { RULE_DECISION_WORD } from "@arden-hq/protocol/permissions";
 import { compileRuleWords, saveWordsRule } from "@/api/permissions";
+import { Stack } from "@/components/layout/Layout";
+import { Text } from "@/components/layout/Text";
 import { InlineError } from "@/components/ui/InlineError";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
@@ -75,8 +80,13 @@ export function WordsRuleDialog({
             <Button variant="quiet" onClick={onClose}>
               Cancel
             </Button>
-            <Button variant="primary" type="submit" form="words-rule" disabled={busy}>
-              Read
+            <Button
+              variant="primary"
+              type="submit"
+              form="words-rule"
+              disabled={busy || text.trim() === ""}
+            >
+              Preview rule
             </Button>
           </>
         ) : (
@@ -85,7 +95,7 @@ export function WordsRuleDialog({
               Edit words
             </Button>
             <Button variant="primary" disabled={busy} onClick={() => void save()}>
-              Save rule
+              {compiled.rules.length === 0 ? "Save guidance" : "Save rule"}
             </Button>
           </>
         )
@@ -102,32 +112,42 @@ export function WordsRuleDialog({
           <Input
             autoFocus
             aria-label="Rule in your words"
-            placeholder="Sending an email"
+            placeholder="Ask before sending email"
+            maxLength={2000}
+            disabled={busy}
             value={text}
             error={error ?? undefined}
             onChange={(event) => setText(event.target.value)}
           />
         </form>
       ) : (
-        <div className="grid gap-3">
+        <Stack gap="sm">
+          <Text size="body" tone="ink">
+            {text.trim()}
+          </Text>
           {error !== null && <InlineError>{error}</InlineError>}
-          <div className="row-list" role="list" aria-label="What Arden will hold to">
-            {compiled.rules.map((rule, index) => (
-              <p
-                key={index}
-                className="text-fixed-label leading-[calc(1.25/0.875)]"
-                role="listitem"
-              >
-                {RULE_DECISION_WORD[rule.decision]}: {ruleText(ruleSentence(rule.shown))}
-              </p>
-            ))}
-            {compiled.dropped.map((reason) => (
-              <p key={reason} className="text-fixed-metadata leading-[calc(1/0.75)] text-muted">
-                Not a rule: {reason}
-              </p>
-            ))}
-          </div>
-        </div>
+          {compiled.rules.length > 0 ? (
+            <Stack gap="sm">
+              <Text size="meta" tone="muted">
+                Applies in every mode. Stricter rules still win.
+              </Text>
+              {compiled.rules.map((rule) => (
+                <Text key={JSON.stringify(rule.subject)} size="label" tone="ink">
+                  {RULE_DECISION_WORD[rule.decision]} {ruleText(ruleSentence(rule.shown))}
+                </Text>
+              ))}
+            </Stack>
+          ) : (
+            <Text size="detail" tone="muted">
+              {guidanceDetail(compiled.decision)}
+            </Text>
+          )}
+          {compiled.dropped.map((reason) => (
+            <Text key={reason} size="meta" tone="bad">
+              {reason}
+            </Text>
+          ))}
+        </Stack>
       )}
     </Dialog>
   );

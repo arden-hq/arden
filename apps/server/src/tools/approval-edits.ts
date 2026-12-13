@@ -16,7 +16,7 @@ export interface ApprovalEditLine {
 }
 
 export interface ServerApprovalEdits<I> {
-  readonly fields: ReadonlyArray<string>
+  readonly fields: ReadonlyArray<string> | ((requested: JsonObject) => ReadonlyArray<string>)
   readonly check?: (input: I) => string | undefined
   readonly describe: (requested: I, edited: I) => ReadonlyArray<ApprovalEditLine>
 }
@@ -33,12 +33,13 @@ export const makeApprovalEditor = <S extends StandardSchemaV1>(
   edits: ServerApprovalEdits<StandardSchemaV1.InferOutput<S>>
 ): ApprovalEditor => ({
   apply: (requested, patch) => {
-    const foreign = Object.keys(patch).filter((key) => !edits.fields.includes(key))
+    const fields = typeof edits.fields === "function" ? edits.fields(requested) : edits.fields
+    const foreign = Object.keys(patch).filter((key) => !fields.includes(key))
     if (foreign.length > 0) {
       return { _tag: "Refused", reason: `The card cannot change ${foreign.join(", ")}` }
     }
     const kept = Object.fromEntries(
-      Object.entries(requested).filter(([key]) => !edits.fields.includes(key))
+      Object.entries(requested).filter(([key]) => !fields.includes(key))
     )
     const merged: JsonObject = { ...kept, ...patch }
     if (sameJson(merged, requested)) return { _tag: "Unchanged" }
@@ -66,8 +67,9 @@ export const executeEdited = async <S extends StandardSchemaV1, RunCtx>(
   if (edited === undefined) return definition.execute(input, ctx)
   const edits = definition.approvalEdits
   if (edits === undefined) throw refused("This tool takes no edits on its approval card")
+  const fields = typeof edits.fields === "function" ? edits.fields(edited.requested) : edits.fields
   const changed = changedKeys(edited.requested, edited.arguments).filter(
-    (key) => !edits.fields.includes(key)
+    (key) => !fields.includes(key)
   )
   if (changed.length > 0) throw refused(`The card cannot change ${changed.join(", ")}`)
   const requested = decodeSync(definition.parameters, edited.requested)

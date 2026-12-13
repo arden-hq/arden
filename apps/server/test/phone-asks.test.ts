@@ -73,6 +73,35 @@ it("the phone is offered no card only the Arden app can answer", () => {
   ])
 })
 
+it("shows the recipients and full message before approving email on a phone", () => {
+  const item = approval("send", "email_send")
+  const detail = {
+    kind: "mail" as const,
+    from: "team@example.org",
+    to: ["sam@example.org"],
+    cc: ["lee@example.org"],
+    subject: "Lunch",
+    body: "Today?\nNoon?",
+    edit: null
+  }
+  const asks = mobileAsks({
+    questions: [],
+    approvals: [{ ...item, actions: { ...item.actions, detail } }],
+    places: new Map(),
+    spaceNames: new Map(),
+    displayOf: () => undefined
+  })
+  expect(asks).toMatchObject([
+    {
+      kind: "approval",
+      change: {
+        kind: "summary",
+        text: "From: team@example.org\nTo: sam@example.org\nCc: lee@example.org\nSubject: Lunch\n\nToday?\nNoon?"
+      }
+    }
+  ])
+})
+
 const engine = (answer: { readonly status: number; readonly body: unknown }) => {
   const requests: Array<{
     readonly method: string

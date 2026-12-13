@@ -136,8 +136,17 @@ function decodeStoredPendingSteers(value: unknown): PendingSteer[] | undefined {
       return undefined;
     let approvalReply: PendingSteer["approvalReply"] | undefined;
     if (approvalRaw === null) approvalReply = null;
-    else if (isRecord(approvalRaw) && str(approvalRaw.runId) && str(approvalRaw.toolId))
-      approvalReply = { runId: approvalRaw.runId, toolId: approvalRaw.toolId };
+    else if (
+      isRecord(approvalRaw) &&
+      str(approvalRaw.runId) &&
+      str(approvalRaw.toolId) &&
+      str(approvalRaw.askedAt)
+    )
+      approvalReply = {
+        runId: approvalRaw.runId,
+        toolId: approvalRaw.toolId,
+        askedAt: approvalRaw.askedAt
+      };
     if (approvalReply === undefined || !Array.isArray(rawImages)) return undefined;
     const images = rawImages.filter(
       (img): img is UiMessageImage =>

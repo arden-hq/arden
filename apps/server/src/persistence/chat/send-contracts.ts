@@ -26,7 +26,11 @@ export interface ChatMessageFields {
   readonly message: string
   readonly images?: ReadonlyArray<ChatImageInput>
   readonly replyTo?: ChatReplyContext | ReadonlyArray<ChatReplyContext>
-  readonly approvalReply?: { readonly runId: string; readonly toolId: string }
+  readonly approvalReply?: {
+    readonly runId: string
+    readonly toolId: string
+    readonly askedAt: string
+  }
   readonly approvalMode?: ChatApprovalMode
   readonly sentFrom?: ChatSentFrom
   readonly capture?: ChatCaptureVia

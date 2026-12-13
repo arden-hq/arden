@@ -284,6 +284,23 @@ export const seedFullSizeDatabase = (filename: string, options: SeedOptions = {}
          CASE WHEN (r.idx + c.n) % 7 = 1 THEN 'local_files' ELSE 'none' END
        FROM runs AS r JOIN nums AS c ON c.n < 1 + (r.idx * 13 + 5) % 20`,
 
+      `INSERT INTO tool_calls (run_id, session_id, tool_call_id, tool_name, arguments_json, changes_state,
+         status, result_json, started_at, ended_at, effect)
+       SELECT run_id, session_id, 'compose-' || idx, 'email_compose', '{"body":"Draft"}', 1,
+         'completed', '{"is_error":false,"content":"Draft ready"}', ${at("start_s + 21")}, ${at("start_s + 22")}, 'run_record'
+       FROM runs WHERE status='completed' AND kind IN ('user','agent','fork')`,
+      `INSERT INTO mail_compositions (ref, run_id, session_id, tool_call_id, content_json, state, updated_at)
+       SELECT 'mail~' || ${pad(8, "idx")}, run_id, session_id, 'compose-' || idx,
+         json_object('account', '', 'to', 'a@example.org', 'cc', '', 'subject', 'Agenda', 'body', ${fillerText(1200)}),
+         CASE WHEN kind = 'user' AND k <> 30 THEN 'sent' ELSE 'draft' END, ${at("start_s + 22")}
+       FROM runs WHERE status='completed' AND kind IN ('user','agent','fork')`,
+      `INSERT INTO mail_composition_viewers (viewer_session_id, composition_id)
+       SELECT session_id, id FROM mail_compositions`,
+      `INSERT INTO mail_composition_viewers (viewer_session_id, composition_id)
+       SELECT p.session_id, d.id FROM runs AS r
+       JOIN runs AS p ON p.idx = r.parent_idx JOIN mail_compositions AS d ON r.run_id = d.run_id
+       WHERE r.kind='agent'`,
+
       `INSERT INTO automation_runs (id, task_id, automation_ref, origin, purpose, context_mode, claim_count,
          disposition, chat_run_id, chat_session_id, started_at, ended_at, status, result, error, outcome)
        SELECT a.n + 1, ${automationId(automationTask("a.n"))}, 'ref-auto-' || ${pad(2, automationTask("a.n"))},

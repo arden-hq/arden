@@ -412,17 +412,16 @@ export const saveRuleInTransaction = Effect.fn("SqlitePermissionRules.saveInTran
     const sourceCall = source.kind === RULE_SOURCE.card ? source.toolCallId : null
     const sourceQuestion = source.kind === RULE_SOURCE.offer ? source.questionId : null
     const now = DateTime.formatIso(yield* DateTime.now)
+    const from = input.fromRuleId ?? null
     const [held] = yield* sql<RuleRow>`SELECT ${sql.unsafe(COLUMNS)} FROM permission_rules
       WHERE list_kind = ${key.list_kind} AND space_id IS ${key.space_id}
         AND automation_id IS ${key.automation_id} AND subject_kind = ${key.subject_kind}
         AND tool_name IS ${key.tool_name} AND executable_path IS ${key.executable_path}
         AND argument_prefix_json IS ${key.argument_prefix_json} AND words IS ${key.words}
         AND origin IS ${key.origin} AND path IS ${key.path} AND access IS ${key.access}
-        AND key_id IS ${key.key_id}
+        AND key_id IS ${key.key_id} AND from_rule_id IS ${from}
         AND (subject_kind != 'connector' OR server_name IS ${key.server_name})`
-    const from = input.fromRuleId ?? null
-    if (held !== undefined && (held.decision === input.decision || from !== null))
-      return yield* ruleFromRow(held)
+    if (held !== undefined && held.decision === input.decision) return yield* ruleFromRow(held)
     const [row] =
       held === undefined
         ? yield* sql<RuleRow>`INSERT INTO permission_rules (
@@ -504,6 +503,7 @@ const changeRuleInTransaction = Effect.fn("SqlitePermissionRules.changeInTransac
     const saved = yield* saveRuleInTransaction(sql, {
       subject: held.subject,
       list: held.list,
+      ...(held.fromRuleId === null ? {} : { fromRuleId: held.fromRuleId }),
       decision: input.decision,
       source: input.source
     })

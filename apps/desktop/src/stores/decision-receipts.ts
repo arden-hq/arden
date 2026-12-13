@@ -96,7 +96,7 @@ export function liveAskOf(event: ServerEvent): DecisionAddress | undefined {
     return approvalAddress({
       runId: event.run_id ?? null,
       toolId: event.tool_id,
-      askedAt: null
+      askedAt: event.asked.kind === "recorded" ? event.asked.at : null
     });
   if (event.type === "connection_needed")
     return connectionAddress({

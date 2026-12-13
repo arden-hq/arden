@@ -33,10 +33,24 @@ const tasks = { ...(await import("@/stores/tasks")) };
 const navigation = { ...(await import("@/actions/navigation")) };
 const inboxView = { ...(await import("@/actions/inbox-view")) };
 const posts: Array<Promise<void>> = [];
+const posted: Array<Parameters<typeof chatApi.submitToolResult>[0]> = [];
+const grants: unknown[] = [];
+let grantWait: Promise<void> | undefined;
+const googleGrant = { ...(await import("@/actions/googleGrant")) };
+void mock.module("@/actions/googleGrant", () => ({
+  ...googleGrant,
+  allowGoogleGrant: async (need: unknown) => {
+    grants.push(need);
+    await grantWait;
+  }
+}));
 void mock.module("@/api/chat", () => ({
   ...chatApi,
   getChatHistoryApi: () => Promise.reject(new Error("no read held")),
-  submitToolResult: () => posts.shift() ?? Promise.resolve(),
+  submitToolResult: (input: Parameters<typeof chatApi.submitToolResult>[0]) => {
+    posted.push(input);
+    return posts.shift() ?? Promise.resolve();
+  },
   submitConnectionResultApi: async () => {}
 }));
 void mock.module("@/actions/inbox-view", () => ({ ...inboxView, fetchInbox: async () => true }));
@@ -46,12 +60,17 @@ void mock.module("@/actions/navigation", () => ({
 }));
 void mock.module("@/stores/tasks", () => ({ ...tasks, refreshTasks: async () => {} }));
 afterAll(() => {
+  void mock.module("@/actions/googleGrant", () => googleGrant);
   void mock.module("@/api/chat", () => chatApi);
   void mock.module("@/actions/inbox-view", () => inboxView);
   void mock.module("@/actions/navigation", () => navigation);
   void mock.module("@/stores/tasks", () => tasks);
 });
-const { respondToApprovalAt } = await import("@/actions/approvals");
+const { respondToApprovalAt, answerApprovalCard } = await import("@/actions/approvals");
+const { ApiError } = await import("@/api/core");
+const { approvalKey, getApprovalEditsDraft, setApprovalEditsDraft, useApprovalSubmissions } =
+  await import("@/domain/approval/approvalEdits");
+const { reviewKey, useReviewedApprovals } = await import("@/stores/reviewed-approvals");
 
 const sessionId = "owner-chat";
 const route = {
@@ -124,11 +143,14 @@ function openChat(server: ReadonlyArray<RuntimeApprovalSnapshot> = []) {
   const reduce = createSessionSyncReducer<SessionDocumentContent, FramedChatProjectionEvent>({
     applyEvents: applySessionDocumentEvents
   });
-  let state = reduce(createSessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>({ sessionId }), {
-    type: "observer_acquired",
-    sessionId,
-    initialMode: "cold"
-  }).state;
+  let state = reduce(
+    createSessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>({ sessionId }),
+    {
+      type: "observer_acquired",
+      sessionId,
+      initialMode: "cold"
+    }
+  ).state;
   let sequence = 0;
   const receiveSnapshot = (
     pendingApprovals: ReadonlyArray<RuntimeApprovalSnapshot>,
@@ -162,7 +184,13 @@ function openChat(server: ReadonlyArray<RuntimeApprovalSnapshot> = []) {
     send(payload: ChatProjectionEvent) {
       const event = createSessionStreamEvent({
         sessionId,
-        event: { ...payload, session_id: sessionId, seq: ++sequence, timestamp: sequence, replay: false }
+        event: {
+          ...payload,
+          session_id: sessionId,
+          seq: ++sequence,
+          timestamp: sequence,
+          replay: false
+        }
       });
       const previous = state;
       state = reduce(previous, {
@@ -186,7 +214,11 @@ function openChat(server: ReadonlyArray<RuntimeApprovalSnapshot> = []) {
     },
     closeAndReopen({ server }: { server: ReadonlyArray<RuntimeApprovalSnapshot> }) {
       const closed = reduce(state, { type: "observer_released", sessionId }).state;
-      state = reduce(closed, { type: "observer_acquired", sessionId, initialMode: "incremental" }).state;
+      state = reduce(closed, {
+        type: "observer_acquired",
+        sessionId,
+        initialMode: "incremental"
+      }).state;
       getState().setCurrentSession("another-chat");
       getState().setCurrentSession(sessionId);
       materializeSessionSyncState(state);
@@ -201,7 +233,11 @@ function openChat(server: ReadonlyArray<RuntimeApprovalSnapshot> = []) {
       connections?: ReadonlyArray<RuntimeConnectionSnapshot>;
     }) {
       const closed = reduce(state, { type: "observer_released", sessionId }).state;
-      state = reduce(closed, { type: "observer_acquired", sessionId, initialMode: "incremental" }).state;
+      state = reduce(closed, {
+        type: "observer_acquired",
+        sessionId,
+        initialMode: "incremental"
+      }).state;
       sequence += 1;
       receiveSnapshot(server, connections);
     }
@@ -213,6 +249,9 @@ async function inChat(
   { server = [] }: { server?: ReadonlyArray<RuntimeApprovalSnapshot> } = {}
 ): Promise<void> {
   GlobalRegistrator.register({ url: "http://localhost" });
+  posted.length = 0;
+  grants.length = 0;
+  grantWait = undefined;
   const saved = getState();
   try {
     await body(openChat(server));
@@ -295,6 +334,38 @@ const deferredConnection: ChatProjectionEvent = {
 
 const cardKeys = () =>
   getState().pendingApprovals.map((card) => [card.runId, card.toolId, card.source]);
+
+test("a competing answer keeps my unsent edits and never marks them as reviewed", async () => {
+  const mail = {
+    ...deferredCard,
+    tool_id: "edit-conflict",
+    tool_name: "email_send",
+    actions: { ...deferredCard.actions, editable: true }
+  };
+  await inChat(
+    async () => {
+      const edits = { subject: "Status", body: "My unsent text" };
+      const approval = getState().pendingApprovals[0];
+      if (!approval) throw new Error("Missing mail card");
+      setApprovalEditsDraft(approval, edits);
+      posts.push(Promise.reject(new ApiError({ status: 409, text: "Conflicting resolution" })));
+      await answerApprovalCard(approval, "approve", edits);
+      expect(useApprovalSubmissions.getState().get(approvalKey(approval))).toMatchObject({
+        kind: "error",
+        message: expect.stringContaining("Your edits")
+      });
+      expect(posts).toHaveLength(0);
+      expect(getApprovalEditsDraft(approval)).toEqual(edits);
+      expect(useReviewedApprovals.getState().byTool.has(reviewKey(approval))).toBe(false);
+      expect(
+        getState().decisionReceipts.some(
+          (receipt) => receipt.address.toolId === mail.tool_id && receipt.state === "answered"
+        )
+      ).toBe(false);
+    },
+    { server: [mail] }
+  );
+});
 
 test("a card another chat sent stays after the chat is opened again", async () => {
   await inChat((chat) => {
@@ -392,10 +463,26 @@ const declined: ChatProjectionEvent = {
   decision_route: route
 };
 
+test("an older inbox decision cannot answer a replacement card", async () => {
+  await inChat(async (chat) => {
+    const at = "2026-12-13T05:04:03.000Z";
+    chat.send({ ...deferredAsk, asked: { kind: "recorded", at } });
+    const address = {
+      runId: "automation-run",
+      toolId: "write",
+      askedAt: "2026-12-13T04:03:02.000Z"
+    };
+    await expect(respondToApprovalAt(address, true)).rejects.toThrow("This request changed");
+    expect(getState().pendingApprovals.map((item) => item.askedAt)).toEqual([at]);
+    await respondToApprovalAt({ ...address, askedAt: at }, false);
+    expect(getState().pendingApprovals).toEqual([]);
+  });
+});
+
 test("a sent card declined here stays gone when the chat redraws before the Mac says it was answered", async () => {
   await inChat(async (chat) => {
     chat.send(deferredAsk);
-    await respondToApprovalAt({ runId: "automation-run", toolId: "write" }, false);
+    await respondToApprovalAt({ runId: "automation-run", toolId: "write", askedAt: null }, false);
     expect(getState().pendingApprovals).toEqual([]);
     chat.send(answerRetry);
     expect(getState().pendingApprovals).toEqual([]);
@@ -404,7 +491,10 @@ test("a sent card declined here stays gone when the chat redraws before the Mac 
   });
   await inChat(
     async (chat) => {
-      await respondToApprovalAt({ runId: "automation-run", toolId: "write" }, false);
+      await respondToApprovalAt(
+        { runId: "automation-run", toolId: "write", askedAt: deferredCard.requested_at },
+        false
+      );
       expect(getState().pendingApprovals).toEqual([]);
       chat.send(answerRetry);
       expect(getState().pendingApprovals).toEqual([]);
@@ -416,7 +506,7 @@ test("a sent card declined here stays gone when the chat redraws before the Mac 
 test("a card asked again after the Mac said the first was answered shows", async () => {
   await inChat(async (chat) => {
     chat.send(deferredAsk);
-    await respondToApprovalAt({ runId: "automation-run", toolId: "write" }, false);
+    await respondToApprovalAt({ runId: "automation-run", toolId: "write", askedAt: null }, false);
     chat.send(declined);
     chat.send(deferredAsk);
     expect(cardKeys()).toEqual([["automation-run", "write", "deferred"]]);
@@ -434,7 +524,7 @@ function heldPost() {
   return settle;
 }
 
-const address = { runId: "automation-run", toolId: "write" };
+const address = { runId: "automation-run", toolId: "write", askedAt: null };
 
 test("a failed answer leaves the card, and a second answer that succeeds removes it", async () => {
   await inChat(async (chat) => {
@@ -484,4 +574,181 @@ test("a nested agent's live card stays while the viewing chat's own run starts a
     chat.reopen();
     expect(nestedShown()).toEqual([["child-run", "verify_outcome", "child-chat"]]);
   });
+});
+
+const mailApproval = (id: string): RuntimeApprovalSnapshot => ({
+  ...deferredCard,
+  tool_id: id,
+  tool_name: "email_send",
+  actions: {
+    ...defaultActions,
+    editable: true,
+    primary: { label: "Send", decision: "approve" },
+    alternative: { kind: "offered", decision: "save_draft", label: "Save draft" },
+    detail: {
+      kind: "mail",
+      from: "me@example.org",
+      to: ["mira@example.org"],
+      cc: [],
+      subject: "Subject",
+      body: "Body",
+      edit: {
+        fields: ["subject", "body"],
+        account: "me@example.org",
+        body_key: "body",
+        subject: "Subject",
+        body: "Body",
+        omit_attachments: []
+      }
+    }
+  }
+});
+
+const selected = () => {
+  const approval = getState().pendingApprovals[0];
+  if (!approval) throw new Error("Expected a pending approval");
+  return approval;
+};
+
+test("an edit stays with the exact run, tool and question when a call ID repeats", async () => {
+  const first = mailApproval("repeat");
+  const replacement = { ...first, requested_at: "2026-11-25T10:03:00.000Z" };
+  await inChat(
+    async (chat) => {
+      const original = selected();
+      const edits = { body: "Mira only" };
+      setApprovalEditsDraft(original, edits);
+      chat.closeAndReopen({ server: [{ ...first, run_id: "different-run" }] });
+      expect(getApprovalEditsDraft(selected())).toBeUndefined();
+      chat.closeAndReopen({ server: [replacement] });
+      expect(getApprovalEditsDraft(selected())).toBeUndefined();
+      await answerApprovalCard(original, "approve", edits);
+      await answerApprovalCard(original, "save_draft", edits);
+      expect(posted).toEqual([]);
+      expect(grants).toEqual([]);
+      expect(getApprovalEditsDraft(original)).toEqual(edits);
+    },
+    { server: [first] }
+  );
+});
+
+test("the alternative uses the selected timestamp, edits, one-time draft choice and draft grant together", async () => {
+  const mail = mailApproval("choose-draft");
+  await inChat(
+    async () => {
+      const current = selected();
+      const edits = { subject: "Review", body: "My words" };
+      setApprovalEditsDraft(current, edits);
+      await Promise.all([
+        answerApprovalCard(current, "save_draft", edits),
+        answerApprovalCard(current, "approve", edits)
+      ]);
+      expect(grants).toEqual([{ grant: "gmail_drafts", account: "me@example.org" }]);
+      expect(posted).toHaveLength(1);
+      expect(posted[0]).toMatchObject({
+        runId: mail.run_id,
+        toolId: mail.tool_id,
+        asked: { kind: "at", at: mail.requested_at },
+        decision: {
+          kind: "approved",
+          as: "draft",
+          grant: { kind: "once" },
+          edits: { kind: "edited", arguments: edits }
+        }
+      });
+      expect(getApprovalEditsDraft(current)).toBeUndefined();
+      expect(useReviewedApprovals.getState().byTool.get(reviewKey(current))?.choice).toBe("draft");
+    },
+    { server: [mail] }
+  );
+});
+
+test("a disabled alternative never starts consent and leaves Send editable", async () => {
+  const mail = mailApproval("blocked-save");
+  await inChat(
+    async () => {
+      const current = selected();
+      const patch = { body: "One more edit" };
+      setApprovalEditsDraft(current, patch);
+      await answerApprovalCard(current, "save_draft", patch);
+      expect(grants).toEqual([]);
+      expect(posted).toEqual([]);
+      await answerApprovalCard(current, "approve", patch);
+      expect(posted[0]?.decision).toMatchObject({
+        as: "as_asked",
+        edits: { kind: "edited", arguments: patch }
+      });
+    },
+    { server: [{ ...mail, actions: { ...mail.actions, alternative: { kind: "none" } } }] }
+  );
+});
+
+test("a replacement or new edits during Google consent cancel the old submission", async () => {
+  for (const replace of [true, false]) {
+    const mail = mailApproval(`oauth-${replace}`);
+    await inChat(
+      async (chat) => {
+        const current = selected();
+        const before = { body: "Earlier" };
+        setApprovalEditsDraft(current, before);
+        const gate = Promise.withResolvers<void>();
+        grantWait = gate.promise;
+        const waiting = answerApprovalCard(current, "save_draft", before);
+        expect(grants).toHaveLength(1);
+        if (replace)
+          chat.closeAndReopen({ server: [{ ...mail, requested_at: "2026-11-25T10:03:00.000Z" }] });
+        const after = { body: "Later" };
+        setApprovalEditsDraft(selected(), after);
+        gate.resolve();
+        await waiting;
+        expect(posted).toEqual([]);
+        expect(getApprovalEditsDraft(selected())).toEqual(after);
+      },
+      { server: [mail] }
+    );
+  }
+});
+
+test("a late response for an older timestamp leaves the next card and its edits intact", async () => {
+  const mail = mailApproval("delayed");
+  await inChat(
+    async (chat) => {
+      const first = selected();
+      const edits = { body: "First draft" };
+      setApprovalEditsDraft(first, edits);
+      const finish = heldPost();
+      const waiting = answerApprovalCard(first, "approve", edits);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(posted).toHaveLength(1);
+      chat.closeAndReopen({ server: [{ ...mail, requested_at: "2026-11-25T10:04:00.000Z" }] });
+      const later = selected();
+      setApprovalEditsDraft(later, { body: "Newer" });
+      finish();
+      await waiting;
+      expect(selected().askedAt).toBe(later.askedAt);
+      expect(getApprovalEditsDraft(later)).toEqual({ body: "Newer" });
+      expect(getApprovalEditsDraft(first)).toBeUndefined();
+    },
+    { server: [mail] }
+  );
+});
+
+test("a failed approval keeps edits and never records a successful decision", async () => {
+  const mail = mailApproval("lost-response");
+  await inChat(
+    async () => {
+      const current = selected();
+      const edits = { body: "Keep this text" };
+      setApprovalEditsDraft(current, edits);
+      posts.push(Promise.reject(new ApiError({ status: 503, text: "Unavailable" })));
+      await answerApprovalCard(current, "approve", edits);
+      expect(getApprovalEditsDraft(current)).toEqual(edits);
+      expect(useApprovalSubmissions.getState().get(approvalKey(current))).toMatchObject({
+        kind: "error"
+      });
+      expect(useReviewedApprovals.getState().byTool.has(reviewKey(current))).toBe(false);
+    },
+    { server: [mail] }
+  );
 });

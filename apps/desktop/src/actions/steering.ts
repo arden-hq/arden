@@ -162,7 +162,9 @@ export async function steerMessage(
   options: EnqueueMessageOptions & {
     clientId?: string | undefined;
     replyTo?: ReadonlyArray<ChatReplyContext> | undefined;
-    approvalReply?: { readonly runId: string; readonly toolId: string } | undefined;
+    approvalReply?:
+      | { readonly runId: string; readonly toolId: string; readonly askedAt: string }
+      | undefined;
   } = {}
 ): Promise<boolean> {
   const s = getState();

@@ -128,6 +128,7 @@ export const toToolDisplay = (
 ): ToolDisplay => wire.filter(isKnownFact)
 
 export const TOOL_DISPLAY_BY_NAME: Readonly<Record<string, ToolDisplay>> = {
+  email_draft: [{ fact: "mail", value: "draft" }],
   email_send: [{ fact: "mail", value: "send" }],
   email_reply: [{ fact: "mail", value: "reply" }],
   email_forward: [{ fact: "mail", value: "forward" }],

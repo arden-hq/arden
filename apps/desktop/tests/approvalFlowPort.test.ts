@@ -18,6 +18,7 @@ import {
 import {
   dropReview,
   holdReview,
+  reviewKey,
   REVIEW_AS_ASKED,
   REVIEW_CHOICE,
   REVIEW_ONCE,
@@ -117,9 +118,9 @@ describe("optimistic approval dismissal", () => {
     ).toHaveLength(0);
 
     const failed = { ...afterSnapshot, ...reduceDecisionFailed(afterSnapshot, attempt) };
-    expect(approvalsAwaitingDecision(failed.pendingApprovals, failed.decisionReceipts)).toHaveLength(
-      1
-    );
+    expect(
+      approvalsAwaitingDecision(failed.pendingApprovals, failed.decisionReceipts)
+    ).toHaveLength(1);
 
     const answered = { ...answering, ...reduceDecisionAnswered(answering, attempt) };
     expect(
@@ -194,12 +195,12 @@ describe("optimistic settled approval receipts", () => {
       choice: REVIEW_CHOICE.deny
     };
     holdReview(first);
-    expect(useReviewedApprovals.getState().byTool.get("tool-review-1")).toBe(first);
+    expect(useReviewedApprovals.getState().byTool.get(reviewKey(first.approval))).toBe(first);
     holdReview(second);
     dropReview(first);
-    expect(useReviewedApprovals.getState().byTool.get("tool-review-1")).toBe(second);
+    expect(useReviewedApprovals.getState().byTool.get(reviewKey(first.approval))).toBe(second);
     dropReview(second);
-    expect(useReviewedApprovals.getState().byTool.get("tool-review-1")).toBeUndefined();
+    expect(useReviewedApprovals.getState().byTool.get(reviewKey(first.approval))).toBeUndefined();
   });
 });
 

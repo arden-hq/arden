@@ -231,6 +231,39 @@ describe("schema migrations", () => {
     }
   })
 
+  it("preserves existing rules when indexing rules by origin", () => {
+    createBaseline()
+    withDatabase((database) => {
+      runMigrations(
+        database,
+        { kind: "pending", from: BASELINE_VERSION },
+        migrations.filter((step) => step.version < 235)
+      )
+      database.exec(`
+        INSERT INTO scheduled_tasks (task_id, automation_ref, name, prompt, triggers, created_at, thread_id, purpose)
+        VALUES ('job', 'review', 'Review', 'Check', '[]', '2026-11-20T12:00:00Z', 'kept', 'user_automation');
+        INSERT INTO permission_rules (rule_id, list_kind, automation_id, subject_kind, tool_name, decision, source_kind)
+        VALUES ('a', 'automation', 'job', 'tool', 'browser_act', 'allow', 'settings'),
+               ('b', 'automation', 'job', 'tool', 'email_send', 'never', 'settings'),
+               ('c', 'automation', 'job', 'tool', 'email_reply', 'ask', 'settings'),
+               ('d', 'global', NULL, 'tool', 'email_send', 'allow', 'settings');
+      `)
+      runMigrations(
+        database,
+        { kind: "pending", from: 234 },
+        migrations.filter((step) => step.version === 235)
+      )
+      expect(
+        database.prepare("SELECT rule_id, decision FROM permission_rules ORDER BY rule_id").all()
+      ).toEqual([
+        { rule_id: "a", decision: "allow" },
+        { rule_id: "b", decision: "never" },
+        { rule_id: "c", decision: "ask" },
+        { rule_id: "d", decision: "allow" }
+      ])
+    })
+  })
+
   it("rolls back a failing migration, keeping every earlier one", () => {
     createBaseline()
     const firstVersion = BASELINE_VERSION + 1

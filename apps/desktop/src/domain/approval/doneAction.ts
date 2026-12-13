@@ -88,6 +88,7 @@ export function doneActionOf(item: ActivityItem): DoneAction | null {
   const changes = approval.edits.length > 0;
   const withChanges = changes ? " with your changes" : "";
   if (display.mail !== undefined) {
+    const saving = display.mail === "draft";
     const mail = (lead: string, at: string | null = null, running = false) =>
       said(lead, at, DONE_TOOL.mail, running);
     const to = argument(item, "recipient") ?? item.mailSent?.receipt.recipient ?? null;
@@ -106,16 +107,16 @@ export function doneActionOf(item: ActivityItem): DoneAction | null {
     }
     switch (activityOutcomeState(item).label) {
       case OUTCOME_LABEL.running:
-        return mail(`${plain}, sending`, null, true);
+        return mail(saving ? `${plain}, saving as a draft` : `${plain}, sending`, null, true);
       case OUTCOME_LABEL.completed:
         return mail(`${plain}, allowed`);
       case OUTCOME_LABEL.uncertain:
-        return mail(`${plain}, not confirmed as sent`);
+        return mail(saving ? `${plain}, save unconfirmed` : `${plain}, not confirmed as sent`);
       case OUTCOME_LABEL.failed:
       case OUTCOME_LABEL.cancelled:
       case OUTCOME_LABEL.interrupted:
       case OUTCOME_LABEL.denied:
-        return mail(`${plain}, not sent`);
+        return mail(saving ? `${plain}, draft not saved` : `${plain}, not sent`);
       case OUTCOME_LABEL.blocked:
       case OUTCOME_LABEL.awaitingApproval:
         return null;

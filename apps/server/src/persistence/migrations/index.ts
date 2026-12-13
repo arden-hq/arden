@@ -60,6 +60,8 @@ import { spaceTasksWorkPageIndexes } from "./0231_space_tasks_work_page_indexes.
 import { modelServiceTier } from "./0232_model_service_tier.js"
 import { sessionServiceTier } from "./0233_session_service_tier.js"
 import { messageReactions } from "./0234_message_reactions.js"
+import { mailCompositions } from "./0236_mail_compositions.js"
+import { permissionRuleOrigins } from "./0235_permission_rule_origins.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -142,7 +144,9 @@ export const migrations: ReadonlyArray<Migration> = [
   spaceTasksWorkPageIndexes,
   modelServiceTier,
   sessionServiceTier,
-  messageReactions
+  messageReactions,
+  permissionRuleOrigins,
+  mailCompositions
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

@@ -26,6 +26,10 @@ export const REVIEW_AS_ASKED: ReviewEdits = { kind: "as-asked" };
 
 const REVIEW_LIMIT = 100;
 
+export function reviewKey(request: Pick<ApprovalState, "runId" | "toolId">): string {
+  return JSON.stringify([request.runId, request.toolId]);
+}
+
 export const useReviewedApprovals = create<{
   readonly byTool: ReadonlyMap<string, ReviewedApproval>;
 }>(() => ({ byTool: new Map() }));
@@ -33,8 +37,8 @@ export const useReviewedApprovals = create<{
 export function holdReview(review: ReviewedApproval): void {
   useReviewedApprovals.setState(({ byTool }) => {
     const next = new Map(byTool);
-    next.delete(review.approval.toolId);
-    next.set(review.approval.toolId, review);
+    next.delete(reviewKey(review.approval));
+    next.set(reviewKey(review.approval), review);
     for (const toolId of next.keys()) {
       if (next.size <= REVIEW_LIMIT) break;
       next.delete(toolId);
@@ -45,9 +49,9 @@ export function holdReview(review: ReviewedApproval): void {
 
 export function dropReview(review: ReviewedApproval): void {
   useReviewedApprovals.setState(({ byTool }) => {
-    if (byTool.get(review.approval.toolId) !== review) return { byTool };
+    if (byTool.get(reviewKey(review.approval)) !== review) return { byTool };
     const next = new Map(byTool);
-    next.delete(review.approval.toolId);
+    next.delete(reviewKey(review.approval));
     return { byTool: next };
   });
 }

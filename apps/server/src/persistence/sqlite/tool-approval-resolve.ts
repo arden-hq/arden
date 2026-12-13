@@ -1,3 +1,4 @@
+import { sameJson } from "@arden-hq/std/json"
 import { TOOL_APPROVAL_ALTERNATIVE } from "@arden-hq/protocol/chat"
 import type { ToolApprovalPrompt, ToolResult } from "@arden-hq/loop"
 import { isTerminalRunStatus, type RuleSavedIn, RUN_STATUS } from "@arden-hq/protocol/runs"
@@ -288,6 +289,11 @@ export const makeDeferredDecisionInTransaction = ({
         "conflict",
         "This deferred card cannot deliver feedback to its completed run; it is still pending"
       )
+    const editedArguments = yield* approvedEdits(
+      { arguments_json: row.arguments_json },
+      { kind: TOOL_APPROVAL_KIND.approval, tool_name: row.tool_name },
+      { runId: row.run_id, toolCallId: row.tool_call_id, edits: input.edits ?? null }
+    )
     if (row.status !== APPROVAL_STATUS.pending) {
       const prev = yield* decodeResolution(row.resolution_json, id)
       const same =
@@ -298,18 +304,17 @@ export const makeDeferredDecisionInTransaction = ({
           : prev.approved === input.approved &&
             (prev.grant_standing === true) === (input.grantStanding === true) &&
             (prev.grant_list ?? undefined) === input.grantList &&
-            (prev.edited_arguments !== undefined) === (input.edits !== undefined) &&
+            sameJson(prev.edited_arguments ?? null, editedArguments) &&
             (prev.alternative ?? null) === (input.alternative?.kind ?? null)
-      if (!same) return yield* fail("conflict", "This card was already decided the other way")
+      if (!same)
+        return yield* fail(
+          "conflict",
+          "This card already has a different answer. Open the chat to review it."
+        )
       return { kind: "settled" } satisfies DeferredDecision
     }
     if (input.alternative !== undefined && !input.alternative.offeredBy(row.tool_name))
       return yield* fail("invalid", "This call cannot be saved as a draft")
-    const editedArguments = yield* approvedEdits(
-      { arguments_json: row.arguments_json },
-      { kind: TOOL_APPROVAL_KIND.approval, tool_name: row.tool_name },
-      { runId: row.run_id, toolCallId: row.tool_call_id, edits: input.edits ?? null }
-    )
     if (input.approved) {
       yield* assertRunTaskBinding(sql, row.run_id).pipe(
         Effect.mapError((c) =>
@@ -624,6 +629,14 @@ export const makeToolApprovalResolveInTransaction = ({
     if (approval === null) return yield* fail("not_found", "Pending tool approval was not found")
     if (decision.askedAt !== undefined && decision.askedAt !== approval.requested_at)
       return yield* fail("conflict", ASKED_AGAIN)
+    const [tool] = yield* sql<ToolCallRow>`
+      SELECT session_id, tool_name, arguments_json, changes_state, status, result_json
+      FROM tool_calls WHERE run_id = ${decision.runId} AND tool_call_id = ${decision.toolCallId}
+      LIMIT 1`
+    if (tool === undefined) return yield* fail("not_found", "Pending tool execution was not found")
+    if (tool.session_id !== approval.session_id || tool.tool_name !== approval.tool_name)
+      return yield* fail("corrupt", "Tool approval does not match its execution")
+    const editedArguments = yield* approvedEdits(tool, approval, decision)
     if (approval.status !== APPROVAL_STATUS.pending) {
       const prev = yield* decodeResolution(approval.resolution_json, decision)
       if (
@@ -632,10 +645,13 @@ export const makeToolApprovalResolveInTransaction = ({
         (prev.grant_standing === true) !== decision.grantStanding ||
         (prev.grant_list ?? undefined) !== decision.grantList ||
         (prev.attach_folder_to_space === true) !== decision.attachFolderToSpace ||
-        (prev.edited_arguments !== undefined) !== (decision.edits !== null) ||
+        !sameJson(prev.edited_arguments ?? null, editedArguments) ||
         (prev.alternative ?? null) !== (decision.alternative?.kind ?? null)
       )
-        return yield* fail("conflict", "Tool approval was resolved differently")
+        return yield* fail(
+          "conflict",
+          "This card already has a different answer. Open the chat to review it."
+        )
       const [ready] = yield* sql<{ readonly count: number }>`
         SELECT COUNT(*) AS count FROM pending_approvals
         WHERE run_id = ${decision.runId} AND delivery_mode = 'pause' AND status = 'pending'`
@@ -678,17 +694,9 @@ export const makeToolApprovalResolveInTransaction = ({
     const detached = yield* detachedWorkflowCalls(sql, decision.runId, [decision.toolCallId])
     if (runStatus !== RUN_STATUS.pending && !terminalOutcome && !detached.has(decision.toolCallId))
       return yield* fail("conflict", "Owning chat run is not waiting for a decision")
-    const [tool] = yield* sql<ToolCallRow>`
-      SELECT session_id, tool_name, arguments_json, changes_state, status, result_json
-      FROM tool_calls WHERE run_id = ${decision.runId} AND tool_call_id = ${decision.toolCallId}
-      LIMIT 1`
-    if (tool === undefined) return yield* fail("not_found", "Pending tool execution was not found")
-    if (tool.session_id !== approval.session_id || tool.tool_name !== approval.tool_name)
-      return yield* fail("corrupt", "Tool approval does not match its execution")
     const storedApproval = yield* decodeJson(JsonObjectSchema, approval.payload_json).pipe(
       Effect.mapError((c) => fail("corrupt", "Stored tool approval payload is corrupt", c))
     )
-    const editedArguments = yield* approvedEdits(tool, approval, decision)
     if (
       decision.alternative !== null &&
       (approval.kind !== TOOL_APPROVAL_KIND.approval ||

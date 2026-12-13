@@ -5,7 +5,10 @@ import { join } from "node:path"
 import { Effect, Layer } from "effect"
 import { expect, it } from "vitest"
 import { AutomationCatalog } from "../src/persistence/automations/catalog.js"
-import { ChatWriteStore } from "../src/persistence/chat/store.js"
+import { ChatWriteStore, type ChatWriteResume } from "../src/persistence/chat/store.js"
+import { DeferredToolCalls } from "../src/persistence/tools/deferred.js"
+import { WorkStore } from "../src/persistence/work/store.js"
+import { RunQueries } from "../src/persistence/runs/queries.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { McpStore } from "../src/persistence/mcp/store.js"
 import { PermissionRules } from "../src/persistence/permissions/rules.js"
@@ -27,10 +30,10 @@ const inRun = async (
     readonly tools: ToolExecutionStore["Service"]
     readonly rules: PermissionRules["Service"]
     readonly toolHistory: ToolHistoryQueries["Service"]
-    readonly child: { readonly runId: string; readonly sessionId: string }
+    readonly child: ChatWriteResume
     readonly spaceId: string
     readonly pause: (toolCallId: string) => Effect.Effect<void, unknown>
-  }) => Effect.Effect<void, unknown>
+  }) => Effect.Effect<void, unknown, ChatWriteStore | DeferredToolCalls | WorkStore | RunQueries>
 ) => {
   const directory = await mkdtemp(join(tmpdir(), "arden-worker-permissions-"))
   const layer = recoveredSqlitePersistenceLayer({
@@ -231,3 +234,60 @@ it("an owner's ask rule made while a card waits is not replaced by Always allow"
     })
   )
 })
+
+it.each(["space", "automation"] as const)(
+  "records only the approved no-change report after worker completion (%s)",
+  async (kind) => {
+    await inRun(kind, ({ child, tools }) =>
+      Effect.gen(function* () {
+        const chat = yield* ChatWriteStore
+        const cards = yield* DeferredToolCalls
+        const work = yield* WorkStore
+        const runs = yield* RunQueries
+        const { runId, sessionId } = child
+        const toolCallId = "report-check"
+        const reason = "No changes in the inbox."
+        const call = {
+          runId,
+          sessionId,
+          toolCallId,
+          toolName: "report",
+          arguments: { event: "no_change", evidence: reason },
+          changesState: true
+        }
+        yield* tools.begin(call)
+        yield* cards.defer({ call: { ...call, data: undefined }, prompt: {} })
+        yield* tools.complete(call, {
+          content: "Waiting for approval",
+          preview: "Waiting for approval",
+          is_error: true
+        })
+        yield* chat.finish({
+          runId,
+          messages: [
+            ...child.activeMessages,
+            {
+              message_id: child.assistantMessageId,
+              role: ROLE.assistant,
+              content: "Finished checking.",
+              created_at: new Date().toISOString()
+            }
+          ]
+        })
+        const report = (requestedToolCallId: string | undefined, evidence = reason) =>
+          work.reportNoChange({ runId, reason: evidence, requestedToolCallId })
+        expect(yield* Effect.flip(report(toolCallId))).toMatchObject({ reason: "conflict" })
+        yield* cards.decide({ runId, toolCallId, approved: true, result: "" })
+        const before = yield* runs.get(runId)
+        expect(before?.status).toBe("completed")
+        expect(yield* Effect.flip(report(undefined))).toMatchObject({ reason: "conflict" })
+        expect(yield* Effect.flip(report("another"))).toMatchObject({ reason: "conflict" })
+        expect(yield* Effect.flip(report(toolCallId, "Other evidence"))).toMatchObject({
+          reason: "conflict"
+        })
+        expect(yield* report(toolCallId)).toBe("finished")
+        expect(yield* runs.get(runId)).toEqual(before)
+      })
+    )
+  }
+)

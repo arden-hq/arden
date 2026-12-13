@@ -123,6 +123,7 @@ export const ChatRequestSchema = withExtras({
     Schema.Struct({ kind: Schema.Literal(APPROVAL_REPLY.none) }),
     Schema.Struct({
       kind: Schema.Literal(APPROVAL_REPLY.deny),
+      asked_at: Schema.NonEmptyString,
       run_id: Schema.NonEmptyString,
       tool_id: Schema.NonEmptyString
     })

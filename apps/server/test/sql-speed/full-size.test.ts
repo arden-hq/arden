@@ -211,6 +211,7 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
       `/sessions/${ids.chat}/visualizations/${MISSING}/content`
     ],
     "/sessions/archived": ["/sessions/archived"],
+    "/sessions/:sessionId/email-drafts": chats.map((id) => `/sessions/${id}/email-drafts`),
     "/sessions/:sessionId/todo": [`/sessions/${ids.chat}/todo`],
     "/inbox": ["/inbox"],
     "/admin/wiki/pages": ["/admin/wiki/pages"],

@@ -10,6 +10,7 @@ import {
   type ToggleAutomationResponse,
   type UpdateAutomationInput
 } from "@arden-hq/protocol/automations";
+import { announcePermissionsChanged } from "@/api/permissions";
 import { apiDecoded } from "@/api/core";
 import type { Automation, AutomationRun } from "@/api/types";
 
@@ -39,10 +40,12 @@ export async function updateAutomationApi(
   taskId: string,
   patch: UpdateAutomationInput
 ): Promise<Automation> {
-  return apiDecoded(automationRoutes.item(taskId), automationDecoders.automation, {
+  const updated = await apiDecoded(automationRoutes.item(taskId), automationDecoders.automation, {
     method: "PATCH",
     body: automationRequests.update(patch)
   });
+  announcePermissionsChanged();
+  return updated;
 }
 
 export async function resetAutomationSettingApi(

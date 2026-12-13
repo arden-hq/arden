@@ -1,17 +1,23 @@
+import { validRecipient } from "@arden-hq/protocol/sessions/mail"
 import { PauseRequested, type ToolContext, type ToolResultOutput } from "@arden-hq/loop"
 import { EDITABLE_KIND, type ApprovalPresentationEditable } from "@arden-hq/protocol/chat"
 import { gmailThreadUrl } from "@arden-hq/protocol/google"
+import { sameJson } from "@arden-hq/std/json"
 import { countOf } from "@arden-hq/std/count"
 import { sha256Base64Url } from "@arden-hq/std/hash"
-import { DateTime, Effect, Option, Schema } from "effect"
+import { DateTime, Option, Schema } from "effect"
 
 import { gmailThreadTarget } from "../signals/adapters/gmail.js"
 import type { CallEffects } from "../execution/tool-effect.js"
+import { MailReplySchema, type MailStore, type GmailDraft } from "../persistence/mail/store.js"
 import {
-  GOOGLE_API_ERROR_REASON,
-  GOOGLE_CONNECTION_REASON,
-  GOOGLE_DIAGNOSTIC
-} from "../google/errors.js"
+  withComposition,
+  compositionStamp,
+  localDraftRef,
+  compositionReply,
+  type Proposal
+} from "./mail-composition.js"
+import { gmailWrite } from "./google-gmail-write.js"
 import type { JsonObject } from "../persistence/json.js"
 import type { ApprovalPresentationDraft } from "../persistence/tools/approval-draft.js"
 import { TOOL_OUTCOME_UNCERTAIN } from "../persistence/tools/store.js"
@@ -35,18 +41,10 @@ import {
   normalizeReferences,
   rawMessage,
   uniqueAddresses,
-  validRecipient,
   type MessageAttachment
 } from "./google-gmail-mime.js"
 import { messageRef, parseMessageRef, threadRef } from "./google-gmail-refs.js"
-import {
-  googleToolFailure,
-  googleWriteMeta,
-  makeGoogleClient,
-  optS,
-  recordGoogleAnswer,
-  urlWith
-} from "./google-request.js"
+import { googleWriteMeta, makeGoogleClient, urlWith } from "./google-request.js"
 import type { ServerRunContext } from "./run-context.js"
 import {
   FileRefSchema,
@@ -55,22 +53,14 @@ import {
   type SharedFileAccess
 } from "./shared-files.js"
 import { toolRefusal } from "./tool-failure.js"
-import {
-  approvalCard,
-  defaultBool,
-  jsonArguments,
-  opt,
-  optDesc,
-  params,
-  runEffect
-} from "./tool-kit.js"
+import { approvalCard, defaultBool, jsonArguments, opt, optDesc, params } from "./tool-kit.js"
 
 export const MAX_RECIPIENTS = 50
 const APPROVAL_RECIPIENT_FIELD_CHARS = 4_000
 const GMAIL_REPLY_CARD = "gmail_reply_v1"
 
-const SEND_EDITABLE_FIELDS = ["subject", "body", "omit_attachments"] as const
-const REPLY_EDITABLE_FIELDS = ["body", "omit_attachments"] as const
+export const SEND_EDITABLE_FIELDS = ["subject", "body", "omit_attachments"] as const
+export const REPLY_EDITABLE_FIELDS = ["body", "omit_attachments"] as const
 
 const mailEditable =
   (fields: ReadonlyArray<string>) =>
@@ -142,11 +132,11 @@ export const mailEditLines = (
   return lines
 }
 
-const bodyProblem = (input: { readonly body: string }): string | undefined =>
+export const bodyProblem = (input: { readonly body: string }): string | undefined =>
   input.body.trim() === "" ? "An email needs words in its body." : undefined
 
 const SEND_APPROVAL_EDITS: ServerApprovalEdits<MailWords & { readonly subject: string }> = {
-  fields: SEND_EDITABLE_FIELDS,
+  fields: (requested) => (requested["html"] === true ? [] : SEND_EDITABLE_FIELDS),
   check: (input) =>
     (/[\r\n]/u.test(input.subject) ? "Email subjects cannot contain line breaks." : undefined) ??
     bodyProblem(input),
@@ -183,7 +173,7 @@ export const mailFiles = (
     services: files,
     ctx,
     refs,
-    key: `${toolName}:${ctx.toolCallId}`,
+    key: `${toolName}:${ctx.approval?.requestedToolCallId ?? ctx.toolCallId}`,
     intent
   })
 
@@ -255,7 +245,7 @@ const gmailFilesCard = async ({
   }
 }
 
-export const gmailFilesForExecution = async ({
+const gmailFilesForExecution = async ({
   services,
   ctx,
   refs,
@@ -281,28 +271,22 @@ const SentMessageSchema = Schema.Struct({
   threadId: Schema.NonEmptyString
 })
 
-const uncertainGmailError = (error: Parameters<typeof googleToolFailure>[0], account: string) =>
-  (error.reason === GOOGLE_CONNECTION_REASON.invalidResponse &&
-    error.diagnostic.kind === GOOGLE_DIAGNOSTIC.http) ||
-  (error.reason === GOOGLE_CONNECTION_REASON.provider &&
-    (error.diagnostic.kind === GOOGLE_DIAGNOSTIC.transport ||
-      (error.diagnostic.kind === GOOGLE_DIAGNOSTIC.http &&
-        error.diagnostic.reason === GOOGLE_API_ERROR_REASON.provider)))
-    ? new PauseRequested(TOOL_OUTCOME_UNCERTAIN)
-    : googleToolFailure(error, "gmail", account)
-
 export const gmailSend = async ({
   google,
   account,
   subject,
   body,
   signal,
-  effects
+  effects,
+  draft,
+  revalidateAction
 }: {
   readonly google: GoogleToolConnections
   readonly account: string
   readonly subject: string
   readonly body: { readonly raw: string; readonly threadId?: string }
+  readonly draft?: GmailDraft | undefined
+  readonly revalidateAction: ServerRunContext["revalidateAction"]
   readonly signal: AbortSignal
   readonly effects: CallEffects
 }): Promise<{ readonly id: string; readonly threadId: string; readonly confirmedAt: string }> => {
@@ -313,26 +297,17 @@ export const gmailSend = async ({
       title,
       href: gmailThreadUrl(account, body.threadId)
     })
-  const sent = await runEffect(
-    google
-      .request({
-        service: "gmail",
-        url: `${GMAIL_API}/messages/send`,
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
-          signal
-        },
-        accountRef: account
-      })
-      .pipe(
-        Effect.tapError((error) => Effect.sync(() => recordGoogleAnswer(effects, error))),
-        Effect.mapError((error) => uncertainGmailError(error, account))
-      ),
-    signal
-  )
-  const decoded = Schema.decodeUnknownOption(SentMessageSchema)(sent.value)
+  const sent = await gmailWrite({
+    google,
+    account,
+    action: "send",
+    message: body,
+    draft,
+    signal,
+    effects,
+    revalidateAction
+  })
+  const decoded = Schema.decodeUnknownOption(SentMessageSchema)(sent)
   if (
     Option.isNone(decoded) ||
     (body.threadId !== undefined && decoded.value.threadId !== body.threadId)
@@ -365,7 +340,7 @@ export interface ReplyEnvelope {
   readonly references?: string
 }
 
-export const prepareReply = async (
+const prepareReply = async (
   google: GoogleToolConnections,
   messageReference: string,
   replyAll: boolean,
@@ -383,6 +358,14 @@ export const prepareReply = async (
   const original = message(res.value)
   if (original.id !== ref.id)
     throw toolRefusal("Gmail returned a different message.", "Invalid Gmail response")
+  return replyEnvelope(res.account.email, original, replyAll)
+}
+
+const replyEnvelope = (
+  account: string,
+  original: ReturnType<typeof message>,
+  replyAll: boolean
+): ReplyEnvelope => {
   const [from, replyTo, originalTo, originalCc] = ["From", "Reply-To", "To", "Cc"].map((name) =>
     mailboxAddresses(header(original.payload, name))
   )
@@ -391,7 +374,7 @@ export const prepareReply = async (
       "The original email has a recipient header Arden cannot safely reconstruct.",
       "Cannot safely reply"
     )
-  const own = res.account.email.toLowerCase()
+  const own = account.toLowerCase()
   const replyCandidates = uniqueAddresses(replyTo.length > 0 ? replyTo : from, new Set([own]))
   const to =
     replyCandidates.length > 0 ? replyCandidates : uniqueAddresses(originalTo, new Set([own]))
@@ -422,7 +405,7 @@ export const prepareReply = async (
     )
   const references = [previousReferences, originalMessageId].filter(Boolean).join(" ") || undefined
   return {
-    account: res.account.email,
+    account,
     originalThreadId: original.threadId,
     to,
     cc,
@@ -435,18 +418,49 @@ export const prepareReply = async (
 const approvalReplyData = (
   input: { readonly message_ref: string; readonly reply_all: boolean },
   envelope: ReplyEnvelope
-) => ({
-  kind: GMAIL_REPLY_CARD,
-  message_ref: input.message_ref,
-  reply_all: input.reply_all,
-  account: envelope.account,
-  original_thread_id: envelope.originalThreadId,
-  to: [...envelope.to],
-  cc: [...envelope.cc],
-  subject: envelope.subject,
-  ...(envelope.inReplyTo === undefined ? {} : { in_reply_to: envelope.inReplyTo }),
-  ...(envelope.references === undefined ? {} : { references: envelope.references })
-})
+) =>
+  ({
+    kind: GMAIL_REPLY_CARD,
+    message_ref: input.message_ref,
+    reply_all: input.reply_all,
+    account: envelope.account,
+    original_thread_id: envelope.originalThreadId,
+    to: [...envelope.to],
+    cc: [...envelope.cc],
+    subject: envelope.subject,
+    ...(envelope.inReplyTo === undefined ? {} : { in_reply_to: envelope.inReplyTo }),
+    ...(envelope.references === undefined ? {} : { references: envelope.references })
+  }) as const
+
+export const rememberReply = (
+  observed: ServerRunContext["observations"],
+  account: string,
+  source: ReturnType<typeof message>
+): void => {
+  const ref = messageRef(account, source.id)
+  const original = {
+    id: source.id,
+    threadId: source.threadId,
+    payload: { headers: source.payload?.headers ?? [] }
+  }
+  observed.rememberReply(ref, (reply_all) =>
+    approvalReplyData({ message_ref: ref, reply_all }, replyEnvelope(account, original, reply_all))
+  )
+}
+
+export const resolveReplyTarget = async (
+  google: GoogleToolConnections,
+  drafts: MailStore["Service"] | undefined,
+  ctx: ToolContext<ServerRunContext>,
+  input: Proposal,
+  reference: string
+): Promise<ReplyEnvelope> => {
+  const stored = await compositionReply(drafts, ctx, input)
+  const all = input.reply_all ?? false
+  if (stored !== undefined)
+    return approvedReplyEnvelope({ message_ref: reference, reply_all: all }, stored)
+  return prepareReply(google, reference, all, ctx.signal)
+}
 
 export const validateRecipients = (
   to: ReadonlyArray<string>,
@@ -464,22 +478,6 @@ export const validateRecipients = (
   return { to: uniqueTo, cc: uniqueCc }
 }
 
-const ValidEmailSchema = Schema.String.check(
-  Schema.makeFilter((v) => (validRecipient(v) ? undefined : "invalid"))
-)
-const ApprovedReplySchema = Schema.Struct({
-  kind: Schema.Literal(GMAIL_REPLY_CARD),
-  message_ref: Schema.NonEmptyString,
-  reply_all: Schema.Boolean,
-  account: ValidEmailSchema,
-  original_thread_id: Schema.NonEmptyString,
-  to: Schema.Array(ValidEmailSchema).check(Schema.isMinLength(1)),
-  cc: Schema.Array(ValidEmailSchema),
-  subject: Schema.String,
-  in_reply_to: optS,
-  references: optS
-})
-
 const mismatch = () =>
   toolRefusal(
     "The approved Gmail recipient envelope is missing or no longer matches this call.",
@@ -488,10 +486,10 @@ const mismatch = () =>
 
 const approvedReplyEnvelope = (
   input: { readonly message_ref: string; readonly reply_all: boolean },
-  data: Readonly<Record<string, unknown>> | undefined
+  data: unknown
 ): ReplyEnvelope => {
   const decoded = mailApprovalData(
-    ApprovedReplySchema,
+    MailReplySchema,
     data,
     "The approved Gmail recipient envelope is missing or no longer matches this call."
   )
@@ -519,6 +517,8 @@ const approvedReplyEnvelope = (
 
 export type SaveCardDraft = (request: {
   readonly draft: DraftMessage
+  readonly linked?: GmailDraft | undefined
+  readonly revalidateAction?: ServerRunContext["revalidateAction"]
   readonly toolName: string
   readonly toolCallId: string
   readonly signal: AbortSignal
@@ -545,6 +545,7 @@ export const mailWriteMeta = (
   })
 
 const ReplyParametersSchema = Schema.Struct({
+  draft_ref: localDraftRef,
   message_ref: strField(
     "Exact account-qualified message_ref returned by email_search or email_thread_read.",
     3,
@@ -634,6 +635,8 @@ export const deliverMail = async (req: {
   readonly cc: ReadonlyArray<string>
   readonly subject: string
   readonly raw: string
+  readonly linked?: GmailDraft | undefined
+  readonly revalidateAction?: ServerRunContext["revalidateAction"]
   readonly threadId?: string
   readonly ctx: ToolContext<ServerRunContext>
   readonly effects: CallEffects
@@ -647,7 +650,9 @@ export const deliverMail = async (req: {
     subject: req.subject,
     body: req.threadId === undefined ? { raw: req.raw } : { raw: req.raw, threadId: req.threadId },
     signal: req.ctx.signal,
-    effects: req.effects
+    effects: req.effects,
+    draft: req.linked,
+    revalidateAction: req.revalidateAction ?? req.ctx.run.revalidateAction
   })
   return {
     result: req.result,
@@ -677,6 +682,7 @@ export const ccFieldSchema = (
 
 export const gmailSendTools = ({
   google,
+  drafts,
   emails,
   saveDraft,
   files
@@ -684,16 +690,24 @@ export const gmailSendTools = ({
   readonly google: GoogleToolConnections
   readonly emails: ReadonlyArray<string>
   readonly files: SharedFileAccess
+  readonly drafts?: MailStore["Service"] | undefined
   readonly saveDraft: SaveCardDraft
 }): ReadonlyArray<ServerTool> => {
   const resolveReply = async (
     input: typeof ReplyParametersSchema.Type,
     ctx: ToolContext<ServerRunContext>
   ) => {
-    const envelope =
-      ctx.approval === undefined
-        ? await prepareReply(google, input.message_ref, input.reply_all, ctx.signal)
-        : approvedReplyEnvelope(input, ctx.approval.data)
+    const approved = ctx.approval !== undefined && ctx.run.mailDispatchId !== ctx.toolCallId
+    const envelope = approved
+      ? approvedReplyEnvelope(input, ctx.approval?.data)
+      : await resolveReplyTarget(google, drafts, ctx, input, input.message_ref)
+    if (
+      approved &&
+      input.draft_ref !== undefined &&
+      input.draft_ref !== "new" &&
+      !sameJson(approvalReplyData(input, envelope), await compositionReply(drafts, ctx, input))
+    )
+      throw mismatch()
     const attachments = await mailFiles(
       files,
       "email_reply",
@@ -713,13 +727,14 @@ export const gmailSendTools = ({
       summary: "Sends an email.",
       discovery: { group: "email" },
       description:
-        "Send a new plain-text or HTML email from an explicit connected Gmail account. The user cannot edit an HTML email or save it as a draft from the approval card. Use email_reply for an existing conversation.",
+        "Use directly for a request to send a new email now. For an existing card, pass its draft_ref and current fields after reading it with email_compose. The user cannot edit an HTML email or save it as a draft from the approval card. Use email_reply for an existing conversation.",
       parameters: params({
         account_ref: requiredAccountRefSchema(
           "gmail",
           "Exact email address of the connected Gmail account that will send the message.",
           emails
         ),
+        draft_ref: localDraftRef,
         recipient: strField("Single To email address. Put additional recipients in cc.", 3, 320),
         cc: ccFieldSchema(
           "Additional Cc email addresses. Duplicates are removed; To plus Cc may contain at most 50 recipients."
@@ -741,7 +756,7 @@ export const gmailSendTools = ({
         )
       }),
       metadata: mailWriteMeta("Send Email", "Send this email.", "send"),
-      approvalPrompt: (input, ctx) => {
+      approvalPrompt: async (input, ctx) => {
         const e = prepareSend(input)
         return mailPrompt({
           files,
@@ -749,6 +764,7 @@ export const gmailSendTools = ({
           ctx,
           refs: input.attachments,
           intent: sendIntent(e),
+          extraData: await compositionStamp(drafts, ctx, input),
           preview: `Send email to ${e.to[0]}`,
           title: "Send this email?",
           approve_label: "Send",
@@ -769,13 +785,18 @@ export const gmailSendTools = ({
           input.attachments,
           input.omit_attachments
         )
-        return saveDraft({
-          draft: { ...e, attachments },
-          toolName: "email_send",
-          toolCallId: ctx.toolCallId,
-          signal: ctx.signal,
-          effects
-        })
+        await ctx.run.revalidateAction?.()
+        return withComposition(drafts, ctx, input, "save", (linked, revalidateAction) =>
+          saveDraft({
+            linked,
+            revalidateAction,
+            draft: { ...e, attachments },
+            toolName: "email_send",
+            toolCallId: ctx.toolCallId,
+            signal: ctx.signal,
+            effects
+          })
+        )
       },
       execute: async (input, ctx, effects) => {
         const e = prepareSend(input)
@@ -787,24 +808,28 @@ export const gmailSendTools = ({
           input.attachments,
           input.omit_attachments
         )
-        return deliverMail({
-          google,
-          ...e,
-          raw: rawMessage({
-            attachments,
-            sender: e.account,
-            to: e.to,
-            cc: e.cc,
-            subject: e.subject,
-            body: e.body,
-            html: e.html,
-            messageId: localMessageId(ctx.toolCallId)
-          }),
-          ctx,
-          effects,
-          result: `Email sent to ${e.to[0]}.`,
-          preview: `Sent to ${e.to[0]}`
-        })
+        return withComposition(drafts, ctx, input, "send", (linked, revalidateAction) =>
+          deliverMail({
+            google,
+            linked,
+            revalidateAction,
+            ...e,
+            raw: rawMessage({
+              attachments,
+              sender: e.account,
+              to: e.to,
+              cc: e.cc,
+              subject: e.subject,
+              body: e.body,
+              html: e.html,
+              messageId: localMessageId(ctx.toolCallId)
+            }),
+            ctx,
+            effects,
+            result: `Email sent to ${e.to[0]}.`,
+            preview: `Sent to ${e.to[0]}`
+          })
+        )
       }
     }),
     defineServerTool({
@@ -817,7 +842,7 @@ export const gmailSendTools = ({
       metadata: mailWriteMeta("Reply to Email", "Send this Gmail reply.", "reply"),
       approvalPrompt: async (input, ctx) => {
         requireBody(input.body)
-        const e = await prepareReply(google, input.message_ref, input.reply_all, ctx.signal)
+        const e = await resolveReplyTarget(google, drafts, ctx, input, input.message_ref)
         const replyData = approvalReplyData(input, e)
         return mailPrompt({
           files,
@@ -834,64 +859,73 @@ export const gmailSendTools = ({
           subject: e.subject,
           body: { label: "Message", text: input.body },
           editable: replyEditable(input, e.account),
-          extraData: replyData
+          extraData: { ...replyData, ...(await compositionStamp(drafts, ctx, input)) }
         })
       },
       approvalEdits: REPLY_APPROVAL_EDITS,
       approvalDraft: async (input, ctx, effects) => {
         const { envelope: e, attachments } = await resolveReply(input, ctx)
-        return saveDraft({
-          toolName: "email_reply",
-          toolCallId: ctx.toolCallId,
-          signal: ctx.signal,
-          effects,
-          draft: {
-            attachments,
-            account: e.account,
-            to: e.to,
-            cc: e.cc,
-            subject: e.subject,
-            body: input.body,
-            thread: {
-              id: e.originalThreadId,
-              ...(e.inReplyTo === undefined ? {} : { inReplyTo: e.inReplyTo }),
-              ...(e.references === undefined ? {} : { references: e.references })
+        await ctx.run.revalidateAction?.()
+        return withComposition(drafts, ctx, input, "save", (linked, revalidateAction) =>
+          saveDraft({
+            linked,
+            revalidateAction,
+            toolName: "email_reply",
+            toolCallId: ctx.toolCallId,
+            signal: ctx.signal,
+            effects,
+            draft: {
+              attachments,
+              account: e.account,
+              to: e.to,
+              cc: e.cc,
+              subject: e.subject,
+              body: input.body,
+              thread: {
+                id: e.originalThreadId,
+                ...(e.inReplyTo === undefined ? {} : { inReplyTo: e.inReplyTo }),
+                ...(e.references === undefined ? {} : { references: e.references })
+              }
             }
-          }
-        })
+          })
+        )
       },
       execute: async (input, ctx, effects) => {
         requireBody(input.body)
         const { envelope: e, attachments } = await resolveReply(input, ctx)
         const recipients = e.to.join(", ")
-        return deliverMail({
-          google,
-          account: e.account,
-          to: e.to,
-          cc: e.cc,
-          subject: e.subject,
-          threadId: e.originalThreadId,
-          raw: rawMessage({
-            attachments,
-            sender: e.account,
+        return withComposition(drafts, ctx, input, "send", (linked, revalidateAction) =>
+          deliverMail({
+            google,
+            linked,
+            revalidateAction,
+            account: e.account,
             to: e.to,
             cc: e.cc,
             subject: e.subject,
-            body: input.body,
-            html: false,
-            messageId: localMessageId(ctx.toolCallId),
-            ...(e.inReplyTo === undefined ? {} : { inReplyTo: e.inReplyTo }),
-            ...(e.references === undefined ? {} : { references: e.references })
-          }),
-          ctx,
-          effects,
-          result:
-            e.cc.length === 0
-              ? `Reply sent to ${recipients}.`
-              : `Reply sent to ${recipients}, with Cc to ${e.cc.join(", ")}.`,
-          preview: `Replied to ${countOf(e.to.length + e.cc.length, "recipient")}`,
-          extraData: { recipients: e.to, reply_all: input.reply_all }
-        })
+            threadId: e.originalThreadId,
+            raw: rawMessage({
+              attachments,
+              sender: e.account,
+              to: e.to,
+              cc: e.cc,
+              subject: e.subject,
+              body: input.body,
+              html: false,
+              messageId: localMessageId(ctx.toolCallId),
+              ...(e.inReplyTo === undefined ? {} : { inReplyTo: e.inReplyTo }),
+              ...(e.references === undefined ? {} : { references: e.references })
+            }),
+            ctx,
+            effects,
+            result:
+              e.cc.length === 0
+                ? `Reply sent to ${recipients}.`
+                : `Reply sent to ${recipients}, with Cc to ${e.cc.join(", ")}.`,
+            preview: `Replied to ${countOf(e.to.length + e.cc.length, "recipient")}`,
+            extraData: { recipients: e.to, reply_all: input.reply_all }
+          })
+        )
       }
     })
   ]

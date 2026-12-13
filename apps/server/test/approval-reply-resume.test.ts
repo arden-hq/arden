@@ -1,3 +1,4 @@
+import { ToolHistoryQueries } from "../src/persistence/tools/history-queries.js"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { Effect, Layer } from "effect"
 import { expect, it } from "vitest"
@@ -76,11 +77,14 @@ it("resumes the last denied approval with one reason and never executes the reje
       }
       yield* tools.begin(call)
       yield* tools.pause(call, { reason: "approval", preview: "Write file" })
+      const history = yield* ToolHistoryQueries
+      const [question] = yield* history.pendingApprovals(session.sessionId)
+      if (!question) throw new Error("Missing approval")
       const receipt = yield* sender.send({
         sessionId: session.sessionId,
         clientId: "reply",
         message: "Keep the original",
-        approvalReply: { runId: run.runId, toolId: "change" }
+        approvalReply: { runId: run.runId, toolId: "change", askedAt: question.requested_at }
       })
       expect(receipt.runId).toBe(run.runId)
       const observed = yield* Effect.promise(() => delivered.promise)

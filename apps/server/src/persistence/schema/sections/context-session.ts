@@ -4,6 +4,12 @@ import {
   MESSAGE_REACTIONS_TABLE,
   MESSAGE_REACTIONS_WAKE_INDEX
 } from "../../migrations/0234_message_reactions.js"
+import {
+  MAIL_COMPOSITIONS_TABLE,
+  MAIL_COMPOSITION_VIEWERS,
+  MAIL_COMPOSITIONS_SOURCE,
+  MAIL_COMPOSITIONS_INTERRUPTED
+} from "../../migrations/0236_mail_compositions.js"
 import type { OperationalSchemaSection } from "../section.js"
 
 export const contextSessionSchemaSection = {
@@ -17,6 +23,8 @@ export const contextSessionSchemaSection = {
     "session_context_hidden",
     "chat_event_cursors",
     "chat_event_deliveries",
+    "mail_compositions",
+    "mail_composition_viewers",
     "answer_block_state",
     "message_reactions",
     "message_turns",
@@ -24,6 +32,8 @@ export const contextSessionSchemaSection = {
     "memory_capture_unread"
   ],
   indexes: [
+    "idx_mail_compositions_source",
+    "idx_mail_compositions_interrupted",
     "idx_sessions_activity",
     "idx_session_messages_client",
     "idx_session_turns_session_turn",
@@ -171,6 +181,10 @@ export const contextSessionSchemaSection = {
       delivered_at TEXT NOT NULL,
       PRIMARY KEY (session_id, event_key)
     ) WITHOUT ROWID`,
+    MAIL_COMPOSITIONS_TABLE,
+    MAIL_COMPOSITION_VIEWERS,
+    MAIL_COMPOSITIONS_SOURCE,
+    MAIL_COMPOSITIONS_INTERRUPTED,
     `CREATE TABLE answer_block_state (
       session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
       message_id TEXT NOT NULL CHECK(length(message_id) > 0),

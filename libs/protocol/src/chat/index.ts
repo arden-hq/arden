@@ -120,6 +120,7 @@ export const chatRequests = {
           input.approvalReply.kind === APPROVAL_REPLY.deny
             ? {
                 kind: APPROVAL_REPLY.deny,
+                asked_at: input.approvalReply.askedAt,
                 run_id: input.approvalReply.runId,
                 tool_id: input.approvalReply.toolId
               }

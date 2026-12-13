@@ -459,7 +459,8 @@ export const chatRoutes = defineRoutes(
             ? {
                 approvalReply: {
                   runId: payload.approval_reply.run_id,
-                  toolId: payload.approval_reply.tool_id
+                  toolId: payload.approval_reply.tool_id,
+                  askedAt: payload.approval_reply.asked_at
                 }
               }
             : {}),

@@ -1,4 +1,5 @@
 import { scopedToolNames } from "./tool-scopes.js"
+import type { ReadOnlyAccess } from "../execution/decide.js"
 import type { ToolScopeKey } from "../execution/policy.js"
 import { type ServerTool, type ServerToolMetadata, type ToolProvider } from "./define.js"
 import { GoogleConnections } from "../google/service.js"
@@ -7,6 +8,7 @@ import { RunQueries } from "../persistence/runs/queries.js"
 import { makeCalendarTools } from "./google-calendar.js"
 import { makeDriveTools } from "./google-drive.js"
 import { makeDriveFileTools } from "./google-drive-upload.js"
+import { MailStore } from "../persistence/mail/store.js"
 import { makeGmailTools } from "./google-gmail.js"
 import { createSharedFileAccess, sharedFileServices } from "./shared-files.js"
 import { internalStateTools, timeTools } from "./internal-state.js"
@@ -48,6 +50,7 @@ import { automationFollowupTools } from "./automation-followup.js"
 import { spaceTools } from "./spaces.js"
 import { wikiOperationTools } from "./wiki-operations.js"
 import { wikiChangeTools } from "./wiki-change.js"
+import { composeTools } from "./email-compose.js"
 import { todoTools } from "./todos.js"
 import { noReplyTools } from "./no-reply.js"
 import {
@@ -66,6 +69,7 @@ import { toolParametersJsonSchema } from "./tool-json-schema.js"
 export const builtinTools = Effect.all([
   internalStateTools,
   todoTools,
+  composeTools,
   noReplyTools,
   directivesTools,
   sessionSearchTools,
@@ -118,10 +122,11 @@ const googleToolProvider = Effect.gen(function* () {
   const runs = yield* RunQueries
   const paths = yield* sharedFileServices
   const files = createSharedFileAccess(paths)
+  const drafts = yield* MailStore
   const uploads = yield* DriveUploadStore
   const tools = (accounts: GoogleToolConnections) => [
     makeGoogleAccountListTool({ google, runs }),
-    ...makeGmailTools({ google: accounts, paths, files }),
+    ...makeGmailTools({ google: accounts, paths, files, drafts }),
     ...makeCalendarTools({ google: accounts }),
     ...makeDriveTools({ google: accounts }),
     ...makeDriveFileTools({ google: accounts, files, uploads })
@@ -134,6 +139,7 @@ const googleToolProvider = Effect.gen(function* () {
           google,
           runs,
           runId: run.runId,
+          mailDispatchId: run.mailDispatchId,
           grants: run.policy.google_accounts
         })
       )
@@ -162,9 +168,15 @@ export const catalogEntry = (tool: ServerTool, description: string): ToolCatalog
 })
 
 export interface RuleNames {
-  readonly tool: (
-    name: string
-  ) => { readonly title: string; readonly server: string | null } | undefined
+  readonly tool: (name: string) =>
+    | {
+        readonly title: string
+        readonly server: string | null
+        readonly readOnly: ReadOnlyAccess
+        readonly alwaysAsk: boolean
+        readonly standing: boolean
+      }
+    | undefined
   readonly connector: (server: string) => string | undefined
 }
 

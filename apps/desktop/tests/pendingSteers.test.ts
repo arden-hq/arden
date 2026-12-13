@@ -44,13 +44,17 @@ test("a steer saved with one reply quote, not a list, is converted on read", () 
     {
       sessionId: "chat",
       clientId: "steer-2",
-      approvalReply: { runId: "run-1", toolId: "tool-1" },
+      approvalReply: { runId: "run-1", toolId: "tool-1", askedAt: "2026-12-12T15:00:00.000Z" },
       content: "yes",
       replyTo: QUOTE
     }
   ]);
   const [old] = loadPendingSteers();
-  expect(old?.approvalReply).toEqual({ runId: "run-1", toolId: "tool-1" });
+  expect(old?.approvalReply).toEqual({
+    runId: "run-1",
+    toolId: "tool-1",
+    askedAt: "2026-12-12T15:00:00.000Z"
+  });
   expect(old?.message.replyTo).toEqual([QUOTE]);
   expect(old?.message.turnId).toBeNull();
 });

@@ -1,46 +1,39 @@
-import { useRef, useState, type ComponentProps } from "react";
+import { useState } from "react";
 import {
   APPROVAL_ACTION_KIND,
-  APPROVAL_ALTERNATIVE,
   APPROVAL_CARD_DETAIL,
   APPROVAL_VAULT_KEY_MODE,
   EDITABLE_KIND,
   canDenyApprovalByReply
 } from "@arden-hq/protocol/chat";
-import { appendError } from "@/actions/_shared";
-import {
-  APPROVAL_DECISION,
-  respondToApproval,
-  respondToApprovalAsDraft,
-  respondToApprovalWithEdits,
-  standingGrantOf
-} from "@/actions/approvals";
-import { allowDrafts } from "@/actions/gmailDrafts";
+import { APPROVAL_DECISION, answerApprovalCard } from "@/actions/approvals";
+import { InlineError } from "@/components/ui/InlineError";
+import { ApprovalMailEditor } from "@/components/ui/ApprovalMail";
 import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
 import { ApprovalContext } from "@/components/domain/ApprovalContext";
 import { approvalHasContext } from "@/domain/approval/approvalContext";
 import { DestinationLink } from "@/components/domain/DestinationLink";
 import { GooglePermissionIssues } from "@/components/domain/GooglePermissionIssues";
-import { ApprovalMailDetails } from "@/components/ui/ApprovalMail";
 import { Button } from "@/components/ui/Button";
-import { CardFoot, CardHead } from "@/components/ui/CardParts";
-import { Dialog } from "@/components/ui/Dialog";
+import { CardHead } from "@/components/ui/CardParts";
 import { Pager } from "@/components/ui/Pager";
-import { getApprovalEditsDraft, setApprovalEditsDraft } from "@/domain/approval/approvalEdits";
+import {
+  approvalKey,
+  getApprovalEditsDraft,
+  setApprovalEditsDraft,
+  useApprovalSubmissions
+} from "@/domain/approval/approvalEdits";
 import {
   mailEditPatch,
   mailWordsSendable,
   mailWordsWith,
   type MailWords
 } from "@/domain/approval/approvalMail";
-import { GooglePermissionIssue } from "@/domain/approval/googleConsent";
 import { AutomationApprovalCard } from "@/features/chat/automation/AutomationApprovalCard";
 import { SiteSecretCard } from "@/features/chat/components/SiteSecretCard";
 import { FrameCard, PayCard } from "@/features/chat/components/VaultCardCards";
 import { KeyAskCard, KeyUseCard } from "@/features/chat/components/VaultKeyCards";
 import { useCardChord } from "@/features/chat/hooks/useCardChord";
-import { reportActionFailure } from "@/lib/format/actionFailure";
-import { useOnMount } from "@/lib/react/useOnMount";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { shortcutKeyList } from "@/lib/shell/shortcuts";
 import { getState, setState, useStore, type ApprovalState } from "@/stores";
@@ -69,32 +62,49 @@ export function ApprovalBanner({
       ? undefined
       : (selected.runId ?? undefined);
   const visibleToolId = selected?.toolId;
+  const visibleAskedAt = selected?.askedAt;
+  const submission = useApprovalSubmissions((state) =>
+    selected === undefined ? undefined : state.get(approvalKey(selected))
+  );
+  const busy = submission?.kind === "busy";
   useSubscription(() => {
-    if (visibleRunId === undefined || visibleToolId === undefined || visibleSessionId === null)
+    if (
+      visibleRunId === undefined ||
+      visibleToolId === undefined ||
+      visibleSessionId === null ||
+      visibleAskedAt == null ||
+      busy
+    )
       return;
-    const address = { sessionId: visibleSessionId, runId: visibleRunId, toolId: visibleToolId };
+    const address = {
+      sessionId: visibleSessionId,
+      runId: visibleRunId,
+      toolId: visibleToolId,
+      askedAt: visibleAskedAt
+    };
     setState({ visibleApproval: address });
     return () => {
       const visible = getState().visibleApproval;
       if (
         visible?.sessionId === address.sessionId &&
         visible.runId === address.runId &&
-        visible.toolId === address.toolId
+        visible.toolId === address.toolId &&
+        visible.askedAt === address.askedAt
       )
         setState({ visibleApproval: null });
     };
-  }, [visibleSessionId, visibleRunId, visibleToolId]);
+  }, [visibleSessionId, visibleRunId, visibleToolId, visibleAskedAt, busy]);
 
   const frontEdits = (approval: ApprovalState) =>
-    approval.actions.editable ? getApprovalEditsDraft(approval.toolId) : undefined;
+    approval.actions.editable ? getApprovalEditsDraft(approval) : undefined;
   useCardChord(
     "approval",
     selected === undefined
       ? undefined
-      : JSON.stringify([selected.runId, selected.toolId, docked?.shortcut !== false]),
+      : JSON.stringify([approvalKey(selected), docked?.shortcut !== false, busy]),
     () => {
       if (selected === undefined) return "absent";
-      if (!selected.actions.allows_shortcut || docked?.shortcut === false) return "blocked";
+      if (busy || !selected.actions.allows_shortcut || docked?.shortcut === false) return "blocked";
       const mailEdit =
         selected.actions.detail.kind === APPROVAL_CARD_DETAIL.mail && selected.actions.editable
           ? selected.actions.detail.edit
@@ -106,19 +116,16 @@ export function ApprovalBanner({
     },
     () => {
       if (selected === undefined) return;
-      const edits = frontEdits(selected);
-      void (edits === undefined
-        ? respondToApproval(selected.toolId, true, "", "none", selected.runId)
-        : respondToApprovalWithEdits(selected.toolId, edits, selected.runId));
+      void answerApprovalCard(selected, APPROVAL_DECISION.approve, frontEdits(selected));
     }
   );
 
   if (selected === undefined) return null;
   const card = (
     <ApprovalCard
-      key={JSON.stringify([selected.runId, selected.toolId])}
+      key={approvalKey(selected)}
       approval={selected}
-      live={docked?.shortcut ?? true}
+      live={(docked?.shortcut ?? true) && !busy}
       onDismissWith={(_reason, run) => void run()}
     />
   );
@@ -167,6 +174,7 @@ function ApprovalCard({
   onDismissWith: ApprovalDismiss;
 }) {
   const { toolId, presentation, path, from } = approval;
+  const submission = useApprovalSubmissions((state) => state.get(approvalKey(approval)));
   const detail = approval.actions.detail;
   const isMail = detail.kind === APPROVAL_CARD_DETAIL.mail;
   const isDocument = isMail || detail.kind === APPROVAL_CARD_DETAIL.calendar;
@@ -175,11 +183,11 @@ function ApprovalCard({
   const accountCount = useGoogleAccountCount(isMail);
   const mailEdit = approval.actions.editable ? (mail?.edit ?? null) : null;
   const [mailWords, setMailWordsState] = useState<MailWords | null>(() =>
-    mailEdit === null ? null : mailWordsWith(mailEdit, getApprovalEditsDraft(toolId))
+    mailEdit === null ? null : mailWordsWith(mailEdit, getApprovalEditsDraft(approval))
   );
   const setMailWords = (words: MailWords) => {
     setMailWordsState(words);
-    if (mailEdit !== null) setApprovalEditsDraft(toolId, mailEditPatch(mailEdit, words));
+    if (mailEdit !== null) setApprovalEditsDraft(approval, mailEditPatch(mailEdit, words));
   };
 
   const wrap = (className: string, body: React.ReactNode) => (
@@ -190,6 +198,7 @@ function ApprovalCard({
       className={`board-approval-card surface-panel surface-radius-md ${className}`}
     >
       {body}
+      {submission?.kind === "error" && <InlineError>{submission.message}</InlineError>}
     </div>
   );
 
@@ -244,11 +253,6 @@ function ApprovalCard({
 
   const mailPatch =
     mailEdit === null || mailWords === null ? undefined : mailEditPatch(mailEdit, mailWords);
-  const mailDraftLabel =
-    approval.actions.alternative.kind === APPROVAL_ALTERNATIVE.offered
-      ? approval.actions.alternative.label
-      : null;
-  const mailDraft = mailDraftLabel !== null ? (mailEdit?.account ?? null) : null;
   const mailCanSend = mailWords === null || mailWordsSendable(mailWords, mailEdit);
   const approveChord =
     live && approval.actions.allows_shortcut && mailCanSend
@@ -303,20 +307,20 @@ function ApprovalCard({
         approval={approval}
         disabled={!live}
         allowDisabled={isMail && !mailCanSend}
+        onAlternative={
+          isMail
+            ? (decision) =>
+                onDismissWith("approve", () => answerApprovalCard(approval, decision, mailPatch))
+            : undefined
+        }
         context={context}
         shortcut={approveChord}
         onDecision={(decision) => {
           if (isMail) {
             if (decision !== APPROVAL_DECISION.reject && !mailCanSend) return;
-            onDismissWith(decision === APPROVAL_DECISION.reject ? "reject" : "approve", () => {
-              if (decision === APPROVAL_DECISION.reject)
-                return respondToApproval(toolId, false, "", "none", approval.runId);
-              if (mailPatch !== undefined)
-                return respondToApprovalWithEdits(toolId, mailPatch, approval.runId, {
-                  standing: standingGrantOf(decision)
-                });
-              return respondToApproval(toolId, true, "", standingGrantOf(decision), approval.runId);
-            });
+            onDismissWith(decision === APPROVAL_DECISION.reject ? "reject" : "approve", () =>
+              answerApprovalCard(approval, decision, mailPatch)
+            );
             return;
           }
           dismissApprovalDecision(approval, decision, onDismissWith);
@@ -326,19 +330,6 @@ function ApprovalCard({
           <Button variant="ghost" size="sm" disabled={!live} onClick={() => setEditorOpen(true)}>
             Edit
           </Button>
-        )}
-        {isMail && mailDraftLabel !== null && mailDraft !== null && mailWords !== null && (
-          <MailDraftButton
-            label={mailDraftLabel}
-            account={mailDraft}
-            tabIndex={live ? 0 : -1}
-            disabled={!mailCanSend}
-            onSave={() =>
-              onDismissWith("approve", () =>
-                respondToApprovalAsDraft(toolId, mailPatch, approval.runId ?? undefined)
-              )
-            }
-          />
         )}
         {isMail && mailEdit !== null && mailPatch !== undefined && (
           <Button
@@ -366,107 +357,5 @@ function ApprovalCard({
         />
       )}
     </>
-  );
-}
-
-function MailDraftButton({
-  label,
-  account,
-  tabIndex,
-  disabled,
-  onSave
-}: {
-  label: string;
-  account: string;
-  tabIndex: number;
-  disabled: boolean;
-  onSave: () => void;
-}) {
-  const [phase, setPhase] = useState<"idle" | "saving" | "consent">("idle");
-  const running = useRef<AbortController | null>(null);
-  useOnMount(() => () => running.current?.abort());
-  const save = () => {
-    const controller = new AbortController();
-    running.current = controller;
-    setPhase("saving");
-    void allowDrafts(account, controller.signal, () => setPhase("consent")).then(
-      () => {
-        if (controller.signal.aborted) return;
-        setPhase("idle");
-        onSave();
-      },
-      (error: unknown) => {
-        if (controller.signal.aborted) return;
-        setPhase("idle");
-        if (error instanceof GooglePermissionIssue) return;
-        appendError(reportActionFailure("save mail draft", error));
-      }
-    );
-  };
-  let buttonLabel = label;
-  if (phase === "consent") buttonLabel = "Waiting for Google…";
-  else if (phase === "saving") buttonLabel = "Saving…";
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      tabIndex={tabIndex}
-      disabled={disabled || phase !== "idle"}
-      onClick={save}
-    >
-      {buttonLabel}
-    </Button>
-  );
-}
-
-function ApprovalMailEditor({
-  mail,
-  attachments,
-  editing,
-  onClose
-}: {
-  mail: ComponentProps<typeof ApprovalMailDetails>["mail"];
-  attachments: ComponentProps<typeof ApprovalMailDetails>["attachments"];
-  editing: NonNullable<ComponentProps<typeof ApprovalMailDetails>["editing"]>;
-  onClose: () => void;
-}) {
-  const [words, setWords] = useState(editing.words);
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      size="md"
-      header={{ title: "Edit email" }}
-      footer={
-        <CardFoot
-          end={
-            <>
-              <Button variant="ghost" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                disabled={!mailWordsSendable(words, mail.edit)}
-                onClick={() => {
-                  editing.onChange(words);
-                  onClose();
-                }}
-              >
-                Save changes
-              </Button>
-            </>
-          }
-        />
-      }
-    >
-      <div className="approval-document approval-document--editor">
-        <ApprovalMailDetails
-          mail={mail}
-          attachments={attachments}
-          showFrom
-          editing={{ ...editing, words, onChange: setWords }}
-        />
-      </div>
-    </Dialog>
   );
 }

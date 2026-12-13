@@ -85,7 +85,7 @@ export function TaskApproval({
   const what = approval.actions.headline;
   const body = presentation ? (presentationBody(presentation.body) ?? null) : null;
   const approvalState = approvalFromRun(approval);
-  const editable = approval.actions.editable;
+  const reviewInChat = approval.actions.editable || approval.actions.detail.kind === "mail";
 
   return (
     <div className="task-peek__approval min-w-0 grid gap-2.5">
@@ -100,7 +100,7 @@ export function TaskApproval({
           {body}
         </p>
       )}
-      {editable ? (
+      {reviewInChat ? (
         <div className="flex items-center gap-2">
           <Button size="sm" variant="primary" disabled={!mutable || busy} onClick={openRun}>
             Review in chat

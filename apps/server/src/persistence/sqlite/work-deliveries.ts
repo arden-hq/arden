@@ -457,7 +457,7 @@ export const makeWorkDeliverySql = ({
       nextPendingAttemptAt(sql, turnDeliveryKindSql(sql, sql`payload`), asOf).pipe(
         Effect.mapError(workStorage("Could not read the next arrival retry"))
       ),
-    reportNoChange: Effect.fn(function* (runId, reason) {
+    reportNoChange: Effect.fn(function* ({ runId, reason, requestedToolCallId }) {
       const valid = yield* Schema.decodeUnknownEffect(
         Schema.Struct({
           runId: Schema.NonEmptyString,
@@ -475,11 +475,23 @@ export const makeWorkDeliverySql = ({
               yield* sql`UPDATE chat_runs SET metadata_json = json_set(metadata_json, '$.no_change_reason', ${valid.reason})
                 WHERE run_id = ${valid.runId} AND status IN ${modelTurnRunStatusList}
                   AND NOT ${personRunSql(sql, sql`authority_json`)} RETURNING run_id`
-            if (rows.length === 0)
-              return yield* workError("conflict", "Only an active worker can report no change")
-            const eligible =
-              yield* sql`SELECT 1 FROM chat_runs AS run WHERE run.run_id = ${valid.runId} AND ${quietRunOutcome(sql, "run")}`
-            return { quiet: eligible.length > 0 }
+            if (rows.length > 0) {
+              const eligible = yield* sql`SELECT 1 FROM chat_runs AS run
+                WHERE run.run_id = ${valid.runId} AND ${quietRunOutcome(sql, "run")}`
+              return eligible.length > 0 ? ("quiet" as const) : ("deliver" as const)
+            }
+            if (requestedToolCallId !== undefined) {
+              const [approved] = yield* sql`SELECT 1 FROM chat_runs AS run
+                JOIN pending_approvals AS card ON card.run_id = run.run_id
+                WHERE run.run_id = ${valid.runId} AND run.status = 'completed'
+                  AND NOT ${personRunSql(sql, sql`run.authority_json`)}
+                  AND card.tool_call_id = ${requestedToolCallId} AND card.tool_name = 'report'
+                  AND card.delivery_mode = 'deferred' AND card.status = 'approved'
+                  AND json_extract(card.arguments_json, '$.event') = 'no_change'
+                  AND json_extract(card.arguments_json, '$.evidence') = ${valid.reason}`
+              if (approved) return "finished" as const
+            }
+            return yield* workError("conflict", "Only an active worker can report no change")
           })
         )
         .pipe(Effect.mapError(preserveWorkError("Could not record no-change outcome")))

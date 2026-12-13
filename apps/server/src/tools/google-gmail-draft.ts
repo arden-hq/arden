@@ -1,7 +1,10 @@
-import type { ToolContext, ToolResultOutput } from "@arden-hq/loop"
+import type { MailStore, GmailDraft } from "../persistence/mail/store.js"
+import { withComposition, compositionStamp, localDraftRef } from "./mail-composition.js"
+import { PauseRequested, type ToolContext, type ToolResultOutput } from "@arden-hq/loop"
 import { EDITABLE_KIND } from "@arden-hq/protocol/chat"
 import { gmailViewUrl } from "@arden-hq/protocol/google"
 import { countOf, formatBytes } from "@arden-hq/std/count"
+import { sameJson } from "@arden-hq/std/json"
 import { Option, Schema } from "effect"
 
 import { artifactHandle } from "../artifacts/artifact-handle.js"
@@ -19,7 +22,6 @@ import {
 } from "./google-accounts.js"
 import { attachmentBytes, readFullMessage } from "./google-gmail-attachment.js"
 import {
-  GMAIL_API,
   MAX_BODY_CHARS,
   MAX_EMAIL_ATTACHMENT_BYTES,
   attachmentParts,
@@ -37,17 +39,21 @@ import {
   OmitAttachmentsSchema,
   ccFieldSchema,
   deliverMail,
-  gmailFilesForExecution,
+  bodyProblem,
+  SEND_EDITABLE_FIELDS,
+  REPLY_EDITABLE_FIELDS,
   localMessageId,
   mailApprovalData,
   mailEditLines,
   mailFiles,
   mailPrompt,
   mailWriteMeta,
-  prepareReply,
+  resolveReplyTarget,
   validateRecipients
 } from "./google-gmail-send.js"
-import { decodeGoogle, googleCall, googleWriteMeta, jsonInit, optS } from "./google-request.js"
+import { TOOL_OUTCOME_UNCERTAIN } from "../persistence/tools/store.js"
+import { gmailWrite } from "./google-gmail-write.js"
+import { googleWriteMeta, optS } from "./google-request.js"
 import {
   defineGoogleTool,
   requireGoogleGrant,
@@ -65,6 +71,7 @@ import { toolRefusal } from "./tool-failure.js"
 import { jsonArguments, opt, params } from "./tool-kit.js"
 
 interface GmailDraftRequest {
+  readonly draft_ref?: string
   readonly account_ref?: string
   readonly to?: ReadonlyArray<string>
   readonly cc?: ReadonlyArray<string>
@@ -72,6 +79,7 @@ interface GmailDraftRequest {
   readonly body: string
   readonly reply_to_message_ref?: string
   readonly reply_all?: boolean
+  readonly omit_attachments?: ReadonlyArray<number>
   readonly attachments?: ReadonlyArray<FileRef>
 }
 
@@ -95,12 +103,11 @@ const DRAFT_GRANT: GoogleGrantDescription = {
   note: "Approving asks Google to let Arden save drafts."
 }
 
-const decodeDraft = decodeGoogle(
+const decodeDraft = Schema.decodeUnknownOption(
   Schema.Struct({
     id: Schema.NonEmptyString,
     message: Schema.Struct({ id: Schema.NonEmptyString, threadId: Schema.NonEmptyString })
-  }),
-  { service: "gmail", label: "draft" }
+  })
 )
 
 const DraftEnvelopeSchema = Schema.Struct({
@@ -135,11 +142,13 @@ const draftAccountRef = (request: GmailDraftRequest): string => {
 const resolveDraft = async ({
   google,
   request,
-  signal
+  drafts,
+  ctx
 }: {
   readonly google: GoogleToolConnections
   readonly request: GmailDraftRequest
-  readonly signal: AbortSignal
+  readonly drafts: MailStore["Service"] | undefined
+  readonly ctx: ToolContext<ServerRunContext>
 }): Promise<DraftMessage> => {
   const account = googleServiceAccount({
     accounts: google.accounts(),
@@ -153,7 +162,7 @@ const resolveDraft = async ({
   const reply =
     request.reply_to_message_ref === undefined
       ? undefined
-      : await prepareReply(google, request.reply_to_message_ref, request.reply_all ?? false, signal)
+      : await resolveReplyTarget(google, drafts, ctx, request, request.reply_to_message_ref)
   const { to, cc } = validateRecipients(
     request.to ?? reply?.to ?? [],
     request.cc ?? reply?.cc ?? []
@@ -183,40 +192,53 @@ const createDraft = async ({
   draft,
   messageId,
   signal,
+  linked,
+  revalidateAction,
   effects
 }: {
   readonly google: GoogleToolConnections
   readonly draft: DraftMessage
   readonly messageId: string
+  readonly linked?: GmailDraft | undefined
+  readonly revalidateAction?: ServerRunContext["revalidateAction"]
   readonly signal: AbortSignal
   readonly effects: CallEffects
 }) => {
-  const response = await googleCall({
+  const response = await gmailWrite({
     google,
-    service: "gmail",
-    url: `${GMAIL_API}/drafts`,
-    init: jsonInit("POST", {
-      message: {
-        raw: rawMessage({
-          sender: draft.account,
-          to: draft.to,
-          cc: draft.cc,
-          subject: draft.subject,
-          body: draft.body,
-          html: false,
-          messageId,
-          attachments: draft.attachments ?? [],
-          ...(draft.thread?.inReplyTo === undefined ? {} : { inReplyTo: draft.thread.inReplyTo }),
-          ...(draft.thread?.references === undefined ? {} : { references: draft.thread.references })
-        }),
-        ...(draft.thread === undefined ? {} : { threadId: draft.thread.id })
-      }
-    }),
-    accountRef: draft.account,
+    action: "save",
+    account: draft.account,
     signal,
-    effects
+    effects,
+    draft: linked,
+    revalidateAction,
+    message: {
+      raw: rawMessage({
+        sender: draft.account,
+        to: draft.to,
+        cc: draft.cc,
+        subject: draft.subject,
+        body: draft.body,
+        html: false,
+        messageId,
+        attachments: draft.attachments ?? [],
+        ...(draft.thread?.inReplyTo === undefined ? {} : { inReplyTo: draft.thread.inReplyTo }),
+        ...(draft.thread?.references === undefined ? {} : { references: draft.thread.references })
+      }),
+      ...(draft.thread === undefined ? {} : { threadId: draft.thread.id })
+    }
   })
-  const saved = decodeDraft(response.value)
+  const decoded = decodeDraft(response)
+  if (
+    Option.isNone(decoded) ||
+    (linked !== undefined && linked.draft_id !== decoded.value.id) ||
+    (draft.thread !== undefined && decoded.value.message.threadId !== draft.thread.id)
+  ) {
+    effects.sent()
+    throw new PauseRequested(TOOL_OUTCOME_UNCERTAIN)
+  }
+  effects.applied()
+  const saved = decoded.value
   await effects.created({
     source: "gmail_draft",
     objectId: saved.id,
@@ -226,12 +248,15 @@ const createDraft = async ({
   return {
     account: draft.account,
     draft_id: saved.id,
+    message_id: saved.message.id,
     thread_ref: threadRef(draft.account, saved.message.threadId)
   }
 }
 
 export const saveCardDraft = async ({
   google,
+  linked,
+  revalidateAction,
   draft,
   toolName,
   toolCallId,
@@ -241,6 +266,8 @@ export const saveCardDraft = async ({
   readonly google: GoogleToolConnections
   readonly draft: DraftMessage
   readonly toolName: string
+  readonly linked?: GmailDraft | undefined
+  readonly revalidateAction?: ServerRunContext["revalidateAction"]
   readonly toolCallId: string
   readonly signal: AbortSignal
   readonly effects: CallEffects
@@ -248,6 +275,8 @@ export const saveCardDraft = async ({
   requireGoogleGrant({ google, need: DRAFT_GRANT, target: { accountRef: draft.account } })
   const saved = await createDraft({
     google,
+    linked,
+    revalidateAction,
     draft,
     messageId: localMessageId(toolCallId),
     signal,
@@ -260,14 +289,26 @@ export const saveCardDraft = async ({
   }
 }
 
+const draftEdits: ServerApprovalEdits<GmailDraftRequest> = {
+  fields: (requested) =>
+    requested["reply_to_message_ref"] === undefined ? SEND_EDITABLE_FIELDS : REPLY_EDITABLE_FIELDS,
+  check: (input) =>
+    /[\r\n]/u.test(input.subject ?? "")
+      ? "Email subjects cannot contain line breaks."
+      : bodyProblem(input),
+  describe: mailEditLines
+}
+
 export const gmailDraftTool = ({
   google,
+  drafts,
   emails,
   files
 }: {
   readonly google: GoogleToolConnections
   readonly emails: ReadonlyArray<string>
   readonly files: SharedFileAccess
+  readonly drafts?: MailStore["Service"] | undefined
 }): ServerTool =>
   defineGoogleTool({
     google,
@@ -276,8 +317,9 @@ export const gmailDraftTool = ({
     summary: "Saves an email as a Gmail draft, without sending it.",
     discovery: { group: "email" },
     description:
-      "Save a plain-text email as a draft in the user's Gmail Drafts; it is never sent. Pass reply_to_message_ref to draft a reply in that thread. Use email_send or email_reply to send.",
+      "Use directly when asked to save in Gmail Drafts. For an existing card, pass its draft_ref and current fields after reading it with email_compose. For a draft to edit in Arden use email_compose. Pass reply_to_message_ref to draft a reply in that thread. Use email_send or email_reply to send.",
     parameters: params({
+      draft_ref: localDraftRef,
       account_ref: optStr(
         requiredAccountRefDescription(
           "gmail",
@@ -315,6 +357,7 @@ export const gmailDraftTool = ({
         1_024
       ),
       attachments: EmailAttachmentsSchema,
+      omit_attachments: OmitAttachmentsSchema,
       reply_all: optBool(
         "With reply_to_message_ref: also address the original To and Cc, excluding the connected account. Defaults to false."
       )
@@ -326,8 +369,9 @@ export const gmailDraftTool = ({
       scopes: ["prep"],
       unattended_scope: "prep"
     }),
+    approvalEdits: draftEdits,
     approvalPrompt: async (input, ctx) => {
-      const draft = await resolveDraft({ google, request: input, signal: ctx.signal })
+      const draft = await resolveDraft({ google, request: input, drafts, ctx })
       return mailPrompt({
         files,
         toolName: "email_draft",
@@ -342,55 +386,65 @@ export const gmailDraftTool = ({
         cc: draft.cc,
         subject: draft.subject,
         body: { label: "Message", text: draft.body },
+        editable: {
+          kind: EDITABLE_KIND.arguments,
+          fields:
+            input.reply_to_message_ref === undefined ? SEND_EDITABLE_FIELDS : REPLY_EDITABLE_FIELDS,
+          arguments: jsonArguments({ ...input, subject: draft.subject })
+        },
         extraData: {
+          ...(await compositionStamp(drafts, ctx, input)),
           draft_envelope: jsonArguments(draft),
           draft_request: jsonArguments(input)
         }
       })
     },
     execute: async (input, ctx, effects) => {
+      const requested = ctx.approval?.edited?.requested ?? jsonArguments(input)
       const draft =
         ctx.approval?.data?.draft_envelope === undefined
-          ? await resolveDraft({ google, request: input, signal: ctx.signal })
+          ? await resolveDraft({ google, request: input, drafts, ctx })
           : (() => {
               const decoded = Option.getOrUndefined(
                 Schema.decodeUnknownOption(DraftEnvelopeSchema)(ctx.approval.data.draft_envelope)
               )
-              if (
-                decoded === undefined ||
-                JSON.stringify(ctx.approval.data.draft_request) !==
-                  JSON.stringify(jsonArguments(input))
-              ) {
+              if (decoded === undefined || !sameJson(ctx.approval.data.draft_request, requested)) {
                 throw toolRefusal(
                   "The approved draft no longer matches this call. Nothing was saved. Ask again with the current draft.",
                   "Approval mismatch"
                 )
               }
-              return decoded
+              return { ...decoded, subject: input.subject ?? decoded.subject, body: input.body }
             })()
-      const attachments = await gmailFilesForExecution({
-        services: files,
+      const attachments = await mailFiles(
+        files,
+        "email_draft",
         ctx,
-        refs: input.attachments ?? [],
-        key: `email_draft:${ctx.toolCallId}`,
-        intent: jsonArguments(input)
-      })
-      const saved = await createDraft({
-        google,
-        draft: { ...draft, attachments },
-        messageId: localMessageId(ctx.toolCallId),
-        signal: ctx.signal,
-        effects
-      })
-      return {
-        result: `Draft saved in ${saved.account}'s Gmail Drafts. It was not sent.`,
-        preview: "Saved a draft",
-        data: {
-          account_ref: saved.account,
-          draft_id: saved.draft_id,
-          thread_ref: saved.thread_ref
+        requested,
+        input.attachments,
+        input.omit_attachments
+      )
+      return withComposition(drafts, ctx, input, "save", async (linked, revalidateAction) => {
+        const saved = await createDraft({
+          linked,
+          revalidateAction,
+          google,
+          draft: { ...draft, attachments },
+          messageId: localMessageId(ctx.toolCallId),
+          signal: ctx.signal,
+          effects
+        })
+        return {
+          result: `Draft saved in ${saved.account}'s Gmail Drafts. It was not sent.`,
+          preview: "Saved a draft",
+          data: {
+            account_ref: saved.account,
+            draft_id: saved.draft_id,
+            gmail_draft: saved,
+            thread_ref: saved.thread_ref
+          }
         }
-      }
+      })
     }
   })
 

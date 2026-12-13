@@ -178,6 +178,7 @@ export interface ChatRunnerInput {
 export type ChatRunner = (input: ChatRunnerInput) => AsyncIterable<AgentStreamEvent>
 
 export interface ServerToolRun {
+  readonly mailDispatchId?: string
   readonly sessionId: string
   readonly runId: string
   readonly policy: RunPolicy

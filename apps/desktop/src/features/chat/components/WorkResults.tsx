@@ -10,7 +10,14 @@ import { mailWordsWith } from "@/domain/approval/approvalMail";
 import { doneActionOf, reviewedDoneAction } from "@/domain/approval/doneAction";
 import { useStore, type ActivityItem, type ApprovalState } from "@/stores";
 import { approvalsAwaitingDecision } from "@/stores/decision-receipts";
-import { useReviewedApprovals, type ReviewedApproval } from "@/stores/reviewed-approvals";
+import {
+  reviewKey,
+  useReviewedApprovals,
+  type ReviewedApproval
+} from "@/stores/reviewed-approvals";
+
+const activityKey = (item: ActivityItem) =>
+  reviewKey({ runId: item.runId, toolId: item.toolCallId ?? item.id });
 
 const NO_IDS: readonly string[] = [];
 
@@ -24,23 +31,24 @@ export function WorkResults({
   messageId?: string | undefined;
 }): React.JSX.Element | null {
   const reviews = useReviewedApprovals(
-    useShallow((state) => items.map((item) => state.byTool.get(item.id)))
+    useShallow((state) => items.map((item) => state.byTool.get(activityKey(item))))
   );
   const reviewedIds = items.flatMap((item, index) =>
-    reviews[index] === undefined ? [] : [item.id]
+    reviews[index] === undefined ? [] : [activityKey(item)]
   );
   const asked = useStore(
     useShallow((state) => {
       if (reviewedIds.length === 0) return NO_IDS;
       const awaiting = approvalsAwaitingDecision(state.pendingApprovals, state.decisionReceipts);
-      return reviewedIds.filter((id) => awaiting.some((approval) => approval.toolId === id));
+      return reviewedIds.filter((id) => awaiting.some((approval) => reviewKey(approval) === id));
     })
   );
   const done = items.flatMap((item, index) => {
     const review = reviews[index];
+    if (asked.includes(activityKey(item))) return [];
     const told = doneActionOf(item);
     if (told !== null) return [{ item, action: told, review, fresh: false }];
-    if (review === undefined || item.approval !== null || asked.includes(item.id)) return [];
+    if (review === undefined || item.approval !== null) return [];
     const reviewed = reviewedDoneAction(item, review.choice);
     return reviewed === null ? [] : [{ item, action: reviewed, review, fresh: true }];
   });
@@ -62,7 +70,7 @@ export function WorkResults({
       {outcome}
       {done.map(({ item, action, review, fresh }) => (
         <DoneActionCard
-          key={item.id}
+          key={activityKey(item)}
           action={action}
           fresh={fresh}
           review={review === undefined ? undefined : receiptReview(review)}

@@ -39,6 +39,7 @@ const Decision = Schema.Literals(["allow", "ask", "never"])
 
 const OutputSchema = Schema.Struct({
   decision: Decision,
+  scope: Schema.Literals(["unconditional", "conditional", "unclear"]),
   rules: Schema.Array(
     Schema.Struct({
       kind: Schema.Literals(["tool", "connector", "command", "path"]),
@@ -163,15 +164,23 @@ export const compileWords = Effect.fn("RuleCompile.compile")(function* (input: {
           })
       )
     )
+  const decision = input.decision ?? output.decision
+  if (output.scope !== "unconditional")
+    return { decision, rules: [], dropped: [] } satisfies CompiledWords
   const { kept, dropped } = yield* checkCompiled(
-    output.rules.map((rule) => ({
-      decision: input.decision ?? rule.decision,
-      wire: wireOf(rule)
-    })),
+    output.rules.map((rule) => ({ decision: input.decision ?? rule.decision, wire: wireOf(rule) })),
     input.subjects
   )
+  const first = kept[0]
+  const same = first !== undefined && kept.every((rule) => rule.decision === first.decision)
+  if (same && first.decision === PERMISSION_RULE_DECISION.allow && decision !== first.decision)
+    return {
+      decision,
+      rules: [],
+      dropped: ["Review the wording before allowing this action."]
+    } satisfies CompiledWords
   return {
-    decision: input.decision ?? output.decision,
+    decision: same ? first.decision : decision,
     rules: kept,
     dropped
   } satisfies CompiledWords

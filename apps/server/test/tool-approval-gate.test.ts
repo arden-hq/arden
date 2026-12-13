@@ -50,6 +50,138 @@ describe("tool approval gate", () => {
     expect(reviewed).toEqual(["workspace"])
   })
 
+  it.each(["email_send", "email_reply", "email_forward"])(
+    "uses Auto review for %s unless explicitly allowed",
+    async (name) => {
+      const send = defineServerTool({
+        name,
+        description: "Send",
+        parameters: pathArgs,
+        metadata: { ...metadata, default_approval: "ask" },
+        impact: () => OUTWARD,
+        execute: async () => "Sent"
+      })
+      let reviews = 0
+      const make = (explicit: boolean) =>
+        createToolset([send], {
+          toJsonSchema: () => ({ type: "object" }),
+          approvalGate: makeApprovalGate({
+            review: async () => {
+              reviews++
+              return { verdict: "allow", reason: "Reviewed" }
+            },
+            policy: gatePolicy("safe", explicit ? { overrides: { [name]: "approve" } } : {})
+          })
+        })(run)
+      const request = { name, toolCallId: "mail", args: {} }
+      await expect(make(false).execute(request)).resolves.toMatchObject({ content: "Sent" })
+      expect(reviews).toBe(1)
+      await expect(make(true).execute(request)).resolves.toMatchObject({ content: "Sent" })
+      expect(reviews).toBe(1)
+    }
+  )
+
+  it.each(["never", "ask", "read_only", "revoked", "words"] as const)(
+    "rechecks %s changes after Auto review",
+    async (change) => {
+      const policy = gatePolicy("safe")
+      const create = defineServerTool({
+        name: "calendar_create_event",
+        description: "Create event",
+        parameters: pathArgs,
+        metadata: { ...metadata, default_approval: "ask" },
+        impact: () => OUTWARD,
+        execute: async () => {
+          throw new Error("Stale review executed")
+        }
+      })
+      let reviewed = false
+      const changed = gatePolicy(change === "read_only" ? "read_only" : "safe", {
+        ...(change === "never" || change === "ask"
+          ? { overrides: { calendar_create_event: change === "never" ? "deny" : "ask" } }
+          : {}),
+        ...(change === "words" ? { words: ["Ask before sharing"] } : {})
+      })
+      const tools = createToolset([create], {
+        toJsonSchema: () => ({ type: "object" }),
+        approvalGate: makeApprovalGate({
+          review: async () => {
+            reviewed = true
+            return { verdict: "allow", reason: "Reviewed" }
+          },
+          policy: {
+            ...policy,
+            live: async (ctx) => {
+              if (!reviewed) return policy.live(ctx)
+              const after = await changed.live(ctx)
+              return change === "revoked" ? { ...after, state: "revoked" } : after
+            }
+          }
+        })
+      })(run)
+      const answer = tools.execute({ name: "calendar_create_event", toolCallId: "race", args: {} })
+      if (change === "ask" || change === "words")
+        await expect(answer).rejects.toMatchObject({ reason: "approval" })
+      else await expect(answer).rejects.toMatchObject({ retryable: false })
+      expect(reviewed).toBe(true)
+    }
+  )
+
+  it.each(["email_send", "email_reply"])(
+    "checks Save draft separately from %s, including after approval",
+    async (name) => {
+      const offered: string[] = []
+      const sent: string[] = []
+      const mail = defineServerTool({
+        name,
+        description: "Mail",
+        parameters: pathArgs,
+        metadata: { ...metadata, default_approval: "ask" },
+        approvalPrompt: () => ({
+          preview: "Email",
+          presentation: {
+            title: "Send?",
+            fields: [],
+            editable: {
+              kind: "mail_draft",
+              fields: ["body"],
+              arguments: { body: "Hi" },
+              account: "me@example.org"
+            }
+          }
+        }),
+        execute: async () => {
+          sent.push("send")
+          return "Sent"
+        },
+        approvalDraft: async () => {
+          sent.push("draft")
+          return "Draft"
+        }
+      })
+      const make = (blocked: string) =>
+        createToolset([mail], {
+          toJsonSchema: () => ({ type: "object" }),
+          approvalGate: makeApprovalGate({
+            review: async () => ({ verdict: "ask", why: { kind: "failed" } }),
+            policy: gatePolicy("ask", { offered, overrides: { [blocked]: "deny" } })
+          })
+        })(run)
+      const request = { name, toolCallId: "mail", args: {} }
+      const save = {
+        ...request,
+        approval: { approved: true as const, feedback: null, alternative: "draft" as const }
+      }
+      await expect(make("email_draft").execute(request)).rejects.toMatchObject({
+        reason: "approval",
+        presentation: { editable: { kind: "arguments" } }
+      })
+      await expect(make("email_draft").execute(save)).rejects.toMatchObject({ retryable: false })
+      await expect(make(name).execute(save)).resolves.toMatchObject({ content: "Draft" })
+      expect({ sent, offered }).toEqual({ sent: ["draft"], offered: [] })
+    }
+  )
+
   it("defers enrichApprovalCard until a user card is emitted, skipping it on helper allow and unattended refusal", async () => {
     const runEnrichCase = async ({
       mode,

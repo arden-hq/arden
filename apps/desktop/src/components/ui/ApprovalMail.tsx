@@ -1,4 +1,8 @@
-import { type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { Button } from "@/components/ui/Button";
+import { CardFoot } from "@/components/ui/CardParts";
+import { Dialog } from "@/components/ui/Dialog";
+import type { MailWords } from "@/domain/approval/approvalMail";
 import {
   APPROVAL_CARD_DETAIL,
   MAIL_EDIT_FIELD,
@@ -11,7 +15,6 @@ import { Badge } from "@/components/ui/Badge";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { Fact, FactList } from "@/components/ui/FactList";
 import { InlineEditField } from "@/components/ui/InlineEditField";
-import { type MailWords } from "@/domain/approval/approvalMail";
 
 export type MailDetail = Extract<
   ApprovalCardDetail,
@@ -29,10 +32,12 @@ export function ApprovalMailDetails({
   mail,
   attachments,
   editing,
+  recipients,
   showFrom = false
 }: {
   mail: MailDetail;
   attachments: ApprovalPresentation["attachments"];
+  recipients?: ReactNode;
   showFrom?: boolean | undefined;
   editing?: MailEditing | undefined;
 }): React.JSX.Element {
@@ -41,6 +46,7 @@ export function ApprovalMailDetails({
     <span className="inline-edit-host block h-[1lh] text-fixed-body leading-normal font-semibold">
       <InlineEditField
         label="Subject"
+        placeholder="Subject"
         value={edits.words.subject}
         tabIndex={edits.tabIndex}
         onChange={(value) => edits.onChange({ ...edits.words, subject: value })}
@@ -55,25 +61,27 @@ export function ApprovalMailDetails({
       className="approval-mail min-w-0 px-[var(--approval-document-inset,var(--space-5))] [&>.fact-list]:pt-1 [&>.fact-list]:pb-0.5"
       data-approval-mail
     >
-      <FactList>
-        {showFrom && (
-          <Fact label="From" kind="text">
-            {mail.from}
-          </Fact>
-        )}
-        <Fact label="To" kind="chips">
-          {mail.to.map((address) => (
-            <Recipient key={address} address={address} />
-          ))}
-        </Fact>
-        {mail.cc.length > 0 && (
-          <Fact label="Cc" kind="chips">
-            {mail.cc.map((address) => (
+      {recipients ?? (
+        <FactList>
+          {showFrom && mail.from && (
+            <Fact label="From" kind="text">
+              {mail.from}
+            </Fact>
+          )}
+          <Fact label="To" kind="chips">
+            {mail.to.map((address) => (
               <Recipient key={address} address={address} />
             ))}
           </Fact>
-        )}
-      </FactList>
+          {mail.cc.length > 0 && (
+            <Fact label="Cc" kind="chips">
+              {mail.cc.map((address) => (
+                <Recipient key={address} address={address} />
+              ))}
+            </Fact>
+          )}
+        </FactList>
+      )}
       <h3 className="min-w-0 my-0 pt-2.5 pb-1 text-body font-semibold leading-[var(--leading-body)] [overflow-wrap:anywhere]">
         {subjectField}
       </h3>
@@ -91,6 +99,7 @@ export function ApprovalMailDetails({
             <Textarea
               appearance="inline"
               aria-label="Message"
+              placeholder="Write your email"
               className="block [field-sizing:content] [overflow-wrap:anywhere]"
               value={edits.words.body}
               tabIndex={edits.tabIndex}
@@ -136,5 +145,47 @@ function Recipient({ address }: { address: string }) {
     >
       {address}
     </Badge>
+  );
+}
+
+export function ApprovalMailEditor({
+  mail,
+  attachments,
+  editing,
+  recipients,
+  onClose
+}: {
+  mail: MailDetail;
+  attachments: ApprovalPresentation["attachments"];
+  editing: MailEditing;
+  recipients?: ReactNode;
+  onClose: () => void;
+}): React.JSX.Element {
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      size="md"
+      header={{ title: "Edit email" }}
+      footer={
+        <CardFoot
+          end={
+            <Button variant="primary" onClick={onClose}>
+              Done
+            </Button>
+          }
+        />
+      }
+    >
+      <div className="approval-document approval-document--editor">
+        <ApprovalMailDetails
+          mail={mail}
+          attachments={attachments}
+          showFrom
+          editing={editing}
+          recipients={recipients}
+        />
+      </div>
+    </Dialog>
   );
 }

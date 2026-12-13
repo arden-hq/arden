@@ -10,6 +10,11 @@ import { useMemo, useState } from "react";
 import { automationMenuEntries } from "@/actions/automationMenu";
 import { fetchAutomations } from "@/actions/automations";
 import { openRunApprovalAt } from "@/actions/run-approvals";
+import { listAutomationRules } from "@/api/permissions";
+import { sessionApprovalMode } from "@arden-hq/protocol/permissions";
+import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
+import { ScopedRules } from "@/components/domain/rules/ScopedRules";
+import { useRuleList } from "@/components/domain/rules/useRuleList";
 import type { Automation, AutomationRun } from "@/api/types";
 import { DetailIntro, DetailNote, DetailSummary, MetaText } from "@/components/layout/DetailText";
 import { EditableTitle } from "@/components/layout/EditableTitle";
@@ -58,6 +63,31 @@ import { AutomationActivityLedger } from "./AutomationActivityLedger";
 import { AutomationDetailActions } from "./AutomationDetailActions";
 import { AutomationInstructions } from "./AutomationInstructions";
 import { AutomationRunSetup } from "./AutomationRunSetup";
+
+function AutomationPermissions({
+  taskId,
+  mutable,
+  mode,
+  spaceNames
+}: {
+  taskId: string;
+  mutable: boolean;
+  mode: ChatApprovalMode | undefined;
+  spaceNames: Readonly<Record<string, string>>;
+}) {
+  const rules = useRuleList(`automation-rules:${taskId}`, () => listAutomationRules(taskId));
+  return (
+    <Section label="Permissions" fold>
+      <ScopedRules
+        list={{ kind: "automation", automation_id: taskId }}
+        rules={rules}
+        mutable={mutable}
+        mode={mode}
+        spaceNames={spaceNames}
+      />
+    </Section>
+  );
+}
 
 export function AutomationDeleteDialog({
   open,
@@ -405,6 +435,16 @@ export function AutomationDetail({
             />
           </Card>
         </Section>
+
+        {automation?.kind === "user" && (
+          <AutomationPermissions
+            key={automation.task_id}
+            taskId={automation.task_id}
+            mutable={mutable && !d.busy && !d.unsaved}
+            mode={d.permission ? (sessionApprovalMode(d.permission) ?? undefined) : undefined}
+            spaceNames={spaceNames}
+          />
+        )}
 
         {automation && (
           <Section

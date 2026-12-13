@@ -9,7 +9,6 @@ import {
   LOCKED_CATEGORIES,
   RULE_DECISION_WORD,
   type LockedCategory,
-  type PermissionRuleDecision,
   type PermissionRuleItem
 } from "@arden-hq/protocol/permissions";
 import { formatBytes } from "@arden-hq/std/count";
@@ -22,7 +21,12 @@ import {
   PermissionRuleRow,
   type RuleRowChassis
 } from "@/components/domain/rules/PermissionRuleRow";
-import { RULE_DECISIONS, rulesDeciding, ruleState } from "@/components/domain/rules/ruleGroups";
+import {
+  SETTINGS_GROUPS,
+  settingsRules,
+  ruleState,
+  type SettingsRuleGroup
+} from "@/components/domain/rules/ruleGroups";
 import { useRuleList } from "@/components/domain/rules/useRuleList";
 import {
   AlertCircle,
@@ -38,7 +42,7 @@ import { Text } from "@/components/layout/Text";
 import { Button } from "@/components/ui/Button";
 import { Meter, MeterField } from "@/components/ui/Meter";
 import { StatusMark } from "@/components/ui/StatusMark";
-import { APPROVAL_MODES } from "@/domain/approval/approvalModes";
+import { APPROVAL_MODES, approvalModeOf } from "@/domain/approval/approvalModes";
 import {
   SettingsDataRow,
   SettingsEmpty,
@@ -78,17 +82,21 @@ const LOCKED_TITLE: Record<LockedCategory, string> = {
   passwords: "Use your passwords",
   delete_account: "Delete accounts"
 };
-const SYSTEM_TITLE: Record<PermissionRuleDecision, string> = {
-  allow: "Arden’s own jobs do these without asking",
-  ask: "Arden’s own jobs ask you first",
-  never: "Arden’s own jobs never do these"
+const GLOBAL_TITLE: Record<SettingsRuleGroup, string> = {
+  ...RULE_DECISION_WORD,
+  words: "In your words",
+  guidance: "Guidance for Auto"
 };
 const settingsRow: RuleRowChassis = ({ icon, title, state, end, onContextMenu }) => (
   <SettingsDataRow
     columns="rule"
     lead={icon}
     title={title}
-    cell={state}
+    cell={
+      state === undefined ? undefined : (
+        <span className="text-muted type-meta whitespace-nowrap">{state}</span>
+      )
+    }
     end={end.node}
     endKind={end.kind}
     onContextMenu={onContextMenu}
@@ -101,17 +109,14 @@ export function PermissionsTab(): React.JSX.Element {
   const list = useRuleList("permission-rules", readRules);
   const { rules, readFailed } = list;
 
-  const rowsOf = (kind: "global" | "system", decision: PermissionRuleDecision) =>
-    rulesDeciding(
-      (rules ?? []).filter((r) => r.list.kind === kind),
-      decision
-    );
+  const global = (rules ?? []).filter((rule) => rule.list.kind === "global");
+  const jobs = (rules ?? []).filter((rule) => rule.list.kind === "system");
 
   const row = (rule: PermissionRuleItem) => (
     <PermissionRuleRow
       key={rule.id}
       rule={rule}
-      state={mode === undefined ? undefined : ruleState(rule, mode)}
+      state={ruleState(rule, rules ?? [])}
       busy={list.busy(rule)}
       chassis={settingsRow}
       onDecide={(d) => list.decide(rule, d)}
@@ -133,7 +138,7 @@ export function PermissionsTab(): React.JSX.Element {
               size="md"
               aria-haspopup="menu"
               aria-expanded={expanded}
-              disabled={disabled}
+              disabled={disabled || list.refreshing || readFailed || rules === undefined}
               onClick={open}
             >
               Add rule
@@ -145,6 +150,7 @@ export function PermissionsTab(): React.JSX.Element {
       <SettingsRows>
         <SettingsSettingRow
           title="When no rule fits"
+          detail={mode === undefined ? undefined : approvalModeOf(mode).detail}
           control={
             mode === undefined ? null : (
               <SettingsSegmented
@@ -161,23 +167,20 @@ export function PermissionsTab(): React.JSX.Element {
       {readFailed && (
         <SettingsError
           title="Couldn’t list the rules"
-          message="Arden couldn’t read them just now."
+          message={null}
           onRetry={() => void list.refresh()}
         />
       )}
-      {list.failed && (
-        <SettingsError title="Couldn’t change the rule" message="It is as it was. Try again." />
-      )}
+      {list.failed && <SettingsError title="Couldn’t change the rule" message="Try again." />}
       {rules === undefined && !readFailed && (
         <SettingsSkeletonRows count={2} columns="rule" title={180} />
       )}
-      {rules !== undefined && rules.length === 0 && <SettingsEmpty title="No rules yet" />}
 
-      {RULE_DECISIONS.map((d) => {
-        const items = rowsOf("global", d);
+      {SETTINGS_GROUPS.map((d) => {
+        const items = settingsRules(global, d);
         if (d !== "ask" && items.length === 0) return null;
         return (
-          <Section key={`global:${d}`} label={RULE_DECISION_WORD[d]}>
+          <Section key={`global:${d}`} label={GLOBAL_TITLE[d]}>
             <SettingsRows>
               {items.map(row)}
               {d === "ask" &&
@@ -194,14 +197,13 @@ export function PermissionsTab(): React.JSX.Element {
         );
       })}
 
-      {RULE_DECISIONS.map((d) => {
-        const items = rowsOf("system", d);
-        return items.length === 0 ? null : (
-          <Section key={`system:${d}`} label={SYSTEM_TITLE[d]}>
-            <SettingsRows>{items.map(row)}</SettingsRows>
-          </Section>
-        );
-      })}
+      {jobs.length > 0 && (
+        <Section label="Arden’s own jobs">
+          <SettingsRows>
+            {SETTINGS_GROUPS.flatMap((group) => settingsRules(jobs, group)).map(row)}
+          </SettingsRows>
+        </Section>
+      )}
 
       <SystemPermissionsSection />
       <ComputerControlSection />
@@ -428,9 +430,7 @@ function SystemPermissionsSection(): React.JSX.Element | null {
           reopenId: "fullDiskAccess",
           deniedAsOff: true
         })}
-        {!fullDisk && folderRows.length > 0 && (
-          <SettingsSubHint>Or allow just these folders:</SettingsSubHint>
-        )}
+        {!fullDisk && folderRows.length > 0 && <SettingsSubHint>Or choose folders</SettingsSubHint>}
         {folderRows}
         {SYSTEM_ROWS.map((r) => permRow(r.title, r.id, r))}
         <SettingsSettingRow

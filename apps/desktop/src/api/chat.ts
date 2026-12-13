@@ -63,7 +63,9 @@ export interface ChatSend {
   readonly message: string;
   readonly images?: ReadonlyArray<ChatImageInput> | undefined;
   readonly replyTo?: ReadonlyArray<ChatReplyContext> | undefined;
-  readonly approvalReply?: { readonly runId: string; readonly toolId: string } | undefined;
+  readonly approvalReply?:
+    | { readonly runId: string; readonly toolId: string; readonly askedAt: string }
+    | undefined;
   readonly approvalMode?: ChatApprovalMode | undefined;
   readonly sentFrom?: ChatSentFrom | undefined;
   readonly capture?: ChatCaptureVia | undefined;
@@ -87,7 +89,8 @@ function chatMessageInput(send: ChatSend): ChatMessageInput {
         : {
             kind: APPROVAL_REPLY.deny,
             runId: send.approvalReply.runId,
-            toolId: send.approvalReply.toolId
+            toolId: send.approvalReply.toolId,
+            askedAt: send.approvalReply.askedAt
           },
     approvalMode:
       send.approvalMode === undefined

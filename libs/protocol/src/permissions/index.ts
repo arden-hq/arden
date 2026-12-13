@@ -1,5 +1,6 @@
 import { decoderFor, routeFor } from "../common/boundary.js"
 import {
+  ScopedPermissionRulesSchema,
   CommandSandboxResponseSchema,
   DefaultApprovalModeSchema,
   PermissionIdSchema,
@@ -13,6 +14,7 @@ export * from "./modes.js"
 export * from "./words.js"
 
 export const permissionDecoders = {
+  scopedRules: decoderFor(ScopedPermissionRulesSchema, "Invalid inherited permissions"),
   rules: decoderFor(PermissionRuleListResponseSchema, "Invalid permission rules response"),
   session: decoderFor(SessionPermissionSchema, "Invalid session permission"),
   defaultMode: decoderFor(DefaultApprovalModeSchema, "Invalid default approval mode"),

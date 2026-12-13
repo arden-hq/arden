@@ -1,8 +1,8 @@
+import { validRecipient } from "@arden-hq/protocol/sessions/mail"
 import { gmailThreadUrl } from "@arden-hq/protocol/google"
 import { Option, Schema } from "effect"
 
 import { decodeOpaque, encodeOpaque } from "../lib/opaque-ref.js"
-import { validRecipient } from "./google-gmail-mime.js"
 import { decodeGooglePageRef } from "./google-request.js"
 import { passage, SOURCE_USE, unquotedEmail } from "./source-passage.js"
 import { toolRefusal } from "./tool-failure.js"
