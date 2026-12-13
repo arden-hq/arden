@@ -14,6 +14,10 @@ export const makeTextBubbleBuffer = (): TextBubbleBuffer => {
     push: (messageId, delta) => {
       if (delta.length === 0) return []
       const next = (pending.get(messageId) ?? "") + delta
+      if (!delta.includes("\n")) {
+        pending.set(messageId, next)
+        return []
+      }
       const { ready, remainder } = splitReadyMarkdownBubbles(next)
       if (remainder.length === 0) pending.delete(messageId)
       else pending.set(messageId, remainder)

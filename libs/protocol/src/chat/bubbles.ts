@@ -85,11 +85,18 @@ export const stripBubbleBreaks = (text: string): string => {
 export const splitReadyMarkdownBubbles = (
   markdown: string
 ): { readonly ready: ReadonlyArray<string>; readonly remainder: string } => {
-  const start = markdown.lastIndexOf("\n") + 1
-  const candidate = markdown.slice(start).trimStart().toLowerCase()
-  const pending =
-    candidate.startsWith("<") &&
-    (BUBBLE_BREAK.startsWith(candidate) || /^<bubble[ \t]*\/?[ \t]*$/u.test(candidate))
-  const ready = pending ? markdown.slice(0, start) : markdown
-  return { ready: ready.length > 0 ? [ready] : [], remainder: markdown.slice(ready.length) }
+  const end = markdown.lastIndexOf("\n") + 1
+  if (end === 0) return { ready: [], remainder: markdown }
+
+  const ready: Array<string> = []
+  let chunkStart = 0
+  let contentStart = 0
+  for (const span of findBubbleBreaks(markdown.slice(0, end))) {
+    if (markdown.slice(contentStart, span.start).trim().length > 0) {
+      ready.push(markdown.slice(chunkStart, span.end))
+      chunkStart = span.end
+    }
+    contentStart = span.end
+  }
+  return { ready, remainder: markdown.slice(chunkStart) }
 }

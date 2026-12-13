@@ -293,23 +293,33 @@ describe("interactive turn scoping", () => {
 })
 
 describe("server bubble buffering", () => {
-  it("streams ordinary prose and only holds a possible unfinished separator", () => {
+  it("releases only complete bubbles, even across split markers and Markdown fences", () => {
     const buffer = makeTextBubbleBuffer()
-    expect(buffer.push("m1", "First")).toEqual(["First"])
-    expect(buffer.push("m1", " answer.\n\nMore.\n<bub")).toEqual([" answer.\n\nMore.\n"])
-    expect(buffer.push("m1", "ble")).toEqual([])
-    expect(buffer.push("m1", "/>\n- Reason")).toEqual(["<bubble/>\n- Reason"])
-    expect(buffer.flush("m1")).toBe("")
-
-    expect(buffer.push("m2", "<bu")).toEqual([])
-    expect(buffer.push("m2", "tton>")).toEqual(["<button>"])
-    expect(buffer.push("m3", "A <bubble/> is literal.")).toEqual(["A <bubble/> is literal."])
-    expect(buffer.push("m4", "<")).toEqual([])
-    buffer.reset("m4")
+    expect(buffer.push("msg", "First")).toEqual([])
+    expect(buffer.push("msg", " answer.\n\nMore.\n<bub")).toEqual([])
+    expect(buffer.push("msg", "ble/>")).toEqual([])
+    expect(buffer.push("msg", "\n- One\n- Two")).toEqual(["First answer.\n\nMore.\n<bubble/>\n"])
+    const code = "\n\n```md\n<bubble/>\n```\n"
+    expect(buffer.push("msg", code)).toEqual([])
+    expect(buffer.push("msg", "<bubble/>\nThird.\n<bubble/>\nLast")).toEqual([
+      `- One\n- Two${code}<bubble/>\n`,
+      "Third.\n<bubble/>\n"
+    ])
+    expect(buffer.flush("msg")).toBe("Last")
     expect(buffer.flushAll()).toEqual([])
   })
 
-  it("streams and checkpoints the same bubbles only for native interactive chat", async () => {
+  it("holds one-bubble replies until the end and discards superseded text", () => {
+    const buffer = makeTextBubbleBuffer()
+    expect(buffer.push("old", "Discard me")).toEqual([])
+    expect(buffer.push("note", "A <bubble/> inside prose.\n\n")).toEqual([])
+    buffer.reset("old")
+    expect(buffer.push("note", "[Plan](file:///tmp/plan.md)")).toEqual([])
+    expect(buffer.flush("note")).toBe("A <bubble/> inside prose.\n\n[Plan](file:///tmp/plan.md)")
+    expect(buffer.flushAll()).toEqual([])
+  })
+
+  it("delivers complete native bubbles before the turn ends and checkpoints identical text", async () => {
     const messages = ['First "answer" 👍', "Reason.\n\n- One\n- Two"]
     const raw = JSON.stringify({ messages })
     const answer = messages.join("\n<bubble/>\n")
@@ -364,6 +374,9 @@ describe("server bubble buffering", () => {
         expect(event.text).toBe(answer)
         continue
       }
+      if (event._tag === AGENT_EVENT_TAG.textEnded) {
+        expect(deltas).toEqual([`${messages[0]}\n<bubble/>\n`])
+      }
       for (const emitted of mapper.map(event).flat()) {
         if (emitted.type === "TEXT_MESSAGE_CONTENT") deltas.push(emitted.delta)
       }
@@ -371,7 +384,7 @@ describe("server bubble buffering", () => {
     expect(requests[0]?.responseFormat?.name).toBe("desktop_reply")
     expect(requests[0]?.messages[0]?.content).toBe("Structured")
     expect(remembered).toEqual([{ name: undefined, text: answer }])
-    expect(deltas[0]).toBe("F")
+    expect(deltas).toEqual([`${messages[0]}\n<bubble/>\n`, messages[1]])
     expect(deltas.join("")).toBe(answer)
     expect(saved).toContainEqual(
       expect.objectContaining({
@@ -401,7 +414,7 @@ describe("server bubble buffering", () => {
     expect(mapper.hasEnded("answer")).toBe(true)
   })
 
-  it("flushes a possible tag on abort without holding back earlier text", () => {
+  it("flushes only the unfinished bubble once on abort", () => {
     const mapper = makeLoopEventMapper("msg-1", "run-1", [], { bufferBubbles: true })
     const deltas: Array<string> = []
     for (const piece of ["Hello ", "world.\n<bub", "ble/>\nSecond", " bubble.\n<"]) {
@@ -415,11 +428,11 @@ describe("server bubble buffering", () => {
         if (event.type === "TEXT_MESSAGE_CONTENT") deltas.push(event.delta)
       }
     }
-    expect(deltas).toEqual(["Hello ", "world.\n", "<bubble/>\nSecond", " bubble.\n"])
+    expect(deltas).toEqual(["Hello world.\n<bubble/>\n"])
     expect(mapper.flushPending().flat()).toContainEqual({
       type: "TEXT_MESSAGE_CONTENT",
       message_id: "msg-1",
-      delta: "<"
+      delta: "Second bubble.\n<"
     })
     expect(mapper.flushPending()).toEqual([])
   })
