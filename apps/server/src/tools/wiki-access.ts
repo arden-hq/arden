@@ -4,9 +4,11 @@ import { Array as Arr, Effect, Schema } from "effect"
 
 import type { CallEffects } from "../execution/tool-effect.js"
 import { boundary, VERDICT, type Target } from "../execution/decide.js"
+import { RUN_CAPABILITY } from "../execution/policy.js"
 import { KNOWLEDGE_PAGE_SOFT_CHARS } from "../memory/core-memory.js"
 import type { RunQueries } from "../persistence/runs/queries.js"
 import type { SessionQueries } from "../persistence/sessions/queries.js"
+import type { SpaceStore } from "../persistence/spaces/store.js"
 import type { WikiLocationAuthority } from "../wiki/authority.js"
 import { captureSaveKey } from "../wiki/capture.js"
 import { WIKI_ERROR_REASON, type WikiError } from "../wiki/errors.js"
@@ -24,7 +26,7 @@ import type { ServerToolMetadataInput } from "./define.js"
 import { refusalError } from "./refusal.js"
 import type { ServerRunContext } from "./run-context.js"
 import { readToolMeta, runTool, writeToolMeta } from "./tool-kit.js"
-import { toolFault, toolRefusal } from "./tool-failure.js"
+import { toolFailure, toolFault, toolRefusal } from "./tool-failure.js"
 import { writeIdentity, type WikiWriteIdentity } from "./wiki-identity.js"
 import { pageReceipt, pagesReceipt } from "./wiki-records.js"
 
@@ -138,6 +140,47 @@ const activePage = (snapshot: Snapshot, path: string): PageRecord | null => {
   if (direct !== undefined) return direct
   const wanted = normal(path)
   return pages.find((record) => nameKeys(record.resource.path).includes(wanted)) ?? null
+}
+
+export const foreignPrepSpacePagePaths = async ({
+  ctx,
+  sessions,
+  spaces
+}: {
+  readonly ctx: Pick<ToolContext<ServerRunContext>, "run" | "signal">
+  readonly sessions: Pick<SessionQueries["Service"], "loadHistoryHeader"> | undefined
+  readonly spaces: Partial<Pick<SpaceStore["Service"], "list">> | undefined
+}): Promise<ReadonlySet<string>> => {
+  if (!ctx.run.policy.capabilities.includes(RUN_CAPABILITY.prep)) {
+    return new Set()
+  }
+  if (sessions === undefined || spaces?.list === undefined) {
+    throw toolRefusal(
+      "Background preparation cannot verify Space Memory boundaries.",
+      "Space boundary unavailable"
+    )
+  }
+  const header = await runTool(sessions.loadHistoryHeader(ctx.run.sessionId), ctx.signal, (cause) =>
+    toolFailure(
+      { reason: cause.reason, message: `Could not verify Space scope: ${cause.message}` },
+      "Space boundary unavailable"
+    )
+  )
+  const ownSpaceId = header?.spaceId ?? null
+  const allSpaces = await runTool(spaces.list(), ctx.signal, (cause) =>
+    toolFailure(
+      { reason: cause.reason, message: `Could not verify Space Memory scope: ${cause.message}` },
+      "Space boundary unavailable"
+    )
+  )
+  return new Set(
+    allSpaces
+      .filter(
+        (space) =>
+          space.page_path !== null && (ownSpaceId === null || space.space_id !== ownSpaceId)
+      )
+      .map((space) => space.page_path as string)
+  )
 }
 
 export const readablePage = (snapshot: Snapshot, path: string): PageRecord | null =>

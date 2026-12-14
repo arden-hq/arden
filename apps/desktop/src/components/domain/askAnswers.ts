@@ -45,6 +45,7 @@ export function settledOutcome(question: Question): SettledOutcome {
     return typed === "" ? quiet("Skipped") : { kind: "typed", text: typed };
   }
   if (answer.kind === RUN_QUESTION_ANSWER_KIND.hold) return quiet("Kept on hold");
+  if (answer.kind === RUN_QUESTION_ANSWER_KIND.cancel) return quiet("Cancelled Task");
   return quiet(offer.kind === QUESTION_PART.none ? "Skipped" : OFFER_CLOSE);
 }
 

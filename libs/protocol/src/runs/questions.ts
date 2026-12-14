@@ -43,6 +43,7 @@ export const RUN_QUESTION_ANSWER = {
   choice: "choice",
   choices: "choices",
   hold: "hold",
+  cancel: "cancel",
   dismiss: "dismiss",
   wait: "wait"
 } as const
@@ -60,6 +61,7 @@ export const RunQuestionAnswerSchema = Schema.Union([
     typed: givenText(text)
   }),
   Schema.Struct({ kind: Schema.Literal(RUN_QUESTION_ANSWER.hold) }),
+  Schema.Struct({ kind: Schema.Literal(RUN_QUESTION_ANSWER.cancel) }),
   Schema.Struct({ kind: Schema.Literal(RUN_QUESTION_ANSWER.dismiss) })
 ])
 
@@ -280,6 +282,7 @@ export const answerSaid = (
           answer.typed.kind === QUESTION_TEXT.none ? answer.typed : typedText(answer.typed.text)
       }
     case RUN_QUESTION_ANSWER.hold:
+    case RUN_QUESTION_ANSWER.cancel:
     case RUN_QUESTION_ANSWER.dismiss:
       return undefined
   }

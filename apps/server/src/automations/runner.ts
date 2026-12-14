@@ -159,6 +159,7 @@ export interface SystemHandlerToolServices {
   readonly spaces: Pick<SpaceStore["Service"], "getByRef" | "list">
   readonly batchItems: ReadonlyArray<{ readonly itemId: string; readonly ref: string }>
   readonly hasNonItemEvents: boolean
+  readonly listRunDrafts?: () => Effect.Effect<ReadonlyArray<string>, unknown>
 }
 
 export interface SystemAutomationHandler<Id extends SystemHandlerId = SystemHandlerId> {

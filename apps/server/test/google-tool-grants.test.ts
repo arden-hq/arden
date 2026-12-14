@@ -240,7 +240,7 @@ describe("declared Google grants", () => {
       tool("email_draft").definition.approvalRequirement?.(draft.input, prepCtx)
     ).rejects.toMatchObject({
       name: "ToolExecutionError",
-      message: expect.stringContaining("task_save_result")
+      message: expect.stringContaining("email_compose")
     })
   })
 })

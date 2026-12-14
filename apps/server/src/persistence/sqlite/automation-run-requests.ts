@@ -317,7 +317,8 @@ export const makeAutomationRunRequests = ({
         )
     }),
     prepareRunSession: Effect.fn("SqliteAutomationStore.prepareRunSession")(function* (
-      lease: AutomationJobLeaseRef
+      lease: AutomationJobLeaseRef,
+      options?: { readonly spaceId?: string | null }
     ) {
       const trunk = lease.payload.sessionId
       if (trunk === null)
@@ -401,7 +402,7 @@ export const makeAutomationRunRequests = ({
                   startedAt: now,
                   name: null,
                   metadata: "{}",
-                  spaceId: trunkRow.space_id,
+                  spaceId: options?.spaceId === undefined ? trunkRow.space_id : options.spaceId,
                   chatModel: trunkRow.chat_model,
                   originAutomationId: lease.payload.automationId,
                   parent: { sessionId: trunk, messageId: headlineId }

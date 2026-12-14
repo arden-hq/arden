@@ -11,9 +11,10 @@ import {
   type JobReleaseInput
 } from "@arden-hq/jobs"
 
-import type {
-  AutomationRules,
-  EndedAutomationRun as AutomationRunEndedEndedAutomationRun
+import {
+  SYSTEM_HANDLER,
+  type AutomationRules,
+  type EndedAutomationRun as AutomationRunEndedEndedAutomationRun
 } from "../automations/model.js"
 import type { SessionLifecycleEventError } from "../sessions/events.js"
 import type { UnitOfWork } from "../unit-of-work.js"
@@ -43,6 +44,7 @@ import {
   endAutomationRun,
   type EndedAutomationRun
 } from "./automation-run-outcome.js"
+import { settleBoundPrepInTransaction } from "./post-prep.js"
 import { announceNotice, recordAutomationEvent } from "./notices.js"
 import {
   answersSchedule,
@@ -314,6 +316,17 @@ export const makeFencedOccurrences = ({
         outcome === AUTOMATION_JOB_OUTCOME.no_change) &&
       (followup?.action === AUTOMATION_FOLLOWUP.stop || (followup === undefined && spent))
     yield* endAutomationRun(sql, run)
+    if (
+      fenced.owner?.kind === JOB_SUBJECT_KIND.automation &&
+      fenced.owner.authored.handler === SYSTEM_HANDLER.postPrep
+    ) {
+      yield* settleBoundPrepInTransaction({
+        sql,
+        sessionEvents,
+        attemptId: fenced.parsed.runId,
+        settledAt: endedAt
+      })
+    }
     if (enabled === 0)
       yield* haltAutomation({
         sql,

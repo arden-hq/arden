@@ -1,6 +1,6 @@
 import { StopReason } from "@arden-hq/loop"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import { join } from "node:path"
 
 import { systemHandlerForAutomation } from "../../automations/system.js"
@@ -26,6 +26,7 @@ import { authorityScopes } from "../../execution/authority.js"
 import { LOCAL_TARGET_KIND } from "../../execution/local-target.js"
 import { runPolicyOf } from "../../execution/policy.js"
 import { onlyTools } from "../../execution/toolset-middleware.js"
+import { GoogleConnections } from "../../google/service.js"
 import { Memory } from "../../memory/service.js"
 import { ModelCatalog } from "../../models/catalog.js"
 import { baseSystemPrompt } from "../../models/instructions.js"
@@ -42,6 +43,7 @@ import { ChatWriteStore } from "../../persistence/chat/store.js"
 import { FocusChoiceStore } from "../../persistence/focus-choices/store.js"
 import { ApprovalPolicyStore } from "../../persistence/permissions/approval-policy.js"
 import { PermissionRules } from "../../persistence/permissions/rules.js"
+import { MailStore } from "../../persistence/mail/store.js"
 import { RunQueries } from "../../persistence/runs/queries.js"
 import { SessionQueries } from "../../persistence/sessions/queries.js"
 import { SavedScriptStore } from "../../persistence/scripts/saved-store.js"
@@ -135,12 +137,14 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
     chat,
     permissions: makeToolApprovalPolicy({ policy: yield* ApprovalPolicyStore, rules }),
     rules,
+    google: Option.getOrUndefined(yield* Effect.serviceOption(GoogleConnections)),
     dataDir: dataRoot.dir
   }
   const rulesFile = join(dataRoot.wiki.workingRoot, RULES_PAGE_PATH)
   const registry = yield* ServerToolRegistry
   const compaction = yield* ContextCompaction
   const catalog = yield* ModelCatalog
+  const mail = Option.getOrUndefined(yield* Effect.serviceOption(MailStore))
   const automations = yield* AutomationCatalog
   const automationQueue = yield* AutomationQueue
   const settingsStore = yield* IntelligenceSettingsStore
@@ -291,7 +295,23 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
               return handlerTools(scoped, {
                 spaces: services.spaces,
                 batchItems,
-                hasNonItemEvents
+                hasNonItemEvents,
+                ...(mail === undefined
+                  ? {}
+                  : {
+                      listRunDrafts: () =>
+                        mail
+                          .list(run.sessionId)
+                          .pipe(
+                            Effect.map((drafts) =>
+                              drafts
+                                .filter(
+                                  (draft) => draft.runId === run.runId && draft.state === "draft"
+                                )
+                                .map((draft) => draft.ref)
+                            )
+                          )
+                    })
               })
             })
           ),

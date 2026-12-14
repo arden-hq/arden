@@ -18,6 +18,7 @@ import { OBSERVED_RUN, type TerminalAutomationChatRun } from "../persistence/aut
 import type { AutomationJobLease } from "../persistence/automations/store.js"
 import { EXECUTION_OUTCOME } from "../persistence/runs/outcome-verdict.js"
 import { dailySummaryHandler } from "./handlers/daily-summary.js"
+import { postPrepHandler } from "./handlers/post-prep.js"
 import {
   chatSummariesHandler,
   checkInHandler,
@@ -43,7 +44,8 @@ export const SYSTEM_HANDLERS: { readonly [Id in SystemHandlerId]: SystemAutomati
   wiki_maintenance: wikiMaintenanceHandler,
   chat_summaries: chatSummariesHandler,
   events: eventsHandler,
-  check_in: checkInHandler
+  check_in: checkInHandler,
+  post_prep: postPrepHandler
 }
 
 const handlers: ReadonlyArray<SystemAutomationHandler> = Object.values(SYSTEM_HANDLER).map(

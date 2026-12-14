@@ -1,6 +1,7 @@
-import { isUserAutomation, type Actor } from "../execution/authority.js"
+import { ACTOR, isUserAutomation, type Actor } from "../execution/authority.js"
 import { readsOnly } from "../execution/impact.js"
 import type { ToolScopeKey } from "../execution/policy.js"
+import { SYSTEM_HANDLER } from "../persistence/automations/model.js"
 import type { ServerTool, ServerToolMetadata } from "./define.js"
 
 export const TOOL_SOURCE = {
@@ -86,6 +87,13 @@ const joinsScope = (metadata: ServerToolMetadata, scope: ToolScopeKey): boolean 
   (metadata.outcome && OUTCOME_SCOPES.has(scope)) ||
   (metadata.internal_catalog && metadata.private_scope === scope)
 
+const PREP_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
+  "wiki_list_changes",
+  "wiki_read_change",
+  "wiki_page_history",
+  "wiki_links"
+])
+
 export const scopedToolNames = (
   tools: ReadonlyArray<ServerTool>
 ): Record<ToolScopeKey, ReadonlySet<string>> => {
@@ -94,6 +102,7 @@ export const scopedToolNames = (
     return new Set(
       tools
         .filter((tool) => {
+          if (scope === "prep" && PREP_EXCLUDED_TOOLS.has(tool.definition.name)) return false
           const metadata = tool.meta
           return (
             ((rule.internal || !metadata.internal_catalog || metadata.invocation_only === true) &&
@@ -143,6 +152,20 @@ export const scopedRunToolNames = (
       .map((tool) => tool.definition.name)
   )
 
+const NON_ASKING_SYSTEM_HANDLERS: ReadonlySet<string> = new Set([
+  SYSTEM_HANDLER.events,
+  SYSTEM_HANDLER.checkIn,
+  SYSTEM_HANDLER.postPrep
+])
+
+export const isNonAskingSystemActor = (actor: Actor): boolean =>
+  actor.kind === ACTOR.automation &&
+  actor.handler !== undefined &&
+  actor.handler !== null &&
+  NON_ASKING_SYSTEM_HANDLERS.has(actor.handler)
+
+const NON_ASKING_TOOLS: ReadonlySet<string> = new Set(["ask_user", "tell"])
+
 export const toolAvailableInScopes = (input: {
   readonly tool: ServerTool
   readonly scopeNames: Record<ToolScopeKey, ReadonlySet<string>>
@@ -153,6 +176,8 @@ export const toolAvailableInScopes = (input: {
 }): boolean => {
   const metadata = input.tool.meta
   if (metadata.actor === USER_AUTOMATION_ACTOR && !isUserAutomation(input.actor)) return false
+  if (isNonAskingSystemActor(input.actor) && NON_ASKING_TOOLS.has(input.tool.definition.name))
+    return false
   const named = (scope: ToolScopeKey) => input.scopeNames[scope].has(input.tool.definition.name)
   if (metadata.internal_catalog && metadata.invocation_only !== true) {
     const privateScope = metadata.private_scope

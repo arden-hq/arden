@@ -12,13 +12,16 @@ import {
   RUN_QUESTION_STATUS,
   type RunQuestionListOptions
 } from "@arden-hq/protocol/runs"
+import { SPACE_TASK_EVENT_TYPE } from "@arden-hq/protocol/spaces/work"
 import { sha256Hex } from "@arden-hq/std/hash"
 
+import { SYSTEM_HANDLER } from "../automations/model.js"
 import type { ContractProposalRecord } from "../work/contract.js"
 import type { PermissionOfferRecord } from "../permissions/offer.js"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
 import type { Writer } from "./deps.js"
 import { DELIVERY_OUTBOX, notifyDeliveryAfterCommit } from "../../runtime/delivery-scheduler.js"
+import { RUN_CAPABILITY } from "../../execution/policy.js"
 import { STORE_REASON } from "../errors.js"
 import { answerQuestionInTransaction, closeQuestionInTransaction } from "./question-settle.js"
 import { assertRunTaskAuthority } from "./run-authority.js"
@@ -35,6 +38,7 @@ import {
 } from "./run-question-read.js"
 import { makeEnsureSpaceConversation, makeSpaceJobSql } from "./space-jobs.js"
 import { matchesRecordedFocusTarget, recordFocusChoiceInTransaction } from "./focus-choices.js"
+import { captureMutationVersions } from "./mutation-links.js"
 import { offerAnswerMisfit, recordPermissionOfferInTransaction } from "./permission-rules.js"
 import { preserveWorkError } from "./work-items.js"
 import { runMayActSql } from "./run-liveness.js"
@@ -54,6 +58,7 @@ import {
   type AddedTaskHistory,
   blockTaskOnYou,
   journalTaskHistory,
+  makeWorkEvents,
   unblockTaskWaitingOnYou
 } from "./task-next-move.js"
 import { type FocusQuestionTargetInput, type WorkStoreError } from "../work/store.js"
@@ -107,6 +112,101 @@ const holdQuestionTask = Effect.fn("WorkQuestions.holdTask")(function* ({
       RETURNING event_id, item_id, run_ref`
   )
   return { spaceId: task.space_id, itemId: binding.item_id }
+})
+
+const cancelQuestionTask = Effect.fn("WorkQuestions.cancelTask")(function* ({
+  sql,
+  sessionEvents,
+  question,
+  now
+}: {
+  readonly sql: SqlClient.SqlClient
+  readonly sessionEvents: SessionLifecycleEvents["Service"]
+  readonly question: StoredRunQuestion
+  readonly now: string
+}) {
+  const binding = question.context.task
+  if (!binding) return yield* workError("invalid", "Only a Task question can cancel its Task")
+  const [task] = yield* sql<{
+    readonly space_id: string | null
+    readonly generation: number
+    readonly updated_at: string
+  }>`SELECT task.space_id, task.generation, task.updated_at FROM space_tasks AS task
+    LEFT JOIN spaces AS space ON space.space_id = task.space_id
+    WHERE task.item_id = ${binding.item_id} AND task.generation = ${binding.generation}
+      AND ${taskOpenSql("task")} AND (task.space_id IS NULL OR space.archived_at IS NULL)`
+  if (!task)
+    return yield* workError(
+      "conflict",
+      "This question no longer belongs to the current Task attempt"
+    )
+  const recordVersions = yield* captureMutationVersions(sql, {
+    domain: "task",
+    id: binding.item_id,
+    identity: undefined
+  })
+  const previous = yield* Schema.decodeUnknownEffect(Schema.DateTimeUtcFromString)(task.updated_at)
+  const at =
+    now > task.updated_at ? now : DateTime.formatIso(DateTime.add(previous, { milliseconds: 1 }))
+  const otherOpen = yield* readOpenTaskQuestionIds(sql, binding.item_id)
+  const [updated] = yield* sql<{ readonly item_id: string }>`UPDATE space_tasks
+    SET status = 'cancelled', blocked = 0, waiting_on = NULL, next_attempt_at = NULL,
+      completed_at = ${at}, updated_at = ${at}
+    WHERE item_id = ${binding.item_id}
+      AND updated_at = ${task.updated_at}
+      AND generation = ${binding.generation}
+    RETURNING item_id`
+  if (updated === undefined)
+    return yield* workError("conflict", "Work task changed since it was loaded")
+  yield* sql`DELETE FROM space_task_holds WHERE item_id = ${binding.item_id}`
+  for (const otherId of otherOpen) {
+    if (otherId === question.question_id) continue
+    yield* sql`UPDATE run_question_timers SET status = 'cancelled'
+      WHERE question_id = ${otherId} AND status = 'pending'`
+    yield* journalAskChange(sql, sessionEvents, { kind: "question_changed", questionId: otherId })
+  }
+  yield* makeSpaceJobSql(sql, sessionEvents).stopTask(binding.item_id)
+  const { taskEvent } = makeWorkEvents(sql, sessionEvents)
+  yield* taskEvent(
+    task.space_id,
+    binding.item_id,
+    SPACE_TASK_EVENT_TYPE.cancelled,
+    "Cancelled by user.",
+    at,
+    undefined,
+    "summary",
+    undefined
+  )
+  yield* recordVersions
+  return { spaceId: task.space_id, itemId: binding.item_id }
+})
+
+const NON_ASKING_HANDLERS = [
+  SYSTEM_HANDLER.events,
+  SYSTEM_HANDLER.checkIn,
+  SYSTEM_HANDLER.postPrep
+] as const
+
+const runCannotAskUser = Effect.fn("WorkQuestions.runCannotAskUser")(function* (
+  sql: SqlClient.SqlClient,
+  runId: string
+) {
+  const rows = yield* sql`SELECT 1 FROM chat_runs AS run
+    LEFT JOIN scheduled_tasks AS auto
+      ON auto.task_id = COALESCE(
+        json_extract(run.metadata_json, '$.run_policy.automation_id'),
+        json_extract(run.metadata_json, '$.automation.task_id')
+      )
+    WHERE run.run_id = ${runId}
+      AND (
+        EXISTS (
+          SELECT 1 FROM json_each(json_extract(run.metadata_json, '$.run_policy.capabilities')) AS cap
+          WHERE cap.value = ${RUN_CAPABILITY.prep}
+        )
+        OR auto.handler IN ${sql.in(NON_ASKING_HANDLERS)}
+      )
+    LIMIT 1`
+  return rows.length > 0
 })
 
 const answerMisfit = (
@@ -329,6 +429,11 @@ export const makeWorkQuestionSql = ({
               return yield* get(questionId)
             }
             const taskItemId = yield* assertRunTaskAuthority(sql, request.runId)
+            if (yield* runCannotAskUser(sql, request.runId))
+              return yield* workError(
+                "invalid",
+                "Background triage and preparation cannot ask the user"
+              )
             if (request.reuseOpenTaskQuestion && taskItemId !== undefined) {
               const [open] = yield* readOpenTaskQuestionIds(sql, taskItemId)
               if (open !== undefined) return yield* get(open)
@@ -442,6 +547,8 @@ export const makeWorkQuestionSql = ({
                 AND COALESCE(json_extract(payload, '$.timeout'), 0) = 1`
             if (answer.kind === RUN_QUESTION_ANSWER.hold)
               yield* holdQuestionTask({ sql, sessionEvents, question, now })
+            else if (answer.kind === RUN_QUESTION_ANSWER.cancel)
+              yield* cancelQuestionTask({ sql, sessionEvents, question, now })
             else if (
               question.context.task !== null &&
               question.permission_offer === null &&

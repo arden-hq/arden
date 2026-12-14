@@ -2,6 +2,12 @@ import { answerBlockText, readAnswerBlock } from "@arden-hq/answer-ui"
 import { blockHasControls, type AnswerBlockState } from "@arden-hq/answer-ui/state"
 import type { ToolMeta } from "@arden-hq/loop"
 import { AGENT_MODE, answerBlockBodies } from "@arden-hq/protocol/chat"
+import {
+  accountReadyFor,
+  GOOGLE_SERVICE_ID,
+  type GoogleAccount,
+  type GoogleServiceId
+} from "@arden-hq/protocol/google"
 import { PERMISSION_RULE_DECISION } from "@arden-hq/protocol/permissions"
 import {
   answerWords,
@@ -118,6 +124,7 @@ export interface TurnContextServices {
   readonly chat: Pick<ChatWriteStore["Service"], "recordMemoryContext">
   readonly permissions: ToolApprovalPolicy
   readonly rules: PermissionRules["Service"]
+  readonly google?: { readonly accounts: () => ReadonlyArray<GoogleAccount> } | undefined
   readonly dataDir: string
   readonly userFacing?: boolean
 }
@@ -142,6 +149,7 @@ const memoryReaderOf = (actor: Actor): RunMemoryReader | undefined => {
     actor.kind === ACTOR.automation &&
     (actor.handler === SYSTEM_HANDLER.events ||
       actor.handler === SYSTEM_HANDLER.checkIn ||
+      actor.handler === SYSTEM_HANDLER.postPrep ||
       actor.handler === SYSTEM_HANDLER.memoryCapture ||
       actor.handler === SYSTEM_HANDLER.memoryDream ||
       actor.handler === SYSTEM_HANDLER.wikiMaintenance)
@@ -397,6 +405,17 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
     if (origin.fork) return "fork"
     return origin.policy.threadId === origin.header.sessionId ? "in_place" : "own_chat"
   }
+  const isTriageRun =
+    authority.actor.kind === ACTOR.automation &&
+    (authority.actor.handler === SYSTEM_HANDLER.events ||
+      authority.actor.handler === SYSTEM_HANDLER.checkIn)
+  const connectedReadableSources = isTriageRun
+    ? renderConnectedReadableSources(
+        input.availableTools,
+        hasTool,
+        services.google?.accounts() ?? []
+      )
+    : undefined
   return {
     sections: [
       ...(memoryContext?.core ?? []),
@@ -469,7 +488,8 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
         "Special chat",
         origin.source === SESSION_ORIGIN_SOURCE.personal ? origin.special?.context : undefined
       ),
-      ...textSection("Capture Spaces", context.captureSpaces)
+      ...textSection("Capture Spaces", context.captureSpaces),
+      ...textSection("Connected readable sources", connectedReadableSources)
     ],
     endNote: liveChat && hasTool("ask_user") ? space?.threads : undefined
   } satisfies RuntimeContext
@@ -908,5 +928,48 @@ const renderSavedScriptsCatalog = (
       'Reusable Code Mode scripts available via `code_mode({ script: "slug", args })` or `await scripts.run("slug", args)` inside Code Mode. Call `script_search` or `script_get` to inspect or edit.',
       ...lines
     ].join("\n") + more
+  )
+}
+
+const GOOGLE_TOOL_SOURCES: ReadonlyMap<string, GoogleServiceId> = new Map([
+  [GOOGLE_SERVICE_ID.gmail, GOOGLE_SERVICE_ID.gmail],
+  [GOOGLE_SERVICE_ID.calendar, GOOGLE_SERVICE_ID.calendar],
+  [GOOGLE_SERVICE_ID.googleDrive, GOOGLE_SERVICE_ID.googleDrive],
+  ["drive", GOOGLE_SERVICE_ID.googleDrive],
+  ["google_calendar", GOOGLE_SERVICE_ID.calendar]
+])
+
+const renderConnectedReadableSources = (
+  availableTools: ReadonlyArray<ToolMeta>,
+  hasTool: (name: string) => boolean,
+  googleAccounts: ReadonlyArray<GoogleAccount>
+): string => {
+  const external = new Set<string>()
+  for (const tool of availableTools) {
+    if (!hasTool(tool.name)) continue
+    const source = tool.host?.["source"]
+    if (typeof source !== "string" || source.startsWith("_")) continue
+    const googleService = GOOGLE_TOOL_SOURCES.get(source)
+    if (googleService !== undefined) {
+      if (googleAccounts.some((account) => accountReadyFor(account, googleService))) {
+        external.add(googleService)
+      }
+      continue
+    }
+    external.add(source)
+  }
+  const builtIn = [
+    ...(hasTool("wiki_read_page") ? ["Space Memory"] : []),
+    ...(hasTool("session_search_transcripts") ? ["prior chats"] : []),
+    ...(hasTool("web_search") || hasTool("web_fetch") ? ["public web"] : [])
+  ]
+  const all = [...[...external].toSorted(), ...builtIn]
+  const list = all.length === 0 ? "none" : all.join(", ")
+  return renderPromptSection(
+    "Connected readable sources",
+    [
+      `Background preparation can read only: ${list}.`,
+      "Only use `prepare_privately` when these sources can independently add concrete context beyond the alert. If the needed logs or details live in a system not listed above, do not call `prepare_privately`."
+    ].join("\n")
   )
 }

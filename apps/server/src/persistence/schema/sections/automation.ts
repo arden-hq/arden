@@ -7,6 +7,16 @@ import {
   SCHEDULED_TASKS_TABLE
 } from "../../migrations/0221_retire_task_proposals.js"
 import { AUTOMATION_DELIVERIES_QUESTION_INDEX } from "../../migrations/0227_question_timer_continue.js"
+import {
+  POST_PREPS_ACTIVE_THREAD_INDEX,
+  POST_PREPS_ATTEMPT_INDEX,
+  POST_PREPS_DELIVERY_INDEX,
+  POST_PREPS_PENDING_INDEX,
+  POST_PREPS_RUN_INDEX,
+  POST_PREPS_SESSION_INDEX,
+  POST_PREPS_SPACE_INDEX,
+  POST_PREPS_TABLE
+} from "../../migrations/0237_post_preps.js"
 import type { OperationalSchemaSection } from "../section.js"
 
 export const automationSchemaSection = {
@@ -24,7 +34,8 @@ export const automationSchemaSection = {
     "automation_count_state",
     "automation_idle_state",
     "automation_trigger_cursor",
-    "automation_delivery_runs"
+    "automation_delivery_runs",
+    "post_preps"
   ],
   indexes: [
     "idx_scheduled_tasks_next_run",
@@ -57,7 +68,14 @@ export const automationSchemaSection = {
     "idx_automation_runs_task_latest",
     "idx_automation_runs_status_started",
     "idx_automation_runs_counted_completed",
-    "idx_automation_runs_task_day"
+    "idx_automation_runs_task_day",
+    "idx_post_preps_pending",
+    "idx_post_preps_space",
+    "idx_post_preps_session",
+    "idx_post_preps_delivery",
+    "idx_post_preps_attempt",
+    "idx_post_preps_run",
+    "idx_post_preps_active_thread"
   ],
   triggers: [
     "automation_instruction_revisions_immutable_update",
@@ -246,6 +264,14 @@ export const automationSchemaSection = {
         WHERE task_id = OLD.task_id AND job_held_since IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM automation_event_queue AS queue
             WHERE queue.task_id = OLD.task_id AND queue.claimed_at IS NOT NULL);
-      END`
+      END`,
+    POST_PREPS_TABLE,
+    POST_PREPS_PENDING_INDEX,
+    POST_PREPS_SPACE_INDEX,
+    POST_PREPS_SESSION_INDEX,
+    POST_PREPS_DELIVERY_INDEX,
+    POST_PREPS_ATTEMPT_INDEX,
+    POST_PREPS_RUN_INDEX,
+    POST_PREPS_ACTIVE_THREAD_INDEX
   ]
 } as const satisfies OperationalSchemaSection

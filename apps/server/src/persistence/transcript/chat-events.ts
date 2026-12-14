@@ -55,7 +55,10 @@ export type ChatEvent =
   | (RefBase & {
       readonly kind: "answer"
       readonly prompt: string
-      readonly answer: { readonly kind: "said"; readonly text: string } | { readonly kind: "hold" }
+      readonly answer:
+        | { readonly kind: "said"; readonly text: string }
+        | { readonly kind: "hold" }
+        | { readonly kind: "cancel" }
     })
   | (Base & {
       readonly kind: "focus"
@@ -128,9 +131,11 @@ const eventText = (e: ChatEvent): string => {
       return `${e.asker.kind} "${clip(e.asker.name, 40)}" ${what}${refSfx(e.ref)}`
     }
     case "answer":
-      return e.answer.kind === "hold"
-        ? `You put on hold · "${clip(e.prompt, 60)}"${refSfx(e.ref)}`
-        : `You answered · "${clip(e.prompt, 60)}" → "${clip(e.answer.text, 100)}"${refSfx(e.ref)}`
+      if (e.answer.kind === "hold")
+        return `You put on hold · "${clip(e.prompt, 60)}"${refSfx(e.ref)}`
+      if (e.answer.kind === "cancel")
+        return `You cancelled the Task · "${clip(e.prompt, 60)}"${refSfx(e.ref)}`
+      return `You answered · "${clip(e.prompt, 60)}" → "${clip(e.answer.text, 100)}"${refSfx(e.ref)}`
     case "approval": {
       const subj = `${e.step} · for ${e.asker.kind} "${clip(e.asker.name, 40)}"`
       const sfx = refSfx(e.ref)

@@ -326,7 +326,8 @@ const ResolutionSchema = Schema.fromJsonString(
         choice_ids: Schema.Array(Schema.String),
         text: Schema.optionalKey(Schema.String)
       }),
-      Schema.Struct({ kind: Schema.Literal("hold") })
+      Schema.Struct({ kind: Schema.Literal("hold") }),
+      Schema.Struct({ kind: Schema.Literal("cancel") })
     ]),
     resolved_at: Schema.String
   })
@@ -362,13 +363,20 @@ const answers = Effect.fn("SqliteChatEvents.answers")(function* (ctx: EventQuery
     const resolution = Schema.decodeUnknownOption(ResolutionSchema)(row.resolution)
     if (Option.isNone(question) || Option.isNone(resolution)) return []
     const said = storedAnswerWords(question.value.choices, resolution.value.answer)
+    let answer:
+      | { readonly kind: "said"; readonly text: string }
+      | { readonly kind: "hold" }
+      | { readonly kind: "cancel" }
+    if (resolution.value.answer.kind === "cancel") answer = { kind: "cancel" }
+    else if (said === undefined) answer = { kind: "hold" }
+    else answer = { kind: "said", text: said }
     return [
       {
         kind: "answer",
         key: `answer:${row.question_id}`,
         at: resolution.value.resolved_at,
         prompt: question.value.prompt,
-        answer: said === undefined ? { kind: "hold" } : { kind: "said", text: said },
+        answer,
         ref: row.stable_key === null ? undefined : `task:${row.stable_key}`
       }
     ]

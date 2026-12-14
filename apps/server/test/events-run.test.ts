@@ -1,3 +1,4 @@
+import { SPACE_CHANGE, SPACE_EXPECTED, SPACE_PROACTIVITY } from "@arden-hq/protocol/spaces"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { createToolset, ToolExecutionError } from "@arden-hq/loop"
 import { Effect, Schema } from "effect"
@@ -121,11 +122,9 @@ const makeEventsTools = (services: Partial<SystemHandlerToolServices> = {}) =>
     { ...defaultToolServices, ...services }
   )
 
-const eventsTools = makeEventsTools()
-
 const posting = (input: PostMessageInput, services?: Partial<SystemHandlerToolServices>) =>
   Effect.promise(async () => {
-    const tools = services === undefined ? eventsTools : makeEventsTools(services)
+    const tools = makeEventsTools(services)
     const result = await tools.execute({
       name: "post_message",
       args: input,
@@ -222,6 +221,10 @@ it.each([
         Effect.gen(function* () {
           const { sql, spaces, arrive, runEvents, drain, postedIn } = yield* setup
           const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+          yield* spaces.update(taxes.space_id, {
+            expected: { kind: SPACE_EXPECTED.latest },
+            changes: [{ kind: SPACE_CHANGE.proactivity, proactivity: SPACE_PROACTIVITY.act }]
+          })
           const lease = yield* arrive("mail-1")
           const call = yield* posting({ space_ref: taxes.space_ref, text, task }, { spaces })
           const { result } = yield* runEvents(lease, [call])
@@ -351,6 +354,10 @@ it("a post with a task starts it in the post's Space, under the message; a secon
     Effect.gen(function* () {
       const { sql, spaces, arrive, runEvents, settle, drain } = yield* setup
       const home = yield* spaces.create({ name: "Home", instructions: { kind: "unwritten" } })
+      yield* spaces.update(home.space_id, {
+        expected: { kind: SPACE_EXPECTED.latest },
+        changes: [{ kind: SPACE_CHANGE.proactivity, proactivity: SPACE_PROACTIVITY.act }]
+      })
       const task = { title: "Send the form", brief: "Fill in the bank form and send it." }
       const lease = yield* arrive("mail-1")
       const first = yield* runEvents(lease, [
@@ -387,7 +394,13 @@ it("a post with a task starts it in the post's Space, under the message; a secon
 it("Events gets the item ids of the screened batch only, so a skipped mail is neither mapped nor cited", async () => {
   await withTempDatabase(
     Effect.gen(function* () {
-      const { sql, queue, arrive, runEvents, drain } = yield* setup
+      const { sql, spaces, queue, arrive, runEvents, drain } = yield* setup
+      const main = (yield* spaces.list()).find((space) => space.kind === "main")
+      if (main === undefined) return yield* Effect.die("no Main Space")
+      yield* spaces.update(main.space_id, {
+        expected: { kind: SPACE_EXPECTED.latest },
+        changes: [{ kind: SPACE_CHANGE.proactivity, proactivity: SPACE_PROACTIVITY.act }]
+      })
       const lease = yield* arrive("kept", "skipped")
       expect(lease.payload).toMatchObject({ handler: "events" })
       expect(lease.payload.handler === "events" ? [...lease.payload.itemIds].sort() : []).toEqual([
@@ -758,6 +771,12 @@ it("Events delivers multiple post_message calls in one batched run with scoped t
       const { sql, spaces, arrive, runEvents, drain } = yield* setup
       const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
       const travel = yield* spaces.create({ name: "Travel", instructions: { kind: "unwritten" } })
+      for (const space of [taxes, travel]) {
+        yield* spaces.update(space.space_id, {
+          expected: { kind: SPACE_EXPECTED.latest },
+          changes: [{ kind: SPACE_CHANGE.proactivity, proactivity: SPACE_PROACTIVITY.act }]
+        })
+      }
       const lease = yield* arrive("mail-tax", "mail-trip")
       const taxRef = connectionItemRef("Mail mail-tax", "mail-tax")
       const tripRef = connectionItemRef("Mail mail-trip", "mail-trip")
@@ -831,6 +850,10 @@ it("a completed done Task no longer blocks a follow-up Task on the same thread",
     Effect.gen(function* () {
       const { sql, spaces, arrive, runEvents, settle, drain } = yield* setup
       const home = yield* spaces.create({ name: "Home", instructions: { kind: "unwritten" } })
+      yield* spaces.update(home.space_id, {
+        expected: { kind: SPACE_EXPECTED.latest },
+        changes: [{ kind: SPACE_CHANGE.proactivity, proactivity: SPACE_PROACTIVITY.act }]
+      })
       const firstLease = yield* arrive("mail-1")
       const first = yield* runEvents(firstLease, [
         yield* posting(

@@ -20,7 +20,10 @@ export interface WikiProseLookups {
   readonly sessions?:
     | Pick<SessionQueries["Service"], "sessionIdForRef" | "loadHistoryHeader">
     | undefined
-  readonly spaces?: Pick<SpaceStore["Service"], "getByRef" | "get"> | undefined
+  readonly spaces?:
+    | (Pick<SpaceStore["Service"], "getByRef" | "get"> &
+        Partial<Pick<SpaceStore["Service"], "list">>)
+    | undefined
   readonly work?: Pick<WorkStore["Service"], "get"> | undefined
   readonly automations?: Pick<AutomationCatalog["Service"], "list"> | undefined
 }

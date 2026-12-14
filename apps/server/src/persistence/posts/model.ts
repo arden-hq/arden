@@ -23,9 +23,15 @@ export const POST_WITHDRAWAL_REASONS = [
   "automation_paused",
   "destination_archived",
   "destination_deleted",
+  "parent_cleared",
+  "proactivity_changed",
   "undecodable",
   "undeliverable"
 ] as const
+
+const PostPrepDeliverySchema = Schema.Struct({
+  prepId: Schema.NonEmptyString
+})
 
 export const PostDeliveryPayloadSchema = Schema.Struct({
   kind: Schema.Literal("post"),
@@ -33,9 +39,11 @@ export const PostDeliveryPayloadSchema = Schema.Struct({
   runId: Schema.NonEmptyString,
   sessionId: Schema.NonEmptyString,
   messageId: Schema.NonEmptyString,
-  text: PostTextSchema,
+  text: Schema.Trim.check(Schema.isMaxLength(POST_TEXT_MAX)),
   itemIds: Schema.Array(Schema.NonEmptyString),
+  draftRefs: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   task: Schema.optionalKey(PostTaskSchema),
+  prep: Schema.optionalKey(PostPrepDeliverySchema),
   withdrawal: Schema.optionalKey(
     Schema.Struct({
       at: IsoDateTimeStringSchema,

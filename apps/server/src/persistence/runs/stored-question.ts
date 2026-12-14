@@ -79,6 +79,7 @@ const StoredRunQuestionAnswerSchema = S.Union([
     text: Opt(txt)
   }),
   S.Struct({ kind: Lit("hold") }),
+  S.Struct({ kind: Lit("cancel") }),
   S.Struct({ kind: Lit("dismiss") })
 ])
 

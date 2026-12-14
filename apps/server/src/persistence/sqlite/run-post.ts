@@ -14,6 +14,7 @@ import {
   PostTaskPartsSchema,
   postTaskParts,
   PostDeliveryPayloadSchema,
+  PostTextSchema,
   type PostDeliveryPayload,
   POST_WITHDRAWAL_REASONS
 } from "../posts/model.js"
@@ -34,6 +35,7 @@ import { liftChat } from "./session-rows.js"
 import { ensureSpaceConversationInTransaction } from "./space-jobs.js"
 import { makeWorkCaptureSql } from "./work-capture.js"
 import { makeWorkEvents } from "./task-next-move.js"
+import { makePostPrepSql } from "./post-prep.js"
 
 interface ThreadHit {
   readonly session_id: string
@@ -67,6 +69,7 @@ export const makePostStore = ({
 }: Pick<PersistenceDeps, "writer" | "chatEvents" | "sessionEvents">): PostStore["Service"] => {
   const sql = writer.sql
   const work = makeWorkCaptureSql({ writer, sessionEvents, ...makeWorkEvents(sql, sessionEvents) })
+  const prep = makePostPrepSql({ writer, sessionEvents })
 
   const existing = Effect.fn("PostStore.existing")(function* (deliveryId: string) {
     const rows = yield* sql<{ readonly payload: string }>`
@@ -191,6 +194,43 @@ export const makePostStore = ({
     }
   })
 
+  const strictSpaceChat = Effect.fn("PostStore.strictSpaceChat")(function* (
+    spaceId: string | undefined,
+    spaceRef: string | undefined
+  ) {
+    if (spaceId !== undefined || spaceRef !== undefined) {
+      const resolvedSpaceId =
+        spaceId ?? (spaceRef === undefined ? undefined : yield* spaceIdForRef(spaceRef))
+      if (resolvedSpaceId === undefined) {
+        return yield* new PostStoreError({
+          reason: "conflict",
+          message: "Destination Space is no longer active, so nothing was posted"
+        })
+      }
+      const sessionId = yield* ensureSpaceConversationInTransaction({
+        sql,
+        sessionEvents,
+        spaceId: resolvedSpaceId
+      }).pipe(
+        Effect.catchIf(
+          (error) => error instanceof SessionStoreError && error.reason === STORE_REASON.not_found,
+          () =>
+            Effect.fail(
+              new PostStoreError({
+                reason: "conflict",
+                message: "Destination Space is no longer active, so nothing was posted"
+              })
+            )
+        )
+      )
+      return { sessionId }
+    }
+    const main = yield* mainSpaceId(sql)
+    return {
+      sessionId: yield* ensureSpaceConversationInTransaction({ sql, sessionEvents, spaceId: main })
+    }
+  })
+
   const post = Effect.fn("PostStore.post")(function* (input: PostInput) {
     const deliveryId = postDeliveryId(input.attemptId, input.toolCallId)
     const messageId = postMessageId(deliveryId)
@@ -215,19 +255,75 @@ export const makePostStore = ({
               message:
                 "The run's job is no longer current or its Automation is paused, so nothing was posted"
             })
+          const draftRefs =
+            input.draftRefs !== undefined && input.draftRefs.length > 0
+              ? [...new Set(input.draftRefs)]
+              : undefined
           const now = iso(yield* Clock.currentTimeMillis)
           const threads = yield* threadsOf(input.itemIds)
-          const hit = (yield* threadHit(threads))[0]
-          const place =
-            hit === undefined
-              ? yield* spaceChat(input.spaceId, input.spaceRef)
-              : { sessionId: hit.session_id }
+          const hit = draftRefs === undefined ? (yield* threadHit(threads))[0] : undefined
+          let place: { readonly sessionId: string }
+          if (draftRefs !== undefined) {
+            place = yield* strictSpaceChat(input.spaceId, input.spaceRef)
+          } else if (hit === undefined) {
+            place = yield* spaceChat(input.spaceId, input.spaceRef)
+          } else {
+            place = { sessionId: hit.session_id }
+          }
+          if (draftRefs !== undefined) {
+            const validDrafts = yield* sql<{ readonly ref: string }>`
+              SELECT ref FROM mail_compositions
+              WHERE run_id = ${input.runId} AND state = 'draft' AND ref IN ${sql.in(draftRefs)}`
+            if (validDrafts.length !== draftRefs.length) {
+              return yield* new PostStoreError({
+                reason: "invalid",
+                message:
+                  "draft_refs must reference open editable drafts created by email_compose in this run"
+              })
+            }
+            const sharedElsewhere = yield* sql<{ readonly ref: string }>`
+              SELECT mc.ref FROM mail_compositions AS mc
+              JOIN mail_composition_viewers AS mv ON mv.composition_id = mc.id
+              JOIN space_conversations AS sc ON sc.session_id = mv.viewer_session_id
+              WHERE mc.run_id = ${input.runId}
+                AND mc.ref IN ${sql.in(draftRefs)}
+                AND sc.session_id <> ${place.sessionId}
+              LIMIT 1`
+            if (sharedElsewhere.length > 0) {
+              return yield* new PostStoreError({
+                reason: "conflict",
+                message: "An editable draft can only be shared with one Space"
+              })
+            }
+            const queuedElsewhere = yield* sql<{ readonly delivery_id: string }>`
+              SELECT delivery_id FROM automation_deliveries
+              WHERE status = 'pending'
+                AND delivery_id <> ${deliveryId}
+                AND json_extract(payload, '$.kind') = 'post'
+                AND json_extract(payload, '$.sessionId') <> ${place.sessionId}
+                AND EXISTS (
+                  SELECT 1 FROM json_each(json_extract(payload, '$.draftRefs')) AS ref
+                  WHERE ref.value IN ${sql.in(draftRefs)}
+                )
+              LIMIT 1`
+            if (queuedElsewhere.length > 0) {
+              return yield* new PostStoreError({
+                reason: "conflict",
+                message: "An editable draft can only be queued for one Space"
+              })
+            }
+          }
           yield* queueOnThreads(threads, {
             sessionId: place.sessionId,
             messageId,
             deliveryId,
             at: now
           })
+          yield* Schema.decodeUnknownEffect(PostTextSchema)(input.text).pipe(
+            Effect.mapError(
+              (cause) => new PostStoreError({ reason: "invalid", message: "Invalid post", cause })
+            )
+          )
           const payload: PostDeliveryPayload = {
             kind: "post",
             automationId: input.automationId,
@@ -236,6 +332,7 @@ export const makePostStore = ({
             messageId,
             text: input.text,
             itemIds: [...input.itemIds],
+            ...(draftRefs !== undefined ? { draftRefs } : {}),
             ...(input.task === undefined ? {} : { task: input.task })
           }
           if (payload.task !== undefined)
@@ -286,11 +383,42 @@ export const makePostStore = ({
     return rows.map((row) => ({ deliveryId: row.delivery_id, attempt: row.attempt_count }))
   })
 
-  const withdraw = (deliveryId: string, reason: Withdrawal, at: string) =>
-    sql`UPDATE automation_deliveries SET status = 'discarded',
+  const withdraw = Effect.fn("PostStore.withdraw")(function* (
+    deliveryId: string,
+    reason: Withdrawal,
+    at: string
+  ) {
+    yield* sql`UPDATE automation_deliveries SET status = 'discarded',
         payload = json_set(COALESCE(json(payload), '{}'), '$.withdrawal',
           json_object('at', ${at}, 'reason', ${reason}))
       WHERE delivery_id = ${deliveryId} AND status = 'pending'`
+    yield* sql`UPDATE post_preps SET status = 'skipped', settled_at = ${at}
+      WHERE delivery_id = ${deliveryId} AND status = 'queued'`
+  })
+
+  const shareDraftsInTransaction = Effect.fn("PostStore.shareDrafts")(function* (options: {
+    readonly runId: string
+    readonly sessionId: string
+    readonly draftRefs: ReadonlyArray<string> | undefined
+    readonly at: string
+  }) {
+    if (options.draftRefs === undefined || options.draftRefs.length === 0) return
+    const drafts = yield* sql<{ readonly id: number }>`
+      SELECT mc.id FROM mail_compositions AS mc
+      WHERE mc.run_id = ${options.runId}
+        AND mc.state = 'draft'
+        AND mc.ref IN ${sql.in(options.draftRefs)}
+        AND NOT EXISTS (
+          SELECT 1 FROM mail_composition_viewers AS mv
+          JOIN space_conversations AS sc ON sc.session_id = mv.viewer_session_id
+          WHERE mv.composition_id = mc.id AND sc.session_id <> ${options.sessionId}
+        )`
+    for (const draft of drafts) {
+      yield* sql`INSERT OR IGNORE INTO mail_composition_viewers(viewer_session_id, composition_id)
+        VALUES (${options.sessionId}, ${draft.id})`
+      yield* sql`UPDATE mail_compositions SET updated_at = ${options.at} WHERE id = ${draft.id}`
+    }
+  })
 
   const spaceProactivity = Effect.fn("PostStore.spaceProactivity")(function* (spaceId: string) {
     const row = (yield* sql<{ readonly proactivity: string }>`
@@ -307,17 +435,16 @@ export const makePostStore = ({
     const task = payload.task
     if (task === undefined) return
     const proactivity = yield* spaceProactivity(spaceId)
-    if (proactivity === SPACE_PROACTIVITY.notify) return
+    if (proactivity !== SPACE_PROACTIVITY.act) return
     if (payload.itemIds.length > 0 && (yield* threadTaken(sql, payload.itemIds))) return
     const scope = { kind: "space", spaceId } as const
     const parts = postTaskParts(payload, task)
-    const isPrep = proactivity === SPACE_PROACTIVITY.prepare
     yield* work.createInTransaction({
       scope,
       input: {
         ...parts.input,
         key: yield* work.freeKey(scope, task.title),
-        work_mode: isPrep ? SPACE_TASK_WORK_MODE.prep : SPACE_TASK_WORK_MODE.full
+        work_mode: SPACE_TASK_WORK_MODE.full
       },
       actor: "worker",
       taskSources: parts.taskSources,
@@ -363,51 +490,111 @@ export const makePostStore = ({
       return false
     }
     if (chat.busy === 1) return false
+    const isPrep = payload.prep !== undefined
+    let spaceAllowsDrafts = false
+    if (chat.space_id !== null) {
+      const [space] = yield* sql<{
+        readonly archived_at: string | null
+        readonly proactivity: string
+      }>`SELECT archived_at, proactivity FROM spaces WHERE space_id = ${chat.space_id}`
+      spaceAllowsDrafts =
+        space !== undefined &&
+        space.archived_at === null &&
+        space.proactivity !== SPACE_PROACTIVITY.notify
+    }
+    if (payload.prep !== undefined) {
+      if (chat.space_id === null) {
+        yield* withdraw(deliveryId, "destination_deleted", now)
+        return false
+      }
+      if (!spaceAllowsDrafts) {
+        yield* withdraw(deliveryId, "proactivity_changed", now)
+        return false
+      }
+      const [prepState] = yield* sql<{
+        readonly status: string
+        readonly space_id: string
+        readonly session_id: string
+      }>`SELECT status, space_id, session_id FROM post_preps WHERE prep_id = ${payload.prep.prepId}`
+      if (
+        prepState === undefined ||
+        prepState.status !== "queued" ||
+        prepState.space_id !== chat.space_id ||
+        prepState.session_id !== payload.sessionId
+      ) {
+        yield* withdraw(deliveryId, "parent_cleared", now)
+        return false
+      }
+    }
     const threads = yield* threadsOf(payload.itemIds)
     const parent = yield* parentOf(threads, payload)
     const quote =
       parent === undefined
         ? undefined
         : yield* messageQuote(sql, { sessionId: payload.sessionId, messageId: parent })
-    const message: StoredMessageEnvelope = {
-      message_id: payload.messageId,
-      role: ROLE.assistant,
-      content: payload.text,
-      created_at: now,
-      post: { automation_id: payload.automationId, run_id: payload.runId },
-      ...(quote === undefined ? {} : { replyTo: quote })
+    if (spaceAllowsDrafts) {
+      yield* shareDraftsInTransaction({
+        runId: payload.runId,
+        sessionId: payload.sessionId,
+        draftRefs: payload.draftRefs,
+        at: now
+      })
     }
-    yield* appendMessagesInTransaction(
-      sql,
-      payload.sessionId,
-      [message],
-      now,
-      "post",
-      payload.messageId
-    )
-    yield* liftChat(sql, sessionEvents, { sessionId: payload.sessionId, at: now })
+    const bodyText = isPrep ? payload.text.trim() : payload.text
+    if (bodyText.length > 0) {
+      const message: StoredMessageEnvelope = {
+        message_id: payload.messageId,
+        role: ROLE.assistant,
+        content: bodyText,
+        created_at: now,
+        post: { automation_id: payload.automationId, run_id: payload.runId },
+        ...(quote === undefined ? {} : { replyTo: quote })
+      }
+      yield* appendMessagesInTransaction(
+        sql,
+        payload.sessionId,
+        [message],
+        now,
+        "post",
+        payload.messageId
+      )
+      yield* liftChat(sql, sessionEvents, { sessionId: payload.sessionId, at: now })
+      yield* chatEvents.appendInTransaction({
+        sessionId: payload.sessionId,
+        events: [{ event: { type: "transcript_changed" } satisfies ChatProjectionEvent }]
+      })
+      if (isPrep) {
+        yield* queueOnThreads(threads, {
+          sessionId: payload.sessionId,
+          messageId: payload.messageId,
+          deliveryId,
+          at: now
+        })
+      }
+      yield* rootOnThreads(threads, {
+        sessionId: payload.sessionId,
+        messageId: payload.messageId,
+        deliveryId,
+        at: now
+      })
+      yield* recordAutomationPosted(sql, {
+        sessionEvents,
+        automationId: payload.automationId,
+        key: payload.messageId,
+        sessionId: payload.sessionId,
+        text: bodyText,
+        occurredAt: now
+      })
+    }
     yield* sql`UPDATE automation_deliveries SET status = 'delivered', delivered_at = ${now},
         destinations = ${JSON.stringify([`chat:${payload.sessionId}`])},
         next_attempt_at = NULL, last_error = NULL
       WHERE delivery_id = ${deliveryId} AND status = 'pending'`
-    yield* chatEvents.appendInTransaction({
-      sessionId: payload.sessionId,
-      events: [{ event: { type: "transcript_changed" } satisfies ChatProjectionEvent }]
-    })
-    yield* rootOnThreads(threads, {
-      sessionId: payload.sessionId,
-      messageId: payload.messageId,
-      deliveryId,
-      at: now
-    })
-    yield* recordAutomationPosted(sql, {
-      sessionEvents,
-      automationId: payload.automationId,
-      key: payload.messageId,
-      sessionId: payload.sessionId,
-      text: payload.text,
-      occurredAt: now
-    })
+    if (payload.prep !== undefined) {
+      yield* sql`UPDATE post_preps SET status = 'delivered', settled_at = ${now}
+        WHERE prep_id = ${payload.prep.prepId} AND status = 'queued'`
+      return true
+    }
     if (chat.space_id !== null && payload.task !== undefined) {
       yield* sql.withTransaction(createTask(payload, chat.space_id)).pipe(
         Effect.catchIf(
@@ -440,20 +627,31 @@ export const makePostStore = ({
   ) {
     const now = yield* Clock.currentTimeMillis
     const decision = nextOutboxRetry(now, delivery.attempt + 1, POST_ATTEMPTS)
+    if (decision.kind === OUTBOX_RETRY_DECISION.deadLetter) {
+      const at = iso(now)
+      yield* writer
+        .transact(
+          Effect.gen(function* () {
+            yield* sql`UPDATE automation_deliveries SET status = 'discarded',
+                attempt_count = ${decision.attempt}, next_attempt_at = NULL, last_error = ${cause},
+                payload = json_set(COALESCE(json(payload), '{}'), '$.withdrawal',
+                  json_object('at', ${at}, 'reason', 'undeliverable'))
+              WHERE delivery_id = ${delivery.deliveryId} AND status = 'pending'
+                AND attempt_count = ${delivery.attempt}`
+            yield* sql`UPDATE post_preps SET status = 'failed', settled_at = ${at}
+              WHERE delivery_id = ${delivery.deliveryId} AND status = 'queued'`
+          })
+        )
+        .pipe(Effect.mapError(storage("Could not schedule the post retry")))
+      return
+    }
     yield* writer
       .run(
-        decision.kind === OUTBOX_RETRY_DECISION.deadLetter
-          ? sql`UPDATE automation_deliveries SET status = 'discarded',
-              attempt_count = ${decision.attempt}, next_attempt_at = NULL, last_error = ${cause},
-              payload = json_set(COALESCE(json(payload), '{}'), '$.withdrawal',
-                json_object('at', ${iso(now)}, 'reason', 'undeliverable'))
-            WHERE delivery_id = ${delivery.deliveryId} AND status = 'pending'
-              AND attempt_count = ${delivery.attempt}`
-          : sql`UPDATE automation_deliveries SET
-              attempt_count = ${decision.attempt}, next_attempt_at = ${decision.nextAttemptAt},
-              last_error = ${cause}
-            WHERE delivery_id = ${delivery.deliveryId} AND status = 'pending'
-              AND attempt_count = ${delivery.attempt}`
+        sql`UPDATE automation_deliveries SET
+            attempt_count = ${decision.attempt}, next_attempt_at = ${decision.nextAttemptAt},
+            last_error = ${cause}
+          WHERE delivery_id = ${delivery.deliveryId} AND status = 'pending'
+            AND attempt_count = ${delivery.attempt}`
       )
       .pipe(Effect.mapError(storage("Could not schedule the post retry")))
   })
@@ -463,5 +661,16 @@ export const makePostStore = ({
       Effect.mapError(storage("Could not read the next post retry"))
     )
 
-  return PostStore.of({ post, pendingDeliveries, nextDeliveryAttemptAt, deliver, defer })
+  return PostStore.of({
+    post,
+    enqueuePrep: prep.enqueuePrep,
+    pendingDeliveries,
+    nextDeliveryAttemptAt,
+    deliver,
+    defer,
+    claimPendingPrep: prep.claimPendingPrep,
+    completePrep: prep.completePrep,
+    skipPrep: prep.skipPrep,
+    triageContext: prep.triageContext
+  })
 }

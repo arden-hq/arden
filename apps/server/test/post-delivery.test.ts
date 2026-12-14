@@ -1,3 +1,4 @@
+import { SPACE_CHANGE, SPACE_EXPECTED, SPACE_PROACTIVITY } from "@arden-hq/protocol/spaces"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { noticeTier, notifyOwner } from "@arden-hq/protocol/notifications"
 import { Effect } from "effect"
@@ -193,9 +194,13 @@ it("a post whose earlier message was cleared away is delivered without the quote
 it("a post waits while its chat has a turn open, with no failed attempt, and comes with its notice and Task", async () => {
   await withTempDatabase(
     Effect.gen(function* () {
-      const { sql, main, post, drain, message } = yield* setup
+      const { sql, spaces, main, post, drain, message } = yield* setup
       const chat = yield* ChatWriteStore
       const work = yield* WorkStore
+      yield* spaces.update(main.space_id, {
+        expected: { kind: SPACE_EXPECTED.latest },
+        changes: [{ kind: SPACE_CHANGE.proactivity, proactivity: SPACE_PROACTIVITY.act }]
+      })
       const posted = yield* post(1, {
         task: { title: "Pay the bill", brief: "Pay it before Friday." }
       })
@@ -351,8 +356,12 @@ it("a reply waits for the reply queued before it, even while that one is retried
 it("a Task created from a connection_item surfaces its title, source, sender, and GitHub link", async () => {
   await withTempDatabase(
     Effect.gen(function* () {
-      const { sql, main, post, drain } = yield* setup
+      const { sql, spaces, main, post, drain } = yield* setup
       const work = yield* WorkStore
+      yield* spaces.update(main.space_id, {
+        expected: { kind: SPACE_EXPECTED.latest },
+        changes: [{ kind: SPACE_CHANGE.proactivity, proactivity: SPACE_PROACTIVITY.act }]
+      })
       yield* sql`INSERT INTO connection_items (
           item_id, source, account, external_id, thread_key, title, sender,
           received_at, snippet, fetched_at, detail
@@ -424,6 +433,10 @@ it("rolls back post delivery atomically on Task storage error and retries cleanl
     Effect.gen(function* () {
       const { sql, spaces, post, drain, posts, message } = yield* setup
       const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+      yield* spaces.update(taxes.space_id, {
+        expected: { kind: SPACE_EXPECTED.latest },
+        changes: [{ kind: SPACE_CHANGE.proactivity, proactivity: SPACE_PROACTIVITY.act }]
+      })
       const posted = yield* post(1, {
         spaceId: taxes.space_id,
         text: "Bank form needed.",

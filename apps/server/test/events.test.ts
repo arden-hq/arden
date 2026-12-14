@@ -131,7 +131,7 @@ it("seeding resumes Events only from a booked retry; any other pause stays off",
   )
 })
 
-it("an Events run reads with the read-only scope and adds only post_message", async () => {
+it("an Events run reads with the read-only scope and adds only post_message and prepare_privately", async () => {
   const added = await (eventsHandler.tools ?? ((base) => base))(
     createToolset([], {
       toJsonSchema: (schema: Schema.Constraint) => Schema.toJsonSchemaDocument(schema).schema
@@ -142,7 +142,7 @@ it("an Events run reads with the read-only scope and adds only post_message", as
       hasNonItemEvents: false
     }
   ).entries()
-  expect(added.map((entry) => entry.meta.name)).toEqual(["post_message"])
+  expect(added.map((entry) => entry.meta.name)).toEqual(["post_message", "prepare_privately"])
   await withTempDatabase(
     Effect.gen(function* () {
       yield* (yield* AutomationCatalog).seedSystemAutomations([eventsHandler.spec])

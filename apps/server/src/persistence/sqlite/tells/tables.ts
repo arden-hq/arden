@@ -110,6 +110,9 @@ export const tableTells = {
   chat_event_deliveries: { silent: internal },
   mail_compositions: { tell: "mail", id: "CAST({row}.id AS TEXT)" },
   mail_composition_viewers: { silent: "Written with the draft, which tells all of its viewers." },
+  post_preps: {
+    silent: "Background post prep; useful findings post directly to the Space chat or drafts."
+  },
   answer_block_state: { silent: transcript },
   message_reactions: { silent: transcript },
   message_turns: { silent: transcript },

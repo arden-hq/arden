@@ -14,6 +14,7 @@ import {
 import { TASK_ACTIVITY, TASK_STATUS } from "@arden-hq/protocol/spaces/work"
 import { Effect, Schema } from "effect"
 import { boundary, VERDICT } from "../execution/decide.js"
+import { RUN_CAPABILITY } from "../execution/policy.js"
 import { STORE_REASON } from "../persistence/errors.js"
 import { runMayAct } from "../persistence/runs/liveness.js"
 import { RunQueries } from "../persistence/runs/queries.js"
@@ -108,6 +109,26 @@ const resolveSpace = async (
   requestedSpaceRef: string | undefined,
   signal: AbortSignal
 ): Promise<PersistedSpace> => {
+  if (run.policy.capabilities.includes(RUN_CAPABILITY.prep)) {
+    const spaceId = await chatSpaceIdOf(services.sessions, run.sessionId, signal)
+    if (spaceId === undefined) {
+      throw toolRefusal(
+        "Background preparation can only inspect its own Space.",
+        "Space access denied"
+      )
+    }
+    const ownSpace = await runTool(services.spaces.get(spaceId), signal, spaceFailure)
+    if (
+      ownSpace === null ||
+      (requestedSpaceRef !== undefined && ownSpace.space_ref !== requestedSpaceRef)
+    ) {
+      throw toolRefusal(
+        "Background preparation can only inspect its own Space.",
+        "Space access denied"
+      )
+    }
+    return ownSpace
+  }
   if (requestedSpaceRef !== undefined) return spaceOfRef(services, requestedSpaceRef, signal)
   const spaceId = await chatSpaceIdOf(services.sessions, run.sessionId, signal)
   if (spaceId === undefined) throw await noSpace(services, undefined, signal)
@@ -213,8 +234,27 @@ const makeSpaceTools = (services: SpaceToolServices): ReadonlyArray<ServerTool> 
       source: "_spaces"
     }),
     execute: async (input, ctx) => {
+      const inPrep = ctx.run.policy.capabilities.includes(RUN_CAPABILITY.prep)
+      const prepSpaceId = inPrep
+        ? await chatSpaceIdOf(services.sessions, ctx.run.sessionId, ctx.signal)
+        : undefined
       const spaces = await runTool(services.spaces.list(), ctx.signal, spaceFailure)
-      const entries = spaces
+      let visible = spaces
+      if (inPrep) {
+        visible =
+          prepSpaceId === undefined ? [] : spaces.filter((space) => space.space_id === prepSpaceId)
+      }
+      if (
+        inPrep &&
+        input.space_ref !== undefined &&
+        !visible.some((space) => space.space_ref === input.space_ref)
+      ) {
+        throw toolRefusal(
+          "Background preparation can only inspect its own Space.",
+          "Space access denied"
+        )
+      }
+      const entries = visible
         .filter((space) => input.space_ref === undefined || space.space_ref === input.space_ref)
         .map((space) => {
           ctx.run.observations.observe(observedKey.space(space.space_ref), space.updated_at)
@@ -263,6 +303,15 @@ const makeSpaceTools = (services: SpaceToolServices): ReadonlyArray<ServerTool> 
     }),
     execute: async (input, ctx) => {
       const space = await resolveSpace(services, ctx.run, input.space_ref, ctx.signal)
+      if (
+        ctx.run.policy.capabilities.includes(RUN_CAPABILITY.prep) &&
+        input.task_key !== undefined
+      ) {
+        throw toolRefusal(
+          "Background preparation cannot read internal Task working context.",
+          "Task context unavailable"
+        )
+      }
       const detail = await runTool(
         services.spaces.detail(space.space_id, {
           kind: SPACE_DETAIL_VIEW.board,

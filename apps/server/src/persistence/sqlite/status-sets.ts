@@ -72,6 +72,8 @@ export const touchingToolStatusList = statusList([
 ] as const satisfies ReadonlyArray<ToolStatus>)
 
 export const openDeferredCallStatusList = statusList(["pending", "approved"])
+export const activePostPrepStatusList = statusList(["pending", "queued"])
+export const closedTaskStatusList = statusList(["done", "cancelled"])
 export const openPendingApprovalSql = (alias?: string): Statement.Fragment =>
   Statement.fragment([
     Statement.literal(

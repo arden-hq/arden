@@ -2,7 +2,7 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { eventsHandler } from "../src/automations/handlers/system-handlers.js"
 import { AutomationCatalog } from "../src/persistence/automations/catalog.js"
-import { PostStore, type PostInput } from "../src/persistence/posts/store.js"
+import { PostStore, type EnqueuePrepInput, type PostInput } from "../src/persistence/posts/store.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { postDeliveryId } from "../src/persistence/sqlite/run-post.js"
 
@@ -72,5 +72,20 @@ export const setup = Effect.gen(function* () {
         ...fields
       })
     })
-  return { sql, spaces, main, thread, message, delivery, posts, post, leaseOf, drain }
+  const enqueuePrep = (attemptId: number, fields: Partial<EnqueuePrepInput> = {}) =>
+    Effect.gen(function* () {
+      return yield* posts.enqueuePrep({
+        automationId,
+        attemptId,
+        lease: yield* leaseOf(attemptId),
+        runId: `run-${attemptId}`,
+        spaceId: undefined,
+        title: `Prep ${attemptId}`,
+        brief: `Prepare context for ${attemptId}.`,
+        contextNote: `Signal ${attemptId} arrived.`,
+        itemIds: [],
+        ...fields
+      })
+    })
+  return { sql, spaces, main, thread, message, delivery, posts, post, enqueuePrep, leaseOf, drain }
 })

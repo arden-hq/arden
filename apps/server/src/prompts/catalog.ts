@@ -101,6 +101,7 @@ export const PROMPTS = Object.freeze({
   dailySummary: fixedPrompt("memory/daily-summary.md"),
   events: fixedPrompt("memory/events.md"),
   checkIn: fixedPrompt("memory/check-in.md"),
+  postPrep: fixedPrompt("memory/post-prep.md"),
   wikiMaintenance: fixedPrompt("memory/wiki-maintenance.md"),
   taskContinuation: templatePrompt("chat/task-continuation.md", ["task_link"]),
   reactionWake: templatePrompt("chat/reaction-wake.md", ["emoji", "message_excerpt"]),

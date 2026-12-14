@@ -32,7 +32,8 @@ export const SYSTEM_HANDLER = {
   wikiMaintenance: "wiki_maintenance",
   chatSummaries: "chat_summaries",
   events: "events",
-  checkIn: "check_in"
+  checkIn: "check_in",
+  postPrep: "post_prep"
 } as const
 export type SystemHandlerId = (typeof SYSTEM_HANDLER)[keyof typeof SYSTEM_HANDLER]
 const SYSTEM_HANDLER_IDS: ReadonlyArray<SystemHandlerId> = Object.values(SYSTEM_HANDLER)
@@ -46,6 +47,7 @@ export const DAILY_SUMMARY_AUTOMATION_ID = AutomationId.make("builtin-daily-summ
 export const MEMORY_DREAM_AUTOMATION_ID = AutomationId.make("builtin-memory-dream")
 export const EVENTS_AUTOMATION_ID = AutomationId.make("builtin-urgent-events")
 export const CHECK_IN_AUTOMATION_ID = AutomationId.make("builtin-check-in")
+export const POST_PREP_AUTOMATION_ID = AutomationId.make("builtin-post-prep")
 
 export {
   ITEM_EVENTS,

@@ -129,6 +129,10 @@ it("a transient Task storage failure rolls back delivery so retry delivers both 
     Effect.gen(function* () {
       const { sql, spaces, post, drain, message, delivery } = yield* setup
       const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+      yield* spaces.update(taxes.space_id, {
+        expected: { kind: SPACE_EXPECTED.latest },
+        changes: [{ kind: SPACE_CHANGE.proactivity, proactivity: SPACE_PROACTIVITY.act }]
+      })
       yield* sql`CREATE TRIGGER fail_task_insert BEFORE INSERT ON space_tasks
         BEGIN SELECT RAISE(ABORT, 'simulated task failure'); END`
       const first = yield* post(1, {

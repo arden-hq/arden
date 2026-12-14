@@ -24,6 +24,8 @@ import {
   type ApprovalReviewAsk,
   type ApprovalReviewVerdict
 } from "./approval-review.js"
+import { RUN_CAPABILITY } from "../execution/policy.js"
+import { isNonAskingSystemActor } from "./tool-scopes.js"
 import { TOOL_APPROVAL_OVERRIDE } from "@arden-hq/protocol/tools"
 import { OUTWARD_CATEGORY } from "../execution/review.js"
 import {
@@ -242,6 +244,14 @@ export const makeApprovalGate =
       const changed = !sameJson(latest, live)
       if (changed) await checked(latest)
       if (review?.verdict !== APPROVAL_REVIEW_VERDICT.allow || changed) {
+        if (
+          ctx.run.policy.capabilities.includes(RUN_CAPABILITY.prep) ||
+          isNonAskingSystemActor(ctx.run.authority.actor)
+        )
+          throw pausedRefusal(
+            `${definition.name} requires user approval, which is not allowed in silent background runs. Skip this step and do not ask the user.`,
+            "Not allowed in background run"
+          )
         if (decision.presentation.delivery === ASK_DELIVERY.refuse) throw liveStateRefusal()
         const enrich = required === undefined ? approvalCardEnricherOf(definition) : undefined
         const enriched = enrich === undefined ? prompt : await enrich(input, ctx, prompt)

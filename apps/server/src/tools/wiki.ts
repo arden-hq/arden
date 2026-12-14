@@ -60,6 +60,7 @@ import {
   WIKI_PAGE_BUDGET_CHARS,
   WikiPathSchema,
   changePages,
+  foreignPrepSpacePagePaths,
   keptPage,
   loadSnapshot,
   parseDirectory,
@@ -228,7 +229,14 @@ const makeWikiTools = ({
           "Invalid Memory folder"
         )
       const snapshot = await loadSnapshot(wiki, ctx.signal)
-      const entries = listingEntries(activeRunPages(snapshot.pages), directory)
+      const hiddenPaths = await foreignPrepSpacePagePaths({ ctx, sessions, spaces })
+      const visiblePages =
+        hiddenPaths.size === 0
+          ? activeRunPages(snapshot.pages)
+          : activeRunPages(snapshot.pages).filter(
+              (record) => !hiddenPaths.has(record.resource.path)
+            )
+      const entries = listingEntries(visiblePages, directory)
       if (directory !== "" && entries.length === 0)
         throw toolRefusal(
           `No active Memory folder exists at '${directory}'. List its parent folder, or create the first page under this folder.`,
@@ -305,6 +313,13 @@ const makeWikiTools = ({
     execute: async (input, ctx) => {
       const snapshot = await loadSnapshot(wiki, ctx.signal)
       const record = requirePage(snapshot, input.path, readablePage)
+      const hiddenPaths = await foreignPrepSpacePagePaths({ ctx, sessions, spaces })
+      if (hiddenPaths.has(record.resource.path)) {
+        throw toolRefusal(
+          "Background preparation cannot read another Space's Memory page.",
+          "Memory page belongs to another Space"
+        )
+      }
       const page = readTextPage(record.page.body, input)
       ctx.run.codeMode.scriptFields(ctx.toolCallId, () => bodyFields(page.plain))
       ctx.run.offerSource?.(ctx.toolCallId, pagePassages(page, input.offset))

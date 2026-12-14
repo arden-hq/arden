@@ -67,7 +67,7 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
     parameters: Schema.toStandardSchemaV1(AskUserParametersSchema),
     metadata: writeToolMeta({
       effect: "run_record",
-      outcome: true,
+      scopes: ["worker", "read_only", "reports", "browser", "agent_research", "agent_code"],
       display_name: "Ask you",
       source: "_spaces",
       destructive: false,
@@ -338,7 +338,7 @@ const taskSaveResultTool = (work: WorkStore["Service"]): ServerTool =>
     }),
     metadata: writeToolMeta({
       effect: "arden_db",
-      scopes: ["worker", "prep", "agent_research", "agent_code"],
+      scopes: ["worker", "agent_research", "agent_code"],
       display_name: "Save Task report",
       source: "_spaces",
       destructive: false,

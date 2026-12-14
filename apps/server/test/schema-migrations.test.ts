@@ -738,4 +738,65 @@ describe("schema migrations", () => {
       ]
     })
   })
+
+  it("migration 237 cancels open and deferred legacy prep tasks, normalizes work_mode, and never fabricates resolutions on closed questions", () => {
+    createBaseline()
+    const upTo236 = migrations.filter((m) => m.version < 237)
+    const migration237 = migrations.filter((m) => m.version === 237)
+    const at = "2026-12-10T00:00:00.000Z"
+    const result = withDatabase((database) => {
+      runMigrations(database, { kind: "pending", from: BASELINE_VERSION }, upTo236)
+      database.exec(`INSERT INTO spaces (space_id, space_ref, name, name_key, instructions, created_at, updated_at)
+        VALUES ('space-prep', 'lab~111111', 'Lab', 'lab', '', '${at}', '${at}')`)
+      database.exec(`INSERT INTO sessions (session_id, public_ref, started_at, last_activity, space_id)
+        VALUES ('sess-prep', 'chat~111111', '${at}', '${at}', 'space-prep')`)
+      database.exec(`INSERT INTO space_tasks (
+          item_id, task_ref, space_id, stable_key, text, status, owner, runs_in, work_mode,
+          blocked, waiting_on, created_at, updated_at
+        ) VALUES
+          ('task-prep-open', 'prep-open~1', 'space-prep', 'prep-open', 'Legacy open prep', 'open', 'worker', 'background', 'prep',
+           1, 'you', '${at}', '${at}'),
+          ('task-prep-deferred', 'prep-def~2', 'space-prep', 'prep-def', 'Legacy deferred prep', 'deferred', 'worker', 'background', 'prep',
+           0, NULL, '${at}', '${at}'),
+          ('task-full-open', 'full-open~3', 'space-prep', 'full-open', 'Real Act task', 'open', 'worker', 'background', 'full',
+           0, NULL, '${at}', '${at}')`)
+      database.exec(`INSERT INTO chat_runs (
+          run_id, session_id, client_id, assistant_message_id, status, started_at, updated_at, ended_at, metadata_json
+        ) VALUES (
+          'run-prep-1', 'sess-prep', 'client-1', 'msg-prep-1', 'completed', '${at}', '${at}', '${at}',
+          '{"run_context":{"task":{"item_id":"task-prep-open","generation":1}}}'
+        )`)
+      database.exec(`INSERT INTO run_questions (question_id, run_id, tool_call_id, content, created_at, closed_at, resolution)
+        VALUES
+          ('q-already-closed', 'run-prep-1', 'tc-1', '{"prompt":"Old closed","choices":[]}', '${at}', '${at}', NULL),
+          ('q-still-open', 'run-prep-1', 'tc-2', '{"prompt":"Still open","choices":[]}', '${at}', NULL, NULL)`)
+      database.exec(`INSERT INTO run_question_timers (question_id, expires_at, seconds, status)
+        VALUES ('q-still-open', '2026-12-10T01:00:00.000Z', 180, 'pending')`)
+      runMigrations(database, { kind: "pending", from: 236 }, migration237)
+      const tasks = database
+        .prepare("SELECT item_id, status, work_mode, generation FROM space_tasks ORDER BY item_id")
+        .all()
+      const questions = database
+        .prepare(
+          "SELECT question_id, closed_at IS NOT NULL AS closed, resolution FROM run_questions ORDER BY question_id"
+        )
+        .all()
+      const timers = database
+        .prepare("SELECT question_id, status FROM run_question_timers ORDER BY question_id")
+        .all()
+      return { tasks, questions, timers }
+    })
+    expect(result).toEqual({
+      tasks: [
+        { item_id: "task-full-open", status: "open", work_mode: "full", generation: 0 },
+        { item_id: "task-prep-deferred", status: "cancelled", work_mode: "full", generation: 1 },
+        { item_id: "task-prep-open", status: "cancelled", work_mode: "full", generation: 1 }
+      ],
+      questions: [
+        { question_id: "q-already-closed", closed: 1, resolution: null },
+        { question_id: "q-still-open", closed: 1, resolution: null }
+      ],
+      timers: [{ question_id: "q-still-open", status: "cancelled" }]
+    })
+  })
 })

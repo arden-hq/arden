@@ -22,7 +22,7 @@ type AutomationBlockedKind = (typeof AUTOMATION_BLOCKED_KIND)[keyof typeof AUTOM
 export const AutomationBlockedKindSchema = Schema.Literals(Object.values(AUTOMATION_BLOCKED_KIND))
 export const isAutomationBlockedKind = Schema.is(AutomationBlockedKindSchema)
 
-export const HANDLER_TOOL_NAMES = ["post_message"] as const
+export const HANDLER_TOOL_NAMES = ["post_message", "prepare_privately"] as const
 export type HandlerToolName = (typeof HANDLER_TOOL_NAMES)[number]
 
 export interface HandlerToolCallResult {
@@ -105,7 +105,8 @@ export class AutomationQueue extends Context.Service<
       skippedRunId: number
     ) => Effect.Effect<boolean, AutomationStoreError>
     readonly prepareRunSession: (
-      lease: AutomationJobLeaseRef
+      lease: AutomationJobLeaseRef,
+      options?: { readonly spaceId?: string | null }
     ) => Effect.Effect<string, AutomationStoreError>
     readonly prepareForkSession: (
       lease: AutomationJobLeaseRef

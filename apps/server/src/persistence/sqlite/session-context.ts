@@ -25,6 +25,7 @@ import { decodeJson, decodeWith, encodeJson } from "./json.js"
 import { nextId, type PersistenceDeps } from "./deps.js"
 import { messageTurnIdSql, rebuildSessionTurns } from "./turns.js"
 import { restoreKeyMessageCopies } from "./chat-transcript.js"
+import { activePostPrepStatusList } from "./status-sets.js"
 
 type ContextMutation = "clear" | "revert"
 
@@ -195,6 +196,20 @@ export const makeSessionContext = ({
             turnIds: clearedTurns.map((turn) => turn.turn_id)
           })
           yield* replaceActiveContext(sql, row.session_id, [])
+          yield* sql`UPDATE post_preps
+            SET status = 'skipped', settled_at = ${timestamp}
+            WHERE session_id = ${row.session_id} AND status IN ${activePostPrepStatusList}`
+          yield* sql`UPDATE automation_deliveries
+            SET status = 'discarded', next_attempt_at = NULL,
+              payload = json_set(COALESCE(json(payload), '{}'), '$.withdrawal',
+                json_object('at', ${timestamp}, 'reason', 'parent_cleared'))
+            WHERE status = 'pending'
+              AND json_extract(payload, '$.kind') = 'post'
+              AND json_extract(payload, '$.sessionId') = ${row.session_id}
+              AND (
+                json_extract(payload, '$.prep') IS NOT NULL
+                OR json_array_length(json_extract(payload, '$.draftRefs')) > 0
+              )`
           return row.session_id
         })
       )

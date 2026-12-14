@@ -48,6 +48,7 @@ import {
   WIKI_PAGE_BUDGET_CHARS,
   changePage,
   changePages,
+  foreignPrepSpacePagePaths,
   keptPage,
   loadSnapshot,
   pageNotFound,
@@ -249,10 +250,17 @@ const makeWikiOperationTools = ({
     metadata: wikiReadMeta("Search Wiki", "Search Memory pages."),
     execute: async (input, ctx) => {
       const snapshot = await loadSnapshot(wiki, ctx.signal)
-      const matches = searchWikiPages(snapshot, input.query, {
-        limit: input.limit,
+      const hiddenPaths = await foreignPrepSpacePagePaths({ ctx, sessions, spaces })
+      const rawMatches = searchWikiPages(snapshot, input.query, {
+        limit: hiddenPaths.size === 0 ? input.limit : Math.min(20, input.limit + hiddenPaths.size),
         ...(input.directory === undefined ? {} : { directory: input.directory })
       })
+      const matches =
+        hiddenPaths.size === 0
+          ? rawMatches
+          : rawMatches
+              .filter(({ record }) => !hiddenPaths.has(record.resource.path))
+              .slice(0, input.limit)
       if (
         wikiReads !== undefined &&
         ctx.run.authority.actor.kind === ACTOR.person &&

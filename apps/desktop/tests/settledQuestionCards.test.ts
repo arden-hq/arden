@@ -222,6 +222,17 @@ test("a settled card shows only what was settled", () => {
       }
     })
   ).toEqual({ kind: "quiet", words: "Kept on hold" });
+  expect(
+    settledOutcome({
+      ...picked,
+      resolution: {
+        kind: QUESTION_RESOLUTION.resolved,
+        client_id: "client",
+        resolved_at: "2026-12-07T10:01:00.000Z",
+        answer: { kind: RUN_QUESTION_ANSWER.cancel }
+      }
+    })
+  ).toEqual({ kind: "quiet", words: "Cancelled Task" });
 });
 
 test("a timer that took its fallback shows the fallback choice alone", () => {

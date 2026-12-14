@@ -1,8 +1,6 @@
-import { createTool, createToolset, ToolExecutionError, type Toolset } from "@arden-hq/loop"
 import { Effect, Schema } from "effect"
 import type { ChatMessage } from "../../chat/message.js"
-import { TOOL_DISPLAY_TITLE } from "../../execution/tool-call-presentation.js"
-import { mergeToolsets, withoutTools } from "../../execution/toolset-middleware.js"
+import { withoutTools } from "../../execution/toolset-middleware.js"
 import type { Memory } from "../../memory/service.js"
 import {
   HANDLER_ITEM_KIND,
@@ -17,37 +15,16 @@ import {
   MEMORY_DREAM_AUTOMATION_ID,
   SYSTEM_HANDLER
 } from "../../persistence/automations/model.js"
-import {
-  OBSERVED_RUN,
-  type AutomationQueue,
-  type HandlerToolName
-} from "../../persistence/automations/queue.js"
+import { OBSERVED_RUN, type AutomationQueue } from "../../persistence/automations/queue.js"
 import type {
   AutomationJobLease,
   AutomationJobResult
 } from "../../persistence/automations/store.js"
-import {
-  POST_TASK_BRIEF_MAX,
-  POST_TASK_TITLE_MAX,
-  POST_TEXT_MAX,
-  PostTaskSchema,
-  PostTextSchema
-} from "../../persistence/posts/model.js"
 import type { PostStore } from "../../persistence/posts/store.js"
 import type { ReaderPosition } from "../../persistence/reader-position.js"
 import type { SessionListEntry, SessionStore } from "../../persistence/sessions/store.js"
 import { iso } from "../../runtime/clock.js"
-import {
-  connectionItemRefToken,
-  connectionItemToken
-} from "../../persistence/connections/item-ref.js"
-import { spaceChoices } from "../../persistence/spaces/store.js"
 import { PROMPTS } from "../../prompts/catalog.js"
-import {
-  findLeakedArdenIds,
-  linkBareArdenRefs,
-  proseLinkViolationMessage
-} from "@arden-hq/protocol/destinations"
 import { WIKI_MAINTENANCE_PREPARATION } from "../../wiki/maintenance.js"
 import type { Wiki } from "../../wiki/service.js"
 import {
@@ -58,9 +35,19 @@ import {
   type AutomationRunner,
   type AwaitAutomationRun,
   type ItemLoopServices,
-  type SystemAutomationHandler,
-  type SystemHandlerToolServices
+  type SystemAutomationHandler
 } from "../runner.js"
+import {
+  makePostActionTracker,
+  makeWithPostMessageTool,
+  POST_MESSAGE_TOOL,
+  PREPARE_PRIVATELY_TOOL,
+  resolvePostItemIds,
+  StoredPostMessageResultSchema,
+  StoredPreparePrivatelyResultSchema,
+  type PostActionLimits
+} from "./post-message-tool.js"
+export type { PostMessageInput } from "./post-message-tool.js"
 
 const CHAT_SUMMARIES_AUTOMATION_ID = AutomationId.make("builtin-chat-summaries")
 export const MEMORY_CAPTURE_AUTOMATION_ID = AutomationId.make("builtin-memory-capture")
@@ -90,275 +77,18 @@ const TIDY_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "wiki_merge_page"
 ])
 
-const POST_MESSAGE_TOOL = "post_message" satisfies HandlerToolName
-
-const PostMessageInputSchema = Schema.Struct({
-  space_ref: Schema.NonEmptyString.annotate({
-    description: "The exact Space ref from space_list."
-  }).pipe(Schema.optionalKey),
-  text: Schema.String.check(Schema.isMaxLength(POST_TEXT_MAX))
-    .annotate({
-      description:
-        "The message, in Markdown. Cite chats, Tasks, and external sources as clickable Markdown links ([Title](arden:...) or [Title](https://...)), never bare arden: text or raw IDs."
-    })
-    .pipe(Schema.decodeTo(PostTextSchema)),
-  task: Schema.Struct({
-    title: Schema.String.check(Schema.isMaxLength(POST_TASK_TITLE_MAX))
-      .annotate({ description: "A short name for the work." })
-      .pipe(Schema.decodeTo(PostTaskSchema.fields.title)),
-    brief: Schema.String.check(Schema.isMaxLength(POST_TASK_BRIEF_MAX))
-      .annotate({ description: "What Arden should do, and what it needs for it." })
-      .pipe(Schema.decodeTo(PostTaskSchema.fields.brief))
-  })
-    .annotate({ description: "Work Arden can do about it." })
-    .pipe(Schema.optionalKey),
-  item_refs: Schema.Array(Schema.NonEmptyString)
-    .annotate({
-      description:
-        "Exact item refs from this batch (the item=... values shown on each event) that this post is about. Include when posting separate messages for different items in a batch, or in a mixed batch with both items and upcoming calendar events (pass [] for a post about a non-item event)."
-    })
-    .pipe(Schema.optionalKey)
-})
-export type PostMessageInput = typeof PostMessageInputSchema.Type
-
-const StoredPostMessageResultSchema = Schema.Struct({
-  space_id: Schema.NonEmptyString.pipe(Schema.optionalKey),
-  ...PostMessageInputSchema.fields
-})
-
-const batchItemChoices = (
-  batchItems: ReadonlyArray<{ readonly itemId: string; readonly ref: string }>
-): string =>
-  batchItems.length === 0
-    ? "This run has no batch item refs."
-    : `Valid item_refs for this batch: ${batchItems.map((item) => item.ref).join(", ")}.`
-
-const makePostMessageTool = (
-  services: SystemHandlerToolServices,
-  limits?: { readonly maxPosts: number; readonly onePerSpace: boolean }
-) => {
-  const postedSpaces = new Set<string>()
-  let postedCount = 0
-  return createTool({
-    name: POST_MESSAGE_TOOL,
-    description:
-      "Post one message to the user in a Space's chat. Say what matters, why now, and what to do next in two or three sentences, with clickable links to sources. Leave space_ref out if no Space fits. Add task only for work Arden can do. In a batch covering different Spaces or topics, call post_message once per Space/topic and pass item_refs for the items each post covers.",
-    parameters: Schema.toStandardSchemaV1(PostMessageInputSchema),
-    metadata: {
-      display_name: "Post a message",
-      kind: "tool",
-      action: "write",
-      source: "_events",
-      changes_state: false,
-      concurrency_group: null,
-      destructive: false,
-      default_approval: "approve",
-      internal_catalog: true
-    },
-    execute: async (input) => {
-      if (limits !== undefined && postedCount >= limits.maxPosts)
-        throw new ToolExecutionError(
-          `This run already posted ${postedCount} messages (maximum ${limits.maxPosts}). Stop posting and finish the run.`,
-          {
-            preview: "Post limit reached",
-            retryable: false
-          }
-        )
-      let spaceId: string | undefined
-      if (input.space_ref !== undefined) {
-        const space = await Effect.runPromise(services.spaces.getByRef(input.space_ref))
-        if (space === null) {
-          const active = await Effect.runPromise(services.spaces.list())
-          throw new ToolExecutionError(
-            `Unknown or archived space_ref "${input.space_ref}". ${spaceChoices(active)} Leave space_ref out to post in Main Space.`,
-            {
-              preview: "Unknown Space ref",
-              retryable: true
-            }
-          )
-        }
-        spaceId = space.space_id
-      }
-      const spaceKey = spaceId ?? "main"
-      if (limits?.onePerSpace === true && postedSpaces.has(spaceKey))
-        throw new ToolExecutionError(
-          "This run already posted to that Space. Post at most once per Space in a run.",
-          {
-            preview: "Duplicate Space post",
-            retryable: false
-          }
-        )
-      if (
-        input.item_refs === undefined &&
-        services.batchItems.length > 0 &&
-        services.hasNonItemEvents
-      ) {
-        throw new ToolExecutionError(
-          `This batch mixes items and non-item events (such as upcoming calendar events). Pass item_refs with exact item=... refs for item posts, or item_refs: [] for a post about a non-item event. ${batchItemChoices(services.batchItems)}`,
-          {
-            preview: "Missing item_refs in mixed batch",
-            retryable: true
-          }
-        )
-      }
-      if (input.item_refs !== undefined) {
-        if (
-          input.item_refs.length === 0 &&
-          services.batchItems.length > 0 &&
-          !services.hasNonItemEvents
-        )
-          throw new ToolExecutionError(
-            `item_refs cannot be empty. ${batchItemChoices(services.batchItems)}`,
-            {
-              preview: "Empty item_refs",
-              retryable: true
-            }
-          )
-        const knownTokens = new Set(
-          services.batchItems.map((item) => connectionItemToken(item.itemId))
-        )
-        const unknown = input.item_refs.filter((ref) => {
-          const token = connectionItemRefToken(ref)
-          return token === undefined || !knownTokens.has(token)
-        })
-        if (unknown.length > 0)
-          throw new ToolExecutionError(
-            `Unknown item_refs: ${unknown.map((ref) => JSON.stringify(ref)).join(", ")}. ${batchItemChoices(services.batchItems)}`,
-            {
-              preview: "Unknown item ref",
-              retryable: true
-            }
-          )
-      }
-      const text = linkBareArdenRefs(input.text, () => undefined)
-      const textLeaked = findLeakedArdenIds(text)
-      if (textLeaked.length > 0)
-        throw new ToolExecutionError(proseLinkViolationMessage(textLeaked), {
-          preview: "Raw internal ID in message",
-          retryable: false
-        })
-      if (text.length > POST_TEXT_MAX)
-        throw new ToolExecutionError(
-          `Message is ${text.length} characters after formatting links, which exceeds the ${POST_TEXT_MAX}-character limit. Shorten the message and retry.`,
-          {
-            preview: "Message too long after linking",
-            retryable: false
-          }
-        )
-      let task = input.task
-      if (task !== undefined) {
-        const titleLeaked = findLeakedArdenIds(task.title)
-        if (titleLeaked.length > 0)
-          throw new ToolExecutionError(proseLinkViolationMessage(titleLeaked), {
-            preview: "Raw internal ID in task title",
-            retryable: false
-          })
-        const brief = linkBareArdenRefs(task.brief, () => undefined)
-        const briefLeaked = findLeakedArdenIds(brief)
-        if (briefLeaked.length > 0)
-          throw new ToolExecutionError(proseLinkViolationMessage(briefLeaked), {
-            preview: "Raw internal ID in task brief",
-            retryable: false
-          })
-        if (brief.length > POST_TASK_BRIEF_MAX)
-          throw new ToolExecutionError(
-            `Task brief is ${brief.length} characters after formatting links, which exceeds the ${POST_TASK_BRIEF_MAX}-character limit. Shorten the brief and retry.`,
-            {
-              preview: "Task brief too long after linking",
-              retryable: false
-            }
-          )
-        if (brief !== task.brief) task = { ...task, brief }
-      }
-      const normalized = {
-        ...input,
-        ...(spaceId === undefined ? {} : { space_id: spaceId }),
-        text,
-        ...(task === undefined ? {} : { task })
-      }
-      postedCount += 1
-      postedSpaces.add(spaceKey)
-      return {
-        result: JSON.stringify(normalized),
-        preview: "Message ready",
-        data: { post: normalized }
-      }
-    }
-  })
-}
-
-const makeWithPostMessageTool =
-  (limits?: { readonly maxPosts: number; readonly onePerSpace: boolean }) =>
-  (base: Toolset, services: SystemHandlerToolServices): Toolset => {
-    const bindPostToolset = createToolset([makePostMessageTool(services, limits)], {
-      toJsonSchema: (schema: Schema.Constraint): Record<string, unknown> =>
-        Schema.toJsonSchemaDocument(schema).schema,
-      displayTitle: TOOL_DISPLAY_TITLE
-    })
-    return mergeToolsets(base, {
-      toolset: bindPostToolset(undefined),
-      names: new Set([POST_MESSAGE_TOOL])
-    })
-  }
-
-const withPostMessageTool = makeWithPostMessageTool()
-const withCheckInPostMessageTool = makeWithPostMessageTool({
+const CHECK_IN_LIMITS: PostActionLimits = {
   maxPosts: CHECK_IN_MAX_POSTS,
   onePerSpace: true
-})
-
-type PostItemResolution =
-  | { readonly ok: true; readonly itemIds: ReadonlyArray<string> }
-  | { readonly ok: false; readonly error: string }
-
-const resolvePostItemIds = (
-  itemRefs: ReadonlyArray<string> | undefined,
-  batchItemIds: ReadonlyArray<string>,
-  postCount: number,
-  hasNonItemEvents: boolean
-): PostItemResolution => {
-  if (itemRefs !== undefined) {
-    if (itemRefs.length === 0)
-      return batchItemIds.length === 0 || hasNonItemEvents
-        ? { ok: true, itemIds: [] }
-        : { ok: false, error: "post_message received an empty item_refs list" }
-    const byToken = new Map(batchItemIds.map((id) => [connectionItemToken(id), id]))
-    const matched = new Set<string>()
-    const unknown: Array<string> = []
-    for (const ref of itemRefs) {
-      const token = connectionItemRefToken(ref)
-      const itemId = token === undefined ? undefined : byToken.get(token)
-      if (itemId === undefined) unknown.push(ref)
-      else matched.add(itemId)
-    }
-    if (unknown.length > 0)
-      return {
-        ok: false,
-        error: `post_message referenced unknown item_refs: ${unknown.join(", ")}`
-      }
-    return { ok: true, itemIds: [...matched] }
-  }
-  if (batchItemIds.length === 0) return { ok: true, itemIds: [] }
-  if (hasNonItemEvents) {
-    return {
-      ok: false,
-      error:
-        "In a mixed batch with both items and non-item events, each post_message call must pass item_refs (exact item refs, or [] for a non-item event)"
-    }
-  }
-  if (postCount > 1) {
-    return {
-      ok: false,
-      error: "Multiple post_message calls in one run must each include item_refs from the batch"
-    }
-  }
-  return { ok: true, itemIds: batchItemIds }
 }
+
+const withPostMessageTool = makeWithPostMessageTool()
+const withCheckInPostMessageTool = makeWithPostMessageTool(CHECK_IN_LIMITS)
 
 interface PostRunnerServices {
   readonly chat: Pick<ChatMessage["Service"], "startAutomation">
   readonly queue: Pick<AutomationQueue["Service"], "prepareRunSession" | "handlerToolResults">
-  readonly posts: Pick<PostStore["Service"], "post">
+  readonly posts: Pick<PostStore["Service"], "post" | "enqueuePrep" | "triageContext">
   readonly awaitRun: AwaitAutomationRun
 }
 
@@ -369,7 +99,11 @@ const isPostHandler = (
 
 const makePostRunner = (
   services: PostRunnerServices,
-  options: { readonly name: string; readonly requireEvents: boolean }
+  options: {
+    readonly name: string
+    readonly requireEvents: boolean
+    readonly limits?: PostActionLimits
+  }
 ): AutomationRunner =>
   Effect.fn(options.name)(function* (job) {
     const itemIds = isPostHandler(job.payload) ? job.payload.itemIds : []
@@ -382,52 +116,92 @@ const makePostRunner = (
     const rules = isPostHandler(job.payload) ? job.payload.rules : []
     const ruleHeading =
       job.payload.handler === SYSTEM_HANDLER.checkIn ? "## Trigger rule" : "## The user's rule"
+    const recentTriage = yield* services.posts.triageContext()
+    const promptParts = [
+      job.payload.prompt,
+      ...(recentTriage.length > 0 ? [recentTriage] : []),
+      ...(rules.length > 0 ? [`${ruleHeading}\n${rules.join("\n")}`] : [])
+    ]
     const observed = yield* runByRule(services, job, {
       sessionId,
-      prompt:
-        rules.length === 0
-          ? job.payload.prompt
-          : `${job.payload.prompt}\n\n${ruleHeading}\n${rules.join("\n")}`,
+      prompt: promptParts.join("\n\n"),
       name: job.payload.name
     })
     const run = { chatRunId: observed.runId, chatSessionId: sessionId }
     if (observed.status !== OBSERVED_RUN.completed)
       return jobResult.failed(observed.error, observed.result, run)
     if (observed.blocked !== null) return jobResult.blocked(observed.blocked, observed.result, run)
-    const results = yield* services.queue.handlerToolResults({
+    const postResults = yield* services.queue.handlerToolResults({
       runId: observed.runId,
       tool: POST_MESSAGE_TOOL
     })
-    if (results.length === 0) {
+    const prepResults = yield* services.queue.handlerToolResults({
+      runId: observed.runId,
+      tool: PREPARE_PRIVATELY_TOOL
+    })
+    const totalCalls = postResults.length + prepResults.length
+    if (totalCalls === 0) {
       return observed.noChange !== null
         ? jobResult.completed("no_change", observed.noChange, run)
         : jobResult.failed(
-            "The run ended without posting a message or reporting no change",
+            "The run ended without posting, queueing preparation, or reporting no change",
             observed.result,
             run
           )
     }
-    const decoded = yield* Effect.forEach(results, (entry) =>
+    const decodedPosts = yield* Effect.forEach(postResults, (entry) =>
       Schema.decodeUnknownEffect(Schema.fromJsonString(StoredPostMessageResultSchema))(
         entry.content
       ).pipe(Effect.map((post) => ({ toolCallId: entry.toolCallId, post })))
     )
-    const attributed: Array<{
+    const decodedPreps = yield* Effect.forEach(prepResults, (entry) =>
+      Schema.decodeUnknownEffect(Schema.fromJsonString(StoredPreparePrivatelyResultSchema))(
+        entry.content
+      ).pipe(Effect.map((prep) => ({ toolCallId: entry.toolCallId, prep })))
+    )
+    const tracker = makePostActionTracker(options.limits)
+    const attributedPosts: Array<{
       readonly toolCallId: string
       readonly post: (typeof StoredPostMessageResultSchema)["Type"]
       readonly itemIds: ReadonlyArray<string>
     }> = []
-    for (const entry of decoded) {
+    for (const entry of decodedPosts) {
       const resolved = resolvePostItemIds(
         entry.post.item_refs,
         itemIds,
-        decoded.length,
+        totalCalls,
         hasNonItemEvents
       )
       if (!resolved.ok) return jobResult.failed(resolved.error, observed.result, run)
-      attributed.push({ ...entry, itemIds: resolved.itemIds })
+      const budgetError = tracker.checkAndRecord({
+        spaceKey: entry.post.space_id ?? entry.post.space_ref ?? "main",
+        itemRefs: entry.post.item_refs,
+        draftRefs: entry.post.draft_refs
+      })
+      if (budgetError !== undefined) return jobResult.failed(budgetError, observed.result, run)
+      attributedPosts.push({ ...entry, itemIds: resolved.itemIds })
     }
-    for (const { toolCallId, post, itemIds: postItemIds } of attributed) {
+    const attributedPreps: Array<{
+      readonly toolCallId: string
+      readonly prep: (typeof StoredPreparePrivatelyResultSchema)["Type"]
+      readonly itemIds: ReadonlyArray<string>
+    }> = []
+    for (const entry of decodedPreps) {
+      const resolved = resolvePostItemIds(
+        entry.prep.item_refs,
+        itemIds,
+        totalCalls,
+        hasNonItemEvents
+      )
+      if (!resolved.ok) return jobResult.failed(resolved.error, observed.result, run)
+      const budgetError = tracker.checkAndRecord({
+        spaceKey: entry.prep.space_id ?? entry.prep.space_ref ?? "main",
+        itemRefs: entry.prep.item_refs
+      })
+      if (budgetError !== undefined) return jobResult.failed(budgetError, observed.result, run)
+      attributedPreps.push({ ...entry, itemIds: resolved.itemIds })
+    }
+    for (const { toolCallId, post, itemIds: postItemIds } of attributedPosts) {
       yield* services.posts.post({
         automationId: job.payload.automationId,
         attemptId: job.payload.automationRunId,
@@ -437,18 +211,50 @@ const makePostRunner = (
         spaceId: post.space_id,
         spaceRef: post.space_ref,
         text: post.text,
+        draftRefs: post.draft_refs,
         task: post.task,
         itemIds: postItemIds
       })
     }
-    return jobResult.completed("finished", decoded.map(({ post }) => post.text).join("\n\n"), run)
+    const queuedPreps: Array<string> = []
+    const droppedPreps: Array<string> = []
+    for (const { toolCallId, prep, itemIds: prepItemIds } of attributedPreps) {
+      const queued = yield* services.posts.enqueuePrep({
+        automationId: job.payload.automationId,
+        attemptId: job.payload.automationRunId,
+        toolCallId,
+        lease: { id: job.id, token: job.token },
+        runId: observed.runId,
+        spaceId: prep.space_id,
+        spaceRef: prep.space_ref,
+        title: prep.title,
+        brief: prep.brief,
+        contextNote: prep.context_note,
+        itemIds: prepItemIds
+      })
+      if (queued.prepId === null) droppedPreps.push(prep.title)
+      else queuedPreps.push(prep.title)
+    }
+    const summaryParts = [
+      ...decodedPosts.map(({ post }) => post.text),
+      ...queuedPreps.map((title) => `Queued silent prep: ${title}`),
+      ...droppedPreps.map((title) => `Skipped silent prep (unavailable): ${title}`)
+    ]
+    if (attributedPosts.length === 0 && queuedPreps.length === 0) {
+      return jobResult.completed("no_change", summaryParts.join("\n\n"), run)
+    }
+    return jobResult.completed("finished", summaryParts.join("\n\n"), run)
   })
 
 export const makeEventsRunner = (services: PostRunnerServices): AutomationRunner =>
   makePostRunner(services, { name: "EventsRunner", requireEvents: true })
 
 export const makeCheckInRunner = (services: PostRunnerServices): AutomationRunner =>
-  makePostRunner(services, { name: "CheckInRunner", requireEvents: false })
+  makePostRunner(services, {
+    name: "CheckInRunner",
+    requireEvents: false,
+    limits: CHECK_IN_LIMITS
+  })
 
 export const eventsHandler: SystemAutomationHandler<"events"> = {
   spec: {

@@ -104,7 +104,7 @@ const missingGrantAccount = (
 const missingGrantRefusal = (account: string, need: GoogleGrantDescription, inPrep: boolean) =>
   inPrep
     ? toolRefusal(
-        `Arden does not have Google permission to ${need.what} for ${account} in homework mode. Put the draft or details in your Markdown brief with task_save_result instead.`,
+        `Arden does not have Google permission to ${need.what} for ${account} in background preparation. Use email_compose for a local editable draft card, or report the gap without taking external action.`,
         "Google permission not granted"
       )
     : toolRefusal(

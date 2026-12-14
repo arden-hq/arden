@@ -300,6 +300,8 @@ function resolutionVerb(
   switch (answer.kind) {
     case RUN_QUESTION_ANSWER.hold:
       return "Kept on hold";
+    case RUN_QUESTION_ANSWER.cancel:
+      return "Cancelled Task";
     case RUN_QUESTION_ANSWER.dismiss:
       return "Skipped";
     case RUN_QUESTION_ANSWER.text:

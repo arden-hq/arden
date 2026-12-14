@@ -15,6 +15,7 @@ import { createToolset, ToolExecutionError } from "@arden-hq/loop"
 import { Effect, Schema } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { describe, expect, it } from "vitest"
+import { postPrepHandler } from "../src/automations/handlers/post-prep.js"
 import { checkInHandler, makeCheckInRunner } from "../src/automations/handlers/system-handlers.js"
 import { renderAutomationJob } from "../src/automations/runner.js"
 import { screenEventWake, type PrefilterFallback } from "../src/automations/runtime.js"
@@ -98,7 +99,7 @@ describe("Check-in built-in Automation", () => {
         const posts = yield* PostStore
         const spaces = yield* SpaceStore
 
-        yield* catalog.seedSystemAutomations([checkInHandler.spec])
+        yield* catalog.seedSystemAutomations([checkInHandler.spec, postPrepHandler.spec])
         const seeded = yield* catalog.get(CHECK_IN_AUTOMATION_ID)
         expect(seeded).not.toBeNull()
         if (seeded === null) return
@@ -161,37 +162,37 @@ describe("Check-in built-in Automation", () => {
         const calls = yield* Effect.forEach(
           [
             {
-              toolCallId: "post-prep",
+              toolCallId: "prep-grad",
+              toolName: "prepare_privately" as const,
               args: {
                 space_ref: prepSpace.space_ref,
-                text: "Stanford CS closes in 3 days.",
-                task: {
-                  title: "Prepare Stanford CS checklist",
-                  brief: "Collect requirements and draft a checklist."
-                },
+                title: "Prepare Stanford CS checklist",
+                brief: "Collect requirements and draft a checklist.",
+                context_note: "Stanford CS closes in 3 days.",
                 item_refs: []
               }
             },
             {
               toolCallId: "post-notify",
+              toolName: "post_message" as const,
               args: {
                 space_ref: notifySpace.space_ref,
-                text: "New paper dropped on the reading list.",
-                task: {
-                  title: "Summarize paper",
-                  brief: "Read and summarize the paper."
-                }
+                text: "New paper dropped on the reading list."
               }
             }
           ],
           (entry) =>
             Effect.promise(async () => {
               const executed = await tools.execute({
-                name: "post_message",
+                name: entry.toolName,
                 args: entry.args,
                 toolCallId: entry.toolCallId
               })
-              return { toolCallId: entry.toolCallId, content: executed.content }
+              return {
+                toolCallId: entry.toolCallId,
+                toolName: entry.toolName,
+                content: executed.content
+              }
             })
         )
 
@@ -231,7 +232,11 @@ describe("Check-in built-in Automation", () => {
             },
             toolCallId: "post-act"
           })
-          return { toolCallId: "post-act", content: executed.content }
+          return {
+            toolCallId: "post-act",
+            toolName: "post_message" as const,
+            content: executed.content
+          }
         })
         const dupRejected = yield* Effect.promise(() =>
           Promise.resolve(
@@ -250,83 +255,187 @@ describe("Check-in built-in Automation", () => {
         )
         expect(dupRejected).toBeInstanceOf(ToolExecutionError)
 
-        const allCalls = [...calls, actCall]
+        const concurrentTools = checkInHandler.tools?.(emptyToolset, {
+          spaces,
+          batchItems: [],
+          hasNonItemEvents: false
+        })
+        if (concurrentTools === undefined) throw new Error("Expected post_message tool on Check-in")
+        const concurrentOutcomes = yield* Effect.promise(() =>
+          Promise.allSettled([
+            concurrentTools.execute({
+              name: "post_message",
+              args: { space_ref: prepSpace.space_ref, text: "Concurrent 1." },
+              toolCallId: "conc-1"
+            }),
+            concurrentTools.execute({
+              name: "post_message",
+              args: { space_ref: notifySpace.space_ref, text: "Concurrent 2." },
+              toolCallId: "conc-2"
+            }),
+            concurrentTools.execute({
+              name: "post_message",
+              args: { space_ref: actSpace.space_ref, text: "Concurrent 3." },
+              toolCallId: "conc-3"
+            })
+          ])
+        )
+        expect(concurrentOutcomes.filter((o) => o.status === "fulfilled")).toHaveLength(2)
+        expect(concurrentOutcomes.filter((o) => o.status === "rejected")).toHaveLength(1)
+
+        const activeSpaces = yield* spaces.list()
+        const mainSpace = activeSpaces.find((s) => s.kind === "main")
+        if (mainSpace === undefined) throw new Error("Expected Main Space")
+        const mainDupTools = checkInHandler.tools?.(emptyToolset, {
+          spaces,
+          batchItems: [],
+          hasNonItemEvents: false
+        })
+        if (mainDupTools === undefined) throw new Error("Expected post_message tool on Check-in")
+        yield* Effect.promise(() =>
+          mainDupTools.execute({
+            name: "post_message",
+            args: { text: "Main post via omitted space_ref." },
+            toolCallId: "main-1"
+          })
+        )
+        const mainDupRejected = yield* Effect.promise(() =>
+          Promise.resolve(
+            mainDupTools.execute({
+              name: "post_message",
+              args: { space_ref: mainSpace.space_ref, text: "Main post via explicit ref." },
+              toolCallId: "main-2"
+            })
+          ).then(
+            () => undefined,
+            (cause: unknown) => cause
+          )
+        )
+        expect(mainDupRejected).toBeInstanceOf(ToolExecutionError)
 
         const at = iso(Date.now())
-        const startAutomation: ChatMessage["Service"]["startAutomation"] = (input) =>
+        const runCheckInWith = (
+          activeLease: typeof lease,
+          toolCalls: ReadonlyArray<{
+            readonly toolCallId: string
+            readonly toolName: string
+            readonly content: string
+          }>
+        ) =>
           Effect.gen(function* () {
-            const started = yield* startChat(input.sessionId, input.clientId, {
-              automation: {
-                automationId: input.automation.automationId,
-                attemptId: input.automation.attemptId,
-                lease: input.lease
-              }
-            })
-            for (const call of allCalls) {
-              yield* sql`INSERT INTO tool_calls (run_id, session_id, tool_call_id, tool_name,
-                  arguments_json, changes_state, status, result_json, started_at, ended_at)
-                VALUES (${started.runId}, ${input.sessionId}, ${call.toolCallId}, 'post_message',
-                  '{}', 0, 'completed',
-                  ${JSON.stringify({ content: call.content, preview: "Message ready", is_error: false })},
-                  ${at}, ${at})`
-            }
-            yield* chatWrite.finish({
-              runId: started.runId,
-              messages: [
-                ...started.activeMessages,
-                {
-                  message_id: `${input.clientId}-answer`,
-                  role: ROLE.assistant,
-                  content: "Posted check-in updates.",
-                  created_at: at
+            const startAutomation: ChatMessage["Service"]["startAutomation"] = (input) =>
+              Effect.gen(function* () {
+                const started = yield* startChat(input.sessionId, input.clientId, {
+                  automation: {
+                    automationId: input.automation.automationId,
+                    attemptId: input.automation.attemptId,
+                    lease: input.lease
+                  }
+                })
+                for (const call of toolCalls) {
+                  yield* sql`INSERT INTO tool_calls (run_id, session_id, tool_call_id, tool_name,
+                      arguments_json, changes_state, status, result_json, started_at, ended_at)
+                    VALUES (${started.runId}, ${input.sessionId}, ${call.toolCallId}, ${call.toolName},
+                      '{}', 0, 'completed',
+                      ${JSON.stringify({ content: call.content, preview: "Message ready", is_error: false })},
+                      ${at}, ${at})`
                 }
-              ]
+                yield* chatWrite.finish({
+                  runId: started.runId,
+                  messages: [
+                    ...started.activeMessages,
+                    {
+                      message_id: `${input.clientId}-answer`,
+                      role: ROLE.assistant,
+                      content: "Posted check-in updates.",
+                      created_at: at
+                    }
+                  ]
+                })
+                return {
+                  sessionId: input.sessionId,
+                  runId: started.runId,
+                  clientId: input.clientId,
+                  status: "running" as const
+                }
+              })
+
+            const runner = makeCheckInRunner({
+              chat: { startAutomation },
+              queue,
+              posts,
+              awaitRun: (runId) =>
+                queue.observeChatRun(runId).pipe(
+                  Effect.map((observed) => {
+                    if (
+                      observed === null ||
+                      observed.status === "running" ||
+                      observed.status === "paused"
+                    )
+                      throw new Error("Expected terminal run")
+                    return observed
+                  })
+                )
             })
-            return {
-              sessionId: input.sessionId,
-              runId: started.runId,
-              clientId: input.clientId,
-              status: "running" as const
-            }
+            return yield* runner(renderAutomationJob(activeLease))
           })
 
-        const runner = makeCheckInRunner({
-          chat: { startAutomation },
-          queue,
-          posts,
-          awaitRun: (runId) =>
-            queue.observeChatRun(runId).pipe(
-              Effect.map((observed) => {
-                if (
-                  observed === null ||
-                  observed.status === "running" ||
-                  observed.status === "paused"
-                )
-                  throw new Error("Expected terminal run")
-                return observed
-              })
-            )
-        })
+        const overBudgetOutcome = yield* runCheckInWith(lease, [...calls, actCall])
+        expect(overBudgetOutcome.outcome).toBe("failed")
+        yield* Effect.promise(() =>
+          queue.jobs.complete({
+            ...lease,
+            completedAt: lease.expiresAt - 1_000,
+            result: overBudgetOutcome
+          })
+        )
 
-        const outcome = yield* runner(renderAutomationJob(lease))
+        yield* queue.requestRun(CHECK_IN_AUTOMATION_ID)
+        const [validLease] = yield* Effect.promise(() =>
+          queue.jobs.claim({ now: Date.now() + 90_000, limit: 1, leaseDurationMs: 60_000 })
+        )
+        if (validLease === undefined) throw new Error("Expected Check-in lease for 2-action run")
+        const outcome = yield* runCheckInWith(validLease, calls)
         expect(outcome.status).toBe("ended")
         expect(outcome.outcome).toBe("finished")
+        yield* Effect.promise(() =>
+          queue.jobs.complete({
+            ...validLease,
+            completedAt: validLease.expiresAt - 1_000,
+            result: outcome
+          })
+        )
+
+        yield* queue.requestRun(CHECK_IN_AUTOMATION_ID)
+        const [actLease] = yield* Effect.promise(() =>
+          queue.jobs.claim({ now: Date.now() + 120_000, limit: 1, leaseDurationMs: 60_000 })
+        )
+        if (actLease === undefined) throw new Error("Expected second Check-in lease")
+        const actOutcome = yield* runCheckInWith(actLease, [actCall])
+        expect(actOutcome.status).toBe("ended")
+        expect(actOutcome.outcome).toBe("finished")
 
         const pending = yield* posts.pendingDeliveries()
-        expect(pending).toHaveLength(3)
+        expect(pending).toHaveLength(2)
         for (const deliveryId of pending) {
           expect(yield* posts.deliver(deliveryId)).toBe(true)
         }
 
-        const prepTasks = yield* sql<{
-          readonly work_mode: string
-          readonly token_budget: number | null
-        }>`SELECT work_mode, token_budget FROM space_tasks WHERE space_id = ${prepSpace.space_id}`
-        expect(prepTasks).toEqual([{ work_mode: SPACE_TASK_WORK_MODE.prep, token_budget: null }])
+        const prepTasks = yield* sql<{ readonly item_id: string }>`
+          SELECT item_id FROM space_tasks WHERE space_id = ${prepSpace.space_id}`
+        expect(prepTasks).toEqual([])
+
+        const prepRows = yield* sql<{ readonly title: string; readonly status: string }>`
+          SELECT title, status FROM post_preps WHERE space_id = ${prepSpace.space_id}`
+        expect(prepRows).toEqual([{ title: "Prepare Stanford CS checklist", status: "pending" }])
 
         const notifyTasks = yield* sql<{ readonly item_id: string }>`
           SELECT item_id FROM space_tasks WHERE space_id = ${notifySpace.space_id}`
         expect(notifyTasks).toEqual([])
+
+        const notifyPreps = yield* sql<{ readonly prep_id: string }>`
+          SELECT prep_id FROM post_preps WHERE space_id = ${notifySpace.space_id}`
+        expect(notifyPreps).toEqual([])
 
         const actTasks = yield* sql<{
           readonly work_mode: string
@@ -346,7 +455,7 @@ describe("Check-in built-in Automation", () => {
         const queue = yield* AutomationQueue
         const posts = yield* PostStore
 
-        yield* catalog.seedSystemAutomations([checkInHandler.spec])
+        yield* catalog.seedSystemAutomations([checkInHandler.spec, postPrepHandler.spec])
         yield* queue.requestRun(CHECK_IN_AUTOMATION_ID)
 
         const claimed = yield* claimAll("check-in-silent", Date.now())
@@ -452,7 +561,7 @@ describe("Internal-trigger safety guards", () => {
         const triggers = yield* AutomationTriggers
         const sessions = yield* SessionStore
 
-        yield* catalog.seedSystemAutomations([checkInHandler.spec])
+        yield* catalog.seedSystemAutomations([checkInHandler.spec, postPrepHandler.spec])
         const chat = yield* sessions.create({ name: "Space chat" })
         const t0 = Date.parse("2026-12-05T10:00:00.000Z")
 
@@ -592,7 +701,7 @@ describe("Internal-trigger safety guards", () => {
         const catalog = yield* AutomationCatalog
         const triggers = yield* AutomationTriggers
 
-        yield* catalog.seedSystemAutomations([checkInHandler.spec])
+        yield* catalog.seedSystemAutomations([checkInHandler.spec, postPrepHandler.spec])
 
         yield* triggers.dispatchEvent({
           eventType: AUTOMATION_EVENT_TYPE.wiki_changed,

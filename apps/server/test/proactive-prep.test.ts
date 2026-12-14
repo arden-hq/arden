@@ -17,6 +17,7 @@ import { Effect, Schema } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { describe, expect, it } from "vitest"
 import { eventsHandler, makeEventsRunner } from "../src/automations/handlers/system-handlers.js"
+import { makePostPrepRunner, postPrepHandler } from "../src/automations/handlers/post-prep.js"
 import { renderAutomationJob } from "../src/automations/runner.js"
 import type { ChatMessage } from "../src/chat/message.js"
 import { ACTOR } from "../src/execution/authority.js"
@@ -28,14 +29,15 @@ import { systemTakesTrigger } from "../src/persistence/automations/system-settin
 import { AutomationTriggers } from "../src/persistence/automations/triggers.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { connectionItemRef } from "../src/persistence/connections/item-ref.js"
+import { MailStore } from "../src/persistence/mail/store.js"
 import { PostStore } from "../src/persistence/posts/store.js"
+import { SessionStore } from "../src/persistence/sessions/store.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { ownerPolicy, readWorkOwner } from "../src/persistence/sqlite/automation-rows.js"
-import { readTaskWorkerContext } from "../src/persistence/sqlite/space-jobs.js"
 import { taskJobId } from "../src/persistence/space-job-id.js"
 import { WorkStore } from "../src/persistence/work/store.js"
-import { renderSpaceJobPrompt } from "../src/prompts/space-jobs.js"
 import { defineServerTool, type ServerTool } from "../src/tools/define.js"
+import { RUN_QUESTION_ANSWER } from "@arden-hq/protocol/runs"
 import {
   scopedToolNames,
   toolAvailableInScopes,
@@ -61,7 +63,7 @@ const stubTool = (
   })
 
 describe("RUN_CAPABILITY.prep tool scope and unattended email_draft", () => {
-  it("admits reads, task brief tools, report, and email_draft while blocking external writes", () => {
+  it("admits reads, report, email_compose, and email_draft while blocking ask_user, tell, task writes, and external writes", () => {
     const emailRead = stubTool(
       "email_search",
       readToolMeta({
@@ -70,12 +72,33 @@ describe("RUN_CAPABILITY.prep tool scope and unattended email_draft", () => {
         source: "gmail"
       })
     )
+    const askUser = stubTool(
+      "ask_user",
+      writeToolMeta({
+        effect: "run_record",
+        scopes: ["worker", "read_only", "reports", "browser", "agent_research", "agent_code"],
+        display_name: "Ask you",
+        source: "_spaces",
+        destructive: false
+      })
+    )
+    const tellTool = stubTool(
+      "tell",
+      writeToolMeta({
+        effect: "run_record",
+        scopes: ["worker", "read_only", "reports", "browser", "agent_research", "agent_code"],
+        display_name: "Tell you",
+        source: "_runs",
+        destructive: false
+      })
+    )
+    const taskWait = stubTool("task_wait", taskWriteMetadata("Task waits", "Make a Task wait"))
     const taskFinish = stubTool("task_finish", taskWriteMetadata("Finish Task", "Finish Task"))
     const taskSave = stubTool(
       "task_save_result",
       writeToolMeta({
         effect: "arden_db",
-        scopes: ["worker", "prep", "agent_research", "agent_code"],
+        scopes: ["worker", "agent_research", "agent_code"],
         display_name: "Save Task report",
         source: "_spaces",
         destructive: false
@@ -91,13 +114,21 @@ describe("RUN_CAPABILITY.prep tool scope and unattended email_draft", () => {
         destructive: false
       })
     )
+    const emailCompose = stubTool(
+      "email_compose",
+      writeToolMeta({
+        effect: "run_record",
+        scopes: ["prep", "read_only"],
+        display_name: "Compose Email",
+        source: "_mail",
+        destructive: false
+      })
+    )
     const emailDraft = stubTool(
       "email_draft",
       writeToolMeta({
         effect: "external",
         default_approval: "ask",
-        scopes: ["prep"],
-        unattended_scope: "prep",
         display_name: "Save Email Draft",
         source: "gmail",
         destructive: false
@@ -137,9 +168,13 @@ describe("RUN_CAPABILITY.prep tool scope and unattended email_draft", () => {
 
     const tools = [
       emailRead,
+      askUser,
+      tellTool,
+      taskWait,
       taskFinish,
       taskSave,
       reportTool,
+      emailCompose,
       emailDraft,
       emailSend,
       execTool,
@@ -152,27 +187,43 @@ describe("RUN_CAPABILITY.prep tool scope and unattended email_draft", () => {
         scopeNames: scopes,
         scopes: [RUN_CAPABILITY.prep],
         primaryScopes: [RUN_CAPABILITY.prep],
-        holder: {
-          kind: "run",
-          actor: {
-            kind: ACTOR.taskWorker,
-            task_item_id: "work:space-1:prep-1",
-            space_id: "space-1",
-            automation_id: "task:work:space-1:prep-1"
-          }
+        actor: {
+          kind: ACTOR.automation,
+          automation_id: postPrepHandler.spec.automationId,
+          purpose: "system",
+          handler: "post_prep"
         }
       })
 
     expect(inPrep(emailRead)).toBe(true)
-    expect(inPrep(taskFinish)).toBe(true)
-    expect(inPrep(taskSave)).toBe(true)
     expect(inPrep(reportTool)).toBe(true)
-    expect(inPrep(emailDraft)).toBe(true)
+    expect(inPrep(emailCompose)).toBe(true)
+    expect(inPrep(emailDraft)).toBe(false)
+    expect(inPrep(askUser)).toBe(false)
+    expect(inPrep(tellTool)).toBe(false)
+    expect(inPrep(taskWait)).toBe(false)
+    expect(inPrep(taskFinish)).toBe(false)
+    expect(inPrep(taskSave)).toBe(false)
     expect(inPrep(emailSend)).toBe(false)
     expect(inPrep(execTool)).toBe(false)
     expect(inPrep(wikiEdit)).toBe(false)
 
-    expect(toolRunsUnattended(emailDraft, [RUN_CAPABILITY.prep])).toBe(true)
+    expect(
+      toolAvailableInScopes({
+        tool: askUser,
+        scopeNames: scopes,
+        scopes: [RUN_CAPABILITY.readOnly],
+        primaryScopes: [RUN_CAPABILITY.readOnly],
+        actor: {
+          kind: ACTOR.automation,
+          automation_id: eventsHandler.spec.automationId,
+          purpose: "system",
+          handler: "events"
+        }
+      })
+    ).toBe(false)
+
+    expect(toolRunsUnattended(emailDraft, [RUN_CAPABILITY.prep])).toBe(false)
     expect(toolRunsUnattended(emailDraft, [RUN_CAPABILITY.all])).toBe(false)
     expect(toolRunsUnattended(emailDraft, [RUN_CAPABILITY.space])).toBe(false)
     expect(toolRunsUnattended(emailSend, [RUN_CAPABILITY.prep])).toBe(false)
@@ -197,8 +248,8 @@ describe("RUN_CAPABILITY.prep tool scope and unattended email_draft", () => {
       { state: "active", mode: APPROVAL_MODE.safe, rule: undefined },
       {
         tool: {
-          name: "email_draft",
-          effect: "external",
+          name: "email_compose",
+          effect: "run_record",
           action: "write",
           changes_state: true,
           read_only_mode: undefined,
@@ -210,26 +261,28 @@ describe("RUN_CAPABILITY.prep tool scope and unattended email_draft", () => {
           standing: undefined
         },
         available: true,
-        unattended_scope: true,
+        unattended_scope: false,
         floor: undefined,
         target: undefined,
         requirement: false,
         user_only: false,
-        impact: { kind: "external" },
+        impact: { kind: "contained" },
         reads_only: false,
         approved: false
       }
     )
-    expect(decision).toEqual({ kind: VERDICT.allow, by: "grant" })
+    expect(decision).toEqual({ kind: VERDICT.allow, by: "rule" })
   })
 })
 
-describe("Space proactivity and prep-mode Tasks", () => {
-  it("routes notify, prepare (default), and act without revoking running Tasks on proactivity edits", async () => {
+describe("Space proactivity: Prepare vs Act split", () => {
+  it("routes notify (text only), prepare (post_preps, zero Tasks), and act (full Task) without revoking running Tasks on proactivity edits", async () => {
     await withTempDatabase(
       Effect.gen(function* () {
-        const { sql, spaces, post, drain } = yield* postSetup
+        const { sql, spaces, post, enqueuePrep, drain } = yield* postSetup
+        const catalog = yield* AutomationCatalog
         const work = yield* WorkStore
+        yield* catalog.seedSystemAutomations([postPrepHandler.spec])
 
         const prepSpace = yield* spaces.create({
           name: "Product",
@@ -257,43 +310,44 @@ describe("Space proactivity and prep-mode Tasks", () => {
         })
         expect(updatedNotify?.proactivity).toBe(SPACE_PROACTIVITY.notify)
 
-        yield* post(1, {
+        yield* enqueuePrep(1, {
           spaceId: prepSpace.space_id,
-          text: "Design review starts in 1 hour.",
-          task: { title: "Prep design review", brief: "Gather notes and open PRs." }
+          title: "Prep design review",
+          brief: "Gather notes and open PRs.",
+          contextNote: "Design review starts in 1 hour."
         })
         yield* post(2, {
           spaceId: actSpace.space_id,
           text: "Staging deploy failed.",
           task: { title: "Fix staging deploy", brief: "Inspect logs and patch." }
         })
-        yield* post(3, {
+        yield* enqueuePrep(3, {
           spaceId: notifySpace.space_id,
-          text: "Quarterly reminder.",
-          task: { title: "Check reminder", brief: "Should not be created." }
+          title: "Check reminder",
+          brief: "Should not be queued.",
+          contextNote: "Quarterly reminder."
         })
-        expect(yield* drain).toBe(3)
+        yield* post(4, {
+          spaceId: prepSpace.space_id,
+          text: "Accidental task on prepare space.",
+          task: { title: "Should not become task", brief: "Prepare never creates Tasks." }
+        })
+        expect((yield* drain) + (yield* drain)).toBe(2)
 
         const prepPage = yield* work.page({
           scope: { kind: "space", space_id: prepSpace.space_id },
           start: { kind: "first" },
           limit: 10
         })
-        expect(prepPage.items).toHaveLength(1)
-        const prepTask = prepPage.items[0]
-        expect(prepTask?.work_mode).toBe(SPACE_TASK_WORK_MODE.prep)
-        expect(prepTask?.token_budget).toBeNull()
+        expect(prepPage.items).toHaveLength(0)
 
-        const prepOwner = yield* readWorkOwner(sql, taskJobId(prepTask?.item_id ?? ""))
-        expect(prepOwner).toBeDefined()
-        if (prepOwner === undefined) throw new Error("Expected prep task owner")
-        expect(ownerPolicy(prepOwner).toolScope).toBe(RUN_CAPABILITY.prep)
+        const prepRows = yield* sql<{ readonly title: string; readonly status: string }>`
+          SELECT title, status FROM post_preps WHERE space_id = ${prepSpace.space_id}`
+        expect(prepRows).toEqual([{ title: "Prep design review", status: "pending" }])
 
-        const workerContext = yield* readTaskWorkerContext(sql, prepTask?.item_id ?? "")
-        expect(workerContext?.workMode).toBe(SPACE_TASK_WORK_MODE.prep)
-        const prompt = renderSpaceJobPrompt({ kind: "task_execution", task: workerContext })
-        expect(prompt).toContain("## Homework mode (prep)")
-        expect(prompt).toContain("email_draft")
+        const postPrepOwner = yield* readWorkOwner(sql, postPrepHandler.spec.automationId)
+        if (postPrepOwner === undefined) throw new Error("Expected post_prep automation owner")
+        expect(ownerPolicy(postPrepOwner).toolScope).toBe(RUN_CAPABILITY.prep)
 
         const actPage = yield* work.page({
           scope: { kind: "space", space_id: actSpace.space_id },
@@ -313,21 +367,337 @@ describe("Space proactivity and prep-mode Tasks", () => {
           limit: 10
         })
         expect(notifyPage.items).toHaveLength(0)
+        expect(
+          yield* sql`SELECT prep_id FROM post_preps WHERE space_id = ${notifySpace.space_id}`
+        ).toEqual([])
 
         const [genBefore] = yield* sql<{ readonly policy_generation: number }>`
-          SELECT policy_generation FROM spaces WHERE space_id = ${prepSpace.space_id}`
+          SELECT policy_generation FROM spaces WHERE space_id = ${actSpace.space_id}`
         const [taskGenBefore] = yield* sql<{ readonly generation: number }>`
-          SELECT generation FROM space_tasks WHERE item_id = ${prepTask?.item_id ?? ""}`
-        yield* spaces.update(prepSpace.space_id, {
+          SELECT generation FROM space_tasks WHERE item_id = ${actTask?.item_id ?? ""}`
+        yield* spaces.update(actSpace.space_id, {
           expected: { kind: SPACE_EXPECTED.latest },
           changes: [{ kind: SPACE_CHANGE.proactivity, proactivity: SPACE_PROACTIVITY.notify }]
         })
         const [genAfter] = yield* sql<{ readonly policy_generation: number }>`
-          SELECT policy_generation FROM spaces WHERE space_id = ${prepSpace.space_id}`
+          SELECT policy_generation FROM spaces WHERE space_id = ${actSpace.space_id}`
         const [taskGenAfter] = yield* sql<{ readonly generation: number }>`
-          SELECT generation FROM space_tasks WHERE item_id = ${prepTask?.item_id ?? ""}`
+          SELECT generation FROM space_tasks WHERE item_id = ${actTask?.item_id ?? ""}`
         expect(genAfter?.policy_generation).toBe(genBefore?.policy_generation)
         expect(taskGenAfter?.generation).toBe(taskGenBefore?.generation)
+      })
+    )
+  })
+
+  it("post_prep publishes once with editable draft card on findings, and leaves zero messages on no_change", async () => {
+    await withTempDatabase(
+      Effect.gen(function* () {
+        const { sql, spaces, enqueuePrep, drain, posts } = yield* postSetup
+        const catalog = yield* AutomationCatalog
+        const chatWrite = yield* ChatWriteStore
+        const queue = yield* AutomationQueue
+        const mail = yield* MailStore
+        yield* catalog.seedSystemAutomations([postPrepHandler.spec])
+
+        const lab = yield* spaces.create({
+          name: "Lab",
+          instructions: { kind: SPACE_INSTRUCTIONS_INPUT.written, text: "Training experiments." }
+        })
+
+        yield* enqueuePrep(1, {
+          spaceId: lab.space_id,
+          title: "Check HF logs",
+          brief: "Read logs if available.",
+          contextNote: "Hugging Face reports judge-reproduce-smoke failed."
+        })
+        yield* enqueuePrep(2, {
+          spaceId: lab.space_id,
+          title: "Draft reply to Alice",
+          brief: "Pull prior benchmark notes and draft.",
+          contextNote: "Alice emailed asking for the benchmark numbers."
+        })
+        const [labConv] = yield* sql<{ readonly session_id: string }>`
+          SELECT session_id FROM space_conversations WHERE space_id = ${lab.space_id}`
+        if (labConv === undefined) throw new Error("Expected Lab Space conversation")
+        const labSessionId = labConv.session_id
+
+        expect(
+          yield* sql`SELECT message_id FROM session_messages WHERE session_id = ${labSessionId}`
+        ).toEqual([])
+
+        const claimPrep = () =>
+          Effect.promise(() =>
+            queue.jobs.claim({ now: Date.now() + 60_000, limit: 1, leaseDurationMs: 60_000 })
+          ).pipe(Effect.map((leases) => leases[0]))
+
+        const silentLease = yield* claimPrep()
+        if (silentLease === undefined) throw new Error("Expected first post_prep lease")
+        const silentRunner = makePostPrepRunner({
+          chat: {
+            startAutomation: (input) =>
+              Effect.gen(function* () {
+                const started = yield* startChat(input.sessionId, input.clientId, {
+                  automation: {
+                    automationId: input.automation.automationId,
+                    attemptId: input.automation.attemptId,
+                    lease: input.lease
+                  }
+                })
+                yield* sql`UPDATE chat_runs
+                  SET metadata_json = json_set(metadata_json, '$.no_change_reason', 'No Hugging Face integration.')
+                  WHERE run_id = ${started.runId}`
+                yield* chatWrite.finish({
+                  runId: started.runId,
+                  messages: [
+                    ...started.activeMessages,
+                    {
+                      message_id: `${input.clientId}-answer`,
+                      role: ROLE.assistant,
+                      content: "No logs accessible.",
+                      created_at: AT
+                    }
+                  ]
+                })
+                return {
+                  sessionId: input.sessionId,
+                  runId: started.runId,
+                  clientId: input.clientId,
+                  status: "running" as const
+                }
+              })
+          },
+          queue,
+          posts,
+          awaitRun: (runId) =>
+            queue.observeChatRun(runId).pipe(
+              Effect.map((observed) => {
+                if (
+                  observed === null ||
+                  observed.status === "running" ||
+                  observed.status === "paused"
+                )
+                  throw new Error("Expected terminal run")
+                return observed
+              })
+            )
+        })
+        const silentOutcome = yield* silentRunner(renderAutomationJob(silentLease))
+        expect(silentOutcome).toMatchObject({ status: "ended", outcome: "no_change" })
+        yield* Effect.promise(() =>
+          queue.jobs.complete({
+            ...silentLease,
+            completedAt: silentLease.expiresAt - 1_000,
+            result: silentOutcome
+          })
+        )
+
+        const messagesAfterSilent = yield* sql<{ readonly message_id: string }>`
+          SELECT message_id FROM session_messages WHERE session_id = ${labSessionId}
+          ORDER BY seq`
+        expect(messagesAfterSilent).toEqual([])
+
+        const draftLease = yield* claimPrep()
+        if (draftLease === undefined) throw new Error("Expected second post_prep lease")
+        const draftRunner = makePostPrepRunner({
+          chat: {
+            startAutomation: (input) =>
+              Effect.gen(function* () {
+                const started = yield* startChat(input.sessionId, input.clientId, {
+                  automation: {
+                    automationId: input.automation.automationId,
+                    attemptId: input.automation.attemptId,
+                    lease: input.lease
+                  }
+                })
+                yield* sql`INSERT INTO tool_calls (
+                    run_id, session_id, tool_call_id, tool_name, arguments_json,
+                    changes_state, status, result_json, started_at, ended_at
+                  ) VALUES (
+                    ${started.runId}, ${input.sessionId}, 'tc-draft-1', 'email_compose',
+                    '{}', 1, 'completed', '{"content":"Draft ready","preview":"Draft ready"}', ${AT}, ${AT}
+                  )`
+                yield* mail.create({
+                  sessionId: input.sessionId,
+                  runId: started.runId,
+                  toolCallId: "tc-draft-1",
+                  content: {
+                    account: "",
+                    to: "alice@acme.com",
+                    cc: "",
+                    subject: "Re: Benchmark numbers",
+                    body: "Hi Alice, latest score is 91.2%."
+                  },
+                  reply: null
+                })
+                yield* chatWrite.finish({
+                  runId: started.runId,
+                  messages: [
+                    ...started.activeMessages,
+                    {
+                      message_id: `${input.clientId}-answer`,
+                      role: ROLE.assistant,
+                      content: "Prepared a reply draft with the latest benchmark score (91.2%).",
+                      created_at: AT
+                    }
+                  ]
+                })
+                return {
+                  sessionId: input.sessionId,
+                  runId: started.runId,
+                  clientId: input.clientId,
+                  status: "running" as const
+                }
+              })
+          },
+          queue,
+          posts,
+          awaitRun: (runId) =>
+            queue.observeChatRun(runId).pipe(
+              Effect.map((observed) => {
+                if (
+                  observed === null ||
+                  observed.status === "running" ||
+                  observed.status === "paused"
+                )
+                  throw new Error("Expected terminal run")
+                return observed
+              })
+            )
+        })
+        const draftOutcome = yield* draftRunner(renderAutomationJob(draftLease))
+        expect(draftOutcome).toMatchObject({ status: "ended", outcome: "finished" })
+        const [queuedRow] = yield* sql<{ readonly status: string }>`
+          SELECT status FROM post_preps WHERE title = 'Draft reply to Alice'`
+        expect(queuedRow?.status).toBe("queued")
+        expect(yield* drain).toBe(1)
+
+        const [deliveredRow] = yield* sql<{ readonly status: string }>`
+          SELECT status FROM post_preps WHERE title = 'Draft reply to Alice'`
+        expect(deliveredRow?.status).toBe("delivered")
+
+        const sharedDrafts = yield* mail.list(labSessionId)
+        expect(sharedDrafts).toHaveLength(1)
+        expect(sharedDrafts[0]?.content.to).toBe("alice@acme.com")
+
+        const publishedMessages = yield* sql<{ readonly message_json: string }>`
+          SELECT message_json FROM session_messages
+          WHERE session_id = ${labSessionId}
+          ORDER BY seq`
+        expect(publishedMessages).toHaveLength(1)
+        const parsedReply = JSON.parse(publishedMessages[0]?.message_json ?? "{}")
+        expect(parsedReply.content).toContain("91.2%")
+        expect(parsedReply.post?.automation_id).toBe(postPrepHandler.spec.automationId)
+
+        expect(
+          yield* sql`SELECT item_id FROM space_tasks WHERE space_id = ${lab.space_id}`
+        ).toEqual([])
+      })
+    )
+  })
+
+  it("refuses askQuestion from prep runs and cancels Tasks cleanly via question cancel answer", async () => {
+    await withTempDatabase(
+      Effect.gen(function* () {
+        const { sql, spaces, post, enqueuePrep, drain, posts } = yield* postSetup
+        const catalog = yield* AutomationCatalog
+        const queue = yield* AutomationQueue
+        const work = yield* WorkStore
+        yield* catalog.seedSystemAutomations([postPrepHandler.spec])
+
+        const prepSpace = yield* spaces.create({
+          name: "Lab",
+          instructions: { kind: SPACE_INSTRUCTIONS_INPUT.unwritten }
+        })
+        const actSpace = yield* spaces.create({
+          name: "Ops",
+          instructions: { kind: SPACE_INSTRUCTIONS_INPUT.unwritten }
+        })
+        yield* spaces.update(actSpace.space_id, {
+          expected: { kind: SPACE_EXPECTED.latest },
+          changes: [{ kind: SPACE_CHANGE.proactivity, proactivity: SPACE_PROACTIVITY.act }]
+        })
+        yield* post(1, {
+          spaceId: actSpace.space_id,
+          text: "Deploy failed.",
+          task: { title: "Investigate deploy failure", brief: "Check logs." }
+        })
+        yield* enqueuePrep(2, {
+          spaceId: prepSpace.space_id,
+          title: "Prep HF failure",
+          brief: "Check if logs exist.",
+          contextNote: "HF job failed."
+        })
+        expect(yield* drain).toBe(1)
+
+        const [task] = yield* sql<{ readonly item_id: string }>`
+          SELECT item_id FROM space_tasks WHERE space_id = ${actSpace.space_id}`
+        if (task === undefined) throw new Error("Expected Task in Act Space")
+
+        const claimed = yield* Effect.promise(() =>
+          queue.jobs.claim({ now: Date.now() + 60_000, limit: 10, leaseDurationMs: 60_000 })
+        )
+        const prepLease = claimed.find(
+          (lease) => lease.payload.automationId === postPrepHandler.spec.automationId
+        )
+        const taskLease = claimed.find((lease) => lease.payload.taskItemId === task.item_id)
+        if (prepLease === undefined || taskLease === undefined)
+          throw new Error("Expected both prep and task leases")
+
+        const prepSessionId = yield* queue.prepareRunSession(renderAutomationJob(prepLease))
+        const prepStarted = yield* startChat(prepSessionId, "prep-run-client", {
+          automation: {
+            automationId: prepLease.payload.automationId,
+            attemptId: prepLease.payload.automationRunId,
+            lease: { id: prepLease.id, token: prepLease.token }
+          }
+        })
+        const prepAskError = yield* work
+          .askQuestion({
+            runId: prepStarted.runId,
+            toolCallId: "tc-prep-ask",
+            content: { prompt: "Paste logs?", detail: null, choices: [] }
+          })
+          .pipe(Effect.flip)
+        expect(prepAskError).toMatchObject({ reason: "invalid" })
+
+        const taskSessionId = taskLease.payload.sessionId
+        if (taskSessionId === null) throw new Error("Expected Task sessionId")
+        const taskStarted = yield* startChat(taskSessionId, "task-run-client", {
+          automation: {
+            automationId: taskLease.payload.automationId,
+            attemptId: taskLease.payload.automationRunId,
+            lease: { id: taskLease.id, token: taskLease.token }
+          }
+        })
+        const q1 = yield* work.askQuestion({
+          runId: taskStarted.runId,
+          toolCallId: "tc-ask-1",
+          content: { prompt: "Share the traceback?", detail: null, choices: [] }
+        })
+        const q2 = yield* work.askQuestion({
+          runId: taskStarted.runId,
+          toolCallId: "tc-ask-2",
+          content: { prompt: "Which environment?", detail: null, choices: [] }
+        })
+
+        const cancelled = yield* work.resolveQuestion({
+          questionId: q1.question_id,
+          input: { client_id: "user-cancel-1", answer: { kind: RUN_QUESTION_ANSWER.cancel } }
+        })
+        expect(cancelled.resolution?.answer).toEqual({ kind: RUN_QUESTION_ANSWER.cancel })
+
+        const [updatedTask] = yield* sql<{ readonly status: string }>`
+          SELECT status FROM space_tasks WHERE item_id = ${task.item_id}`
+        expect(updatedTask?.status).toBe("cancelled")
+
+        const [secondRow] = yield* sql<{ readonly closed_at: string | null }>`
+          SELECT closed_at FROM run_questions WHERE question_id = ${q2.question_id}`
+        expect(secondRow?.closed_at).not.toBeNull()
+
+        const triage = yield* posts.triageContext()
+        expect(triage).toContain("Deploy failed.")
+        expect(triage).toContain("cancelled by user")
+        expect(triage).toContain("Investigate deploy failure")
       })
     )
   })
@@ -362,7 +732,7 @@ describe("Events generalization for approaching calendar events", () => {
         const queue = yield* AutomationQueue
         const posts = yield* PostStore
 
-        yield* catalog.seedSystemAutomations([eventsHandler.spec])
+        yield* catalog.seedSystemAutomations([eventsHandler.spec, postPrepHandler.spec])
         const workSpace = yield* spaces.create({
           name: "Engineering",
           instructions: { kind: SPACE_INSTRUCTIONS_INPUT.written, text: "Architecture reviews." }
@@ -402,14 +772,12 @@ describe("Events generalization for approaching calendar events", () => {
         expect(lease.payload.itemIds).toEqual([])
         expect(lease.payload.eventCount).toBe(1)
 
-        const postContent = JSON.stringify({
+        const prepContent = JSON.stringify({
           space_id: workSpace.space_id,
           space_ref: workSpace.space_ref,
-          text: "Q4 Architecture Review starts in 55 minutes with Alice and Bob.",
-          task: {
-            title: "Prep for Q4 Architecture Review",
-            brief: "Pull recent architecture notes and open threads from Alice and Bob."
-          }
+          title: "Prep for Q4 Architecture Review",
+          brief: "Pull recent architecture notes and open threads from Alice and Bob.",
+          context_note: "Q4 Architecture Review starts in 55 minutes with Alice and Bob."
         })
         const startAutomation: ChatMessage["Service"]["startAutomation"] = (input) =>
           Effect.gen(function* () {
@@ -422,9 +790,9 @@ describe("Events generalization for approaching calendar events", () => {
             })
             yield* sql`INSERT INTO tool_calls (run_id, session_id, tool_call_id, tool_name,
                 arguments_json, changes_state, status, result_json, started_at, ended_at)
-              VALUES (${started.runId}, ${input.sessionId}, 'tc-cal-1', 'post_message',
+              VALUES (${started.runId}, ${input.sessionId}, 'tc-cal-1', 'prepare_privately',
                 '{}', 0, 'completed',
-                ${JSON.stringify({ content: postContent, preview: "Message ready", is_error: false })},
+                ${JSON.stringify({ content: prepContent, preview: "Private preparation queued", is_error: false })},
                 ${AT}, ${AT})`
             yield* chatWrite.finish({
               runId: started.runId,
@@ -433,7 +801,7 @@ describe("Events generalization for approaching calendar events", () => {
                 {
                   message_id: `${input.clientId}-answer`,
                   role: ROLE.assistant,
-                  content: "Posted.",
+                  content: "Queued private prep.",
                   created_at: AT
                 }
               ]
@@ -467,19 +835,18 @@ describe("Events generalization for approaching calendar events", () => {
         expect(result.outcome).toBe("finished")
 
         const pending = yield* posts.pendingDeliveries()
-        expect(pending).toHaveLength(1)
-        for (const delivery of pending) yield* posts.deliver(delivery)
+        expect(pending).toHaveLength(0)
 
-        const tasks = yield* sql<{
-          readonly text: string
-          readonly work_mode: string
-          readonly token_budget: number | null
-        }>`SELECT text, work_mode, token_budget FROM space_tasks WHERE space_id = ${workSpace.space_id}`
-        expect(tasks).toEqual([
+        const tasks = yield* sql<{ readonly item_id: string }>`
+          SELECT item_id FROM space_tasks WHERE space_id = ${workSpace.space_id}`
+        expect(tasks).toEqual([])
+
+        const preps = yield* sql<{ readonly title: string; readonly status: string }>`
+          SELECT title, status FROM post_preps WHERE space_id = ${workSpace.space_id}`
+        expect(preps).toEqual([
           {
-            text: "Prep for Q4 Architecture Review",
-            work_mode: SPACE_TASK_WORK_MODE.prep,
-            token_budget: null
+            title: "Prep for Q4 Architecture Review",
+            status: "pending"
           }
         ])
       })
@@ -533,7 +900,7 @@ describe("Events generalization for approaching calendar events", () => {
         const queue = yield* AutomationQueue
         const posts = yield* PostStore
 
-        yield* catalog.seedSystemAutomations([eventsHandler.spec])
+        yield* catalog.seedSystemAutomations([eventsHandler.spec, postPrepHandler.spec])
         const nowMs = Date.now()
         const eventStart = new Date(nowMs + 50 * 60_000).toISOString()
         yield* triggers.publishSourceEvents({

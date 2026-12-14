@@ -195,7 +195,7 @@ export const tellTools = Effect.gen(function* () {
       }),
       metadata: writeToolMeta({
         effect: "run_record",
-        outcome: true,
+        scopes: ["worker", "read_only", "reports", "browser", "agent_research", "agent_code"],
         display_name: "Tell you",
         source: "_runs",
         concurrency_group: "communication",

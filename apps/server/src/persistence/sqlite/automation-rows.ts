@@ -23,7 +23,6 @@ import {
   AutomationTriggerContextSchema
 } from "@arden-hq/protocol/effect/automations"
 import { TaskWorkModeSchema } from "@arden-hq/protocol/effect/spaces/work"
-import { SPACE_TASK_WORK_MODE } from "@arden-hq/protocol/spaces/work"
 import { Effect, Result, Schema, type SchemaAST } from "effect"
 import { RUN_ORIGIN } from "@arden-hq/protocol/runs"
 import { RUN_CAPABILITY } from "../../execution/policy.js"
@@ -32,6 +31,7 @@ import type { EventBatch } from "../automations/event-batch.js"
 import type { PersistenceDeps } from "./deps.js"
 import {
   AutomationId,
+  SYSTEM_HANDLER,
   type AutomationRules,
   type AutomationTriggerEvent,
   type SystemAutomationSpec,
@@ -402,17 +402,20 @@ export interface OwnerPolicy {
     | { readonly kind: typeof AUTOMATION_APPROVAL.space }
 }
 
-export const ownerPolicy = (owner: WorkOwner): OwnerPolicy =>
-  owner.kind === JOB_SUBJECT_KIND.automation
-    ? {
-        toolScope: owner.policy.toolScope,
-        approval: { kind: "own", autoApprove: owner.policy.autoApprove }
-      }
-    : {
-        toolScope:
-          owner.workMode === SPACE_TASK_WORK_MODE.prep ? RUN_CAPABILITY.prep : RUN_CAPABILITY.space,
-        approval: owner.spaceId === null ? { kind: "own", autoApprove: false } : { kind: "space" }
-      }
+export const ownerPolicy = (owner: WorkOwner): OwnerPolicy => {
+  if (owner.kind === JOB_SUBJECT_KIND.automation) {
+    if (owner.authored.handler === SYSTEM_HANDLER.postPrep)
+      return { toolScope: RUN_CAPABILITY.prep, approval: { kind: "space" } }
+    return {
+      toolScope: owner.policy.toolScope,
+      approval: { kind: "own", autoApprove: owner.policy.autoApprove }
+    }
+  }
+  return {
+    toolScope: RUN_CAPABILITY.space,
+    approval: owner.spaceId === null ? { kind: "own", autoApprove: false } : { kind: "space" }
+  }
+}
 
 const decodeOwnerJson = Schema.decodeUnknownEffect(Schema.fromJsonString(WorkOwnerSchema))
 

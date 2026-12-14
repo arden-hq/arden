@@ -308,6 +308,21 @@ export function AskBlock({
       {closeLabel}
     </Button>
   );
+  const closeActions = holds ? (
+    <>
+      <Button
+        size="sm"
+        variant="quiet"
+        disabled={!freeEnabled}
+        onClick={() => void submit({ kind: "cancel" })}
+      >
+        Cancel Task
+      </Button>
+      {closeButton}
+    </>
+  ) : (
+    closeButton
+  );
   const cancelEditing = choices.length > 0 ? () => setEditing(false) : null;
   const openHead = headFor(`Asked ${formatPastInWords(question.created_at)}`);
   const detailActions = context.actions ? (
@@ -433,7 +448,7 @@ export function AskBlock({
       footer={
         <>
           {listed && (
-            <CardFoot end={closeButton}>
+            <CardFoot end={closeActions}>
               {openTaskAction}
               {multiple && !answering && (
                 <Button
@@ -448,7 +463,7 @@ export function AskBlock({
             </CardFoot>
           )}
           {!listed && !editing && (
-            <CardFoot end={closeButton}>
+            <CardFoot end={closeActions}>
               {openTaskAction}
               {choices.map((choice, index) => (
                 <Button
@@ -508,7 +523,7 @@ export function AskBlock({
                   Cancel
                 </Button>
               )}
-              {closeButton}
+              {closeActions}
             </CardFoot>
           )}
         </>
@@ -682,9 +697,11 @@ function ChoiceRows({
 
 function continuationStatus(question: Question): { key: string; line: ReactNode } | null {
   const continuation = question.continuation;
+  const answerKind = resolutionOf(question)?.answer.kind;
   if (
     continuation.kind === RUN_QUESTION_CONTINUATION_KIND.none ||
-    resolutionOf(question)?.answer.kind === RUN_QUESTION_ANSWER_KIND.hold
+    answerKind === RUN_QUESTION_ANSWER_KIND.hold ||
+    answerKind === RUN_QUESTION_ANSWER_KIND.cancel
   )
     return null;
   if (continuation.kind === RUN_QUESTION_CONTINUATION_KIND.withdrawn)
