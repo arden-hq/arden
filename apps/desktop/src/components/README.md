@@ -171,7 +171,7 @@ Props live in each file. `ui/README.md` has the details per primitive,
 | Service status and recovery | `layout/StatusLayout` | ServiceColumn owns centred failure/update slots; ServiceBanner retains its unique fixed sidebar-aware placement and room. RecoveryPanel owns ErrorBoundary’s crash title/detail/actions while its capped pre and Retry/Reload/Report remain. ServiceCantStart alone owns the pre-shell whole-window alert. |
 | Transcript failure | `features/chat/components/SimpleMessages` ErrorMessage; `layout/transcript.css` | One rich message alert with optional CodeWell disclosure and Retry/Report. Its message identity, source focus and action semantics differ from an inline notice and titled Callout; it retains the documented alert exception. |
 | **Content** | | |
-| Markdown | `ui/Markdown` (`StreamingMarkdown` while streaming) | Rich text from the model or a file. |
+| Markdown | `ui/Markdown` (`StreamingMarkdown` while streaming) | Rich text from the model or a file. Shows plain text while the formatter loads. If loading fails, the text stays visible and one notice offers to reload the window. |
 | Code | `ui/CodeBlock`, `ui/CodeWell` | Code. |
 | Fence closure | `ui/markdownFences` (`FenceTail`, `settledFence`, `streamingFence`) | Whether a fence drawn from a streaming message has its closing line. The streaming Markdown renderer provides the open tail block's text; `CodeBlock` reads each fence's own end in it and hands the fence a `closed` flag. A fence kind `"block"` draws from its first line and owns its pending look (answer blocks: `features/chat/answer-ui/AnswerBlockPending`, one `ui/Skeleton`). |
 | Diff | `ui/DiffReview` | A before/after review. |
