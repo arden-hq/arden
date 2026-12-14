@@ -78,3 +78,82 @@ it.each<PlanStop>([backgroundStop(100), { kind: PLAN_STOP.unlimited }])(
     )
   }
 )
+
+it("deduplicates limit_crossed notices and keeps resetsAt stable while a window is open", async () => {
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const queue = yield* PersistenceWriteQueue
+        yield* sql`CREATE TABLE monitor_state (namespace TEXT PRIMARY KEY, state TEXT NOT NULL, updated_at TEXT NOT NULL)`
+        yield* sql`CREATE TABLE chat_runs (status TEXT NOT NULL, metadata_json TEXT NOT NULL)`
+        const events: Array<unknown> = []
+        const store = yield* makeLimitSettingsStore({
+          writer: makeWriter({ sql, reader: sql, queue }),
+          sessionEvents: {
+            appendEventInTransaction: (event) =>
+              Effect.sync(() => {
+                events.push(event)
+                return { records: [], headSequence: events.length }
+              })
+          }
+        })
+        const base = {
+          level: "background" as const,
+          usedPercent: 81,
+          limitPercent: 80,
+          windowSeconds: 604_800
+        }
+        yield* store.recordNotice({ ...base, resetsAt: "2099-12-19T05:00:00.000Z" })
+        yield* store.recordNotice({
+          ...base,
+          usedPercent: 82,
+          resetsAt: "2099-12-19T05:00:01.412Z"
+        })
+        const midRows = yield* sql<{
+          readonly resets_at: string
+          readonly used_percent: number
+        }>`SELECT json_extract(state, '$.resetsAt') AS resets_at,
+             json_extract(state, '$.usedPercent') AS used_percent
+           FROM monitor_state WHERE namespace = 'plan_limit_notice'`
+        expect(midRows).toEqual([{ resets_at: "2099-12-19T05:00:00.000Z", used_percent: 82 }])
+
+        yield* sql`UPDATE monitor_state
+           SET state = json_set(state, '$.resetsAt', '2000-01-01T00:00:00.000Z')
+           WHERE namespace = 'plan_limit_notice'`
+        yield* store.recordNotice({ ...base, resetsAt: "2099-12-26T05:00:00.000Z" })
+        const nextRows = yield* sql<{
+          readonly resets_at: string
+        }>`SELECT json_extract(state, '$.resetsAt') AS resets_at
+           FROM monitor_state WHERE namespace = 'plan_limit_notice'`
+        expect(nextRows).toEqual([{ resets_at: "2099-12-26T05:00:00.000Z" }])
+        expect(events).toEqual([
+          {
+            type: "limit_crossed",
+            level: "background",
+            used_percent: 81,
+            limit_percent: 80,
+            window_seconds: 604_800,
+            resets_at: "2099-12-19T05:00:00.000Z",
+            produced_by: null,
+            chain_depth: 0
+          },
+          {
+            type: "limit_crossed",
+            level: "background",
+            used_percent: 81,
+            limit_percent: 80,
+            window_seconds: 604_800,
+            resets_at: "2099-12-26T05:00:00.000Z",
+            produced_by: null,
+            chain_depth: 0
+          }
+        ])
+      })
+    ).pipe(
+      Effect.provide(
+        Layer.merge(SqliteClient.layer({ filename: ":memory:" }), PersistenceWriteQueue.layer)
+      )
+    )
+  )
+})

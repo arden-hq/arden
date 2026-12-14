@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { PlanLimitsReport } from "@arden-hq/protocol/runs";
+import type { PlanLimitsReport, PlanWindow } from "@arden-hq/protocol/runs";
 import {
   LIMIT_SETTINGS_CHANGE,
   type LimitSettingsChange,
@@ -7,30 +7,40 @@ import {
   type LimitSettingsWire
 } from "@arden-hq/protocol/settings";
 import { getLimitSettingsApi, getPlanLimitsApi, updateLimitSettingsApi } from "@/api/limits";
-import { readStoredText, writeStoredText } from "@/lib/data/storage";
+import { readStored, writeStored } from "@/lib/data/storage";
 import { after, type Cancel } from "@/lib/dom/schedule";
 import { reportActionFailure } from "@/lib/format/actionFailure";
+import { decodeClosedLowLimitNotes, type ClosedLowLimitNotes } from "@/lib/planLimits";
 import { showNotice } from "@/lib/toast/toast";
 
 interface PlanLimitsState {
   readonly report: PlanLimitsReport | null;
   readonly reportFailed: boolean;
   readonly settings: LimitSettingsWire | null;
-  readonly closedLowNote: string | null;
+  readonly closedLowNotes: ClosedLowLimitNotes;
 }
 
-const CLOSED_LOW_NOTE_KEY = "arden.desktop.closedLimitNote";
+const CLOSED_LOW_NOTES_KEY = "arden.desktop.closedLimitNotes";
+
+export function loadClosedLowLimitNotes(now: number = Date.now()): ClosedLowLimitNotes {
+  return readStored(CLOSED_LOW_NOTES_KEY, (value) => decodeClosedLowLimitNotes(value, now)) ?? {};
+}
 
 export const usePlanLimitsStore = create<PlanLimitsState>(() => ({
   report: null,
   reportFailed: false,
   settings: null,
-  closedLowNote: readStoredText(CLOSED_LOW_NOTE_KEY) ?? null
+  closedLowNotes: loadClosedLowLimitNotes()
 }));
 
-export function closeLowLimitNote(resetsAt: string): void {
-  usePlanLimitsStore.setState({ closedLowNote: resetsAt });
-  writeStoredText(CLOSED_LOW_NOTE_KEY, resetsAt);
+export function closeLowLimitNote(
+  window: Pick<PlanWindow, "window_seconds" | "resets_at">,
+  now: number = Date.now()
+): void {
+  const active = decodeClosedLowLimitNotes(usePlanLimitsStore.getState().closedLowNotes, now) ?? {};
+  const next: ClosedLowLimitNotes = { ...active, [window.window_seconds]: window.resets_at };
+  usePlanLimitsStore.setState({ closedLowNotes: next });
+  writeStored(CLOSED_LOW_NOTES_KEY, next);
 }
 
 export async function refreshPlanLimits(): Promise<void> {

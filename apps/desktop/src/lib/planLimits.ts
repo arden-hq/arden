@@ -12,6 +12,7 @@ import {
   type LimitSettingsWire,
   type PlanStop
 } from "@arden-hq/protocol/settings";
+import { isRecord } from "@arden-hq/std/json";
 import { formatClock, formatDayWord } from "@arden-hq/std/time";
 
 export function stopPercent(stop: PlanStop): number | null {
@@ -69,6 +70,38 @@ export type ChatLimitState =
   | { readonly kind: Kind["usedUp"]; readonly window: PlanWindow };
 
 const LOW_PERCENT = 80;
+
+export type ClosedLowLimitNotes = Readonly<Record<number, string>>;
+
+export function isLowLimitNoteClosed(
+  closed: ClosedLowLimitNotes,
+  window: Pick<PlanWindow, "window_seconds">,
+  now: number
+): boolean {
+  const resetsAt = closed[window.window_seconds];
+  return resetsAt !== undefined && now < Date.parse(resetsAt);
+}
+
+export function decodeClosedLowLimitNotes(
+  value: unknown,
+  now: number
+): ClosedLowLimitNotes | undefined {
+  if (!isRecord(value)) return undefined;
+  const notes: Record<number, string> = {};
+  for (const [key, resetsAt] of Object.entries(value)) {
+    const windowSeconds = Number(key);
+    if (
+      String(windowSeconds) === key &&
+      Number.isSafeInteger(windowSeconds) &&
+      windowSeconds > 0 &&
+      typeof resetsAt === "string" &&
+      now < Date.parse(resetsAt)
+    ) {
+      notes[windowSeconds] = resetsAt;
+    }
+  }
+  return notes;
+}
 
 export function chatLimitState(
   plan: PlanLimits | undefined,

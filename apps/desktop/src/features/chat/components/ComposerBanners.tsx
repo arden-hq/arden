@@ -17,6 +17,7 @@ import { useTimeTicker } from "@/hooks/useTimeTicker";
 import {
   CHAT_LIMIT_STATE_KIND,
   chatLimitState,
+  isLowLimitNoteClosed,
   resetPhrase,
   windowName,
   type ChatLimitState
@@ -52,11 +53,12 @@ export function ComposerBanners({
 }): React.JSX.Element {
   const plan = usePlanLimitsStore((state) => state.report?.plans[0]);
   const settings = usePlanLimitsStore((state) => state.settings);
-  const closedLowNote = usePlanLimitsStore((state) => state.closedLowNote);
+  const closedLowNotes = usePlanLimitsStore((state) => state.closedLowNotes);
   const now = useTimeTicker(60_000);
   const rawLimit = chatLimitState(plan, settings, now);
   const limitState: ChatLimitState =
-    rawLimit.kind === CHAT_LIMIT_STATE_KIND.low && rawLimit.window.resets_at === closedLowNote
+    rawLimit.kind === CHAT_LIMIT_STATE_KIND.low &&
+    isLowLimitNoteClosed(closedLowNotes, rawLimit.window, now)
       ? { kind: "clear" }
       : rawLimit;
   const reducedMotion = useReducedMotionConfig();
@@ -175,7 +177,7 @@ function ComposerLimitBanner({
       leading="glyph"
       role="status"
       {...(state.kind === CHAT_LIMIT_STATE_KIND.low && {
-        onClose: () => closeLowLimitNote(state.window.resets_at),
+        onClose: () => closeLowLimitNote(state.window),
         closeLabel: "Hide until the limit resets"
       })}
     >

@@ -323,7 +323,9 @@ export const makeLimitSettingsStore = Effect.fn("SqliteLimitSettingsStore.make")
       notice: PlanLimitNotice | undefined
     ) {
       const sql = writer.sql
-      const now = DateTime.formatIso(yield* DateTime.now)
+      const nowDate = yield* DateTime.now
+      const nowMs = DateTime.toEpochMillis(nowDate)
+      const now = DateTime.formatIso(nowDate)
       yield* writer
         .transact(
           Effect.gen(function* () {
@@ -335,17 +337,25 @@ export const makeLimitSettingsStore = Effect.fn("SqliteLimitSettingsStore.make")
               readonly state: string
               readonly level: string
               readonly resets_at: string
+              readonly window_seconds: number | null
               readonly since: string
             }>`SELECT state, json_extract(state, '$.level') AS level,
                  json_extract(state, '$.resetsAt') AS resets_at,
+                 json_extract(state, '$.windowSeconds') AS window_seconds,
                  json_extract(state, '$.since') AS since
                FROM monitor_state WHERE namespace = ${NOTICE_NAMESPACE}`
             const previous = rows[0]
-            const crossed =
-              previous === undefined ||
-              previous.level !== notice.level ||
-              previous.resets_at !== notice.resetsAt
-            const state = JSON.stringify({ ...notice, since: crossed ? now : previous.since })
+            const sameWindow =
+              previous !== undefined &&
+              previous.level === notice.level &&
+              previous.window_seconds === notice.windowSeconds &&
+              nowMs < Date.parse(previous.resets_at)
+            const crossed = !sameWindow
+            const state = JSON.stringify({
+              ...notice,
+              resetsAt: sameWindow ? previous.resets_at : notice.resetsAt,
+              since: sameWindow ? previous.since : now
+            })
             if (state === previous?.state) return
             if (crossed) {
               yield* sessionEvents.appendEventInTransaction({
