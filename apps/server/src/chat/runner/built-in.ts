@@ -17,7 +17,7 @@ import {
   type SessionOrigin
 } from "../../context/session-origin.js"
 import { readSpecialChat, SPECIAL_CHAT_KIND } from "../../context/special-chat.js"
-import { renderLocalTimeContext } from "../../context/system-context.js"
+import { promptClock, renderLocalTimeContext } from "../../context/system-context.js"
 import { renderThreadContext } from "../../context/thread.js"
 import { renderTodoReminder } from "../../context/todo-reminder.js"
 import { composeTurnContext, type TurnContextServices } from "../../context/turn-context.js"
@@ -105,12 +105,14 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
   maxRunSteps,
   memoryEnabled = true,
   userFacing,
-  workFolder
+  workFolder,
+  clockFile
 }: {
   readonly maxRunSteps: number
   readonly memoryEnabled?: boolean
   readonly userFacing: boolean
   readonly workFolder: string | undefined
+  readonly clockFile?: string | undefined
 }) {
   const dataRoot = yield* DataRoot
   const chat = yield* ChatWriteStore
@@ -329,7 +331,10 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
             fallbackResultText: (_messages, reason) => stoppedEarly(reason, maxRunSteps)
           }
         },
-        localTime: renderLocalTimeContext,
+        localTime:
+          clockFile === undefined
+            ? renderLocalTimeContext
+            : () => renderLocalTimeContext({ now: promptClock(clockFile) }),
         todoReminder: ({ sessionId, signal }) =>
           runEffect(
             services.todos.get(sessionId).pipe(

@@ -8,28 +8,9 @@ import { createHeadlessClient, startConfiguredServer } from "../libs/headless/di
 import { automationRoutes } from "../libs/protocol/dist/automations/index.js"
 import { permissionRoutes } from "../libs/protocol/dist/permissions/index.js"
 import { toolRoutes } from "../libs/protocol/dist/tools/index.js"
-import {
-  SESSION_MODEL,
-  SESSION_NAME,
-  SESSION_ORIGIN,
-  SESSION_SPACE,
-  sessionRoutes
-} from "../libs/protocol/dist/sessions/index.js"
-import {
-  ANSWER_SHAPE,
-  APPROVAL_ASKED,
-  APPROVAL_REPLY,
-  CHAT_CAPTURE,
-  CONNECTION_RESULT,
-  DECISION_ASKED,
-  RELAY_COMMAND,
-  REQUESTED_MODE,
-  SENT_FROM,
-  STANDING_GRANT,
-  TOOL_DECISION
-} from "../libs/protocol/dist/chat/index.js"
+import { sessionRoutes } from "../libs/protocol/dist/sessions/index.js"
+import { createTrialSession, submitTrialMessage, declineTrialRequest } from "./trial-session.mjs"
 import { RUN_FAILURE, RUN_STATUS } from "../libs/protocol/dist/runs/index.js"
-import { SERVER_EVENT_TYPE } from "../libs/protocol/dist/index.js"
 import { ERRNO, errorMessage, isErrnoCode } from "../libs/std/dist/errors.js"
 import { parseJsonText } from "../libs/std/dist/json-text.js"
 import { sleep } from "../libs/std/dist/sleep.js"
@@ -246,47 +227,7 @@ async function main() {
   }
   const prompted = (prompt) =>
     `Your working folder is ${workspace}. Use absolute paths inside it, and pass it as the working directory of every command.\n\n${prompt}`
-  const DECLINED = "No one is here to answer this, so it was declined. Carry on without it."
   const declined = []
-  const decline = (runId) => async (event) => {
-    const data = event.data
-    if (
-      data.type !== SERVER_EVENT_TYPE.approvalNeeded &&
-      data.type !== SERVER_EVENT_TYPE.connectionNeeded
-    )
-      return
-    if (declined.some((entry) => entry.toolId === data.tool_id)) return
-    const toolId = data.tool_id
-    const answeredRunId = data.run_id ?? runId
-    declined.push({
-      runId: answeredRunId,
-      toolId,
-      result: DECLINED,
-      approved: false,
-      kind: data.type,
-      name: data.name ?? data.label
-    })
-    if (data.type === SERVER_EVENT_TYPE.approvalNeeded)
-      await client.answerApproval({
-        runId: answeredRunId,
-        toolId,
-        result: DECLINED,
-        decision: { kind: TOOL_DECISION.denied, grant: { kind: STANDING_GRANT.once } },
-        asked:
-          data.asked.kind === APPROVAL_ASKED.recorded
-            ? { kind: DECISION_ASKED.at, at: data.asked.at }
-            : { kind: DECISION_ASKED.unstated },
-        command: { kind: RELAY_COMMAND.none }
-      })
-    else
-      await client.answerConnection({
-        runId: answeredRunId,
-        toolId,
-        connectionId: data.connection_id,
-        result: { kind: CONNECTION_RESULT.stated, text: DECLINED },
-        approved: false
-      })
-  }
   let submitted
   let sessionId
   const runs = []
@@ -324,27 +265,19 @@ async function main() {
       await toggle(MEMORY_CAPTURE)
     }
     baselineRuns = new Set((await client.listRuns()).runs.map((run) => run.run_id))
-    const session = await client.createSession({
-      name: { kind: SESSION_NAME.named, name: job.id },
-      space: { kind: SESSION_SPACE.none },
-      chat_model: { kind: SESSION_MODEL.inherited },
-      origin: SESSION_ORIGIN.ordinary
-    })
+    const session = await createTrialSession(client, job.id)
     sessionId = session.session_id
     for (const [index, prompt] of job.prompts.entries()) {
-      submitted = await client.submit({
+      submitted = await submitTrialMessage(
+        client,
         sessionId,
-        clientId: `${job.id}-${index}`,
-        message: prompted(prompt),
-        images: [],
-        replyTo: [],
-        approvalReply: { kind: APPROVAL_REPLY.none },
-        approvalMode: { kind: REQUESTED_MODE.current },
-        sentFrom: { kind: SENT_FROM.typed },
-        capture: { kind: CHAT_CAPTURE.none },
-        outputSchema: { kind: ANSWER_SHAPE.free }
+        `${job.id}-${index}`,
+        prompted(prompt)
+      )
+      await client.wait(submitted, {
+        signal,
+        onEvent: declineTrialRequest(client, submitted.runId, declined)
       })
-      await client.wait(submitted, { signal, onEvent: decline(submitted.runId) })
       await settle()
       const run = await promptResult(client, sessionId, submitted.runId)
       runs.push(run)

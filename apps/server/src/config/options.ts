@@ -24,6 +24,8 @@ export interface ServerOptions {
   readonly llamaServer?: string
   readonly sharedSkillRoots?: ReadonlyArray<string>
   readonly commandSandbox?: boolean
+  readonly shell?: string
+  readonly clockFile?: string
   readonly memory?: boolean
   readonly approvalMode?: ApprovalMode
   readonly workFolder?: string

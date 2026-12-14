@@ -1,48 +1,15 @@
-"""The Harbor adapter against a stand-in for Harbor's base class; Harbor itself is not run."""
+"""Exercise the installed Harbor adapter with a disposable task environment."""
 
 import asyncio
 import json
-import logging
 import sys
 import tempfile
 import types
 import unittest
 from pathlib import Path
 
+from harbor.models.task.config import MCPServerConfig
 
-class BaseInstalledAgent:
-    def __init__(self, logs_dir=None, model_name=None, mcp_servers=None):
-        self.logs_dir = Path(logs_dir)
-        self.model_name = model_name
-        self.mcp_servers = mcp_servers or []
-        self.logger = logging.getLogger("arden-harbor-test")
-        self.logger.disabled = True
-
-    def render_instruction(self, instruction):
-        return instruction
-
-    def _get_env(self, name):
-        return "value"
-
-    async def exec_as_agent(self, environment, command, env=None):
-        return await environment.exec(command, env=env)
-
-    async def exec_as_root(self, environment, command):
-        return await environment.exec(command, user="root")
-
-
-def install_stand_in():
-    for name in ("harbor", "harbor.agents", "harbor.agents.installed"):
-        sys.modules.setdefault(name, types.ModuleType(name))
-    base = types.ModuleType("harbor.agents.installed.base")
-    base.BaseInstalledAgent = BaseInstalledAgent
-    node = types.ModuleType("harbor.agents.installed.node_install")
-    node.nvm_node_install_snippet = lambda node_major: "true"
-    sys.modules["harbor.agents.installed.base"] = base
-    sys.modules["harbor.agents.installed.node_install"] = node
-
-
-install_stand_in()
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from benchmarks.adapters.harbor import Arden  # noqa: E402
 
@@ -50,6 +17,7 @@ from benchmarks.adapters.harbor import Arden  # noqa: E402
 class Result:
     return_code = 0
     stdout = "/task\n"
+    stderr = ""
 
 
 class Environment:
@@ -57,6 +25,7 @@ class Environment:
 
     def __init__(self, observations=None):
         self.commands = []
+        self.uploads = {}
         self.observations = observations
 
     async def exec(self, command, **options):
@@ -67,6 +36,7 @@ class Environment:
 
     async def upload_file(self, source, target):
         self.commands.append(f"upload {target}")
+        self.uploads[target] = Path(source).read_bytes()
 
     async def download_dir(self, source, target):
         if self.observations is None:
@@ -84,6 +54,7 @@ class HarborAdapter(unittest.TestCase):
         (root / "profile.json").write_text(json.dumps({"model": "m", "apiKeyEnv": "KEY"}))
         return Arden(
             logs_dir=root / "logs",
+            extra_env={"KEY": "fixture"},
             runtime_archive=str(root / "runtime.tar.gz"),
             profile_path=str(root / "profile.json"),
             **options,
@@ -131,6 +102,7 @@ class HarborAdapter(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             environment = Environment({"session.json": archive, "usage.json": usage})
             agent = self.agent(Path(temporary), transcript="openclaw")
+            self.assertTrue(agent.capabilities.atif)
             with self.assertRaisesRegex(RuntimeError, "run failed"):
                 asyncio.run(agent.run("task", environment, None))
             self.assertIn("upload /tmp/arden-chat.jsonl", environment.commands)
@@ -150,13 +122,18 @@ class HarborAdapter(unittest.TestCase):
     def test_harbor_http_mcp_servers_are_uploaded_and_passed_to_single(self):
         with tempfile.TemporaryDirectory() as temporary:
             environment = Environment({})
-            mcp = types.SimpleNamespace(
+            mcp = MCPServerConfig(
                 name="company", transport="streamable-http", url="http://company:8000/mcp"
             )
             agent = self.agent(Path(temporary), mcp_servers=[mcp])
+            if hasattr(agent.capabilities, "mcp_servers"):
+                self.assertTrue(agent.capabilities.mcp_servers)
             with self.assertRaisesRegex(RuntimeError, "run failed"):
                 asyncio.run(agent.run("task", environment, None))
-            self.assertIn("upload /opt/arden-mcp.json", environment.commands)
+            self.assertEqual(
+                json.loads(environment.uploads["/opt/arden-mcp.json"]),
+                [{"name": "company", "url": "http://company:8000/mcp"}],
+            )
             run = next(c for c in environment.commands if "cli.py single" in c)
             self.assertIn("--mcp-servers /opt/arden-mcp.json", run)
 

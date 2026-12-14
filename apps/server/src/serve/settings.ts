@@ -112,6 +112,8 @@ const SettingsSchema = Schema.Struct({
   ),
   skillRoots: Schema.optionalKey(Schema.Array(absolute)),
   commandSandbox: Schema.optionalKey(Schema.Boolean),
+  shell: Schema.optionalKey(absolute),
+  clockFile: Schema.optionalKey(absolute),
   idleCompactionAfterMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   reactionWakeDelayMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)))
 })
@@ -143,6 +145,8 @@ export const parseSettings = (value: unknown): Settings => {
   }
   if (settings.tools !== undefined && settings.blockedTools !== undefined)
     throw new SettingsError("Invalid settings: give `tools` or `blockedTools`, not both")
+  if (settings.shell !== undefined && settings.commandSandbox !== false)
+    throw new SettingsError("Invalid settings: `shell` requires `commandSandbox: false`")
   if (settings.extraModels !== undefined && settings.model === undefined)
     throw new SettingsError("Invalid settings: `extraModels` needs `model`")
   if (settings.model !== undefined && settings.extraModels?.includes(settings.model))

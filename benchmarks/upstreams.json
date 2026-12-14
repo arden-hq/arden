@@ -15,6 +15,10 @@
     "repository": "scaleapi/SWE-bench_Pro-os",
     "commit": "ca10a60a5fcae51e6948ffe1485d4153d421e6c5"
   },
+  "gaia2": {
+    "repository": "facebookresearch/meta-agents-research-environments",
+    "commit": "a9fd2edccb4bc7e22fbf45c8482a5fef30a2a5a4"
+  },
   "harbor": {
     "repository": "harbor-framework/harbor",
     "commit": "5c364a538e0af19eb58a53fdb895d7c0f974cef5"

@@ -289,7 +289,8 @@ const composeServer = (
             maxRunSteps: config.maxRunSteps,
             memoryEnabled: config.memory,
             userFacing: config.userFacing,
-            workFolder: config.workFolder
+            workFolder: config.workFolder,
+            clockFile: config.clockFile
           })
         },
         boot

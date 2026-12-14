@@ -37,6 +37,8 @@ def package(destination):
         ROOT / "benchmarks" / name
         for name in (
             "candidate.mjs",
+            "trial-session.mjs",
+            "adapters/gaia2.mjs",
             "prompt-result.mjs",
             "history.mjs",
             "wiki-seed.mjs",

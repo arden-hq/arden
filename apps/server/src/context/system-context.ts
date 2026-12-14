@@ -1,4 +1,5 @@
 import { cutText } from "@arden-hq/std/text"
+import { readFileSync } from "node:fs"
 import { TASK_STATUS } from "@arden-hq/protocol/spaces/work"
 import { TODO_EXPLANATION, type TodoSnapshot } from "@arden-hq/protocol/sessions/todos"
 
@@ -78,6 +79,35 @@ export const renderForkOriginContext = (
       )
 
 const jsonText = (value: string, limit: number): string => JSON.stringify(cutText(value, limit))
+
+const CLOCK_STAMP = /^@?(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2}(?:\.\d+)?)(Z|[+-]\d{2}:?\d{2})?$/
+
+export const readClockFile = (file: string): Date | undefined => {
+  try {
+    const raw = readFileSync(file, "utf8").trim()
+    if (raw.length === 0) return undefined
+    const match = CLOCK_STAMP.exec(raw)
+    if (match === null) {
+      throw new Error(`Invalid clockFile timestamp in ${file}: ${JSON.stringify(raw)}`)
+    }
+    const iso = `${match[1]}T${match[2]}${match[3] ?? "Z"}`
+    const parsed = new Date(iso)
+    if (Number.isNaN(parsed.getTime())) {
+      throw new Error(`Invalid clockFile date in ${file}: ${JSON.stringify(raw)}`)
+    }
+    return parsed
+  } catch (cause) {
+    if (typeof cause === "object" && cause !== null && "code" in cause && cause.code === "ENOENT") {
+      return undefined
+    }
+    throw cause
+  }
+}
+
+export const promptClock = (clockFile?: string): (() => Date) =>
+  clockFile === undefined
+    ? () => new Date(currentMillis())
+    : () => readClockFile(clockFile) ?? new Date(currentMillis())
 
 export const renderLocalTimeContext = ({
   now = () => new Date(currentMillis()),

@@ -31,7 +31,7 @@ import {
 import { toolRefusal } from "./tool-failure.js"
 
 const HOST_ENVIRONMENT_VARIABLES =
-  "SHELL USER LOGNAME SSH_AUTH_SOCK HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy SSL_CERT_FILE SSL_CERT_DIR XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_RUNTIME_DIR".split(
+  "SHELL TZ USER LOGNAME SSH_AUTH_SOCK HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy SSL_CERT_FILE SSL_CERT_DIR XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_RUNTIME_DIR".split(
     " "
   )
 const SANDBOX_ENVIRONMENT_VARIABLES = HOST_ENVIRONMENT_VARIABLES.filter(
@@ -209,6 +209,7 @@ export interface ShellRuntime {
   readonly platform: NodeJS.Platform
   readonly commandSandbox: CommandSandbox
   readonly keyProxy: KeyProxy | undefined
+  readonly shell?: string
 }
 
 export type ShellRuntimeOptions = Partial<ShellRuntime>
@@ -226,7 +227,8 @@ export const shellRuntime = (options: ShellRuntimeOptions): ShellRuntime => {
       options.commandSandbox ??
       resolvedCommandSandbox() ??
       (platform === PLATFORM.linux ? "ready" : "not_linux"),
-    keyProxy: options.keyProxy
+    keyProxy: options.keyProxy,
+    ...(options.shell === undefined ? {} : { shell: options.shell })
   }
 }
 
@@ -311,7 +313,8 @@ export const shellInvocation = async (
   const { platform } = runtime
   const locations = await sandboxLocations(policy, runtime)
   const env = { ...baseEnvironment(policy, runtime, locations), ...runtime.keyProxy?.variables }
-  if (!confined(policy)) return { executable: "/bin/bash", args: ["-c", command], cwd, env }
+  if (!confined(policy))
+    return { executable: runtime.shell ?? "/bin/bash", args: ["-c", command], cwd, env }
   if (platform !== PLATFORM.darwin && platform !== PLATFORM.linux) {
     throw toolRefusal("Shell isolation is not implemented on this platform.", "Sandbox unavailable")
   }

@@ -37,6 +37,8 @@ export interface ServerConfigShape {
   readonly llamaServer?: string
   readonly sharedSkillRoots: ReadonlyArray<string>
   readonly commandSandbox: boolean
+  readonly shell?: string
+  readonly clockFile?: string
   readonly maxRunSteps: number
   readonly memory: boolean
   readonly userFacing: boolean
@@ -61,6 +63,8 @@ const ServerOptionsSchema = Schema.Struct({
   llamaServer: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
   sharedSkillRoots: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isMinLength(1)))),
   commandSandbox: Schema.optionalKey(Schema.Boolean),
+  shell: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
+  clockFile: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
   maxRunSteps: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   memory: Schema.optionalKey(Schema.Boolean),
   userFacing: Schema.optionalKey(Schema.Boolean),
@@ -102,6 +106,8 @@ type ServerConfigInput = Pick<
   | "idleCompactionAfterMs"
   | "reactionWakeDelayMs"
   | "commandSandbox"
+  | "shell"
+  | "clockFile"
   | "maxRunSteps"
   | "memory"
   | "userFacing"
@@ -127,6 +133,8 @@ const fromOptions = Effect.fn("ServerConfig.fromOptions")(function* (
       resolve(root)
     ),
     commandSandbox: parsed.commandSandbox ?? true,
+    ...(parsed.shell === undefined ? {} : { shell: resolve(parsed.shell) }),
+    ...(parsed.clockFile === undefined ? {} : { clockFile: resolve(parsed.clockFile) }),
     maxRunSteps: parsed.maxRunSteps ?? DEFAULT_MAX_RUN_STEPS,
     memory: parsed.memory ?? true,
     userFacing: parsed.userFacing ?? true,

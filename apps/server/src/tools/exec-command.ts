@@ -740,6 +740,7 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
 }
 
 export const shellTools = Effect.gen(function* () {
+  const config = yield* ServerConfig
   const services: ShellToolServices = {
     sessions: yield* SessionQueries,
     spaces: yield* SpaceStore,
@@ -750,9 +751,10 @@ export const shellTools = Effect.gen(function* () {
     artifacts: yield* ConversationArtifacts,
     dataDir: (yield* DataRoot).dir,
     terminals: yield* TerminalSessions,
-    commandSandbox: (yield* ServerConfig).commandSandbox
+    commandSandbox: config.commandSandbox
   }
-  return [makeExecCommandTool(services), makeWriteStdinTool(services)]
+  const options = config.shell === undefined ? {} : { shell: config.shell }
+  return [makeExecCommandTool(services, options), makeWriteStdinTool(services)]
 })
 
 const ARDEN_DATA_PATH_CHAR = /[A-Za-z0-9_.\-/~$]/

@@ -188,6 +188,43 @@ Memory capture costs count toward the same request limit as answering.
 caps: token prices, output lengths, provider retries, and hosted searches affect
 cost. Establish a provider spending limit before large runs.
 
+## GAIA2 (stock ARE)
+
+Run GAIA2 directly through Meta's official `gaia2-runner` against the pinned ARE
+commit in `upstreams.json` (`a9fd2edccb4bc7e22fbf45c8482a5fef30a2a5a4`). Keep
+Meta's runner, simulator, apps, prompts, timers, judge, and peer connectors
+(`hermes`, `openclaw`) untouched.
+
+[adapters/gaia2.Containerfile](adapters/gaia2.Containerfile) layers Arden onto a
+verified stock `gaia2-hermes` image, reusing Meta's init, daemon, sandbox,
+prompt renderer, and Unix-socket transport. Only `/opt/entrypoint.sh` changes
+([adapters/gaia2-arden.sh](adapters/gaia2-arden.sh)), starting
+[adapters/gaia2.mjs](adapters/gaia2.mjs):
+
+- Preserves Meta's restricted `PATH` (`unset SHELL`), `TZ=UTC`, and runs
+  `exec_command` through Meta's `libfaketime` wrapper (`/home/agent/bin/bash`).
+- Reads `/tmp/faketime.rc` dynamically for Arden's prompt clock (`clockFile`)
+  while keeping HTTPS/TLS on real time.
+- Writes a tool-name-mapped `AGENTS.md` (`terminal` -> `exec_command`) into
+  Arden's temporary `dataDirectory` (loaded once as Global instructions while
+  `/home/agent/AGENTS.md` remains untouched).
+- Supports stock `openai`, `anthropic`, `openrouter`, `openai-compat`, and
+  `openai-codex` providers.
+
+Verify every image against a clean archive of the pinned ARE commit before
+running paid trials:
+
+```bash
+git -C "$are" archive a9fd2edccb4bc7e22fbf45c8482a5fef30a2a5a4:gaia2-cli | \
+  podman run --rm -i --entrypoint "" \
+    -v "$PWD/benchmarks/tests/gaia2_stock.py:/tmp/gaia2_stock.py:ro" \
+    "$image" /usr/local/bin/python3 /tmp/gaia2_stock.py "$kind"
+```
+
+Where `$kind` is `hermes`, `openclaw`, or `arden`. Record image IDs, scenario
+hashes, model settings, event logs, and native judgments; keep every missing
+verdict visible and keep historical modified-simulator runs separate.
+
 ## Terminal-Bench through Harbor
 
 Install Harbor at the commit in `upstreams.json` into a separate environment:
@@ -419,8 +456,11 @@ capture status, usage, errors, immutable image ID, and input hashes. Results are
 private local files. `report` describes execution and token usage; completion
 is not benchmark correctness, and there is no blended five-suite score.
 
+Use the [pinned Harbor environment](#terminal-bench-through-harbor) for Python
+tests. The adapter tests load Harbor's real capability schema and base class.
+
 ```bash
-python3 -m unittest discover -s benchmarks/tests -p 'test_*.py'
+.arden-tmp/bench/venv/bin/python -m unittest discover -s benchmarks/tests -p 'test_*.py'
 node --test benchmarks/tests/*.test.mjs
 ```
 

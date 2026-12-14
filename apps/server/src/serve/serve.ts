@@ -566,6 +566,8 @@ export const startConfigured = async <Server extends StartedServer>(
     ...(settings.approvalMode === undefined ? {} : { approvalMode: settings.approvalMode }),
     ...(settings.skillRoots === undefined ? {} : { sharedSkillRoots: settings.skillRoots }),
     ...(settings.commandSandbox === undefined ? {} : { commandSandbox: settings.commandSandbox }),
+    ...(settings.shell === undefined ? {} : { shell: settings.shell }),
+    ...(settings.clockFile === undefined ? {} : { clockFile: settings.clockFile }),
     ...(settings.idleCompactionAfterMs === undefined
       ? {}
       : { idleCompactionAfterMs: settings.idleCompactionAfterMs }),

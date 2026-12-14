@@ -6,13 +6,9 @@ import tempfile
 import uuid
 from pathlib import Path
 
+from harbor.agents.capabilities import AgentCapabilities
 from harbor.agents.installed.base import BaseInstalledAgent
 from harbor.agents.installed.node_install import nvm_node_install_snippet
-
-try:
-    from harbor.agents.capabilities import AgentCapabilities
-except ImportError:  # Harbor < 0.24
-    AgentCapabilities = None
 
 from ..profile_env import profile_environment
 from .openclaw_transcript import to_jsonl
@@ -22,8 +18,11 @@ OPENCLAW_TRANSCRIPT = "/root/.openclaw/agents/main/sessions/chat.jsonl"
 
 
 class Arden(BaseInstalledAgent):
-    if AgentCapabilities is not None:
-        capabilities = AgentCapabilities(atif=True, mcp_servers=True)
+    capabilities = AgentCapabilities(
+        atif=True,
+        **({"mcp_servers": True} if "mcp_servers" in AgentCapabilities.model_fields else {}),
+    )
+
     def __init__(
         self,
         *args,
