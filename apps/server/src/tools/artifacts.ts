@@ -33,7 +33,7 @@ import { STORE_REASON } from "../persistence/errors.js"
 import { managedObjectRefParts } from "../persistence/managed-output/descriptor.js"
 import { isManagedObjectRef } from "../persistence/managed-output/object-store.js"
 import { managedShortRef } from "../persistence/managed-output/ref.js"
-import { answerMessageText, answerMessagesNewestFirst } from "../context/answer-blocks.js"
+import { answerMessageTextAt, answerMessagesNewestFirst } from "../context/answer-blocks.js"
 import { PermissionRules } from "../persistence/permissions/rules.js"
 import { RunQueries } from "../persistence/runs/queries.js"
 import { sessionLineage } from "../persistence/sessions/lineage.js"
@@ -763,7 +763,10 @@ export const answerBlockTools = Effect.gen(function* () {
               ? "No recent answer in this chat has an interactive block."
               : `No answer ${input.answer} with an interactive block in this chat.`
           )
-        const bodies = answerBlockBodies(answerMessageText(record))
+        const recordIndex = ctx.messages.indexOf(record)
+        const bodies = answerBlockBodies(
+          recordIndex === -1 ? "" : answerMessageTextAt(ctx.messages, recordIndex)
+        )
         if (bodies.length === 0) throw answerBlockNotFound("That message has no interactive block.")
         const wanted =
           input.block === undefined

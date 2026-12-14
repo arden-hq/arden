@@ -11,6 +11,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { startServer, type ServerHandle } from "../src/index.js"
 import type { ModelHost } from "../src/models/host.js"
+import { SEND_MESSAGE_TOOL_NAME } from "../src/persistence/transcript/delivered-messages.js"
 
 const headers = { "content-type": "application/json" }
 
@@ -49,16 +50,33 @@ const recording = (outputLimit: ModelCapabilities["outputLimit"] = undefined) =>
     }),
     stream: (request) => {
       requests.push(request)
+      const hasSendMessage = request.tools.some((tool) => tool.name === SEND_MESSAGE_TOOL_NAME)
       return [
         {
           _tag: "Completed",
-          message: {
-            role: ROLE.assistant,
-            content: "Done.",
-            tool_calls: null,
-            reasoning_content: null
-          },
-          finish_reason: "stop",
+          message: hasSendMessage
+            ? {
+                role: ROLE.assistant,
+                content: null,
+                tool_calls: [
+                  {
+                    id: `call-send-${requests.length}`,
+                    type: "function",
+                    function: {
+                      name: SEND_MESSAGE_TOOL_NAME,
+                      arguments: JSON.stringify({ text: "Done.", end_turn: true })
+                    }
+                  }
+                ],
+                reasoning_content: null
+              }
+            : {
+                role: ROLE.assistant,
+                content: "Done.",
+                tool_calls: null,
+                reasoning_content: null
+              },
+          finish_reason: hasSendMessage ? "tool_calls" : "stop",
           usage: { prompt_tokens: 2, completion_tokens: 1 },
           model: request.model
         }

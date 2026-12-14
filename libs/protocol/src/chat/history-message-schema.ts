@@ -252,7 +252,8 @@ const HistoryAssistantMessageSchema = withExtras({
   output_parts: Schema.Array(HistoryAssistantOutputPartSchema),
   reasoning: ReasoningRowSchema,
   automation: AutomationRowSchema,
-  reactions: Schema.Array(MessageReactionSchema)
+  reactions: Schema.Array(MessageReactionSchema),
+  single_bubble: Schema.Boolean
 })
 
 const HistoryToolMessageSchema = withExtras({

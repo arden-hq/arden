@@ -8,6 +8,10 @@ import {
 import { sha256Hex } from "@arden-hq/std/hash"
 import { DateTime, Effect, Predicate } from "effect"
 import type { ActiveSessionSnapshot } from "../persistence/sessions/model.js"
+import {
+  isPrivateTextEnvelope,
+  visibleAssistantText
+} from "../persistence/transcript/delivered-messages.js"
 import type {
   StoredMessageEnvelope,
   TranscriptMessageRecord
@@ -118,44 +122,62 @@ export const readSessionExportTranscript = Effect.fn("SessionExport.readTranscri
   return records
 })
 
+const sanitizeExportEnvelope = (envelope: StoredMessageEnvelope): StoredMessageEnvelope => {
+  if (!isPrivateTextEnvelope(envelope)) return envelope
+  return {
+    ...envelope,
+    content: visibleAssistantText(envelope),
+    ...(Array.isArray(envelope.output_parts)
+      ? {
+          output_parts: envelope.output_parts.filter(
+            (part) => !Predicate.isObject(part) || part["type"] !== "text"
+          )
+        }
+      : {})
+  }
+}
+
 export const makeSessionExportModel = (
   snapshot: ActiveSessionSnapshot,
   records: ReadonlyArray<TranscriptMessageRecord>,
   exportedAt: string
-): SessionExportModel => ({
-  exportedAt,
-  session: {
-    session_id: snapshot.header.sessionId,
-    public_ref: snapshot.header.publicRef,
-    started_at: DateTime.formatIso(snapshot.header.startedAt),
-    last_activity: DateTime.formatIso(snapshot.header.lastActivity),
-    name: snapshot.header.name,
-    session_type: snapshot.header.sessionType,
-    origin_automation_id: snapshot.header.originAutomationId,
-    parent_session_id: snapshot.header.parentSessionId,
-    parent_run_id: snapshot.header.parentRunId,
-    parent_tool_call_id: snapshot.header.parentToolCallId,
-    parent_message_id: snapshot.header.parentMessageId,
-    space_id: snapshot.header.spaceId,
-    chat_model: snapshot.header.chatModel,
-    active_message_count: snapshot.header.activeMessageCount,
-    last_input_tokens: snapshot.header.lastInputTokens,
-    context_generation: snapshot.header.contextGeneration,
-    context_etag: sha256Hex(JSON.stringify(snapshot.messages)),
-    metadata: snapshot.metadata,
-    active_projection: snapshot.messages
-  },
-  throughSequence: records[records.length - 1]?.sequence ?? null,
-  records: records.map((record) => ({
-    session_id: record.sessionId,
-    message_id: record.messageId,
-    sequence: record.sequence,
-    role: record.role,
-    client_id: record.clientId,
-    created_at: DateTime.formatIso(record.createdAt),
-    envelope: record.envelope
-  }))
-})
+): SessionExportModel => {
+  const activeProjection = snapshot.messages.map(sanitizeExportEnvelope)
+  return {
+    exportedAt,
+    session: {
+      session_id: snapshot.header.sessionId,
+      public_ref: snapshot.header.publicRef,
+      started_at: DateTime.formatIso(snapshot.header.startedAt),
+      last_activity: DateTime.formatIso(snapshot.header.lastActivity),
+      name: snapshot.header.name,
+      session_type: snapshot.header.sessionType,
+      origin_automation_id: snapshot.header.originAutomationId,
+      parent_session_id: snapshot.header.parentSessionId,
+      parent_run_id: snapshot.header.parentRunId,
+      parent_tool_call_id: snapshot.header.parentToolCallId,
+      parent_message_id: snapshot.header.parentMessageId,
+      space_id: snapshot.header.spaceId,
+      chat_model: snapshot.header.chatModel,
+      active_message_count: snapshot.header.activeMessageCount,
+      last_input_tokens: snapshot.header.lastInputTokens,
+      context_generation: snapshot.header.contextGeneration,
+      context_etag: sha256Hex(JSON.stringify(activeProjection)),
+      metadata: snapshot.metadata,
+      active_projection: activeProjection
+    },
+    throughSequence: records[records.length - 1]?.sequence ?? null,
+    records: records.map((record) => ({
+      session_id: record.sessionId,
+      message_id: record.messageId,
+      sequence: record.sequence,
+      role: record.role,
+      client_id: record.clientId,
+      created_at: DateTime.formatIso(record.createdAt),
+      envelope: sanitizeExportEnvelope(record.envelope)
+    }))
+  }
+}
 
 export const renderSessionExport = (
   model: SessionExportModel,
@@ -269,7 +291,11 @@ const renderMarkdown = (
       `- Client ID: ${JSON.stringify(record.client_id)}`,
       `- Created: ${record.created_at}`,
       "",
-      renderDisplayContent(record.envelope.content),
+      renderDisplayContent(
+        isPrivateTextEnvelope(record.envelope)
+          ? visibleAssistantText(record.envelope)
+          : record.envelope.content
+      ),
       "",
       "<details>",
       "<summary>Canonical message envelope</summary>",

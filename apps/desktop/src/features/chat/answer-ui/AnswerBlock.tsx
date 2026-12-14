@@ -183,7 +183,11 @@ export default function AnswerBlock({
     (): AnswerBlockAddress | undefined =>
       host === null || ordinal === undefined || host.streaming
         ? undefined
-        : { sessionId: host.sessionId, messageId: host.messageId, blockIndex: ordinal },
+        : {
+            sessionId: host.sessionId,
+            messageId: host.messageId,
+            blockIndex: ordinal + host.blockIndexOffset
+          },
     [host, ordinal]
   );
   const [readAtMount] = useState(() =>

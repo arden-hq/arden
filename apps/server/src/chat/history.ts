@@ -46,6 +46,11 @@ import {
 import type { ToolExecutionStoreError } from "../persistence/tools/store.js"
 import type { TranscriptMessageRecord, TranscriptPage } from "../persistence/transcript/model.js"
 import {
+  deliveredCallIdsOf,
+  isPrivateTextEnvelope,
+  sendMessageCallIdsIn
+} from "../persistence/transcript/delivered-messages.js"
+import {
   TranscriptQueries,
   type TranscriptQueryFailure
 } from "../persistence/transcript/queries.js"
@@ -711,6 +716,20 @@ export class ChatHistory extends Context.Service<ChatHistory, ChatHistoryShape>(
   }
 }
 
+const pendingSendMessageCalls = (
+  records: ReadonlyArray<StampedTranscriptMessageRecord>
+): ReadonlyArray<string> => {
+  const ids: Array<string> = []
+  for (const record of records) {
+    if (!isPrivateTextEnvelope(record.envelope)) continue
+    const delivered = deliveredCallIdsOf(record.envelope)
+    for (const id of sendMessageCallIdsIn(record.envelope.tool_calls)) {
+      if (!delivered.has(id)) ids.push(id)
+    }
+  }
+  return ids
+}
+
 const projectConversationMessages = Effect.fn("ChatHistory.projectConversationMessages")(function* (
   transcript: TranscriptQueries["Service"],
   tools: ToolHistoryQueries["Service"],
@@ -727,10 +746,11 @@ const projectConversationMessages = Effect.fn("ChatHistory.projectConversationMe
   const pinnedResults = toolResultTexts(
     yield* transcript.toolResultsFor(sessionId, [...pinnedByTurn.keys()], pinnedIds)
   )
+  const metadataIds = [...pinnedIds, ...pendingSendMessageCalls(records)]
   const resultMetadata =
-    pinnedIds.length === 0
+    metadataIds.length === 0
       ? new Map<string, ToolExecutionResultMetadata>()
-      : yield* tools.historyResultMetadata({ sessionId, toolCallIds: pinnedIds })
+      : yield* tools.historyResultMetadata({ sessionId, toolCallIds: metadataIds })
   const conversation = records.filter(isConversationRecord)
   const reacted = yield* reactions
     .forMessages(

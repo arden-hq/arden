@@ -6,6 +6,7 @@ import { ACTOR, takesAnswersMidRun } from "../execution/authority.js"
 import { FocusChoiceStore } from "../persistence/focus-choices/store.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { itemPage, taskFileHref, taskFileRef, WorkStore } from "../persistence/work/store.js"
+import { QUESTION_ASKED_EXTRA } from "../persistence/transcript/delivered-messages.js"
 import {
   AskUserParametersSchema,
   PermissionOfferParametersSchema,
@@ -127,17 +128,18 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
           return `If no answer arrives within ${timeout.seconds} seconds, this work resumes without the answer while the question card stays open for a late reply. Do independent work or end this Run while waiting. Do not poll, repeat the question, or treat silence as consent.`
         }
         if (focusTarget !== undefined)
-          return "Wait for the user's choice: end this turn now with no text and do no work on the thread. Continue here, or any message the user types here, ends the wait: the thread's work then goes on in this chat in that turn, beside whatever else the message asks. The other chat, if chosen, receives the user's message and answers it there."
+          return "Wait for the user's choice: end this turn now without sending another message and do no work on the thread. Continue here, or any message the user types here, ends the wait: the thread's work then goes on in this chat in that turn, beside whatever else the message asks. The other chat, if chosen, receives the user's message and answers it there."
         return takesAnswersMidRun(ctx.run.authority.actor, chat.agentChat)
           ? "Continue independent work — if the user answers while you work, the answer arrives at your next step — or end this Run while waiting for the answer."
           : "Continue independent work, or end this Run while waiting for the answer."
       })()
       return {
         result: chat.onboarding
-          ? `Asked. The card is showing. End your turn now with no text; an answer or Skip starts the next turn.`
+          ? `Asked. The card is showing. End your turn now without sending another message; an answer or Skip starts the next turn.`
           : `Asked. The user sees it as a card in Chat; never say where it sits ("above", "below") — call it the question, or name the choice. ${waitingNote}`,
         preview: question.content.prompt,
         data: questionData(question),
+        message_extras: { [QUESTION_ASKED_EXTRA]: question.question_id },
         host: appliedReceipt(
           ctx,
           inChatTarget({

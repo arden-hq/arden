@@ -25,10 +25,14 @@ import { SpaceStore } from "../persistence/spaces/store.js"
 import { isApprovalMode } from "@arden-hq/protocol/permissions"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
 import { readSpecialChat, SPECIAL_CHAT_KIND } from "../context/special-chat.js"
+import { authorityScopes, type RunAuthority } from "../execution/authority.js"
+import { TOOL_SCOPE_KEY } from "../execution/policy.js"
 import { makeHeldBackground, stopHeldOfEndedRuns, type ToolHost } from "./durable-tools.js"
 import { makeHelperJobs } from "./helper-jobs.js"
+import { boundAuthority } from "./run-authority.js"
 import { runChat } from "./run-driver.js"
 import {
+  isCliTurnTrigger,
   isInteractiveTurnTrigger,
   type TaskContinuationInput,
   type RunHost,
@@ -63,6 +67,11 @@ const drainStatus = (reason: StopReason): string =>
     ? "Finishing the current tool, then quitting"
     : "Finishing the current tool, then restarting"
 
+const allowsExplicitMessagingScope = (authority: RunAuthority): boolean =>
+  authorityScopes(authority).every(
+    (scope) => scope === TOOL_SCOPE_KEY.all || scope === TOOL_SCOPE_KEY.space
+  )
+
 export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>()(
   "@arden-hq/server/chat/ChatMessage"
 ) {
@@ -72,6 +81,7 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
       readonly arrivals?: () => ReadonlyArray<ChatSendInput>
       readonly acknowledgeArrival?: (arrival: ChatSendInput) => void
       readonly userFacing?: boolean
+      readonly explicitMessagingEnabled?: boolean
       readonly onInteractiveReplyComplete?: (sessionId: string) => void
     } = {}
   ): Layer.Layer<
@@ -176,48 +186,74 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
             if (activeRuns.get(run.runId) === entry) activeRuns.delete(run.runId)
             controller.abort()
           })
-          const resolveInteractiveSession =
+          const resolveRunMode =
             boot.userFacing !== false &&
             run.automation === null &&
             run.outputSchema === null &&
             run.scheduling.kind === CHAT_RUN_SCHEDULING.unrestricted
-              ? sessions.loadHeaderSnapshot(run.sessionId).pipe(
-                  Effect.map(
-                    (snapshot) =>
-                      snapshot !== null &&
-                      snapshot.header.sessionType !== SESSION_TYPE.agent &&
-                      snapshot.header.originAutomationId === null &&
-                      readSpecialChat(snapshot.metadata)?.kind !== SPECIAL_CHAT_KIND.aside
-                  ),
-                  Effect.orElseSucceed(() => false)
+              ? Effect.all(
+                  {
+                    interactiveSession: sessions.loadHeaderSnapshot(run.sessionId).pipe(
+                      Effect.map(
+                        (snapshot) =>
+                          snapshot !== null &&
+                          snapshot.header.sessionType !== SESSION_TYPE.agent &&
+                          snapshot.header.originAutomationId === null &&
+                          readSpecialChat(snapshot.metadata)?.kind !== SPECIAL_CHAT_KIND.aside
+                      ),
+                      Effect.orElseSucceed(() => false)
+                    ),
+                    authority: boundAuthority(runs, { runId: run.runId, sessionId: run.sessionId })
+                  },
+                  { concurrency: "unbounded" }
+                ).pipe(
+                  Effect.map(({ interactiveSession, authority }) => {
+                    const explicitMessagingAllowed =
+                      boot.explicitMessagingEnabled !== false &&
+                      interactiveSession &&
+                      allowsExplicitMessagingScope(authority)
+                    return {
+                      interactiveSession,
+                      explicitMessagingAllowed,
+                      explicitMessaging:
+                        explicitMessagingAllowed && !isCliTurnTrigger(run.activeMessages)
+                    }
+                  })
                 )
-              : Effect.succeed(false)
+              : Effect.succeed({
+                  interactiveSession: false,
+                  explicitMessagingAllowed: false,
+                  explicitMessaging: false
+                })
           const background = agentRuns
             .run(
               run.scheduling,
-              resolveInteractiveSession.pipe(
-                Effect.flatMap((interactiveSession) =>
-                  runChat(host, {
-                    sessionId: run.sessionId,
-                    runId: run.runId,
-                    model: run.model,
-                    reasoningEffort: run.reasoningEffort,
-                    serviceTier: run.serviceTier,
-                    approvalMode: run.approvalMode,
-                    outputSchema: run.outputSchema,
-                    automation: run.automation,
-                    automationContextMode: run.automationContextMode,
-                    turnId: run.turnId,
-                    storedMessages: run.activeMessages,
-                    signal: controller.signal,
-                    assistantMessageId: run.assistantMessageId,
-                    mintedMessageIds: run.mintedMessageIds,
-                    eventSequence: { value: run.eventSequence },
-                    interactiveSession,
-                    interactiveChat:
-                      interactiveSession && isInteractiveTurnTrigger(run.activeMessages),
-                    stop: entry.stop
-                  })
+              resolveRunMode.pipe(
+                Effect.flatMap(
+                  ({ interactiveSession, explicitMessagingAllowed, explicitMessaging }) =>
+                    runChat(host, {
+                      sessionId: run.sessionId,
+                      runId: run.runId,
+                      model: run.model,
+                      reasoningEffort: run.reasoningEffort,
+                      serviceTier: run.serviceTier,
+                      approvalMode: run.approvalMode,
+                      outputSchema: run.outputSchema,
+                      automation: run.automation,
+                      automationContextMode: run.automationContextMode,
+                      turnId: run.turnId,
+                      storedMessages: run.activeMessages,
+                      signal: controller.signal,
+                      assistantMessageId: run.assistantMessageId,
+                      mintedMessageIds: run.mintedMessageIds,
+                      eventSequence: { value: run.eventSequence },
+                      interactiveSession,
+                      interactiveChat:
+                        interactiveSession && isInteractiveTurnTrigger(run.activeMessages),
+                      explicitMessagingAllowed,
+                      explicitMessaging,
+                      stop: entry.stop
+                    })
                 ),
                 Effect.provideContext(runServices)
               ),

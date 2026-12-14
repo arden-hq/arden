@@ -43,6 +43,7 @@ import type { ModelHost } from "../src/models/host.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { MessageReactionStore, NO_REPLY_TARGET } from "../src/persistence/reactions/store.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
+import { SEND_MESSAGE_TOOL_NAME } from "../src/persistence/transcript/delivered-messages.js"
 import { NO_REPLY_TEXT, NO_REPLY_TOOL_NAME } from "../src/tools/no-reply.js"
 import { everyTrigger, newAutomation } from "./fixtures/automation-input.js"
 import { messageInput, receiptRunId } from "./fixtures/chat-requests.js"
@@ -311,7 +312,17 @@ describe("no_reply refusals (D9)", () => {
       const scripted = makeScriptedProvider(
         (request) => request.cacheScope === targetSessionId,
         (request, index) => {
-          if (index === 0) return [textReply(request, "Here is your answer.")]
+          if (index === 0) {
+            return [
+              toolCallReply(request, [
+                {
+                  id: "call-send-1",
+                  name: SEND_MESSAGE_TOOL_NAME,
+                  args: { text: "Here is your answer.", end_turn: true }
+                }
+              ])
+            ]
+          }
           if (index === 1) {
             return [
               toolCallReply(request, [

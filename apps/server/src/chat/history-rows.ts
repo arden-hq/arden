@@ -72,6 +72,12 @@ import type {
   AgentAssignment,
   ToolExecutionResultMetadata
 } from "../persistence/tools/history-queries.js"
+import {
+  deliveredCallIdsOf,
+  extractDeliveredTextFromArgs,
+  isPrivateTextEnvelope,
+  SEND_MESSAGE_TOOL_NAME
+} from "../persistence/transcript/delivered-messages.js"
 import { isChatEventsMessage } from "../persistence/transcript/chat-events.js"
 import {
   StoredAgentResultSchema,
@@ -595,7 +601,8 @@ export const projectMessage = (
         automation: conversation
           ? automationRow(envelope.automation)
           : { kind: AUTOMATION_ROW.none },
-        reactions
+        reactions,
+        single_bubble: isPrivateTextEnvelope(envelope) && conversation
       },
       warnings: assistant.warnings
     }
@@ -816,25 +823,77 @@ const projectAssistant = (
       )
     : undefined
 
+  const privateText = isPrivateTextEnvelope(envelope)
+  const deliveredByCallId = new Map<string, string>()
+  if (privateText) {
+    const deliveredIds = deliveredCallIdsOf(envelope)
+    for (const call of runtimeCalls) {
+      if (call.name !== SEND_MESSAGE_TOOL_NAME) continue
+      const meta = resultMetadata.get(call.id)
+      const durablyDelivered =
+        meta !== undefined &&
+        !meta.isError &&
+        typeof meta.data?.["delivered_text"] === "string" &&
+        meta.data["delivered_text"].length > 0
+          ? meta.data["delivered_text"]
+          : undefined
+      if (durablyDelivered !== undefined) {
+        deliveredByCallId.set(call.id, durablyDelivered)
+        continue
+      }
+      if (!deliveredIds.has(call.id)) continue
+      const text = extractDeliveredTextFromArgs(call.arguments)
+      if (text !== undefined) deliveredByCallId.set(call.id, text)
+    }
+  }
+
   const textJoin =
     decodedParts === undefined
       ? storedContent
       : decodedParts.flatMap((part) => (part.type === OUTPUT_PART.text ? [part.text] : [])).join("")
   const textReconciled = textJoin === storedContent
-  if (decodedParts !== undefined && !textReconciled) {
+  if (!privateText && decodedParts !== undefined && !textReconciled) {
     warnings.push(
       `output_parts text (${textJoin.length} chars) does not cover content (${storedContent.length} chars); text parts dropped`
     )
   }
-  const surfaceParts = (decodedParts ?? []).filter(
-    (part) => surfaceOfPart(part, callsById) === surface
-  )
-  const outputParts = conversationPartsAfterReconciliation(
-    surface,
-    surfaceParts,
-    textReconciled,
-    storedContent
-  )
+  const privateConversationParts = (): ReadonlyArray<HistoryAssistantOutputPart> => {
+    if (decodedParts === undefined) {
+      return [...deliveredByCallId.values()].map((text, index) => ({
+        type: "text" as const,
+        text,
+        phase: TEXT_PHASE.unmarked,
+        source_index: index
+      }))
+    }
+    return decodedParts.flatMap((part): ReadonlyArray<HistoryAssistantOutputPart> => {
+      if (part.type !== OUTPUT_PART.toolCall) return []
+      const delivered =
+        part.execution === TOOL_EXECUTION.runtime
+          ? deliveredByCallId.get(part.tool_call_id)
+          : undefined
+      if (delivered !== undefined) {
+        return [
+          {
+            type: "text",
+            text: delivered,
+            phase: TEXT_PHASE.unmarked,
+            source_index: part.source_index
+          }
+        ]
+      }
+      return surfaceOfPart(part, callsById) === "conversation" ? [part] : []
+    })
+  }
+  const outputParts: ReadonlyArray<HistoryAssistantOutputPart> =
+    privateText && surface === "conversation"
+      ? privateConversationParts()
+      : conversationPartsAfterReconciliation(
+          surface,
+          (decodedParts ?? []).filter((part) => surfaceOfPart(part, callsById) === surface),
+          textReconciled,
+          storedContent
+        )
   const toolCalls = [...providerCalls, ...runtimeCalls]
     .filter((call) => surfaceOfCall(call, call.execution) === surface)
     .map((call) =>
@@ -846,8 +905,11 @@ const projectAssistant = (
     Predicate.isString(envelope.reasoning_content) && envelope.reasoning_content.length > 0
       ? envelope.reasoning_content
       : undefined
+  const conversationContent = privateText
+    ? [...deliveredByCallId.values()].join("\n\n")
+    : storedContent
   return {
-    content: surface === "conversation" ? storedContent : "",
+    content: surface === "conversation" ? conversationContent : "",
     tool_calls: toolCalls,
     reasoning:
       surface === "work" && reasoning !== undefined

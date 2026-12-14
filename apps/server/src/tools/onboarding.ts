@@ -22,6 +22,7 @@ import { ApprovalPolicyStore } from "../persistence/permissions/approval-policy.
 import { RunQueries } from "../persistence/runs/queries.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { SessionStore } from "../persistence/sessions/store.js"
+import { SILENT_COMPLETION_EXTRA } from "../persistence/transcript/delivered-messages.js"
 import { currentMillis } from "../runtime/clock.js"
 import { chatHref } from "../sessions/chat-href.js"
 import { Wiki } from "../wiki/service.js"
@@ -380,7 +381,8 @@ const makeOnboardingTools = ({
       result:
         "The tour started. End your turn with no text; the user comes back to this chat when it ends.",
       preview: "Tour started",
-      data: { started: true, group: input.group }
+      data: { started: true, group: input.group },
+      message_extras: { [SILENT_COMPLETION_EXTRA]: "show_tour" }
     })
   }),
 

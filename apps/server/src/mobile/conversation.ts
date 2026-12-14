@@ -19,6 +19,7 @@ import {
   TOOL_CALL_STATUS,
   TOOL_DATA,
   UPDATE_ROW,
+  answerBlockBodies,
   answerBlockLabel,
   previewLine,
   previewMarkup,
@@ -152,13 +153,30 @@ function messageItems(
 ): MobileConversationItem[] {
   const at = message.created_at
   if (message.role === ROLE.assistant) {
-    if (message.content.trim() === "") return []
     const saved = lookups.savedBlocks?.get(message.message_id) ?? new Map<number, JsonObject>()
-    const text = replaceAnswerBlocks(message.content, (body, index) => {
-      const rendered = answerBlockText(body, saved.get(index) ?? {})
-      return rendered.length > 0 ? rendered : answerBlockLabel(body)
-    })
-    return [{ kind: "reply", id: message.message_id, markdown: phoneLinks(text, lookups) }]
+    const renderReply = (raw: string, offset: number): string =>
+      phoneLinks(
+        replaceAnswerBlocks(raw, (body, index) => {
+          const rendered = answerBlockText(body, saved.get(index + offset) ?? {})
+          return rendered.length > 0 ? rendered : answerBlockLabel(body)
+        }),
+        lookups
+      )
+    if (message.single_bubble && message.output_parts.length > 0) {
+      const items: MobileConversationItem[] = []
+      let textCount = 0
+      let blockOffset = 0
+      for (const part of message.output_parts) {
+        if (part.type !== "text" || part.text.trim() === "") continue
+        textCount += 1
+        const id = textCount === 1 ? message.message_id : `${message.message_id}-text-${textCount}`
+        items.push({ kind: "reply", id, markdown: renderReply(part.text, blockOffset) })
+        blockOffset += answerBlockBodies(part.text).length
+      }
+      if (items.length > 0) return items
+    }
+    if (message.content.trim() === "") return []
+    return [{ kind: "reply", id: message.message_id, markdown: renderReply(message.content, 0) }]
   }
   if (internalWorkMessage(message)) return []
   if (isForwarded(message)) return [userItem(message)]

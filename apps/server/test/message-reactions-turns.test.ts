@@ -46,6 +46,7 @@ import { diagnosticsLayer } from "../src/runtime/diagnostics.js"
 import { recoveredSqlitePersistenceLayer } from "../src/runtime/persistence-layer.js"
 import { TerminalSessions } from "../src/terminals/service.js"
 import { NO_REPLY_TEXT, NO_REPLY_TOOL_NAME } from "../src/tools/no-reply.js"
+import { SEND_MESSAGE_TOOL_NAME } from "../src/persistence/transcript/delivered-messages.js"
 import { messageInput, receiptRunId } from "./fixtures/chat-requests.js"
 import { terminalResult } from "./fixtures/chat-result.js"
 import { newChat } from "./fixtures/new-chat.js"
@@ -376,7 +377,16 @@ describe("message reaction turns", () => {
       const turn2Open = Promise.withResolvers<void>()
       const releaseTurn2 = Promise.withResolvers<void>()
       const scripted = makeScriptedProvider((request, index) => {
-        if (index === 0) return [textReply(request, "Caching stores values for fast reuse.")]
+        if (index === 0)
+          return [
+            toolCallReply(request, [
+              {
+                id: "call-send-1",
+                name: SEND_MESSAGE_TOOL_NAME,
+                args: { text: "Caching stores values for fast reuse.", end_turn: true }
+              }
+            ])
+          ]
         if (index === 1) {
           turn2Open.resolve()
           return releaseTurn2.promise.then(() => [
@@ -389,7 +399,15 @@ describe("message reaction turns", () => {
             ])
           ])
         }
-        return [textReply(request, "Here is a simpler explanation.")]
+        return [
+          toolCallReply(request, [
+            {
+              id: "call-send-2",
+              name: SEND_MESSAGE_TOOL_NAME,
+              args: { text: "Here is a simpler explanation.", end_turn: true }
+            }
+          ])
+        ]
       })
 
       await withServer(scripted.provider, async ({ server, databasePath }) => {
@@ -466,7 +484,15 @@ describe("message reaction turns", () => {
       const scripted = makeScriptedProvider(
         (request, index) =>
           index === 0
-            ? [textReply(request, "Try keeping a steady bedtime.")]
+            ? [
+                toolCallReply(request, [
+                  {
+                    id: "call-send-tip",
+                    name: SEND_MESSAGE_TOOL_NAME,
+                    args: { text: "Try keeping a steady bedtime.", end_turn: true }
+                  }
+                ])
+              ]
             : [toolCallReply(request, [{ id: "call-silent", name: NO_REPLY_TOOL_NAME, args: {} }])],
         { shouldName: () => allowNaming }
       )
@@ -668,7 +694,15 @@ describe("message reaction turns", () => {
     async () => {
       const scripted = makeScriptedProvider((request, index) =>
         index === 0
-          ? [textReply(request, "Sleep early.")]
+          ? [
+              toolCallReply(request, [
+                {
+                  id: "call-send-sleep",
+                  name: SEND_MESSAGE_TOOL_NAME,
+                  args: { text: "Sleep early.", end_turn: true }
+                }
+              ])
+            ]
           : [
               toolCallReply(request, [
                 { id: "call-ack", name: NO_REPLY_TOOL_NAME, args: { reaction: "👍" } }
@@ -726,7 +760,17 @@ describe("message reaction turns", () => {
     { timeout: 30_000 },
     async () => {
       const scripted = makeScriptedProvider((request, index) =>
-        index === 0 ? [textReply(request, "")] : [textReply(request, "4")]
+        index === 0
+          ? [textReply(request, "")]
+          : [
+              toolCallReply(request, [
+                {
+                  id: "call-send-4",
+                  name: SEND_MESSAGE_TOOL_NAME,
+                  args: { text: "4", end_turn: true }
+                }
+              ])
+            ]
       )
 
       await withServer(scripted.provider, async ({ server }) => {
@@ -744,7 +788,7 @@ describe("message reaction turns", () => {
           .map((message) => correctionRequest.renderInteraction(message, "text"))
           .join("\n")
         expect(correctionText).toContain(
-          "Your previous message had no final answer. Respond directly using the results you already have. Do not repeat completed actions."
+          "Your plain text is private and was not shown to the user. Call `send_message` with your reply (set `end_turn: true` if you are done), or call `no_reply` if no reply is needed."
         )
       })
     }

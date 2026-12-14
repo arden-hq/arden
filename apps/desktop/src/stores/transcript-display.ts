@@ -87,7 +87,9 @@ export const messageChatGroupMark = (
   turnId: message.turnId ?? null,
   at: message.turn?.startedAt ?? null,
   until:
-    message.role === UI_ROLE.assistant && message.assistantPhase !== "commentary"
+    message.role === UI_ROLE.assistant &&
+    message.assistantPhase !== "commentary" &&
+    !message.singleBubble
       ? (message.turn?.endedAt ?? null)
       : null,
   continues

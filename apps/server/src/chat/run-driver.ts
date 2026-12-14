@@ -30,6 +30,11 @@ import {
 import { ChatEventStore } from "../persistence/events/store.js"
 import type { StoredRunTerminalResult } from "../persistence/runs/stored-result.js"
 import { NOTHING_KEPT, type StoppedOutput } from "./run-stop.js"
+import {
+  completedSilentTurnTool,
+  deliveredRunText,
+  SEND_MESSAGE_TOOL_NAME
+} from "../persistence/transcript/delivered-messages.js"
 import type { StoredMessageEnvelope } from "../persistence/transcript/model.js"
 import { WorkStore } from "../persistence/work/store.js"
 import { Diagnostics } from "../runtime/diagnostics.js"
@@ -59,6 +64,7 @@ import {
   finishWithFailure,
   historyError,
   isAgentEvent,
+  isCliTurnTrigger,
   isInteractiveTurnTrigger,
   makeResultHistoryProjector,
   pausedRunFailure,
@@ -461,12 +467,14 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
   let purpose: RunPurposeObserver | undefined
   let mapper: LoopEventMapper | undefined
   const work = Effect.gen(function* () {
+    const explicitMessaging = input.explicitMessaging === true
     const runMapper = makeLoopEventMapper(
       input.assistantMessageId,
       input.runId,
       answerFixInHistory(input.storedMessages, new Set(input.mintedMessageIds)),
-      { bufferBubbles: input.interactiveChat === true }
+      { bufferBubbles: input.interactiveChat === true && !explicitMessaging, explicitMessaging }
     )
+    runMapper.noteMessages(input.storedMessages, { seedTurnId: input.turnId })
     mapper = runMapper
     const projector = makeResultHistoryProjector({
       initialMessages: input.storedMessages,
@@ -474,7 +482,8 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
       assistantMessagePersisted: input.mintedMessageIds.includes(input.assistantMessageId),
       terminalMessageId: `${input.runId}:terminal`,
       automationContextMode: input.automationContextMode,
-      turnId: input.turnId
+      turnId: input.turnId,
+      explicitMessaging
     })
     const checkpointGate = makeCheckpointGate()
     let checkpointAnchor: ChatCheckpointAnchor | undefined
@@ -542,6 +551,7 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
           outputSchema: input.outputSchema,
           automationId: input.automation?.automationId ?? null,
           interactiveChat: input.interactiveChat === true,
+          explicitMessaging,
           messages: runnerMessages,
           executionBudget: () => runPromise(store.executionBudget(input.runId)),
           admitModelRequest: async (sampleId) => {
@@ -617,7 +627,14 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
             ),
           checkpointMessages: (messages, context, completionMessageId, change) => {
             purpose?.checkpoint([...messages])
+            const deliversBubble =
+              explicitMessaging &&
+              change?.kind === HISTORY_CHANGE_KIND.append &&
+              change.messages.some(
+                (message) => message.role === ROLE.tool && message.delivered_message !== undefined
+              )
             const incremental =
+              !deliversBubble &&
               change?.kind === HISTORY_CHANGE_KIND.append &&
               appendReady &&
               checkpointAnchor !== undefined
@@ -648,50 +665,62 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
                   }).pipe(
                     Effect.mapError((error) => historyError(input, error)),
                     Effect.flatMap((projected) =>
-                      whileRunActive(
-                        host,
-                        input,
-                        Effect.suspend(() => {
-                          const eventSequence = input.eventSequence.value
-                          return store
-                            .checkpoint({
-                              runId: input.runId,
-                              messages: projected.messages,
-                              ...(anchor === undefined ? {} : { appendFrom: anchor }),
-                              ...(completionMessageId === undefined ? {} : { completionMessageId }),
-                              ...(eventSequence === undefined ? {} : { eventSequence }),
-                              ...(context === undefined
-                                ? {}
-                                : { lastInputTokens: context.inputTokens })
+                      Effect.sync(() => {
+                        runMapper.noteMessages(projected.messages)
+                      }).pipe(
+                        Effect.andThen(
+                          whileRunActive(
+                            host,
+                            input,
+                            Effect.suspend(() => {
+                              const eventSequence = input.eventSequence.value
+                              return store
+                                .checkpoint({
+                                  runId: input.runId,
+                                  messages: projected.messages,
+                                  ...(anchor === undefined ? {} : { appendFrom: anchor }),
+                                  ...(completionMessageId === undefined
+                                    ? {}
+                                    : { completionMessageId }),
+                                  ...(eventSequence === undefined ? {} : { eventSequence }),
+                                  ...(context === undefined
+                                    ? {}
+                                    : { lastInputTokens: context.inputTokens })
+                                })
+                                .pipe(
+                                  Effect.mapError(mapWriteError),
+                                  Effect.flatMap((persistedAnchor) =>
+                                    context === undefined
+                                      ? Effect.succeed({ covered: eventSequence, persistedAnchor })
+                                      : events
+                                          .append({
+                                            sessionId: input.sessionId,
+                                            events: [
+                                              {
+                                                event: tokenUsageEvent(
+                                                  input,
+                                                  context,
+                                                  projected.count
+                                                ),
+                                                runId: input.runId
+                                              }
+                                            ]
+                                          })
+                                          .pipe(
+                                            Effect.map((committed) => {
+                                              advanceEventSequence(input, committed)
+                                              const covered =
+                                                committed.headSequence === (eventSequence ?? 0) + 1
+                                                  ? committed.headSequence
+                                                  : eventSequence
+                                              return { covered, persistedAnchor }
+                                            })
+                                          )
+                                  )
+                                )
                             })
-                            .pipe(
-                              Effect.mapError(mapWriteError),
-                              Effect.flatMap((persistedAnchor) =>
-                                context === undefined
-                                  ? Effect.succeed({ covered: eventSequence, persistedAnchor })
-                                  : events
-                                      .append({
-                                        sessionId: input.sessionId,
-                                        events: [
-                                          {
-                                            event: tokenUsageEvent(input, context, projected.count),
-                                            runId: input.runId
-                                          }
-                                        ]
-                                      })
-                                      .pipe(
-                                        Effect.map((committed) => {
-                                          advanceEventSequence(input, committed)
-                                          const covered =
-                                            committed.headSequence === (eventSequence ?? 0) + 1
-                                              ? committed.headSequence
-                                              : eventSequence
-                                          return { covered, persistedAnchor }
-                                        })
-                                      )
-                              )
-                            )
-                        })
+                          )
+                        )
                       )
                     )
                   )
@@ -797,6 +826,31 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
     }
 
     const messages = yield* projector.result(result)
+    runMapper.noteMessages(messages)
+    const priorTurnIds = new Set(
+      input.storedMessages
+        .filter((message) => message.turn_id !== input.turnId)
+        .map((message) => message.message_id)
+    )
+    const delivered = explicitMessaging
+      ? deliveredRunText(messages, { skipMessageIds: priorTurnIds })
+      : ""
+    const terminalText = explicitMessaging ? delivered : result.text
+    if (
+      explicitMessaging &&
+      result.stop_reason === StopReason.END_TURN &&
+      delivered.length === 0 &&
+      !completedSilentTurnTool(messages, { skipMessageIds: priorTurnIds })
+    ) {
+      yield* Effect.logWarning(
+        `Explicit-messaging run ended without ${SEND_MESSAGE_TOOL_NAME} or no_reply`,
+        {
+          runId: input.runId,
+          sessionId: input.sessionId,
+          steps: result.steps
+        }
+      )
+    }
     const terminalTextId = terminalTextAnchor(messages)
     const totals = accumulateRunTotals(input.totals, result)
     const usage = runTotalsUsage(totals)
@@ -805,7 +859,7 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
         ? null
         : yield* Schema.decodeUnknownEffect(Schema.Json)(result.object)
     const terminalResult = {
-      text: result.text,
+      text: terminalText,
       data: structuredData,
       usage,
       ...(totals.cost === undefined ? {} : { cost: totals.cost }),
@@ -815,7 +869,13 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
       last_input_tokens: result.last_input_tokens
     } satisfies StoredRunTerminalResult
     finished = { messages, result: terminalResult }
-    yield* appendEventBatches(host, input, runMapper.finalText(terminalTextId, result.text))
+    yield* appendEventBatches(
+      host,
+      input,
+      explicitMessaging
+        ? runMapper.reconcileDelivered(messages, priorTurnIds)
+        : runMapper.finalText(terminalTextId, terminalText)
+    )
     const terminal = yield* whileRunActive(
       host,
       input,
@@ -838,7 +898,7 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
           supersededMessageIds: runMapper.superseded({
             stopReason: result.stop_reason,
             terminalTextId,
-            text: result.text
+            text: terminalText
           })
         })
       }).pipe(Effect.mapError(mapWriteError))
@@ -854,6 +914,9 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
         mintedMessageIds: [],
         interactiveChat:
           input.interactiveSession === true && isInteractiveTurnTrigger(terminal.activeMessages),
+        explicitMessagingAllowed: input.explicitMessagingAllowed === true,
+        explicitMessaging:
+          input.explicitMessagingAllowed === true && !isCliTurnTrigger(terminal.activeMessages),
         totals
       })
     }
@@ -870,9 +933,9 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
   }).pipe(
     Effect.catchCause(
       Effect.fn("ChatMessage.handleRunFailure")(function* (cause) {
-        yield* appendEventBatches(host, input, mapper?.flushPending() ?? []).pipe(
-          Effect.catchCause(() => Effect.void)
-        )
+        yield* appendEventBatches(host, input, mapper?.flushPending() ?? [], {
+          allowAborted: true
+        }).pipe(Effect.catchCause(() => Effect.void))
         if (Cause.hasInterruptsOnly(cause)) return yield* Effect.failCause(cause)
         if (host.draining()) return
         if (quotaPause !== undefined) return

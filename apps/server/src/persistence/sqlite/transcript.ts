@@ -29,6 +29,7 @@ import { makeTranscriptSearches } from "./transcript-search.js"
 import {
   conversationCallPredicate,
   conversationMessagePredicate,
+  hiddenChatToolPredicate,
   makeOwnerMessagesAfter,
   makeOwnerWordsIn,
   makeToolResultInSession,
@@ -145,7 +146,11 @@ interface ToolCallCountRow {
   readonly seqs: string
 }
 
-const makeToolCallCounts = (sql: SqlClient.SqlClient, conversationCall: Statement.Fragment) =>
+const makeToolCallCounts = (
+  sql: SqlClient.SqlClient,
+  conversationCall: Statement.Fragment,
+  hiddenChatTool: Statement.Fragment
+) =>
   Effect.fn("SqliteTranscriptQueries.toolCallCounts")(function* (
     sessionId: string,
     turnIds: ReadonlyArray<string>
@@ -173,6 +178,7 @@ const makeToolCallCounts = (sql: SqlClient.SqlClient, conversationCall: Statemen
         WHERE t.session_id = ${sessionId} AND t.turn_id IN ${sql.in(turnIds)}
           AND m.role = ${ROLE.assistant} AND ${messageTurnIdSql(sql, "m")} = t.turn_id
           AND NOT ${conversationCall}
+          AND NOT ${hiddenChatTool}
         UNION ALL
         SELECT t.turn_id, json_extract(call.value, '$.name'), NULL, m.seq, 0
         FROM session_turns AS t
@@ -587,7 +593,11 @@ export const makeTranscriptQueries = ({
       toolWorkCarrierPredicate,
       "SqliteTranscriptQueries.turnIdsWithToolWork"
     ),
-    toolCallCounts: makeToolCallCounts(sql, conversationCallPredicate(sql)),
+    toolCallCounts: makeToolCallCounts(
+      sql,
+      conversationCallPredicate(sql),
+      hiddenChatToolPredicate(sql)
+    ),
     originsForTurns: Effect.fn("SqliteTranscriptQueries.originsForTurns")(
       function* (sessionId, turnIds) {
         if (turnIds.length === 0) return new Map()

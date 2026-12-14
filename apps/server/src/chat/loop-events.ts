@@ -1,3 +1,4 @@
+import { ANSWER_UI_FENCE } from "@arden-hq/answer-ui/fence"
 import { AGENT_EVENT_TAG, ASSISTANT_TEXT_PHASE, StopReason, type AgentEvent } from "@arden-hq/loop"
 import type { ChatProjectionEvent } from "@arden-hq/protocol"
 import {
@@ -24,8 +25,18 @@ import {
 } from "@arden-hq/protocol/chat"
 import { isRecord } from "@arden-hq/std/json"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
+import {
+  deliveredCallIdsForAssistantAt,
+  deliveredCallIdsOf,
+  deliveredSendMessageCalls,
+  extractDeliveredTextFromArgs,
+  SEND_MESSAGE_TOOL_NAME
+} from "../persistence/transcript/delivered-messages.js"
 import { makeTextBubbleBuffer } from "./text-bubbles.js"
 
+type ToolInputStarted = Extract<AgentEvent, { readonly _tag: "ToolInputStarted" }>
+type ToolInputDelta = Extract<AgentEvent, { readonly _tag: "ToolInputDelta" }>
+type ToolInputEnded = Extract<AgentEvent, { readonly _tag: "ToolInputEnded" }>
 type ToolStarted = Extract<AgentEvent, { readonly _tag: "ToolStarted" }>
 type ToolCompleted = Extract<AgentEvent, { readonly _tag: "ToolCompleted" }>
 type ToolEvent<Type extends ChatProjectionEvent["type"]> = Extract<
@@ -190,7 +201,15 @@ export const coalesceEventBatches = (
 
 export interface LoopEventMapper {
   readonly map: (event: AgentEvent) => ReadonlyArray<ChatEventBatch>
+  readonly noteMessages: (
+    messages: ReadonlyArray<Readonly<Record<string, unknown>>>,
+    options?: { readonly seedTurnId?: string }
+  ) => void
   readonly flushPending: () => ReadonlyArray<ChatEventBatch>
+  readonly reconcileDelivered: (
+    messages: ReadonlyArray<Readonly<Record<string, unknown>>>,
+    skipMessageIds?: ReadonlySet<string>
+  ) => ReadonlyArray<ChatEventBatch>
   readonly finalText: (messageId: string | null, content: string) => ReadonlyArray<ChatEventBatch>
   readonly hasEnded: (messageId: string | null) => boolean
   readonly superseded: (finish: RunFinish) => ReadonlyArray<string>
@@ -248,6 +267,7 @@ export const terminalTextAnchor = (messages: ReadonlyArray<TerminalCandidate>): 
 
 export interface LoopEventMapperOptions {
   readonly bufferBubbles?: boolean
+  readonly explicitMessaging?: boolean
 }
 
 export const makeLoopEventMapper = (
@@ -256,7 +276,8 @@ export const makeLoopEventMapper = (
   priorSuperseded: ReadonlyArray<string> = [],
   options?: LoopEventMapperOptions
 ): LoopEventMapper => {
-  const startedTextIds = new Set([assistantMessageId])
+  const explicitMessaging = options?.explicitMessaging === true
+  const startedTextIds = new Set(explicitMessaging ? [] : [assistantMessageId])
   const textRecordIds = new Map<string, string>()
   const endedTextIds = new Set<string>()
   const endedTextOrder: Array<string> = []
@@ -264,17 +285,79 @@ export const makeLoopEventMapper = (
   const currentText = new Map<string, string>()
   const currentReasoning = new Map<string, string>()
   const supersededIds: Array<string> = [...priorSuperseded]
-  const bubbles = options?.bufferBubbles === true ? makeTextBubbleBuffer() : undefined
+  const bubbles =
+    !explicitMessaging && options?.bufferBubbles === true ? makeTextBubbleBuffer() : undefined
+  const toolCallOwnerIds = new Map<string, string>()
+  const ownerNextSlot = new Map<string, number>()
+  const ownerEmittedIds = new Map<string, Set<string>>()
+  const completedSendToolIds = new Set<string>()
+  const pendingSendMessages = new Map<
+    string,
+    {
+      readonly toolId: string
+      readonly ownerId: string
+      rawArgs: string
+      ended: boolean
+      heldText: string | null
+      messageId: string | null
+    }
+  >()
+
+  const allocateBubbleId = (ownerId: string): string => {
+    const slot = (ownerNextSlot.get(ownerId) ?? 0) + 1
+    ownerNextSlot.set(ownerId, slot)
+    const messageId = slot === 1 ? ownerId : `${ownerId}-text-${slot}`
+    textRecordIds.set(messageId, ownerId)
+    const emitted = ownerEmittedIds.get(ownerId) ?? new Set<string>()
+    emitted.add(messageId)
+    ownerEmittedIds.set(ownerId, emitted)
+    return messageId
+  }
+
+  const clearBubbleState = (ownerId: string, messageId: string): void => {
+    const emitted = ownerEmittedIds.get(ownerId)
+    if (emitted !== undefined) {
+      emitted.delete(messageId)
+      if (emitted.size === 0) ownerEmittedIds.delete(ownerId)
+    }
+    textRecordIds.delete(messageId)
+    currentText.delete(messageId)
+    startedTextIds.delete(messageId)
+  }
+
+  const finishBubble = (
+    ownerId: string,
+    messageId: string,
+    text: string,
+    alreadyStarted: boolean
+  ): ChatEventBatch => {
+    if (!endedTextIds.has(messageId)) endedTextOrder.push(messageId)
+    endedTextIds.add(messageId)
+    currentText.set(messageId, text)
+    if (alreadyStarted) {
+      return [{ type: "TEXT_MESSAGE_END", message_id: messageId, ...messageEnd(text) }]
+    }
+    const start = textStart(messageId, ownerId, true)
+    return [
+      ...(start === null ? [] : [start]),
+      { type: "TEXT_MESSAGE_CONTENT", message_id: messageId, delta: text },
+      { type: "TEXT_MESSAGE_END", message_id: messageId, ...messageEnd(text) }
+    ]
+  }
 
   const textId = (messageId: string | null): string => messageId ?? assistantMessageId
-  const textStart = (messageId: string, recordId?: string): ChatProjectionEvent | null => {
+  const textStart = (
+    messageId: string,
+    recordId?: string,
+    singleBubble?: true
+  ): ChatProjectionEvent | null => {
     if (startedTextIds.has(messageId)) return null
     startedTextIds.add(messageId)
     return {
       type: "TEXT_MESSAGE_START",
       message_id: messageId,
       record: {
-        kind: STREAM_RECORD.part,
+        kind: singleBubble === true ? STREAM_RECORD.bubble : STREAM_RECORD.part,
         record_id: recordId ?? textRecordIds.get(messageId) ?? messageId
       },
       role: ROLE.assistant
@@ -300,9 +383,128 @@ export const makeLoopEventMapper = (
     return batches
   }
 
+  const noteMessages = (
+    messages: ReadonlyArray<Readonly<Record<string, unknown>>>,
+    noteOptions?: { readonly seedTurnId?: string }
+  ): void => {
+    for (const message of messages) {
+      if (message.role !== ROLE.assistant || typeof message.message_id !== "string") continue
+      if (Array.isArray(message.tool_calls)) {
+        for (const call of message.tool_calls) {
+          if (isRecord(call) && typeof call["id"] === "string") {
+            toolCallOwnerIds.set(call["id"], message.message_id)
+          }
+        }
+      }
+      if (noteOptions?.seedTurnId !== undefined && message.turn_id === noteOptions.seedTurnId) {
+        const alreadyDeliveredIds = deliveredCallIdsOf(message)
+        for (const callId of alreadyDeliveredIds) completedSendToolIds.add(callId)
+        const alreadyDelivered = alreadyDeliveredIds.size
+        if (alreadyDelivered > (ownerNextSlot.get(message.message_id) ?? 0)) {
+          ownerNextSlot.set(message.message_id, alreadyDelivered)
+        }
+      }
+    }
+  }
+
+  const drainReadyPending = (ownerId: string): Array<ChatEventBatch> => {
+    const batches: Array<ChatEventBatch> = []
+    for (const pending of pendingSendMessages.values()) {
+      if (pending.ownerId !== ownerId || pending.messageId !== null) continue
+      if (!pending.ended || pending.heldText === null) break
+      const messageId = allocateBubbleId(ownerId)
+      pending.messageId = messageId
+      currentText.set(messageId, pending.heldText)
+      const start = textStart(messageId, ownerId, true)
+      batches.push([
+        ...(start === null ? [] : [start]),
+        { type: "TEXT_MESSAGE_CONTENT", message_id: messageId, delta: pending.heldText }
+      ])
+    }
+    return batches
+  }
+
+  const startPendingSend = (event: ToolInputStarted): ReadonlyArray<ChatEventBatch> => {
+    if (!explicitMessaging || event.name !== SEND_MESSAGE_TOOL_NAME) return []
+    if (pendingSendMessages.has(event.tool_id)) return []
+    const ownerId =
+      event.message_id ??
+      toolCallOwnerIds.get(event.tool_id) ??
+      (completedSendToolIds.size === 0 && pendingSendMessages.size === 0
+        ? assistantMessageId
+        : `send:${event.tool_id}`)
+    pendingSendMessages.set(event.tool_id, {
+      toolId: event.tool_id,
+      ownerId,
+      rawArgs: "",
+      ended: false,
+      heldText: null,
+      messageId: null
+    })
+    return []
+  }
+
+  const collectPendingSend = (event: ToolInputDelta): ReadonlyArray<ChatEventBatch> => {
+    if (!explicitMessaging) return []
+    const pending = pendingSendMessages.get(event.tool_id)
+    if (pending !== undefined) pending.rawArgs += event.delta
+    return []
+  }
+
+  const emitPendingSend = (event: ToolInputEnded): ReadonlyArray<ChatEventBatch> => {
+    if (!explicitMessaging) return []
+    const pending = pendingSendMessages.get(event.tool_id)
+    if (pending === undefined || pending.messageId !== null) return []
+    pending.ended = true
+    const text = extractDeliveredTextFromArgs(pending.rawArgs)
+    if (text !== undefined && !text.includes(ANSWER_UI_FENCE)) pending.heldText = text
+    return drainReadyPending(pending.ownerId)
+  }
+
+  const abortPendingSend = (toolId: string): ReadonlyArray<ChatEventBatch> => {
+    const pending = pendingSendMessages.get(toolId)
+    if (pending === undefined) return []
+    pendingSendMessages.delete(toolId)
+    const batches: Array<ChatEventBatch> = []
+    if (pending.messageId !== null) {
+      clearBubbleState(pending.ownerId, pending.messageId)
+      batches.push([
+        {
+          type: "model_response_reset",
+          message_ids: [pending.messageId],
+          tool_call_ids: [toolId]
+        }
+      ])
+    }
+    batches.push(...drainReadyPending(pending.ownerId))
+    return batches
+  }
+
+  const deliveredTextBatches = (event: ToolCompleted): ReadonlyArray<ChatEventBatch> => {
+    if (!explicitMessaging || event.name !== SEND_MESSAGE_TOOL_NAME) return []
+    if (event.is_error) return abortPendingSend(event.tool_id)
+    const delivered = isRecord(event.data) ? event.data["delivered_text"] : undefined
+    if (typeof delivered !== "string" || delivered.length === 0)
+      return abortPendingSend(event.tool_id)
+    const pending = pendingSendMessages.get(event.tool_id)
+    pendingSendMessages.delete(event.tool_id)
+    const ownerId =
+      pending?.ownerId ??
+      toolCallOwnerIds.get(event.tool_id) ??
+      (completedSendToolIds.size === 0 ? assistantMessageId : `send:${event.tool_id}`)
+    completedSendToolIds.add(event.tool_id)
+    const existingId = pending?.messageId ?? null
+    const messageId = existingId ?? allocateBubbleId(ownerId)
+    return [
+      finishBubble(ownerId, messageId, delivered, existingId !== null),
+      ...drainReadyPending(ownerId)
+    ]
+  }
+
   const map = (event: AgentEvent): ReadonlyArray<ChatEventBatch> => {
     switch (event._tag) {
       case AGENT_EVENT_TAG.textStarted: {
+        if (explicitMessaging) return []
         const messageId = textId(event.message_id)
         if (bubbles !== undefined) {
           textRecordIds.set(messageId, event.record_id)
@@ -312,6 +514,7 @@ export const makeLoopEventMapper = (
         return start === null ? [] : [[start]]
       }
       case AGENT_EVENT_TAG.textEnded: {
+        if (explicitMessaging) return []
         const messageId = textId(event.message_id)
         const pending = bubbles?.flush(messageId) ?? ""
         if (event.content.length === 0 && (currentText.get(messageId) ?? "").length === 0) return []
@@ -340,6 +543,7 @@ export const makeLoopEventMapper = (
         ]
       }
       case AGENT_EVENT_TAG.textPhaseResolved:
+        if (explicitMessaging) return []
         if (event.phase === ASSISTANT_TEXT_PHASE.finalAnswer) finalIds.add(textId(event.message_id))
         return [
           [
@@ -351,6 +555,7 @@ export const makeLoopEventMapper = (
           ]
         ]
       case AGENT_EVENT_TAG.textDelta:
+        if (explicitMessaging) return []
         return textContent(textId(event.message_id), event.content)
       case AGENT_EVENT_TAG.reasoningStarted:
         return [
@@ -406,7 +611,25 @@ export const makeLoopEventMapper = (
           ]
         ]
       case AGENT_EVENT_TAG.modelResponseReset: {
-        for (const sourceId of event.message_ids) {
+        const incomingIds = new Set<string>(event.message_ids)
+        const resetIds = new Set<string>(incomingIds)
+        for (const ownerId of incomingIds) {
+          for (const emittedId of ownerEmittedIds.get(ownerId) ?? []) resetIds.add(emittedId)
+          ownerEmittedIds.delete(ownerId)
+          ownerNextSlot.delete(ownerId)
+        }
+        const affectedOwners = new Set<string>()
+        for (const pending of [...pendingSendMessages.values()]) {
+          if (event.tool_call_ids.includes(pending.toolId) || incomingIds.has(pending.ownerId)) {
+            pendingSendMessages.delete(pending.toolId)
+            affectedOwners.add(pending.ownerId)
+            if (pending.messageId !== null) {
+              clearBubbleState(pending.ownerId, pending.messageId)
+              resetIds.add(pending.messageId)
+            }
+          }
+        }
+        for (const sourceId of resetIds) {
           bubbles?.reset(sourceId)
           textRecordIds.delete(sourceId)
           startedTextIds.delete(sourceId)
@@ -417,14 +640,19 @@ export const makeLoopEventMapper = (
           const endedAt = endedTextOrder.indexOf(sourceId)
           if (endedAt >= 0) endedTextOrder.splice(endedAt, 1)
         }
+        const trailing: Array<ChatEventBatch> = []
+        for (const ownerId of affectedOwners) {
+          if (!incomingIds.has(ownerId)) trailing.push(...drainReadyPending(ownerId))
+        }
         return [
           [
             {
               type: "model_response_reset",
-              message_ids: [...new Set(event.message_ids)],
+              message_ids: [...resetIds],
               tool_call_ids: [...event.tool_call_ids]
             }
-          ]
+          ],
+          ...trailing
         ]
       }
       case AGENT_EVENT_TAG.finalTextSuperseded:
@@ -440,13 +668,15 @@ export const makeLoopEventMapper = (
           ]
         ]
       case AGENT_EVENT_TAG.toolInputStarted:
+        return startPendingSend(event)
       case AGENT_EVENT_TAG.toolInputDelta:
+        return collectPendingSend(event)
       case AGENT_EVENT_TAG.toolInputEnded:
-        return []
+        return emitPendingSend(event)
       case AGENT_EVENT_TAG.toolStarted:
         return toolStartEvents(event)
       case AGENT_EVENT_TAG.toolCompleted:
-        return [[toolResultEvent(event)]]
+        return [[toolResultEvent(event)], ...deliveredTextBatches(event)]
       case AGENT_EVENT_TAG.toolPaused:
         return []
       case AGENT_EVENT_TAG.toolProgress:
@@ -463,6 +693,29 @@ export const makeLoopEventMapper = (
   }
 
   const flushPending = (): ReadonlyArray<ChatEventBatch> => {
+    if (explicitMessaging) {
+      const resetMessageIds: Array<string> = []
+      const resetToolIds: Array<string> = []
+      for (const pending of pendingSendMessages.values()) {
+        if (pending.messageId !== null) {
+          clearBubbleState(pending.ownerId, pending.messageId)
+          resetMessageIds.push(pending.messageId)
+          resetToolIds.push(pending.toolId)
+        }
+      }
+      pendingSendMessages.clear()
+      return resetMessageIds.length === 0
+        ? []
+        : [
+            [
+              {
+                type: "model_response_reset",
+                message_ids: resetMessageIds,
+                tool_call_ids: resetToolIds
+              }
+            ]
+          ]
+    }
     if (bubbles === undefined) return []
     const batches: Array<ChatEventBatch> = []
     for (const { messageId, delta } of bubbles.flushAll()) {
@@ -479,11 +732,41 @@ export const makeLoopEventMapper = (
     return batches
   }
 
+  const reconcileDelivered = (
+    messages: ReadonlyArray<Readonly<Record<string, unknown>>>,
+    skipMessageIds?: ReadonlySet<string>
+  ): ReadonlyArray<ChatEventBatch> => {
+    if (!explicitMessaging) return []
+    const batches: Array<ChatEventBatch> = []
+    for (let index = 0; index < messages.length; index += 1) {
+      const message = messages[index]
+      if (
+        message === undefined ||
+        message.role !== ROLE.assistant ||
+        message.superseded === true ||
+        typeof message.message_id !== "string"
+      )
+        continue
+      if (skipMessageIds?.has(message.message_id)) continue
+      const deliveredIds = deliveredCallIdsForAssistantAt(messages, index)
+      for (const call of deliveredSendMessageCalls(message.tool_calls, deliveredIds)) {
+        if (completedSendToolIds.has(call.toolCallId)) continue
+        completedSendToolIds.add(call.toolCallId)
+        batches.push(
+          finishBubble(message.message_id, allocateBubbleId(message.message_id), call.text, false)
+        )
+      }
+    }
+    return batches
+  }
+
   return {
     map,
+    noteMessages,
     flushPending,
+    reconcileDelivered,
     finalText: (sourceId, content) => {
-      if (content.length === 0) return []
+      if (explicitMessaging || content.length === 0) return []
       const messageId = textId(sourceId)
       bubbles?.flush(messageId)
       const turnStart = endedTextOrder.indexOf(messageId)
@@ -526,7 +809,7 @@ export const makeLoopEventMapper = (
         ]
       ]
     },
-    hasEnded: (sourceId) => endedTextIds.has(textId(sourceId)),
+    hasEnded: (sourceId) => explicitMessaging || endedTextIds.has(textId(sourceId)),
     superseded: (finish) => {
       const ids = new Set(supersededIds)
       const fixStands =

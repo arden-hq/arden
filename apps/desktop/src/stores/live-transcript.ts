@@ -361,7 +361,8 @@ export function beginLiveTranscriptBatch(
     ts: number,
     replay: boolean,
     replacesAnswer: boolean,
-    recordId?: string
+    recordId?: string,
+    singleBubble = false
   ): void => {
     const id = role === UI_ROLE.reasoning ? (reasoningMessageIds.get(rawId) ?? rawId) : rawId;
     if (role === UI_ROLE.reasoning) {
@@ -395,11 +396,13 @@ export function beginLiveTranscriptBatch(
           assistantRow({
             id,
             turnId: currentTurnId,
-            sourceMessageId: recordId ?? id,
+            sourceMessageId: id,
+            reactionMessageId: recordId ?? id,
             content: text,
             turn: openTurn(ts),
             suppressEntryMotion: replay,
-            ...(replacesAnswer ? { replacesAnswer: true } : {})
+            ...(replacesAnswer ? { replacesAnswer: true } : {}),
+            ...(singleBubble ? { singleBubble: true } : {})
           }),
           undefined
         );
@@ -420,7 +423,8 @@ export function beginLiveTranscriptBatch(
       !reopen &&
       existing.sourceMessageId !== null &&
       (currentTurnId === null || existing.turnId === currentTurnId) &&
-      (!replacesAnswer || existing.replacesAnswer === true)
+      (!replacesAnswer || existing.replacesAnswer === true) &&
+      (!singleBubble || existing.singleBubble)
     ) {
       setMsg({ ...existing, content: nextContent });
       return;
@@ -433,7 +437,8 @@ export function beginLiveTranscriptBatch(
         : {}),
       sourceMessageId: existing.sourceMessageId ?? id,
       ...(currentTurnId === null ? {} : { turnId: currentTurnId }),
-      ...(replacesAnswer ? { replacesAnswer: true } : {})
+      ...(replacesAnswer ? { replacesAnswer: true } : {}),
+      ...(singleBubble ? { singleBubble: true } : {})
     };
     if (
       mode === "delta" ||
@@ -441,7 +446,8 @@ export function beginLiveTranscriptBatch(
       existing.sourceMessageId !== updated.sourceMessageId ||
       existing.turnId !== updated.turnId ||
       existing.turn !== updated.turn ||
-      existing.replacesAnswer !== updated.replacesAnswer
+      existing.replacesAnswer !== updated.replacesAnswer ||
+      existing.singleBubble !== updated.singleBubble
     )
       setMsg(updated);
   };
@@ -531,7 +537,8 @@ export function beginLiveTranscriptBatch(
         ts,
         replay,
         replacesAnswer,
-        event.record.kind === "part" ? event.record.record_id : undefined
+        event.record.kind === "unowned" ? undefined : event.record.record_id,
+        event.record.kind === "bubble"
       );
     } else if (event.type === "TEXT_MESSAGE_CONTENT") {
       upsertText(
@@ -790,7 +797,9 @@ export function beginLiveTranscriptBatch(
       for (const [id, msg] of messages) {
         if (
           msg.role === UI_ROLE.assistant &&
-          (sentBack.has(id) || (msg.sourceMessageId !== null && sentBack.has(msg.sourceMessageId)))
+          (sentBack.has(id) ||
+            (msg.sourceMessageId !== null && sentBack.has(msg.sourceMessageId)) ||
+            (msg.reactionMessageId !== null && sentBack.has(msg.reactionMessageId)))
         )
           setMsg({ ...msg, beingFixed: true });
       }

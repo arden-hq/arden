@@ -62,7 +62,7 @@ export const baseSystemPrompt = ({
   return PROMPTS.chatBase({
     assistant_name: JSON.stringify(assistantName),
     surface: userFacing ? " on their Mac" : "",
-    desktop_voice: bullets([userFacing && interactive && PROMPTS.desktopVoice]),
+    desktop_voice: bullets([userFacing && has("send_message") && PROMPTS.desktopVoice]),
     access: bullets(access),
     work: bullets(work),
     guidance: guidance === undefined ? "" : `${guidance}\n\n`,

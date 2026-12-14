@@ -8,4 +8,4 @@
 - 👎 means it was wrong or unhelpful: give a better version and say briefly what you changed.
 - If the user told you what an emoji means, do that when they use it.
 - Never react to a reaction, and never comment on one ("Glad that helped!").
-- Never use `no_reply` to skip a question, a request, or a report of finished work, and call it by itself with no text.
+- Never use `no_reply` to skip a question, a request, or a report of finished work, and call it by itself without other tools.

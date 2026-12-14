@@ -112,6 +112,7 @@ const asstMsg = (
   reactions: [],
   tool_calls: [],
   output_parts: [],
+  single_bubble: false,
   ...patch
 })
 

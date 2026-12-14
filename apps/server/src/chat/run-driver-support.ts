@@ -36,6 +36,10 @@ import {
   type ToolExecutionStore
 } from "../persistence/tools/store.js"
 import {
+  deliveredCallIdsForAssistantAt,
+  deliveredCallIdsOf
+} from "../persistence/transcript/delivered-messages.js"
+import {
   StoredMessageEnvelopeSchema,
   type StoredMessageEnvelope
 } from "../persistence/transcript/model.js"
@@ -84,6 +88,7 @@ interface ResultHistoryProjectorInput {
   readonly terminalMessageId: string
   readonly automationContextMode: AutomationContextMode | null
   readonly turnId: string
+  readonly explicitMessaging?: boolean
 }
 
 interface ResultHistoryProjector {
@@ -151,13 +156,24 @@ export const makeResultHistoryProjector = (
   const decodeMessageEnvelope = (
     raw: ChatRunnerMessage,
     sourceId: string,
-    timestamp: string
+    timestamp: string,
+    deliveredToolIds: ReadonlySet<string>
   ): Result.Result<StoredMessageEnvelope, ResultHistoryError> => {
     const isRootAssistant = sourceId === rootSourceId
     const messageId = isRootAssistant ? input.assistantMessageId : sourceId
     const storedAutomation = automationMessages.get(sourceId)
+    const privateAssistant =
+      input.explicitMessaging === true &&
+      raw.role === ROLE.assistant &&
+      !initialMessageIds.has(sourceId)
+    const deliveredForMessage =
+      raw.role === ROLE.assistant && (privateAssistant || raw.private_text === true)
+        ? [...deliveredToolIds]
+        : []
     const candidate: Record<string, unknown> = {
       ...(storedAutomation ?? raw),
+      ...(privateAssistant ? { private_text: true } : {}),
+      ...(deliveredForMessage.length > 0 ? { delivered_call_ids: deliveredForMessage } : {}),
       ...(isRootAssistant
         ? {
             message_id: input.assistantMessageId,
@@ -202,7 +218,9 @@ export const makeResultHistoryProjector = (
     const messages: Array<StoredMessageEnvelope> = []
     const ids = new Set<string>()
     const projected = new Map<string, ProjectedMessage>()
-    for (const raw of visible) {
+    for (let index = 0; index < visible.length; index += 1) {
+      const raw = visible[index]
+      if (raw === undefined) continue
       const sourceId = raw.message_id
       if (!isNonEmptyString(sourceId)) {
         return Result.fail(
@@ -217,10 +235,20 @@ export const makeResultHistoryProjector = (
         rootAssigned = true
       }
       const cached = projectedBySource.get(sourceId)
+      const deliveredForAssistant =
+        raw.role === ROLE.assistant &&
+        (input.explicitMessaging === true || raw.private_text === true)
+          ? deliveredCallIdsForAssistantAt(visible, index)
+          : new Set<string>()
+      const needsDeliveredRefresh =
+        deliveredForAssistant.size > 0 &&
+        [...deliveredForAssistant].some(
+          (id) => cached === undefined || !deliveredCallIdsOf(cached.envelope).has(id)
+        )
       const decoded =
-        cached !== undefined && cached.raw === raw
+        cached !== undefined && cached.raw === raw && !needsDeliveredRefresh
           ? Result.succeed(cached.envelope)
-          : decodeMessageEnvelope(raw, sourceId, timestamp)
+          : decodeMessageEnvelope(raw, sourceId, timestamp, deliveredForAssistant)
       if (Result.isFailure(decoded)) return Result.fail(decoded.failure)
       const message = decoded.success
       if (ids.has(message.message_id)) {
@@ -291,8 +319,10 @@ export const makeResultHistoryProjector = (
       rootSourceId = previousRootSourceId
       return Result.fail(error)
     }
-    for (const raw of change.messages) {
-      if (raw.role === ROLE.system && !isAutomationMessage(raw.message_id)) continue
+    for (let index = 0; index < change.messages.length; index += 1) {
+      const raw = change.messages[index]
+      if (raw === undefined || (raw.role === ROLE.system && !isAutomationMessage(raw.message_id)))
+        continue
       const sourceId = raw.message_id
       if (!isNonEmptyString(sourceId)) {
         return fail(
@@ -305,7 +335,12 @@ export const makeResultHistoryProjector = (
         rootSourceId = sourceId
         rootAssigned = true
       }
-      const decoded = decodeMessageEnvelope(raw, sourceId, timestamp)
+      const deliveredForAssistant =
+        raw.role === ROLE.assistant &&
+        (input.explicitMessaging === true || raw.private_text === true)
+          ? deliveredCallIdsForAssistantAt(change.messages, index)
+          : new Set<string>()
+      const decoded = decodeMessageEnvelope(raw, sourceId, timestamp, deliveredForAssistant)
       if (Result.isFailure(decoded)) return fail(decoded.failure)
       const message = decoded.success
       if (seenIds.has(message.message_id) || newIds.has(message.message_id)) {
@@ -377,6 +412,19 @@ export const isInteractiveTurnTrigger = (
   )
 }
 
+export const isCliTurnTrigger = (
+  messages: ReadonlyArray<StoredMessageEnvelope | ChatRunnerMessage>
+): boolean => {
+  const trigger = messages.findLast(
+    (message) => message.role === ROLE.user || message.role === ROLE.interaction
+  )
+  return (
+    trigger !== undefined &&
+    trigger.role === ROLE.user &&
+    trigger["sent_from"] === CHAT_SENT_FROM.cli
+  )
+}
+
 export interface ChatRun extends ToolRun {
   readonly model: string | null
   readonly reasoningEffort: string | null
@@ -392,6 +440,8 @@ export interface ChatRun extends ToolRun {
   readonly totals?: RunTotals
   readonly interactiveSession?: boolean
   readonly interactiveChat?: boolean
+  readonly explicitMessagingAllowed?: boolean
+  readonly explicitMessaging?: boolean
   readonly stop: Pick<RunStop, "claimed" | "producing" | "keep">
 }
 
@@ -476,31 +526,31 @@ export const historyError = (
 export const appendEventBatches = Effect.fn("ChatMessage.appendEventBatches")(function* (
   host: RunHost,
   input: ChatRun,
-  batches: ReadonlyArray<ChatEventBatch>
+  batches: ReadonlyArray<ChatEventBatch>,
+  options?: { readonly allowAborted?: boolean }
 ): Effect.fn.Return<void, unknown, ChatEventStore> {
   if (batches.length === 0) return
   const events = yield* ChatEventStore
-  yield* whileRunActive(
-    host,
-    input,
-    Effect.forEach(
-      coalesceEventBatches(batches),
-      (batch) =>
-        events
-          .append({
-            sessionId: input.sessionId,
-            events: batch.map((event) => ({ event, runId: input.runId }))
-          })
-          .pipe(
-            Effect.tap((committed) =>
-              Effect.sync(() => {
-                input.eventSequence.value = committed.headSequence
-              })
-            )
-          ),
-      { discard: true }
-    )
+  const write = Effect.forEach(
+    coalesceEventBatches(batches),
+    (batch) =>
+      events
+        .append({
+          sessionId: input.sessionId,
+          events: batch.map((event) => ({ event, runId: input.runId }))
+        })
+        .pipe(
+          Effect.tap((committed) =>
+            Effect.sync(() => {
+              input.eventSequence.value = committed.headSequence
+            })
+          )
+        ),
+    { discard: true }
   )
+  yield* options?.allowAborted === true
+    ? Effect.uninterruptible(write)
+    : whileRunActive(host, input, write)
 })
 
 export const accumulateRunTotals = (

@@ -106,33 +106,39 @@ function ProseBlock({
 export const AssistantProse = memo(function AssistantProse({
   content,
   messageId,
+  blockIndexOffset = 0,
   sessionId,
   streaming,
   beingFixed,
   splitBubbles = false,
+  singleBubble = false,
   entryMotion = false
 }: {
   readonly content: string;
   readonly messageId: string;
+  readonly blockIndexOffset?: number;
   readonly sessionId: string | null;
   readonly streaming: boolean;
   readonly beingFixed: boolean;
   readonly splitBubbles?: boolean;
+  readonly singleBubble?: boolean;
   readonly entryMotion?: boolean;
 }) {
   const [wasStreaming, setWasStreaming] = useState(streaming);
   if (streaming && !wasStreaming) setWasStreaming(true);
   const paced = usePacedText(content, streaming && !splitBubbles);
   const bubbles = useMemo(
-    () => (splitBubbles ? splitMarkdownBubbles(paced) : [paced]),
-    [splitBubbles, paced]
+    () => (splitBubbles && !singleBubble ? splitMarkdownBubbles(paced) : [paced]),
+    [splitBubbles, singleBubble, paced]
   );
   const [mountedBubbles] = useState(bubbles.length);
   const settled = streaming ? undefined : content;
   const host = useMemo(
     () =>
-      sessionId === null ? null : { sessionId, messageId, streaming, content: settled, beingFixed },
-    [sessionId, messageId, streaming, settled, beingFixed]
+      sessionId === null
+        ? null
+        : { sessionId, messageId, blockIndexOffset, streaming, content: settled, beingFixed },
+    [sessionId, messageId, blockIndexOffset, streaming, settled, beingFixed]
   );
   return (
     <AnswerBlockHostContext value={host}>

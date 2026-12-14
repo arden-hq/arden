@@ -27,7 +27,7 @@ import { ICON } from "@/lib/theme/icons";
 import { Button } from "@/components/ui/Button";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { HoverActions } from "@/components/ui/ExpandSheet";
-import { messageCopyText } from "@/features/chat/answer-ui/blockHost";
+import { answerBlockOwner, messageCopyText } from "@/features/chat/answer-ui/blockHost";
 import { formatMessageTime } from "@/lib/format/format";
 import {
   slotIn,
@@ -146,9 +146,16 @@ function MessageCopyButton({ id, role }: { id: string; role: MessageRole }) {
       tone="faint"
       label={role === UI_ROLE.user ? "Copy message" : "Copy"}
       text={async () => {
-        const message = useStore.getState().messages.get(id);
+        const state = useStore.getState();
+        const message = state.messages.get(id);
         if (!message) return "";
-        return messageCopyText(useStore.getState().currentSessionId, id, message.content);
+        const owner = answerBlockOwner(state.messages, state.order, id);
+        return messageCopyText(
+          state.currentSessionId,
+          owner.messageId,
+          message.content,
+          owner.blockIndexOffset
+        );
       }}
     />
   );

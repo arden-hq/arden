@@ -215,6 +215,7 @@ export interface AssistantMessage extends MessageFields {
   readonly provider_state?: ProviderState
   readonly origin?: MessageOrigin
   readonly stopped?: true
+  readonly private_text?: true
 }
 export interface HandoffMessage extends MessageFields {
   readonly role: typeof ROLE.handoff
@@ -273,7 +274,7 @@ export type HistoryChange =
       readonly messages: ReadonlyArray<ChatMessage>
     }
 
-export type EndsTurn = boolean | { readonly argument: string; readonly equals: string }
+export type EndsTurn = boolean | { readonly argument: string; readonly equals: string | boolean }
 export const callEndsTurn = (
   meta: { readonly ends_turn?: EndsTurn } | undefined,
   args: Readonly<Record<string, unknown>>
@@ -302,6 +303,7 @@ export interface ToolMeta {
   readonly concurrency_group?: string | null
   readonly ends_turn?: EndsTurn
   readonly ends_turn_text?: EndsTurnText
+  readonly batch_ends_turn?: boolean
   readonly deferred?: boolean
   readonly direct_only?: boolean
   readonly group?: string
@@ -753,6 +755,7 @@ export interface ToolInputStarted extends EventBase {
   readonly tool_id: string
   readonly name: string
   readonly host: Metadata
+  readonly message_id?: string
 }
 export interface ToolInputDelta extends EventBase {
   readonly _tag: typeof AGENT_EVENT_TAG.toolInputDelta

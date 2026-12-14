@@ -58,6 +58,7 @@ import {
   ChatWriteStore
 } from "../chat/store.js"
 import { type RunCancelTarget, RunCancelTargetSchema } from "../chat/send-contracts.js"
+import { isPrivateTextEnvelope, visibleAssistantText } from "../transcript/delivered-messages.js"
 import {
   type StoredMessageEnvelope,
   StoredMessageEnvelopeSchema,
@@ -427,7 +428,9 @@ const makeChatFinish = ({
                     event: textEnd(
                       assistantMessage.message_id,
                       run.session_id,
-                      assistantMessage.content
+                      isPrivateTextEnvelope(assistantMessage)
+                        ? visibleAssistantText(assistantMessage)
+                        : assistantMessage.content
                     ),
                     runId: run.run_id
                   }
@@ -548,7 +551,12 @@ const makeChatFinish = ({
           ])
           yield* appendRunSettledInTransaction(sql, sessionEvents, run.run_id)
           yield* sessionEvents.appendInTransaction("session_activity", run.session_id)
-          const reply = typeof assistantMessage.content === "string" ? assistantMessage.content : ""
+          const assistantContent =
+            typeof assistantMessage.content === "string" ? assistantMessage.content : ""
+          const assistantReply = isPrivateTextEnvelope(assistantMessage)
+            ? visibleAssistantText(assistantMessage)
+            : assistantContent
+          const reply = valid.result?.text ?? assistantReply
           yield* settleRun(
             { sql, sessionEvents, chatEvents },
             { runId: run.run_id, now: timestamp, terminal: { status: "completed", result: reply } }

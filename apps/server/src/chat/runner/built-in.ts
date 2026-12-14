@@ -61,6 +61,7 @@ import {
 import { makeToolApprovalPolicy } from "../../tools/approval-policy.js"
 import { NO_REPLY_TOOL_NAME } from "../../tools/no-reply.js"
 import { ONBOARDING_ONLY_TOOLS } from "../../tools/onboarding.js"
+import { SEND_MESSAGE_TOOL_NAME } from "../../persistence/transcript/delivered-messages.js"
 import { ServerToolRegistry } from "../../tools/registry.js"
 import { SPACE_CHAT_PRELOAD, SPECIAL_CHAT_PRELOAD } from "../../tools/tool-catalog.js"
 import { RULES_PAGE_PATH } from "../../wiki/code-owned-pages.js"
@@ -256,11 +257,15 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
               const isOnboarding =
                 origin.source === SESSION_ORIGIN_SOURCE.personal &&
                 origin.special?.kind === SPECIAL_CHAT_KIND.onboarding
+              const omitTools = new Set<string>([
+                ...(isOnboarding ? [] : ONBOARDING_ONLY_TOOLS),
+                ...(run.explicitMessaging ? ["tell"] : [SEND_MESSAGE_TOOL_NAME])
+              ])
               const scoped = yield* registry.runToolset(
                 { ...run, policy, authority },
                 {
                   omitSkills: omittedSkills(origin),
-                  ...(isOnboarding ? {} : { omitTools: ONBOARDING_ONLY_TOOLS })
+                  ...(omitTools.size === 0 ? {} : { omitTools })
                 }
               )
               if (

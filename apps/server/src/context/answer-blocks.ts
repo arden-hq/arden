@@ -1,10 +1,21 @@
 import { CONTENT_BLOCK_TYPE } from "@arden-hq/loop"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { answerBlockBodies } from "@arden-hq/protocol/chat"
+import {
+  isPrivateTextEnvelope,
+  visibleAssistantText,
+  visibleAssistantTextInHistory
+} from "../persistence/transcript/delivered-messages.js"
 
 interface HistoryMessage {
   readonly role: string
   readonly content?: unknown
+  readonly private_text?: unknown
+  readonly tool_calls?: unknown
+  readonly delivered_call_ids?: unknown
+  readonly tool_call_id?: unknown
+  readonly delivered_message?: unknown
+  readonly [key: string]: unknown
 }
 
 const isTextBlock = (block: unknown): block is { readonly type: "text"; readonly text: string } =>
@@ -15,7 +26,7 @@ const isTextBlock = (block: unknown): block is { readonly type: "text"; readonly
   "text" in block &&
   typeof block.text === "string"
 
-const messageText = (message: HistoryMessage): string => {
+const plainMessageText = (message: HistoryMessage): string => {
   if (typeof message.content === "string") return message.content
   if (!Array.isArray(message.content)) return ""
   return message.content
@@ -24,10 +35,30 @@ const messageText = (message: HistoryMessage): string => {
     .join("\n\n")
 }
 
+const messageText = (message: HistoryMessage): string => {
+  if (isPrivateTextEnvelope(message)) {
+    return visibleAssistantText(message)
+  }
+  return plainMessageText(message)
+}
+
+export const answerMessageTextAt = (
+  messages: ReadonlyArray<HistoryMessage>,
+  index: number
+): string => {
+  const message = messages[index]
+  if (message === undefined) return ""
+  if (isPrivateTextEnvelope(message)) {
+    return visibleAssistantTextInHistory(messages, index)
+  }
+  return plainMessageText(message)
+}
+
 const answerIndexesNewestFirst = (messages: ReadonlyArray<HistoryMessage>): ReadonlyArray<number> =>
   messages
     .flatMap((message, index) =>
-      message.role === ROLE.assistant && answerBlockBodies(messageText(message)).length > 0
+      message.role === ROLE.assistant &&
+      answerBlockBodies(answerMessageTextAt(messages, index)).length > 0
         ? [index]
         : []
     )

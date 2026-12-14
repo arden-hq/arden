@@ -15,6 +15,8 @@ import {
 } from "@arden-hq/protocol/runs";
 import { settledOutcome } from "@/components/domain/askAnswers";
 import { joinsChatSurfaces, sameChatGroup } from "@/domain/chat/chatGroups";
+import { messageChatGroupMark } from "@/stores/transcript-display";
+import { assistantRow } from "@/stores/ui-message";
 import { questionGroupMark } from "@/domain/run/answeredStretches";
 
 function settledQuestion({
@@ -133,6 +135,47 @@ test("a settled card joins the assistant bubble of its turn that asked it", () =
     continues: false
   };
   expect(joinsChatSurfaces("agent", "system", bubble, questionGroupMark(q1, false))).toBe(true);
+});
+
+test("sequential singleBubble assistant messages in the same turn join into one stack", () => {
+  const first = assistantRow({
+    id: "asst-1",
+    turnId: "t1",
+    content: "First bubble.",
+    singleBubble: true,
+    turn: {
+      startedAt: 1_000,
+      endedAt: 1_050,
+      durationMs: 50,
+      hasWork: false,
+      hasToolWork: false,
+      toolCalls: [],
+      workBefore: { known: false }
+    }
+  });
+  const second = assistantRow({
+    id: "asst-1-turn-1",
+    turnId: "t1",
+    content: "Second bubble.",
+    singleBubble: true,
+    turn: {
+      startedAt: 4_500,
+      endedAt: 4_550,
+      durationMs: 50,
+      hasWork: false,
+      hasToolWork: false,
+      toolCalls: [],
+      workBefore: { known: false }
+    }
+  });
+  expect(
+    joinsChatSurfaces(
+      "agent",
+      "agent",
+      messageChatGroupMark(first, false),
+      messageChatGroupMark(second, false)
+    )
+  ).toBe(true);
 });
 
 test("a settled card shows only what was settled", () => {

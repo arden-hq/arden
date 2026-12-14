@@ -5,6 +5,7 @@ import {
   NO_REPLY_TARGET,
   type MessageReactionStoreError
 } from "../persistence/reactions/store.js"
+import { SILENT_COMPLETION_EXTRA } from "../persistence/transcript/delivered-messages.js"
 import { defineServerTool, type ServerTool } from "./define.js"
 import { toolFailure, toolRefusal } from "./tool-failure.js"
 import { opt, params, runTool, writeToolMeta } from "./tool-kit.js"
@@ -20,7 +21,7 @@ const DESCRIPTION = [
   "End your turn without sending a message.",
   'Use it when the user\'s latest message or reaction needs no answer, such as thanks, "ok", "got it", a sign-off, or a 👍 or ❤️ on your message.',
   "Pass `reaction` to leave one emoji on the user's latest message instead of replying, and leave it out when the user reacted rather than wrote.",
-  "Call it by itself, with no text before or after it.",
+  "Call it by itself without other tools.",
   "Never use it to skip a question, a request, or a report of finished work."
 ].join(" ")
 
@@ -81,11 +82,19 @@ const makeNoReplyTool = (store: MessageReactionStore["Service"]): ServerTool =>
               "No reaction to a reaction"
             )
           effects.unchanged()
-          return { result: NO_REPLY_TEXT.silent, preview: "No reply" }
+          return {
+            result: NO_REPLY_TEXT.silent,
+            preview: "No reply",
+            message_extras: { [SILENT_COMPLETION_EXTRA]: NO_REPLY_TOOL_NAME }
+          }
         case NO_REPLY_TARGET.message: {
           if (input.reaction === undefined) {
             effects.unchanged()
-            return { result: NO_REPLY_TEXT.silent, preview: "No reply" }
+            return {
+              result: NO_REPLY_TEXT.silent,
+              preview: "No reply",
+              message_extras: { [SILENT_COMPLETION_EXTRA]: NO_REPLY_TOOL_NAME }
+            }
           }
           const saved = await runTool(
             store.setAssistant({
@@ -100,7 +109,11 @@ const makeNoReplyTool = (store: MessageReactionStore["Service"]): ServerTool =>
             saved.reactions.find((reaction) => reaction.actor === REACTION_ACTOR.assistant)
               ?.emoji ?? input.reaction
           effects.applied()
-          return { result: NO_REPLY_TEXT.reacted(emoji), preview: emoji }
+          return {
+            result: NO_REPLY_TEXT.reacted(emoji),
+            preview: emoji,
+            message_extras: { [SILENT_COMPLETION_EXTRA]: NO_REPLY_TOOL_NAME }
+          }
         }
       }
     }

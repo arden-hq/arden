@@ -31,6 +31,7 @@ import { makeInputMessage, type ChatSendInput } from "../src/chat/message-input.
 import { reactionWakePass } from "../src/chat/reaction-wakes-runtime.js"
 import { startServer, type ServerHandle } from "../src/index.js"
 import type { ModelHost } from "../src/models/host.js"
+import { SEND_MESSAGE_TOOL_NAME } from "../src/persistence/transcript/delivered-messages.js"
 import type { ChatSendReceipt } from "../src/persistence/chat/send-contracts.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { MessageReactionStore } from "../src/persistence/reactions/store.js"
@@ -601,16 +602,35 @@ describe("reactionWakePass (D5)", () => {
               typeof last?.content === "string" && last.content.includes("reacted")
                 ? "Clarified answer."
                 : "Original answer."
+            const hasSendMessage = request.tools.some(
+              (tool) => tool.name === SEND_MESSAGE_TOOL_NAME
+            )
             return [
               {
                 _tag: "Completed",
-                message: {
-                  role: ROLE.assistant,
-                  content,
-                  tool_calls: null,
-                  reasoning_content: null
-                },
-                finish_reason: "stop",
+                message: hasSendMessage
+                  ? {
+                      role: ROLE.assistant,
+                      content: null,
+                      tool_calls: [
+                        {
+                          id: `call-send-${requests.length}`,
+                          type: "function",
+                          function: {
+                            name: SEND_MESSAGE_TOOL_NAME,
+                            arguments: JSON.stringify({ text: content, end_turn: true })
+                          }
+                        }
+                      ],
+                      reasoning_content: null
+                    }
+                  : {
+                      role: ROLE.assistant,
+                      content,
+                      tool_calls: null,
+                      reasoning_content: null
+                    },
+                finish_reason: hasSendMessage ? "tool_calls" : "stop",
                 usage: { prompt_tokens: 4, completion_tokens: 2 },
                 model: request.model
               }

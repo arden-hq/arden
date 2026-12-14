@@ -46,6 +46,10 @@ import type { SavedScriptStore, SavedScriptSummary } from "../persistence/script
 import type { SpaceStore } from "../persistence/spaces/store.js"
 import type { TodoStore } from "../persistence/todos/store.js"
 import { latestHumanText } from "../persistence/transcript/content.js"
+import {
+  isPrivateTextEnvelope,
+  visibleAssistantText
+} from "../persistence/transcript/delivered-messages.js"
 import { isWrittenByPerson } from "../persistence/transcript/model.js"
 import {
   contractChangeWords,
@@ -752,12 +756,12 @@ const answerBlockNote = Effect.fn("Context.answerBlockNote")(
     let latest: { readonly messageId: string; readonly text: string } | undefined
     for (let index = userIndex - 1; index >= 0; index -= 1) {
       const message = input.messages[index]
-      if (message?.role !== ROLE.assistant || typeof message.content !== "string") continue
-      if (message.content.trim() === "") continue
+      if (message?.role !== ROLE.assistant) continue
+      const fallback = typeof message.content === "string" ? message.content : ""
+      const text = isPrivateTextEnvelope(message) ? visibleAssistantText(message) : fallback
+      if (text.trim() === "") continue
       latest =
-        message.message_id === undefined
-          ? undefined
-          : { messageId: message.message_id, text: message.content }
+        message.message_id === undefined ? undefined : { messageId: message.message_id, text }
       break
     }
     if (latest === undefined) return undefined

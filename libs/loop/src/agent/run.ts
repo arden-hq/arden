@@ -87,6 +87,7 @@ import {
   turnEndingBatchRefusal,
   turnEndingContext,
   turnEndingToolRejection,
+  emitUndispatchedReset,
   validateOutputText,
   type AgentOutputOptions
 } from "./support.js"
@@ -183,7 +184,8 @@ const drainPending = async (run: Run): Promise<number> => {
   )
   if (pending.length === 0) return 0
   const valid = decodeMessages(pending)
-  if (valid.some(isConversationalInput)) run.state.inputAdmission.pending = true
+  if (valid.some(isConversationalInput))
+    [run.state.inputAdmission.pending, run.state.finalTextChecked] = [true, false]
   run.history.append(...valid)
   if (valid.some((message) => isOwnerMessage(run, message)))
     await run.emit({ _tag: "InputTaken", depth: 0, parent_id: null })
@@ -457,6 +459,7 @@ const callModel = async (run: Run, view: StepView): Promise<ModelTurnOutput> => 
           if (pending.some(isConversationalInput)) {
             state.inputAdmission.pending = true
             state.inputAdmission = { pending: false }
+            state.finalTextChecked = false
           }
           steeringInput.push(...pending)
           run.history.append(...pending)
@@ -495,7 +498,8 @@ const callModel = async (run: Run, view: StepView): Promise<ModelTurnOutput> => 
       ...(wiring.persistHost === undefined ? {} : { persistHost: wiring.persistHost }),
       ...(minter === undefined
         ? {}
-        : { mintMessageId: (kind, position) => minter(kind, { turn: turnIndex, ...position }) })
+        : { mintMessageId: (kind, position) => minter(kind, { turn: turnIndex, ...position }) }),
+      ...(wiring.config.privateAssistantText === true ? { privateAssistantText: true } : {})
     })
   } catch (cause) {
     if (isAbortError(cause) || run.signal.aborted) await streaming.settle().catch(() => undefined)
@@ -676,7 +680,7 @@ const resumeIncomplete = async (run: Run): Promise<boolean> => {
   const callsToExecute = incomplete.pendingCalls.filter((c) => !recovered.has(c.toolCall.id))
   const missingIds = new Set(incomplete.pendingCalls.map((c) => c.toolCall.id))
   const missingRaw = incomplete.rawToolCalls.filter((c) => missingIds.has(c.id))
-  const ending = turnEndingContext(run.output, incomplete.text)
+  const ending = turnEndingContext(run.output, incomplete.text, wiring.config.privateAssistantText)
   const rejection = turnEndingToolRejection(incomplete.pendingCalls, metas, ending)
   if (rejection === null && !reserveToolCalls(run, callsToExecute.length)) {
     const denial = budgetDenialResult(StopReason.MAX_TOOL_CALLS)
@@ -830,7 +834,7 @@ const runToolTurn = async (
     providerCalls: message.provider_tool_calls ?? [],
     load: (names) => wiring.toolset.load(names)
   })
-  const ending = turnEndingContext(run.output, message.content)
+  const ending = turnEndingContext(run.output, message.content, wiring.config.privateAssistantText)
   const refusal = turnEndingBatchRefusal(calls, rawCalls, view.metas, ending)
   if (refusal !== null) {
     await runTools(run, refusal.refused, refusal.refusedRaw, view.metas, {
@@ -950,14 +954,16 @@ const step = async (run: Run): Promise<boolean> => {
     turn = await callModel(run, view)
   }
   const { response } = turn
-  const { message } = response
-  const rawCalls = message.tool_calls ?? []
+  const rawCalls = response.message.tool_calls ?? []
   const undispatched = rawCalls.filter((c) => !state.streamedTools.ids.has(c.id))
   if (state.streamedTools.output.paused.length > 0) {
     await finalizePaused(run, state.step + 1, state.streamedTools.output.paused)
     return true
   }
-  if (toolCallLimitReached(run)) {
+  const hitLimit = toolCallLimitReached(run)
+  if (hitLimit || response.finish_reason === FinishReason.LENGTH)
+    await emitUndispatchedReset(run.emit, wiring.config.privateAssistantText, undispatched)
+  if (hitLimit) {
     if (rawCalls.length > 0)
       appendBudgetDenials(run.history, undispatched, StopReason.MAX_TOOL_CALLS)
     await finalize(run, state.resultText, StopReason.MAX_TOOL_CALLS, state.step)
@@ -983,7 +989,7 @@ const step = async (run: Run): Promise<boolean> => {
   }
   return rawCalls.length === 0
     ? settleTextTurn(run, view, turn, turnStart)
-    : runToolTurn(run, view, message)
+    : runToolTurn(run, view, response.message)
 }
 
 export const runLoop = async (

@@ -1,5 +1,5 @@
 export { LazyAnswerBlock } from "./answer-ui/LazyAnswerBlock";
-export { messageCopyText } from "./answer-ui/blockHost";
+export { answerBlockOwner, messageCopyText } from "./answer-ui/blockHost";
 export { AgentChatPeek } from "./components/AgentChatPeek";
 export { Chat } from "./components/Chat";
 export { InlineChart, InlineSummary } from "./components/InlineFigures";

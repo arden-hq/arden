@@ -67,6 +67,7 @@ export const TOOL_META: Record<string, ToolMeta> = {
   playbook: { verb: "Loaded a playbook", icon: "wrench" },
   notify: { verb: "Notified you", icon: "bell" },
   no_reply: { verb: "Finished without a reply", icon: "dot" },
+  send_message: { verb: "Sent a message", icon: "dot" },
   todo_update: { verb: "Updated the plan", icon: "list" },
 
   web_search: { verb: "Searched the web", icon: "globe" },
@@ -354,4 +355,9 @@ export const TOOL_GROUP_WORDS: Record<string, ToolGroupWords> = {
   drive_edit_doc: { kind: "many", many: "Edited Google Docs" }
 }
 
-export const INTERNAL_TOOLS: ReadonlySet<string> = new Set(["spawn_agent", "agent_message"])
+export const INTERNAL_TOOLS: ReadonlySet<string> = new Set([
+  "spawn_agent",
+  "agent_message",
+  "send_message",
+  "no_reply"
+])

@@ -441,6 +441,10 @@ final class ConversationModel: ObservableObject {
     }
 
     func draft(_ messageId: String, _ text: String) {
+        if text.isEmpty {
+            drafts.removeAll { $0.id == messageId }
+            return
+        }
         if conversation?.items.contains(where: { $0.id == "reply:\(messageId)" }) == true { return }
         if let index = drafts.firstIndex(where: { $0.id == messageId }) {
             drafts[index].text = text

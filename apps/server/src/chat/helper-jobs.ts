@@ -18,6 +18,10 @@ import { RunQueries } from "../persistence/runs/queries.js"
 import type { SessionNameImage } from "../persistence/sessions/model.js"
 import { SessionQueries, type SessionQueryFailure } from "../persistence/sessions/queries.js"
 import { SessionStore, type SessionStoreError } from "../persistence/sessions/store.js"
+import {
+  isPrivateTextEnvelope,
+  visibleAssistantText
+} from "../persistence/transcript/delivered-messages.js"
 import { compactAnswerBlocks, evidenceText } from "../persistence/transcript/content.js"
 import { StoredInteractionSenderSchema } from "../persistence/transcript/interaction.js"
 import type { StoredMessageEnvelope } from "../persistence/transcript/model.js"
@@ -77,7 +81,10 @@ const formatRunPurposeMessage = (
   maxChars: number
 ): string | undefined => {
   if (message.role === ROLE.assistant) {
-    const body = cutText(compactAnswerBlocks(evidenceText(message.content)).trim(), maxChars)
+    const raw = isPrivateTextEnvelope(message)
+      ? visibleAssistantText(message)
+      : evidenceText(message.content)
+    const body = cutText(compactAnswerBlocks(raw).trim(), maxChars)
     return body.length === 0 ? undefined : `Assistant:\n${body}`
   }
   const quotes = decodeReplyQuotes(message.replyTo)

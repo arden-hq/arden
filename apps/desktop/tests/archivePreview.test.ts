@@ -163,7 +163,8 @@ function assistantRow(id: string, content: string): TranscriptRow {
     replacesAnswer: false,
     beingFixed: false,
     reactionMessageId: id,
-    reactions: []
+    reactions: [],
+    singleBubble: false
   };
 }
 
@@ -375,7 +376,8 @@ test("ArchivePreview renders server-projected automation and attributed interact
         }
       ],
       automation: { kind: AUTOMATION_ROW.none },
-      reactions: []
+      reactions: [],
+      single_bubble: false
     },
     {
       message_id: "wf-turn-1",

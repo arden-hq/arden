@@ -1,6 +1,8 @@
 import {
+  decodeMessage,
   usageInputTokens,
   type AssistantMessage,
+  type ChatMessage,
   type CompletionResponse,
   type ModelProvider,
   type ModelProviderRequest,
@@ -483,13 +485,24 @@ export const makeIdleCompactor = Effect.fn("ContextCompaction.makeIdleCompactor"
           message.role !== ROLE.system ||
           snapshot.messages.some((stored) => stored.message_id === message.message_id)
       ).length
-      const terminal = snapshot.messages.at(-1)
+      const expectedToolResults = candidate.response.message.tool_calls?.length ?? 0
+      const terminalAssistant = snapshot.messages[replayCount]
+      const trailingTools = snapshot.messages.slice(replayCount + 1)
       if (
-        snapshot.messages.length !== replayCount + 1 ||
-        terminal?.role !== ROLE.assistant ||
-        terminal.content !== candidate.response.message.content
+        snapshot.messages.length !== replayCount + 1 + expectedToolResults ||
+        terminalAssistant?.role !== ROLE.assistant ||
+        terminalAssistant.content !== candidate.response.message.content ||
+        trailingTools.some((message) => message.role !== ROLE.tool)
       )
         return skip("chat changed after the request")
+      const replayedTools: Array<ChatMessage> = []
+      for (const toolMessage of trailingTools) {
+        try {
+          replayedTools.push(decodeMessage({ ...toolMessage }))
+        } catch {
+          return skip("trailing tool result cannot be replayed")
+        }
+      }
       const budget = yield* models.contextBudget({
         modelId,
         inputTokens: candidate.inputTokens,
@@ -549,7 +562,11 @@ export const makeIdleCompactor = Effect.fn("ContextCompaction.makeIdleCompactor"
               rewriteOversized: false,
               cachedRequest: {
                 ...cachedRequest,
-                messages: [...cachedRequest.messages, replayedAssistant(candidate.response.message)]
+                messages: [
+                  ...cachedRequest.messages,
+                  replayedAssistant(candidate.response.message),
+                  ...replayedTools
+                ]
               },
               cachedInputTokens: replayInputTokens,
               fallback: "none",

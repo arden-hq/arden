@@ -329,8 +329,18 @@ final class DraftReplies {
     }
 
     func read(event: [String: Any]) {
-        guard let type = event["type"] as? String,
-              let id = event["message_id"] as? String else { return }
+        guard let type = event["type"] as? String else { return }
+        if type == "model_response_reset" {
+            let ids = (event["message_ids"] as? [String]) ?? (event["message_id"] as? String).map { [$0] } ?? []
+            for id in ids {
+                texts.removeValue(forKey: id)
+                commentary.remove(id)
+                dirty.remove(id)
+                emit(id, "")
+            }
+            return
+        }
+        guard let id = event["message_id"] as? String else { return }
         switch type {
         case "TEXT_MESSAGE_START":
             if let role = event["role"] as? String, role != "assistant" { return }

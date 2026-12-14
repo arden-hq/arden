@@ -51,6 +51,7 @@ export interface AgentConfigInput extends Partial<AgentLimits> {
   readonly toolCallMiddlewares?: ReadonlyArray<ToolCallMiddleware>
   readonly policy?: RunPolicy
   readonly mintMessageId?: MessageIdMinter
+  readonly privateAssistantText?: boolean
 }
 
 export interface AgentConfig extends AgentLimits {
@@ -69,6 +70,7 @@ export interface AgentConfig extends AgentLimits {
   readonly cacheScope?: string
   readonly cacheTtl?: CacheTtl
   readonly mintMessageId?: MessageIdMinter
+  readonly privateAssistantText?: boolean
 }
 
 export interface AgentOptions {
@@ -150,7 +152,10 @@ const validateConfig = (input: AgentConfigInput): AgentConfig => {
     ...(input.serviceTier === undefined ? {} : { serviceTier: input.serviceTier }),
     ...(input.cacheScope === undefined ? {} : { cacheScope: input.cacheScope }),
     ...(input.cacheTtl === undefined ? {} : { cacheTtl: input.cacheTtl }),
-    ...(input.mintMessageId === undefined ? {} : { mintMessageId: input.mintMessageId })
+    ...(input.mintMessageId === undefined ? {} : { mintMessageId: input.mintMessageId }),
+    ...(input.privateAssistantText === undefined
+      ? {}
+      : { privateAssistantText: input.privateAssistantText })
   })
 }
 

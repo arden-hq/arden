@@ -163,6 +163,7 @@ export const TOOL_DISPLAY_BY_NAME: Readonly<Record<string, ToolDisplay>> = {
   code_mode: [{ fact: "row", value: "code" }],
   todo_update: [{ fact: "trail", value: "plan" }],
   no_reply: [{ fact: "trail", value: "hidden" }],
+  send_message: [{ fact: "trail", value: "hidden" }],
   artifact_save: [{ fact: "result", value: "saved_artifact" }],
   session_send_message: [{ fact: "result", value: "chat_sent" }],
   tool_search: [{ fact: "result", value: "tool_list" }],

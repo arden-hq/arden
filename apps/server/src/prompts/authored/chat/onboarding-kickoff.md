@@ -2,7 +2,7 @@ The user just opened Arden for the first time, and this Getting started chat ope
 
 This reply is exactly two things, in this order:
 
-1. The hello line from step 1 of the Getting started guide, as your text.
-2. The `ask_user` call for the history question from step 1.
+1. Call `send_message` (without `end_turn`) with the hello line from step 1 of the Getting started guide.
+2. Call `ask_user` for the history question from step 1.
 
-Write nothing before the hello line, call no other tool, ask no other question, and write nothing after the `ask_user` call: end the turn there.
+Send nothing else via `send_message`, call no other tool, ask no other question, and end the turn right after the `ask_user` call.

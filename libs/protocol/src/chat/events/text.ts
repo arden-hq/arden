@@ -3,12 +3,13 @@ import { Schema } from "effect"
 import { event } from "../../common/schema.js"
 import { TEXT_PHASE } from "../history-message-schema.js"
 
-export const STREAM_RECORD = { part: "part", unowned: "unowned" } as const
+export const STREAM_RECORD = { part: "part", bubble: "bubble", unowned: "unowned" } as const
 export const MESSAGE_CLOSURE = { complete: "complete", abandoned: "abandoned" } as const
 export const CONTENT_START = { unanchored: "unanchored", anchored: "anchored" } as const
 
 export const StreamRecordSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(STREAM_RECORD.part), record_id: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal(STREAM_RECORD.bubble), record_id: Schema.String }),
   Schema.Struct({ kind: Schema.Literal(STREAM_RECORD.unowned) })
 ])
 

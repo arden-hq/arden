@@ -15,6 +15,7 @@ import {
   useRoleMessage,
   useSourceFocused
 } from "@/features/chat/lib/messageShared";
+import { answerBlockOwner } from "@/features/chat/answer-ui/blockHost";
 import { AssistantProse } from "@/features/chat/components/AssistantProse";
 
 export const AssistantMessage = memo(function AssistantMessage({ id }: { id: string }) {
@@ -22,6 +23,9 @@ export const AssistantMessage = memo(function AssistantMessage({ id }: { id: str
   const sourceFocused = useSourceFocused(id);
   const streamingTurn = useStore((s) => (s.running ? s.currentTurnId : null));
   const currentSessionId = useStore((s) => s.currentSessionId);
+  const blockIndexOffset = useStore(
+    (s) => answerBlockOwner(s.messages, s.order, id).blockIndexOffset
+  );
   const continues = useStore((s) =>
     message?.turnId ? turnsContinuingWork(s.order, s.transcriptDisplay).has(message.turnId) : false
   );
@@ -33,6 +37,7 @@ export const AssistantMessage = memo(function AssistantMessage({ id }: { id: str
   );
   if (!message) return null;
   if (!stripBubbleBreaks(stripCitationMarkers(message.content)).trim()) return null;
+  const answerMessageId = message.reactionMessageId ?? id;
   return (
     <article
       className={clsx(
@@ -53,11 +58,13 @@ export const AssistantMessage = memo(function AssistantMessage({ id }: { id: str
         <WikiLinks>
           <AssistantProse
             content={message.content}
-            messageId={id}
+            messageId={answerMessageId}
+            blockIndexOffset={blockIndexOffset}
             sessionId={currentSessionId}
             streaming={isStreaming}
             beingFixed={message.beingFixed}
             splitBubbles
+            singleBubble={message.singleBubble === true}
             entryMotion={!message.suppressEntryMotion}
           />
         </WikiLinks>

@@ -54,6 +54,7 @@ export interface ModelTurnInput {
   readonly onToolCallReady?: (call: ToolCall, checkpoint: () => Promise<void>) => Promise<void>
   readonly checkpoint?: () => Promise<void>
   readonly commitOutput?: (operation: () => Promise<void>) => Promise<void>
+  readonly privateAssistantText?: boolean
 }
 
 export interface ModelTurnOutput {
@@ -197,13 +198,15 @@ export const assistantMessage = (
   streamedTextId: string | null,
   outputParts: ReadonlyArray<AssistantOutputPart>,
   starts: ReadonlyMap<string, ToolStartSnapshot>,
-  displayTitle: ToolDisplayTitle | undefined
+  displayTitle: ToolDisplayTitle | undefined,
+  privateAssistantText?: boolean
 ): AssistantMessage => {
   const { message } = response
   return {
     message_id: messageId,
     role: ROLE.assistant,
     content: message.content ?? "",
+    ...(privateAssistantText === true ? { private_text: true } : {}),
     ...(message.tool_calls === null || message.tool_calls.length === 0
       ? {}
       : {
@@ -419,6 +422,7 @@ export const runModelTurn = async (input: ModelTurnInput): Promise<ModelTurnOutp
         _tag: "ToolInputStarted",
         tool_id: toolId,
         name,
+        message_id: fragmentId,
         host: { ...(input.metas.get(name)?.host ?? {}) }
       },
       TOOL_EXECUTION.runtime
@@ -668,7 +672,8 @@ export const runModelTurn = async (input: ModelTurnInput): Promise<ModelTurnOutp
             canonical.some(isTextPart) ? fragmentId : null,
             canonical,
             toolStarts,
-            input.displayTitle
+            input.displayTitle,
+            input.privateAssistantText
           )
           input.history.append(persisted)
           persistedTexts.push(typeof persisted.content === "string" ? persisted.content : "")
@@ -786,7 +791,8 @@ export const runModelTurn = async (input: ModelTurnInput): Promise<ModelTurnOutp
         written.some(isTextPart) ? fragmentId : null,
         written,
         toolStarts,
-        input.displayTitle
+        input.displayTitle,
+        input.privateAssistantText
       ),
       stopped: true
     })
@@ -877,7 +883,8 @@ export const runModelTurn = async (input: ModelTurnInput): Promise<ModelTurnOutp
           canonicalParts.some(isTextPart) ? fragmentId : null,
           canonicalParts,
           toolStarts,
-          input.displayTitle
+          input.displayTitle,
+          input.privateAssistantText
         )
       )
     }

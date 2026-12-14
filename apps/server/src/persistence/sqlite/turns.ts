@@ -12,6 +12,11 @@ import { SessionTurnQueries, SessionTurnQueryError } from "../turns/queries.js"
 import { agentResultMessagePredicate } from "./agent-result-presentation.js"
 import { failedRunStatusList, restartCutRunSql } from "./status-sets.js"
 import { inArdenWords } from "../restart-notice.js"
+import {
+  isPrivateTextEnvelope,
+  SEND_MESSAGE_TOOL_NAME,
+  visibleAssistantText
+} from "../transcript/delivered-messages.js"
 import { type TranscriptMessageRecord, TranscriptPageQuerySchema } from "../transcript/model.js"
 import {
   type TranscriptQueries,
@@ -102,6 +107,9 @@ export const makeOwnerMessagesAfter = (
 export const conversationCallPredicate = (sql: SqlClient.SqlClient): Statement<Row> =>
   sql`(COALESCE(json_extract(call.value, '$.presentation'), '') = 'conversation')`
 
+export const hiddenChatToolPredicate = (sql: SqlClient.SqlClient): Statement<Row> =>
+  sql`(COALESCE(json_extract(call.value, '$.function.name'), json_extract(call.value, '$.name'), '') IN (${SEND_MESSAGE_TOOL_NAME}, 'no_reply'))`
+
 export const communicationToldSql = (sql: SqlClient.SqlClient): Statement<Row> =>
   sql`(json_extract(m.message_json, '$.communication') IS NOT NULL
     AND json_extract(m.message_json, '$.communication.arrival.event') IS NOT 'needs_you')`
@@ -125,7 +133,7 @@ export const conversationMessagePredicate = (sql: SqlClient.SqlClient): Statemen
 export const toolWorkCarrierMessagePredicate = (sql: SqlClient.SqlClient): Statement<Row> => sql`
   ${ownMessagePredicate(sql)} AND (m.role = ${ROLE.assistant} AND (
     COALESCE(json_array_length(m.message_json, '$.provider_tool_calls'), 0) > 0
-    OR EXISTS (SELECT 1 FROM json_each(m.message_json, '$.tool_calls') AS call WHERE NOT ${conversationCallPredicate(sql)})
+    OR EXISTS (SELECT 1 FROM json_each(m.message_json, '$.tool_calls') AS call WHERE NOT ${conversationCallPredicate(sql)} AND NOT ${hiddenChatToolPredicate(sql)})
   ))`
 
 export const workCarrierMessagePredicate = (sql: SqlClient.SqlClient): Statement<Row> => sql`
@@ -133,7 +141,7 @@ export const workCarrierMessagePredicate = (sql: SqlClient.SqlClient): Statement
     m.role = ${ROLE.assistant} AND json_extract(m.message_json, '$.superseded') IS NULL AND (
       length(trim(COALESCE(json_extract(m.message_json, '$.reasoning_content'), ''))) > 0
       OR COALESCE(json_array_length(m.message_json, '$.provider_tool_calls'), 0) > 0
-      OR EXISTS (SELECT 1 FROM json_each(m.message_json, '$.tool_calls') AS call WHERE NOT ${conversationCallPredicate(sql)})
+      OR EXISTS (SELECT 1 FROM json_each(m.message_json, '$.tool_calls') AS call WHERE NOT ${conversationCallPredicate(sql)} AND NOT ${hiddenChatToolPredicate(sql)})
       OR EXISTS (SELECT 1 FROM json_each(m.message_json, '$.output_parts') AS part WHERE json_extract(part.value, '$.type') = 'reasoning')
     )
   )`
@@ -203,16 +211,27 @@ export const messageQuote = Effect.fn("MessageQuote.read")(function* (
 ) {
   const [row] = yield* sql<{
     readonly role: string
+    readonly message_json: string
     readonly content: string | null
     readonly content_type: string | null
-  }>`SELECT role, json_extract(message_json, '$.content') AS content,
-      json_type(message_json, '$.content') AS content_type
+    readonly private_text: number | null
+  }>`SELECT role, message_json, json_extract(message_json, '$.content') AS content,
+      json_type(message_json, '$.content') AS content_type,
+      json_extract(message_json, '$.private_text') AS private_text
     FROM session_messages WHERE session_id = ${where.sessionId} AND message_id = ${where.messageId}`
-  if (row === undefined || row.content === null) return undefined
+  if (row === undefined) return undefined
   if (row.role !== ROLE.user && row.role !== ROLE.assistant) return undefined
-  const text = userContent(
-    row.content_type === "array" ? parseJsonText(row.content) : row.content
-  ).text
+  let text: string
+  if (row.role === ROLE.assistant && row.private_text === 1) {
+    const parsed = parseJsonText(row.message_json)
+    text =
+      typeof parsed === "object" && parsed !== null && isPrivateTextEnvelope(parsed)
+        ? visibleAssistantText(parsed)
+        : ""
+  } else {
+    if (row.content === null) return undefined
+    text = userContent(row.content_type === "array" ? parseJsonText(row.content) : row.content).text
+  }
   if (text === "") return undefined
   return {
     messageId: where.messageId,

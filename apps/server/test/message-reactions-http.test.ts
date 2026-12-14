@@ -56,6 +56,7 @@ import { describe, expect, it } from "vitest"
 import { projectHistoryTranscript } from "../src/chat/transcript-history.js"
 import { startServer, type ServerHandle } from "../src/index.js"
 import type { ModelHost } from "../src/models/host.js"
+import { SEND_MESSAGE_TOOL_NAME } from "../src/persistence/transcript/delivered-messages.js"
 import { transcriptSearchText } from "../src/persistence/transcript/search-text.js"
 import { messageInput, receiptRunId } from "./fixtures/chat-requests.js"
 import { newChat } from "./fixtures/new-chat.js"
@@ -128,11 +129,23 @@ describe("Message reaction HTTP routes and history (D3, D4)", () => {
                   _tag: "Completed",
                   message: {
                     role: ROLE.assistant,
-                    content: "Here is your answer.",
-                    tool_calls: null,
+                    content: null,
+                    tool_calls: [
+                      {
+                        id: "call-send-1",
+                        type: "function",
+                        function: {
+                          name: SEND_MESSAGE_TOOL_NAME,
+                          arguments: JSON.stringify({
+                            text: "Here is your answer.",
+                            end_turn: true
+                          })
+                        }
+                      }
+                    ],
                     reasoning_content: null
                   },
-                  finish_reason: "stop",
+                  finish_reason: "tool_calls",
                   usage: { prompt_tokens: 4, completion_tokens: 3 },
                   model: request.model
                 }

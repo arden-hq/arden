@@ -406,7 +406,8 @@ export const TranscriptAssistantRowSchema = Schema.Struct({
   replacesAnswer: Schema.Boolean,
   beingFixed: Schema.Boolean,
   reactionMessageId: NullableString,
-  reactions: Schema.Array(MessageReactionSchema)
+  reactions: Schema.Array(MessageReactionSchema),
+  singleBubble: Schema.Boolean
 })
 export type TranscriptAssistantRow = typeof TranscriptAssistantRowSchema.Type
 

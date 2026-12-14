@@ -13,6 +13,7 @@ import {
   addToMessage,
   composer,
   editMessage,
+  answerBlockOwner,
   messageCopyText,
   replyToMessage,
   replyToSelection,
@@ -150,8 +151,16 @@ const chatMessage: NativeMenuResolver = (target) => {
     {
       id: "copy-message",
       label: "Copy message",
-      run: () =>
-        void messageCopyText(useStore.getState().currentSessionId, id, message.content).then(copy)
+      run: () => {
+        const state = useStore.getState();
+        const owner = answerBlockOwner(state.messages, state.order, id);
+        void messageCopyText(
+          state.currentSessionId,
+          owner.messageId,
+          message.content,
+          owner.blockIndexOffset
+        ).then(copy);
+      }
     },
     ...(prose
       ? [

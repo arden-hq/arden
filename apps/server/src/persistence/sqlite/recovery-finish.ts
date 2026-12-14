@@ -7,6 +7,8 @@ import type { RunEnding } from "./tool-terminal.js"
 import type { ChatProjectionEvent } from "@arden-hq/protocol"
 import type { ChatRunErrorCode } from "@arden-hq/protocol/chat"
 import { journalRecordsSql } from "@arden-hq/journal/effect"
+import { isRecord } from "@arden-hq/std/json"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
 import type { ChatEventStore } from "../events/store.js"
@@ -18,9 +20,15 @@ import {
   type StoredMessageEnvelope,
   visibleMessageCount
 } from "../transcript/model.js"
+import { isPrivateTextEnvelope, visibleAssistantText } from "../transcript/delivered-messages.js"
 import { transcriptSearchText } from "../transcript/search-text.js"
 import { announceAnswers } from "./chat-queue.js"
-import { assistantTextStart, hasResumableTail, releaseKeyMessageCopies } from "./chat-transcript.js"
+import {
+  assistantTextStart,
+  hasResumableTail,
+  markDeliveredMessagesInTransaction,
+  releaseKeyMessageCopies
+} from "./chat-transcript.js"
 import { decodeJson, encodeJson } from "./json.js"
 import { turnRecencySql } from "./session-rows.js"
 import { activeRunStatusList } from "./status-sets.js"
@@ -69,8 +77,14 @@ export const settledToolStatus: Record<
   cancel: "cancelled"
 }
 
-const replyText = (reply: StoredMessageEnvelope): string =>
-  typeof reply.content === "string" ? reply.content : ""
+const replyText = (reply: StoredMessageEnvelope): string => {
+  if (reply.role === ROLE.tool) {
+    const delivered = reply["delivered_message"]
+    return isRecord(delivered) && typeof delivered["text"] === "string" ? delivered["text"] : ""
+  }
+  if (isPrivateTextEnvelope(reply)) return visibleAssistantText(reply)
+  return typeof reply.content === "string" ? reply.content : ""
+}
 
 export const terminalEvent = (
   outcome: RecoveredSettlement,
@@ -202,6 +216,7 @@ export const appendRecoveredMessagesInTransaction = Effect.fn(
     `
     sequence += 1
   }
+  yield* markDeliveredMessagesInTransaction(sql, run.session_id, stamped, "finish")
   yield* sql`
     UPDATE sessions
     SET active_message_count = active_message_count + ${stamped.length},

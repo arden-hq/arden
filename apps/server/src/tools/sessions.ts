@@ -15,6 +15,10 @@ import {
 } from "../persistence/sessions/store.js"
 import type { SessionToolEvidencePage } from "../persistence/sessions/tool-evidence.js"
 import { SummaryStore, type ChatSummary } from "../persistence/summaries/store.js"
+import {
+  isPrivateTextEnvelope,
+  visibleAssistantText
+} from "../persistence/transcript/delivered-messages.js"
 import { eventRowText } from "../persistence/transcript/chat-events.js"
 import {
   authoredText,
@@ -217,7 +221,12 @@ const rowRole = (record: TranscriptMessageRecord): string => {
 
 const messageText = (record: TranscriptMessageRecord): string =>
   (
-    eventRowText(record.envelope) ?? compactAnswerBlocks(evidenceText(record.envelope.content))
+    eventRowText(record.envelope) ??
+    compactAnswerBlocks(
+      isPrivateTextEnvelope(record.envelope)
+        ? visibleAssistantText(record.envelope)
+        : evidenceText(record.envelope.content)
+    )
   ).trim()
 
 const formatMessage = (
@@ -256,7 +265,13 @@ const readSource = (
       author !== MESSAGE_AUTHOR.agent &&
       author !== MESSAGE_AUTHOR.copy
     if (!humanWritten && record.role !== ROLE.assistant) return []
-    const quoted = passage(compactAnswerBlocks(authoredText(record.envelope.content)))
+    const quoted = passage(
+      compactAnswerBlocks(
+        isPrivateTextEnvelope(record.envelope)
+          ? visibleAssistantText(record.envelope)
+          : authoredText(record.envelope.content)
+      )
+    )
     return quoted !== undefined && quoted.length >= 40 ? [{ record, text: quoted }] : []
   })
   const centred =

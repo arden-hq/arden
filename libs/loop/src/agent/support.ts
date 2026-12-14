@@ -8,6 +8,7 @@ import {
   STRUCTURED_OUTPUT_SUPPORT,
   TOOL_SEARCH_MODE,
   callEndsTurn,
+  type AgentEvent,
   type CanonicalHistoryStep,
   type ChatMessage,
   type CompletionResponse,
@@ -227,10 +228,11 @@ interface TurnEndingContext {
 
 export const turnEndingContext = (
   output: AgentOutputOptions | undefined,
-  text: string | null
+  text: string | null,
+  privateAssistantText = false
 ): TurnEndingContext => ({
   structuredOutput: output !== undefined,
-  visibleText: (text ?? "").trim().length > 0
+  visibleText: !privateAssistantText && (text ?? "").trim().length > 0
 })
 
 const turnEndingRefusal = (content: string, preview: string): ToolResult => ({
@@ -247,7 +249,13 @@ export const turnEndingToolRejection = (
 ): ToolResult | null => {
   const ending = calls.filter((call) => callEndsTurn(metas.get(call.name), call.args))
   if (ending.length === 0) return null
-  if (calls.length > 1)
+  const allSameToolEndingLast =
+    ending.length === 1 &&
+    calls[calls.length - 1] === ending[0] &&
+    ending[0] !== undefined &&
+    metas.get(ending[0].name)?.batch_ends_turn === true &&
+    calls.every((call) => call.name === ending[0]?.name)
+  if (calls.length > 1 && !allSameToolEndingLast)
     return turnEndingRefusal(
       "Not run: a turn-ending tool must be the only call in its step. " +
         "Call it again by itself once the other work is done and its results are in.",
@@ -300,10 +308,27 @@ export const terminalCompletionText = (
   completions: ReadonlyArray<ToolCompleted>,
   metas: ReadonlyMap<string, ToolMeta>
 ): string | undefined => {
+  if (completions.some((event) => event.is_error)) return undefined
   const terminal = completions.find((event) => event.ends_turn && !event.is_error)
   if (terminal === undefined) return undefined
   if (metas.get(terminal.name)?.ends_turn_text === ENDS_TURN_TEXT.none) return ""
   return terminal.result.trim() || terminal.preview.trim() || undefined
+}
+
+export const emitUndispatchedReset = async (
+  emit: (event: AgentEvent) => Promise<void>,
+  privateAssistantText: boolean | undefined,
+  undispatched: ReadonlyArray<ToolCall>
+): Promise<void> => {
+  if (privateAssistantText === true && undispatched.length > 0) {
+    await emit({
+      _tag: "ModelResponseReset",
+      depth: 0,
+      parent_id: null,
+      message_ids: [],
+      tool_call_ids: undispatched.map((c) => c.id)
+    })
+  }
 }
 
 export const budgetDenialResult = (reason: StopReason): Required<ToolResult> =>

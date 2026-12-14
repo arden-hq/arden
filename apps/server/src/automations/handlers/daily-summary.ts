@@ -11,6 +11,10 @@ import type {
   DayItem,
   DayTaskEvent
 } from "../../persistence/automations/day-activity.js"
+import {
+  isPrivateTextEnvelope,
+  visibleAssistantText
+} from "../../persistence/transcript/delivered-messages.js"
 import { isPostMessage } from "../../persistence/transcript/model.js"
 import { ownerText } from "../../persistence/transcript/owner-words.js"
 import { DAILY_SUMMARY_AUTOMATION_ID } from "../../persistence/automations/model.js"
@@ -289,13 +293,17 @@ export const makeDailySummaryRunner = (
             if (record.role === ROLE.tool) continue
             if (isPostMessage(record.envelope)) continue
             if (time < startMs) continue
-            const text =
-              record.envelope.question_answer !== undefined
-                ? ownerText(record.envelope)
-                : extractContentText(record.envelope.content, {
-                    separator: "\n",
-                    textBlocksOnly: true
-                  })
+            let text: string
+            if (record.envelope.question_answer !== undefined) {
+              text = ownerText(record.envelope)
+            } else if (isPrivateTextEnvelope(record.envelope)) {
+              text = visibleAssistantText(record.envelope)
+            } else {
+              text = extractContentText(record.envelope.content, {
+                separator: "\n",
+                textBlocksOnly: true
+              })
+            }
             if (text.trim().length === 0) continue
             const href = chatHref({ publicRef: session.publicRef })
             found.push({

@@ -38,8 +38,13 @@ import {
   recoveredSqlitePersistenceLayer,
   type SqlitePersistenceOptions
 } from "../runtime/persistence-layer.js"
+import { SEND_MESSAGE_TOOL_NAME } from "../persistence/transcript/delivered-messages.js"
 import { RegistryWorkflowHost, ServerToolRegistry } from "../tools/registry.js"
-import type { InvalidToolProfileError } from "../tools/tool-profile.js"
+import {
+  TOOL_PROFILE,
+  toolAllowedByProfile,
+  type InvalidToolProfileError
+} from "../tools/tool-profile.js"
 import { ManagedOutputs } from "../artifacts/managed-output/managed-output.js"
 import { wikiLayer } from "../wiki/service.js"
 import { automationWikiChangeSinkLayer } from "../automations/wiki-change-sink.js"
@@ -261,11 +266,23 @@ const composeServer = (
         acknowledgeArrival: (arrival: { readonly sessionId: string; readonly clientId: string }) =>
           acknowledgeTerminalNotice(terminalsFile(root.dir), arrival.sessionId, arrival.clientId),
         userFacing: config.userFacing,
+        explicitMessagingEnabled:
+          config.toolProfile.kind === TOOL_PROFILE.all ||
+          toolAllowedByProfile(config.toolProfile, {
+            name: SEND_MESSAGE_TOOL_NAME,
+            source: "_chat",
+            internalCatalog: false
+          }),
         onInteractiveReplyComplete: (sessionId: string) => {
           compaction.idle.queue.promoteAfterReply(sessionId)
         }
       }
-      if (options.runner !== undefined) return ChatMessage.layer({ runner: options.runner }, boot)
+      if (options.runner !== undefined) {
+        return ChatMessage.layer(
+          { runner: options.runner },
+          { ...boot, explicitMessagingEnabled: false }
+        )
+      }
       return ChatMessage.layer(
         {
           runnerFor: yield* makeBuiltInChatRunners({

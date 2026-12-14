@@ -53,6 +53,8 @@ export const StoredMessageEnvelopeSchema = S.StructWithRest(
     applied_at: Opt(StoredTimestampSchema),
     superseded: Opt(S.Literal(true)),
     stopped: Opt(S.Literal(true)),
+    private_text: Opt(S.Literal(true)),
+    delivered_call_ids: Opt(UniqueIds),
     post: Opt(StoredPostOriginSchema)
   }),
   [S.Record(S.String, S.Json)]

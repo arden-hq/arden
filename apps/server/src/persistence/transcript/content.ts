@@ -3,6 +3,7 @@ import { CONTENT_BLOCK_TYPE } from "@arden-hq/loop"
 import { answerBlockTitle, replaceAnswerBlocks } from "@arden-hq/protocol/chat"
 import { cutText } from "@arden-hq/std/text"
 import { Option, Predicate, Schema } from "effect"
+import { isPrivateTextEnvelope, visibleAssistantText } from "./delivered-messages.js"
 import { isWrittenByPerson, type StoredMessageEnvelope } from "./model.js"
 import { ownerText } from "./owner-words.js"
 
@@ -115,8 +116,7 @@ export const compactAnswerBlocks = (markdown: string): string =>
 
 export const capturedText = (m: StoredMessageEnvelope): string | null => {
   if (m.superseded === true) return null
-  const text = (
-    m.question_answer === undefined ? compactAnswerBlocks(authoredText(m.content)) : ownerText(m)
-  ).trim()
+  const raw = isPrivateTextEnvelope(m) ? visibleAssistantText(m) : authoredText(m.content)
+  const text = (m.question_answer === undefined ? compactAnswerBlocks(raw) : ownerText(m)).trim()
   return text.length === 0 ? null : text
 }

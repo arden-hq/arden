@@ -39,6 +39,7 @@ export interface ToolResultOutput {
   readonly preview?: string
   readonly data?: Readonly<Record<string, unknown>>
   readonly host?: Readonly<Record<string, unknown>>
+  readonly message_extras?: Readonly<Record<string, unknown>>
   readonly model_content?: ReadonlyArray<ModelContentBlock>
 }
 
@@ -61,6 +62,7 @@ export interface LoopToolMetadata {
   readonly input_sources?: ReadonlyArray<ToolInputSource>
   readonly ends_turn?: EndsTurn
   readonly ends_turn_text?: EndsTurnText
+  readonly batch_ends_turn?: boolean
   readonly approval?: ToolApprovalPolicy
 }
 
@@ -238,6 +240,7 @@ export const createTool = <
     ...(definition.metadata.ends_turn_text === undefined
       ? {}
       : { ends_turn_text: definition.metadata.ends_turn_text }),
+    ...(definition.metadata.batch_ends_turn === true ? { batch_ends_turn: true } : {}),
     deferred: definition.metadata.deferred ?? false,
     ...(definition.metadata.group === undefined ? {} : { group: definition.metadata.group }),
     ...(definition.metadata.input_sources === undefined
@@ -321,6 +324,7 @@ export const createTool = <
             preview: value.preview ?? value.result,
             ...(value.data === undefined ? {} : { data: value.data }),
             ...(value.host === undefined ? {} : { host: value.host }),
+            ...(value.message_extras === undefined ? {} : { message_extras: value.message_extras }),
             ...(value.model_content === undefined ? {} : { model_content: value.model_content })
           })
         }

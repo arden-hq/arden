@@ -77,6 +77,7 @@ export interface LoopChatRunnerOptions {
         readonly runId: string
         readonly approvalMode: ChatRunnerInput["approvalMode"]
         readonly automationId: AutomationId | null
+        readonly explicitMessaging: boolean
         readonly executeTool: ChatRunnerInput["tools"]["execute"]
         readonly executeDetachedTool: ChatRunnerInput["tools"]["executeDetached"]
         readonly spawnAgent: ChatRunnerInput["tools"]["spawnAgent"]

@@ -13,6 +13,7 @@ import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { startServer, type ServerHandle } from "../src/index.js"
 import type { ModelHost } from "../src/models/host.js"
+import { SEND_MESSAGE_TOOL_NAME } from "../src/persistence/transcript/delivered-messages.js"
 
 const headers = { "content-type": "application/json" }
 const MODEL = "fixture/gpt-test"
@@ -94,7 +95,7 @@ const consumed = async (wire: Wire): Promise<void> => {
 
 const usage = { input_tokens: 12, input_tokens_details: { cached_tokens: 0 }, output_tokens: 3 }
 
-const answer = (wire: Wire, text: string): void => {
+const plainAnswer = (wire: Wire, text: string): void => {
   wire.send({ type: "response.output_text.delta", output_index: 0, delta: text })
   wire.send({
     type: "response.completed",
@@ -109,6 +110,48 @@ const answer = (wire: Wire, text: string): void => {
           status: "completed"
         }
       ],
+      usage
+    }
+  })
+  wire.end()
+}
+
+let sendCallSeq = 0
+
+const answer = (wire: Wire, text: string, outputIndex = 0): void => {
+  sendCallSeq += 1
+  const args = JSON.stringify({ text, end_turn: true })
+  const item = {
+    type: "function_call",
+    id: `fc-send-${sendCallSeq}`,
+    call_id: `call-send-${sendCallSeq}`,
+    name: SEND_MESSAGE_TOOL_NAME,
+    arguments: args,
+    status: "completed"
+  }
+  wire.send({
+    type: "response.output_item.added",
+    output_index: outputIndex,
+    item: { ...item, arguments: "", status: "in_progress" }
+  })
+  wire.send({
+    type: "response.function_call_arguments.delta",
+    output_index: outputIndex,
+    item_id: item.id,
+    delta: args
+  })
+  wire.send({
+    type: "response.function_call_arguments.done",
+    output_index: outputIndex,
+    item_id: item.id,
+    arguments: args
+  })
+  wire.send({ type: "response.output_item.done", output_index: outputIndex, item })
+  wire.send({
+    type: "response.completed",
+    response: {
+      id: `resp-send-${sendCallSeq}`,
+      output: [item],
       usage
     }
   })
@@ -130,7 +173,7 @@ const rig = (pick: (exchange: Exchange, index: number) => Script) => {
       body: JSON.parse(text) as Readonly<Record<string, unknown>>,
       signal: init?.signal ?? undefined
     }
-    if (!isOwnChatTurn(exchange.body)) return sse((wire) => answer(wire, "ok"), exchange)
+    if (!isOwnChatTurn(exchange.body)) return sse((wire) => plainAnswer(wire, "ok"), exchange)
     exchanges.push(exchange)
     return sse(pick(exchange, exchanges.length - 1), exchange)
   }
@@ -396,7 +439,7 @@ describe("a chat turn over the OpenAI SDK transport", () => {
       await chat.settled(runId, "cancelled")
       await expect.poll(() => closed, { timeout: 5_000 }).toBe(true)
 
-      expect(assistantTexts(await chat.history())).toEqual(["Long"])
+      expect(assistantTexts(await chat.history())).toEqual([])
 
       const next = receiptRunId(await chat.send("Again"))
       await chat.settled(next, "completed")
@@ -456,7 +499,7 @@ describe("a chat turn over the OpenAI SDK transport", () => {
       await begun
       expect((await chat.cancel(runId)).ok).toBe(true)
       await chat.settled(runId, "cancelled")
-      expect(assistantTexts(await chat.history())).toEqual(["Let me look"])
+      expect(assistantTexts(await chat.history())).toEqual([])
 
       await chat.settled(receiptRunId(await chat.send("Again")), "completed")
       const again = model.exchanges.at(-1)
@@ -562,7 +605,7 @@ describe("a chat turn over the OpenAI SDK transport", () => {
       const model = rig((exchange) => {
         const text = inputText(exchange)
         if (text.includes("child-brief") && !text.includes("function_call"))
-          return (wire) => answer(wire, "Child finished.")
+          return (wire) => plainAnswer(wire, "Child finished.")
         const childRef = /Started independent research agent \[([^\]]+)\]/.exec(text)?.[1]
         if (childRef !== undefined && !text.includes("call-inspect")) return inspect(childRef)
         if (text.includes("function_call_output")) return (wire) => answer(wire, "Parent noted.")
@@ -617,14 +660,14 @@ describe("a chat turn over the OpenAI SDK transport", () => {
               status: "completed"
             }
             const said = {
-              type: "message",
-              id: "msg-1",
-              role: "assistant",
-              status: "completed",
-              content: [{ type: "output_text", text: "Running it.", annotations: [] }]
+              type: "function_call",
+              id: "fc-say-sleep",
+              call_id: "call-say-sleep",
+              name: SEND_MESSAGE_TOOL_NAME,
+              arguments: JSON.stringify({ text: "Running it." }),
+              status: "completed"
             }
             wire.send({ type: "response.output_item.added", output_index: 0, item: said })
-            wire.send({ type: "response.output_text.delta", output_index: 0, delta: "Running it." })
             wire.send({ type: "response.output_item.done", output_index: 0, item: said })
             wire.send({ type: "response.output_item.added", output_index: 1, item })
             wire.send({ type: "response.output_item.done", output_index: 1, item })
@@ -795,7 +838,7 @@ describe("a chat turn over the OpenAI SDK transport", () => {
           : (wire) => {
               wire.send({ type: "response.output_text.delta", output_index: 0, delta: "Fir" })
               streaming()
-              void held.then(() => answer(wire, "First."))
+              void held.then(() => answer(wire, "First.", 1))
             }
       )
       const chat = await started(model.provider)

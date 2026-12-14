@@ -1,5 +1,3 @@
-import { checkAnswerBlock, type BlockIssue, type CheckOptions } from "@arden-hq/answer-ui/check"
-import { ANSWER_UI_FENCE } from "@arden-hq/answer-ui/fence"
 import {
   CACHE_TTL,
   CANONICAL_HISTORY_RESULT,
@@ -17,17 +15,25 @@ import {
   type ChatMessage,
   type MessageIdMinter,
   type ModelProvider,
+  type ModelRequest,
   type ModelRequestProjection,
   type ToolCallRequest,
   type ToolMeta,
   type ToolResult,
   type Toolset
 } from "@arden-hq/loop"
-import { CHAT_SENT_FROM, answerBlockBodies, answerBlockFences } from "@arden-hq/protocol/chat"
+import { CHAT_SENT_FROM } from "@arden-hq/protocol/chat"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { ladderDelayMs } from "@arden-hq/std/retry"
 import { randomUUID } from "node:crypto"
 import { Option, Schema } from "effect"
+import { answerBlockCorrection, seenToolResult } from "../lib/answer-block-check.js"
+import {
+  completedQuestionInTurn,
+  deliveredRunText,
+  messagesSinceLastUserMessage,
+  SEND_MESSAGE_TOOL_NAME
+} from "../persistence/transcript/delivered-messages.js"
 import type { LocalInstructionManifestEntry } from "../context/local-instructions.js"
 import {
   isRuntimeContextSource,
@@ -127,66 +133,6 @@ const labelToolResults = (messages: ReadonlyArray<ChatMessage>): ReadonlyArray<C
       ? { ...message, content: `[call id: ${message.tool_call_id}]\n${message.content}` }
       : message
   })
-
-const seenToolResult = (
-  messages: ReadonlyArray<ChatMessage>,
-  toolCallId: string
-): string | undefined => {
-  for (let index = messages.length - 1; index >= 0; index--) {
-    const message = messages[index]
-    if (
-      message !== undefined &&
-      message.role === ROLE.tool &&
-      message.tool_call_id === toolCallId &&
-      message.async_tool_launch === undefined
-    )
-      return message.content
-  }
-  return undefined
-}
-
-const MAX_LISTED_ISSUES = 12
-
-const issueLine = (block: number | undefined, issue: BlockIssue): string => {
-  const where = [
-    ...(block === undefined ? [] : [`Block ${block}`]),
-    ...(issue.line === undefined ? [] : [`line ${issue.line}`])
-  ].join(", ")
-  return where.length === 0
-    ? issue.message
-    : `${where.charAt(0).toUpperCase()}${where.slice(1)}: ${issue.message}`
-}
-
-const answerBlockCorrection = (
-  text: string,
-  toolResult?: CheckOptions["toolResult"]
-): string | undefined => {
-  const blocks = answerBlockBodies(text)
-  const fences = answerBlockFences(text)
-  const problems = [
-    ...fences.flatMap((fence, index) =>
-      fence.nested
-        ? [
-            `${fences.length > 1 ? `Block ${index + 1}` : "The block"} is inside a list item or a quote. Write it at the top level of the answer, between paragraphs, and put the list or quote text beside it.`
-          ]
-        : []
-    ),
-    ...blocks.flatMap((body, index) =>
-      checkAnswerBlock(body, toolResult === undefined ? {} : { toolResult }).map((issue) =>
-        issueLine(blocks.length > 1 ? index + 1 : undefined, issue)
-      )
-    )
-  ]
-  if (problems.length === 0) return undefined
-  const listed = problems.slice(0, MAX_LISTED_ISSUES)
-  const more = problems.length - listed.length
-  return [
-    `Your answer has \`${ANSWER_UI_FENCE}\` ${blocks.length > 1 ? "blocks" : "a block"} that will not draw as written; the broken parts are dropped:`,
-    ...listed.map((problem) => `- ${problem}`),
-    ...(more > 0 ? [`- …and ${more} more.`] : []),
-    "Write your whole final answer again with these fixed. Keep everything else as it was, and do not mention the fix."
-  ].join("\n")
-}
 
 const observeModelRequests =
   (
@@ -396,7 +342,7 @@ const makeGlobalInstructionsStep = ({
 }
 
 const makeStepLimitStep =
-  (input: ChatRunnerInput, maxSteps: number): CanonicalHistoryStep =>
+  (input: ChatRunnerInput, maxSteps: number, explicitMessaging: boolean): CanonicalHistoryStep =>
   (context) => {
     const remaining = maxSteps - context.step
     const saveThreshold = Math.ceil(maxSteps * 0.05)
@@ -405,7 +351,9 @@ const makeStepLimitStep =
     let note = ""
     if (remaining <= 1) {
       stage = "final"
-      note = `This is the last step of this run's ${maxSteps}-step limit. Tools are off for this step. Write your final reply now: what is done, what is left, where your work is saved.`
+      note = explicitMessaging
+        ? `This is the last step of this run's ${maxSteps}-step limit. Only \`${SEND_MESSAGE_TOOL_NAME}\` is available on this step. Call \`${SEND_MESSAGE_TOOL_NAME}\` with \`end_turn: true\` now: what is done, what is left, where your work is saved.`
+        : `This is the last step of this run's ${maxSteps}-step limit. Tools are off for this step. Write your final reply now: what is done, what is left, where your work is saved.`
     } else if (remaining <= saveThreshold) {
       stage = "save"
       note = `${saveThreshold} or fewer steps remain of this run's ${maxSteps}-step limit. Save your progress now (files, Task notes), then write your report.`
@@ -419,7 +367,9 @@ const makeStepLimitStep =
       source: DEVELOPER_CONTEXT_SOURCE.stepLimit,
       content: note
     })
-    return stage === "final" ? { ...update, toolChoice: ToolChoice.NONE } : update
+    return stage === "final" && !explicitMessaging
+      ? { ...update, toolChoice: ToolChoice.NONE }
+      : update
   }
 
 const makeTodoReminderStep =
@@ -620,6 +570,12 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
       if (result.host?.["not_run"] === DIRECTION_REVIEW_HOST.not_run) directionReviews += 1
       return result
     }
+    const output = await config.output?.(input)
+    const explicitMessaging =
+      input.explicitMessaging === true &&
+      input.automationId === null &&
+      input.outputSchema === null &&
+      output === undefined
     const sourceToolset =
       typeof config.toolset === "function"
         ? await config.toolset({
@@ -627,6 +583,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
             runId: input.runId,
             approvalMode: input.approvalMode,
             automationId: input.automationId,
+            explicitMessaging,
             executeTool: (request, operation, options) =>
               input.tools.execute(request, operation, options).then(counted),
             executeDetachedTool: input.tools.executeDetached,
@@ -648,7 +605,6 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
       .map(({ meta }) => meta)
       .filter((meta) => meta.hosted !== true || capabilities.hostedTools.includes(meta.name))
     const toolNames = new Set(availableTools.map((meta) => meta.name))
-    const output = await config.output?.(input)
     const liveChat = input.interactiveChat === true
     const interactive =
       liveChat && input.automationId === null && input.outputSchema === null && output === undefined
@@ -743,6 +699,11 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
       output === undefined &&
       input.automationId === null &&
       isInteractiveTurnTrigger(input.messages)
+    const priorTurnIds = new Set(
+      input.messages
+        .filter((message) => message.turn_id !== input.turnId)
+        .flatMap((message) => (typeof message.message_id === "string" ? [message.message_id] : []))
+    )
     const agent = makeAgent(
       {
         ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
@@ -750,6 +711,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
         model: input.model,
         cacheScope: input.treeRootSessionId,
         ...(liveChat ? { cacheTtl: CACHE_TTL.long } : {}),
+        ...(explicitMessaging ? { privateAssistantText: true } : {}),
         prepareCanonicalHistory: [
           async () => {
             await meter.admit()
@@ -802,7 +764,9 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
                   () => directionReviews
                 )
               ]),
-          ...(maxSteps === undefined ? [] : [makeStepLimitStep(input, maxSteps)]),
+          ...(maxSteps === undefined
+            ? []
+            : [makeStepLimitStep(input, maxSteps, explicitMessaging)]),
           tokenBudgetStep,
           ...(localTime === undefined ? [] : [makeLocalTimeStep(localTime, input)]),
           ...(todoReminder === undefined ? [] : [makeTodoReminderStep(todoReminder, input)]),
@@ -813,6 +777,18 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
           (request) => ({ ...request, messages: hoistInitialStaticContext(request.messages) }),
           (request) => ({ ...request, messages: labelToolResults(request.messages) }),
           makeToolHistoryRepairProjection(config.onOrphanToolOutputs, input),
+          ...(explicitMessaging && maxSteps !== undefined
+            ? [
+                (request: ModelRequest) =>
+                  maxSteps - request.step <= 1
+                    ? {
+                        ...request,
+                        tools: request.tools.filter((tool) => tool.name === SEND_MESSAGE_TOOL_NAME),
+                        deferredTools: []
+                      }
+                    : request
+              ]
+            : []),
           ...(config.config?.projectModelRequest ?? []),
           (request) => {
             meter.endPreparation(true)
@@ -896,10 +872,29 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
             !("sent_from" in message && message.sent_from === CHAT_SENT_FROM.cli),
           holdBackgroundCalls: (calls) => input.tools.holdBackground(calls),
           claimBackgroundCalls: (toolCallIds) => input.tools.claimBackground(toolCallIds),
-          ...(answerFixInHistory(input.messages, new Set(input.mintedMessageIds)).length > 0
+          ...(!explicitMessaging &&
+          answerFixInHistory(input.messages, new Set(input.mintedMessageIds)).length > 0
             ? {}
             : {
                 checkFinalText: (text: string) => {
+                  if (explicitMessaging) {
+                    const turnMessages = messagesSinceLastUserMessage(
+                      seenMessages.filter(
+                        (message) =>
+                          typeof message.message_id !== "string" ||
+                          !priorTurnIds.has(message.message_id)
+                      )
+                    )
+                    if (
+                      deliveredRunText(turnMessages).length > 0 ||
+                      completedQuestionInTurn(turnMessages)
+                    )
+                      return undefined
+                    if (needsReply || text.trim().length > 0) {
+                      return `Your plain text is private and was not shown to the user. Call \`${SEND_MESSAGE_TOOL_NAME}\` with your reply (set \`end_turn: true\` if you are done), or call \`no_reply\` if no reply is needed.`
+                    }
+                    return undefined
+                  }
                   if (text.length === 0) {
                     return needsReply
                       ? "Your previous message had no final answer. Respond directly using the results you already have. Do not repeat completed actions."

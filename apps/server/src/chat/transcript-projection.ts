@@ -789,7 +789,8 @@ export function projectMessagesToRows(
         replacesAnswer: false,
         beingFixed: false,
         reactionMessageId: sourceMessageId,
-        reactions: holdsReactions ? msg.reactions : []
+        reactions: holdsReactions ? msg.reactions : [],
+        singleBubble: msg.single_bubble
       })
     }
     const appendToolCall = (call: HistoryToolCall, sourcePartIndex: number | null) => {

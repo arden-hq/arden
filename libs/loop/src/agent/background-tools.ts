@@ -2,8 +2,8 @@ import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { after, type Timer } from "@arden-hq/std/timer"
 import { raceAbort } from "../abort.js"
 import {
+  callEndsTurn,
   DELIVERY_MODE,
-  mayEndTurn,
   type ChatMessage,
   type DeliveryMode,
   type HeldToolCall,
@@ -317,14 +317,15 @@ export class StreamingTools {
   async start(raw: ToolCall, checkpoint: () => Promise<void>): Promise<void> {
     const { run, view } = this.options
     const meta = view.metas.get(raw.function.name)
-    if (mayEndTurn(meta) || this.ids.has(raw.id)) return
+    if (this.ids.has(raw.id)) return
     const { calls, deferredNames } = admitToolCalls({
       rawCalls: [raw],
       view,
       displayTitle: run.wiring.toolset.displayTitle
     })
     const call = calls[0]
-    if (call === undefined || !this.options.reserveToolCall()) return
+    if (call === undefined || callEndsTurn(meta, call.args) || !this.options.reserveToolCall())
+      return
     await loadDeferredCalls({
       calls,
       deferredNames,

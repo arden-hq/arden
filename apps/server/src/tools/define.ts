@@ -85,10 +85,14 @@ const ServerToolMetadataInputSchema = Schema.Struct({
   ends_turn: opt(
     Schema.Union([
       Schema.Boolean,
-      Schema.Struct({ argument: Schema.String, equals: Schema.String })
+      Schema.Struct({
+        argument: Schema.String,
+        equals: Schema.Union([Schema.String, Schema.Boolean])
+      })
     ])
   ),
   ends_turn_text: opt(Schema.Literals(Object.values(ENDS_TURN_TEXT))),
+  batch_ends_turn: opt(Schema.Boolean),
   approval_bypass: opt(Schema.Boolean),
   requirement: opt(Schema.Literal(TOOL_REQUIREMENT.boundary)),
   always_ask: opt(Schema.Boolean),

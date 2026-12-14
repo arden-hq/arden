@@ -53,6 +53,7 @@ import { wikiChangeTools } from "./wiki-change.js"
 import { composeTools } from "./email-compose.js"
 import { todoTools } from "./todos.js"
 import { noReplyTools } from "./no-reply.js"
+import { sendMessageTools } from "./send-message.js"
 import {
   bindRunGoogleAccounts,
   makeGoogleAccountListTool,
@@ -71,6 +72,7 @@ export const builtinTools = Effect.all([
   todoTools,
   composeTools,
   noReplyTools,
+  sendMessageTools,
   directivesTools,
   sessionSearchTools,
   chatSummaryTools,

@@ -33,6 +33,7 @@ import { RUN_END_APPROVAL_FEEDBACK } from "./tool-receipts.js"
 import { answeredApprovalStatusList, erroredRunStatusList } from "./status-sets.js"
 import { appendMessagesInTransaction } from "./chat-transcript.js"
 import { communicationToldSql, currentSessionTurnId, ownMessagePredicate } from "./turns.js"
+import { isPrivateTextEnvelope, visibleAssistantText } from "../transcript/delivered-messages.js"
 import { decodeJsonWith } from "./json.js"
 import { questionVisiblePredicate } from "./run-question-read.js"
 import { runColumns, runDestinationSessionId } from "./run-context.js"
@@ -58,8 +59,12 @@ interface StateRow {
 }
 
 const MessageEnvelopeSchema = Schema.Struct({
+  role: Schema.optionalKey(Schema.Unknown),
   content: Schema.optionalKey(Schema.Unknown),
-  superseded: Schema.optionalKey(Schema.Unknown)
+  superseded: Schema.optionalKey(Schema.Unknown),
+  private_text: Schema.optionalKey(Schema.Unknown),
+  tool_calls: Schema.optionalKey(Schema.Unknown),
+  delivered_call_ids: Schema.optionalKey(Schema.Unknown)
 })
 
 const blockError =
@@ -121,7 +126,10 @@ export const makeAnswerBlockStore = ({
     )
     if (envelope.superseded === true)
       return yield* fail("not_found", "This answer was replaced by its fix")
-    const body = answerBlockBodies(messageText(envelope.content))[blockIndex]
+    const answerContent = isPrivateTextEnvelope(envelope)
+      ? visibleAssistantText(envelope)
+      : messageText(envelope.content)
+    const body = answerBlockBodies(answerContent)[blockIndex]
     if (body === undefined) return yield* fail("not_found", "The message has no block here")
     const kept = savedBlockState(body, input.state)
     if (kept.kind === SAVED_BLOCK_STATE_KIND.unreadable)

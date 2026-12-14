@@ -17,6 +17,7 @@ import {
   withoutTurnStamp
 } from "../transcript/model.js"
 import { sessionAncestors } from "./tree-walk.js"
+import { deliveredCallIdsOf, sendMessageCallIdsIn } from "../transcript/delivered-messages.js"
 import { transcriptSearchText } from "../transcript/search-text.js"
 import {
   ActiveContextError,
@@ -217,9 +218,70 @@ export const restoreKeyMessageCopies = Effect.fn("SqlitePersistence.restoreKeyMe
 )
 
 export const MessageListSchema = Schema.Array(StoredMessageEnvelopeSchema)
+const withoutPersistenceStamps = (message: StoredMessageEnvelope): StoredMessageEnvelope => {
+  const { delivered_call_ids: _delivered, ...bare } = withoutTurnStamp(message)
+  return bare
+}
+
 const envelopeEquivalent = Schema.toEquivalence(StoredMessageEnvelopeSchema)
 const messageEquivalent = (left: StoredMessageEnvelope, right: StoredMessageEnvelope): boolean =>
-  envelopeEquivalent(withoutTurnStamp(left), withoutTurnStamp(right))
+  envelopeEquivalent(withoutPersistenceStamps(left), withoutPersistenceStamps(right))
+
+export const markDeliveredMessagesInTransaction = Effect.fn(
+  "SqliteChatWriteStore.markDeliveredMessages"
+)(function* (
+  sql: SqlClient.SqlClient,
+  sessionId: string,
+  batch: ReadonlyArray<StoredMessageEnvelope>,
+  operation: ChatWriteOperation
+) {
+  const deliveredIds = batch.flatMap((message) =>
+    message.role === ROLE.tool &&
+    message.delivered_message !== undefined &&
+    Predicate.isString(message.tool_call_id)
+      ? [message.tool_call_id]
+      : []
+  )
+  if (deliveredIds.length === 0) return
+  for (const callId of deliveredIds) {
+    const rows = yield* sql<{ readonly seq: number; readonly message_json: string }>`
+      SELECT seq, message_json FROM session_messages
+      WHERE session_id = ${sessionId}
+        AND role = ${ROLE.assistant}
+        AND json_extract(message_json, '$.private_text') = 1
+        AND instr(message_json, ${JSON.stringify(callId)}) > 0
+      ORDER BY seq DESC LIMIT 4`
+    for (const row of rows) {
+      const envelope = yield* decodeJsonWith(
+        StoredMessageEnvelopeSchema,
+        row.message_json,
+        (cause) =>
+          writeError(operation, "corrupt", "Assistant message cannot be decoded", {
+            sessionId,
+            cause
+          })
+      )
+      if (!sendMessageCallIdsIn(envelope.tool_calls).has(callId)) continue
+      const existing = deliveredCallIdsOf(envelope)
+      if (existing.has(callId)) break
+      const updated: StoredMessageEnvelope = {
+        ...envelope,
+        delivered_call_ids: [...existing, callId]
+      }
+      const encoded = yield* encodeJsonWith(StoredMessageEnvelopeSchema, updated, (cause) =>
+        writeError(operation, "invalid", "Assistant message cannot be encoded", {
+          sessionId,
+          cause
+        })
+      )
+      yield* sql`
+        UPDATE session_messages
+        SET message_json = ${encoded}, search_text = ${transcriptSearchText(updated)}
+        WHERE session_id = ${sessionId} AND seq = ${row.seq}`
+      break
+    }
+  }
+})
 
 export const loadActiveMessages = (
   sql: SqlClient.SqlClient,
@@ -457,6 +519,7 @@ export const appendMessagesInTransaction = Effect.fn("SqliteChatWriteStore.appen
         stamped.push(stampedMessage)
         sequence += 1
       }
+      yield* markDeliveredMessagesInTransaction(sql, sessionId, stamped, operation)
       yield* sql`
         UPDATE sessions
         SET active_message_count = active_message_count + ${stamped.length},

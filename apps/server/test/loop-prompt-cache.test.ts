@@ -241,13 +241,14 @@ describe("loop prompt-cache stability", () => {
     expect(prompt).toContain("Trust boundary")
     expect(prompt).not.toContain("no_reply")
     expect(prompt).not.toMatch(
-      /## Skills|wiki_search|app_open|blank line starts a new chat bubble|vault_list|session_read/u
+      /## Skills|wiki_search|app_open|Plain assistant text is private|vault_list|session_read/u
     )
   })
 
   it("keeps desktop and deferred guidance when available and respects the Memory switch", () => {
     const tools = new Set([
       "app_open",
+      "send_message",
       "no_reply",
       "wiki_read_page",
       "skill",
@@ -263,7 +264,7 @@ describe("loop prompt-cache stability", () => {
     })
     for (const item of [
       "app_open",
-      "blank line starts a new chat bubble",
+      "Plain assistant text is private",
       "## Skills",
       "script_save",
       "permission_offer"
@@ -278,7 +279,7 @@ describe("loop prompt-cache stability", () => {
       assistantName: "Arden",
       userFacing: true,
       memoryEnabled: false,
-      tools: new Set(["artifact_save", "no_reply"])
+      tools: new Set(["artifact_save", "no_reply", "send_message"])
     }
     const chat = baseSystemPrompt({ ...input, interactive: true })
     expect(
@@ -290,13 +291,14 @@ describe("loop prompt-cache stability", () => {
     ).toBe(chat)
     expect(chat).toContain("artifact_save")
     expect(chat).toContain("no_reply")
-    expect(chat).toContain("blank line starts a new chat bubble")
+    expect(chat).toContain("Plain assistant text is private")
     expect(chat).not.toContain("<bubble")
-    expect(baseSystemPrompt({ ...input, interactive: true, tools: new Set() })).not.toContain(
-      "artifact_save"
-    )
-    expect(baseSystemPrompt({ ...input, interactive: false })).not.toMatch(
-      /blank line starts a new chat bubble|artifact_save/u
+    const bare = baseSystemPrompt({ ...input, interactive: true, tools: new Set() })
+    expect(bare).not.toContain("artifact_save")
+    expect(bare).not.toContain("Plain assistant text is private")
+    expect(baseSystemPrompt({ ...input, interactive: false })).not.toContain("artifact_save")
+    expect(baseSystemPrompt({ ...input, interactive: false })).toContain(
+      "Plain assistant text is private"
     )
   })
 

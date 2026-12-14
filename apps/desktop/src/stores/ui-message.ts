@@ -86,6 +86,7 @@ export function assistantRow(fields: Fields<AssistantMessage>): AssistantMessage
     beingFixed: false,
     reactionMessageId: null,
     reactions: [],
+    singleBubble: false,
     ...fields,
     role: UI_ROLE.assistant
   };
