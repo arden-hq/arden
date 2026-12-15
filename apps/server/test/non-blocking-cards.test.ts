@@ -646,3 +646,70 @@ it("keeps ordinary chat questions untimed, keeps focus choices blocking, and pre
     budgetTask: { blocked: 1, waiting_on: "you" }
   })
 })
+
+it("ask_user rejects unknown parameters instead of silently dropping them", async () => {
+  const outcome = await withTempDatabase(
+    Effect.gen(function* () {
+      const work = yield* WorkStore
+      const sessions = yield* SessionStore
+      const chat = yield* ChatWriteStore
+      const tools = yield* workTools
+      const askUser = tools.find((tool) => tool.definition.name === "ask_user")
+      if (askUser === undefined) return yield* Effect.die("Expected ask_user tool")
+      const session = yield* sessions.create({ name: "Strict ask" })
+      const started = yield* chat.start({
+        sessionId: session.sessionId,
+        clientId: "strict-1",
+        requestHash: "strict-1",
+        assistantMessageId: "strict-reply-1",
+        message: {
+          message_id: "strict-1",
+          client_id: "strict-1",
+          role: ROLE.user,
+          content: "Review my CV",
+          created_at: AT
+        }
+      })
+      if (started._tag !== "Started") return yield* Effect.die("Expected a started Run")
+      const result = yield* Effect.tryPromise(() =>
+        askUser.execute(
+          {
+            prompt: "Review it in a separate chat or continue here?",
+            detail: null,
+            focus_target: { kind: "create", name: "CV review" }
+          },
+          {
+            run: serverRunContext({
+              runId: started.runId,
+              sessionId: session.sessionId,
+              authority: runAuthority({
+                actor: { kind: ACTOR.person },
+                owns: {
+                  session_id: session.sessionId,
+                  space_id: null,
+                  automation_id: null,
+                  chain_depth: 0,
+                  task_item_id: null
+                }
+              }),
+              approvalMode: APPROVAL_MODE.safe
+            }),
+            toolCallId: "strict-q-1",
+            messages: [],
+            signal: new AbortController().signal
+          }
+        )
+      )
+      const questions = (yield* work.questions({
+        filter: { kind: "session", session_id: session.sessionId },
+        page: { kind: "first" },
+        limit: 10
+      })).questions
+      return { isError: result.is_error, content: result.content, questionCount: questions.length }
+    })
+  )
+
+  expect(outcome.isError).toBe(true)
+  expect(outcome.content).toContain("focus_target")
+  expect(outcome.questionCount).toBe(0)
+})

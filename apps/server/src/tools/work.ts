@@ -58,7 +58,9 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
     discovery: "always_loaded",
     description:
       'Ask one specific question in everyday language. Ordinary chat questions block by default; Task questions automatically continue independent work after 180 seconds while keeping the card open for a late reply. Add timeout with an optional first-choice fallback for work you already have authority to do; never treat silence as approval or permission. Ask for the concrete action or decision itself — "Reconnect Gmail for tim@example.com?", "Sign in to LinkedIn in the in-app browser, then answer Done" — never describe your own state ("I need some input"). When the answers are choices, the question names them: "Send the draft, or keep editing?", not "Still want this?"; put why you ask in detail. Keep answer labels short and concrete, such as \'Describe the task\' rather than \'Provide the specific objective\'. For a review or action on something outside the card, detail must include the actual material or a direct Markdown link labeled for the action. Reuse an exact destination returned by a tool; never ask the user to find the item or link only to its parent Task when a file link exists. The question stays open after this Run ends, in Chat, Task peek and the Inbox; a Task is optional. Never say where its card sits ("above", "below"). Do not poll or repeat the question. This records a question, never an approval to perform an external action; to offer a lasting permission change, use permission_offer.',
-    parameters: Schema.toStandardSchemaV1(AskUserParametersSchema),
+    parameters: Schema.toStandardSchemaV1(AskUserParametersSchema, {
+      parseOptions: { onExcessProperty: "error" }
+    }),
     metadata: writeToolMeta({
       effect: "run_record",
       scopes: ["worker", "read_only", "reports", "browser", "agent_research", "agent_code"],
