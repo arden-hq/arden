@@ -173,9 +173,14 @@ describe("Aside session lifecycle and async-only toolset", () => {
   it("runs multi-turn Aside chat hidden from sidebar, keeps Main clean, and hands off once", async () => {
     const seenSessions: string[] = []
     const seenPrompts: string[] = []
+    let resolveMainRun: (() => void) | undefined
+    const mainRunStarted = new Promise<void>((resolve) => {
+      resolveMainRun = resolve
+    })
 
     const runner: ChatRunner = async function* (input) {
       seenSessions.push(input.sessionId)
+      if (seenSessions.length === 4) resolveMainRun?.()
       const last = input.messages[input.messages.length - 1]
       const text = typeof last?.content === "string" ? last.content : ""
       seenPrompts.push(text)
@@ -265,6 +270,7 @@ describe("Aside session lifecycle and async-only toolset", () => {
           const handed = yield* aside.handoff("Draft the update email for the team")
           expect(handed.handed_off).toBe(true)
           expect(handed.session).toEqual({ kind: ASIDE_SESSION_LINK.session, session_id: mainId })
+          yield* Effect.promise(() => mainRunStarted)
           expect(seenSessions[2]).toBe(asideSessionId)
           expect(seenSessions[3]).toBe(mainId)
 
