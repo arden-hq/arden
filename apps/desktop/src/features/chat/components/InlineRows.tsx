@@ -39,11 +39,12 @@ import {
 import { updateSpaceTask, type SpaceTask } from "@/api/spaces";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import { sessionMenuEntries } from "@/components/domain/session-menu/SessionContextMenu";
-import { sessionMenuHandlers } from "@/components/domain/session-menu/useSessionMenu";
+import { sessionMenuHandlers } from "@/components/domain/session-menu/sessionMenuHandlers";
 import { taskMenuEntries, type TaskMenuHandlers } from "@/actions/taskMenu";
 import { copyLinkEntry } from "@/lib/menu/menuEntries";
 import { stateOf } from "@/domain/work/workState";
 import { chatSpaceName } from "@/domain/chat/chatPlace";
+import { isSpaceConversation } from "@/domain/chat/sessionPresentation";
 import { showNotice } from "@/lib/toast/toast";
 import { formatRelativePast } from "@/lib/format/format";
 import { setDragPayload, type DragPayload } from "@/lib/dom/drag";
@@ -51,10 +52,6 @@ import "@/components/ui/work-rows.css";
 import { useLatest } from "@/lib/react/useLatest";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { useMirror } from "@/lib/react/useMirror";
-import {
-  SESSION_MENU_ENTRY_ID,
-  isSessionMenuEntry
-} from "@/components/domain/session-menu/sessionMenuEntryId";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 const PAGE_ROWS = 10;
@@ -174,11 +171,6 @@ function InlineRow({ row }: { readonly row: InlineRowRef }) {
     return <InlineSessionRow sessionRef={row.destination.session_ref} />;
   }
   return <UnresolvedRow label="A place in Arden" state="Not shown" />;
-}
-
-function spaceRecords() {
-  const { recordOrder, recordsById } = useStore.getState().spaces;
-  return recordOrder.flatMap((id) => (recordsById[id] ? [recordsById[id]] : []));
 }
 
 function failed(id: string, title: string): (error: unknown) => void {
@@ -361,13 +353,12 @@ function InlineSessionRow({ sessionRef }: { readonly sessionRef: string }) {
           menu.position
             ? sessionMenuEntries({
                 target: {
-                  spaceId: sessionSpaceId,
                   publicRef: session.public_ref,
-                  pinned
+                  pinned,
+                  isSpaceConversation: isSpaceConversation(session)
                 },
-                spaces: spaceRecords(),
-                handlers: sessionMenuHandlers(session.session_id, { rename: () => undefined })
-              }).filter((entry) => !isSessionMenuEntry(entry, SESSION_MENU_ENTRY_ID.rename))
+                handlers: sessionMenuHandlers(session.session_id)
+              })
             : []
         }
       />

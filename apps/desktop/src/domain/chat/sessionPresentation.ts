@@ -60,15 +60,6 @@ export function isListedChat(session: SessionListItem): boolean {
   return isConversationSession(session) && !isSpaceConversation(session);
 }
 
-export function spaceListedChats(
-  sessions: readonly SessionListItem[],
-  spaceId: string
-): SessionListItem[] {
-  return sessions.filter(
-    (session) => spaceIdOf(session.space) === spaceId && isListedChat(session)
-  );
-}
-
 export function chatName(session: { readonly name: SessionName }): string {
   return protocolChatName(nameText(session.name));
 }

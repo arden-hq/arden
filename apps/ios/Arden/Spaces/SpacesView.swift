@@ -7,7 +7,6 @@ struct SpacesView: View {
     @State private var showingSettings = false
     @State private var lookSpace: SpaceSummary?
     @State private var search = ""
-    @State private var spaceChats: [String: [ChatRef]] = [:]
 
     private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -29,9 +28,6 @@ struct SpacesView: View {
                     Button { path.append(.space(id: space.id)) } label: { SpaceRow(space: space) }
                         .hidesRowSeparators()
                         .contextMenu {
-                            ForEach(spaceChats[space.id] ?? []) { chat in
-                                Button(chat.title, systemImage: "bubble.left") { path.append(.session(id: chat.id)) }
-                            }
                             Button("Change Look", systemImage: "paintpalette") { lookSpace = space }
                         }
                 }
@@ -77,10 +73,6 @@ struct SpacesView: View {
             .sheet(item: $lookSpace) { SpaceLookSheet(space: $0) }
         }
         .ardenLinks($path)
-        .task(id: model.spaces.spaces.map(\.id)) {
-            await model.fetchChats(ofConversations: model.spaces.spaces.compactMap(\.conversationId))
-            spaceChats = Dictionary(uniqueKeysWithValues: model.spaces.spaces.map { ($0.id, model.chats(ofConversation: $0.conversationId)) })
-        }
         .task(id: model.opening) {
             guard let destination = model.opening else { return }
             model.opening = nil

@@ -187,7 +187,7 @@ async function readPreview(target: PreviewTarget): Promise<PreviewResult> {
         title: detail.title,
         meta: undefined,
         body: undefined,
-        where: `${count(detail.counts.open_tasks, "open Task", "open Tasks")}, ${count(detail.counts.chats, "chat", "chats")}`
+        where: count(detail.counts.open_tasks, "open Task", "open Tasks")
       };
     }
     case "automation": {

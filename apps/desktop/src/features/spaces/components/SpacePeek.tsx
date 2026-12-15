@@ -7,7 +7,6 @@ import {
   type SpaceDetail,
   type SpaceInstructions as SpaceInstructionsState
 } from "@arden-hq/protocol/spaces";
-import { navigateNewChat } from "@/actions/navigation";
 import { generateSpaceInstructions, updateSpaceSettings } from "@/actions/spaces/detail";
 import { performSpaceAction, runSpaceAction } from "@/actions/spaces/effects";
 import { fetchSpaceDetail } from "@/actions/spaces/records";
@@ -16,7 +15,7 @@ import { ScopedRules } from "@/components/domain/rules/ScopedRules";
 import { ruleCount } from "@/components/domain/rules/ruleGroups";
 import { useRuleList } from "@/components/domain/rules/useRuleList";
 import { SpaceStateMark } from "@/components/domain/space-mark/SpaceName";
-import { ArrowLeft, Plus, ShieldCheck, X } from "@/components/icons";
+import { ArrowLeft, ShieldCheck, X } from "@/components/icons";
 import { Stack, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
 import { SpaceEditorialHeader } from "@/components/layout/SpacePeekLayout";
 import { BlurSwap } from "@/components/ui/BlurSwap";
@@ -41,12 +40,8 @@ import { useTaskPage, useTaskStore } from "@/stores/tasks";
 import { useSpaceAutomations } from "@/features/spaces/hooks/useSpaceAutomations";
 import { SpaceProactivitySetting } from "./SpaceProactivitySetting";
 import { useSpacePanelPlaceMoved } from "@/features/spaces/hooks/useSpacePanelPlaceMoved";
-import { SpaceAllChats, SpaceChatsSection } from "./SpacePeekChats";
 import { SpaceAutomationsSection, SpaceTasksSection } from "./SpacePeekWork";
 import { SpaceLoadState } from "./SpaceRoom";
-
-const CHATS_PREVIEW_CAP = 5;
-const CHATS_PREVIEW_WITH_AUTOMATIONS = 4;
 
 const SpaceMutationContext = createContext(true);
 const useSpaceMutable = (): boolean => useContext(SpaceMutationContext);
@@ -100,7 +95,6 @@ function SpacePeek({
     (s) => (s.spaces.detailPhaseByKey[spaceKey] ?? "idle") === LOAD_PHASE.error
   );
   const mutable = useStore((s) => selectSpaceWritable(s, spaceKey));
-  const [allChatsOpen, setAllChatsOpen] = useState(false);
   const shownTitle = detail?.title ?? name;
   const RulesHead = useMemo(
     () =>
@@ -120,40 +114,6 @@ function SpacePeek({
       },
     [onClose]
   );
-  const ChatsHead = useMemo(
-    () =>
-      function ChatsHead({ back }: { readonly back: () => void }) {
-        return (
-          <SurfaceHead
-            back={
-              <Button iconOnly data-nested-back="" aria-label="Back" title="Back" onClick={back}>
-                <ArrowLeft size={ICON.SM} aria-hidden />
-              </Button>
-            }
-            title="Chats"
-            actions={
-              mutable && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  textRole="add"
-                  leadingIcon={<Plus size={ICON.XS} aria-hidden />}
-                  onClick={() => {
-                    onClose();
-                    void navigateNewChat(spaceKey);
-                  }}
-                >
-                  New chat
-                </Button>
-              )
-            }
-            onClose={onClose}
-            closeLabel="Close Space panel"
-          />
-        );
-      },
-    [mutable, onClose, spaceKey]
-  );
   return (
     <PeekSurface
       open={open}
@@ -166,9 +126,6 @@ function SpacePeek({
       <SpaceMutationContext value={mutable}>
         <NestedViews
           kind="peek"
-          onDepthChange={(depth) => {
-            if (depth === 0) setAllChatsOpen(false);
-          }}
           views={[
             {
               id: "rules",
@@ -176,21 +133,6 @@ function SpacePeek({
               kind: "peek",
               Head: RulesHead,
               render: () => <SpaceRules key={spaceKey} spaceKey={spaceKey} />
-            },
-            {
-              id: "chats",
-              title: "Chats",
-              kind: "peek",
-              Head: ChatsHead,
-              render: () =>
-                detail && allChatsOpen ? (
-                  <SpaceAllChats
-                    key={detail.key}
-                    detail={detail}
-                    mutable={mutable}
-                    onClose={onClose}
-                  />
-                ) : null
             }
           ]}
         >
@@ -205,15 +147,7 @@ function SpacePeek({
                   onOpenRules={() => openView("rules")}
                 />
                 {detail ? (
-                  <SpaceSheetSections
-                    detail={detail}
-                    mutable={mutable}
-                    onClose={onClose}
-                    onOpenAllChats={() => {
-                      setAllChatsOpen(true);
-                      openView("chats");
-                    }}
-                  />
+                  <SpaceSheetSections detail={detail} mutable={mutable} onClose={onClose} />
                 ) : (
                   <SpaceLoadState spaceKey={spaceKey} failed={failed} frame="inline" />
                 )}
@@ -229,13 +163,11 @@ function SpacePeek({
 function SpaceSheetSections({
   detail,
   mutable,
-  onClose,
-  onOpenAllChats
+  onClose
 }: {
   detail: SpaceDetail;
   mutable: boolean;
   onClose: () => void;
-  onOpenAllChats: () => void;
 }) {
   const { page, phase, retry } = useTaskPage({ spaceId: detail.key });
   const automations = useSpaceAutomations(detail);
@@ -258,14 +190,6 @@ function SpaceSheetSections({
         rows={automations}
         hasTasks={hasTasks}
         onClose={onClose}
-      />
-      <SpaceChatsSection
-        detail={detail}
-        mutable={mutable}
-        divider={automations.length > 0 || !hasTasks}
-        previewCap={automations.length > 0 ? CHATS_PREVIEW_WITH_AUTOMATIONS : CHATS_PREVIEW_CAP}
-        onClose={onClose}
-        onOpenAllChats={onOpenAllChats}
       />
       <SpaceProactivitySetting
         key={`proactivity:${detail.key}`}

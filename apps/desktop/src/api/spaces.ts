@@ -169,19 +169,6 @@ export async function fetchWorkPage(query: WorkQuery, cursor?: string): Promise<
   return { page, nextCursor: page.next.kind === PAGE_NEXT.more ? page.next.cursor : undefined };
 }
 
-export async function moveTaskToChatApi({
-  itemId,
-  sessionId
-}: {
-  itemId: string;
-  sessionId: string;
-}): Promise<void> {
-  await apiDecoded(workRoutes.taskChat(itemId), workDecoders.ok, {
-    method: "POST",
-    body: workRequests.moveToChat({ session_id: sessionId })
-  });
-}
-
 export async function markTaskResultRead({
   itemId,
   resultKey

@@ -13,10 +13,18 @@ import { CommandPalette } from "@/features/command-palette";
 import { FeedbackPanel, ProblemReport } from "@/features/feedback";
 import { DeveloperPanel } from "@/features/inspect";
 import { TourHost } from "@/features/onboarding";
+import { NewSpaceModal } from "@/features/sessions";
 import { TaskPeek } from "@/features/work";
 import { SpacePanelHost } from "@/features/spaces";
 import { SettingsModal } from "@/app/shell/settingsModal";
 import { useTaskStore } from "@/stores/tasks";
+import { useViewStore } from "@/stores/view";
+
+function NewSpaceModalHost(): React.JSX.Element {
+  const open = useViewStore((s) => s.newSpaceOpen);
+  const close = useViewStore((s) => s.closeNewSpace);
+  return <NewSpaceModal open={open} onClose={close} />;
+}
 
 export function ShellOverlays({
   ownsRail,
@@ -41,6 +49,7 @@ export function ShellOverlays({
       <ModalScrim />
       <MarkdownViewer />
       <ShortcutsSheet />
+      <NewSpaceModalHost />
       <AskHost />
       <Toaster />
       <NativePreview native={native} />

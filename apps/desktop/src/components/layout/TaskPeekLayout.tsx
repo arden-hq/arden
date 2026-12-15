@@ -7,7 +7,6 @@ import { CORNER } from "@/components/layout/corners";
 import { Button } from "@/components/ui/Button";
 import { Collapse } from "@/components/ui/Collapse";
 import { Disclosure } from "@/components/ui/Disclosure";
-import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { InlineError } from "@/components/ui/InlineError";
 import { ROW_LIST } from "@/components/ui/ListRow";
 import { PlainTextField } from "@/components/ui/PlainTextField";
@@ -387,10 +386,6 @@ export function TaskMenuPanel({ children }: { readonly children: ReactNode }): R
 
 export function TaskMenuActions({ children }: { readonly children: ReactNode }): React.JSX.Element {
   return <div className="flex items-center gap-2">{children}</div>;
-}
-
-export function TaskMenuList({ children }: { readonly children: ReactNode }): React.JSX.Element {
-  return <EdgeScroll className="max-h-52 grid gap-0.5">{children}</EdgeScroll>;
 }
 
 export function TaskSkeletonBody({

@@ -74,19 +74,6 @@ final class AppModel: ObservableObject {
         store?.conversation(id)
     }
 
-    func chats(ofConversation id: String?) -> [ChatRef] {
-        guard let id else { return [] }
-        return cachedConversation(id)?.chats ?? []
-    }
-
-    func fetchChats(ofConversations ids: [String]) async {
-        for id in ids where cachedConversation(id) == nil {
-            guard let conversation = try? await load(id) else { continue }
-            keep(conversation)
-            closeConversation(id)
-        }
-    }
-
     func keep(_ conversation: Conversation) {
         store?.save(conversation)
     }

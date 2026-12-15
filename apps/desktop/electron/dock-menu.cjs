@@ -10,12 +10,12 @@ const DARK_DOCK_ICON_PATH = path.join(ICON_DIR, "arden-dock-dark-1024.png");
 const MAX_CHATS = 5;
 const NAME_MAX = 40;
 const MAX_WIRE_CHATS = 50;
-const DOCK_ACTION_KIND = Object.freeze({ newChat: "new-chat" });
+const DOCK_ACTION_KIND = Object.freeze({ newSpace: "new-space" });
 
 /**
  * @typedef {Readonly<{ id: string, name: string, detail?: string }>} DockChat
  * @typedef {Readonly<{ needsYou: readonly DockChat[], working: readonly DockChat[] }>} DockChats
- * @typedef {Readonly<{ kind: "new-chat" } | { kind: "open-chat", sessionId: string }>} DockAction
+ * @typedef {Readonly<{ kind: "new-space" } | { kind: "open-chat", sessionId: string }>} DockAction
  * @typedef {Readonly<{ type: "separator" } | { type: "item", label: string, action: DockAction }>} DockMenuItem
  */
 
@@ -50,7 +50,7 @@ function dockMenuItems(chats) {
     }
   }
   return [
-    { type: "item", label: "New Chat", action: { kind: "new-chat" } },
+    { type: "item", label: "New Space", action: { kind: "new-space" } },
     ...(rows.length === 0 ? [] : [/** @type {DockMenuItem} */ ({ type: "separator" }), ...rows])
   ];
 }
@@ -102,7 +102,7 @@ function createDockMenu({ dock, Menu, showMainWindow, preserveBadge = false, onC
 
   /** @param {import("electron").WebContents} contents @param {DockAction} action */
   function deliver(contents, action) {
-    if (action.kind === DOCK_ACTION_KIND.newChat) contents.send(ipc.dock.onNewChat.channel);
+    if (action.kind === DOCK_ACTION_KIND.newSpace) contents.send(ipc.dock.onNewSpace.channel);
     else contents.send(ipc.dock.onOpenChat.channel, action.sessionId);
   }
 

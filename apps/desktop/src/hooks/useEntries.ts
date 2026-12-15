@@ -54,9 +54,7 @@ import {
   setChatServiceTier
 } from "@/actions/sessions";
 import { confirmWithOwner } from "@/lib/desktop/ask";
-import { createSpace } from "@/actions/spaces/effects";
 import {
-  navigateNewChat,
   navigateToAutomations,
   navigateToSpace,
   navigateToMemory,
@@ -81,7 +79,7 @@ import { modelName, reasoningEffortLabel, serviceTierLabel } from "@/lib/models/
 import { updateModelSettingsOptimistic } from "@/actions/server";
 import type { CommandEntry } from "@/lib/menu/commandEntries/types";
 import type { ThemeChoice } from "@/stores/pref-types";
-import { chatName, isListedChat } from "@/domain/chat/sessionPresentation";
+import { chatName, isListedChat, isSpaceConversation } from "@/domain/chat/sessionPresentation";
 import { showToast } from "@/lib/toast/toast";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { sessionById } from "@/stores/session-sets";
@@ -222,21 +220,13 @@ export function useEntries(): CommandEntry[] {
     }
 
     entries.push({
-      id: "suggested:new-session",
-      section: "suggested",
-      label: "New chat",
-      icon: Pencil,
-      shortcut: shortcutLabel("newChat"),
-      run: () => void navigateNewChat(),
-      search: "new session create chat"
-    });
-    entries.push({
       id: "suggested:new-space",
       section: "suggested",
       label: "New Space",
       icon: FolderPlus,
-      run: () => void createSpace(),
-      search: "new Space create folder group"
+      shortcut: shortcutLabel("newSpace"),
+      run: () => viewState().openNewSpace(),
+      search: "new space create folder group"
     });
     entries.push({
       id: "suggested:toggle-sidebar",
@@ -247,6 +237,9 @@ export function useEntries(): CommandEntry[] {
       run: toggleSidebar,
       search: "sidebar panel toggle hide show"
     });
+    const currentSession = currentSessionId ? sessionById(sessions, currentSessionId) : undefined;
+    const isCurrentSpaceConversation =
+      currentSession !== undefined && isSpaceConversation(currentSession);
     if (currentSessionId) {
       entries.push({
         id: "suggested:reset-context",
@@ -285,29 +278,31 @@ export function useEntries(): CommandEntry[] {
             }),
         search: "compact context summarize"
       });
-      entries.push({
-        id: "suggested:archive-current",
-        section: "suggested",
-        label: "Archive current Chat",
-        icon: Archive,
-        run: async () => {
-          if (!(await confirmArchiveChat(currentSessionId))) return;
-          try {
-            await archiveSession(currentSessionId);
-          } catch (error) {
-            showToast({
-              id: `archive-fail:${currentSessionId}`,
-              title: "Couldn’t archive chat",
-              detail: reportActionFailure("archive current chat", error, {
-                context: { sessionId: currentSessionId }
-              }),
-              status: "failed",
-              target: { kind: "session", sessionId: currentSessionId }
-            });
-          }
-        },
-        search: "archive current Chat"
-      });
+      if (!isCurrentSpaceConversation) {
+        entries.push({
+          id: "suggested:archive-current",
+          section: "suggested",
+          label: "Archive current Chat",
+          icon: Archive,
+          run: async () => {
+            if (!(await confirmArchiveChat(currentSessionId))) return;
+            try {
+              await archiveSession(currentSessionId);
+            } catch (error) {
+              showToast({
+                id: `archive-fail:${currentSessionId}`,
+                title: "Couldn’t archive chat",
+                detail: reportActionFailure("archive current chat", error, {
+                  context: { sessionId: currentSessionId }
+                }),
+                status: "failed",
+                target: { kind: "session", sessionId: currentSessionId }
+              });
+            }
+          },
+          search: "archive current Chat"
+        });
+      }
       if (permissionLock === undefined) {
         entries.push({
           id: "suggested:approval-mode",
@@ -423,19 +418,20 @@ export function useEntries(): CommandEntry[] {
     }
 
     if (currentSessionId) {
-      const currentSession = sessionById(sessions, currentSessionId);
       const currentName = currentSession ? chatName(currentSession) : "untitled";
-      entries.push({
-        id: "suggested:rename-current",
-        section: "suggested",
-        label: "Rename current Chat",
-        hint: currentName,
-        icon: Pencil,
-        run: async () => {
-          await askToRenameChat(currentSessionId, currentName);
-        },
-        search: "rename chat title"
-      });
+      if (!isCurrentSpaceConversation) {
+        entries.push({
+          id: "suggested:rename-current",
+          section: "suggested",
+          label: "Rename current Chat",
+          hint: currentName,
+          icon: Pencil,
+          run: async () => {
+            await askToRenameChat(currentSessionId, currentName);
+          },
+          search: "rename chat title"
+        });
+      }
       entries.push({
         id: "suggested:clear-current",
         section: "suggested",

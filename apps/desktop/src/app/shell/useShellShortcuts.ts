@@ -1,9 +1,8 @@
-import { useViewStore } from "@/stores/view";
+import { useViewStore, viewState } from "@/stores/view";
 import {
   goBack,
   goForward,
   navigateHome,
-  navigateNewChat,
   navigateToSpace,
   navigateToPanel
 } from "@/actions/navigation";
@@ -41,8 +40,8 @@ export function useShellShortcuts({
     return true;
   });
   useShortcut(
-    "newChat",
-    act(() => void navigateNewChat())
+    "newSpace",
+    act(() => viewState().openNewSpace())
   );
   useShortcut(
     "goHome",

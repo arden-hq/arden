@@ -8,7 +8,6 @@ import { chatName as protocolChatName } from "@arden-hq/protocol/views";
 import { navigateToSession } from "@/actions/navigation";
 import { askToRenameSpace, performSpaceAction } from "@/actions/spaces/effects";
 import { conversationSessionIdOf } from "@/api/spaces";
-import type { SessionListItem } from "@/api/types";
 import { SpaceName, SpaceStateMark } from "@/components/domain/space-mark/SpaceName";
 import { ChevronRight, Folder, MessageSquare } from "@/components/icons";
 import { EmptyLine } from "@/components/ui/EmptyLine";
@@ -17,7 +16,6 @@ import { ListRow } from "@/components/ui/ListRow";
 import { PaletteBreadcrumbs } from "@/components/ui/PaletteBreadcrumbs";
 import { PaletteCommand as Command } from "@/components/ui/PaletteCommand";
 import { useScrollFade } from "@/components/ui/scrollFade";
-import { chatName, spaceListedChats } from "@/domain/chat/sessionPresentation";
 import {
   spaceActionTarget,
   spaceActionsOffered,
@@ -82,28 +80,9 @@ function hitValue(chat: ChatSearchByMessage): string {
   return `message-hit:${chat.session_id}`;
 }
 
-function spaceChatsView(space: SpaceActionTarget, chats: readonly SessionListItem[]): CommandView {
-  return {
-    placeholder: `Search ${space.title} chats`,
-    entries: chats.map((chat) => {
-      const label = chatName(chat);
-      return {
-        id: `space-chat:${chat.session_id}`,
-        section: "suggested" as const,
-        label,
-        hint: formatRelativePast(chat.last_activity),
-        icon: MessageSquare,
-        run: () => navigateToSession(chat.session_id),
-        search: label.toLowerCase()
-      };
-    })
-  };
-}
-
 function spacePaletteRow(
   action: SpaceOfferedAction,
-  space: SpaceActionTarget,
-  chats: readonly SessionListItem[]
+  space: SpaceActionTarget
 ): CommandEntry | null {
   if (action.availability.state === "disabled") return null;
   const shared = {
@@ -126,19 +105,14 @@ function spacePaletteRow(
     case "inline-edit":
       return { ...shared, run: () => askToRenameSpace(space) };
     case "panel":
-      return action.panel === "chats"
-        ? { ...shared, children: () => spaceChatsView(space, chats) }
-        : null;
+      return null;
   }
 }
 
-function spacePaletteEntry(
-  context: SpaceActionContext,
-  chats: readonly SessionListItem[]
-): CommandEntry {
+function spacePaletteEntry(context: SpaceActionContext): CommandEntry {
   const { space } = context;
   const rows = spaceActionsOffered(context).flatMap((action) => {
-    const row = spacePaletteRow(action, space, chats);
+    const row = spacePaletteRow(action, space);
     return row ? [row] : [];
   });
   return {
@@ -158,7 +132,7 @@ function resolveView(
   crumbs: readonly Crumb[]
 ): { view: CommandView; staleCrumbs: boolean } {
   let entries = rootEntries;
-  let placeholder = "Search chats or run a command";
+  let placeholder = "Search or run a command";
   for (const crumb of crumbs) {
     const folder = entries.find((e) => e.id === crumb.id && e.children);
     if (!folder?.children)
@@ -186,20 +160,17 @@ function useSpacePaletteEntry(): CommandEntry | null {
     const detail = detailByKey[key];
     const source = detail ?? overview?.spaces.find((row) => row.key === key);
     if (!source) return null;
-    return spacePaletteEntry(
-      {
-        space: spaceActionTarget(source, kind),
-        reach: "typed",
-        mutable: writable,
-        panels: ["chats"],
-        atSpaceHome: selectAtSpaceHome(
-          { sessions, currentSessionId, pendingSessionId },
-          key,
-          conversationSessionIdOf(detail)
-        )
-      },
-      spaceListedChats(sessions, key)
-    );
+    return spacePaletteEntry({
+      space: spaceActionTarget(source, kind),
+      reach: "typed",
+      mutable: writable,
+      panels: [],
+      atSpaceHome: selectAtSpaceHome(
+        { sessions, currentSessionId, pendingSessionId },
+        key,
+        conversationSessionIdOf(detail)
+      )
+    });
   }, [key, kind, currentSessionId, pendingSessionId, detailByKey, writable, overview, sessions]);
 }
 
@@ -360,7 +331,6 @@ export function PaletteBody({
     const map = new Map<string, string>();
     for (const s of sessions) {
       map.set(`session:${s.session_id}`, s.session_id);
-      map.set(`space-chat:${s.session_id}`, s.session_id);
     }
     for (const chat of search.titles) map.set(`session:${chat.session_id}`, chat.session_id);
     return map;

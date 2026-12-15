@@ -9,9 +9,9 @@ import {
 } from "@arden-hq/protocol/spaces/work";
 import { countOf } from "@arden-hq/std/count";
 import { putInComposer } from "@/actions/composer";
-import { navigateNewChat, navigateToAutomations, navigateToTaskSource } from "@/actions/navigation";
+import { navigateToAutomations, navigateToSpace, navigateToTaskSource } from "@/actions/navigation";
 import { taskMenuEntries, type TaskMenuHandlers } from "@/actions/taskMenu";
-import type { SpaceTask } from "@/api/spaces";
+import { conversationSessionIdOf, type SpaceTask } from "@/api/spaces";
 import type { Automation } from "@/api/types";
 import { automationTriggerIcon } from "@/components/domain/automationTriggerIcon";
 import { LoadFailure } from "@/components/domain/LoadFailure";
@@ -36,7 +36,7 @@ import { formatRelativeFromNow } from "@/lib/format/format";
 import { ICON } from "@/lib/theme/icons";
 import { showNotice } from "@/lib/toast/toast";
 import { useStore } from "@/stores";
-import { selectSessionSpaceKey } from "@/stores/session-space";
+import { selectAtSpaceHome } from "@/stores/session-space";
 import { changeTask, openTaskPeek, stopFailure, stopTask, useTaskStore } from "@/stores/tasks";
 
 const TASKS_PREVIEW_CAP = 5;
@@ -88,17 +88,28 @@ function automationRowMeta(automation: Automation): ReactNode {
 function draftTaskInSpace(spaceKey: string, onClose: () => void): void {
   const state = useStore.getState();
   const currentId = state.currentSessionId;
-  const inThisSpace =
-    currentId !== null
-      ? selectSessionSpaceKey(state, currentId) === spaceKey
-      : state.pendingNewChatSpaceId === spaceKey;
+  const atHome =
+    state.pendingSessionId === null &&
+    currentId !== null &&
+    selectAtSpaceHome(state, spaceKey, conversationSessionIdOf(state.spaces.detailByKey[spaceKey]));
   onClose();
-  if (inThisSpace) {
+  if (atHome) {
     putInComposer(currentId, "Start a Task to ", { answer: false });
     return;
   }
-  void navigateNewChat(spaceKey).then(() => {
-    putInComposer(useStore.getState().currentSessionId, "Start a Task to ", { answer: false });
+  void navigateToSpace(spaceKey).then(() => {
+    const settled = useStore.getState();
+    if (
+      settled.pendingSessionId === null &&
+      settled.currentSessionId !== null &&
+      selectAtSpaceHome(
+        settled,
+        spaceKey,
+        conversationSessionIdOf(settled.spaces.detailByKey[spaceKey])
+      )
+    ) {
+      putInComposer(settled.currentSessionId, "Start a Task to ", { answer: false });
+    }
   });
 }
 

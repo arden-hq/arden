@@ -5,8 +5,10 @@ import { SPACE_CONVERSATION, type SpaceDetail } from "@arden-hq/protocol/spaces"
 import type { Automation } from "@/api/types";
 import { useStore } from "@/stores";
 import { useAutomations } from "@/stores/server-lists";
+import { useSessionPage } from "@/stores/session-pages";
 
 export function useSpaceAutomations(detail: SpaceDetail): readonly Automation[] {
+  useSessionPage(`space:${detail.key}`, 0);
   const automations = useAutomations();
   const sessions = useStore((state) => state.sessions);
   return useMemo(() => {

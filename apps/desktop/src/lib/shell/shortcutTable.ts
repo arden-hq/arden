@@ -40,8 +40,8 @@ export const SHORTCUTS = [
     bindings: [mod("b")]
   },
   {
-    id: "newChat",
-    label: "New chat",
+    id: "newSpace",
+    label: "New Space",
     group: "Navigate",
     scope: "app",
     fromBrowserPage: true,

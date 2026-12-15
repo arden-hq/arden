@@ -23,7 +23,6 @@ import {
   type WorkQuery,
   stopSpaceTask,
   updateSpaceTask,
-  moveTaskToChatApi,
   markTaskResultRead
 } from "@/api/spaces";
 import { refreshQuestions } from "@/stores/questions";
@@ -420,14 +419,6 @@ async function mutateTask(
 
 export const changeTask = (item: SpaceTask, changes: ReadonlyArray<TaskEdit>): Promise<void> =>
   mutateTask(item, (current) => updateSpaceTask(current, changes));
-
-export async function moveTaskToChat(input: { itemId: string; sessionId: string }): Promise<void> {
-  await moveTaskToChatApi(input);
-  await Promise.all([
-    refreshTasks({ itemId: input.itemId }),
-    refreshQuestions({ session_id: input.sessionId, item_id: input.itemId, space_ids: null })
-  ]);
-}
 
 export async function commentTask(itemId: string, body: string): Promise<void> {
   if (useTaskStore.getState().busy.has(itemId)) return;

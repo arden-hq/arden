@@ -200,7 +200,7 @@ export const renderSpaceContext = (
   )
   place(
     fitList({
-      title: "Other recent chats in this Space:",
+      title: "Earlier chats in this Space:",
       lines: view.chats.map(chatLine),
       more: (count) => `+${count} more chats${chats}`,
       budget: remaining

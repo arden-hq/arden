@@ -288,7 +288,7 @@ interface ArdenDesktopSignatures {
         readonly detail?: string;
       }[];
     }) => void;
-    onNewChat: (callback: () => void) => () => void;
+    onNewSpace: (callback: () => void) => () => void;
     onOpenChat: (callback: (sessionId: unknown) => void) => () => void;
   };
   go: {

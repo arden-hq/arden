@@ -222,13 +222,6 @@ export function busySpaceChatsOf(error: unknown): SpaceEndConflict["chats"] | un
   return error.data.chats;
 }
 
-export async function moveSessionToSpaceApi(sessionId: string, space: SessionSpace): Promise<void> {
-  await apiDecoded(sessionRoutes.moveToSpace(sessionId), sessionDecoders.moveResponse, {
-    method: "POST",
-    body: sessionRequests.moveToSpace(space)
-  });
-}
-
 export function startOnboardingApi(sessionId: string): Promise<StartOnboardingResponse> {
   return apiDecoded(sessionRoutes.onboarding(sessionId), sessionDecoders.onboardingResponse, {
     method: "POST"

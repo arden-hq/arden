@@ -43,7 +43,6 @@ import {
 import { getState, useStore } from "@/stores";
 import { viewState } from "@/stores/view";
 import { selectAtSpaceHome, selectSpaceWritable } from "@/stores/session-space";
-import { NewSpaceModal } from "@/features/sessions/components/NewSpaceModal";
 import { SpaceLookPicker } from "@/features/sessions/components/SpaceLookPicker";
 import { useSpaceItems, type SpaceItem } from "@/features/sessions/lib/useSpaces";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
@@ -54,7 +53,6 @@ import { CORNER } from "@/components/layout/corners";
 
 export function SpacesPlace(): React.JSX.Element {
   const spaces = useSpaceItems();
-  const [newSpaceOpen, setNewSpaceOpen] = useState(false);
   const [spaceMenu, setSpaceMenu] = useState<
     (ContextMenuPosition & { readonly space: SpaceSummary }) | null
   >(null);
@@ -146,7 +144,7 @@ export function SpacesPlace(): React.JSX.Element {
           aria-label="New Space"
           title="New Space"
           data-tour="create"
-          onClick={() => setNewSpaceOpen(true)}
+          onClick={() => viewState().openNewSpace()}
         >
           <Plus size={ICON.SM} />
         </Button>
@@ -209,7 +207,6 @@ export function SpacesPlace(): React.JSX.Element {
           )}
         </DragOverlay>
       </DndContext>
-      <NewSpaceModal open={newSpaceOpen} onClose={() => setNewSpaceOpen(false)} />
       <ContextMenu
         state={spaceMenu}
         onClose={() => setSpaceMenu(null)}

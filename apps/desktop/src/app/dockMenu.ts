@@ -1,7 +1,8 @@
 import { activeRunId, nameText, type SessionListItem } from "@arden-hq/protocol/sessions";
 import { useMemo } from "react";
 import { automationsRemote } from "@/stores/server-lists";
-import { navigateNewChat, navigateToSession } from "@/actions/navigation";
+import { navigateToSession } from "@/actions/navigation";
+import { viewState } from "@/stores/view";
 import {
   conversationActivity,
   type ConversationActivityState
@@ -53,7 +54,7 @@ export function useDockMenu(): void {
   useSubscription(() => {
     const bridge = dockBridge();
     if (!bridge) return;
-    const offNew = bridge.onNewChat(() => void navigateNewChat());
+    const offNew = bridge.onNewSpace(() => viewState().openNewSpace());
     const offOpen = bridge.onOpenChat((sessionId) => {
       if (typeof sessionId === "string") void navigateToSession(sessionId);
     });

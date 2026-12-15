@@ -223,7 +223,7 @@ const ipcContract = {
   },
   dock: {
     setChats: send("dock:set-chats", 1, "main-window"),
-    onNewChat: event("dock:new-chat"),
+    onNewSpace: event("dock:new-space"),
     onOpenChat: event("dock:open-chat")
   },
   go: {

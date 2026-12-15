@@ -3,7 +3,6 @@ import {
   BookOpen01,
   Folder,
   Link01,
-  MessageSquare,
   PaintBoard,
   Pencil,
   Trash2,
@@ -29,21 +28,13 @@ interface SpaceActionShortcut {
   readonly keys: readonly string[];
 }
 
-type SpacePanel = "chats" | "mark";
+type SpacePanel = "mark";
 
 type SpaceReach = "aimed" | "typed";
 
-type SpaceActionId =
-  | "archive"
-  | "mark"
-  | "chats"
-  | "open-space"
-  | "open-memory"
-  | "copy-link"
-  | "new-chat"
-  | "rename";
+type SpaceActionId = "archive" | "mark" | "open-space" | "open-memory" | "copy-link" | "rename";
 type SpaceDestinationId = "open-space" | "open-memory";
-type SpaceAsyncId = "copy-link" | "new-chat" | "archive";
+type SpaceAsyncId = "copy-link" | "archive";
 
 interface SpaceActionShape {
   readonly id: SpaceActionId;
@@ -176,29 +167,6 @@ function spaceActions(context: SpaceActionContext): readonly SpaceAction[] {
     availability: panels.includes("mark") ? writable : { state: "absent" },
     panel: "mark",
     keywords: ["orb", "mark", "colour", "color", "look", "icon"]
-  });
-  actions.push({
-    kind: "async",
-    id: "new-chat",
-    label: "New chat",
-    icon: MessageSquare,
-    band: "change",
-    rank: 30,
-    availability: atSpaceHome ? { state: "absent" } : writable,
-    trailing: { keys: ["⌘", "N"] },
-    keywords: ["new", "chat", "start"]
-  });
-
-  actions.push({
-    kind: "panel",
-    id: "chats",
-    label: "Chats",
-    icon: MessageSquare,
-    band: "panels",
-    rank: 30,
-    availability: panels.includes("chats") ? AVAILABLE : { state: "absent" },
-    panel: "chats",
-    keywords: ["chats", "conversations"]
   });
 
   const archiveAvailability: SpaceActionAvailability =

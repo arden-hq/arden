@@ -214,7 +214,7 @@ export interface DesktopContract {
   };
   readonly dock: {
     readonly setChats: Send<1, "main-window">;
-    readonly onNewChat: Push;
+    readonly onNewSpace: Push;
     readonly onOpenChat: Push;
   };
   readonly go: {

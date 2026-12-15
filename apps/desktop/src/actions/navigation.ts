@@ -293,11 +293,6 @@ export const askArden = (context: AskArdenContext): Promise<void> =>
     }
   });
 
-export const navigateNewChat = (spaceId: string | null = null): Promise<void> =>
-  guarded(() => {
-    goToNewSessionHome(spaceId);
-    setState({ newChatOpen: true });
-  });
 export const navigateHome = (): Promise<void> => guarded(() => openMainSpace());
 export const navigateToSession = (
   sessionId: string,

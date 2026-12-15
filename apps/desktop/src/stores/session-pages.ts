@@ -72,7 +72,7 @@ class SessionPages {
       limit: 64,
       sort: "activity",
       ...(key.startsWith("space:")
-        ? { filter: { kind: SESSION_LIST_FILTER.space, space_id: key.slice(5) } }
+        ? { filter: { kind: SESSION_LIST_FILTER.space, space_id: key.slice("space:".length) } }
         : {}),
       ...(cursor ? { cursor } : {})
     };

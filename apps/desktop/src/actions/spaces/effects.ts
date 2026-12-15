@@ -1,35 +1,16 @@
-import { spaceIdOf } from "@arden-hq/protocol/sessions";
-import { SPACE_CHANGE, SPACE_EXPECTED, SPACE_INSTRUCTIONS_INPUT } from "@arden-hq/protocol/spaces";
+import { SPACE_CHANGE, SPACE_EXPECTED } from "@arden-hq/protocol/spaces";
 import { pagePathOf } from "@/domain/space/spaceActions";
-import { sessionSpaceOf } from "@/api/sessions";
 import type { MenuEntry } from "@/lib/menu/model";
 import { createSpaceMemoryPage, updateSpaceSettings } from "@/actions/spaces/detail";
-import {
-  fetchSpacesOverview,
-  refreshSpaces,
-  refreshOpenSpaceDetail
-} from "@/actions/spaces/records";
+import { fetchSpacesOverview, refreshSpaces } from "@/actions/spaces/records";
 import { eachArchived, fetchArchivedSessions } from "@/actions/session-archive";
-import { provisionSession, switchSession } from "@/actions/sessions";
-import { refreshSessions } from "@/actions/session-roster";
-import {
-  archiveSpaceApi,
-  busySpaceChatsOf,
-  createSpaceApi,
-  moveSessionToSpaceApi
-} from "@/api/sessions";
+import { switchSession } from "@/actions/sessions";
+import { archiveSpaceApi, busySpaceChatsOf } from "@/api/sessions";
 import { stopRunningQuestion } from "@/domain/chat/runningWork";
 import { permanentlyDeleteSpaceApi, restoreSpace } from "@/api/spaces";
 import { isApiStatus } from "@/api/core";
-import type { Space } from "@/api/types";
-import { refreshQuestions } from "@/stores/questions";
 import { showNotice } from "@/lib/toast/toast";
-import {
-  navigateHome,
-  navigateNewChat,
-  navigateToSpace,
-  navigateToMemory
-} from "@/actions/navigation";
+import { navigateHome, navigateToSpace, navigateToMemory } from "@/actions/navigation";
 import { getState } from "@/stores";
 import { archivedSpacesRemote, automationsRemote } from "@/stores/server-lists";
 import { appDestinationHref } from "@/lib/navigation/appDestination";
@@ -46,7 +27,6 @@ import {
 import { archiveSpaceQuestion } from "@/domain/automation/automationFilters";
 import { askForText, confirmWithOwner } from "@/lib/desktop/ask";
 import { reportActionFailure } from "@/lib/format/actionFailure";
-import { sessionById } from "@/stores/session-sets";
 
 function spaceNow(space: SpaceActionTarget): SpaceActionTarget {
   const row = getState().spaces.overview?.spaces.find((live) => live.key === space.key);
@@ -73,9 +53,6 @@ export async function performSpaceAction(
     }
     case "copy-link":
       await copyText(appDestinationHref({ kind: "space", space_ref: space.space_ref }));
-      return;
-    case "new-chat":
-      await navigateNewChat(space.key);
       return;
     case "archive": {
       const state = getState();
@@ -173,23 +150,6 @@ function spaceMenuEntry(
     case "panel":
       return openPanel === undefined ? null : { ...shared, run: () => openPanel(action.panel) };
   }
-}
-
-async function createSession(spaceId?: string | null): Promise<void> {
-  const session = await provisionSession(spaceId);
-  await switchSession(session.session_id);
-}
-
-export async function createSpace(): Promise<Space> {
-  const s = getState();
-  const space = await createSpaceApi({
-    name: "New Space",
-    instructions: { kind: SPACE_INSTRUCTIONS_INPUT.unwritten }
-  });
-  s.upsertSpaceRecord(space);
-  await createSession(space.space_id);
-  await fetchSpacesOverview();
-  return space;
 }
 
 async function archiveSpace(spaceId: string): Promise<boolean> {
@@ -292,41 +252,5 @@ export async function permanentlyDeleteArchivedSpaces(
     await eachArchived(spaceIds, removeArchivedSpace);
   } finally {
     await fetchArchivedSessions();
-  }
-}
-
-export async function moveSessionToSpace(sessionId: string, spaceId: string): Promise<void> {
-  const s = getState();
-  const moving = sessionById(s.sessions, sessionId);
-  const from = moving === undefined ? null : spaceIdOf(moving.space);
-  s.setSessions(
-    s.sessions.map((session) =>
-      session.session_id === sessionId ? { ...session, space: sessionSpaceOf(spaceId) } : session
-    )
-  );
-  if (s.currentSessionId === sessionId && s.spaces.openSpaceKey !== spaceId) {
-    s.openSpace(spaceId);
-  }
-  try {
-    await moveSessionToSpaceApi(sessionId, sessionSpaceOf(spaceId));
-    const spaceName = getState().spaces.recordsById[spaceId]?.name ?? "the Space";
-    showNotice({
-      title: `Filed under ${spaceName}`,
-      detail: "This Chat and its automations now use this Space’s local folders.",
-      ...(from === null || from === spaceId
-        ? {}
-        : {
-            action: {
-              label: "Undo",
-              onClick: () =>
-                runSpaceAction("Move the chat back", () => moveSessionToSpace(sessionId, from))
-            }
-          })
-    });
-    void refreshOpenSpaceDetail();
-    void refreshQuestions();
-  } catch (error) {
-    void refreshSessions();
-    throw error;
   }
 }
