@@ -465,6 +465,13 @@ const makeChatFinish = ({
                 event: { ...entry.event, applied_at: timestamp } satisfies ChatProjectionEvent
               })),
               {
+                event: { type: "transcript_changed" } satisfies ChatProjectionEvent,
+                runId: run.run_id
+              },
+              ...textEndEvents,
+              ...replacedEvents,
+              { event: assistantTextStart(nextAssistantMessageId), runId: run.run_id },
+              {
                 event: {
                   type: "run_activity",
                   run_id: run.run_id,
@@ -472,14 +479,7 @@ const makeChatFinish = ({
                   target: { kind: RUN_ACTIVITY_TARGET.run }
                 } satisfies ChatProjectionEvent,
                 runId: run.run_id
-              },
-              {
-                event: { type: "transcript_changed" } satisfies ChatProjectionEvent,
-                runId: run.run_id
-              },
-              ...textEndEvents,
-              ...replacedEvents,
-              { event: assistantTextStart(nextAssistantMessageId), runId: run.run_id }
+              }
             ])
             yield* sessionEvents.appendInTransaction("session_activity", run.session_id)
             return {
