@@ -3,6 +3,7 @@ import { homeRelative } from "@/lib/format/homePath";
 import {
   PATH_ACTION,
   RULE_ACTION,
+  allowedRuleDecisions,
   type PermissionRuleDecision,
   type PermissionRuleSubject
 } from "@arden-hq/protocol/permissions";
@@ -64,6 +65,5 @@ export function ruleText(sentence: RuleSentence): string {
 }
 
 export function ruleDecisions(subject: PermissionRuleSubject): readonly PermissionRuleDecision[] {
-  if (subject.kind === "host_commands") return ["ask"];
-  return subject.kind === "path" ? ["allow", "never"] : ["allow", "ask", "never"];
+  return allowedRuleDecisions(subject);
 }

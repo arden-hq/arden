@@ -484,7 +484,7 @@ describe("changing or removing a rule from the person's words", () => {
         },
         decision: "ask"
       },
-      "path_ask"
+      "unsupported_decision"
     ],
     [
       "changing a too-wide folder deny rule to allow",

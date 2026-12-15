@@ -258,6 +258,8 @@ export const NewWordsRuleSchema = withExtras({
   rules: Schema.Array(CompiledRuleSchema).check(Schema.isMaxLength(16)),
   replaces: WordsRuleReplacesSchema
 })
+export type PermissionRuleSubjectKind =
+  (typeof PERMISSION_RULE_SUBJECT)[keyof typeof PERMISSION_RULE_SUBJECT]
 export type PermissionRuleDecision = typeof RuleDecisionSchema.Type
 export type PermissionRuleList = typeof RuleListSchema.Type
 export type PermissionRuleSubject = typeof PermissionRuleSubjectSchema.Type
@@ -269,6 +271,35 @@ export type DefaultApprovalMode = typeof DefaultApprovalModeSchema.Type
 export type CompiledRule = typeof CompiledRuleSchema.Type
 export type WordsRuleReplaces = typeof WordsRuleReplacesSchema.Type
 export type NewWordsRule = typeof NewWordsRuleSchema.Type
+
+const ALL_RULE_DECISIONS: ReadonlyArray<PermissionRuleDecision> = [
+  PERMISSION_RULE_DECISION.allow,
+  PERMISSION_RULE_DECISION.ask,
+  PERMISSION_RULE_DECISION.never
+]
+
+const ALLOWED_RULE_DECISIONS: Record<
+  PermissionRuleSubjectKind,
+  ReadonlyArray<PermissionRuleDecision>
+> = {
+  [PERMISSION_RULE_SUBJECT.tool]: ALL_RULE_DECISIONS,
+  [PERMISSION_RULE_SUBJECT.site]: ALL_RULE_DECISIONS,
+  [PERMISSION_RULE_SUBJECT.connector]: ALL_RULE_DECISIONS,
+  [PERMISSION_RULE_SUBJECT.command]: ALL_RULE_DECISIONS,
+  [PERMISSION_RULE_SUBJECT.hostCommands]: [PERMISSION_RULE_DECISION.ask],
+  [PERMISSION_RULE_SUBJECT.words]: ALL_RULE_DECISIONS,
+  [PERMISSION_RULE_SUBJECT.path]: [PERMISSION_RULE_DECISION.allow, PERMISSION_RULE_DECISION.never],
+  [PERMISSION_RULE_SUBJECT.vaultKey]: ALL_RULE_DECISIONS
+}
+
+export const allowedRuleDecisions = (subject: {
+  readonly kind: PermissionRuleSubjectKind
+}): ReadonlyArray<PermissionRuleDecision> => ALLOWED_RULE_DECISIONS[subject.kind]
+
+export const isAllowedRuleDecision = (
+  subject: { readonly kind: PermissionRuleSubjectKind },
+  decision: PermissionRuleDecision
+): boolean => ALLOWED_RULE_DECISIONS[subject.kind].includes(decision)
 
 export const sessionApprovalMode = (permission: SessionPermission): ApprovalMode | null => {
   if (permission.kind === SESSION_PERMISSION.chat) return permission.approval_mode

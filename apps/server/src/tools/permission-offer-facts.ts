@@ -135,6 +135,6 @@ export type OfferRefusal =
   | "too_wide"
   | "system_list"
   | "host_commands"
-  | "path_ask"
+  | "unsupported_decision"
   | "no_holder"
   | "not_the_person"

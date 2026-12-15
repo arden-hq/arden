@@ -13,7 +13,9 @@ import {
   PATH_ACTION,
   PATH_DOING,
   PERMISSION_RULE_DECISION,
+  allowedRuleDecisions,
   guidanceDetail,
+  isAllowedRuleDecision,
   PERMISSION_RULE_LIST,
   PERMISSION_RULE_SUBJECT,
   RULE_ACTION,
@@ -228,16 +230,18 @@ export const planPermissionOffer = (facts: OfferFacts): OfferPlan => {
       const { rule, decision } = facts
       if (rule === undefined) return refuse("no_rule_ref")
       if (rule.decision === decision) return refuse("already_set")
+      if (decision !== RULE_CHANGE.remove && !isAllowedRuleDecision(rule.subject, decision))
+        return refuse(
+          rule.subject.kind === PERMISSION_RULE_SUBJECT.hostCommands
+            ? "host_commands"
+            : "unsupported_decision"
+        )
       if (
-        rule.subject.kind === PERMISSION_RULE_SUBJECT.hostCommands &&
-        decision !== RULE_CHANGE.ask &&
-        decision !== RULE_CHANGE.remove
+        rule.subject.kind === PERMISSION_RULE_SUBJECT.path &&
+        decision === RULE_CHANGE.allow &&
+        facts.tooWide
       )
-        return refuse("host_commands")
-      if (rule.subject.kind === PERMISSION_RULE_SUBJECT.path) {
-        if (decision === RULE_CHANGE.ask) return refuse("path_ask")
-        if (decision === RULE_CHANGE.allow && facts.tooWide) return refuse("too_wide")
-      }
+        return refuse("too_wide")
       const label = decision === RULE_CHANGE.remove ? "Remove" : "Change"
       switch (rule.list.kind) {
         case PERMISSION_RULE_LIST.system:
@@ -270,7 +274,13 @@ export interface PermissionOffers {
   ) => Promise<{
     mode: string
     modeSetBy: string
-    rules: { ref: string; list: string; decision: "ask" | "allow" | "never"; rule: string }[]
+    rules: {
+      ref: string
+      list: string
+      decision: "ask" | "allow" | "never"
+      allowed_decisions: ReadonlyArray<"ask" | "allow" | "never" | "remove">
+      rule: string
+    }[]
     ownChecks: string[]
   }>
 }
@@ -305,8 +315,8 @@ const OFFER_REFUSAL: Record<OfferRefusal, string> = {
   no_rule_ref: "No rule this chat reads has that ref. Read the rules with permissions_read.",
   host_commands:
     "The rule for commands on your Mac can only ask, or be removed. Offer a command's prefix with permission_offer (permission.command) instead.",
-  path_ask:
-    "A folder rule only allows or denies. Offer decision 'remove' to go back to asking for this folder.",
+  unsupported_decision:
+    "This rule does not support that decision. Check allowed_decisions from permissions_read, or use remove to go back to asking.",
   system_list:
     "That rule is on the list for Arden's own jobs; the person changes it in Settings, Permissions.",
   no_holder: "Nothing here can hold a lasting permission.",
@@ -725,6 +735,7 @@ export const makePermissionOffers = (services: {
         ref: permissionRuleRef(rule, tools),
         list: ruleListLabel(rule.list, space),
         decision: rule.decision,
+        allowed_decisions: [...allowedRuleDecisions(rule.subject), RULE_CHANGE.remove],
         rule: subjectWords(rule.subject, tools)
       })),
       ownChecks: tools.flatMap((tool) => {

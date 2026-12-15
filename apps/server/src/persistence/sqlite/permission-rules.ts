@@ -15,7 +15,8 @@ import {
   PERMISSION_RULE_LIST,
   PERMISSION_RULE_SUBJECT,
   type PermissionPathAccess,
-  WORDS_RULE_REPLACES
+  WORDS_RULE_REPLACES,
+  isAllowedRuleDecision
 } from "@arden-hq/protocol/permissions"
 
 import type { StoredResolveAnswer } from "../runs/stored-question.js"
@@ -380,26 +381,28 @@ export const saveRuleInTransaction = Effect.fn("SqlitePermissionRules.saveInTran
     const input = yield* Schema.decodeUnknownEffect(RuleInputSchema)(raw).pipe(
       Effect.mapError((cause) => error("save", "invalid", "Invalid permission rule", cause))
     )
+    if (!isAllowedRuleDecision(input.subject, input.decision)) {
+      let message = "That rule does not support that decision"
+      if (input.subject.kind === PERMISSION_RULE_SUBJECT.hostCommands)
+        message = "Commands on your Mac can only be set to ask"
+      else if (input.subject.kind === PERMISSION_RULE_SUBJECT.path)
+        message = "A folder rule allows or never"
+      return yield* error("save", "invalid", message)
+    }
     if (
-      input.subject.kind === PERMISSION_RULE_SUBJECT.hostCommands &&
-      input.decision !== PERMISSION_RULE_DECISION.ask
-    )
-      return yield* error("save", "invalid", "Commands on your Mac can only be set to ask")
-    if (input.subject.kind === PERMISSION_RULE_SUBJECT.path) {
-      if (input.decision === PERMISSION_RULE_DECISION.ask)
-        return yield* error("save", "invalid", "A folder rule allows or never")
-      if (input.decision !== PERMISSION_RULE_DECISION.never) {
-        const [db] = yield* sql<{ readonly file: string }>`
-          SELECT file FROM pragma_database_list WHERE name = 'main'`
-        const file = db?.file ?? ""
-        if (
-          tooWide(input.subject.path, {
-            stateRoots: file === "" ? [] : [path.dirname(file)],
-            home: homedir()
-          })
-        )
-          return yield* error("save", "invalid", "That folder is too wide to allow")
-      }
+      input.subject.kind === PERMISSION_RULE_SUBJECT.path &&
+      input.decision !== PERMISSION_RULE_DECISION.never
+    ) {
+      const [db] = yield* sql<{ readonly file: string }>`
+        SELECT file FROM pragma_database_list WHERE name = 'main'`
+      const file = db?.file ?? ""
+      if (
+        tooWide(input.subject.path, {
+          stateRoots: file === "" ? [] : [path.dirname(file)],
+          home: homedir()
+        })
+      )
+        return yield* error("save", "invalid", "That folder is too wide to allow")
     }
     const key = identity(input)
     if (key.server_name !== null) {
@@ -513,11 +516,7 @@ const changeRuleInTransaction = Effect.fn("SqlitePermissionRules.changeInTransac
       yield* sql`DELETE FROM permission_rules WHERE from_rule_id = ${held.id}`
       for (const row of children) {
         const child = yield* ruleFromRow(row)
-        if (
-          child.subject.kind === PERMISSION_RULE_SUBJECT.path &&
-          input.decision === PERMISSION_RULE_DECISION.ask
-        )
-          continue
+        if (!isAllowedRuleDecision(child.subject, input.decision)) continue
         if (
           input.decision === PERMISSION_RULE_DECISION.allow &&
           (yield* allowOverrides(sql, { subject: child.subject, list: held.list }))
