@@ -39,7 +39,6 @@ const ruleRow: RuleRowChassis = ({ icon, title, state, detail, end, onContextMen
     lead={icon}
     label={title}
     detail={detail}
-    wrap
     meta={
       <Text as="span" size="label" tone="ink">
         {state}
@@ -148,7 +147,6 @@ export function ScopedRules({
                   <ListRow
                     key={rule.id}
                     label={ruleText(ruleSentence(rule.subject))}
-                    wrap
                     detail={outcome.detail}
                     meta={
                       <Text as="span" size="label" tone="ink">

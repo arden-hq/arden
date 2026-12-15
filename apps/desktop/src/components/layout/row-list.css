@@ -379,15 +379,36 @@
 }
 .list-row[data-wrap]:not([data-density="tall"]) {
   --row-line: calc(var(--row-font-size, var(--text-label)) * var(--leading-body));
-  --row-pad-block: var(
-    --list-row-pad-block,
-    max(0px, calc((var(--row-height) - var(--row-line)) / 2))
+  --row-pad-block: max(
+    var(--list-row-pad-block, 0px),
+    calc((var(--row-height) - var(--row-line)) / 2)
+  );
+  --line-end-min: min(
+    var(--row-pad-inline),
+    max(0px, calc((var(--row-line) + 2 * var(--row-pad-block) - var(--end-control)) / 2))
   );
 }
-.list-row[data-wrap]:not([data-density="tall"]) > :is(.list-row__lead, .list-row__meta) {
+.list-row[data-wrap]:not([data-density="tall"]):is(
+    [data-end="icon"],
+    [data-end="text"],
+    [data-end="value"]
+  ) {
+  --row-pad-block: max(
+    calc(var(--list-row-pad-block, 0px) + max(0px, (var(--end-control) - var(--row-line)) / 2)),
+    calc((var(--row-height) - var(--row-line)) / 2)
+  );
+}
+.list-row[data-wrap]:not([data-density="tall"]) > .list-row__lead {
+  height: var(--row-line);
+}
+.list-row[data-wrap]:not([data-density="tall"]) > :is(.list-row__cell, .list-row__meta) {
   display: flex;
   align-items: center;
   height: var(--row-line);
+}
+.list-row[data-wrap]:not([data-density="tall"]) > .list-row__end {
+  height: var(--row-line);
+  overflow-y: visible;
 }
 
 .list-row__lead {

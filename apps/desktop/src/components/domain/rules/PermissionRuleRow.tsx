@@ -148,6 +148,7 @@ export function PermissionRuleRow({
               iconTone="muted"
               size="sm"
               aria-label={`More for ${text}`}
+              tooltip="More"
               aria-haspopup="menu"
               aria-expanded={menu !== null}
               disabled={busy}
