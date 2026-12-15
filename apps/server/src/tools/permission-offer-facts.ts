@@ -113,6 +113,7 @@ export type OfferFacts =
       readonly kind: typeof PERMISSION_CHANGE.rule
       readonly rule: PermissionRule | undefined
       readonly decision: RuleChange
+      readonly tooWide: boolean
     }
 
 export type OfferRefusal =
@@ -134,5 +135,6 @@ export type OfferRefusal =
   | "too_wide"
   | "system_list"
   | "host_commands"
+  | "path_ask"
   | "no_holder"
   | "not_the_person"

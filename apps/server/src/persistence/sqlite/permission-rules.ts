@@ -791,11 +791,12 @@ const saveChange = Effect.fn("PermissionOffer.saveChange")(function* (input: {
       source,
       list
     }).pipe(
-      Effect.mapError((cause) =>
-        cause.reason === STORE_REASON.not_found
-          ? workError("not_found", "That rule is gone. Nothing changed.", cause)
-          : workError("storage", "Could not change the permission", cause)
-      )
+      Effect.mapError((cause) => {
+        if (cause.reason === STORE_REASON.not_found)
+          return workError("not_found", "That rule is gone. Nothing changed.", cause)
+        if (cause.reason === STORE_REASON.invalid) return workError("invalid", cause.message, cause)
+        return workError("storage", "Could not change the permission", cause)
+      })
     )
     return
   }

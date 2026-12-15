@@ -458,6 +458,7 @@ describe("changing or removing a rule from the person's words", () => {
       kind: "rule",
       rule: rule({ kind: "global" }),
       decision: "remove",
+      tooWide: false,
       ...input
     })
 
@@ -472,6 +473,31 @@ describe("changing or removing a rule from the person's words", () => {
         decision: "allow"
       },
       "host_commands"
+    ],
+    [
+      "an ask decision for a folder rule, which only allows or denies",
+      {
+        rule: {
+          ...rule({ kind: "space", spaceId: "web" }),
+          subject: { kind: "path", path: "/Users/me/src/website/public", access: "change" },
+          decision: "never"
+        },
+        decision: "ask"
+      },
+      "path_ask"
+    ],
+    [
+      "changing a too-wide folder deny rule to allow",
+      {
+        rule: {
+          ...rule({ kind: "global" }),
+          subject: { kind: "path", path: "/Users/me", access: "change" },
+          decision: "never"
+        },
+        decision: "allow",
+        tooWide: true
+      },
+      "too_wide"
     ]
   ] as const)("offers nothing for %s", (_case, input, reason) => {
     expect(change(input)).toEqual({ kind: "refuse", reason })
@@ -482,6 +508,18 @@ describe("changing or removing a rule from the person's words", () => {
     expect(
       ids(change({ rule: rule({ kind: "space", spaceId: "jobs" }), decision: "ask" }))
     ).toEqual([["space", "space:jobs"]])
+    expect(
+      ids(
+        change({
+          rule: {
+            ...rule({ kind: "space", spaceId: "web" }),
+            subject: { kind: "path", path: "/Users/me/src/website/public", access: "change" },
+            decision: "never"
+          },
+          decision: "remove"
+        })
+      )
+    ).toEqual([["space", "space:web"]])
   })
 })
 

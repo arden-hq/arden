@@ -234,6 +234,10 @@ export const planPermissionOffer = (facts: OfferFacts): OfferPlan => {
         decision !== RULE_CHANGE.remove
       )
         return refuse("host_commands")
+      if (rule.subject.kind === PERMISSION_RULE_SUBJECT.path) {
+        if (decision === RULE_CHANGE.ask) return refuse("path_ask")
+        if (decision === RULE_CHANGE.allow && facts.tooWide) return refuse("too_wide")
+      }
       const label = decision === RULE_CHANGE.remove ? "Remove" : "Change"
       switch (rule.list.kind) {
         case PERMISSION_RULE_LIST.system:
@@ -301,6 +305,8 @@ const OFFER_REFUSAL: Record<OfferRefusal, string> = {
   no_rule_ref: "No rule this chat reads has that ref. Read the rules with permissions_read.",
   host_commands:
     "The rule for commands on your Mac can only ask, or be removed. Offer a command's prefix with permission_offer (permission.command) instead.",
+  path_ask:
+    "A folder rule only allows or denies. Offer decision 'remove' to go back to asking for this folder.",
   system_list:
     "That rule is on the list for Arden's own jobs; the person changes it in Settings, Permissions.",
   no_holder: "Nothing here can hold a lasting permission.",
@@ -582,12 +588,20 @@ export const makePermissionOffers = (services: {
           holders
         }
       }
-      case PERMISSION_CHANGE.rule:
+      case PERMISSION_CHANGE.rule: {
+        const rule = live.rules.rules.find(
+          (entry) => permissionRuleRef(entry, tools) === request.ruleRef
+        )
         return {
           kind: "rule",
-          rule: live.rules.rules.find((rule) => permissionRuleRef(rule, tools) === request.ruleRef),
-          decision: request.decision
+          rule,
+          decision: request.decision,
+          tooWide:
+            rule?.subject.kind === PERMISSION_RULE_SUBJECT.path &&
+            request.decision === RULE_CHANGE.allow &&
+            tooWide(rule.subject.path, { stateRoots: [], home: homedir() })
         }
+      }
     }
   }
 

@@ -115,7 +115,9 @@ export const PermissionOfferParametersSchema = Schema.Struct({
       decision: Schema.Literals(["allow", "never"])
     }),
     Schema.Struct({
-      rule: nonEmptyField("The ref of a rule from permissions_read, to change or remove."),
+      rule: nonEmptyField(
+        "The ref of a rule from permissions_read, to change or remove. Folder rules only allow or deny; use remove to go back to asking."
+      ),
       decision: Schema.Literals(["allow", "ask", "never", "remove"])
     }),
     Schema.Struct({
