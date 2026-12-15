@@ -1,6 +1,7 @@
 import type {
   GuardedFolderId,
   GuardedFolderStatus,
+  PrivacySettingsStyle,
   SystemPermissionId,
   SystemPermissionStatus
 } from "../../../electron/ipc-payloads.cjs";
@@ -51,6 +52,7 @@ export type SystemPermissionSnapshot = {
   folders: { id: GuardedFolderId; path: string; status: GuardedFolderStatus }[];
   reopen: SystemPermissionReopen[];
   helper: SystemPermissionSnapshotHelper;
+  privacyStyle: PrivacySettingsStyle;
 };
 
 type SystemPermissionSnapshotHelper = "closed" | "positioned" | "following";
@@ -71,6 +73,10 @@ export function parseSystemPermissions(value: unknown): SystemPermissionSnapshot
     value.permissions.length !== PERMISSION_IDS.size
   ) {
     throw new Error("Invalid system permission response");
+  }
+  const privacyStyle = value.privacyStyle ?? "classic";
+  if (privacyStyle !== "classic" && privacyStyle !== "rebuilt") {
+    throw new Error("Invalid privacy settings style");
   }
   const owner = value.owner;
   if (
@@ -101,7 +107,10 @@ export function parseSystemPermissions(value: unknown): SystemPermissionSnapshot
   for (const id of reopen) {
     if (id !== "fullDiskAccess" && id !== "screenRecording") throw new Error("Invalid reopen");
   }
-  return value as SystemPermissionSnapshot;
+  return {
+    ...(value as Omit<SystemPermissionSnapshot, "privacyStyle">),
+    privacyStyle
+  };
 }
 
 export class LocalFilePermissionError extends Error {}

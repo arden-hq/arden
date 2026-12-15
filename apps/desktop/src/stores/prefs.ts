@@ -76,11 +76,17 @@ const LEGACY_PREF_VALUE: {
   readonly privacy: "privacy";
   readonly chatgpt: "chatgpt";
   readonly models: "models";
+  readonly mac: "mac";
+  readonly permissions: "permissions";
+  readonly appearance: "appearance";
 } = {
   space: "space",
   privacy: "privacy",
   chatgpt: "chatgpt",
-  models: "models"
+  models: "models",
+  mac: "mac",
+  permissions: "permissions",
+  appearance: "appearance"
 };
 
 const ONBOARDING_STEPS: ReadonlySet<unknown> = new Set(Object.values(ONBOARDING_STEP));
@@ -99,7 +105,14 @@ function onboardingStepOf(value: unknown): OnboardingStep {
   if (value === LEGACY_PREF_VALUE.space) return "kickoff";
   if (value === LEGACY_PREF_VALUE.privacy) return "intro";
   if (value === LEGACY_PREF_VALUE.chatgpt) return "model";
-  if (value === LEGACY_PREF_VALUE.models) return "mac";
+  if (
+    value === LEGACY_PREF_VALUE.models ||
+    value === LEGACY_PREF_VALUE.mac ||
+    value === LEGACY_PREF_VALUE.permissions
+  ) {
+    return "access";
+  }
+  if (value === LEGACY_PREF_VALUE.appearance) return "connections";
   return isOnboardingStep(value) ? value : "done";
 }
 

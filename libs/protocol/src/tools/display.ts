@@ -49,6 +49,24 @@ export type ToolDisplayTrail = (typeof TOOL_DISPLAY_TRAIL)[keyof typeof TOOL_DIS
 export const TOOL_DISPLAY_APP = { tour: "tour" } as const
 export type ToolDisplayApp = (typeof TOOL_DISPLAY_APP)[keyof typeof TOOL_DISPLAY_APP]
 
+export const TOUR_GROUP = {
+  all: "all",
+  spaces: "spaces",
+  tasks: "tasks",
+  composer: "composer",
+  menu: "menu"
+} as const
+export type TourGroup = (typeof TOUR_GROUP)[keyof typeof TOUR_GROUP]
+export const TOUR_GROUP_VALUES = [
+  TOUR_GROUP.all,
+  TOUR_GROUP.spaces,
+  TOUR_GROUP.tasks,
+  TOUR_GROUP.composer,
+  TOUR_GROUP.menu
+] as const
+const TOUR_GROUP_SET: ReadonlySet<unknown> = new Set(TOUR_GROUP_VALUES)
+export const isTourGroup = (value: unknown): value is TourGroup => TOUR_GROUP_SET.has(value)
+
 export type ToolDisplayMail = (typeof TOOL_DISPLAY_MAIL)[keyof typeof TOOL_DISPLAY_MAIL]
 export type ToolDisplayCard = (typeof TOOL_DISPLAY_CARD)[keyof typeof TOOL_DISPLAY_CARD]
 

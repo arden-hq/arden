@@ -32,7 +32,7 @@ export function spotGeometry(
     return {
       ...hole,
       r,
-      px: railRight + GAP,
+      px: Math.max(EDGE, Math.min(railRight + GAP, viewport.width - popover.width - EDGE)),
       py: Math.min(Math.max(EDGE, py), viewport.height - popover.height - EDGE)
     };
   }

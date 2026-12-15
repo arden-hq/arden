@@ -1,17 +1,11 @@
-export const TOUR_REQUEST = {
-  gettingAround: "getting_around",
-  yourWork: "your_work",
-  talking: "talking",
-  you: "you",
-  all: "all"
-} as const;
-export type TourRequest = (typeof TOUR_REQUEST)[keyof typeof TOUR_REQUEST];
+import { isTourGroup, TOUR_GROUP, type TourGroup } from "@arden-hq/protocol/tools";
+
+export const TOUR_REQUEST = TOUR_GROUP;
+export type TourRequest = TourGroup;
 
 const TOUR_EVENT = "arden:tour";
 
-const TOUR_REQUESTS: ReadonlySet<unknown> = new Set(Object.values(TOUR_REQUEST));
-
-export const isTourRequest = (value: unknown): value is TourRequest => TOUR_REQUESTS.has(value);
+export const isTourRequest = isTourGroup;
 
 export function startTour(request: TourRequest): void {
   window.dispatchEvent(new CustomEvent<TourRequest>(TOUR_EVENT, { detail: request }));

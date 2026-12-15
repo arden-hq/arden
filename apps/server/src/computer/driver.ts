@@ -56,7 +56,7 @@ const permissionGrantState = (raw: unknown): ComputerSetup["permissions"] => {
   const result = parseToolEnvelope(raw, "permission check")
   if (result.isError || !isGranted(result.structuredContent))
     throw new Error(
-      "Allow CuaDriver under Accessibility and Screen Recording in System Settings, then try again."
+      "Allow CuaDriver under System & App Protection Override (or Accessibility on older macOS) and Screen & System Audio Recording in System Settings, then try again."
     )
   return { kind: "granted" }
 }

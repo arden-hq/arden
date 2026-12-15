@@ -8,7 +8,7 @@ import {
 import { Text } from "@/components/layout/Text";
 import { useCallback, useRef, useState, type RefObject } from "react";
 import { animate, type AnimationPlaybackControls, useReducedMotionConfig } from "motion/react";
-import { onTourRequest } from "@/actions/tour";
+import { onTourRequest, type TourRequest } from "@/actions/tour";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { Button } from "@/components/ui/Button";
@@ -16,7 +16,9 @@ import { useLatest } from "@/lib/react/useLatest";
 import { isTextEntry } from "@/lib/dom/keyboard";
 import { OverlayLayerScope, useOverlayLayer } from "@/lib/dom/overlayStack";
 import { findPlace, ringPlace } from "@/lib/dom/placeTargets";
+import { afterFrames, type Cancel } from "@/lib/dom/schedule";
 import { BLUR, DISTANCE, EASE_OUT, HOLD, MOTION } from "@/lib/motion/tokens";
+import { showNotice } from "@/lib/toast/toast";
 import {
   collapsedAt,
   mixGeometry,
@@ -35,7 +37,6 @@ import {
   type TourStop,
   type TourTargets
 } from "@/features/onboarding/tour/tourMachine";
-import type { TourRequest } from "@/actions/tour";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
 import { useSubscription } from "@/lib/react/useSubscription";
@@ -46,10 +47,11 @@ type OpenTour = Extract<TourState, { kind: "open" }>;
 
 const RINGED_ON_END: ReadonlySet<TourAnchor> = new Set([
   "spaces",
-  "automations",
-  "memory",
   "create",
-  "settings"
+  "search",
+  "space-pill",
+  "tasks-pill",
+  "app-menu"
 ]);
 
 const domTargets: TourTargets = (anchor) => {
@@ -75,15 +77,37 @@ export function TourHost(): React.JSX.Element | null {
     setTour(next);
   }, []);
 
-  useSubscription(
-    () =>
-      onTourRequest((next) => {
+  useSubscription(() => {
+    let cancelFrames: Cancel | null = null;
+    const cancel = () => {
+      cancelFrames?.();
+      cancelFrames = null;
+    };
+    const unsubscribe = onTourRequest((next) => {
+      cancel();
+      cancelFrames = afterFrames(2, () => {
+        cancelFrames = null;
+        const stops = buildTourStops(next, domTargets);
+        if (stops.length === 0) {
+          showNotice(
+            {
+              title: "Walkthrough unavailable here",
+              detail: "Open a Space and try Show me around again."
+            },
+            "tour-unavailable"
+          );
+          return;
+        }
         setRequest(next);
         setLeaving(null);
-        act({ type: "start", stops: buildTourStops(next, domTargets) });
-      }),
-    [act]
-  );
+        act({ type: "start", stops });
+      });
+    });
+    return () => {
+      cancel();
+      unsubscribe();
+    };
+  }, [act]);
 
   const shown = tour.kind === "open" ? tour : leaving;
   if (shown === null) return null;
@@ -229,6 +253,16 @@ function TourStep({
     { enabled: !leaving }
   );
 
+  useEventListener(
+    window,
+    "scroll",
+    () => {
+      const to = measure();
+      if (to !== undefined) paint(to);
+    },
+    { enabled: !leaving, capture: true, passive: true }
+  );
+
   useFocusWhen(true, () => {
     const before = document.activeElement;
     next.current?.focus({ preventScroll: true });
@@ -317,8 +351,8 @@ function StopText({ stop }: { readonly stop: TourStop }) {
   return (
     <>
       <SpotlightCount
-        lead={<BlurSwap swapKey={stop.group}>{`${stop.groupName},`}</BlurSwap>}
-        roll={<AnimatedNumber key={stop.group} value={stop.n} />}
+        lead="Step"
+        roll={<AnimatedNumber value={stop.n} />}
         tail={`of ${stop.total}`}
       />
       <BlurSwap swapKey={stop.key} variant="block">

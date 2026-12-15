@@ -48,15 +48,3 @@ export const SERIF_STEP = {
   lineHeight: 1.15,
   letterSpacing: "-0.018em"
 };
-
-export const USER_BUBBLE = {
-  background: "var(--user-bubble-bg)",
-  boxShadow: "var(--shadow-user-bubble)",
-  borderRadius: "var(--r-bubble)"
-};
-
-export const ASSISTANT_BUBBLE = {
-  background: "var(--bubble-fill)",
-  boxShadow: "var(--shadow-bubble)",
-  borderRadius: "var(--r-bubble)"
-};

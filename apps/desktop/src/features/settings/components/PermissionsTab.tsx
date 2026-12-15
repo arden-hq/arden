@@ -237,6 +237,7 @@ const MARKS: Record<Mark, { icon: ArdenIcon; label: string; tone: StatusTone }> 
 const SYSTEM_ROWS: ReadonlyArray<{
   id: SystemPermissionId;
   title: string;
+  rebuiltTitle?: string;
   reopenId?: "fullDiskAccess" | "screenRecording";
   deniedAsOff?: boolean;
   notDetermined?: "ask" | "guide";
@@ -244,6 +245,7 @@ const SYSTEM_ROWS: ReadonlyArray<{
   {
     id: "screenRecording",
     title: "Screen Recording",
+    rebuiltTitle: "Screen & System Audio Recording",
     reopenId: "screenRecording",
     notDetermined: "ask"
   },
@@ -303,8 +305,9 @@ function SystemPermissionsSection(): React.JSX.Element | null {
   const statusOf = (id: SystemPermissionId) =>
     snapshot?.permissions.find((item) => item.id === id)?.status;
   const fullDisk = statusOf("fullDiskAccess") === "granted";
+  const rebuiltPrivacy = snapshot?.privacyStyle === "rebuilt";
 
-  const guideBtn = (id: SystemPermissionId, label: "Turn on" | "Turn off") => (
+  const guideBtn = (id: SystemPermissionId, label: "Turn on" | "Turn off" | "Open") => (
     <SettingsRowAction
       trailingIcon={ArrowUpRight}
       title="Opens System Settings"
@@ -408,6 +411,10 @@ function SystemPermissionsSection(): React.JSX.Element | null {
     });
 
   const status = state.kind === LOAD_PHASE.error ? state.message : (mutation.error ?? undefined);
+  const visibleFolders = (snapshot?.folders ?? []).filter((f) => f.status !== "missing");
+  let filesMark: Mark = "notAsked";
+  if (visibleFolders.some((f) => f.status === "granted")) filesMark = "allowed";
+  else if (visibleFolders.some((f) => f.status === "denied")) filesMark = "denied";
 
   return (
     <Section
@@ -426,13 +433,31 @@ function SystemPermissionsSection(): React.JSX.Element | null {
       }
     >
       <SettingsRows>
+        {rebuiltPrivacy && !fullDisk && folderRows.length > 0 && (
+          <>
+            <SettingsSettingRow
+              title="Files & Folders"
+              lead={<StateMark mark={filesMark} />}
+              control={ready ? guideBtn("files", "Open") : <SettingsSkeleton width={90} />}
+            />
+            {folderRows}
+          </>
+        )}
         {permRow("Full Disk Access", "fullDiskAccess", {
           reopenId: "fullDiskAccess",
           deniedAsOff: true
         })}
-        {!fullDisk && folderRows.length > 0 && <SettingsSubHint>Or choose folders</SettingsSubHint>}
-        {folderRows}
-        {SYSTEM_ROWS.map((r) => permRow(r.title, r.id, r))}
+        {(!rebuiltPrivacy || fullDisk) && (
+          <>
+            {!fullDisk && folderRows.length > 0 && (
+              <SettingsSubHint>Or choose folders</SettingsSubHint>
+            )}
+            {folderRows}
+          </>
+        )}
+        {SYSTEM_ROWS.map((r) =>
+          permRow(rebuiltPrivacy && r.rebuiltTitle ? r.rebuiltTitle : r.title, r.id, r)
+        )}
         <SettingsSettingRow
           title="Location"
           lead={<StateMark mark="unknown" />}

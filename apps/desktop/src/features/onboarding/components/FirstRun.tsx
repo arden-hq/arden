@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from "react";
+import type { AppleApp, AppleAppsStateWire } from "@arden-hq/protocol/apple-apps";
 import type { ChatEndpointService, ChatModelEndpoint } from "@arden-hq/protocol/model-endpoints";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -9,8 +10,9 @@ import {
   type Transition
 } from "motion/react";
 import { fetchServerConfig } from "@/actions/server";
+import { getAppleAppsState, mergeAppleAppModeState } from "@/api/appleApps";
 import { listGoogleAccounts } from "@/api/google";
-import { getGitHubConnection, listMcpPresets, listMcpServers } from "@/api/mcp";
+import { listMcpPresets, listMcpServers } from "@/api/mcp";
 import { getModelEndpointsApi } from "@/api/modelEndpoints";
 import { getRelayStatusApi, type RelayStatus } from "@/api/relay";
 import { ArdenMark } from "@/components/brand/ArdenMark";
@@ -19,7 +21,6 @@ import { BareButton, Button } from "@/components/ui/Button";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { StageGrain } from "@/components/workspace/StageGrain";
 import { approvalModeOf } from "@/domain/approval/approvalModes";
-import { serverHealth } from "@/lib/models/modelServers";
 import { useCodexAccount } from "@/hooks/useCodexAccount";
 import { useDefaultApprovalMode } from "@/hooks/useDefaultApprovalMode";
 import { useModelEndpoints } from "@/hooks/useModelReads";
@@ -29,18 +30,20 @@ import { queryClient } from "@/lib/data/queryClient";
 import { appBridge, permissionsBridge } from "@/lib/desktop/bridge";
 import {
   parseSystemPermissions,
+  type GuardedFolderId,
   type SystemPermissionId,
   type SystemPermissionSnapshot
 } from "@/lib/desktop/systemPermissions";
 import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
+import { userErrorText } from "@/lib/format/userErrorText";
+import { serverHealth } from "@/lib/models/modelServers";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useLatest } from "@/lib/react/useLatest";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { ICON } from "@/lib/theme/icons";
-import { ACCENT_PALETTES } from "@/lib/theme/palettes";
-import { useStore, type ThemeChoice } from "@/stores";
-import { ASIDE_CHORD_LABEL, type OnboardingStep } from "@/stores/pref-types";
+import { useStore } from "@/stores";
+import type { OnboardingStep } from "@/stores/pref-types";
 import {
   BEAT,
   INSTANT,
@@ -56,18 +59,13 @@ import {
   STEP_TRAVEL
 } from "./FirstRunLook";
 import {
-  isOnboardingConnectionAdded,
-  ONBOARDING_CONNECTIONS,
+  activeAppleAppCount,
+  connectedExternalLabels,
   ONBOARDING_PERMISSIONS,
   type OnboardingConnectionsData
 } from "./firstRunCatalog";
-import {
-  AppearanceStep,
-  ConnectionsStep,
-  MacStep,
-  ModelStep,
-  PermissionsStep
-} from "./FirstRunSteps";
+import { ConnectionsStep } from "./FirstRunConnectionsStep";
+import { AccessStep, ModelStep } from "./FirstRunSteps";
 
 type FirstRunStep = Exclude<OnboardingStep, "kickoff" | "done">;
 type SetupStep = Exclude<FirstRunStep, "intro">;
@@ -85,77 +83,62 @@ const STEP_BY_ID: Record<SetupStep, StepSpec> = {
     id: "model",
     railLabel: "Model",
     heading: "Connect a model",
-    subtitle: "Sign in with ChatGPT or bring your own API key or local server.",
+    subtitle: "Sign in with ChatGPT or add an API key or local server.",
     optional: false
   },
-  mac: {
-    id: "mac",
-    railLabel: "This Mac",
-    heading: "Set up this Mac",
-    subtitle: "",
-    optional: true
-  },
-  permissions: {
-    id: "permissions",
-    railLabel: "Permissions",
-    heading: "Safety and access",
-    subtitle: "Choose when Arden asks first and which macOS permissions to grant.",
+  access: {
+    id: "access",
+    railLabel: "Access & Mac",
+    heading: "Access and this Mac",
+    subtitle: "Choose when Arden asks first, macOS permissions, and startup behavior.",
     optional: true
   },
   connections: {
     id: "connections",
     railLabel: "Connections",
     heading: "Connect your tools",
-    subtitle: "Read mail, calendar, docs and issues right from Arden.",
-    optional: true
-  },
-  appearance: {
-    id: "appearance",
-    railLabel: "Appearance",
-    heading: "Appearance",
-    subtitle: "",
+    subtitle: "Configure Apple apps or sign in to services directly.",
     optional: true
   }
 };
 
 const SETUP_STEPS: readonly StepSpec[] = [
   STEP_BY_ID.model,
-  STEP_BY_ID.mac,
-  STEP_BY_ID.permissions,
-  STEP_BY_ID.connections,
-  STEP_BY_ID.appearance
+  STEP_BY_ID.access,
+  STEP_BY_ID.connections
 ];
 
 const STEP_INDEX: Record<SetupStep, number> = {
   model: 0,
-  mac: 1,
-  permissions: 2,
-  connections: 3,
-  appearance: 4
+  access: 1,
+  connections: 2
 };
 
-const THEME_LABEL: Record<ThemeChoice, string> = {
-  light: "Light",
-  dark: "Dark",
-  system: "System"
-};
+const CONNECTIONS_QUERY_KEY = ["onboarding-connections"] as const;
 
 function settledValue<T>(result: PromiseSettledResult<T>): T | undefined {
   return result.status === "fulfilled" ? result.value : undefined;
 }
 
+function settledReason(result: PromiseSettledResult<unknown>): string | undefined {
+  return result.status === "rejected" ? userErrorText(result.reason) : undefined;
+}
+
 async function readOnboardingConnections(): Promise<OnboardingConnectionsData> {
-  const [google, presets, servers, github] = await Promise.allSettled([
+  const [apple, google, presets, servers] = await Promise.allSettled([
+    getAppleAppsState(),
     listGoogleAccounts(),
     listMcpPresets(),
-    listMcpServers(),
-    getGitHubConnection()
+    listMcpServers()
   ]);
   return {
+    apple: settledValue(apple),
+    appleError: settledReason(apple),
     google: settledValue(google),
+    googleError: settledReason(google),
     presets: settledValue(presets),
     servers: settledValue(servers),
-    github: settledValue(github)
+    mcpError: settledReason(presets) ?? settledReason(servers)
   };
 }
 
@@ -209,6 +192,14 @@ function IntroView({ onStart }: { readonly onStart: () => void }): React.JSX.Ele
       >
         Arden
       </motion.h1>
+      <motion.p
+        className="relative z-[var(--z-raised)] m-0 mt-2 max-w-sm text-label text-muted"
+        initial={reduced ? false : { opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={rise(BEAT.title)}
+      >
+        Your teammate across Spaces, Tasks, and Automations.
+      </motion.p>
       <motion.div
         className="relative z-[var(--z-raised)] mt-7"
         initial={reduced ? false : { opacity: 0, y: 6 }}
@@ -274,38 +265,59 @@ function modelSummary(
   return { hasModel: false, label: "Required" };
 }
 
-function permissionsSummary(
+function accessSummary(
   modeLabel: string,
   snapshot: SystemPermissionSnapshot | undefined
-): string {
-  if (snapshot === undefined) return modeLabel;
+): { readonly label: string; readonly granted: number; readonly needsRestart: boolean } {
+  if (snapshot === undefined) return { label: modeLabel, granted: 0, needsRestart: false };
   const needsRestart = ONBOARDING_PERMISSIONS.some(
     (perm) =>
       perm.reopenId !== undefined &&
       snapshot.reopen.includes(perm.reopenId) &&
       snapshot.permissions.find((entry) => entry.id === perm.id)?.status === "denied"
   );
-  if (needsRestart) return "Restart needed";
-  const granted = ONBOARDING_PERMISSIONS.filter(
+  const grantedPerms = ONBOARDING_PERMISSIONS.filter(
     (perm) => snapshot.permissions.find((entry) => entry.id === perm.id)?.status === "granted"
   ).length;
-  return granted > 0 ? `${modeLabel}, ${granted} allowed` : modeLabel;
+  const fullDisk =
+    snapshot.permissions.find((entry) => entry.id === "fullDiskAccess")?.status === "granted";
+  const grantedFolders = fullDisk
+    ? 0
+    : snapshot.folders.filter((folder) => folder.status === "granted").length;
+  const granted = grantedPerms + grantedFolders;
+  if (needsRestart) return { label: "Restart needed", granted, needsRestart: true };
+  return {
+    label: granted > 0 ? `${modeLabel}, ${granted} allowed` : modeLabel,
+    granted,
+    needsRestart: false
+  };
 }
 
-function connectionsSummary(data: OnboardingConnectionsData | undefined): string {
-  if (data === undefined) return "Optional";
-  const added = ONBOARDING_CONNECTIONS.filter((item) => isOnboardingConnectionAdded(item, data));
-  if (added.length === 0) return "Optional";
-  if (added.length <= 2) return added.map((item) => item.label).join(", ");
-  return `${added.length} added`;
+function connectionsSummary(
+  data: OnboardingConnectionsData | undefined,
+  appleTouched: boolean
+): {
+  readonly label: string;
+  readonly done: boolean;
+} {
+  const external = connectedExternalLabels(data);
+  if (external.length > 0) {
+    const label = external.length <= 2 ? external.join(", ") : `${external.length} added`;
+    return { label, done: true };
+  }
+  const appleOn = activeAppleAppCount(data);
+  if (appleTouched) {
+    return {
+      label: appleOn > 0 ? `${appleOn} Apple apps` : "Apple apps off",
+      done: true
+    };
+  }
+  return { label: "Optional", done: false };
 }
 
 export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.Element {
   const connected = useStore((s) => s.connected);
   const setPref = useStore((s) => s.setPref);
-  const asideChord = useStore((s) => s.prefs.asideChord);
-  const theme = useStore((s) => s.prefs.theme);
-  const accent = useStore((s) => s.prefs.accent);
   const codex = useCodexAccount();
   const endpoints = useModelEndpoints();
   const approval = useDefaultApprovalMode();
@@ -314,8 +326,10 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
   const permMutation = useMutationState();
   const [openAtLogin, setOpenAtLogin] = useState<boolean>();
   const [relayOverride, setRelayOverride] = useState<RelayStatus>();
+  const [appleTouched, setAppleTouched] = useState(false);
   const [editingService, setEditingService] = useState<ChatEndpointService | null>(null);
   const [savingServer, setSavingServer] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [oauthPollingUntil, setOauthPollingUntil] = useState(0);
   const [direction, setDirection] = useState<1 | -1>(1);
@@ -342,7 +356,7 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
 
   const connectionsQuery = useQuery(
     {
-      queryKey: ["onboarding-connections"],
+      queryKey: CONNECTIONS_QUERY_KEY,
       queryFn: readOnboardingConnections,
       enabled: connected,
       refetchInterval: () => (Date.now() < oauthPollingUntil ? 2_000 : false)
@@ -398,16 +412,18 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
   const servers = endpoints.state.kind === LOAD_PHASE.ready ? endpoints.state.value.chat : [];
   const chatGptConnected = codex.status?.state === "connected";
   const model = modelSummary(chatGptConnected, servers);
+  const access = accessSummary(approvalModeOf(approval.mode ?? "safe").label, permSnapshot);
+  const connections = connectionsSummary(connectionsQuery.data, appleTouched);
   const activeStep: SetupStep = step === "intro" ? "model" : step;
   const spec = STEP_BY_ID[activeStep];
   const nextStep = SETUP_STEPS[STEP_INDEX[activeStep] + 1];
   const isLast = nextStep === undefined;
   const nextDisabled = (activeStep === "model" || isLast) && !model.hasModel;
+  const navLocked = restarting || savingServer || finishing;
 
   const moveStep = (next: FirstRunStep) => {
-    if (restarting) return;
+    if (navLocked) return;
     setEditingService(null);
-    setSavingServer(false);
     if (next !== "intro" && step !== "intro") {
       setDirection(STEP_INDEX[next] >= STEP_INDEX[step] ? 1 : -1);
     } else {
@@ -418,7 +434,7 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
   };
 
   const goBack = () => {
-    if (restarting || savingServer) return;
+    if (navLocked) return;
     if (step === "model" && editingService !== null) {
       setEditingService(null);
       rootRef.current?.focus({ preventScroll: true });
@@ -435,7 +451,7 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
   };
 
   const goNext = () => {
-    if (restarting) return;
+    if (navLocked) return;
     if (step === "intro") {
       moveStep("model");
       return;
@@ -447,15 +463,23 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
         moveStep("model");
         return;
       }
-      setPref("onboarding", "kickoff");
+      setFinishing(true);
+      void approval.flush().then((saved) => {
+        setFinishing(false);
+        if (!saved) {
+          setDirection(-1);
+          setPref("onboarding", "access");
+          return;
+        }
+        setPref("onboarding", "kickoff");
+      });
       return;
     }
     moveStep(next.id);
   };
 
   useEventListener(window, "keydown", (event) => {
-    if (event.defaultPrevented || event.repeat || step === "intro" || restarting || savingServer)
-      return;
+    if (event.defaultPrevented || event.repeat || step === "intro" || navLocked) return;
     if (isEditableTarget(event.target)) return;
     if (event.key === "Escape") {
       event.preventDefault();
@@ -471,16 +495,24 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
     });
   };
 
+  const handleAskFolder = (id: GuardedFolderId) => {
+    if (!permBridge || restarting) return;
+    void permMutation.run(async () => {
+      const next = await permBridge.ask(id);
+      setPermSnapshot(parseSystemPermissions(next));
+    });
+  };
+
   const handleRestart = () => {
     if (!permBridge || restarting) return;
     setRestarting(true);
-    setPref("onboarding", "permissions");
+    setPref("onboarding", "access");
     void permMutation
       .run(async () => {
         await permBridge.reopen();
       })
-      .catch(() => {
-        setRestarting(false);
+      .then((ok) => {
+        if (!ok) setRestarting(false);
       });
   };
 
@@ -488,10 +520,20 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
     void endpoints.apply(getModelEndpointsApi).catch(endpoints.retry);
     void fetchServerConfig();
     setSavingServer(false);
-    if (step === "model" && editingService !== null && !restarting) {
-      setEditingService(null);
-      moveStep("mac");
-    }
+    setEditingService(null);
+  };
+
+  const handleAppleAppUpdated = (app: AppleApp, next: AppleAppsStateWire) => {
+    setAppleTouched(true);
+    queryClient.setQueryData<OnboardingConnectionsData>(CONNECTIONS_QUERY_KEY, (current) =>
+      current === undefined
+        ? current
+        : {
+            ...current,
+            apple: mergeAppleAppModeState(current.apple, app, next),
+            appleError: undefined
+          }
+    );
   };
 
   const announcement =
@@ -499,12 +541,14 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
 
   const summaries: Record<SetupStep, string> = {
     model: model.label,
-    mac: openAtLogin
-      ? `At login, ${ASIDE_CHORD_LABEL[asideChord]}`
-      : `Aside ${ASIDE_CHORD_LABEL[asideChord]}`,
-    permissions: permissionsSummary(approvalModeOf(approval.mode ?? "safe").label, permSnapshot),
-    connections: connectionsSummary(connectionsQuery.data),
-    appearance: `${THEME_LABEL[theme]}, ${ACCENT_PALETTES.find((entry) => entry.id === accent)?.name ?? "Slate"}`
+    access: access.label,
+    connections: connections.label
+  };
+
+  const stepDone: Record<SetupStep, boolean> = {
+    model: model.hasModel,
+    access: access.granted > 0 && !access.needsRestart,
+    connections: connections.done
   };
 
   return (
@@ -542,15 +586,11 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
                 <nav aria-label="Setup steps" className="flex flex-col gap-0.5">
                   {SETUP_STEPS.map((item, index) => {
                     const active = item.id === activeStep;
-                    const done =
-                      !active &&
-                      (item.id === "model"
-                        ? model.hasModel
-                        : STEP_INDEX[item.id] < STEP_INDEX[activeStep]);
+                    const done = !active && stepDone[item.id];
                     return (
                       <BareButton
                         key={item.id}
-                        disabled={restarting}
+                        disabled={navLocked}
                         aria-current={active ? "step" : undefined}
                         onClick={() => moveStep(item.id)}
                         className="relative flex items-center gap-2.5 rounded-control px-2.5 py-2 text-left transition-colors hover:bg-[var(--state-hover-bg)]"
@@ -619,32 +659,32 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
                           onSavedServer={handleServerSaved}
                         />
                       )}
-                      {activeStep === "mac" && (
-                        <MacStep
-                          openAtLogin={openAtLogin}
-                          relayStatus={relayStatus}
-                          onOpenAtLoginChange={setOpenAtLogin}
-                          onRelayStatusChange={setRelayOverride}
-                        />
-                      )}
-                      {activeStep === "permissions" && (
-                        <PermissionsStep
+                      {activeStep === "access" && (
+                        <AccessStep
+                          approval={approval}
                           snapshot={permSnapshot}
                           busy={permMutation.busy || restarting}
+                          error={permMutation.error}
+                          openAtLogin={openAtLogin}
+                          relayStatus={relayStatus}
                           onGuide={handleGuidePermission}
+                          onAskFolder={handleAskFolder}
                           onRestart={handleRestart}
+                          onOpenAtLoginChange={setOpenAtLogin}
+                          onRelayStatusChange={setRelayOverride}
                         />
                       )}
                       {activeStep === "connections" && (
                         <ConnectionsStep
                           data={connectionsQuery.data}
+                          loading={connectionsQuery.isFetching}
                           onPendingOAuth={() => setOauthPollingUntil(Date.now() + 30_000)}
+                          onAppleAppUpdated={handleAppleAppUpdated}
                           onRefresh={async () => {
                             await connectionsQuery.refetch();
                           }}
                         />
                       )}
-                      {activeStep === "appearance" && <AppearanceStep />}
                     </EdgeScroll>
                   </StepSlide>
                 </AnimatePresence>
@@ -654,22 +694,21 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
                 <Button
                   variant="ghost"
                   size="sm"
-                  disabled={restarting || savingServer}
+                  disabled={navLocked}
                   leadingIcon={ChevronLeft}
                   onClick={goBack}
                 >
                   Back
                 </Button>
-                <div className="flex items-center gap-2">
-                  {spec.optional && !isLast && (
-                    <Button variant="ghost" size="sm" disabled={restarting} onClick={goNext}>
-                      Skip
-                    </Button>
+                <div className="flex items-center gap-3">
+                  {nextDisabled && (
+                    <span className="text-metadata text-muted">Connect a model first</span>
                   )}
                   <Button
                     variant="primary"
                     size="md"
-                    disabled={nextDisabled || restarting}
+                    busy={finishing || approval.saving}
+                    disabled={nextDisabled || navLocked}
                     onClick={goNext}
                   >
                     {nextStep === undefined ? "Open Arden" : `Next: ${nextStep.railLabel}`}

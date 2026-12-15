@@ -234,21 +234,24 @@ describe("standalone onboarding window lifecycle", () => {
 });
 
 describe("onboarding step persistence and legacy migration", () => {
-  test("fresh prefs start on intro and persist permissions across reload", () => {
+  test("fresh prefs start on intro and persist access across reload", () => {
     localStorage.clear();
     const initial = loadPrefs();
     expect(initial.onboarding).toBe("intro");
 
-    persistPrefs({ ...initial, onboarding: "permissions" });
-    expect(loadPrefs().onboarding).toBe("permissions");
+    persistPrefs({ ...initial, onboarding: "access" });
+    expect(loadPrefs().onboarding).toBe("access");
   });
 
-  test("legacy onboarding steps map cleanly to the new 5-step flow", () => {
+  test("legacy onboarding steps map cleanly to the 3-step flow", () => {
     const base = loadPrefs();
     const cases: ReadonlyArray<readonly [string, OnboardingStep]> = [
       ["privacy", "intro"],
       ["chatgpt", "model"],
-      ["models", "mac"],
+      ["models", "access"],
+      ["mac", "access"],
+      ["permissions", "access"],
+      ["appearance", "connections"],
       ["space", "kickoff"]
     ];
     for (const [legacy, expected] of cases) {

@@ -80,6 +80,7 @@ export interface DesktopContract {
   readonly permissionHelper: {
     readonly reveal: Invoke<0, "permissions">;
     readonly drag: Send<0, "permission-helper">;
+    readonly resize: Send<1, "permission-helper">;
     readonly onDragFailed: Push;
   };
   readonly service: {

@@ -16,7 +16,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, useRef, useState, type JSX, type ReactNode } from "react";
 import { navigateToAutomations } from "@/actions/navigation";
-import { updateAppleAppModes } from "@/api/appleApps";
+import { buildAppleAppModeUpdate, updateAppleAppModes } from "@/api/appleApps";
 import { invalidateEventCatalog } from "@/api/eventCatalog";
 import { getSignalsOverview, setSignalEventEnabled, triggerSignalPoll } from "@/api/signals";
 import {
@@ -41,7 +41,7 @@ import {
   SettingsSegmented,
   SettingsSkeleton
 } from "@/features/settings/components/SettingsPage";
-import { buildAppleAppModeUpdate, deriveAppleAppsView } from "@/features/settings/lib/appleApps";
+import { deriveAppleAppsView } from "@/features/settings/lib/appleApps";
 import { APPLE_APP_ANCHOR } from "@/features/settings/lib/settingsTarget";
 import {
   SIGNALS_QUERY_KEY,

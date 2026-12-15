@@ -73,6 +73,7 @@ const ipcContract = {
   permissionHelper: {
     reveal: invoke("permissions:reveal", 0, "permissions"),
     drag: send("permissions:drag", 0, "permission-helper"),
+    resize: send("permissions:resize", 1, "permission-helper"),
     onDragFailed: event("permissions:drag-failed")
   },
   service: {

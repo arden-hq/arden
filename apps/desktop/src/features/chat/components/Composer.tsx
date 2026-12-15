@@ -366,7 +366,6 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                   <RichTextField
                     ref={inputRef}
                     id="message-input"
-                    data-tour="prompts"
                     aria-label="Message Arden"
                     empty={draft.length === 0}
                     placeholder={dragOver ? "Drop files here" : inputPlaceholder}

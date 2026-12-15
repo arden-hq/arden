@@ -2,6 +2,7 @@ import { messageInput, receiptRunId } from "./fixtures/chat-requests.js"
 import { newChat } from "./fixtures/new-chat.js"
 import { chatDecoders, chatRequests, chatRoutes } from "@arden-hq/protocol/chat"
 import { runDecoders, runRoutes } from "@arden-hq/protocol/runs"
+import { toolDecoders, toolRoutes } from "@arden-hq/protocol/tools"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -414,6 +415,18 @@ it(
       expect(onboardingRequest).toBeDefined()
       const onboardingNames = (onboardingRequest?.tools ?? []).map((tool) => tool.name)
       expect(onboardingNames).toContain("onboarding_finish")
+
+      const catalog = toolDecoders.catalog(await (await server.fetch(toolRoutes.catalog)).json())
+      for (const name of [
+        "browser_history_summary",
+        "agent_knowledge_scan",
+        "agent_knowledge_import",
+        "agent_knowledge_digest"
+      ]) {
+        const entry = catalog.tools.find((candidate) => candidate.name === name)
+        expect(entry?.defaultApproval).toBe("ask")
+        expect(entry?.effectivePolicy.requiresApproval).toBe(true)
+      }
     } finally {
       await server.stop()
       await rm(directory, { recursive: true, force: true })

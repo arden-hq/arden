@@ -1,17 +1,28 @@
 import {
+  APPLE_APP,
+  APPLE_APP_MODE,
+  APPLE_APPS_STATUS,
+  APPLE_FDA_STATUS,
+  appleAppSupportsAct,
+  type AppleApp,
+  type AppleAppMode,
+  type AppleAppsStateWire
+} from "@arden-hq/protocol/apple-apps";
+import {
   accountReadyFor,
   type GoogleAccountListWire,
   type GoogleServiceId
 } from "@arden-hq/protocol/google";
 import {
+  MCP_OAUTH_CLIENT,
+  MCP_PRESET_AUTH,
   mcpServersState,
-  type GitHubConnectionState,
   type McpPreset,
   type McpPresetId,
   type McpServer
 } from "@arden-hq/protocol/mcp";
 import type { ChatEndpointService } from "@arden-hq/protocol/model-endpoints";
-import { connectedGitHub, isServerOfPreset } from "@/actions/mcpSetup";
+import { isServerOfPreset } from "@/actions/mcpSetup";
 import type { SystemPermissionId } from "@/lib/desktop/systemPermissions";
 import {
   AnthropicMark,
@@ -87,23 +98,13 @@ export const SERVICE_CARDS: readonly ServiceCardMeta[] = [
 export interface OnboardingPermissionItem {
   readonly id: SystemPermissionId;
   readonly label: string;
+  readonly rebuiltLabel?: string;
   readonly detail: string;
+  readonly rebuiltDetail?: string;
   readonly reopenId?: "fullDiskAccess" | "screenRecording";
 }
 
 export const ONBOARDING_PERMISSIONS: readonly OnboardingPermissionItem[] = [
-  {
-    id: "fullDiskAccess",
-    label: "Full Disk Access",
-    detail: "Read project files and folders",
-    reopenId: "fullDiskAccess"
-  },
-  {
-    id: "screenRecording",
-    label: "Screen Recording",
-    detail: "See your screen when you ask",
-    reopenId: "screenRecording"
-  },
   {
     id: "notifications",
     label: "Notifications",
@@ -112,70 +113,149 @@ export const ONBOARDING_PERMISSIONS: readonly OnboardingPermissionItem[] = [
   {
     id: "microphone",
     label: "Microphone",
-    detail: "Voice notes and dictation"
+    detail: "Dictation and Aside voice"
+  },
+  {
+    id: "screenRecording",
+    label: "Screen Recording",
+    rebuiltLabel: "Screen & System Audio Recording",
+    detail: "See your screen when you ask",
+    reopenId: "screenRecording"
+  },
+  {
+    id: "fullDiskAccess",
+    label: "Full Disk Access",
+    detail: "Optional for Apple Notes, Messages, and protected folders",
+    rebuiltDetail: "Optional for Apple Notes and Messages. macOS asks you to confirm.",
+    reopenId: "fullDiskAccess"
   }
 ];
 
-export type OnboardingConnectionTarget =
-  | {
-      readonly kind: "google";
-      readonly id: GoogleServiceId;
-      readonly slug: string;
-      readonly label: string;
-      readonly detail: string;
-    }
-  | {
-      readonly kind: "mcp";
-      readonly id: McpPresetId;
-      readonly slug: string;
-      readonly label: string;
-      readonly detail: string;
-    };
+export interface OnboardingAppleAppItem {
+  readonly id: AppleApp;
+  readonly label: string;
+  readonly detail: string;
+}
 
-export const ONBOARDING_CONNECTIONS: readonly OnboardingConnectionTarget[] = [
-  { kind: "google", id: "gmail", slug: "gmail", label: "Gmail", detail: "Mail and drafts" },
-  {
-    kind: "google",
-    id: "calendar",
-    slug: "google-calendar",
-    label: "Calendar",
-    detail: "Events and dates"
-  },
-  {
-    kind: "google",
-    id: "google_drive",
-    slug: "google-drive",
-    label: "Drive",
-    detail: "Docs and files"
-  },
-  { kind: "mcp", id: "github", slug: "github", label: "GitHub", detail: "Repos and PRs" },
-  { kind: "mcp", id: "linear", slug: "linear", label: "Linear", detail: "Issues and cycles" },
-  { kind: "mcp", id: "notion", slug: "notion", label: "Notion", detail: "Pages and wikis" }
+export const ONBOARDING_APPLE_APPS: readonly OnboardingAppleAppItem[] = [
+  { id: APPLE_APP.calendar, label: "Apple Calendar", detail: "Events and schedules" },
+  { id: APPLE_APP.reminders, label: "Reminders", detail: "Lists and due dates" },
+  { id: APPLE_APP.contacts, label: "Contacts", detail: "People and addresses" },
+  { id: APPLE_APP.notes, label: "Notes", detail: "Notes on this Mac" },
+  { id: APPLE_APP.messages, label: "Messages", detail: "iMessage history" }
+];
+
+const APPLE_FULL_MODES: ReadonlyArray<{ readonly value: AppleAppMode; readonly label: string }> = [
+  { value: APPLE_APP_MODE.off, label: "Off" },
+  { value: APPLE_APP_MODE.read, label: "Read" },
+  { value: APPLE_APP_MODE.act, label: "Read & act" }
+];
+
+const APPLE_READ_MODES: ReadonlyArray<{ readonly value: AppleAppMode; readonly label: string }> = [
+  { value: APPLE_APP_MODE.off, label: "Off" },
+  { value: APPLE_APP_MODE.read, label: "Read" }
+];
+
+export function onboardingAppleModeOptions(
+  app: AppleApp
+): ReadonlyArray<{ readonly value: AppleAppMode; readonly label: string }> {
+  return appleAppSupportsAct(app) ? APPLE_FULL_MODES : APPLE_READ_MODES;
+}
+
+export function appleAppNeedsFullDiskAccess(
+  app: AppleApp,
+  state: AppleAppsStateWire | undefined
+): boolean {
+  if (state === undefined || state.status.kind !== APPLE_APPS_STATUS.ready) return false;
+  if (state.modes[app] === APPLE_APP_MODE.off) return false;
+  if (app !== APPLE_APP.notes && app !== APPLE_APP.messages) return false;
+  const sqlite =
+    app === APPLE_APP.notes ? state.status.notes.read_sqlite : state.status.messages.read_sqlite;
+  if (sqlite === APPLE_FDA_STATUS.granted) return false;
+  if (sqlite === APPLE_FDA_STATUS.denied) return true;
+  if (state.status.full_disk_access === APPLE_FDA_STATUS.granted) return false;
+  return (
+    state.status.full_disk_access === APPLE_FDA_STATUS.denied || sqlite === APPLE_FDA_STATUS.unknown
+  );
+}
+
+export interface OnboardingGoogleTarget {
+  readonly id: GoogleServiceId;
+  readonly slug: string;
+  readonly label: string;
+  readonly detail: string;
+}
+
+export const ONBOARDING_GOOGLE_SERVICES: readonly OnboardingGoogleTarget[] = [
+  { id: "gmail", slug: "gmail", label: "Gmail", detail: "Mail and drafts" },
+  { id: "calendar", slug: "google-calendar", label: "Google Calendar", detail: "Events and dates" },
+  { id: "google_drive", slug: "google-drive", label: "Google Drive", detail: "Docs and files" }
+];
+
+export interface OnboardingMcpTarget {
+  readonly id: McpPresetId;
+  readonly slug: string;
+  readonly label: string;
+  readonly detail: string;
+}
+
+export const ONBOARDING_MCP_CONNECTIONS: readonly OnboardingMcpTarget[] = [
+  { id: "linear", slug: "linear", label: "Linear", detail: "Issues and cycles" },
+  { id: "notion", slug: "notion", label: "Notion", detail: "Pages and wikis" },
+  { id: "granola", slug: "granola", label: "Granola", detail: "Meeting notes" },
+  { id: "sentry", slug: "sentry", label: "Sentry", detail: "Errors and traces" }
 ];
 
 export interface OnboardingConnectionsData {
+  readonly apple: AppleAppsStateWire | undefined;
+  readonly appleError: string | undefined;
   readonly google: GoogleAccountListWire | undefined;
+  readonly googleError: string | undefined;
   readonly presets: ReadonlyArray<McpPreset> | undefined;
   readonly servers: ReadonlyArray<McpServer> | undefined;
-  readonly github: GitHubConnectionState | undefined;
+  readonly mcpError: string | undefined;
 }
 
-export function isOnboardingConnectionAdded(
-  item: OnboardingConnectionTarget,
+export function isDynamicOAuthPreset(preset: McpPreset | undefined): boolean {
+  return (
+    preset !== undefined &&
+    preset.auth.type === MCP_PRESET_AUTH.oauth &&
+    preset.auth.clientType === MCP_OAUTH_CLIENT.dynamic
+  );
+}
+
+export function isGoogleServiceConnected(
+  id: GoogleServiceId,
   data: OnboardingConnectionsData | undefined
 ): boolean {
-  if (data === undefined) return false;
-  if (item.kind === "google") {
-    return data.google?.accounts.some((account) => accountReadyFor(account, item.id)) ?? false;
+  return data?.google?.accounts.some((account) => accountReadyFor(account, id)) ?? false;
+}
+
+export function isMcpTargetConnected(
+  id: McpPresetId,
+  data: OnboardingConnectionsData | undefined
+): boolean {
+  if (data === undefined || data.servers === undefined) return false;
+  const presetServers = data.servers.filter((server) => isServerOfPreset(server, id));
+  return presetServers.length > 0 && mcpServersState(presetServers) === "ready";
+}
+
+export function activeAppleAppCount(data: OnboardingConnectionsData | undefined): number {
+  if (data?.apple === undefined || data.apple.status.kind !== APPLE_APPS_STATUS.ready) return 0;
+  return ONBOARDING_APPLE_APPS.filter((app) => data.apple?.modes[app.id] !== APPLE_APP_MODE.off)
+    .length;
+}
+
+export function connectedExternalLabels(
+  data: OnboardingConnectionsData | undefined
+): readonly string[] {
+  if (data === undefined) return [];
+  const labels: string[] = [];
+  for (const service of ONBOARDING_GOOGLE_SERVICES) {
+    if (isGoogleServiceConnected(service.id, data)) labels.push(service.label);
   }
-  const presetServers = (data.servers ?? []).filter((server) => isServerOfPreset(server, item.id));
-  if (item.id === "github") {
-    return (
-      data.github !== undefined &&
-      connectedGitHub(data.github) !== undefined &&
-      presetServers.some((server) => mcpServersState([server]) === "ready")
-    );
+  for (const target of ONBOARDING_MCP_CONNECTIONS) {
+    if (isMcpTargetConnected(target.id, data)) labels.push(target.label);
   }
-  if (presetServers.length === 0) return false;
-  return mcpServersState(presetServers) === "ready";
+  return labels;
 }

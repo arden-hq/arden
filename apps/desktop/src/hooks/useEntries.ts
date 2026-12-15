@@ -28,6 +28,7 @@ import {
   FolderPlus,
   GitBranch,
   Hash,
+  HelpCircle,
   MessageSquare,
   Monitor,
   Moon,
@@ -61,6 +62,7 @@ import {
   navigateToSession
 } from "@/actions/navigation";
 import { openBrowserOnNewTab } from "@/actions/browserPane";
+import { startTour, TOUR_REQUEST } from "@/actions/tour";
 import { stopRun } from "@/actions/stop-run";
 import { runBuiltinCommand } from "@/actions/builtins";
 import { compactSessionApi } from "@/api/core";
@@ -480,6 +482,14 @@ export function useEntries(): CommandEntry[] {
       icon: THEME_ICON[currentTheme],
       children: () => buildThemeView(currentTheme, setPref),
       search: "theme dark light system mode"
+    });
+    entries.push({
+      id: "system:tour",
+      section: "system",
+      label: "Show me around",
+      icon: HelpCircle,
+      run: () => startTour(TOUR_REQUEST.all),
+      search: "show me around tour walkthrough guide onboarding help"
     });
     entries.push({
       id: "system:shortcuts",

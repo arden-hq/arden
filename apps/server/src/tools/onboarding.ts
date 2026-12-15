@@ -1,4 +1,5 @@
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat"
+import { TOUR_GROUP, TOUR_GROUP_VALUES } from "@arden-hq/protocol/tools"
 import { ApprovalModeSchema } from "@arden-hq/protocol/effect/permissions"
 import { GoogleDesktopClientFileSchema } from "@arden-hq/protocol/effect/google"
 import {
@@ -37,6 +38,7 @@ import { defineServerTool, type ServerTool } from "./define.js"
 import { toolFailure, toolFault, toolRefusal } from "./tool-failure.js"
 import {
   applyTool,
+  approvalCard,
   defaultBool,
   EMPTY_PARAMS,
   optNonEmpty,
@@ -176,8 +178,17 @@ const makeOnboardingTools = ({
     metadata: readToolMeta({
       display_name: "Find Other Assistants' Notes",
       approval_preview: "List notes other assistants keep on this Mac (names only).",
-      source: "_local"
+      source: "_local",
+      default_approval: "ask",
+      always_ask: true,
+      code_mode: false
     }),
+    approvalPrompt: () =>
+      approvalCard({
+        title: "Check for Claude Code and Codex notes",
+        preview: "List Claude Code and Codex note file names on this Mac (names only).",
+        fields: [["Scope", "File names only under ~/.claude and ~/.codex"]]
+      }),
     execute: async () => {
       const knowledge = await findAgentKnowledge(home)
       const projectFiles = knowledge.projectMemories.reduce((n, m) => n + m.files.length, 0)
@@ -233,10 +244,29 @@ const makeOnboardingTools = ({
       display_name: "Import Other Assistants' Notes",
       approval_preview: "Copy Claude Code and Codex notes into Memory.",
       source: "_wiki",
-      default_approval: "approve",
+      default_approval: "ask",
+      always_ask: true,
+      code_mode: false,
       concurrency_group: "wiki_write",
       destructive: false
     }),
+    approvalPrompt: (input) =>
+      approvalCard({
+        title: "Import notes from other assistants",
+        preview: input.include_project_memories
+          ? "Copy Claude Code & Codex instructions and per-project notes into Memory."
+          : "Copy Claude Code & Codex instructions into Memory (no project notes).",
+        approve_label: "Import notes",
+        fields: [
+          [
+            "Scope",
+            input.include_project_memories
+              ? "Instructions plus Claude Code per-project notes"
+              : "Instructions only (per-project notes excluded)"
+          ],
+          ["Destination", "Read-only pages under imported/ in Memory"]
+        ]
+      }),
     execute: async (input, ctx, effects) => {
       const identity = await writeIdentity(runs, { ...ctx.run, signal: ctx.signal })
       const imported = await importAgentKnowledge({
@@ -287,15 +317,40 @@ const makeOnboardingTools = ({
     summary: "Reads other assistants’ notes.",
     discovery: { group: "onboarding" },
     description:
-      "Read what the user taught Claude Code and Codex: the text of their instruction files, then each Claude Code project memory folder's index, each under its file path, within about 12000 characters. Files past that are named, not read. Use it to learn how the user works and what they are building; cite a fact by its file path. Files that look like they hold secrets are named, never read.",
-    parameters: EMPTY_PARAMS,
+      "Read what the user taught Claude Code and Codex: the text of their instruction files, each under its file path, within about 12000 characters. Set include_project_memories to true only when the user explicitly agreed to include Claude Code's per-repo project notes. Files past the budget are named, not read. Use it to learn how the user works and what they are building; cite a fact by its file path. Files that look like they hold secrets are named, never read.",
+    parameters: params({
+      include_project_memories: defaultBool(
+        "Also read Claude Code's per-repo project memory indexes (~/.claude/projects/*/memory/). Set to true only when the user explicitly asked to include project notes. Defaults to false."
+      )
+    }),
     metadata: readToolMeta({
       display_name: "Read Other Assistants' Notes",
       approval_preview: "Read the notes other assistants keep on this Mac.",
-      source: "_local"
+      source: "_local",
+      default_approval: "ask",
+      always_ask: true,
+      code_mode: false
     }),
-    execute: async () => {
-      const digest = await digestAgentKnowledge({ home })
+    approvalPrompt: (input) =>
+      approvalCard({
+        title: "Read notes from other assistants",
+        preview: input.include_project_memories
+          ? "Read Claude Code & Codex instructions and per-project note indexes."
+          : "Read Claude Code & Codex instructions (no project notes).",
+        fields: [
+          [
+            "Scope",
+            input.include_project_memories
+              ? "Instructions plus Claude Code per-project note indexes"
+              : "Instructions only (per-project notes excluded)"
+          ]
+        ]
+      }),
+    execute: async (input) => {
+      const digest = await digestAgentKnowledge({
+        home,
+        includeProjectMemories: input.include_project_memories
+      })
       return { result: digest, preview: "Read their notes", data: { chars: digest.length } }
     }
   }),
@@ -305,7 +360,7 @@ const makeOnboardingTools = ({
     summary: "Sets how often Arden asks before acting.",
     discovery: { group: "onboarding" },
     description:
-      "Set how much this chat, and every new chat, checks with the user before acting, after the user chose it in the Getting started chat. Only the onboarding chat may call this; everywhere else the user changes it from the shield under the message box.",
+      "Set how much this chat, and every new chat, checks with the user before acting, after the user chose it in the Getting started chat. Only the onboarding chat may call this; everywhere else the user changes it from ⌘K or Settings → Permissions.",
     parameters: params({
       mode: ApprovalModeSchema.annotate({
         description:
@@ -324,7 +379,7 @@ const makeOnboardingTools = ({
         sessions,
         ctx.run.sessionId,
         ctx.signal,
-        "Only the Getting started chat sets its approval mode. Tell the user to use the shield under the message box."
+        "Only the Getting started chat sets its approval mode. Tell the user to change it from ⌘K or Settings → Permissions."
       )
       await applyTool(
         effects,
@@ -362,14 +417,14 @@ const makeOnboardingTools = ({
     summary: "Shows you around Arden.",
     discovery: { group: "onboarding" },
     description:
-      "Start the app's guided tour, which points at the real sidebar and message box. Use it when the user asks to be shown around. Returns at once; the app runs the tour.",
+      "Start the app's guided spotlight walkthrough of Arden's sidebar, ⌘K, Space panel, composer, and Arden menu. Use it when the user asks to be shown around. Returns at once; the app runs the walkthrough.",
     parameters: params({
-      group: Schema.Literals(["getting_around", "your_work", "talking", "you", "all"] as const)
+      group: Schema.Literals(TOUR_GROUP_VALUES)
         .annotate({
           description:
-            "Which part to show: getting_around (the sidebar and places), your_work (Tasks and Automations), talking (the message box), you (Memory and settings), or all. Defaults to all."
+            "Which part to show: spaces (Spaces, New Space, Space panel), tasks (Space panel and active Tasks), composer (message box and ⌘K), menu (Arden menu for Automations, Memory, and Settings), or all. Defaults to all."
         })
-        .pipe(Schema.withDecodingDefault(Effect.succeed("all" as const)))
+        .pipe(Schema.withDecodingDefault(Effect.succeed(TOUR_GROUP.all)))
     }),
     metadata: readToolMeta({
       display: [{ fact: "app", value: "tour" }],
@@ -505,18 +560,16 @@ const HISTORY_WINDOW_DAYS = 90
 const HISTORY_MIN_VISITS = 10
 const HISTORY_MIN_DAYS = 2
 const HISTORY_MAX_DOMAINS = 40
-const HISTORY_MAX_PATHS = 3
-const HISTORY_MIN_PATH_VISITS = 3
 const DAY_MS = 86_400_000
 const CHROMIUM_EPOCH_OFFSET_MS = 11_644_473_600_000
 
-const CHROMIUM_BROWSERS: ReadonlyArray<readonly [name: string, root: string]> = [
-  ["Chrome", "Google/Chrome"],
-  ["Arc", "Arc/User Data"],
-  ["Brave", "BraveSoftware/Brave-Browser"],
-  ["Edge", "Microsoft Edge"],
-  ["Chromium", "Chromium"],
-  ["Helium", "net.imput.helium"]
+const CHROMIUM_BROWSER_ROOTS: ReadonlyArray<string> = [
+  "Google/Chrome",
+  "Arc/User Data",
+  "BraveSoftware/Brave-Browser",
+  "Microsoft Edge",
+  "Chromium",
+  "net.imput.helium"
 ]
 const SECOND_LEVEL = new Set(["co", "com", "net", "org", "gov", "ac", "edu"])
 const SEARCH_HOSTS = new Set([
@@ -532,43 +585,34 @@ const SEARCH_HOSTS = new Set([
   "ecosia.org"
 ])
 const SEARCH_SECTIONS = new Set(["", "search", "webhp", "url", "html"])
-const PLAIN_SECTION = /^[a-z][a-z-]{0,23}$/
 
-const webPlace = (raw: string) => {
+const webDomain = (raw: string): string | undefined => {
   const page = publicWebUrl(raw)
   if (page.kind === PUBLIC_WEB_URL.refused) return undefined
   const host = page.url.hostname.toLowerCase().replace(/^www\./, "")
   const labels = host.split(".")
   if (labels.length < 2 || labels.every((label) => /^\d+$/.test(label)) || host.includes(":"))
     return undefined
-  const domain = labels
-    .slice(SECOND_LEVEL.has(labels.at(-2) ?? "") && labels.length > 2 ? -3 : -2)
-    .join(".")
   const first = page.url.pathname.split("/")[1]?.toLowerCase() ?? ""
   if (SEARCH_HOSTS.has(host) && SEARCH_SECTIONS.has(first)) return undefined
-  return { domain, host, section: PLAIN_SECTION.test(first) ? first : undefined }
+  return labels
+    .slice(SECOND_LEVEL.has(labels.at(-2) ?? "") && labels.length > 2 ? -3 : -2)
+    .join(".")
 }
 
 const summarizeHistory = (
   visits: ReadonlyArray<{ readonly url: string; readonly at: number }>,
   since: number
 ) => {
-  const domains = new Map<
-    string,
-    { visits: number; days: Set<number>; paths: Map<string, number> }
-  >()
+  const domains = new Map<string, { visits: number; days: Set<number> }>()
   for (const visit of visits) {
     if (visit.at < since) continue
-    const place = webPlace(visit.url)
-    if (place === undefined) continue
-    const entry = domains.get(place.domain) ?? { visits: 0, days: new Set(), paths: new Map() }
+    const domain = webDomain(visit.url)
+    if (domain === undefined) continue
+    const entry = domains.get(domain) ?? { visits: 0, days: new Set() }
     entry.visits += 1
     entry.days.add(Math.floor(visit.at / DAY_MS))
-    if (place.section !== undefined) {
-      const path = `${place.host}/${place.section}`
-      entry.paths.set(path, (entry.paths.get(path) ?? 0) + 1)
-    }
-    domains.set(place.domain, entry)
+    domains.set(domain, entry)
   }
   return [...domains]
     .filter(
@@ -580,13 +624,7 @@ const summarizeHistory = (
     .slice(0, HISTORY_MAX_DOMAINS)
     .map(([domain, entry]) => ({
       domain,
-      visits: entry.visits,
-      days: entry.days.size,
-      paths: [...entry.paths]
-        .filter(([, count]) => count >= HISTORY_MIN_PATH_VISITS)
-        .sort(([aPath, a], [bPath, b]) => (a === b ? aPath.localeCompare(bPath) : b - a))
-        .slice(0, HISTORY_MAX_PATHS)
-        .map(([path]) => path)
+      visits: entry.visits
     }))
 }
 
@@ -624,19 +662,31 @@ const makeBrowserHistorySummaryTool = ({
     name: "browser_history_summary",
     summary: "Reads a summary of your recent browsing.",
     discovery: { group: "onboarding" },
-    description: `Summarize which websites the user visits most, from the History of every Chromium-family browser on this Mac (Chrome, Arc, Brave, Edge, Chromium, Helium). Returns up to ${HISTORY_MAX_DOMAINS} domains visited at least ${HISTORY_MIN_VISITS} times on ${HISTORY_MIN_DAYS} or more days in the last ${HISTORY_WINDOW_DAYS} days, with visit counts and up to ${HISTORY_MAX_PATHS} recurring sections each; never page titles or full URLs. This is the user's private browsing: call it only after the user agreed to it in this chat, and say you are reading it first.`,
+    description: `Summarize which websites the user visits most, from the History of Chromium-family browsers on this Mac (Chrome, Arc, Brave, Edge, Chromium, Helium). Returns up to ${HISTORY_MAX_DOMAINS} domain names visited at least ${HISTORY_MIN_VISITS} times on ${HISTORY_MIN_DAYS} or more days in the last ${HISTORY_WINDOW_DAYS} days with visit counts only; never page titles, paths, or full URLs. This is private browsing data: call it only after the user explicitly agreed to it in this chat, and say you are reading it first.`,
     parameters: EMPTY_PARAMS,
     metadata: readToolMeta({
       background: true,
       display_name: "Browser History Summary",
       approval_preview: "Read which sites you visit most (names and counts only).",
-      source: "_local"
+      source: "_local",
+      default_approval: "ask",
+      always_ask: true,
+      code_mode: false
     }),
+    approvalPrompt: () =>
+      approvalCard({
+        title: "Read top visited sites",
+        preview: `Read top domain names and visit counts from the last ${HISTORY_WINDOW_DAYS} days.`,
+        fields: [
+          ["Window", `Last ${HISTORY_WINDOW_DAYS} days`],
+          ["Includes", "Domain names and visit counts only (no URLs or page titles)"]
+        ]
+      }),
     execute: async () => {
       const since = currentMillis() - HISTORY_WINDOW_DAYS * DAY_MS
       const profiles = (
         await Promise.all(
-          CHROMIUM_BROWSERS.map(async ([browser, rel]) => {
+          CHROMIUM_BROWSER_ROOTS.map(async (rel) => {
             const root = join(home, "Library", "Application Support", rel)
             const names = (await readdir(root).catch(() => [])).filter(
               (name) => name === "Default" || /^Profile \d+$/.test(name)
@@ -645,9 +695,7 @@ const makeBrowserHistorySummaryTool = ({
               await Promise.all(
                 names.map(async (profile) => {
                   const file = join(root, profile, "History")
-                  return (await stat(file).catch(() => undefined))?.isFile() === true
-                    ? [{ browser, file }]
-                    : []
+                  return (await stat(file).catch(() => undefined))?.isFile() === true ? [file] : []
                 })
               )
             ).flat()
@@ -656,41 +704,31 @@ const makeBrowserHistorySummaryTool = ({
       ).flat()
       const readable = (
         await Promise.all(
-          profiles.map((p) =>
-            readProfileVisits(p.file, since).then(
-              (visits) => [{ browser: p.browser, visits }],
+          profiles.map((file) =>
+            readProfileVisits(file, since).then(
+              (visits) => [visits],
               () => []
             )
           )
         )
       ).flat()
-      const browsers = [...new Set(readable.map((e) => e.browser))].map((name) => ({
-        name,
-        profiles: readable.filter((e) => e.browser === name).length
-      }))
-      if (profiles.length > 0 && browsers.length === 0)
+      if (profiles.length > 0 && readable.length === 0)
         throw toolRefusal(
           "Browser history was found but could not be read. Continue without it and ask the user what they do instead.",
           "History unreadable"
         )
-      const domains = summarizeHistory(
-        readable.flatMap((e) => e.visits),
-        since
-      )
+      const domains = summarizeHistory(readable.flat(), since)
       return {
         result:
           domains.length === 0
             ? "No browser history with regularly visited sites was found. Ask the user what they do instead."
             : [
-                `Most visited sites in the last ${HISTORY_WINDOW_DAYS} days (${browsers.map((b) => b.name).join(", ")}):`,
-                ...domains.map(
-                  (d) =>
-                    `- ${d.domain}: ${d.visits} visits on ${d.days} days${d.paths.length === 0 ? "" : ` (${d.paths.join(", ")})`}`
-                )
+                `Most visited sites in the last ${HISTORY_WINDOW_DAYS} days:`,
+                ...domains.map((d) => `- ${d.domain}: ${d.visits} visits`)
               ].join("\n"),
         preview:
           domains.length === 0 ? "No regular sites found" : `${domains.length} sites you use often`,
-        data: { window_days: HISTORY_WINDOW_DAYS, browsers, domains }
+        data: { window_days: HISTORY_WINDOW_DAYS, domains }
       }
     }
   })

@@ -5,7 +5,7 @@ import type { SignalConnectionId } from "@arden-hq/protocol/signals";
 import { countOf, quoted } from "@arden-hq/std/count";
 import { useRef, useState, type ReactNode } from "react";
 import { resumePausedConnections } from "@/actions/connections";
-import { getAppleAppsState } from "@/api/appleApps";
+import { getAppleAppsState, mergeAppleAppModeState } from "@/api/appleApps";
 import { getSignalsOverview } from "@/api/signals";
 import { invalidateEventCatalog } from "@/api/eventCatalog";
 import { listGoogleAccounts } from "@/api/google";
@@ -38,8 +38,7 @@ import { isCustomServer, isServerOfPreset, serverDetailText } from "@/actions/mc
 import {
   APPLE_APPS_QUERY_KEY,
   deriveAppleAppsVisibility,
-  filterAppleApps,
-  mergeAppleAppModeState
+  filterAppleApps
 } from "@/features/settings/lib/appleApps";
 import {
   SIGNALS_QUERY_KEY,

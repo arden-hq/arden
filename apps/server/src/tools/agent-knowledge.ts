@@ -152,9 +152,11 @@ export const importAgentKnowledge = async ({
 
 export const digestAgentKnowledge = async ({
   home,
+  includeProjectMemories = false,
   budget = 12_000
 }: {
   readonly home: string
+  readonly includeProjectMemories?: boolean
   readonly budget?: number
 }): Promise<string> => {
   const knowledge = await findAgentKnowledge(home)
@@ -162,10 +164,13 @@ export const digestAgentKnowledge = async ({
     ...knowledge.instructions.flatMap((source) =>
       source.files.map((file) => ({ path: file.path, share: 5_000 }))
     ),
-    ...knowledge.projectMemories.flatMap((memory) => {
-      const index = memory.files.find((file) => file.path.endsWith("/MEMORY.md")) ?? memory.files[0]
-      return index === undefined ? [] : [{ path: index.path, share: 1_200 }]
-    })
+    ...(includeProjectMemories
+      ? knowledge.projectMemories.flatMap((memory) => {
+          const index =
+            memory.files.find((file) => file.path.endsWith("/MEMORY.md")) ?? memory.files[0]
+          return index === undefined ? [] : [{ path: index.path, share: 1_200 }]
+        })
+      : [])
   ]
   const sections: string[] = []
   const unread: string[] = []

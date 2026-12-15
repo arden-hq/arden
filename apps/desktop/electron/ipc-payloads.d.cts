@@ -49,3 +49,5 @@ export type SystemPermissionStatus =
 export type GuardedFolderId = "desktop" | "documents" | "downloads";
 
 export type GuardedFolderStatus = "granted" | "denied" | "notDetermined" | "asking" | "missing";
+
+export type PrivacySettingsStyle = "classic" | "rebuilt";

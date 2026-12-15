@@ -27,14 +27,13 @@ import {
   SIGNAL_TIMESTAMP,
   type SignalsOverviewWire
 } from "@arden-hq/protocol/signals";
+import { buildAppleAppModeUpdate, mergeAppleAppModeState } from "@/api/appleApps";
 import {
   APPLE_APPS_QUERY_KEY,
   appleAppModeOptions,
-  buildAppleAppModeUpdate,
   deriveAppleAppsView,
   deriveAppleAppsVisibility,
-  filterAppleApps,
-  mergeAppleAppModeState
+  filterAppleApps
 } from "@/features/settings/lib/appleApps";
 import { SIGNALS_QUERY_KEY } from "@/features/settings/lib/connectionEvents";
 import { queryClient } from "@/lib/data/queryClient";

@@ -3,20 +3,57 @@ import { landWhereNothingIsOpen } from "@/actions/landing";
 import { mainConversationId } from "@/actions/spaces/detail";
 import { isApiStatus } from "@/api/core";
 import { startOnboardingApi } from "@/api/sessions";
+import { selectRoute } from "@/lib/shell/route";
+import { showNotice } from "@/lib/toast/toast";
 import { getState } from "@/stores";
+import { selectMainSpaceId } from "@/stores/session-space";
 
 export interface OnboardingSteps {
   readonly mainChat: () => Promise<string>;
   readonly start: (sessionId: string) => Promise<unknown>;
   readonly finish: () => void;
   readonly land: () => Promise<unknown>;
+  readonly userMovedAway?: () => boolean;
+  readonly giveUp?: () => Promise<unknown>;
 }
+
+const finishOnboardingPref = () => getState().setPref("onboarding", "done");
+
+const userNavigatedElsewhere = (): boolean => {
+  const state = getState();
+  if (state.workspace !== null) return true;
+  const route = selectRoute(state);
+  if (route.workspace === "home") return false;
+  if (route.workspace === "space") {
+    const mainId = selectMainSpaceId(state);
+    return mainId !== null && route.spaceKey !== mainId;
+  }
+  return true;
+};
 
 const STEPS: OnboardingSteps = {
   mainChat: mainConversationId,
   start: startOnboardingApi,
-  finish: () => getState().setPref("onboarding", "done"),
-  land: () => landWhereNothingIsOpen()
+  finish: finishOnboardingPref,
+  land: () => landWhereNothingIsOpen(),
+  userMovedAway: userNavigatedElsewhere,
+  giveUp: async () => {
+    finishOnboardingPref();
+    await landWhereNothingIsOpen();
+    showNotice(
+      {
+        title: "Getting started couldn’t open",
+        detail: "Start chatting in Main, or retry the opener.",
+        action: {
+          label: "Retry",
+          onClick: () => {
+            void retryOnboardingInMain();
+          }
+        }
+      },
+      "onboarding-kickoff-failed"
+    );
+  }
 };
 
 export type KickoffOutcome = "started" | "retry" | "later" | "stop";
@@ -44,10 +81,25 @@ export function startOnboardingInMain(steps: OnboardingSteps = STEPS): Promise<K
   return starting;
 }
 
+export function retryOnboardingInMain(steps: OnboardingSteps = STEPS): Promise<KickoffOutcome> {
+  return startOnboardingInMain({ ...steps, userMovedAway: () => false });
+}
+
 async function onboardInMain(steps: OnboardingSteps): Promise<void> {
-  await steps.start(await steps.mainChat());
+  if (steps.userMovedAway?.()) {
+    steps.finish();
+    return;
+  }
+  const sessionId = await steps.mainChat();
+  if (steps.userMovedAway?.()) {
+    steps.finish();
+    return;
+  }
+  await steps.start(sessionId);
   steps.finish();
-  await steps.land();
+  if (!steps.userMovedAway?.()) {
+    await steps.land();
+  }
 }
 
 const KICKOFF_RETRY_MS: readonly number[] = [2_000, 8_000, 30_000];
@@ -60,7 +112,10 @@ export async function kickoffWithRetry(
   let outcome = await startOnboardingInMain(steps);
   for (const delay of delays) {
     if (outcome === "started") return true;
-    if (outcome === "stop") return false;
+    if (outcome === "stop") {
+      if (!signal.aborted) await steps.giveUp?.();
+      return false;
+    }
     const wait = outcome === "later" ? Math.max(...delays) : delay;
     const waited = await sleep(wait, signal).then(
       () => true,
@@ -69,5 +124,7 @@ export async function kickoffWithRetry(
     if (!waited) return false;
     outcome = await startOnboardingInMain(steps);
   }
-  return outcome === "started";
+  if (outcome === "started") return true;
+  if (!signal.aborted) await steps.giveUp?.();
+  return false;
 }

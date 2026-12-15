@@ -26,45 +26,25 @@ const isRect = (value: {
   width: unknown;
   height: unknown;
 }): value is Rect => [value.x, value.y, value.width, value.height].every(Number.isFinite);
-function helperBounds({ frame, area }: { frame?: Rect; area: Rect }): Rect {
-  const height = Math.min(64, area.height);
-  if (!frame) {
-    const width = Math.min(560, area.width);
-    return {
-      x: Math.round(area.x + (area.width - width) / 2),
-      y: Math.round(area.y + area.height - height - 24),
-      width,
-      height
-    };
-  }
-  const width = Math.min(Math.max(frame.width, 480), area.width);
-  const x = Math.max(
-    area.x,
-    Math.min(frame.x + (frame.width - width) / 2, area.x + area.width - width)
-  );
-  const below = frame.y + frame.height + 8;
-  const y = below + height <= area.y + area.height ? below : frame.y + frame.height - height - 8;
-  return {
-    x: Math.round(x),
-    y: Math.round(Math.max(area.y, Math.min(y, area.y + area.height - height))),
-    width,
-    height
-  };
-}
 import {
   FOLDERS,
   FULL_DISK_PROBES,
   GUIDES,
   PANES,
+  detectPrivacySettingsStyle,
   folderId,
+  guideFor,
+  helperBounds,
   permissionId,
   probe,
   readAnswered,
+  resolveFullDiskStatus,
   resolvePermissionOwner,
   type FolderAccess,
   type FolderId,
   type GuidedPermissionId,
   type PermissionId,
+  type PrivacySettingsStyle,
   type SenderEvent
 } from "./system-permission-targets.cjs";
 import { isOwnerAvailable } from "./system-permission-targets.cjs";
@@ -103,7 +83,8 @@ export function createSystemPermissions({
   answeredFile,
   notificationAccess = () => "unknown",
   refreshNotificationAccess = async () => {},
-  bundleId
+  bundleId,
+  privacyStyle = detectPrivacySettingsStyle()
 }: {
   app: Pick<App, "isPackaged" | "on" | "off">;
   restart: () => void;
@@ -122,6 +103,7 @@ export function createSystemPermissions({
   notificationAccess?: () => NotificationAccess;
   refreshNotificationAccess?: () => Promise<void>;
   bundleId?: string | undefined;
+  privacyStyle?: PrivacySettingsStyle;
 }): SystemPermissionsHost {
   const helperUrl = pathToFileURL(path.join(__dirname, "permission-helper/index.html")).href;
   const owner = resolvePermissionOwner({ executable: process.execPath, packaged: app.isPackaged });
@@ -134,6 +116,9 @@ export function createSystemPermissions({
   let opening: Promise<Record<string, unknown>> | undefined;
   let following = false;
   let guiding: GuidedPermissionId = "fullDiskAccess";
+  let lastFrame: Rect | undefined;
+  let lastArea: Rect | undefined;
+  let helperContentHeight: number | undefined;
   const answered = new Set(readAnswered(answeredFile));
   const folders: Record<FolderId, FolderAccess> = {
     desktop: "notDetermined",
@@ -176,7 +161,8 @@ export function createSystemPermissions({
       }),
       reopen: [...reopen].filter((id) => !granted[id]),
       helper: helperState(),
-      guide: { id: guiding, ...GUIDES[guiding] }
+      privacyStyle,
+      guide: guideFor(guiding, privacyStyle)
     };
   };
 
@@ -186,16 +172,10 @@ export function createSystemPermissions({
       const result = await probe(path.join(os.homedir(), FOLDERS[id]));
       if (result !== "unknown" && asking !== id) folders[id] = result;
     });
-    let disk: typeof fullDisk = "unknown";
-    for (const target of FULL_DISK_PROBES) {
-      const result = await probe(path.join(os.homedir(), target));
-      if (result === "granted") {
-        disk = "granted";
-        break;
-      }
-      if (result === "denied") disk = "denied";
-    }
-    fullDisk = disk;
+    const probeResults = await Promise.all(
+      FULL_DISK_PROBES.map((target) => probe(path.join(os.homedir(), target)))
+    );
+    fullDisk = resolveFullDiskStatus(probeResults);
     await Promise.all([...checks, notification]);
   };
 
@@ -246,10 +226,27 @@ export function createSystemPermissions({
     following = false;
   };
 
+  const applyHelperBounds = (): void => {
+    if (!helper || helper.isDestroyed()) return;
+    const area = lastArea ?? screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+    helper.setBounds(
+      helperBounds({
+        ...(lastFrame !== undefined ? { frame: lastFrame } : {}),
+        area,
+        style: privacyStyle,
+        ...(helperContentHeight !== undefined ? { contentHeight: helperContentHeight } : {})
+      }),
+      false
+    );
+  };
+
   const close = (): void => {
     stopWatching();
     const previous = helper;
     helper = undefined;
+    lastFrame = undefined;
+    lastArea = undefined;
+    helperContentHeight = undefined;
     if (previous && !previous.isDestroyed()) previous.close();
     broadcast();
   };
@@ -292,7 +289,9 @@ export function createSystemPermissions({
         width: Math.round(frame.width),
         height: Math.round(frame.height)
       }).workArea;
-      helper.setBounds(helperBounds({ frame, area }), false);
+      lastFrame = frame;
+      lastArea = area;
+      applyHelperBounds();
       following = true;
     });
   };
@@ -321,15 +320,20 @@ export function createSystemPermissions({
     guiding = permission;
     reopen.add(permission);
     if (helper && !helper.isDestroyed()) {
-      helper.setTitle(`Arden — ${GUIDES[guiding].list}`);
+      helper.setTitle(`Arden — ${guideFor(guiding, privacyStyle).list}`);
       helper.showInactive();
       return broadcast();
     }
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+    lastArea = area;
     helper = new WindowClass({
-      ...helperBounds({ area }),
+      ...helperBounds({
+        area,
+        style: privacyStyle,
+        ...(helperContentHeight !== undefined ? { contentHeight: helperContentHeight } : {})
+      }),
       show: false,
-      title: `Arden — ${GUIDES[guiding].list}`,
+      title: `Arden — ${guideFor(guiding, privacyStyle).list}`,
       resizable: false,
       minimizable: false,
       maximizable: false,
@@ -452,6 +456,13 @@ export function createSystemPermissions({
         } catch {
           event.sender.send(ipcContract.permissionHelper.onDragFailed.channel);
         }
+      },
+      resize: (_event, rawHeight) => {
+        if (typeof rawHeight !== "number" || !Number.isFinite(rawHeight)) return;
+        const clamped = Math.max(64, Math.min(420, Math.ceil(rawHeight)));
+        if (helperContentHeight === clamped) return;
+        helperContentHeight = clamped;
+        applyHelperBounds();
       }
     },
     trust

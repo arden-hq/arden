@@ -2,110 +2,75 @@ import { type TourRequest, TOUR_REQUEST } from "@/actions/tour";
 
 export type TourAnchor =
   | "spaces"
-  | "automations"
-  | "memory"
   | "create"
-  | "space"
+  | "search"
+  | "space-pill"
+  | "tasks-pill"
   | "composer"
-  | "prompts"
-  | "settings";
-
-type TourGroupId = "getting_around" | "your_work" | "talking" | "you" | "can_do";
+  | "app-menu";
 
 interface StopDef {
   readonly anchor: TourAnchor;
-  readonly title: string | undefined;
+  readonly title: string;
   readonly body: string;
 }
 
-interface GroupDef {
-  readonly id: TourGroupId;
-  readonly name: string;
-  readonly stops: readonly StopDef[];
-}
-
-const stop = (anchor: TourAnchor, title: string | undefined, body: string): StopDef => ({
-  anchor,
-  title,
-  body
-});
-
-const TOUR_GROUPS: readonly GroupDef[] = [
-  {
-    id: "getting_around",
-    name: "Getting around",
-    stops: [
-      stop("spaces", "Spaces", "Your Spaces, and the chats that aren't in one yet."),
-      stop(
-        "automations",
-        "Automations",
-        "In the Arden menu. Things that run on a schedule, or when something happens."
-      ),
-      stop(
-        "memory",
-        "Memory",
-        "In the Arden menu. What Arden knows about you. Edit or archive any of it."
-      ),
-      stop("create", "New Space", "Starts a new Space, one place for one conversation.")
-    ]
+const STOP_BY_ANCHOR: Readonly<Record<TourAnchor, StopDef>> = {
+  spaces: {
+    anchor: "spaces",
+    title: "Spaces",
+    body: "Your Spaces. Each one is a continuing conversation with its own Tasks, Memory, and Rules."
   },
-  {
-    id: "your_work",
-    name: "Your task",
-    stops: [
-      stop(
-        "space",
-        undefined,
-        "The Space your task is in. Its mark moves while it works; open it to see the task."
-      )
-    ]
+  create: {
+    anchor: "create",
+    title: "New Space",
+    body: "Start a dedicated Space for a project or ongoing area of work."
   },
-  {
-    id: "talking",
-    name: "Talking to Arden",
-    stops: [
-      stop("composer", "Message", "Write to Arden here. Enter sends."),
-      stop(
-        "prompts",
-        "Saved prompts",
-        "Type / to pick one: your own, or ones that come with Arden."
-      )
-    ]
+  search: {
+    anchor: "search",
+    title: "Search & commands",
+    body: "Press ⌘K to jump anywhere, switch models, or change approval mode."
   },
-  {
-    id: "you",
-    name: "You",
-    stops: [
-      stop(
-        "memory",
-        "Memory",
-        "In the Arden menu. What Arden knows about you. Edit or archive any of it."
-      ),
-      stop(
-        "settings",
-        "Settings",
-        "In this menu: your models, your data, and what Arden is allowed to do."
-      )
-    ]
+  "space-pill": {
+    anchor: "space-pill",
+    title: "Space panel",
+    body: "Open this Space’s panel for instructions, Tasks, Automations, and Proactivity (Notify, Prepare, or Act)."
   },
-  {
-    id: "can_do",
-    name: "What Arden can do",
-    stops: [
-      stop(
-        "automations",
-        "Automations",
-        "In the Arden menu. Arden runs things on a schedule and reports back, like a check every Monday."
-      ),
-      stop("memory", "Memory", "In the Arden menu. What Arden remembers about you and your work.")
-    ]
+  "tasks-pill": {
+    anchor: "tasks-pill",
+    title: "Active Tasks",
+    body: "See background Tasks running or asking for input in this Space."
+  },
+  composer: {
+    anchor: "composer",
+    title: "Message Arden",
+    body: "Write here, attach files, or dictate. Type / for Commands and Skills, or @ to reference pages and chats."
+  },
+  "app-menu": {
+    anchor: "app-menu",
+    title: "Arden menu",
+    body: "Open this menu for Automations, Memory, theme, updates, and Settings."
   }
-];
+};
+
+export const TOUR_STOPS_BY_REQUEST: Readonly<Record<TourRequest, readonly TourAnchor[]>> = {
+  [TOUR_REQUEST.all]: [
+    "spaces",
+    "create",
+    "search",
+    "space-pill",
+    "tasks-pill",
+    "composer",
+    "app-menu"
+  ],
+  [TOUR_REQUEST.spaces]: ["spaces", "create", "space-pill"],
+  [TOUR_REQUEST.tasks]: ["space-pill", "tasks-pill"],
+  [TOUR_REQUEST.composer]: ["composer", "search"],
+  [TOUR_REQUEST.menu]: ["app-menu"]
+};
 
 export interface TourStop {
-  readonly key: string;
-  readonly group: TourGroupId;
-  readonly groupName: string;
+  readonly key: TourAnchor;
   readonly anchor: TourAnchor;
   readonly title: string;
   readonly body: string;
@@ -122,25 +87,18 @@ export const TOUR_CLOSED: TourState = { kind: "closed" };
 export type TourTargets = (anchor: TourAnchor) => { readonly name: string | undefined } | undefined;
 
 export function buildTourStops(request: TourRequest, targets: TourTargets): TourStop[] {
-  const groups =
-    request === TOUR_REQUEST.all ? TOUR_GROUPS : TOUR_GROUPS.filter((g) => g.id === request);
-  return groups.flatMap((group) => {
-    const present = group.stops.flatMap((def) => {
-      const target = targets(def.anchor);
-      const title = def.title ?? target?.name;
-      return target === undefined || title === undefined ? [] : [{ def, title }];
-    });
-    return present.map(({ def, title }, index) => ({
-      key: `${group.id}:${def.anchor}`,
-      group: group.id,
-      groupName: group.name,
-      anchor: def.anchor,
-      title,
-      body: def.body,
-      n: index + 1,
-      total: present.length
-    }));
-  });
+  const anchors = TOUR_STOPS_BY_REQUEST[request];
+  const present = anchors.flatMap((anchor) =>
+    targets(anchor) === undefined ? [] : [STOP_BY_ANCHOR[anchor]]
+  );
+  return present.map((def, index) => ({
+    key: def.anchor,
+    anchor: def.anchor,
+    title: def.title,
+    body: def.body,
+    n: index + 1,
+    total: present.length
+  }));
 }
 
 export type TourAction =
@@ -148,7 +106,6 @@ export type TourAction =
   | { readonly type: "next" }
   | { readonly type: "back" }
   | { readonly type: "skip" }
-  | { readonly type: "goto_group"; readonly group: TourGroupId }
   | { readonly type: "retarget"; readonly stops: readonly TourStop[] };
 
 export function reduceTour(state: TourState, action: TourAction): TourState {
@@ -167,11 +124,6 @@ export function reduceTour(state: TourState, action: TourAction): TourState {
     case "back":
       if (state.kind === "closed" || state.index === 0) return state;
       return { ...state, index: state.index - 1 };
-    case "goto_group": {
-      if (state.kind === "closed") return state;
-      const index = state.stops.findIndex((s) => s.group === action.group);
-      return index < 0 ? state : { ...state, index };
-    }
     case "retarget": {
       if (state.kind === "closed") return state;
       if (action.stops.length === 0) return TOUR_CLOSED;
@@ -187,8 +139,5 @@ export function reduceTour(state: TourState, action: TourAction): TourState {
 }
 
 export function tourNextLabel(state: Extract<TourState, { kind: "open" }>): string {
-  const following = state.stops[state.index + 1];
-  if (following === undefined) return "Done";
-  const current = state.stops[state.index];
-  return following.group === current?.group ? "Next" : `Next: ${following.groupName}`;
+  return state.index + 1 >= state.stops.length ? "Done" : "Next";
 }

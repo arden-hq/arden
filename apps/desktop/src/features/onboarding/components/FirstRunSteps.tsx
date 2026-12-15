@@ -6,7 +6,6 @@ import { countOf } from "@arden-hq/std/count";
 import { AnimatePresence, motion, useIsPresent, useReducedMotionConfig } from "motion/react";
 import { addModelServerApi, replaceModelServerApi } from "@/api/modelEndpoints";
 import { RELAY_SETTING, updateRelaySettingsApi, type RelayStatus } from "@/api/relay";
-import { BrandMark } from "@/components/brand/BrandMark";
 import { Check, ChevronLeft, Plus, RotateCcw } from "@/components/icons";
 import { Text } from "@/components/layout/Text";
 import { BlurSwap } from "@/components/ui/BlurSwap";
@@ -14,13 +13,20 @@ import { BareButton, Button } from "@/components/ui/Button";
 import { InlineError } from "@/components/ui/InlineError";
 import { Input } from "@/components/ui/Input";
 import { ROW_LIST_HAIRLINES } from "@/components/ui/ListRow";
-import { Swatches, type SwatchOption } from "@/components/ui/Swatches";
 import { SwitchControl } from "@/components/ui/SwitchControl";
 import { createTabs } from "@/components/ui/Tabs";
 import { APPROVAL_MODES, approvalModeOf } from "@/domain/approval/approvalModes";
+import { codexHint, type useCodexAccount } from "@/hooks/useCodexAccount";
+import type { useDefaultApprovalMode } from "@/hooks/useDefaultApprovalMode";
+import { useMutationState } from "@/hooks/useMutationState";
+import { appBridge } from "@/lib/desktop/bridge";
+import type {
+  GuardedFolderId,
+  SystemPermissionId,
+  SystemPermissionSnapshot
+} from "@/lib/desktop/systemPermissions";
+import { userErrorText } from "@/lib/format/userErrorText";
 import { CHECK_WORDS_TONE, hostOf, type CheckWords } from "@/lib/models/endpointCheck";
-import { startAndOpenGoogleOAuth } from "@/actions/googleSetup";
-import { isServerOfPreset, startPresetOAuth } from "@/actions/mcpSetup";
 import {
   isAutoDiscoverApi,
   isHostedService,
@@ -30,35 +36,13 @@ import {
   serverHealth,
   type ServerForm
 } from "@/lib/models/modelServers";
-import { codexHint, type useCodexAccount } from "@/hooks/useCodexAccount";
-import { useDefaultApprovalMode } from "@/hooks/useDefaultApprovalMode";
-import { useMutationState } from "@/hooks/useMutationState";
-import { appBridge } from "@/lib/desktop/bridge";
-import type { SystemPermissionId, SystemPermissionSnapshot } from "@/lib/desktop/systemPermissions";
-import { userErrorText } from "@/lib/format/userErrorText";
 import { SPRING_DISCLOSURE } from "@/lib/motion/tokens";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { ICON } from "@/lib/theme/icons";
-import { ACCENT_PALETTES } from "@/lib/theme/palettes";
-import { useStore, type NotificationLevel, type ThemeChoice } from "@/stores";
+import { useStore, type NotificationLevel } from "@/stores";
 import { ASIDE_CHORD, ASIDE_CHORD_LABEL, type AsideChord } from "@/stores/pref-types";
-import {
-  isOnboardingConnectionAdded,
-  ONBOARDING_CONNECTIONS,
-  ONBOARDING_PERMISSIONS,
-  SERVICE_CARD_BY_ID,
-  SERVICE_CARDS,
-  type OnboardingConnectionsData,
-  type OnboardingConnectionTarget
-} from "./firstRunCatalog";
-import {
-  ASSISTANT_BUBBLE,
-  INSTANT,
-  STEP_ENTER,
-  STEP_EXIT,
-  STEP_TRAVEL,
-  USER_BUBBLE
-} from "./FirstRunLook";
+import { ONBOARDING_PERMISSIONS, SERVICE_CARD_BY_ID, SERVICE_CARDS } from "./firstRunCatalog";
+import { INSTANT, STEP_ENTER, STEP_EXIT, STEP_TRAVEL } from "./FirstRunLook";
 import { OpenAIMark } from "./ProviderMarks";
 
 const APPROVAL_OPTIONS: ReadonlyArray<{
@@ -77,12 +61,6 @@ const ASIDE_CHORD_OPTIONS: ReadonlyArray<{
   label: ASIDE_CHORD_LABEL[value]
 }));
 
-const THEME_OPTIONS: ReadonlyArray<{ readonly value: ThemeChoice; readonly label: string }> = [
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-  { value: "system", label: "System" }
-];
-
 const NOTIFICATION_OPTIONS: ReadonlyArray<{
   readonly value: NotificationLevel;
   readonly label: string;
@@ -92,17 +70,11 @@ const NOTIFICATION_OPTIONS: ReadonlyArray<{
   { value: "everything", label: "Everything" }
 ];
 
-const ACCENT_SWATCHES: readonly SwatchOption<string>[] = ACCENT_PALETTES.map((palette) => ({
-  value: palette.id,
-  name: palette.name,
-  fill: palette.light.accent
-}));
-
-const GROUP_CARD_CLASS = `${ROW_LIST_HAIRLINES} rounded-card bg-[var(--group-fill)] shadow-[inset_0_0_0_var(--border-width)_var(--line)] px-1.5`;
+export const GROUP_CARD_CLASS = `${ROW_LIST_HAIRLINES} rounded-card bg-[var(--group-fill)] shadow-[inset_0_0_0_var(--border-width)_var(--line)] px-1.5`;
 
 const ChoiceTabs = createTabs<string>();
 
-function SettingsSegmented<T extends string>({
+export function SettingsSegmented<T extends string>({
   options,
   value,
   onChange,
@@ -407,6 +379,31 @@ function ChatGptAction({
       </div>
     );
   }
+  if (chatGptConnected) {
+    return (
+      <div className="flex items-center justify-between gap-3 rounded-card bg-[var(--success-bg)] shadow-[inset_0_0_0_var(--border-width)_var(--success-line)] px-3.5 py-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[var(--success)] text-white">
+            <Check size={ICON.XS} />
+          </span>
+          <div className="min-w-0 truncate text-label font-medium text-ink">
+            ChatGPT
+            <span className="ml-2 font-normal text-muted">{codexHint(status)}</span>
+          </div>
+        </div>
+        <Button
+          variant="ghost"
+          size="xs"
+          onClick={() => {
+            onCancelled(false);
+            void codex.changeConnection();
+          }}
+        >
+          Sign out
+        </Button>
+      </div>
+    );
+  }
   if (canReset) {
     return (
       <Button
@@ -421,18 +418,17 @@ function ChatGptAction({
   }
   return (
     <Button
-      variant={chatGptConnected ? "secondary" : "primary"}
+      variant="primary"
       size="lg"
       disabled={status?.state === "unavailable"}
       className="w-full justify-center"
       leadingIcon={<OpenAIMark />}
       onClick={() => {
         onCancelled(false);
-        if (chatGptConnected) void codex.changeConnection();
-        else void codex.signIn();
+        void codex.signIn();
       }}
     >
-      {chatGptConnected ? "Sign out of ChatGPT" : "Sign in with ChatGPT"}
+      Sign in with ChatGPT
     </Button>
   );
 }
@@ -471,21 +467,6 @@ export function ModelStep({
     <AnimatePresence mode="wait" initial={false} custom={{ dir, reduced }}>
       {editingService === null ? (
         <SubSlide key="pick" dir={dir} className="flex flex-col gap-3.5">
-          {chatGptConnected && (
-            <div className="flex items-center justify-between gap-3 rounded-card bg-[var(--success-bg)] shadow-[inset_0_0_0_var(--border-width)_var(--success-line)] px-3.5 py-2.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[var(--success)] text-white">
-                  <Check size={ICON.XS} />
-                </span>
-                <div className="min-w-0 truncate text-label font-medium text-ink">
-                  ChatGPT
-                  <span className="ml-2 font-normal text-muted">{codexHint(status)}</span>
-                </div>
-              </div>
-              <span className="text-metadata font-medium text-ok">Saved</span>
-            </div>
-          )}
-
           {!chatGptConnected && workingServer !== undefined && (
             <div className="flex items-center justify-between gap-3 rounded-card bg-[var(--success-bg)] shadow-[inset_0_0_0_var(--border-width)_var(--success-line)] px-3.5 py-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -560,20 +541,63 @@ export function ModelStep({
   );
 }
 
-export function MacStep({
+type PermissionButtonMeta = {
+  readonly variant: "primary" | "quiet" | "secondary";
+  readonly icon: typeof RotateCcw | typeof Check | undefined;
+  readonly label: string;
+};
+
+function permissionButtonMeta(allowed: boolean, needsRestart: boolean): PermissionButtonMeta {
+  if (needsRestart) return { variant: "primary", icon: RotateCcw, label: "Restart Arden" };
+  if (allowed) return { variant: "quiet", icon: Check, label: DECISION_WORD.allowed };
+  return { variant: "secondary", icon: undefined, label: "Allow…" };
+}
+
+const FOLDER_LABELS: Record<GuardedFolderId, string> = {
+  desktop: "Desktop",
+  documents: "Documents",
+  downloads: "Downloads"
+};
+
+export function AccessStep({
+  approval,
+  snapshot,
+  busy,
+  error,
   openAtLogin,
   relayStatus,
+  onGuide,
+  onAskFolder,
+  onRestart,
   onOpenAtLoginChange,
   onRelayStatusChange
 }: {
+  readonly approval: ReturnType<typeof useDefaultApprovalMode>;
+  readonly snapshot: SystemPermissionSnapshot | undefined;
+  readonly busy: boolean;
+  readonly error: string | null;
   readonly openAtLogin: boolean | undefined;
   readonly relayStatus: RelayStatus | undefined;
+  readonly onGuide: (id: SystemPermissionId) => void;
+  readonly onAskFolder: (id: GuardedFolderId) => void;
+  readonly onRestart: () => void;
   readonly onOpenAtLoginChange: (next: boolean) => void;
   readonly onRelayStatusChange: (next: RelayStatus) => void;
 }): React.JSX.Element {
   const asideChord = useStore((s) => s.prefs.asideChord);
+  const notificationLevel = useStore((s) => s.prefs.notificationLevel);
   const setPref = useStore((s) => s.setPref);
   const { busy: relayBusy, run: runRelay } = useMutationState();
+  const currentMode = approval.mode ?? "safe";
+  const modeMeta = approvalModeOf(currentMode);
+
+  const statusOf = (id: SystemPermissionId) =>
+    snapshot?.permissions.find((item) => item.id === id)?.status;
+  const rebuiltPrivacy = snapshot?.privacyStyle === "rebuilt";
+  const fullDiskGranted = statusOf("fullDiskAccess") === "granted";
+  const visibleFolders = (snapshot?.folders ?? []).filter((folder) => folder.status !== "missing");
+  const askingFolder = visibleFolders.some((folder) => folder.status === "asking");
+  const permLocked = busy || snapshot === undefined || askingFolder;
 
   const toggleLogin = (next: boolean) => {
     onOpenAtLoginChange(next);
@@ -593,86 +617,7 @@ export function MacStep({
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className={GROUP_CARD_CLASS}>
-        <div className="flex items-center justify-between gap-3 px-3 py-3">
-          <div className="min-w-0">
-            <div className="text-label font-medium text-ink">Open Arden at login</div>
-          </div>
-          <SwitchControl
-            checked={openAtLogin ?? false}
-            disabled={openAtLogin === undefined}
-            aria-label="Open Arden at login"
-            onChange={toggleLogin}
-          />
-        </div>
-
-        <div className="flex items-center justify-between gap-3 px-3 py-3">
-          <div className="min-w-0">
-            <div className="text-label font-medium text-ink">Keep awake while working</div>
-          </div>
-          <SwitchControl
-            checked={relayStatus?.keep_awake ?? true}
-            disabled={relayStatus === undefined || relayBusy}
-            aria-label="Keep awake while working"
-            onChange={toggleKeepAwake}
-          />
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <span className="px-1 text-metadata font-medium text-muted">Global shortcut</span>
-        <div className={GROUP_CARD_CLASS}>
-          <div className="flex items-center justify-between gap-3 px-3 py-3">
-            <div className="min-w-0">
-              <div className="text-label font-medium text-ink">Aside</div>
-              <div className="text-metadata text-muted">Floating assistant from anywhere</div>
-            </div>
-            <SettingsSegmented
-              label="Aside shortcut"
-              value={asideChord}
-              options={ASIDE_CHORD_OPTIONS}
-              onChange={(next) => setPref("asideChord", next)}
-            />
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-type PermissionButtonMeta = {
-  readonly variant: "primary" | "quiet" | "secondary";
-  readonly icon: typeof RotateCcw | typeof Check | undefined;
-  readonly label: string;
-};
-
-function permissionButtonMeta(allowed: boolean, needsRestart: boolean): PermissionButtonMeta {
-  if (needsRestart) return { variant: "primary", icon: RotateCcw, label: "Restart Arden" };
-  if (allowed) return { variant: "quiet", icon: Check, label: DECISION_WORD.allowed };
-  return { variant: "secondary", icon: undefined, label: "Allow…" };
-}
-
-export function PermissionsStep({
-  snapshot,
-  busy,
-  onGuide,
-  onRestart
-}: {
-  readonly snapshot: SystemPermissionSnapshot | undefined;
-  readonly busy: boolean;
-  readonly onGuide: (id: SystemPermissionId) => void;
-  readonly onRestart: () => void;
-}): React.JSX.Element {
-  const { mode, setMode } = useDefaultApprovalMode();
-  const currentMode = mode ?? "safe";
-  const modeMeta = approvalModeOf(currentMode);
-
-  const statusOf = (id: SystemPermissionId) =>
-    snapshot?.permissions.find((item) => item.id === id)?.status;
-
-  return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 pb-2">
       <div className="flex flex-col gap-2">
         <span className="px-1 text-metadata font-medium text-muted">When no rule fits</span>
         <SettingsSegmented
@@ -681,14 +626,72 @@ export function PermissionsStep({
           size="md"
           value={currentMode}
           options={APPROVAL_OPTIONS}
-          onChange={setMode}
+          onChange={approval.setMode}
         />
         <span className="px-1 text-metadata text-muted">{modeMeta.detail}</span>
+        {approval.error !== null && <InlineError>{approval.error}</InlineError>}
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <span className="px-1 text-metadata font-medium text-muted">On this Mac</span>
+        <span className="px-1 text-metadata font-medium text-muted">macOS permissions</span>
         <div className={GROUP_CARD_CLASS}>
+          {visibleFolders.length > 0 && (
+            <div className="flex flex-col gap-2 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-label font-medium text-ink">Files &amp; Folders</div>
+                  <div className="text-metadata text-muted">
+                    {fullDiskGranted
+                      ? "Covered by Full Disk Access"
+                      : "Grant only the folders Arden should read and edit"}
+                  </div>
+                </div>
+                {!fullDiskGranted && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={permLocked}
+                    onClick={() => onGuide("files")}
+                  >
+                    Settings
+                  </Button>
+                )}
+              </div>
+              {!fullDiskGranted && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {visibleFolders.map((folder) => {
+                    const allowed = folder.status === "granted";
+                    const asking = folder.status === "asking";
+                    const denied = folder.status === "denied";
+                    const label = FOLDER_LABELS[folder.id];
+                    return (
+                      <Button
+                        key={folder.id}
+                        size="sm"
+                        steady="compact"
+                        busy={asking}
+                        disabled={permLocked}
+                        variant={allowed ? "quiet" : "secondary"}
+                        leadingIcon={allowed ? Check : undefined}
+                        aria-pressed={allowed}
+                        className={
+                          allowed
+                            ? "bg-[var(--success-bg)] text-ok shadow-[inset_0_0_0_1px_var(--success-line)]"
+                            : undefined
+                        }
+                        onClick={() => {
+                          if (allowed || denied) onGuide("files");
+                          else onAskFolder(folder.id);
+                        }}
+                      >
+                        {label}
+                      </Button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
           {ONBOARDING_PERMISSIONS.map((perm) => {
             const status = statusOf(perm.id);
             const allowed = status === "granted";
@@ -696,15 +699,18 @@ export function PermissionsStep({
               status === "denied" &&
               perm.reopenId !== undefined &&
               (snapshot?.reopen.includes(perm.reopenId) ?? false);
+            const label = rebuiltPrivacy && perm.rebuiltLabel ? perm.rebuiltLabel : perm.label;
+            const baseDetail =
+              rebuiltPrivacy && perm.rebuiltDetail ? perm.rebuiltDetail : perm.detail;
             const detailText = needsRestart
-              ? "Applies after Arden restarts — you’ll return to this step"
-              : perm.detail;
+              ? "Applies after Arden restarts. You will return to this step."
+              : baseDetail;
             const button = permissionButtonMeta(allowed, needsRestart);
 
             return (
               <div key={perm.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
                 <div className="min-w-0">
-                  <div className="text-label font-medium text-ink">{perm.label}</div>
+                  <div className="text-label font-medium text-ink">{label}</div>
                   <div className="text-metadata text-muted">{detailText}</div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -712,7 +718,7 @@ export function PermissionsStep({
                     <Button
                       size="sm"
                       variant="ghost"
-                      disabled={busy || snapshot === undefined}
+                      disabled={permLocked}
                       onClick={() => onGuide(perm.id)}
                     >
                       Settings
@@ -722,7 +728,7 @@ export function PermissionsStep({
                     <Button
                       size="sm"
                       steady="compact"
-                      disabled={busy || snapshot === undefined}
+                      disabled={permLocked}
                       variant={button.variant}
                       leadingIcon={button.icon}
                       aria-pressed={allowed}
@@ -744,155 +750,55 @@ export function PermissionsStep({
             );
           })}
         </div>
+        {error !== null && <InlineError>{error}</InlineError>}
       </div>
-    </div>
-  );
-}
 
-export function ConnectionsStep({
-  data,
-  onPendingOAuth,
-  onRefresh
-}: {
-  readonly data: OnboardingConnectionsData | undefined;
-  readonly onPendingOAuth: () => void;
-  readonly onRefresh: () => Promise<void>;
-}): React.JSX.Element {
-  const { isBusy, error, runAs } = useMutationState<string>();
-  const googleConfigured = data?.google?.oauth_configured ?? false;
+      <div className="flex flex-col gap-1.5">
+        <span className="px-1 text-metadata font-medium text-muted">On this Mac</span>
+        <div className={GROUP_CARD_CLASS}>
+          <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+            <div className="min-w-0 text-label font-medium text-ink">Open Arden at login</div>
+            <SwitchControl
+              checked={openAtLogin ?? false}
+              disabled={openAtLogin === undefined}
+              aria-label="Open Arden at login"
+              onChange={toggleLogin}
+            />
+          </div>
 
-  const connect = (item: OnboardingConnectionTarget) => {
-    onPendingOAuth();
-    if (item.kind === "google") {
-      void runAs(item.id, async () => {
-        await startAndOpenGoogleOAuth(item.id);
-        await onRefresh();
-      });
-      return;
-    }
-    const preset = data?.presets?.find((entry) => entry.id === item.id);
-    if (preset === undefined) return;
-    const presetServers = (data?.servers ?? []).filter((server) =>
-      isServerOfPreset(server, preset.id)
-    );
-    void runAs(item.id, () =>
-      startPresetOAuth(
-        preset.id,
-        item.id === "github" ? [] : presetServers,
-        `${item.label} did not install. Try connecting again.`,
-        onRefresh
-      )
-    );
-  };
+          <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+            <div className="min-w-0 text-label font-medium text-ink">Keep awake while working</div>
+            <SwitchControl
+              checked={relayStatus?.keep_awake ?? true}
+              disabled={relayStatus === undefined || relayBusy}
+              aria-label="Keep awake while working"
+              onChange={toggleKeepAwake}
+            />
+          </div>
 
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-2 gap-2.5">
-        {ONBOARDING_CONNECTIONS.map((item) => {
-          const added = isOnboardingConnectionAdded(item, data);
-          const pending = isBusy(item.id);
-          const unavailable =
-            data === undefined ||
-            (item.kind === "google"
-              ? !googleConfigured
-              : !(data.presets?.some((preset) => preset.id === item.id) ?? false));
+          <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+            <div className="min-w-0 text-label font-medium text-ink">Notifications</div>
+            <SettingsSegmented
+              label="Notifications"
+              value={notificationLevel}
+              options={NOTIFICATION_OPTIONS}
+              onChange={(next) => setPref("notificationLevel", next)}
+            />
+          </div>
 
-          return (
-            <div
-              key={item.id}
-              className={`flex items-center justify-between gap-2.5 rounded-card px-3.5 py-3 transition-colors duration-[var(--motion-snap)] ${
-                added
-                  ? "bg-[var(--success-bg)] shadow-[inset_0_0_0_var(--border-width)_var(--success-line)]"
-                  : "bg-[var(--group-fill)] shadow-[inset_0_0_0_var(--border-width)_var(--line)]"
-              }`}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <BrandMark slug={item.slug} label={item.label} size={ICON.LG} />
-                <div className="min-w-0">
-                  <div className="truncate text-label font-medium text-ink">{item.label}</div>
-                  <div className="truncate text-metadata text-muted">{item.detail}</div>
-                </div>
-              </div>
-              <Button
-                size="sm"
-                steady="compact"
-                busy={pending}
-                disabled={added || unavailable}
-                variant={added ? "quiet" : "secondary"}
-                leadingIcon={added ? Check : undefined}
-                aria-label={added ? `${item.label} added` : `Connect ${item.label}`}
-                aria-pressed={added}
-                className={
-                  added
-                    ? "shrink-0 bg-[var(--paper)] text-ok shadow-[inset_0_0_0_1px_var(--success-line)]"
-                    : "shrink-0"
-                }
-                onClick={() => connect(item)}
-              >
-                {added ? "Added" : "Connect"}
-              </Button>
+          <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+            <div className="min-w-0">
+              <div className="text-label font-medium text-ink">Aside shortcut</div>
+              <div className="text-metadata text-muted">Floating assistant from anywhere</div>
             </div>
-          );
-        })}
-      </div>
-      {error !== null && <InlineError>{error}</InlineError>}
-    </div>
-  );
-}
-
-export function AppearanceStep(): React.JSX.Element {
-  const theme = useStore((s) => s.prefs.theme);
-  const accent = useStore((s) => s.prefs.accent);
-  const notificationLevel = useStore((s) => s.prefs.notificationLevel);
-  const setPref = useStore((s) => s.setPref);
-
-  return (
-    <div className="flex flex-col gap-3.5">
-      <div className={GROUP_CARD_CLASS}>
-        <div className="flex items-center justify-between gap-3 px-3 py-2.5">
-          <span className="text-label font-medium text-ink">Theme</span>
-          <SettingsSegmented
-            label="Theme"
-            value={theme}
-            options={THEME_OPTIONS}
-            onChange={(next) => setPref("theme", next)}
-          />
+            <SettingsSegmented
+              label="Aside shortcut"
+              value={asideChord}
+              options={ASIDE_CHORD_OPTIONS}
+              onChange={(next) => setPref("asideChord", next)}
+            />
+          </div>
         </div>
-
-        <div className="flex items-center justify-between gap-3 px-3 py-3">
-          <span className="text-label font-medium text-ink">Accent</span>
-          <Swatches
-            size="compact"
-            label="Accent palette"
-            value={accent}
-            options={ACCENT_SWATCHES}
-            onChange={(next) => setPref("accent", next)}
-          />
-        </div>
-
-        <div className="flex items-center justify-between gap-3 px-3 py-2.5">
-          <span className="text-label font-medium text-ink">Notifications</span>
-          <SettingsSegmented
-            label="Notifications"
-            value={notificationLevel}
-            options={NOTIFICATION_OPTIONS}
-            onChange={(next) => setPref("notificationLevel", next)}
-          />
-        </div>
-      </div>
-
-      <div className="flex items-center justify-between gap-3 pt-1" aria-hidden="true" inert>
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="px-3 py-1.5 text-metadata text-ink" style={USER_BUBBLE}>
-            Summarize my morning
-          </span>
-          <span className="px-3 py-1.5 text-metadata text-ink-soft" style={ASSISTANT_BUBBLE}>
-            3 events and 2 drafts waiting.
-          </span>
-        </div>
-        <span className="inline-flex h-5 w-9 shrink-0 items-center justify-end rounded-full bg-accent p-0.5">
-          <span className="size-4 rounded-full bg-[var(--on-accent)] shadow-xs" />
-        </span>
       </div>
     </div>
   );

@@ -7,7 +7,7 @@ tool_group: computer control
 
 # Computer use
 
-Prefer connectors, app APIs, AppleScript or file generation when they directly provide the requested outcome. Use native control when interaction with an app’s interface is needed, and Arden browser tools for web pages. Enable computer use in Settings → Permissions. Arden installs and updates its qualified Cua helper automatically. Set permissions there to grant macOS Accessibility and Screen Recording. Report unavailable setup once.
+Prefer connectors, app APIs, AppleScript or file generation when they directly provide the requested outcome. Use native control when interaction with an app’s interface is needed, and Arden browser tools for web pages. Enable computer use in Settings → Permissions. Arden installs and updates its qualified Cua helper automatically. Set permissions there to grant macOS System & App Protection Override (or Accessibility on older macOS) and Screen & System Audio Recording. Report unavailable setup once.
 
 Native control is beta. Cua 0.36.0 still has a known keyboard-targeting limitation in attached Save/export dialogs. The separately reported cross-Space activation behavior has not been requalified in Arden; do not assume this release fixes it. An accepted action is not proof of a change. After one failed recovery, report the limitation; do not keep retrying or claim a save without verifying the output. Prefer an authorized app API when the task permits it; do not substitute it when the user specifically requested native UI interaction.
 

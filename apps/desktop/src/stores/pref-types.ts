@@ -94,10 +94,8 @@ export interface ImageSite {
 export const ONBOARDING_STEP = {
   intro: "intro",
   model: "model",
-  mac: "mac",
-  permissions: "permissions",
+  access: "access",
   connections: "connections",
-  appearance: "appearance",
   kickoff: "kickoff",
   done: "done"
 } as const;

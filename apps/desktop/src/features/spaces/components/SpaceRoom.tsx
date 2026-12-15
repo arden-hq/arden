@@ -21,6 +21,7 @@ import { useHeldForOutage } from "@/lib/desktop/serviceScreen";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useTimeout } from "@/lib/react/useTimeout";
 import { useStore } from "@/stores";
+import { ONBOARDING_STEP } from "@/stores/pref-types";
 import { useQuestionScope } from "@/stores/questions";
 import { selectSettledSession } from "@/stores/session-sets";
 import { selectMainSpaceId, selectSessionSpaceKey } from "@/stores/session-space";
@@ -195,11 +196,12 @@ export function MainLanding(): React.JSX.Element {
   const connected = useStore((s) => s.connected);
   const mainId = useStore(selectMainSpaceId);
   const panelOpen = useStore((s) => s.workspace !== null);
+  const awaitingKickoff = useStore((s) => s.prefs.onboarding === ONBOARDING_STEP.kickoff);
   const failed = useLanding((s) => s.failed);
   useAsyncWork(() => {
     if (!connected) return forgetLandingFailure();
-    return panelOpen ? undefined : landWhereNothingIsOpen();
-  }, [connected, mainId, panelOpen]);
+    return panelOpen || awaitingKickoff ? undefined : landWhereNothingIsOpen();
+  }, [connected, mainId, panelOpen, awaitingKickoff]);
   return (
     <SpaceLoadState
       spaceKey={mainId}

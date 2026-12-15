@@ -2,12 +2,14 @@ import { useRef, useState, type RefObject } from "react";
 import clsx from "clsx";
 import { openFeedback } from "@/actions/feedback";
 import { navigateToPanel } from "@/actions/navigation";
+import { startTour, TOUR_REQUEST } from "@/actions/tour";
 import { shortcutLabel } from "@/lib/shell/shortcuts";
 import { ArdenMark } from "@/components/brand/ArdenMark";
 import {
   AlertCircle,
   BookOpen01,
   Check,
+  HelpCircle,
   MessageSquare,
   Moon02,
   RefreshCw,
@@ -46,7 +48,7 @@ const NEXT_THEME: Record<ThemeChoice, ThemeChoice> = {
 const THEME_LABEL: Record<ThemeChoice, string> = { dark: "Dark", light: "Light", system: "System" };
 
 const MENU_GROUP = "app-menu";
-const MENU_TOUR = "settings automations memory";
+const MENU_TOUR = "app-menu";
 
 const UPDATE_ICON = {
   refresh: RefreshCw,
@@ -201,6 +203,17 @@ export function AppMenu(): React.JSX.Element {
             onClick={() => setPref("theme", NEXT_THEME[theme])}
           >
             Theme
+          </ContextMenuItem>
+          <ContextMenuItem
+            role="menuitem"
+            tabIndex={-1}
+            leading={<HelpCircle size={ICON.SM} aria-hidden />}
+            onClick={() => {
+              setOpen(false);
+              startTour(TOUR_REQUEST.all);
+            }}
+          >
+            Show me around
           </ContextMenuItem>
           <ContextMenuItem
             role="menuitem"

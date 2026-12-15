@@ -77,6 +77,7 @@ function SpaceTasksPill({ spaceKey }: { spaceKey: string }) {
   const open = sole !== undefined && peekId === sole.item_id;
   return (
     <HeadTrigger
+      data-tour="tasks-pill"
       aria-label={sole ? `Open Task: ${sole.text}` : `${label} in this Space`}
       active={open}
       lead={<StatusMark kind="dot" tone={tone} />}
@@ -97,6 +98,7 @@ function SpacePill({ spaceKey, name }: { spaceKey: string; name: string }) {
   return (
     <Tooltip label={shownName} disabled={!truncated || open}>
       <HeadTrigger
+        data-tour="space-pill"
         aria-label={`${shownName} Space`}
         aria-haspopup="dialog"
         aria-expanded={open}

@@ -12,20 +12,30 @@
     <script src="helper.js" defer></script>
   </head>
   <body>
-    <main>
+    <main id="card">
+      <div class="header" id="header" hidden>
+        <p class="eyebrow">Complete in System Settings</p>
+        <h1 id="title">Permission</h1>
+      </div>
       <button id="bundle" draggable="true" aria-describedby="instructions" disabled>
-        <img src="../icons/arden-icon-composer-1024.png" width="32" height="32" alt="" />
+        <img src="../icons/arden-icon-composer-1024.png" width="28" height="28" alt="" />
         <strong id="name">Application</strong>
+        <span class="drag-hint" aria-hidden="true">Drag</span>
       </button>
       <div class="text">
         <p id="instructions">Drag Arden into the list above, then turn on its switch.</p>
-        <p id="secondary">
-          Can’t drag? <button id="reveal" class="text-button">Show in Finder</button>
-        </p>
-        <p id="finder-help" hidden>In Settings, click + and choose this app.</p>
-        <p id="error" role="alert" hidden></p>
+        <ol id="steps" hidden></ol>
       </div>
-      <button id="dismiss">Done</button>
+      <div class="footer">
+        <div class="footer-note">
+          <p id="secondary">
+            Can’t drag? <button id="reveal" class="text-button">Show in Finder</button>
+          </p>
+          <p id="finder-help" hidden>In Settings, click + and choose this app.</p>
+          <p id="error" role="alert" hidden></p>
+        </div>
+        <button id="dismiss">Done</button>
+      </div>
     </main>
   </body>
 </html>

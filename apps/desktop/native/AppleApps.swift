@@ -1139,10 +1139,10 @@ func buildStatusPayload() -> [String: Any] {
   let notesRead = probeReadablePath(notesDbPath())
   let messagesRead = probeReadablePath(messagesDbPath())
   let fda: String
-  if notesRead == "granted" || messagesRead == "granted" {
-    fda = "granted"
-  } else if notesRead == "denied" || messagesRead == "denied" {
+  if notesRead == "denied" || messagesRead == "denied" {
     fda = "denied"
+  } else if notesRead == "granted" || messagesRead == "granted" {
+    fda = "granted"
   } else {
     fda = "unknown"
   }
