@@ -431,3 +431,129 @@ it("admits a run even when a session has leftover malformed fork_of metadata", a
     })
   )
 })
+
+it("keeps an open chat-Task question unresolved when the user sends an ordinary typed message", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore
+      const chat = yield* ChatWriteStore
+      const sql = yield* SqlClient.SqlClient
+      const work = yield* WorkStore
+      const session = yield* sessions.create({ name: "Space home" })
+      const task = yield* work.createInChat(session.sessionId, {
+        request: "Draft quarterly summary"
+      })
+      const firstRun = yield* chat.start({
+        continuesTask: { itemId: task.item_id },
+        sessionId: session.sessionId,
+        clientId: "task-turn",
+        requestHash: "task-turn",
+        assistantMessageId: "task-reply",
+        message: {
+          message_id: "task-turn",
+          client_id: "task-turn",
+          role: ROLE.user,
+          content: "Work on quarterly summary",
+          created_at: "2026-12-15T00:00:00.000Z"
+        }
+      })
+      if (firstRun._tag !== "Started") return yield* Effect.die("Expected a started Run")
+      const question = yield* work.askQuestion({
+        runId: firstRun.runId,
+        toolCallId: "ask-quarter",
+        content: {
+          prompt: "Include revenue forecast?",
+          detail: null,
+          choices: [
+            { id: "yes", label: "Yes" },
+            { id: "no", label: "No" }
+          ]
+        }
+      })
+      yield* chat.finish({
+        runId: firstRun.runId,
+        messages: [
+          ...firstRun.activeMessages,
+          {
+            message_id: "task-reply",
+            role: ROLE.assistant,
+            content: "Waiting for your answer.",
+            created_at: "2026-12-15T00:00:10.000Z"
+          }
+        ]
+      })
+
+      const unrelated = yield* chat.receive({
+        sessionId: session.sessionId,
+        clientId: "unrelated-turn",
+        requestHash: "unrelated-turn",
+        assistantMessageId: "unrelated-reply",
+        message: {
+          message_id: "unrelated-turn",
+          client_id: "unrelated-turn",
+          role: ROLE.user,
+          content: "What is the weather in Tokyo?",
+          created_at: "2026-12-15T00:01:00.000Z"
+        }
+      })
+      if (unrelated._tag !== "Started") return yield* Effect.die("Expected an unrelated Run")
+      expect(
+        yield* sql`SELECT resolution, closed_at FROM run_questions WHERE question_id = ${question.question_id}`
+      ).toEqual([{ resolution: null, closed_at: null }])
+      expect(
+        yield* sql`SELECT json_extract(metadata_json, '$.run_context.task') AS task FROM chat_runs WHERE run_id = ${unrelated.runId}`
+      ).toEqual([{ task: null }])
+
+      const resolved = yield* work.resolveQuestion({
+        questionId: question.question_id,
+        input: { client_id: "explicit-answer", answer: { kind: "choice", choice_id: "yes" } }
+      })
+      expect(resolved.resolution).toMatchObject({
+        client_id: "explicit-answer",
+        answer: { kind: "choice", choice_id: "yes" }
+      })
+
+      yield* chat.finish({
+        runId: unrelated.runId,
+        messages: [
+          ...unrelated.activeMessages,
+          {
+            message_id: "unrelated-reply",
+            role: ROLE.assistant,
+            content: "It is sunny in Tokyo.",
+            created_at: "2026-12-15T00:01:10.000Z"
+          }
+        ]
+      })
+
+      expect(yield* work.nextInChat({ sessionId: session.sessionId })).toBeUndefined()
+      const pendingDeliveries = yield* work.pendingDeliveries()
+      const answerDelivery = pendingDeliveries.find(
+        (delivery) =>
+          delivery.payload.kind === "answer" && delivery.payload.questionId === question.question_id
+      )
+      expect(answerDelivery).toBeDefined()
+      if (answerDelivery === undefined) return yield* Effect.die("Expected answer delivery")
+      const resumed = yield* chat.receive({
+        sessionId: session.sessionId,
+        clientId: `arrival:${answerDelivery.deliveryId}`,
+        requestHash: `arrival:${answerDelivery.deliveryId}`,
+        assistantMessageId: "task-resumed-reply",
+        deliveryId: answerDelivery.deliveryId,
+        message: {
+          message_id: `arrival:${answerDelivery.deliveryId}`,
+          client_id: `arrival:${answerDelivery.deliveryId}`,
+          role: ROLE.user,
+          content: answerDelivery.body,
+          question_answer: { question_id: question.question_id },
+          created_at: "2026-12-15T00:01:20.000Z"
+        }
+      })
+      expect(resumed._tag).toBe("Started")
+      if (resumed._tag !== "Started") return yield* Effect.die("Expected answer delivery Run")
+      expect(
+        yield* sql`SELECT json_extract(metadata_json, '$.run_context.task.item_id') AS item_id FROM chat_runs WHERE run_id = ${resumed.runId}`
+      ).toEqual([{ item_id: task.item_id }])
+    })
+  )
+})

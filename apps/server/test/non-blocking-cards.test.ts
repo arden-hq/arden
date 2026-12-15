@@ -125,11 +125,17 @@ it("permission offers and task contract proposals do not block Task wakes, while
         input: { client_id: "ans-1", answer: { kind: "choice", choice_id: "yes" } }
       })
 
+      const runnableWhileAnswerPending = yield* work.nextInChat({ sessionId })
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`UPDATE automation_deliveries SET status = 'delivered'
+        WHERE status = 'pending' AND json_extract(payload, '$.questionId') = ${question.question_id}`
+
       const runnableAfterAnswer = yield* work.nextInChat({ sessionId })
 
       return {
         runnableWithOffers: runnableWithOffers?.itemId ?? null,
         runnableWithQuestion: runnableWithQuestion?.itemId ?? null,
+        runnableWhileAnswerPending: runnableWhileAnswerPending?.itemId ?? null,
         runnableAfterAnswer: runnableAfterAnswer?.itemId ?? null,
         taskId
       }
@@ -139,6 +145,7 @@ it("permission offers and task contract proposals do not block Task wakes, while
   expect(result).toEqual({
     runnableWithOffers: result.taskId,
     runnableWithQuestion: null,
+    runnableWhileAnswerPending: null,
     runnableAfterAnswer: result.taskId,
     taskId: result.taskId
   })
@@ -293,7 +300,7 @@ it("continue-without-answer question timer keeps the card open, unblocks Task wa
       const afterExpiry = afterExpiryList.questions.find(
         (item) => item.question_id === asked.question_id
       )
-      const runnableAfterExpiry = yield* work.nextInChat({ sessionId })
+      const runnableWhileTimeoutPending = yield* work.nextInChat({ sessionId })
       const timeoutDeliveries = yield* work.pendingDeliveries()
 
       const freshBlocking = yield* work.askQuestion({
@@ -322,13 +329,19 @@ it("continue-without-answer question timer keeps the card open, unblocks Task wa
         page: { kind: "first" },
         limit: 10
       })
+      yield* sql`UPDATE run_questions SET closed_at = '2026-12-08T10:06:00.000Z'
+        WHERE question_id = ${freshBlocking.question_id}`
+      yield* sql`UPDATE automation_deliveries SET status = 'delivered'
+        WHERE status = 'pending' AND json_extract(payload, '$.questionId') = ${asked.question_id}`
+      const runnableAfterDelivery = yield* work.nextInChat({ sessionId })
 
       return {
         runnableWhilePending: runnableWhilePending?.itemId ?? null,
         afterExpiryStatus: afterExpiry?.status ?? null,
         afterExpiryTimerStatus: afterExpiry?.timer?.status ?? null,
         afterExpiryFallback: afterExpiry?.timer?.fallback_choice_id,
-        runnableAfterExpiry: runnableAfterExpiry?.itemId ?? null,
+        runnableWhileTimeoutPending: runnableWhileTimeoutPending?.itemId ?? null,
+        runnableAfterDelivery: runnableAfterDelivery?.itemId ?? null,
         timeoutDeliveryCount: timeoutDeliveries.length,
         reusedElapsedQuestion: freshBlocking.question_id === asked.question_id,
         lateStatus: lateAnswered.status,
@@ -351,7 +364,8 @@ it("continue-without-answer question timer keeps the card open, unblocks Task wa
     afterExpiryStatus: "open",
     afterExpiryTimerStatus: "elapsed",
     afterExpiryFallback: null,
-    runnableAfterExpiry: result.taskId,
+    runnableWhileTimeoutPending: null,
+    runnableAfterDelivery: result.taskId,
     timeoutDeliveryCount: 1,
     reusedElapsedQuestion: false,
     lateStatus: "resolved",

@@ -42,7 +42,6 @@ import {
   spawnerRun
 } from "./run-authority.js"
 import { agentResultPresentation } from "./agent-result-presentation.js"
-import { answerQuestionInTransaction } from "./question-settle.js"
 import { appendChatEventsBeforeTurn } from "./chat-events.js"
 import {
   appendMessagesInTransaction,
@@ -77,7 +76,6 @@ import { readModelSelection, readRequestedModel, runInheritsChatModel } from "./
 import { runCauses } from "../transcript/run-causes.js"
 import { senderOf } from "../transcript/interaction.js"
 import { settleTypedHereInTransaction } from "./focus-choices.js"
-import { taskOpenSql } from "./task-status-sql.js"
 import { taskStepDepth } from "./run-cause.js"
 import {
   type AdmissionContext,
@@ -97,37 +95,6 @@ interface TypedReplyOptions {
   readonly input: TypedInput & { readonly sessionId: string; readonly clientId: string }
   readonly now: string
 }
-
-const answerChatTaskQuestionByTypingInTransaction = Effect.fn("Task.answerByTyping")(function* (
-  options: TypedReplyOptions
-) {
-  const { sql, input } = options
-  const questionId = (yield* sql<{ readonly question_id: string }>`
-      SELECT question.question_id
-      FROM space_tasks AS item
-      JOIN chat_runs AS run
-        ON json_extract(run.metadata_json, '$.run_context.task.item_id') = +item.item_id
-        AND json_extract(run.metadata_json, '$.run_context.task.generation') = item.generation
-      JOIN run_questions AS question ON question.run_id = run.run_id
-      WHERE item.home_session_id = ${input.sessionId} AND item.runs_in = 'chat'
-        AND ${taskOpenSql("item")}
-        AND question.resolution IS NULL AND question.closed_at IS NULL
-        AND question.permission_offer_json IS NULL
-        AND NOT EXISTS (SELECT 1 FROM task_contract_proposals WHERE question_id = question.question_id)
-      ORDER BY question.created_at DESC, question.question_id DESC LIMIT 1`)[0]?.question_id
-  if (questionId === undefined) return
-  const content = input.message["content"]
-  const text = typeof content === "string" ? content : userContent(content).text
-  const said = text.trim().slice(0, 8000).trim()
-  yield* answerQuestionInTransaction({
-    sql,
-    questionId,
-    clientId: input.clientId.slice(0, 1024),
-    answer: { kind: "text", text: said.length > 0 ? said : "(sent without text)" },
-    now: options.now
-  })
-  yield* appendQuestionChange({ sql, sessionEvents: options.sessionEvents, questionId })
-})
 
 interface TypedInput {
   readonly approvalReply?: {
@@ -163,7 +130,6 @@ const settleTypedReply = Effect.fn("Chat.settleTypedReply")(function* (
   }
   if (!isTypedReply(options.input)) return
   yield* settleTypedHereInTransaction(options)
-  yield* answerChatTaskQuestionByTypingInTransaction(options)
 })
 
 const denyApprovalReplyInTransaction = Effect.fn("Chat.denyApprovalReplyInTransaction")(function* (

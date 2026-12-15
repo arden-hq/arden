@@ -193,6 +193,9 @@ const workingOnTaskSql = (
 const runnableInChatSql = (sql: SqlClient.SqlClient, now: string) => sql`
   item.runs_in = 'chat' AND ${taskMayWakeSql(sql, "item")}
   AND NOT ${hasPendingTaskQuestion(sql, sql`item.item_id`)}
+  AND NOT EXISTS (SELECT 1 FROM automation_deliveries AS delivery
+    WHERE delivery.status = 'pending' AND json_extract(delivery.payload, '$.kind') = 'answer'
+      AND json_extract(delivery.payload, '$.sessionId') = item.home_session_id)
   AND NOT ${stoppedSinceMovedSql(sql, sql`item.item_id`)}
   AND NOT EXISTS (SELECT 1 FROM chat_runs AS working
     WHERE ${workingOnTaskSql(sql, sql`item.item_id`, sql`item.home_session_id`, SPACE_TASK_RUNS_IN.background)})
@@ -299,11 +302,7 @@ export const makeInChatTaskStore = ({
           readSteps(
             sql,
             sql`NOT EXISTS (SELECT 1 FROM chat_runs AS run
-                WHERE run.session_id = item.home_session_id AND run.status IN ${activeRunStatusList})
-              -- An answer on its way carries the Task on.
-              AND NOT EXISTS (SELECT 1 FROM automation_deliveries AS delivery
-                WHERE delivery.status = 'pending' AND json_extract(delivery.payload, '$.kind') = 'answer'
-                  AND json_extract(delivery.payload, '$.sessionId') = item.home_session_id)`,
+                WHERE run.session_id = item.home_session_id AND run.status IN ${activeRunStatusList})`,
             at
           )
         )
