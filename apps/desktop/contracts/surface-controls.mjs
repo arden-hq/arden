@@ -6,7 +6,6 @@ const CARD_PART_CLASSES =
 const DOCK_FEET = [
   "src/components/domain/ConnectionRequest.tsx",
   "src/components/domain/AskBlock.tsx",
-  "src/components/domain/FocusAsk.tsx",
   "src/features/chat/components/ApprovalBanner.tsx",
   "src/features/chat/components/SiteSecretCard.tsx",
   "src/features/chat/automation/AutomationApprovalCard.tsx"
@@ -217,7 +216,7 @@ export default [
     ignores: [...TESTS],
     forbid: "TemplateElement[value.raw=/\\]\\(/], Literal[value=/\\]\\(/]",
     message:
-      "The link in a finished owner action's words is written once, in domain/approval/doneAction.ts (link, connectionDoneAction, chatDoorDoneAction); a card component draws a DoneAction and builds no link markup."
+      "The link in a finished owner action's words is written once, in domain/approval/doneAction.ts (link, connectionDoneAction); a card component draws a DoneAction and builds no link markup."
   },
   {
     files: SOURCE,

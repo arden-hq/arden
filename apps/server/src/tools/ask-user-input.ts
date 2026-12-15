@@ -10,50 +10,12 @@ import type { OfferRequest } from "./permission-offer-facts.js"
 import { wordsRuleText } from "../persistence/permissions/rules.js"
 
 import { slugify } from "@arden-hq/std/slug"
-import {
-  enc,
-  nonEmptyField,
-  opt,
-  optBool,
-  optDesc,
-  optInt,
-  strField,
-  trimField
-} from "./tool-kit.js"
+import { nonEmptyField, optBool, optDesc, optInt, strField, trimField } from "./tool-kit.js"
 
 const WORDS_OFFER_MAX = 120
 
 type QuestionContent = typeof StoredRunQuestionContentSchema.Type
 const choiceFields = StoredRunQuestionContentSchema.fields.choices.value.fields
-
-const FocusTargetSchema = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("existing").annotate({
-      description: "Open an existing ordinary Chat."
-    }),
-    session_ref: strField(
-      "Exact reference of another active ordinary Chat in the current Space.",
-      1,
-      1024
-    )
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("create").annotate({
-      description: "Create one new ordinary Chat."
-    }),
-    name: trimField("Name for one new ordinary Chat in the current Space.", 1, 160),
-    purpose: trimField("One sentence: what the thread is for.", 1, 400),
-    starts_with: enc(
-      Schema.Array(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(300))).pipe(
-        Schema.check(Schema.isMaxLength(6))
-      ),
-      "What is already decided, then the next step, one short line each. The new Chat starts from these."
-    )
-  })
-]).annotate({
-  description:
-    "Offer to keep working here or open this target. Use it whenever the user asks for, suggests or asks your opinion on a separate chat, rather than only agreeing in prose; it is valid from the active Space conversation or an ordinary Chat in that Space. It brings its own answers, so leave choices out. It carries no permission grant."
-})
 
 const ChoiceInputSchema = Schema.Union([
   choiceFields.label,
@@ -70,7 +32,7 @@ export const AskUserParametersSchema = Schema.Struct({
   }),
   choices: optDesc(
     Schema.Array(ChoiceInputSchema).check(Schema.isMaxLength(6)),
-    'Put your most probable, preferred answer first: the option you would choose by default. Up to six answer labels, e.g. ["Cancel it", "Keep it open"]. The user picks one, or several when multiple is true, and can always type their own answer instead or beside them; the card has its own close button (Skip, or Keep on hold on a Task question), so never offer one. Leave out for a free-text answer or when focus_target is set.'
+    'Put your most probable, preferred answer first: the option you would choose by default. Up to six answer labels, e.g. ["Cancel it", "Keep it open"]. The user picks one, or several when multiple is true, and can always type their own answer instead or beside them; the card has its own close button (Skip, or Keep on hold on a Task question), so never offer one. Leave out for a free-text answer.'
   ),
   multiple: optBool(
     "true only when the user may pick more than one choice, e.g. which of these to keep. Leave out for one choice."
@@ -92,14 +54,11 @@ export const AskUserParametersSchema = Schema.Struct({
       )
     }),
     "Optional timer. Omit for a blocking decision in ordinary chats. Task questions default to a 180-second continue-without-answer timer; expiry never grants approval or permission."
-  ),
-  focus_target: opt(FocusTargetSchema)
+  )
 }).check(
   Schema.makeFilter((input) => {
     const choices = (input.choices ?? []).length
     if (input.timeout !== undefined) {
-      if (input.focus_target !== undefined)
-        return "Timers require an ordinary question, never a focus decision"
       if (input.timeout.fallback !== undefined) {
         if (input.multiple === true)
           return "Choice fallback timers require a single-choice question"
@@ -109,8 +68,6 @@ export const AskUserParametersSchema = Schema.Struct({
           return "timeout.fallback must name the first choice exactly"
       }
     }
-    if (input.focus_target !== undefined && choices > 0)
-      return "Send focus_target without choices: it brings its own answers (Continue here, Continue in <chat>). To offer your own answers instead, send choices without focus_target"
     if (input.multiple === true && choices < 2)
       return "multiple needs at least two choices to pick from. Leave it out for one choice or a free-text answer"
     return undefined
@@ -175,25 +132,8 @@ export const PermissionOfferParametersSchema = Schema.Struct({
   })
 })
 
-export const askUserQuestion = (
-  input: AskUserInput
-): {
-  readonly content: QuestionContent
-  readonly focusTarget: AskUserInput["focus_target"]
-} => {
+export const askUserQuestion = (input: AskUserInput): QuestionContent => {
   const base = { prompt: input.prompt, detail: input.detail }
-  if (input.focus_target !== undefined) {
-    return {
-      content: {
-        ...base,
-        choices: [
-          { id: "continue_here", label: "Continue here" },
-          { id: "open_target", label: "Open target" }
-        ]
-      },
-      focusTarget: input.focus_target
-    }
-  }
   const taken = new Set<string>()
   const choices = (input.choices ?? []).map((written, index) => {
     const choice = typeof written === "string" ? { label: written } : written
@@ -202,10 +142,7 @@ export const askUserQuestion = (
     taken.add(id)
     return { ...choice, id }
   })
-  return {
-    content: { ...base, choices, ...(input.multiple === true ? { multiple: true } : {}) },
-    focusTarget: undefined
-  }
+  return { ...base, choices, ...(input.multiple === true ? { multiple: true } : {}) }
 }
 
 const slug = (label: string): string =>

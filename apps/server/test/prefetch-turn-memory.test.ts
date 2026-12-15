@@ -18,7 +18,6 @@ import {
   SYSTEM_HANDLER
 } from "../src/persistence/automations/model.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
-import { FocusChoiceStore } from "../src/persistence/focus-choices/store.js"
 import { JOB_PURPOSE } from "../src/persistence/job-classification.js"
 import { PermissionRules } from "../src/persistence/permissions/rules.js"
 import { RunQueries } from "../src/persistence/runs/queries.js"
@@ -240,15 +239,13 @@ it("Events runs receive Core Memory without recall, non-Events automations do no
                     created_at: new Date().toISOString(),
                     content: { prompt: "Should we file the response?", choices: [] },
                     resolution: null,
-                    permission_offer: null,
-                    focus_choice: null
+                    permission_offer: null
                   }
                 ],
                 next: { kind: "end" as const }
               })
           }),
           wiki,
-          focusChoices: yield* FocusChoiceStore,
           answerBlocks: yield* AnswerBlockStore,
           chat: yield* ChatWriteStore,
           permissions: partialService<ToolApprovalPolicy>("ToolApprovalPolicy", {

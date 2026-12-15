@@ -40,7 +40,6 @@ import { eventTextTools } from "../../persistence/automations/event-text.js"
 import type { AutomationId } from "../../persistence/automations/model.js"
 import { AutomationQueue } from "../../persistence/automations/queue.js"
 import { ChatWriteStore } from "../../persistence/chat/store.js"
-import { FocusChoiceStore } from "../../persistence/focus-choices/store.js"
 import { ApprovalPolicyStore } from "../../persistence/permissions/approval-policy.js"
 import { PermissionRules } from "../../persistence/permissions/rules.js"
 import { MailStore } from "../../persistence/mail/store.js"
@@ -132,7 +131,6 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
     wiki: yield* Wiki,
     memoryEnabled,
     userFacing,
-    focusChoices: yield* FocusChoiceStore,
     answerBlocks: yield* AnswerBlockStore,
     chat,
     permissions: makeToolApprovalPolicy({ policy: yield* ApprovalPolicyStore, rules }),

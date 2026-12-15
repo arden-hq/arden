@@ -30,7 +30,6 @@ const stored = Schema.decodeUnknownSync(StoredRunQuestionSchema)({
     resolved_at: "2026-11-24T00:00:00.000Z"
   },
   continuation: null,
-  focus_choice: null,
   permission_offer: { tool_name: null, saved_in: { kind: "everywhere" } },
   source_title: "Planning",
   continuity_revision: 4,

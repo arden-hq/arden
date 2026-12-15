@@ -74,7 +74,6 @@ function resolvedQuestion({
           at: "2026-12-03T15:14:00.000Z"
         }
       : { kind: RUN_QUESTION_CONTINUATION.none },
-    focus_choice: { kind: QUESTION_PART.none },
     permission_offer: {
       kind: QUESTION_PART.present,
       tool: { kind: OFFER_TOOL.other },

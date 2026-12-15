@@ -5,7 +5,6 @@ import {
   useQuery,
   type QueryKey
 } from "@tanstack/react-query";
-import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { LOAD_PHASE, type RemoteEntry, type RemotePhase } from "@/lib/data/loadView";
 import { moduleState } from "@/lib/data/moduleState";
 import { serviceNotReady, waitForServiceReady } from "@/lib/desktop/serviceLifecycle";
@@ -166,42 +165,6 @@ export function createRemoteValue<V>(spec: RemoteValueSpec<V>): RemoteValue<V> {
     },
     clear() {
       queryClient.removeQueries({ queryKey, exact: true });
-    }
-  };
-}
-
-export interface RemoteDecisions<D> {
-  readonly useStore: UseBoundStore<StoreApi<{ readonly settling: ReadonlyMap<string, D> }>>;
-  run<T>(id: string, decision: D, send: (clientId: string) => Promise<T>): Promise<T | null>;
-}
-
-export function createRemoteDecisions<D>(): RemoteDecisions<D> {
-  const useStore = create<{ readonly settling: ReadonlyMap<string, D> }>(() => ({
-    settling: new Map()
-  }));
-  const attempts = moduleState(
-    () => new Map<string, { decision: D; clientId: string }>(),
-    () => useStore.setState(useStore.getInitialState(), true)
-  );
-  return {
-    useStore,
-    async run(id, decision, send) {
-      if (useStore.getState().settling.has(id)) return null;
-      const prior = attempts().get(id);
-      const clientId = prior?.decision === decision ? prior.clientId : crypto.randomUUID();
-      attempts().set(id, { decision, clientId });
-      useStore.setState((state) => ({ settling: new Map(state.settling).set(id, decision) }));
-      try {
-        const result = await send(clientId);
-        attempts().delete(id);
-        return result;
-      } finally {
-        useStore.setState((state) => {
-          const settling = new Map(state.settling);
-          settling.delete(id);
-          return { settling };
-        });
-      }
     }
   };
 }

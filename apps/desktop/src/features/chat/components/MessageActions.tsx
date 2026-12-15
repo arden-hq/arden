@@ -7,17 +7,14 @@ import {
   type RefObject,
   type ComponentPropsWithoutRef
 } from "react";
-import { DoneActionCards } from "@/components/domain/DoneActionCards";
 import { Marker, MarkerContent } from "@/components/ui/Marker";
 import { Portal } from "@/components/ui/Portal";
 import { LeftToRightListBullet, PencilEdit02, Reply } from "@/components/icons";
 import { MessageBox } from "@/components/layout/MessageBox";
-import { chatDoorDoneAction } from "@/domain/approval/doneAction";
 import { ReplyLines } from "@/features/chat/components/MessageReplies";
 import { MessageReactButton, MessageReactions } from "@/features/chat/components/MessageReactions";
 import { ContinuityMark } from "@/features/chat/lib/continuityMark";
 import { selectReplyIndex } from "@/stores/reply-index";
-import { sessionByRef } from "@/stores/session-sets";
 import { ActionTime } from "@/components/layout/ActionTime";
 import { useStore } from "@/stores";
 import { openWorkPeek } from "@/actions/workPeek";
@@ -29,12 +26,7 @@ import { CopyButton } from "@/components/ui/CopyButton";
 import { HoverActions } from "@/components/ui/ExpandSheet";
 import { answerBlockOwner, messageCopyText } from "@/features/chat/answer-ui/blockHost";
 import { formatMessageTime } from "@/lib/format/format";
-import {
-  slotIn,
-  trimmedNameOf,
-  type HostedRow,
-  type MessageRole
-} from "@/features/chat/lib/messageShared";
+import { slotIn, type HostedRow, type MessageRole } from "@/features/chat/lib/messageShared";
 import { useEventListener } from "@/lib/react/useEventListener";
 
 export function MessageFrame({
@@ -242,34 +234,5 @@ export function NewLine({ label }: { label: string }): React.JSX.Element {
     >
       <MarkerContent>{label}</MarkerContent>
     </Marker>
-  );
-}
-
-export function ChatDoorLine({
-  verb,
-  sessionRef,
-  name,
-  recordKeys = [],
-  fresh = false
-}: {
-  verb: "Continued in" | "Sent to";
-  sessionRef: string | null;
-  name: string | undefined;
-  recordKeys?: readonly string[];
-  fresh?: boolean;
-}): React.JSX.Element {
-  const liveName = useStore((s) =>
-    sessionRef === null ? undefined : trimmedNameOf(sessionByRef(s.sessions, sessionRef))
-  );
-  const shown = liveName || name?.trim() || "another chat";
-  return (
-    <>
-      <NewLineFor recordKey={recordKeys} />
-      <DoneActionCards
-        actions={[chatDoorDoneAction(verb, shown, sessionRef)]}
-        fresh={fresh}
-        recordKeys={recordKeys}
-      />
-    </>
   );
 }

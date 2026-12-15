@@ -3,7 +3,6 @@ import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
 import { Effect, Schema } from "effect"
 import { readSpecialChat, SPECIAL_CHAT_KIND } from "../context/special-chat.js"
 import { ACTOR, takesAnswersMidRun } from "../execution/authority.js"
-import { FocusChoiceStore } from "../persistence/focus-choices/store.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { itemPage, taskFileHref, taskFileRef, WorkStore } from "../persistence/work/store.js"
 import { QUESTION_ASKED_EXTRA } from "../persistence/transcript/delivered-messages.js"
@@ -37,12 +36,7 @@ import {
 interface WorkToolServices {
   readonly work: WorkStore["Service"]
   readonly sessions: SessionQueries["Service"]
-  readonly focusChoices: FocusChoiceStore["Service"]
 }
-
-const BringBackParametersSchema = Schema.Struct({
-  thread_ref: nonEmptyField("The thread_ref of the moved thread, from the Threads context.")
-})
 
 const thisChat = (
   services: WorkToolServices,
@@ -75,7 +69,7 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
       approval_preview: "Ask a question in this conversation."
     }),
     execute: async (input, ctx, effects) => {
-      const { content, focusTarget } = askUserQuestion(input)
+      const content = askUserQuestion(input)
       const first = content.choices[0]
       if (input.timeout?.fallback !== undefined && first === undefined)
         throw toolRefusal("A choice fallback timer needs an explicit first choice")
@@ -101,11 +95,7 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
             fallbackChoiceId: null
           }
         }
-        if (
-          focusTarget === undefined &&
-          !chat.onboarding &&
-          ctx.run.authority.owns.task_item_id !== null
-        )
+        if (!chat.onboarding && ctx.run.authority.owns.task_item_id !== null)
           return { seconds: DEFAULT_TASK_QUESTION_TIMEOUT_SECONDS, fallbackChoiceId: null }
         return undefined
       })()
@@ -115,8 +105,7 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
           runId: ctx.run.runId,
           toolCallId: ctx.toolCallId,
           content,
-          ...(timeout === undefined ? {} : { timeout }),
-          ...(focusTarget === undefined ? {} : { focusTarget })
+          ...(timeout === undefined ? {} : { timeout })
         }),
         ctx.signal,
         "Question not asked"
@@ -127,8 +116,6 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
             return `If no answer arrives within ${timeout.seconds} seconds, your first-choice fallback resumes this work under existing authority. Do independent work or end this Run while waiting. Do not poll, repeat the question, or treat silence as consent.`
           return `If no answer arrives within ${timeout.seconds} seconds, this work resumes without the answer while the question card stays open for a late reply. Do independent work or end this Run while waiting. Do not poll, repeat the question, or treat silence as consent.`
         }
-        if (focusTarget !== undefined)
-          return "Wait for the user's choice: end this turn now without sending another message and do no work on the thread. Continue here, or any message the user types here, ends the wait: the thread's work then goes on in this chat in that turn, beside whatever else the message asks. The other chat, if chosen, receives the user's message and answers it there."
         return takesAnswersMidRun(ctx.run.authority.actor, chat.agentChat)
           ? "Continue independent work — if the user answers while you work, the answer arrives at your next step — or end this Run while waiting for the answer."
           : "Continue independent work, or end this Run while waiting for the answer."
@@ -220,56 +207,6 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
         preview: `${view.mode}, ${view.rules.length} rules`
       }
     }
-  }),
-  defineServerTool({
-    name: "thread_bring_back",
-    summary: "Brings a thread that moved to another chat back here.",
-    discovery: { group: "sessions" },
-    description:
-      "Bring a thread that moved to another chat back into this chat, when the user asks to continue it here. thread_ref is the moved thread's name in the Threads context. The other chat stops working on it; continue the thread here afterwards. Never call it on your own initiative.",
-    parameters: Schema.toStandardSchemaV1(BringBackParametersSchema),
-    metadata: writeToolMeta({
-      effect: "arden_db",
-      display_name: "Bring thread back",
-      source: "_spaces",
-      destructive: false,
-      idempotent: true,
-      concurrency_group: "space_work",
-      approval_preview: "Bring a thread back to this chat."
-    }),
-    execute: async (input, ctx, effects) => {
-      await applyTool(
-        effects,
-        services.focusChoices.bringBack({
-          threadRef: input.thread_ref,
-          sessionId: ctx.run.sessionId,
-          clientId: `bring-back:${ctx.run.runId}:${ctx.toolCallId}`
-        }),
-        ctx.signal,
-        (error) => toolRefusal(error.message, "Thread not brought back")
-      )
-      const [threads, chat] = await Promise.all([
-        runEffect(
-          services.focusChoices.threads(ctx.run.sessionId).pipe(Effect.orElseSucceed(() => [])),
-          ctx.signal
-        ),
-        thisChat(services, ctx.run)
-      ])
-      const thread = threads.find((record) => record.ref === input.thread_ref)
-      return {
-        result:
-          "The thread is back in this chat; the other chat stopped working on it. Continue it here now.",
-        preview: "Thread brought back",
-        host: appliedReceipt(
-          ctx,
-          inChatTarget({
-            resourceRef: `thread:${input.thread_ref}`,
-            title: thread?.name ?? "Thread",
-            chat
-          })
-        )
-      }
-    }
   })
 ]
 
@@ -278,8 +215,7 @@ export const workTools = Effect.gen(function* () {
   return [
     ...makeWorkTools({
       work,
-      sessions: yield* SessionQueries,
-      focusChoices: yield* FocusChoiceStore
+      sessions: yield* SessionQueries
     }),
     taskSaveResultTool(work),
     taskMoveHereTool(work)

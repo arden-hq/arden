@@ -7,5 +7,3 @@ export const StoredThreadSchema = Schema.Struct({
   purpose: Schema.NonEmptyString,
   starts_with: Schema.Array(Schema.String)
 })
-
-export type StoredThread = (typeof StoredThreadSchema)["Type"]

@@ -191,7 +191,6 @@ const ARRIVAL_WAKE_EVENTS: ReadonlySet<string> = new Set([
 const REVOCATION_WAKE_EVENTS: ReadonlySet<string> = new Set([
   INTERNAL_LIFECYCLE_EVENT.runFenced,
   SERVER_EVENT_TYPE.workChanged,
-  SERVER_EVENT_TYPE.focusChoiceChanged,
   SERVER_EVENT_TYPE.questionChanged,
   SERVER_EVENT_TYPE.entityChanged
 ])

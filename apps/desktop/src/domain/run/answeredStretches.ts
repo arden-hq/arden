@@ -1,7 +1,6 @@
 import {
   QUESTION_PART,
   QUESTION_TIMER_FALLBACK,
-  RUN_QUESTION_ANSWER as RUN_QUESTION_ANSWER_KIND,
   RUN_QUESTION_STATUS,
   RUN_QUESTION_TIMER_STATUS,
   type RunQuestion as Question
@@ -62,8 +61,7 @@ export function questionPieces(
       continue;
     }
     if (question.status === RUN_QUESTION_STATUS.resolved || timerTook(question)) {
-      const apart = continuedElsewhere(question);
-      if (last?.kind === "answered" && joinable && !apart)
+      if (last?.kind === "answered" && joinable)
         pieces[pieces.length - 1] = { ...last, questions: [...last.questions, question] };
       else
         pieces.push({
@@ -71,7 +69,7 @@ export function questionPieces(
           key: `answered:${question.question_id}`,
           questions: [question]
         });
-      joinable = !apart;
+      joinable = true;
       continue;
     }
     if (last?.kind === "cards")
@@ -81,15 +79,6 @@ export function questionPieces(
     joinable = false;
   }
   return pieces;
-}
-
-export function continuedElsewhere(question: Question): boolean {
-  const answer = resolutionOf(question)?.answer;
-  return (
-    question.focus_choice.kind === QUESTION_PART.present &&
-    answer?.kind === RUN_QUESTION_ANSWER_KIND.choice &&
-    answer.choice_id === "open_target"
-  );
 }
 
 export const askedOrder = (left: Question, right: Question): number =>

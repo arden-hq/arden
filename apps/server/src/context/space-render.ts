@@ -82,10 +82,6 @@ const SPACE_CONTEXT_AUTHORITY = renderPromptSection(
   "Space context authority",
   PROMPTS.spaceAuthority
 )
-const SPACE_THREADS = renderPromptSection(
-  "Before you answer: is this a new thread?",
-  PROMPTS.spaceThreads
-)
 
 export const SpaceFactsSchema = Schema.Struct({
   name: Schema.String,
@@ -367,7 +363,6 @@ export const spaceConversationContextSnapshot = Effect.fn("Context.spaceConversa
         settledCount: detail?.settled_task_count ?? 0
       } satisfies SpaceView,
       authority: SPACE_CONTEXT_AUTHORITY,
-      threads: SPACE_THREADS,
       ...(page === undefined || memory === undefined
         ? {}
         : {

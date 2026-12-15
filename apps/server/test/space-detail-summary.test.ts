@@ -347,7 +347,6 @@ describe("GET /spaces/:spaceId slim detail contract", () => {
                     status: RUN_QUESTION_STATUS.open,
                     resolution: null,
                     continuation: null,
-                    focus_choice: null,
                     permission_offer: null,
                     continuity_revision: null,
                     created_at: AT

@@ -608,21 +608,7 @@ it("keeps ordinary chat questions untimed, keeps focus choices blocking, and pre
         limit: 10
       })).questions
 
-      const { sessionId, spaceId, taskId, runId } = yield* seedTaskRun
-      yield* work.askQuestion({
-        runId,
-        toolCallId: "focus-1",
-        content: {
-          prompt: "Continue here or in Other thread?",
-          detail: null,
-          choices: []
-        },
-        focusTarget: {
-          kind: "create",
-          name: "Other thread"
-        }
-      })
-      const runnableWithFocus = yield* work.nextInChat({ sessionId })
+      const { spaceId, taskId, runId } = yield* seedTaskRun
 
       const budgetQuestion = yield* work.askQuestion({
         runId,
@@ -649,7 +635,6 @@ it("keeps ordinary chat questions untimed, keeps focus choices blocking, and pre
       return {
         plainHasTimer: plainQuestion?.timer !== undefined,
         plainActor: plainAuthority.actor.kind === ACTOR.person,
-        runnableWithFocus: runnableWithFocus?.itemId ?? null,
         budgetTask
       }
     })
@@ -658,7 +643,6 @@ it("keeps ordinary chat questions untimed, keeps focus choices blocking, and pre
   expect(result).toEqual({
     plainHasTimer: false,
     plainActor: true,
-    runnableWithFocus: null,
     budgetTask: { blocked: 1, waiting_on: "you" }
   })
 })

@@ -62,7 +62,6 @@ describe("stored read forms backfill", () => {
             status: "open",
             resolution: null,
             continuation: null,
-            focus_choice: null,
             permission_offer: null,
             continuity_revision: null,
             created_at: AT

@@ -75,7 +75,6 @@ import { readAgentSessionMetadata } from "../../sessions/agent-mode.js"
 import { readModelSelection, readRequestedModel, runInheritsChatModel } from "./models.js"
 import { runCauses } from "../transcript/run-causes.js"
 import { senderOf } from "../transcript/interaction.js"
-import { settleTypedHereInTransaction } from "./focus-choices.js"
 import { taskStepDepth } from "./run-cause.js"
 import {
   type AdmissionContext,
@@ -126,10 +125,7 @@ const settleTypedReply = Effect.fn("Chat.settleTypedReply")(function* (
 ) {
   if (options.input.approvalReply !== undefined) {
     yield* denyApprovalReplyInTransaction(options)
-    return
   }
-  if (!isTypedReply(options.input)) return
-  yield* settleTypedHereInTransaction(options)
 })
 
 const denyApprovalReplyInTransaction = Effect.fn("Chat.denyApprovalReplyInTransaction")(function* (

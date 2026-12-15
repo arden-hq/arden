@@ -104,13 +104,6 @@ export const StoredRunQuestionSchema = S.Struct({
       S.Struct({ kind: Lit("withdrawn"), reason: AnswerWithdrawalReasonSchema, at: Ts })
     ])
   ),
-  focus_choice: Null(
-    S.Struct({
-      space_id: id,
-      revision: NonNegativeIntSchema,
-      status: S.Literals(["offered", "settled"] as const)
-    })
-  ),
   permission_offer: Null(S.Struct({ tool_name: Null(id), saved_in: Null(RuleSavedInSchema) })),
   contract_proposal: Opt(
     S.Struct({
@@ -134,7 +127,7 @@ export const StoredRunQuestionSchema = S.Struct({
 }).check(
   S.makeFilter((q) => {
     if (q.timer === undefined) return undefined
-    if (q.focus_choice !== null || q.permission_offer !== null || q.contract_proposal !== undefined)
+    if (q.permission_offer !== null || q.contract_proposal !== undefined)
       return "timers require an ordinary question"
     if (q.timer.fallback_choice_id === null) return undefined
     return q.content.choices[0]?.id === q.timer.fallback_choice_id && q.content.multiple !== true
@@ -218,7 +211,6 @@ export const wireRunQuestion = (q: StoredRunQuestion): RunQuestion => ({
           resolved_at: q.resolution.resolved_at
         },
   continuation: q.continuation ?? { kind: RUN_QUESTION_CONTINUATION.none },
-  focus_choice: part(q.focus_choice),
   permission_offer: part(
     q.permission_offer === null
       ? null

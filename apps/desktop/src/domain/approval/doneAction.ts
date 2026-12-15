@@ -48,16 +48,6 @@ export function connectionDoneAction(
   );
 }
 
-export function chatDoorDoneAction(
-  verb: "Continued in" | "Sent to",
-  name: string,
-  sessionRef: string | null
-): DoneAction {
-  const place =
-    sessionRef === null ? null : appDestinationHref({ kind: "session", session_ref: sessionRef });
-  return said(`${verb} ${link(name, place)}`);
-}
-
 export function reviewedDoneAction(
   item: ActivityItem,
   choice: "allow" | "draft" | "deny"

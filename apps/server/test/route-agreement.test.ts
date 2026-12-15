@@ -23,7 +23,6 @@ import { relayRoutes } from "@arden-hq/protocol/relay"
 import { runRoutes } from "@arden-hq/protocol/runs"
 import { sessionRoutes } from "@arden-hq/protocol/sessions"
 import { answerBlockRoutes } from "@arden-hq/protocol/sessions/answer-blocks"
-import { focusChoiceRoutes } from "@arden-hq/protocol/sessions/focus-choices"
 import { terminalRoutes } from "@arden-hq/protocol/sessions/terminals"
 import { todoRoutes } from "@arden-hq/protocol/sessions/todos"
 import { intelligenceSettingsRoutes, limitSettingsRoutes } from "@arden-hq/protocol/settings"
@@ -227,10 +226,6 @@ const tables: Readonly<Record<string, RouteTable>> = {
   answerBlockRoutes: table(answerBlockRoutes, {
     states: () => answerBlockRoutes.states(sessionId),
     block: () => answerBlockRoutes.block(sessionId, "message-1", 0)
-  }),
-  focusChoiceRoutes: table(focusChoiceRoutes, {
-    item: () => focusChoiceRoutes.item(spaceId, "question-1"),
-    resolve: () => focusChoiceRoutes.resolve(spaceId, "question-1")
   }),
   terminalRoutes: table(terminalRoutes, {
     list: () => terminalRoutes.list(sessionId),

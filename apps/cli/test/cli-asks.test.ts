@@ -48,7 +48,6 @@ const QUESTION: RunQuestion = {
   status: "open",
   resolution: { kind: "unresolved" },
   continuation: { kind: "none" },
-  focus_choice: { kind: "none" },
   permission_offer: { kind: "none" },
   contract_proposal: { kind: "none" },
   source_title: { kind: "none" },

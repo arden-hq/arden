@@ -4,7 +4,6 @@ import { expect, it } from "vitest"
 import { composeTurnContext, type TurnContextServices } from "../src/context/turn-context.js"
 import { AnswerBlockStore } from "../src/persistence/answer-blocks/store.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
-import { FocusChoiceStore } from "../src/persistence/focus-choices/store.js"
 import { RunQueries } from "../src/persistence/runs/queries.js"
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { readTaskDirection } from "../src/persistence/sqlite/task-next-move.js"
@@ -85,7 +84,6 @@ const composed = (runId: string) =>
         spaces: yield* SpaceStore,
         work: yield* WorkStore,
         wiki: partialService("Wiki", {}),
-        focusChoices: yield* FocusChoiceStore,
         answerBlocks: yield* AnswerBlockStore,
         chat: yield* ChatWriteStore,
         permissions: partialService("ToolApprovalPolicy", {}),

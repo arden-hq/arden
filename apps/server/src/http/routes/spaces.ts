@@ -2,11 +2,6 @@ import { queryFlag } from "@arden-hq/protocol/common"
 import { RecordedHistoryPageSchema } from "@arden-hq/protocol/effect/history"
 import { SessionEndQuerySchema } from "@arden-hq/protocol/effect/sessions"
 import {
-  FocusChoiceSchema,
-  ResolveFocusChoiceInputSchema,
-  ResolveFocusChoiceResponseSchema
-} from "@arden-hq/protocol/effect/sessions/focus-choices"
-import {
   CreateSpaceInputSchema,
   PinnedSpacesInputSchema,
   SpaceArchiveResponseSchema,
@@ -29,7 +24,6 @@ import { ChatStop, END_RESULT } from "../../chat/chat-stop.js"
 import { StructuredCompletion } from "../../models/structured-completion.js"
 import { CommunicationStore } from "../../persistence/continuity/store.js"
 import { STORE_REASON } from "../../persistence/errors.js"
-import { FocusChoiceStore } from "../../persistence/focus-choices/store.js"
 import { RecordedHistoryHttpQuerySchema } from "../../persistence/history.js"
 import { SessionStore } from "../../persistence/sessions/store.js"
 import { publicDetail, publicSpace } from "../../persistence/spaces/public.js"
@@ -40,30 +34,6 @@ import { conflict, internalError, notFound, orNotFound, storeErrorToHttp } from 
 import { defineRoutes } from "../route.js"
 
 const spaceIdParam = { spaceId: Schema.NonEmptyString }
-const focusChoiceParams = { spaceId: Schema.NonEmptyString, questionId: Schema.NonEmptyString }
-
-export const focusChoiceRoutes = defineRoutes(
-  Effect.gen(function* () {
-    return { choices: yield* FocusChoiceStore }
-  }),
-  (r) => [
-    r.get(
-      "/spaces/:spaceId/focus-choices/:questionId",
-      { success: FocusChoiceSchema, params: focusChoiceParams },
-      ({ params }, { choices }) => choices.get(params.spaceId, params.questionId)
-    ),
-    r.post(
-      "/spaces/:spaceId/focus-choices/:questionId/resolve",
-      {
-        success: ResolveFocusChoiceResponseSchema,
-        params: focusChoiceParams,
-        payload: ResolveFocusChoiceInputSchema
-      },
-      ({ params, payload }, { choices }) =>
-        choices.resolve(params.spaceId, params.questionId, payload)
-    )
-  ]
-)
 
 export const spaceRoutes = defineRoutes(
   Effect.gen(function* () {

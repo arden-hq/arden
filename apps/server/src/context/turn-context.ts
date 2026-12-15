@@ -42,7 +42,6 @@ import type { AnswerBlockStore } from "../persistence/answer-blocks/store.js"
 import type { TaskWorkerSnapshot } from "../persistence/automations/job-prompt.js"
 import { SYSTEM_HANDLER } from "../persistence/automations/model.js"
 import type { ChatWriteStore } from "../persistence/chat/store.js"
-import type { FocusChoiceStore } from "../persistence/focus-choices/store.js"
 import type { PermissionRules } from "../persistence/permissions/rules.js"
 import type { RunQueries } from "../persistence/runs/queries.js"
 import { storedAnswerSaid, type StoredRunQuestion } from "../persistence/runs/stored-question.js"
@@ -106,7 +105,6 @@ import {
   renderResearchAgentContext,
   renderTodoOverrideContext
 } from "./system-context.js"
-import { renderThreadLocations } from "./thread.js"
 
 export interface TurnContextServices {
   readonly memoryEnabled?: boolean
@@ -119,7 +117,6 @@ export interface TurnContextServices {
   readonly spaces: SpaceStore["Service"]
   readonly work: WorkStore["Service"]
   readonly wiki: Wiki["Service"]
-  readonly focusChoices: FocusChoiceStore["Service"]
   readonly answerBlocks: AnswerBlockStore["Service"]
   readonly chat: Pick<ChatWriteStore["Service"], "recordMemoryContext">
   readonly permissions: ToolApprovalPolicy
@@ -271,16 +268,6 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
       lineage: sessionLineage(services.sessions, input.sessionId),
       directChildren: services.sessions.listDirectAgentChildren(input.sessionId),
       chatTask: services.work.chatTask(input.sessionId),
-      threads:
-        memoryEnabled && origin.source === SESSION_ORIGIN_SOURCE.personal && !isAside
-          ? services.focusChoices
-              .threads(input.sessionId)
-              .pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logWarning("Thread locations unavailable", cause).pipe(Effect.as([]))
-                )
-              )
-          : Effect.succeed([]),
       todo: services.todos.getOverride(input.sessionId),
       spaceInstructions:
         space === undefined && !isAside
@@ -481,17 +468,13 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
         origin.source === SESSION_ORIGIN_SOURCE.personal ? origin.starting : undefined
       ),
       ...textSection(
-        "Threads between chats",
-        renderThreadLocations(context.threads, hasTool("thread_bring_back"))
-      ),
-      ...textSection(
         "Special chat",
         origin.source === SESSION_ORIGIN_SOURCE.personal ? origin.special?.context : undefined
       ),
       ...textSection("Capture Spaces", context.captureSpaces),
       ...textSection("Connected readable sources", connectedReadableSources)
     ],
-    endNote: liveChat && hasTool("ask_user") ? space?.threads : undefined
+    endNote: undefined
   } satisfies RuntimeContext
 })
 
@@ -861,7 +844,7 @@ const spaceAsksContext = Effect.fn("Context.spaceAsks")(
       page: { kind: RUN_PAGE.first }
     })
     const lines = questions
-      .filter((question) => question.permission_offer === null && question.focus_choice === null)
+      .filter((question) => question.permission_offer === null)
       .flatMap((question) => askedLine(question, since, includeOpen))
       .slice(0, ASKS_SHOWN)
     return lines.length === 0

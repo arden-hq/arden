@@ -429,7 +429,7 @@ const applyTaskChange = async (
       services.work.askQuestion({
         runId: ctx.run.runId,
         toolCallId: ctx.toolCallId,
-        content: askUserQuestion({ prompt: blockReason, detail: null }).content,
+        content: askUserQuestion({ prompt: blockReason, detail: null }),
         reuseOpenTaskQuestion: true
       }),
       ctx.signal,

@@ -16,7 +16,6 @@ import {
 } from "../src/persistence/automations/job-prompt.js"
 import { AutomationId } from "../src/persistence/automations/model.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
-import { FocusChoiceStore } from "../src/persistence/focus-choices/store.js"
 import { JOB_PURPOSE, type JobPurpose } from "../src/persistence/job-classification.js"
 import { ApprovalPolicyStore } from "../src/persistence/permissions/approval-policy.js"
 import { PermissionRules } from "../src/persistence/permissions/rules.js"
@@ -71,7 +70,6 @@ const makeServices = (memoryCalls: Array<string>) =>
       spaces: yield* SpaceStore,
       work: yield* WorkStore,
       wiki: partialService("Wiki", {}),
-      focusChoices: yield* FocusChoiceStore,
       answerBlocks: yield* AnswerBlockStore,
       chat: yield* ChatWriteStore,
       permissions: makeToolApprovalPolicy({

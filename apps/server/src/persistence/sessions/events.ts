@@ -4,7 +4,6 @@ import type {
   AutomationProgressEvent,
   ChatInputCommittedEvent,
   EntityChangedEvent,
-  FocusChoiceChangedEvent,
   McpServerChangedEvent,
   NavigationRequestedEvent,
   QuestionChangedEvent,
@@ -21,11 +20,9 @@ export const SESSION_LIFECYCLE_STREAM_ID = "automation:events"
 
 export type SessionLifecycleEventType = "session_created" | "session_activity"
 type DurableAutomationEvent = AutomationProgressEvent | AutomationFinishedEvent | RecordToldEvent
-type TaskAuthorityChangedEvent = FocusChoiceChangedEvent
 type WorkLifecycleEvent = WorkChangedEvent | QuestionChangedEvent | TaskVisibilityChangedEvent
 export type LifecycleFeedEvent =
   | DurableAutomationEvent
-  | TaskAuthorityChangedEvent
   | WorkLifecycleEvent
   | EntityChangedEvent
   | ChatInputCommittedEvent

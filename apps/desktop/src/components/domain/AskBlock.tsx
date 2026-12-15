@@ -44,7 +44,6 @@ import {
 } from "@/domain/run/runQuestion";
 import { AskPart, AskShell, type AskHead } from "@/components/ui/AskShell";
 import { CardFoot } from "@/components/ui/CardParts";
-import { FocusAsk } from "@/components/domain/FocusAsk";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { questionContext } from "@/domain/run/questionContext";
 import { answerText, continuityRecordKey, OFFER_CLOSE } from "@/components/domain/askAnswers";
@@ -169,9 +168,6 @@ export function AskBlock({
   );
   const headFor = (when: ReactNode): AskHead | null =>
     head && !offer ? { source: taskSource, when, trail } : null;
-  if (question.focus_choice.kind === QUESTION_PART.present) {
-    return <FocusAsk question={question} mutable={mutable} head={headFor} record={record} />;
-  }
   const actionable = mutable && question.status === RUN_QUESTION_STATUS.open;
   const explained = choices.some((choice) => questionDetailText(choice.detail) !== null);
   const multiple = question.content.multiple === true && choices.length > 0;

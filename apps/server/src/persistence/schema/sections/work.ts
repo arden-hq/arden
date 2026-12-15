@@ -8,9 +8,9 @@ import {
 import { TASK_REF_COLUMN, TASK_REF_INDEX } from "../../migrations/0211_space_task_refs.js"
 import { TASK_REVOKE_ATTEMPTS_TRIGGER } from "../../migrations/0205_pending_approvals.js"
 import {
-  RUN_QUESTIONS_SIDE_COLUMNS,
-  RUN_QUESTIONS_SIDE_INDEXES
-} from "../../migrations/0209_collapse_ask_side_tables.js"
+  RUN_QUESTIONS_INDEXES,
+  RUN_QUESTIONS_TABLE
+} from "../../migrations/0238_retire_focus_choices.js"
 import {
   RUN_QUESTION_TIMERS_PENDING_INDEX,
   RUN_QUESTION_TIMERS_TABLE
@@ -57,8 +57,6 @@ export const workSchemaSection = {
     "idx_space_task_events_created",
     "idx_run_questions_created",
     "idx_run_questions_unsettled",
-    "idx_run_questions_focus_space",
-    "idx_run_questions_focus_source",
     "idx_run_questions_permission_offer_session",
     "idx_space_task_comments_created",
     "idx_space_tasks_stuck",
@@ -146,18 +144,8 @@ export const workSchemaSection = {
             OR NEW.status <> 'open');
         UPDATE space_task_holds SET task_generation = NEW.generation WHERE item_id = NEW.item_id;
       END`,
-    `CREATE TABLE run_questions (
-      question_id TEXT PRIMARY KEY,
-      run_id TEXT NOT NULL REFERENCES chat_runs(run_id) ON DELETE RESTRICT,
-      tool_call_id TEXT NOT NULL,
-      content TEXT NOT NULL CHECK(json_valid(content)),
-      resolution TEXT CHECK(resolution IS NULL OR json_valid(resolution)),
-      closed_at TEXT,
-      created_at TEXT NOT NULL,
-      UNIQUE(run_id, tool_call_id)
-    )`,
-    ...RUN_QUESTIONS_SIDE_COLUMNS,
-    "CREATE INDEX idx_run_questions_run ON run_questions(run_id, created_at)",
+    RUN_QUESTIONS_TABLE,
+    ...RUN_QUESTIONS_INDEXES,
     RUN_QUESTION_TIMERS_TABLE,
     RUN_QUESTION_TIMERS_PENDING_INDEX,
     `CREATE TABLE space_task_events (
@@ -208,9 +196,6 @@ export const workSchemaSection = {
     "CREATE INDEX idx_space_task_events_item_id ON space_task_events(item_id)",
     "CREATE INDEX idx_space_task_holds_question_id ON space_task_holds(question_id)",
     `CREATE INDEX idx_space_task_events_created ON space_task_events(created_at DESC, event_id DESC)`,
-    `CREATE INDEX idx_run_questions_created ON run_questions(created_at DESC, question_id DESC)`,
-    `CREATE INDEX idx_run_questions_unsettled ON run_questions(created_at DESC, question_id DESC)
-      WHERE resolution IS NULL AND closed_at IS NULL`,
     `CREATE INDEX idx_space_task_comments_created ON space_task_comments(created_at)`,
     `CREATE INDEX idx_space_tasks_stuck ON space_tasks(item_id)
       WHERE status = 'open' AND owner = 'worker' AND next_attempt_at IS NULL`,
@@ -219,7 +204,6 @@ export const workSchemaSection = {
     TASK_WORK_MODE_COLUMN,
     TASK_JOB_KEYS_TABLE,
     TASK_JOB_KEY_TRIGGER,
-    ...RUN_QUESTIONS_SIDE_INDEXES,
     SPACE_TASKS_UPDATED_INDEX,
     SPACE_TASKS_SPACE_UPDATED_INDEX,
     SPACE_TASKS_HOME_UPDATED_INDEX

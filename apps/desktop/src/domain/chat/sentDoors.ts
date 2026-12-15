@@ -31,11 +31,8 @@ export interface SentDoor {
   readonly sessionRef: string;
 }
 
-export function repeatedDoors(
-  sends: readonly SentDoor[],
-  continuedIn: ReadonlySet<string>
-): ReadonlySet<string> {
-  const named = new Set(continuedIn);
+export function repeatedDoors(sends: readonly SentDoor[]): ReadonlySet<string> {
+  const named = new Set<string>();
   const repeated = new Set<string>();
   for (const send of sends) {
     if (named.has(send.sessionRef)) repeated.add(send.id);

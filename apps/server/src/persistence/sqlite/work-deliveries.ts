@@ -41,7 +41,6 @@ import {
   childAgentResult,
   deliverySourceSql,
   steersRun,
-  threadDeliveryOwner,
   turnDeliveryKindSql,
   unroutableSummary,
   workError
@@ -254,13 +253,6 @@ const makePendingDeliveries = ({
             WHERE parent.session_id = json_extract(delivery.payload, '$.sessionId')
               AND parent.status IN ${activeRunStatusList}))
         AND NOT (${awaitsSiblingAgents(sql, sql`delivery.payload`, sql`delivery.created_at`, now)})
-        AND (json_extract(delivery.payload, '$.kind') <> 'thread'
-          OR EXISTS (SELECT 1 FROM run_questions AS question
-            WHERE question.question_id = json_extract(delivery.payload, '$.questionId')
-              AND question.focus_choice_json IS NOT NULL
-              AND json_extract(question.focus_choice_json, '$.decision') = 'open_target'
-              AND json_extract(question.focus_choice_json, '$.result_session_id') = json_extract(delivery.payload, '$.sessionId')
-              AND json_extract(question.focus_choice_json, '$.revision') = json_extract(delivery.payload, '$.revision')))
         AND (json_extract(delivery.payload, '$.kind') <> 'answer'
           OR json_extract(delivery.payload, '$.context.task') IS NULL
           OR EXISTS (SELECT 1 FROM space_tasks AS task LEFT JOIN spaces AS space ON space.space_id = task.space_id
@@ -281,29 +273,6 @@ const makePendingDeliveries = ({
             body: row.body,
             payload
           }
-          if (payload.kind === RUN_DELIVERY_KIND.thread)
-            return threadDeliveryOwner(sql, payload).pipe(
-              Effect.map((owner) => ({
-                ...base,
-                payload,
-                images: owner.images,
-                forwardedFrom: {
-                  session_id: payload.forwarded.sessionId,
-                  session_ref: owner.source_ref,
-                  message_id: payload.forwarded.messageId
-                },
-                interaction: {
-                  kind: INTERACTION_KIND.message,
-                  from: {
-                    source: INTERACTION_SOURCE.agent,
-                    id: owner.source_ref,
-                    name: owner.source_name
-                  },
-                  to: { source: INTERACTION_SOURCE.agent, id: owner.target_ref },
-                  content: row.body
-                }
-              }))
-            )
           if (
             payload.kind === RUN_DELIVERY_KIND.answer ||
             payload.kind === RUN_DELIVERY_KIND.connection
@@ -581,19 +550,7 @@ export const makeWorkDeliverySql = ({
         return yield* sql<{ readonly runId: string; readonly sessionId: string }>`
           SELECT run.run_id AS runId, run.session_id AS sessionId FROM chat_runs AS run
           WHERE run.status IN ${activeRunStatusList}
-            AND (${runAuthorityState(sql, sql`run.metadata_json`, sql`run.run_id`, sql`run.session_id`)} = 'revoked'
-              -- Never two chats on one thread: the run that asked stops once the
-              -- thread moves, and the target's runs since the move stop once it
-              -- comes back (thread-location.ts).
-              OR EXISTS (SELECT 1 FROM run_questions AS question
-                WHERE question.focus_choice_json IS NOT NULL
-                  AND json_extract(question.focus_choice_json, '$.transitioned_at') IS NOT NULL
-                  AND run.started_at < json_extract(question.focus_choice_json, '$.transitioned_at')
-                  AND ((json_extract(question.focus_choice_json, '$.decision') = 'open_target'
-                      AND run.run_id = question.run_id)
-                    OR (json_extract(question.focus_choice_json, '$.transition') = 'brought_back'
-                      AND run.session_id = json_extract(question.focus_choice_json, '$.target_session_id')
-                      AND run.started_at >= json_extract(question.focus_choice_json, '$.settled_at')))))
+            AND ${runAuthorityState(sql, sql`run.metadata_json`, sql`run.run_id`, sql`run.session_id`)} = 'revoked'
           LIMIT 100`
       },
       Effect.mapError(workStorage("Could not inspect revoked attempts"))

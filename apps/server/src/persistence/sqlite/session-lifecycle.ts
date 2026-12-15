@@ -149,7 +149,7 @@ const chatSpace = Effect.fn("SqliteSessionStore.chatSpace")(function* (
   return SpaceId.make(space.space_id)
 })
 
-export const createSessionInTransaction = Effect.fn("SqliteSessionStore.createInTransaction")(
+const createSessionInTransaction = Effect.fn("SqliteSessionStore.createInTransaction")(
   function* (options: {
     readonly sql: SqlClient.SqlClient
     readonly sessionEvents: SessionLifecycleEvents["Service"]

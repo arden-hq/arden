@@ -60,7 +60,6 @@ function settledQuestion({
       answer
     },
     continuation: { kind: RUN_QUESTION_CONTINUATION.none },
-    focus_choice: { kind: QUESTION_PART.none },
     permission_offer: { kind: QUESTION_PART.none },
     contract_proposal: { kind: QUESTION_PART.none },
     source_title: { kind: QUESTION_PART.none },

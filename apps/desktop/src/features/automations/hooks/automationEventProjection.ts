@@ -33,7 +33,6 @@ import {
   recordLiveSessionActivity,
   runActivityOf
 } from "@/stores/background-agent-domain";
-import { refreshFocusChoice, resyncFocusChoices } from "@/stores/focusChoices";
 import { markNavigationOpened } from "@/stores/navigation-request";
 import { refreshPlanLimits } from "@/stores/plan-limits";
 import { refreshQuestions } from "@/stores/questions";
@@ -156,7 +155,7 @@ async function reconcileStreamReset(): Promise<void> {
   invalidateMemoryPages();
   state.memoryVaultChanged();
 
-  const [overviewOk, detailOk, , , activeRuns, , , , workOk, authorityOk] = await Promise.all([
+  const [overviewOk, detailOk, , , activeRuns, , , , workOk] = await Promise.all([
     fetchSpacesOverview(),
     state.spaces.openSpaceKey ? fetchSpaceDetail(state.spaces.openSpaceKey) : Promise.resolve(true),
     fetchAutomations(),
@@ -166,7 +165,7 @@ async function reconcileStreamReset(): Promise<void> {
     refreshPlanLimits(),
     refreshSpaces(),
     resyncTaskScopes(),
-    refreshQuestions().then(() => resyncFocusChoices()),
+    refreshQuestions(),
     loadMcpServers()
   ]).catch((cause: unknown) => {
     throw new StreamResyncError("a refresh failed after stream reset", { cause });
@@ -175,7 +174,6 @@ async function reconcileStreamReset(): Promise<void> {
   if (!overviewOk) throw new StreamResyncError("spaces overview refresh failed after stream reset");
   if (!detailOk) throw new StreamResyncError("open space refresh failed after stream reset");
   if (!workOk) throw new StreamResyncError("work resync failed after stream reset");
-  if (!authorityOk) throw new StreamResyncError("question resync failed after stream reset");
 }
 
 async function applyNavigationRequest(
@@ -362,11 +360,6 @@ export function handleAutomationEvent(event: AutomationEvent): Promise<void> | u
       refreshOpenSpaceIfMatch(spaceId);
       return undefined;
     }
-
-    case "focus_choice_changed":
-      void refreshFocusChoice(event.space_id, event.question_id);
-      reread.questions({ session_id: null, item_id: null, space_ids: [event.space_id] });
-      return undefined;
 
     case "task_work_changed": {
       const spaceId = linkedSpaceId(event.space);

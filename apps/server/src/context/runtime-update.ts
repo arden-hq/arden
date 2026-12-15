@@ -60,7 +60,8 @@ const RuntimeStateSchema = Schema.Struct({
   turn: Schema.Record(Schema.String, Schema.String),
   epoch: Schema.optionalKey(Schema.Array(Schema.String)),
   space: Schema.optionalKey(Schema.Struct({ key: Schema.String, facts: SpaceFactsSchema })),
-  direction: Schema.optionalKey(TaskDirectionReceiptSchema)
+  direction: Schema.optionalKey(TaskDirectionReceiptSchema),
+  endNote: Schema.optionalKey(Schema.NullOr(Schema.String))
 })
 export type RuntimeState = typeof RuntimeStateSchema.Type
 
@@ -113,8 +114,19 @@ export const presentedRuntimeState = (
   records: ReadonlyArray<{ readonly update: unknown; readonly state: unknown }>
 ): RuntimeState | undefined => {
   const latest = records.at(-1)
-  if (latest === undefined || !records.some((record) => record.update === "full")) return undefined
-  return Option.getOrUndefined(decodeState(latest.state))
+  const lastFullIndex = records.findLastIndex((record) => record.update === "full")
+  if (latest === undefined || lastFullIndex < 0) return undefined
+  const decoded = Option.getOrUndefined(decodeState(latest.state))
+  if (decoded === undefined) return undefined
+  if (
+    decoded.endNote === undefined &&
+    records.slice(lastFullIndex).some((record) => {
+      const state = Option.getOrUndefined(decodeState(record.state))
+      return state?.space !== undefined
+    })
+  )
+    return undefined
+  return decoded
 }
 
 const decodeState = Schema.decodeUnknownOption(RuntimeStateSchema)
@@ -214,7 +226,8 @@ const runtimeState = (
     ),
     ...(epochKeys.length === 0 ? {} : { epoch: epochKeys }),
     ...(space === undefined ? {} : { space: { key: space.key, facts: spaceFacts(space.space) } }),
-    ...(direction === undefined ? {} : { direction: direction.receipt })
+    ...(direction === undefined ? {} : { direction: direction.receipt }),
+    endNote: context.endNote === undefined ? null : digest(context.endNote)
   }
 }
 

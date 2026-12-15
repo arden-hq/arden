@@ -1,5 +1,6 @@
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
+import { spaceFacts } from "../src/context/space-render.js"
 import {
   presentedRuntimeState,
   runtimeUpdate,
@@ -171,6 +172,65 @@ describe("frozen Core Memory and code-generated Memory Index", () => {
     const regrouped = buildMemoryIndex(nestedCollision, { maxBytes: 80 })
     expect(regrouped.text).toContain("a/plan.md")
     expect(regrouped.text).toContain("d/plan.md")
+  })
+
+  it("refreshes pre-upgrade Space runtime context once so retired endNote instructions are replaced", () => {
+    const legacySpaceFacts = spaceFacts({
+      space_id: "space-1",
+      name: "Engineering",
+      instructions: undefined,
+      isConversation: true,
+      chats: [],
+      page: undefined,
+      questions: [],
+      tasks: []
+    })
+    const legacySpaceState = {
+      sections: { "Core Memory": "legacy-digest-123" },
+      turn: {},
+      space: { key: "Current Space", facts: legacySpaceFacts }
+    }
+    expect(
+      presentedRuntimeState([
+        { update: "full" as const, state: { ...legacySpaceState, endNote: null } }
+      ])
+    ).toBeDefined()
+
+    const preUpgradeSpaceHistory = [{ update: "full" as const, state: legacySpaceState }]
+    expect(presentedRuntimeState(preUpgradeSpaceHistory)).toBeUndefined()
+
+    const preUpgradeAfterMissingSpace = [
+      { update: "full" as const, state: legacySpaceState },
+      {
+        update: "delta" as const,
+        state: { sections: { "Core Memory": "legacy-digest-123" }, turn: {} }
+      }
+    ]
+    expect(presentedRuntimeState(preUpgradeAfterMissingSpace)).toBeUndefined()
+
+    const refreshed = runtimeUpdate({
+      presented: presentedRuntimeState(preUpgradeAfterMissingSpace),
+      current: {
+        sections: [...textSection("Core Memory", "## Core Memory\n\nFacts.", "epoch")],
+        endNote: undefined
+      },
+      endNoteDue: false
+    })
+    expect(refreshed?.kind).toBe("full")
+    expect(refreshed?.state.endNote).toBeNull()
+
+    const next = runtimeUpdate({
+      presented: presentedRuntimeState([
+        ...preUpgradeAfterMissingSpace,
+        { update: refreshed?.kind, state: refreshed?.state }
+      ]),
+      current: {
+        sections: [...textSection("Core Memory", "## Core Memory\n\nFacts.", "epoch")],
+        endNote: undefined
+      },
+      endNoteDue: false
+    })
+    expect(next).toBeUndefined()
   })
 
   it("shows one newest entry per calendar day across the folder's last 7 days when folding dated folders", () => {

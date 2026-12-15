@@ -234,13 +234,6 @@ const ownedBehaviors = [
     serverOnly: true
   },
   {
-    selector: toldEventSelector(["focus_choice_changed"]),
-    message:
-      "Focus choice changes live on run_questions.focus_choice_json and are announced directly by persistence/sqlite/focus-choices.ts.",
-    owners: ["apps/server/src/persistence/sqlite/focus-choices.ts"],
-    serverOnly: true
-  },
-  {
     selector: toldEventSelector(["approval_resolved", "connection_resolved"]),
     message:
       "A card's close is told by the commit-time ask check (persistence/sqlite/shown-asks.ts); do not build it at the write site.",

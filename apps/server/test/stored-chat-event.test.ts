@@ -255,7 +255,6 @@ describe("stored tool events", () => {
       status: "open",
       resolution: null,
       continuation: null,
-      focus_choice: null,
       permission_offer: null,
       continuity_revision: null,
       created_at: "2026-11-24T00:00:00.000Z"

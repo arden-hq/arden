@@ -2,14 +2,9 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { focusChoiceRoutes } from "@arden-hq/protocol/sessions/focus-choices"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { Effect, Layer } from "effect"
-import { HttpRouter, HttpServer } from "effect/unstable/http"
 import { describe, expect, it } from "vitest"
-import { focusChoiceRoutes as focusChoiceHttpRoutes } from "../src/http/routes/spaces.js"
-import { ChatWriteStore } from "../src/persistence/chat/store.js"
-import { FocusChoiceStore } from "../src/persistence/focus-choices/store.js"
 import { baselineStatements } from "../src/persistence/migrations/0173_baseline.js"
 import {
   BASELINE_VERSION,
@@ -19,10 +14,7 @@ import {
 import { pendingMigrationSteps } from "../src/persistence/migrations/runner.js"
 import { AuthorityHistoryStore } from "../src/persistence/permissions/history.js"
 import { PermissionStore } from "../src/persistence/permissions/store.js"
-import { namedPublicRef } from "../src/persistence/public-ref.js"
 import { SESSION_LIFECYCLE_STREAM_ID } from "../src/persistence/sessions/events.js"
-import { SessionStore } from "../src/persistence/sessions/store.js"
-import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { captureStatements } from "../src/persistence/sqlite/tells/capture.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
@@ -228,7 +220,6 @@ describe("0209 collapse_ask_side_tables migration", () => {
           const permissions = yield* PermissionStore
           const work = yield* WorkStore
           const history = yield* AuthorityHistoryStore
-          const focusChoices = yield* FocusChoiceStore
 
           const openHistory = yield* permissions.offerHistory("run-1", BROWSER_OPEN_CHANGE)
           const settledHistory = yield* permissions.offerHistory("run-1", SEARCH_SETTLED_CHANGE)
@@ -245,39 +236,12 @@ describe("0209 collapse_ask_side_tables migration", () => {
             (entry) => entry.source_question_id === "q-offer-open"
           )
 
-          const openChoice = yield* focusChoices.get("space-1", "q-focus-open")
-          const threadsBefore = yield* focusChoices.threads("chat-source")
-          const resolvedChoice = yield* focusChoices.resolve("space-1", "q-focus-open", {
-            client_id: "resolve-focus-1",
-            expected_revision: 0,
-            decision: "open_target"
-          })
-          yield* focusChoices.bringBack({
-            threadRef: namedPublicRef("Target chat", "q-focus-moved"),
-            sessionId: "chat-source",
-            clientId: "bring-back-older"
-          })
-          const stillMoved = yield* focusChoices.get("space-1", "q-focus-open")
-          const olderBack = yield* focusChoices.get("space-1", "q-focus-moved")
-          yield* focusChoices.bringBack({
-            threadRef: namedPublicRef("Target chat", "q-focus-open"),
-            sessionId: "chat-source",
-            clientId: "bring-back-1"
-          })
-          const broughtBack = yield* focusChoices.get("space-1", "q-focus-open")
-
           return {
             openHistory,
             settledHistory,
             answeredOffer,
             offerAfter,
-            permissionChanges,
-            openChoice,
-            threadsBefore,
-            stillMoved,
-            olderBack,
-            resolvedChoice,
-            broughtBack
+            permissionChanges
           }
         }).pipe(
           Effect.provide(
@@ -289,16 +253,27 @@ describe("0209 collapse_ask_side_tables migration", () => {
       )
 
       const readonlyDb = new DatabaseSync(filename, { readOnly: true })
-      let focusEvents: ReadonlyArray<Record<string, unknown>>
+      let remainingQuestions: ReadonlyArray<Record<string, unknown>>
+      let focusIndexes: ReadonlyArray<Record<string, unknown>>
+      let columns: ReadonlyArray<Record<string, unknown>>
       try {
-        focusEvents = readonlyDb
+        expect(readonlyDb.prepare("PRAGMA foreign_key_check").all()).toEqual([])
+        remainingQuestions = readonlyDb
+          .prepare("SELECT question_id FROM run_questions ORDER BY question_id")
+          .all()
+        focusIndexes = readonlyDb
           .prepare(
-            `SELECT data_json FROM journal_records
-             WHERE stream_id = ? AND event_type = 'focus_choice_changed'
-             ORDER BY sequence`
+            `SELECT name FROM sqlite_schema WHERE type = 'index' AND name IN (
+              'idx_run_questions_focus_space',
+              'idx_run_questions_focus_source'
+            )`
           )
-          .all(SESSION_LIFECYCLE_STREAM_ID)
-          .map((row) => JSON.parse(String(row.data_json)) as Record<string, unknown>)
+          .all()
+        columns = readonlyDb
+          .prepare(
+            "SELECT name FROM pragma_table_info('run_questions') WHERE name = 'focus_choice_json'"
+          )
+          .all()
       } finally {
         readonlyDb.close()
       }
@@ -318,215 +293,149 @@ describe("0209 collapse_ask_side_tables migration", () => {
           next_mode: "allow"
         })
       )
-      expect(verified.openChoice).toMatchObject({
-        choice_id: "fc-open",
-        question_id: "q-focus-open",
-        status: "offered",
-        revision: 0
-      })
-      expect(verified.threadsBefore.map((t) => [t.target.ref, t.location, t.transition])).toEqual([
-        ["chat~target", "source", "brought_back"],
-        ["chat~target", "target", "moved"]
+      expect(remainingQuestions).toEqual([
+        { question_id: "q-offer-open" },
+        { question_id: "q-offer-settled" }
       ])
-      expect(verified.resolvedChoice).toMatchObject({
-        session_ref: "chat~target",
-        created: false,
-        choice: {
-          question_id: "q-focus-open",
-          status: "settled",
-          decision: "open_target",
-          revision: 1
-        }
-      })
-      expect(verified.stillMoved).toMatchObject({ status: "settled", decision: "open_target" })
-      expect(verified.olderBack).toMatchObject({ status: "settled", decision: "continue_here" })
-      expect(verified.broughtBack).toMatchObject({
-        question_id: "q-focus-open",
-        status: "settled",
-        decision: "continue_here",
-        revision: 2
-      })
-      expect(focusEvents).toEqual([
-        {
-          type: "focus_choice_changed",
-          space_id: "space-1",
-          question_id: "q-focus-open",
-          revision: 1,
-          status: "settled"
-        },
-        {
-          type: "focus_choice_changed",
-          space_id: "space-1",
-          question_id: "q-focus-moved",
-          revision: 2,
-          status: "settled"
-        },
-        {
-          type: "focus_choice_changed",
-          space_id: "space-1",
-          question_id: "q-focus-open",
-          revision: 2,
-          status: "settled"
-        }
-      ])
+      expect(focusIndexes).toEqual([])
+      expect(columns).toEqual([])
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
   })
 
-  it("preserves HTTP /spaces/:spaceId/focus-choices/* contracts and emits focus_choice_changed on create and resolve", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "arden-focus-http-"))
+  it("0238 retires focus-choice questions, deliveries, events, and thread_bring_back rules while preserving ordinary questions", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "arden-retire-focus-choices-"))
     const filename = join(directory, "arden.db")
     try {
-      const seeded = await Effect.runPromise(
-        Effect.gen(function* () {
-          const space = yield* (yield* SpaceStore).create({
-            name: "Product",
-            instructions: { kind: "unwritten" }
-          })
-          const source = yield* (yield* SessionStore).create({
-            name: "Source",
-            spaceId: space.space_id
-          })
-          const target = yield* (yield* SessionStore).create({
-            name: "Target",
-            spaceId: space.space_id
-          })
-          const sessions = yield* (yield* SessionStore).list({ spaceId: space.space_id })
-          const targetSession = sessions.find((entry) => entry.sessionId === target.sessionId)
-          if (targetSession === undefined) return yield* Effect.die("Expected Target session")
-          const started = yield* (yield* ChatWriteStore).start({
-            sessionId: source.sessionId,
-            clientId: "msg-start",
-            requestHash: "msg-start",
-            assistantMessageId: "reply-start",
-            message: {
-              message_id: "msg-start",
-              client_id: "msg-start",
-              role: ROLE.user,
-              content: "Let us split this into Target",
-              created_at: T0
-            }
-          })
-          if (started._tag !== "Started") return yield* Effect.die("Expected a started Run")
-          const question = yield* (yield* WorkStore).askQuestion({
-            runId: started.runId,
-            toolCallId: "focus-ask-1",
-            content: {
-              prompt: "Move this thread to Target?",
-              detail: null,
-              choices: [
-                { id: "continue_here", label: "Continue here" },
-                { id: "open_target", label: "Open target" }
-              ]
-            },
-            focusTarget: { kind: "existing", session_ref: targetSession.publicRef }
-          })
-          return {
-            spaceId: space.space_id,
-            questionId: question.question_id,
-            targetRef: targetSession.publicRef
-          }
-        }).pipe(
-          Effect.provide(
-            recoveredSqlitePersistenceLayer({ dataDir: null, filename }).pipe(
-              Layer.provide(PersistenceWriteQueue.layer)
-            )
-          )
-        )
-      )
-
-      const persistence = recoveredSqlitePersistenceLayer({ dataDir: null, filename }).pipe(
-        Layer.provide(PersistenceWriteQueue.layer)
-      )
-      const app = focusChoiceHttpRoutes.layer.pipe(
-        Layer.provide(persistence),
-        Layer.provide(HttpServer.layerServices)
-      )
-
-      const { fetchedStatus, fetchedBody, resolvedStatus, resolvedBody } = await Effect.runPromise(
-        Effect.acquireUseRelease(
-          Effect.sync(() => HttpRouter.toWebHandler(app, { disableLogger: true })),
-          ({ handler }) =>
-            Effect.promise(async () => {
-              const fetched = await handler(
-                new Request(
-                  `http://localhost${focusChoiceRoutes.item(seeded.spaceId, seeded.questionId)}`
-                )
-              )
-              const fetchedBody: unknown = await fetched.json()
-              const resolved = await handler(
-                new Request(
-                  `http://localhost${focusChoiceRoutes.resolve(seeded.spaceId, seeded.questionId)}`,
-                  {
-                    method: "POST",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify({
-                      client_id: "http-resolve-1",
-                      expected_revision: 0,
-                      decision: "open_target"
-                    })
-                  }
-                )
-              )
-              const resolvedBody: unknown = await resolved.json()
-              return {
-                fetchedStatus: fetched.status,
-                fetchedBody,
-                resolvedStatus: resolved.status,
-                resolvedBody
-              }
-            }),
-          ({ dispose }) => Effect.promise(() => dispose())
-        )
-      )
-      expect(fetchedStatus).toBe(200)
-      expect(fetchedBody).toMatchObject({
-        question_id: seeded.questionId,
-        space_id: seeded.spaceId,
-        revision: 0,
-        status: "offered",
-        target: { kind: "existing", session_ref: seeded.targetRef, label: "Target" }
-      })
-      expect(resolvedStatus).toBe(200)
-      expect(resolvedBody).toMatchObject({
-        session_ref: seeded.targetRef,
-        created: false,
-        choice: {
-          question_id: seeded.questionId,
-          revision: 1,
-          status: "settled",
-          decision: "open_target",
-          result_session_ref: seeded.targetRef
-        }
-      })
-
-      const database = new DatabaseSync(filename, { readOnly: true })
+      const database = new DatabaseSync(filename)
       try {
-        const events = database
-          .prepare(
-            `SELECT data_json FROM journal_records
-             WHERE stream_id = ? AND event_type = 'focus_choice_changed'
-             ORDER BY sequence`
-          )
-          .all(SESSION_LIFECYCLE_STREAM_ID)
-          .map((row) => JSON.parse(String(row.data_json)) as Record<string, unknown>)
-        expect(events).toEqual([
-          {
-            type: "focus_choice_changed",
-            space_id: seeded.spaceId,
-            question_id: seeded.questionId,
-            revision: 0,
-            status: "offered"
-          },
-          {
-            type: "focus_choice_changed",
-            space_id: seeded.spaceId,
-            question_id: seeded.questionId,
-            revision: 1,
-            status: "settled"
+        for (const statement of baselineStatements) database.exec(statement)
+        database.exec(`PRAGMA user_version = ${BASELINE_VERSION}`)
+        runUpTo(database, BASELINE_VERSION, 237)
+
+        database.exec(`INSERT INTO spaces (space_id, name, name_key, created_at, updated_at)
+          VALUES ('space-1', 'Work', 'work', '${T0}', '${T0}')`)
+        database.exec(`INSERT INTO sessions (session_id, public_ref, started_at, last_activity, session_type, space_id, name)
+          VALUES
+            ('chat-source', 'chat~source', '${T0}', '${T0}', 'chat', 'space-1', 'Source chat'),
+            ('chat-target', 'chat~target', '${T0}', '${T0}', 'chat', 'space-1', 'Target chat')`)
+        const runContext = JSON.stringify({
+          turn_id: "msg-1",
+          run_context: {
+            origin: { kind: "chat", session_id: "chat-source", turn_id: "msg-1" },
+            task: null
           }
+        })
+        database.exec(`INSERT INTO chat_runs (run_id, session_id, status, started_at, updated_at, ended_at, metadata_json, assistant_message_id)
+          VALUES ('run-1', 'chat-source', 'completed', '${T0}', '${T0}', '${T0}', '${runContext}', 'reply-1')`)
+
+        const ordinaryContent = JSON.stringify({
+          prompt: "Ship today?",
+          detail: null,
+          choices: [{ id: "yes", label: "Yes" }]
+        })
+        const focusContent = JSON.stringify({
+          prompt: "Continue in Target chat?",
+          detail: null,
+          choices: [
+            { id: "continue_here", label: "Continue here" },
+            { id: "open_target", label: "Open Target chat" }
+          ]
+        })
+        const focusJson = JSON.stringify({
+          choice_id: "fc-1",
+          source_session_id: "chat-source",
+          space_id: "space-1",
+          revision: 0,
+          target: {
+            kind: "existing",
+            session_id: "chat-target",
+            session_ref: "chat~target",
+            label: "Target chat"
+          },
+          capture_policy: { origin: "chat", task_item_id: null, task_generation: null },
+          status: "offered",
+          decision: null,
+          result_session_id: null,
+          settlement_client_id: null,
+          created_at: T0,
+          updated_at: T0,
+          settled_at: null,
+          target_session_id: null,
+          transition: null,
+          transitioned_at: null
+        })
+        const bringBackOfferJson = JSON.stringify({
+          session_id: "chat-source",
+          tool_name: "thread_bring_back",
+          server_name: null,
+          change: { kind: "tool", tool: "thread_bring_back", decision: "approve" },
+          source_kind: "message",
+          source_message_id: "msg-1",
+          choices: OFFER_CHOICES,
+          decision: null,
+          created_at: T0,
+          settled_at: null
+        })
+        database.exec(`INSERT INTO run_questions (question_id, run_id, tool_call_id, content, focus_choice_json, permission_offer_json, created_at)
+          VALUES
+            ('q-ordinary', 'run-1', 'tc-ordinary', '${ordinaryContent}', NULL, NULL, '${T0}'),
+            ('q-focus', 'run-1', 'tc-focus', '${focusContent}', '${focusJson}', NULL, '${T0}'),
+            ('q-bring-back-offer', 'run-1', 'tc-bring-back-offer', '${ordinaryContent}', NULL, '${bringBackOfferJson}', '${T0}')`)
+        const threadDeliveryId = "a".repeat(64)
+        const answerDeliveryId = "b".repeat(64)
+        database.exec(`INSERT INTO automation_deliveries (delivery_id, task_id, subject, body, payload, status, created_at, destinations)
+          VALUES
+            ('${threadDeliveryId}', NULL, 'Thread', 'Move', '{"kind":"thread","sessionId":"chat-target","questionId":"q-focus","runIds":["run-1"]}', 'pending', '${T0}', '[]'),
+            ('${answerDeliveryId}', NULL, 'Answer', 'Yes', '{"kind":"answer","sessionId":"chat-source","questionId":"q-ordinary","runIds":["run-1"]}', 'pending', '${T0}', '[]')`)
+        database.exec(`INSERT INTO delivery_incidents (incident_id, delivery_id, code, summary, source_run_id, created_at)
+          VALUES ('inc-thread', '${threadDeliveryId}', 'delivery.unroutable', 'Unroutable thread', 'run-1', '${T0}')`)
+        database.exec(`INSERT INTO journal_streams (stream_id, head_sequence, retained_from_sequence)
+          VALUES ('${SESSION_LIFECYCLE_STREAM_ID}', 2, 1)`)
+        database.exec(`INSERT INTO journal_records (stream_id, sequence, event_type, data_json, attributes_json, created_at)
+          VALUES
+            ('${SESSION_LIFECYCLE_STREAM_ID}', 1, 'focus_choice_changed', '{"type":"focus_choice_changed"}', '{}', '${T0}'),
+            ('${SESSION_LIFECYCLE_STREAM_ID}', 2, 'question_changed', '{"type":"question_changed"}', '{}', '${T0}')`)
+        database.exec(`INSERT INTO permission_rules (rule_id, list_kind, subject_kind, tool_name, decision, source_kind, source_question_id, created_at)
+          VALUES
+            ('rule-bring-back', 'global', 'tool', 'thread_bring_back', 'allow', 'settings', NULL, '${T0}'),
+            ('rule-keep', 'global', 'tool', 'web_search', 'allow', 'offer', 'q-focus', '${T0}')`)
+
+        runUpTo(database, 237, 238)
+
+        expect(database.prepare("PRAGMA foreign_key_check").all()).toEqual([])
+        expect(
+          database
+            .prepare(
+              "SELECT question_id, closed_at IS NOT NULL AS closed FROM run_questions ORDER BY question_id"
+            )
+            .all()
+        ).toEqual([
+          { question_id: "q-bring-back-offer", closed: 1 },
+          { question_id: "q-ordinary", closed: 0 }
         ])
+        expect(
+          database
+            .prepare("SELECT delivery_id FROM automation_deliveries ORDER BY delivery_id")
+            .all()
+        ).toEqual([{ delivery_id: answerDeliveryId }])
+        expect(
+          database
+            .prepare("SELECT delivery_id FROM automation_delivery_runs ORDER BY delivery_id")
+            .all()
+        ).toEqual([{ delivery_id: answerDeliveryId }])
+        expect(database.prepare("SELECT incident_id FROM delivery_incidents").all()).toEqual([])
+        expect(
+          database
+            .prepare("SELECT event_type FROM journal_records WHERE stream_id = ? ORDER BY sequence")
+            .all(SESSION_LIFECYCLE_STREAM_ID)
+        ).toEqual([{ event_type: "question_changed" }])
+        expect(
+          database
+            .prepare("SELECT rule_id, source_question_id FROM permission_rules ORDER BY rule_id")
+            .all()
+        ).toEqual([{ rule_id: "rule-keep", source_question_id: null }])
       } finally {
         database.close()
       }

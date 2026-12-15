@@ -126,7 +126,6 @@ export const PROMPTS = Object.freeze({
     "memory"
   ]),
   spaceAuthority: fixedPrompt("context/space-authority.md"),
-  spaceThreads: fixedPrompt("context/space-threads.md"),
   spaceNavigation: fixedPrompt("context/space-navigation.md"),
   capture: fixedPrompt("context/capture.md"),
   aside: fixedPrompt("context/aside.md"),

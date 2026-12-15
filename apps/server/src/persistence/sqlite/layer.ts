@@ -11,7 +11,6 @@ import { makeJournalRuntime } from "@arden-hq/journal/effect"
 import { ChatEventStore } from "../events/store.js"
 import { SpaceStore } from "../spaces/store.js"
 import { WorkStore } from "../work/store.js"
-import { FocusChoiceStore } from "../focus-choices/store.js"
 import { CommunicationStore } from "../continuity/store.js"
 import { PostStore } from "../posts/store.js"
 import { ChatWriteStore } from "../chat/store.js"
@@ -44,7 +43,6 @@ import { makeAppleAppsStore } from "./apple-apps.js"
 import { makeConnectionItemStore } from "./connection-items.js"
 import { makeHealthStore } from "./health.js"
 import { makeSignalSwitchStore } from "./signal-switches.js"
-import { makeFocusChoiceStore } from "./focus-choices.js"
 import { makeCommunicationStore } from "./continuity.js"
 import { makePostStore } from "./run-post.js"
 import { makeRunQueries } from "./runs.js"
@@ -219,7 +217,6 @@ const persistencePorts = (built: BuiltStores) => {
     Context.make(AppleAppsStore, built.appleApps),
     Context.make(SignalSwitchStore, built.signalSwitches),
     Context.make(CapabilityOfferStore, makeCapabilityOfferStore(deps)),
-    Context.make(FocusChoiceStore, makeFocusChoiceStore(deps)),
     Context.make(CommunicationStore, makeCommunicationStore(deps)),
     Context.make(PostStore, makePostStore(deps)),
     Context.make(SessionQueries, makeSessionQueries(deps)),

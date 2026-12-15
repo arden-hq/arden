@@ -62,6 +62,7 @@ import { sessionServiceTier } from "./0233_session_service_tier.js"
 import { messageReactions } from "./0234_message_reactions.js"
 import { mailCompositions } from "./0236_mail_compositions.js"
 import { postPreps } from "./0237_post_preps.js"
+import { retireFocusChoices } from "./0238_retire_focus_choices.js"
 import { permissionRuleOrigins } from "./0235_permission_rule_origins.js"
 
 export const FOREIGN_KEY_CHECK = {
@@ -148,7 +149,8 @@ export const migrations: ReadonlyArray<Migration> = [
   messageReactions,
   permissionRuleOrigins,
   mailCompositions,
-  postPreps
+  postPreps,
+  retireFocusChoices
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

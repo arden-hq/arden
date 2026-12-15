@@ -17,7 +17,6 @@ export const RUN_DELIVERY_KIND = {
   result: "result",
   answer: "answer",
   connection: "connection",
-  thread: "thread",
   update: "update"
 } as const
 
@@ -79,15 +78,6 @@ export const RunDeliveryPayloadSchema = Schema.Union([
     ...deliveryFields,
     kind: Schema.Literal(RUN_DELIVERY_KIND.connection),
     connection: ConnectionArrivalSchema
-  }),
-  Schema.Struct({
-    ...deliveryFields,
-    kind: Schema.Literal(RUN_DELIVERY_KIND.thread),
-    revision: Schema.Int,
-    forwarded: Schema.Struct({
-      sessionId: Schema.NonEmptyString,
-      messageId: Schema.NonEmptyString
-    })
   }),
   Schema.Struct({
     kind: Schema.Literal(RUN_DELIVERY_KIND.update),

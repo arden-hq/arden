@@ -133,7 +133,6 @@ export const readOpenTaskQuestionIds = Effect.fn("QuestionEvents.readOpenTask")(
     })}
       AND json_extract(run.metadata_json, '$.run_context.task.item_id') = ${itemId}
       AND question.permission_offer_json IS NULL
-      AND question.focus_choice_json IS NULL
       AND (timer.status IS NULL OR timer.status <> 'elapsed')
       AND NOT EXISTS (SELECT 1 FROM task_contract_proposals AS proposal
         WHERE proposal.question_id = question.question_id)
@@ -189,7 +188,6 @@ export interface QuestionRow {
   readonly context: string
   readonly resolution: string | null
   readonly continuation: string | null
-  readonly focus_choice: string | null
   readonly permission_offer: string | null
   readonly continuity_revision: number | null
   readonly destination_session_id: string
@@ -232,7 +230,6 @@ export const makeRunQuestionReader = (sql: SqlClient.SqlClient): RunQuestionRead
         content: yield* decodeJson(StoredRunQuestionContentSchema, row.content),
         resolution: yield* optJson(row.resolution),
         continuation: yield* optJson(row.continuation),
-        focus_choice: yield* optJson(row.focus_choice),
         permission_offer: yield* optJson(permission_offer),
         ...(timer === undefined ? {} : { timer }),
         ...(contractProposal === undefined ? {} : { contract_proposal: contractProposal }),
@@ -245,11 +242,6 @@ export const makeRunQuestionReader = (sql: SqlClient.SqlClient): RunQuestionRead
   const destinationSessionId = runDestinationSessionId(sql, runColumns(sql, "r"))
   const select = sql`SELECT q.question_id, q.run_id, json_extract(r.metadata_json, '$.turn_id') AS turn_id, r.session_id, q.content, q.resolution, q.created_at,
     json_extract(r.metadata_json, '$.run_context') AS context,
-    CASE WHEN q.focus_choice_json IS NULL THEN NULL ELSE json_object(
-      'space_id', json_extract(q.focus_choice_json, '$.space_id'),
-      'revision', json_extract(q.focus_choice_json, '$.revision'),
-      'status', json_extract(q.focus_choice_json, '$.status')
-    ) END AS focus_choice,
     CASE WHEN q.permission_offer_json IS NULL THEN NULL
       ELSE json_object('tool_name', json_extract(q.permission_offer_json, '$.tool_name'), 'saved_in', json((
         SELECT ${ruleSavedInSql(sql, { kind: sql`rule.list_kind`, spaceId: sql`rule.space_id` })}

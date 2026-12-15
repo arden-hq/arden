@@ -8,7 +8,7 @@ primitives in `../ui`; `../ui` never imports them, except that
 
 A store-aware widget with a single consumer lives in that feature instead.
 
-- **AskBlock** (+ **FocusAsk**) — an agent question with its choices and answer, composed through AskShell and its closed AskPart roles. Card layout owns conditional spacing; these widgets retain drafts, timers, choice/Focus routing and callbacks.
+- **AskBlock** — an agent question with its choices and answer, composed through AskShell and its closed AskPart roles. Card layout owns conditional spacing; this widget retains drafts, timers, choice routing and callbacks.
 - **TaskApproval** / **ConnectionRequest** — Task held effects retain run navigation, glyph/draft/error tracks and their result-parent separators. ConnectionRequest shares content rhythm and CardActions across Chat and Task while each host supplies its heading. ApprovalDecisionRow keeps security state, identity and controls; CardContent supplies the same faded payload/fixed-actions boundary to every approval host, with chat/document tracks owned by the actual parent. Browser permission, iPhone pairing and Memory rename retain their own host geometry.
 - **ModelPickers** — the chat, settings and automation model pickers.
 - **ActivityRows** — the rows of an activity trace.

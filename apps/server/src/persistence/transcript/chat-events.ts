@@ -60,12 +60,6 @@ export type ChatEvent =
         | { readonly kind: "hold" }
         | { readonly kind: "cancel" }
     })
-  | (Base & {
-      readonly kind: "focus"
-      readonly decision:
-        | { readonly kind: "here" }
-        | { readonly kind: "moved"; readonly name: string; readonly ref: string }
-    })
   | (Base & { readonly kind: "failed_turn"; readonly reason: string; readonly runId: string })
 
 const CONTENT_TYPE = "chat_events"
@@ -150,10 +144,6 @@ const eventText = (e: ChatEvent): string => {
           return `You rejected · ${subj}${e.decision.reason === undefined ? "" : ` — reason: "${clip(e.decision.reason, 100)}"`}${sfx}`
       }
     }
-    case "focus":
-      return e.decision.kind === "here"
-        ? "You kept this thread here, so it goes on in this chat now"
-        : `This thread moved to "${clip(e.decision.name, 40)}" (${e.decision.ref}) and goes on there`
     case "failed_turn":
       return `Your reply failed; the user saw an error instead: ${clip(e.reason, 100)} (run:${e.runId})`
   }

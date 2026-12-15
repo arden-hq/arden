@@ -1,11 +1,6 @@
 import type { SqlClient } from "effect/unstable/sql"
 import { DateTime, Effect, Schema } from "effect"
 import {
-  FOCUS_CHOICE_DECISION,
-  type FocusChoiceTarget,
-  focusOpenLabel
-} from "@arden-hq/protocol/sessions/focus-choices"
-import {
   answerWords,
   QUESTION_TEXT,
   RUN_QUESTION_ANSWER,
@@ -30,14 +25,12 @@ import {
   isContractProposal,
   recordContractProposalInTransaction
 } from "./task-contract.js"
-import { decodeJson } from "./json.js"
 import {
   journalAskChange,
   makeRunQuestionReader,
   readOpenTaskQuestionIds
 } from "./run-question-read.js"
 import { makeEnsureSpaceConversation, makeSpaceJobSql } from "./space-jobs.js"
-import { matchesRecordedFocusTarget, recordFocusChoiceInTransaction } from "./focus-choices.js"
 import { captureMutationVersions } from "./mutation-links.js"
 import { offerAnswerMisfit, recordPermissionOfferInTransaction } from "./permission-rules.js"
 import { preserveWorkError } from "./work-items.js"
@@ -61,7 +54,7 @@ import {
   makeWorkEvents,
   unblockTaskWaitingOnYou
 } from "./task-next-move.js"
-import { type FocusQuestionTargetInput, type WorkStoreError } from "../work/store.js"
+import { type WorkStoreError } from "../work/store.js"
 import { enqueueRunDelivery, workError } from "./work-records.js"
 
 const holdQuestionTask = Effect.fn("WorkQuestions.holdTask")(function* ({
@@ -252,27 +245,6 @@ const questionAnswerBody = (
 
 const EXPIRE_BATCH = 32
 
-const focusChoices = [
-  { id: "continue_here", label: "Continue here" },
-  { id: "open_target", label: "Open target" }
-] as const
-
-const namedFocusChoices = (target: FocusChoiceTarget) =>
-  focusChoices.map((choice) =>
-    choice.id === FOCUS_CHOICE_DECISION.openTarget
-      ? { ...choice, label: focusOpenLabel(target) }
-      : choice
-  )
-
-const sameAsked = (recorded: string, asked: StoredRunQuestionContent, focus: boolean) =>
-  !focus
-    ? Effect.succeed(recorded === JSON.stringify(asked))
-    : decodeJson(StoredRunQuestionContentSchema, recorded).pipe(
-        Effect.map(
-          (prior) => JSON.stringify({ ...prior, choices: focusChoices }) === JSON.stringify(asked)
-        )
-      )
-
 export interface WorkQuestionSql {
   readonly askQuestion: (options: {
     readonly runId: string
@@ -280,7 +252,6 @@ export interface WorkQuestionSql {
     readonly content: StoredRunQuestionContent
     readonly reuseOpenTaskQuestion?: true
     readonly timeout?: { readonly seconds: number; readonly fallbackChoiceId: string | null }
-    readonly focusTarget?: FocusQuestionTargetInput
     readonly permissionOffer?: PermissionOfferRecord
     readonly contractProposal?: ContractProposalRecord
   }) => Effect.Effect<StoredRunQuestion, WorkStoreError>
@@ -342,21 +313,18 @@ export const makeWorkQuestionSql = ({
     questions,
     askQuestion: Effect.fn(function* (request) {
       const content = yield* Schema.decodeUnknownEffect(StoredRunQuestionContentSchema)(
-        request.focusTarget === undefined
-          ? request.content
-          : { ...request.content, choices: focusChoices },
+        request.content,
         { onExcessProperty: "error" }
       ).pipe(Effect.mapError((cause) => workError("invalid", "Invalid Run question", cause)))
       if (
         request.reuseOpenTaskQuestion &&
         (request.timeout !== undefined ||
-          request.focusTarget !== undefined ||
           request.permissionOffer !== undefined ||
           request.contractProposal !== undefined)
       )
         return yield* workError(
           "invalid",
-          "A Task wait cannot replace a question with a timer, Focus choice, or permission offer"
+          "A Task wait cannot replace a question with a timer or permission offer"
         )
       yield* ensureQuestionDestination(request.runId)
       const questionId = `question:${sha256Hex(JSON.stringify([request.runId, request.toolCallId]))}`
@@ -378,9 +346,7 @@ export const makeWorkQuestionSql = ({
             )
       if (
         timeout !== undefined &&
-        (request.permissionOffer !== undefined ||
-          request.contractProposal !== undefined ||
-          request.focusTarget !== undefined)
+        (request.permissionOffer !== undefined || request.contractProposal !== undefined)
       )
         return yield* workError("invalid", "A timer requires an ordinary question")
       if (
@@ -397,28 +363,17 @@ export const makeWorkQuestionSql = ({
           Effect.gen(function* () {
             const [prior] = yield* sql<{
               readonly content: string
-              readonly target_json: string | null
               readonly seconds: number | null
               readonly fallback_choice_id: string | null
             }>`SELECT question.content,
-                json_extract(question.focus_choice_json, '$.target') AS target_json,
                 timer.seconds, timer.fallback_choice_id
               FROM run_questions AS question
               LEFT JOIN run_question_timers AS timer ON timer.question_id = question.question_id
               WHERE question.question_id = ${questionId}`
             if (prior) {
-              const sameTarget = yield* matchesRecordedFocusTarget(
-                prior.target_json,
-                request.focusTarget
-              )
-              const sameContent = yield* sameAsked(
-                prior.content,
-                content,
-                request.focusTarget !== undefined
-              )
+              const sameContent = prior.content === JSON.stringify(content)
               if (
                 !sameContent ||
-                !sameTarget ||
                 (prior.seconds ?? undefined) !== timeout?.seconds ||
                 (prior.fallback_choice_id ?? null) !== (timeout?.fallbackChoiceId ?? null)
               )
@@ -463,22 +418,6 @@ export const makeWorkQuestionSql = ({
                 proposal: request.contractProposal,
                 now
               })
-            const focusChoice =
-              request.focusTarget === undefined
-                ? null
-                : yield* recordFocusChoiceInTransaction({
-                    sql,
-                    sessionEvents,
-                    questionId,
-                    runId: request.runId,
-                    target: request.focusTarget,
-                    now
-                  })
-            if (focusChoice !== null)
-              yield* sql`UPDATE run_questions SET content = ${JSON.stringify({
-                ...content,
-                choices: namedFocusChoices(focusChoice.target)
-              })} WHERE question_id = ${questionId}`
             yield* journalQuestionChange(questionId)
             const question = yield* get(questionId)
             if (question.status !== RUN_QUESTION_STATUS.open)
@@ -500,11 +439,6 @@ export const makeWorkQuestionSql = ({
         .transact(
           Effect.gen(function* () {
             const question = yield* get(request.questionId)
-            if (question.focus_choice !== null)
-              return yield* workError(
-                "invalid",
-                "Focus questions must be resolved through their Focus choice"
-              )
             if (question.resolution) {
               if (
                 question.resolution.client_id === input.client_id &&
@@ -602,7 +536,7 @@ export const makeWorkQuestionSql = ({
                 yield* journalQuestionChange(row.question_id)
                 continue
               }
-              if (question.permission_offer !== null || question.focus_choice !== null)
+              if (question.permission_offer !== null)
                 return yield* workError("storage", "Timed question has no ordinary fallback")
               if (timer.fallback_choice_id === null) {
                 yield* sql`UPDATE run_question_timers SET status = 'elapsed'

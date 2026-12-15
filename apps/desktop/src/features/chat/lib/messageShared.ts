@@ -59,9 +59,8 @@ export function clearChatDock(host: HTMLElement): void {
   host.style.removeProperty(DOCK_PROPERTY);
 }
 
-export const trimmedNameOf = (
-  session: { readonly name: SessionName } | undefined
-): string | undefined => (session === undefined ? undefined : nameText(session.name)?.trim());
+const trimmedNameOf = (session: { readonly name: SessionName } | undefined): string | undefined =>
+  session === undefined ? undefined : nameText(session.name)?.trim();
 
 export function forkClockTime(at: string): string {
   return formatClock(new Date(at));

@@ -1,11 +1,5 @@
 import type { LoadFailureKind } from "@/components/domain/LoadFailure";
-import { continuedElsewhere } from "@/domain/run/answeredStretches";
-import {
-  asksUnderTurn,
-  turnsHostingBlocks,
-  type DrawnQuestion
-} from "@/lib/navigation/chatLanding";
-import { useOpenedChatRefs } from "@/stores/focusChoices";
+import { turnsHostingBlocks, type DrawnQuestion } from "@/lib/navigation/chatLanding";
 import type { SpaceWorkPage } from "@arden-hq/protocol/spaces/work";
 import type { RunApproval, RunQuestion as Question } from "@arden-hq/protocol/runs";
 import { createContext, useContext, useMemo } from "react";
@@ -41,7 +35,6 @@ export function useChatWork<T>(select: (work: ChatWorkState | null) => T): T {
   return useStoreApi(useContext(ChatWork) ?? NO_WORK, select);
 }
 
-const NO_IDS: readonly string[] = [];
 export function approvalsDestinedHere<
   Approval extends Pick<RunApproval, "destination_session_id" | "session_id">
 >(sessionId: string, approvals: readonly Approval[]): readonly Approval[] {
@@ -55,20 +48,6 @@ export function useTurnsHostingBlocks(): ReadonlySet<string> {
     useShallow((work) => (work === null ? [] : [...turnsHostingBlocks(work.drawn)]))
   );
   return useMemo(() => new Set(turns), [turns]);
-}
-
-export function useContinuedTargets(turnId: string, userId: string | null): ReadonlySet<string> {
-  const continued = useChatWork(
-    useShallow((work) =>
-      work === null
-        ? NO_IDS
-        : asksUnderTurn(work.drawn, turnId, userId).flatMap((item) =>
-            continuedElsewhere(item.question) ? [item.question.question_id] : []
-          )
-    )
-  );
-  const refs = useOpenedChatRefs(continued);
-  return useMemo(() => new Set(refs), [refs]);
 }
 
 export function useSettledSeenThrough(): number | null | undefined {

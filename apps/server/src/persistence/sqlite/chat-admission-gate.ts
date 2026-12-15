@@ -47,7 +47,6 @@ import {
   arrivalText,
   awaitsSiblingAgents,
   steersRun,
-  threadDeliveryOwner,
   turnDeliveryKindSql,
   workError
 } from "./work-records.js"
@@ -365,7 +364,6 @@ const readDeliveryForAdmission = Effect.fn(function* (options: {
     const payload = yield* decodeJson(RunDeliveryPayloadSchema, row.payload)
     if (payload.sessionId !== options.sessionId || arrivalBody(row.body, payload) !== content)
       return yield* workError("invalid", "Arrival destination or content changed")
-    if (payload.kind === RUN_DELIVERY_KIND.thread) yield* threadDeliveryOwner(sql, payload)
     if (payload.kind !== RUN_DELIVERY_KIND.update && payload.timeout === true) {
       const stopped = yield* sql`SELECT 1 FROM chat_runs WHERE run_id = ${payload.runIds[0]}
         AND ${stoppedRunSql()}`

@@ -1,6 +1,5 @@
 import { Fragment, useCallback, type ReactNode } from "react";
 import type { RunQuestion as Question } from "@arden-hq/protocol/runs";
-import type { FocusChoice } from "@arden-hq/protocol/sessions/focus-choices";
 import {
   continuityRecordKey,
   settledOutcome,
@@ -19,17 +18,11 @@ import {
 } from "@/components/ui/SettledCard";
 import { ChatGroupSource } from "@/domain/chat/ChatGroupSource";
 import { chatGroupAttributes, sameChatGroup, type ChatGroupMark } from "@/domain/chat/chatGroups";
-import {
-  continuedElsewhere,
-  numberedItems,
-  questionGroupMark,
-  questionPieces
-} from "@/domain/run/answeredStretches";
+import { numberedItems, questionGroupMark, questionPieces } from "@/domain/run/answeredStretches";
 import { observeChatSurfaceBoundaries } from "@/features/chat/lib/chatSurfaceBoundaries";
 import { useStore } from "@/stores";
-import { useFocusChoice } from "@/stores/focusChoices";
 import { turnsContinuingWork } from "@/stores/transcript-display";
-import { ChatDoorLine, MessageActionTray, MessageTimestamp, NewLineFor } from "./MessageActions";
+import { MessageActionTray, MessageTimestamp, NewLineFor } from "./MessageActions";
 
 function useQuestionMark(): (question: Question) => ChatGroupMark {
   const continuing = useStore((state) => turnsContinuingWork(state.order, state.transcriptDisplay));
@@ -124,17 +117,6 @@ export function AnsweredFold({
     const key = continuityRecordKey(question, continuity);
     const keys = key === undefined ? [] : [key];
     const mark = markOf(question);
-    if (continuedElsewhere(question)) {
-      return (
-        <ContinuedLine
-          key={question.question_id}
-          question={question}
-          mark={mark}
-          recordKeys={keys}
-          fresh={fresh}
-        />
-      );
-    }
     const outcome = settledOutcome(question);
     const name = nameOf(question);
     return (
@@ -200,33 +182,6 @@ function statusOf(outcome: SettledOutcome): ReactNode {
     case "quiet":
       return <SettledStatus done={false}>{outcome.words}</SettledStatus>;
   }
-}
-
-function ContinuedLine({
-  question,
-  mark,
-  recordKeys,
-  fresh
-}: {
-  question: Question;
-  mark: ChatGroupMark;
-  recordKeys: readonly string[];
-  fresh: boolean;
-}) {
-  const choice = useFocusChoice(question)?.value ?? null;
-  const focusTargetName = (target: FocusChoice["target"]) =>
-    target.kind === "existing" ? target.label : target.name;
-  return (
-    <ChatGroupSource mark={mark}>
-      <ChatDoorLine
-        verb="Continued in"
-        sessionRef={choice?.status === "settled" ? choice.result_session_ref : null}
-        name={choice === null ? undefined : focusTargetName(choice.target)}
-        recordKeys={recordKeys}
-        fresh={fresh}
-      />
-    </ChatGroupSource>
-  );
 }
 
 function TypedAnswer({ text }: { text: string }) {

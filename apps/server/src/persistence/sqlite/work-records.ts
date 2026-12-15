@@ -3,7 +3,6 @@ import type { SqlClient, Statement } from "effect/unstable/sql"
 import { Effect, Schema } from "effect"
 import { EvidenceSourceRefSchema } from "@arden-hq/protocol/effect/spaces/work"
 import { SPACE_TASK_OWNER, TASK_STATUS } from "@arden-hq/protocol/spaces/work"
-import { parseJsonText } from "@arden-hq/protocol/common"
 import { sha256Hex } from "@arden-hq/std/hash"
 
 import type { TaskRow } from "./space-row.js"
@@ -152,7 +151,6 @@ export const unroutableSummary =
 const TURN_DELIVERY_KINDS: ReadonlyArray<RunDeliveryPayload["kind"]> = [
   "answer",
   "result",
-  "thread",
   "connection",
   "update"
 ]
@@ -217,46 +215,6 @@ export const steersRun = (
   runId: Statement.Fragment
 ): Statement.Statement<Row> =>
   sql`(${childAgentResult(sql, payload)}) OR (${answerToAskingRun(sql, payload, runId)})`
-
-export const threadDeliveryOwner = Effect.fn("WorkDeliveries.threadOwner")(function* (
-  sql: SqlClient.SqlClient,
-  payload: Extract<RunDeliveryPayload, { readonly kind: "thread" }>
-) {
-  const rows = yield* sql<{
-    readonly source_ref: string
-    readonly source_name: string | null
-    readonly target_ref: string
-  }>`SELECT source.public_ref AS source_ref, source.name AS source_name,
-      target.public_ref AS target_ref
-    FROM run_questions AS question
-    JOIN sessions AS source
-      ON source.session_id = json_extract(question.focus_choice_json, '$.source_session_id')
-    JOIN sessions AS target
-      ON target.session_id = json_extract(question.focus_choice_json, '$.result_session_id')
-    WHERE question.question_id = ${payload.questionId}
-      AND question.focus_choice_json IS NOT NULL
-      AND json_extract(question.focus_choice_json, '$.decision') = 'open_target'
-      AND json_extract(question.focus_choice_json, '$.result_session_id') = ${payload.sessionId}
-      AND json_extract(question.focus_choice_json, '$.revision') = ${payload.revision}`
-  const owner = rows[0]
-  if (owner === undefined)
-    return yield* workError("conflict", "The thread no longer lives in this chat")
-  const forwarded = yield* sql<{ readonly message_json: string }>`SELECT message_json
-    FROM session_messages
-    WHERE session_id = ${payload.forwarded.sessionId}
-      AND message_id = ${payload.forwarded.messageId}`
-  const stored: unknown =
-    forwarded[0] === undefined ? undefined : parseJsonText(forwarded[0].message_json)
-  const content =
-    typeof stored === "object" && stored !== null && "content" in stored
-      ? stored.content
-      : undefined
-  return {
-    ...owner,
-    source_name: owner.source_name ?? "Source chat",
-    images: userContent(content).images
-  }
-})
 
 export const enqueueRunDelivery = Effect.fn(function* (options: {
   readonly sql: SqlClient.SqlClient

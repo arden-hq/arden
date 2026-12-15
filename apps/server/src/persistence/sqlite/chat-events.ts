@@ -3,7 +3,6 @@ import type { SqlClient } from "effect/unstable/sql"
 import { AUTOMATION_CONTEXT_MODE } from "@arden-hq/protocol/automations"
 import { ChatUpdateSchema, CommunicationEnvelopeSchema } from "@arden-hq/protocol/effect/chat"
 import { DateTime, Duration, Effect, Option, Predicate, Schema } from "effect"
-import { FOCUS_CHOICE_DECISION } from "@arden-hq/protocol/sessions/focus-choices"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { SAVED_BLOCK_STATE_KIND, savedBlockState } from "@arden-hq/answer-ui/state"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
@@ -352,7 +351,7 @@ const answers = Effect.fn("SqliteChatEvents.answers")(function* (ctx: EventQuery
       ON task.item_id = json_extract(run.metadata_json, '$.run_context.task.item_id')
     WHERE question.resolution IS NOT NULL
       AND json_extract(question.resolution, '$.resolved_at') > ${since}
-      AND run.session_id <> ${sessionId} AND question.focus_choice_json IS NULL`
+      AND run.session_id <> ${sessionId}`
   return rows.flatMap((row): ReadonlyArray<ChatEvent> => {
     if (
       row.destination_session_id !== sessionId &&
@@ -381,43 +380,6 @@ const answers = Effect.fn("SqliteChatEvents.answers")(function* (ctx: EventQuery
       }
     ]
   })
-})
-
-const focusChoices = Effect.fn("SqliteChatEvents.focusChoices")(function* (ctx: EventQueryCtx) {
-  const { sql, sessionId, since } = ctx
-  const rows = yield* sql<{
-    readonly choice_id: string
-    readonly decision: string
-    readonly settled_at: string
-    readonly result_session_id: string
-    readonly name: string | null
-    readonly public_ref: string
-  }>`SELECT
-      json_extract(q.focus_choice_json, '$.choice_id') AS choice_id,
-      json_extract(q.focus_choice_json, '$.decision') AS decision,
-      json_extract(q.focus_choice_json, '$.settled_at') AS settled_at,
-      json_extract(q.focus_choice_json, '$.result_session_id') AS result_session_id,
-      target.name, target.public_ref
-    FROM run_questions AS q
-    JOIN sessions AS target
-      ON target.session_id = json_extract(q.focus_choice_json, '$.result_session_id')
-    WHERE q.focus_choice_json IS NOT NULL
-      AND json_extract(q.focus_choice_json, '$.status') = 'settled'
-      AND json_extract(q.focus_choice_json, '$.source_session_id') = ${sessionId}
-      AND json_extract(q.focus_choice_json, '$.settled_at') > ${since}`
-  return rows.map((row): ChatEvent => ({
-    kind: "focus",
-    key: `focus:${row.choice_id}`,
-    at: row.settled_at,
-    decision:
-      row.decision === FOCUS_CHOICE_DECISION.continueHere || row.result_session_id === sessionId
-        ? { kind: "here" }
-        : {
-            kind: "moved",
-            name: row.name?.trim() || "another chat",
-            ref: `session:${row.public_ref}`
-          }
-  }))
 })
 
 const failedTurns = Effect.fn("SqliteChatEvents.failedTurns")(function* (ctx: EventQueryCtx) {
@@ -520,7 +482,7 @@ const waiting = Effect.fn("SqliteChatEvents.waiting")(function* (ctx: EventQuery
       closedAt: sql`question.closed_at`
     })}
       AND question.created_at > ${since} AND run.session_id <> ${sessionId}
-      AND COALESCE(job.purpose, '') <> 'system' AND question.focus_choice_json IS NULL`
+      AND COALESCE(job.purpose, '') <> 'system'`
   const approvalRows = yield* sql<ApprovalBaseRow & { readonly requested_at: string }>`
     SELECT approval.run_id, approval.tool_call_id, approval.tool_name, approval.preview,
       approval.requested_at, approval.payload_json, ${askerSelect(sql)}
@@ -689,7 +651,7 @@ export const findChatEvents = Effect.fn("SqliteChatEvents.find")(function* (
 
   const ctx: EventQueryCtx = { sql, sessionId, since, scope, spaceHome, inScope }
   const byKey = new Map<string, ChatEvent>()
-  for (const collector of [arrivals, waiting, answers, approvals, focusChoices, failedTurns]) {
+  for (const collector of [arrivals, waiting, answers, approvals, failedTurns]) {
     for (const event of yield* collector(ctx)) {
       if (!byKey.has(event.key)) byKey.set(event.key, event)
     }

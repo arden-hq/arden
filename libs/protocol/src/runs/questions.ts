@@ -160,8 +160,6 @@ export const RUN_QUESTION_TIMER_STATUS = {
   cancelled: "cancelled"
 } as const
 
-export const FOCUS_CHOICE_OFFER = { offered: "offered", settled: "settled" } as const
-
 export const CONTRACT_PROPOSAL_CHANGE = {
   add: "add",
   replace: "replace",
@@ -196,11 +194,6 @@ export const RunQuestionSchema = Schema.Struct({
   status: Schema.Literals(Object.values(RUN_QUESTION_STATUS)),
   resolution: resolutionSchema,
   continuation: continuationSchema,
-  focus_choice: optionalPart({
-    space_id: identity,
-    revision: NonNegativeIntSchema,
-    status: Schema.Literals(Object.values(FOCUS_CHOICE_OFFER))
-  }),
   permission_offer: RunQuestionPermissionOfferSchema,
   contract_proposal: optionalPart({
     item_id: identity,
@@ -216,7 +209,6 @@ export const RunQuestionSchema = Schema.Struct({
   Schema.makeFilter((question) => {
     if (question.timer.kind === QUESTION_PART.none) return undefined
     if (
-      question.focus_choice.kind !== QUESTION_PART.none ||
       question.permission_offer.kind !== QUESTION_PART.none ||
       question.contract_proposal.kind !== QUESTION_PART.none
     )

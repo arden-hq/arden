@@ -88,15 +88,6 @@ export type TaskAddress =
   | { readonly kind: typeof TASK_ADDRESS.item; readonly itemId: string }
   | { readonly kind: typeof TASK_ADDRESS.ref; readonly taskRef: string }
 
-export type FocusQuestionTargetInput =
-  | { readonly kind: "existing"; readonly session_ref: string }
-  | {
-      readonly kind: "create"
-      readonly name: string
-      readonly purpose?: string
-      readonly starts_with?: ReadonlyArray<string>
-    }
-
 export const itemPage = (itemId: string): SpaceWorkPageOptions => ({
   scope: { kind: WORK_PAGE_SCOPE.item, item_id: itemId },
   start: { kind: WORK_PAGE_START.first },
@@ -202,7 +193,6 @@ export class WorkStore extends Context.Service<
       readonly content: StoredRunQuestionContent
       readonly reuseOpenTaskQuestion?: true
       readonly timeout?: { readonly seconds: number; readonly fallbackChoiceId: string | null }
-      readonly focusTarget?: FocusQuestionTargetInput
       readonly permissionOffer?: PermissionOfferRecord
       readonly contractProposal?: ContractProposalRecord
     }) => Effect.Effect<StoredRunQuestion, WorkStoreError>

@@ -21,7 +21,6 @@ import { turnAnswerId } from "@/domain/chat/turnAnswer";
 import { createTurnDisplaySelector } from "@/stores/transcript-display";
 import { selectTurnWork } from "@/stores/turn-work";
 import { TurnQuestions } from "@/features/chat/components/ChatQuestions";
-import { useContinuedTargets } from "@/features/chat/components/chatQuestionHooks";
 import { repeatedDoors } from "@/domain/chat/sentDoors";
 import { hasVisibleTurnWork } from "@/domain/chat/turnWorkVisibility";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
@@ -125,7 +124,6 @@ export const TurnGroup = memo(function TurnGroup({
     useDenseArray((state) => turnItemIds.map((id) => activityOf(state.messages.get(id))))
   );
   const selectCards = useMemo(() => createKeyedSelector<readonly TurnCard[], CardsByMessage>(), []);
-  const continuedIn = useContinuedTargets(turnId, userId);
   const cardsByMessageId = useMemo(() => {
     const items = turnItemIds.flatMap((messageId, index) =>
       (activities[index]?.items ?? []).map((item) => ({ messageId, item }))
@@ -133,8 +131,7 @@ export const TurnGroup = memo(function TurnGroup({
     const repeated = repeatedDoors(
       items.flatMap(({ item }) =>
         item.chatSent === null ? [] : [{ id: item.id, sessionRef: item.chatSent.sessionRef }]
-      ),
-      continuedIn
+      )
     );
     const turnCards = items.flatMap(({ messageId, item }) =>
       repeated.has(item.id) ? [] : conversationCardsOf(item).map((card) => ({ messageId, card }))
@@ -152,7 +149,7 @@ export const TurnGroup = memo(function TurnGroup({
         return byMessage;
       }
     );
-  }, [activities, continuedIn, selectCards, turnItemIds]);
+  }, [activities, selectCards, turnItemIds]);
 
   const needsRowsForPhases =
     isDone &&

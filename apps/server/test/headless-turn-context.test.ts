@@ -11,7 +11,6 @@ import { ACTOR } from "../src/execution/authority.js"
 import type { MemoryTurn } from "../src/memory/service.js"
 import { AnswerBlockStore } from "../src/persistence/answer-blocks/store.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
-import { FocusChoiceStore } from "../src/persistence/focus-choices/store.js"
 import { PermissionRules } from "../src/persistence/permissions/rules.js"
 import { RunQueries } from "../src/persistence/runs/queries.js"
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
@@ -97,7 +96,6 @@ const runCase = (options: {
         spaces,
         work: yield* WorkStore,
         wiki: partialService("Wiki", {}),
-        focusChoices: yield* FocusChoiceStore,
         answerBlocks: yield* AnswerBlockStore,
         chat: yield* ChatWriteStore,
         permissions: partialService<ToolApprovalPolicy>("ToolApprovalPolicy", {
@@ -149,7 +147,7 @@ it("omits blocked capability sections regardless of surface and preserves them w
   expect(blockedAccess).not.toContain("permissions_read")
 
   const live = await runCase({ userFacing: true, blockSkillTool: false })
-  expect(live.endNote).toContain("is this a new thread?")
+  expect(live.endNote).toBeUndefined()
   expect(live.sections.find((s) => s.key === "Skills")?.text).toContain("inline-components")
   expect(live.sections.find((s) => s.key === "Communication")?.text).toContain("Communication")
   expect(live.sections.find((s) => s.key === "Agent family")?.text).toContain("Agent family")
