@@ -27,6 +27,7 @@ import {
   type ChatSearchResponse,
   type ChatSearchScope,
   type CreateSessionRequest,
+  type ResetSessionContextResponse,
   type RevertSessionRequest,
   type SessionChatModel,
   type SessionServiceTier,
@@ -171,6 +172,15 @@ export async function clearSessionApi(target: SessionTarget): Promise<void> {
   await apiDecoded(sessionRoutes.clear, sessionDecoders.clearResponse, {
     method: "POST",
     body: sessionRequests.clear(target)
+  });
+}
+
+export function resetSessionContextApi(
+  target: SessionTarget
+): Promise<ResetSessionContextResponse> {
+  return apiDecoded(sessionRoutes.resetContext, sessionDecoders.resetContextResponse, {
+    method: "POST",
+    body: sessionRequests.resetContext(target)
   });
 }
 

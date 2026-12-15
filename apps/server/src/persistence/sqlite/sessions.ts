@@ -369,7 +369,13 @@ const makeSessionListing = ({
   const listArchived = Effect.fn("SqliteSessionStore.listArchived")(function* () {
     const rows = yield* reader<ArchivedSessionRow>`
       SELECT session_id, public_ref, started_at, last_activity, last_accessed_at,
-             name, archived_at, visible_message_count AS message_count,
+             name, archived_at,
+             CASE WHEN visible_message_count > 0 THEN visible_message_count
+               ELSE (SELECT COUNT(*) FROM session_messages AS message
+                 WHERE message.session_id = sessions.session_id
+                   AND message.role NOT IN (${ROLE.system}, ${ROLE.developer}, ${ROLE.handoff})
+                   AND json_type(message.message_json, '$.forked_from') IS NOT 'text')
+             END AS message_count,
              space_id, chat_model, service_tier, session_type, origin_automation_id,
              parent_session_id, parent_run_id, parent_tool_call_id, parent_message_id,
              ${reader.literal(parentTurnIdQuery("sessions"))} AS parent_turn_id,

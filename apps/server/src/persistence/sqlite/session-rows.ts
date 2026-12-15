@@ -197,7 +197,8 @@ const CONTEXT_MISMATCH =
 export const replaceActiveContext = Effect.fn("ActiveContext.replace")(function* (
   sql: SqlClient.SqlClient,
   sessionId: string,
-  messages: ReadonlyArray<StoredMessageEnvelope>
+  messages: ReadonlyArray<StoredMessageEnvelope>,
+  options?: { readonly preserveVisibleCount?: true }
 ) {
   const ids = messages.map((message) => message.message_id)
   const seqById = new Map<string, number>()
@@ -219,7 +220,7 @@ export const replaceActiveContext = Effect.fn("ActiveContext.replace")(function*
     seqs,
     head,
     count: messages.length,
-    visible: visibleMessageCount(messages)
+    visible: options?.preserveVisibleCount === true ? null : visibleMessageCount(messages)
   })
 })
 

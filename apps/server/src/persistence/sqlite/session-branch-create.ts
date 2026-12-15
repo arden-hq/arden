@@ -27,7 +27,7 @@ import {
   sessionNameSchema,
   storeError
 } from "./session-rows.js"
-import { withoutTurnStamp } from "../transcript/model.js"
+import { visibleMessageCount, withoutTurnStamp } from "../transcript/model.js"
 
 const BranchOptionsSchema = Schema.Struct({
   name: Schema.optionalKey(Schema.UndefinedOr(sessionNameSchema)),
@@ -162,15 +162,47 @@ export const makeBranchCreation = (
               label: "Source transcript"
             })
           )
-          const compacted = yield* sql<{ readonly found: number }>`
-            SELECT EXISTS(SELECT 1 FROM chat_compactions WHERE session_id = ${validSessionId}) AS found`
+          const sourceMetadata = yield* decodeJson(JsonObjectSchema, source.metadata ?? "{}")
+          let end = projection.length
           if (valid.upToMessageId !== undefined) {
+            const target = projection.findIndex(
+              (message) =>
+                message.message_id === valid.upToMessageId ||
+                message.client_id === valid.upToMessageId
+            )
+            if (target < 0) {
+              const inTranscript = transcript.some(
+                (message) =>
+                  message.message_id === valid.upToMessageId ||
+                  message.client_id === valid.upToMessageId
+              )
+              if (inTranscript) {
+                return yield* storeError(
+                  "branch",
+                  "conflict",
+                  sourceMetadata.context_reset_at !== undefined
+                    ? "This message is before the context reset. Branch from a later message."
+                    : "This point in the chat cannot be branched from. Branch from a later message.",
+                  validSessionId
+                )
+              }
+              return undefined
+            }
+            const suffixRows =
+              projection.length === 0
+                ? []
+                : transcriptRows.slice(transcriptRows.length - projection.length)
+            const suffix =
+              projection.length === 0 ? [] : transcript.slice(transcript.length - projection.length)
+            const suffixStartSeq = suffixRows[0]?.seq ?? 0
+            const compacted = yield* sql<{ readonly found: number }>`
+              SELECT EXISTS(
+                SELECT 1 FROM chat_compactions
+                WHERE session_id = ${validSessionId} AND boundary_seq >= ${suffixStartSeq}
+              ) AS found`
             const reconstructable =
               (compacted[0]?.found ?? 0) === 0 &&
-              messageListEquivalent(
-                projection.map(withoutTurnStamp),
-                transcript.map(withoutTurnStamp)
-              )
+              messageListEquivalent(projection.map(withoutTurnStamp), suffix.map(withoutTurnStamp))
             if (!reconstructable) {
               return yield* storeError(
                 "branch",
@@ -179,16 +211,6 @@ export const makeBranchCreation = (
                 validSessionId
               )
             }
-          }
-
-          let end = projection.length
-          if (valid.upToMessageId !== undefined) {
-            const target = projection.findIndex(
-              (message) =>
-                message.message_id === valid.upToMessageId ||
-                message.client_id === valid.upToMessageId
-            )
-            if (target < 0) return undefined
             end = target + 1
             while (end < projection.length && projection[end]?.role === ROLE.tool) end += 1
           }
@@ -204,7 +226,8 @@ export const makeBranchCreation = (
                     (row.message_id === lastSelected.message_id ||
                       row.client_id === lastSelected.client_id)
                 )
-          const sourceMetadata = yield* decodeJson(JsonObjectSchema, source.metadata ?? "{}")
+          const boundaryIndex = boundaryRow === undefined ? -1 : transcriptRows.indexOf(boundaryRow)
+          const copiedTranscript = boundaryIndex < 0 ? [] : transcript.slice(0, boundaryIndex + 1)
           const lastInputTokens = yield* Schema.decodeUnknownEffect(OptionalInputTokens)(
             sourceMetadata.last_input_tokens ?? null
           )
@@ -233,6 +256,9 @@ export const makeBranchCreation = (
             ...(end < projection.length || lastInputTokens === null || lastInputTokens === 0
               ? {}
               : { last_input_tokens: lastInputTokens }),
+            ...(sourceMetadata.context_reset_at === undefined
+              ? {}
+              : { context_reset_at: sourceMetadata.context_reset_at }),
             ...(sourceMetadata.cli === undefined ? {} : { cli: sourceMetadata.cli })
           })
           const name = valid.name ?? (source.name === null ? null : `${source.name} (branch)`)
@@ -322,7 +348,12 @@ export const makeBranchCreation = (
               `fork:${branchId}`
             )
           }
-          yield* replaceActiveContext(sql, branchId, normalizedContext)
+          const branchVisibleCount = visibleMessageCount([...copiedTranscript, ...closingMessages])
+          yield* replaceActiveContext(sql, branchId, normalizedContext, {
+            preserveVisibleCount: true
+          })
+          yield* sql`UPDATE sessions SET visible_message_count = ${branchVisibleCount}
+            WHERE session_id = ${branchId}`
           yield* rebuildSessionTurns(sql, branchId)
           yield* sql`INSERT INTO session_fork_requests
               (request_id, source_session_id, request_json, child_session_id, state)

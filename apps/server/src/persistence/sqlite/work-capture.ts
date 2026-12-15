@@ -195,8 +195,10 @@ export const makeWorkCaptureSql = ({
         fromChat !== undefined && (yield* isOrdinaryChat(sql, fromChat)) ? fromChat : undefined
       const home = scope.kind === TASK_SCOPE.chat ? scope.sessionId : filedFrom
       if (runsIn === SPACE_TASK_RUNS_IN.chat) {
-        if (home === undefined)
+        if (home === undefined) {
+          if (fromChat !== undefined) yield* requireInChatHome(sql, { sessionId: fromChat, itemId })
           return yield* workError("invalid", "A Task runs in a chat only when filed from it")
+        }
         yield* requireInChatHome(sql, { sessionId: home, itemId })
       }
 

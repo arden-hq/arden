@@ -11,6 +11,8 @@ import {
   ChatSearchScopeSchema,
   ClearSessionRequestSchema,
   ClearSessionResponseSchema,
+  ResetSessionContextRequestSchema,
+  ResetSessionContextResponseSchema,
   CreateSessionRequestSchema,
   CreateSessionResponseSchema,
   FindQueryTextSchema,
@@ -64,6 +66,10 @@ export const sessionDecoders = {
     "Invalid session-service-tier response"
   ),
   clearResponse: decoderFor(ClearSessionResponseSchema, "Invalid clear-session response"),
+  resetContextResponse: decoderFor(
+    ResetSessionContextResponseSchema,
+    "Invalid reset-session-context response"
+  ),
   revertResponse: decoderFor(RevertSessionResponseSchema, "Invalid revert-session response"),
   moveResponse: decoderFor(MoveSessionToSpaceResponseSchema, "Invalid move-session response"),
   lifecycleResponse: decoderFor(
@@ -92,6 +98,10 @@ const serviceTierRequest = strictEncoderFor(
   "Invalid session-service-tier request"
 )
 const clearRequest = strictEncoderFor(ClearSessionRequestSchema, "Invalid clear-session request")
+const resetContextRequest = strictEncoderFor(
+  ResetSessionContextRequestSchema,
+  "Invalid reset-session-context request"
+)
 const triageActionRequest = strictEncoderFor(
   SessionTriageActionRequestSchema,
   "Invalid session-triage action request"
@@ -109,6 +119,7 @@ export const sessionRequests = {
   setServiceTier: (serviceTier: SessionServiceTier): string =>
     serviceTierRequest({ service_tier: serviceTier }),
   clear: (target: SessionTarget): string => clearRequest({ target }),
+  resetContext: (target: SessionTarget): string => resetContextRequest({ target }),
   revert: strictEncoderFor(RevertSessionRequestSchema, "Invalid revert-session request"),
   moveToSpace: (space: SessionSpace): string => moveRequest({ space }),
   triageAction: (action: SessionTriageAction): string => triageActionRequest({ action }),
@@ -200,6 +211,7 @@ export const sessionRoutes = {
   ),
   archived: "/sessions/archived",
   clear: "/session/clear",
+  resetContext: "/session/reset-context",
   revert: "/session/revert",
   item: sessionRoute("", "Invalid session route"),
   branch: sessionRoute("/branch", "Invalid session-branch route"),

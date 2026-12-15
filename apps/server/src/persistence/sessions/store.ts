@@ -26,6 +26,7 @@ export class SessionStoreError extends Schema.TaggedError<SessionStoreError>()(
         "continue",
         "delete",
         "clear",
+        "reset",
         "revert",
         "triage",
         "capture",
@@ -264,6 +265,14 @@ export class SessionStore extends Context.Service<
     readonly continueRun: (sessionId: string) => Effect.Effect<boolean, SessionStoreError>
     readonly permanentDelete: (sessionId: string) => Effect.Effect<boolean, SessionStoreError>
     readonly clear: (sessionId?: string) => Effect.Effect<string | undefined, SessionStoreError>
+    readonly resetContext: (sessionId?: string) => Effect.Effect<
+      | {
+          readonly sessionId: string
+          readonly messagesCleared: number
+        }
+      | undefined,
+      SessionStoreError
+    >
     readonly revert: (
       options: RevertOptions
     ) => Effect.Effect<RevertedTurns | undefined, SessionStoreError>

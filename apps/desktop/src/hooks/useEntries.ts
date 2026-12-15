@@ -22,6 +22,7 @@ import {
   Bot,
   Brain,
   Copy,
+  DashedCircle,
   Eraser,
   Folder,
   FolderPlus,
@@ -248,6 +249,14 @@ export function useEntries(): CommandEntry[] {
     });
     if (currentSessionId) {
       entries.push({
+        id: "suggested:reset-context",
+        section: "suggested",
+        label: "Reset context",
+        icon: DashedCircle,
+        run: () => void runBuiltinCommand("reset", ""),
+        search: "reset context start fresh clean slate new topic"
+      });
+      entries.push({
         id: "suggested:compact",
         section: "suggested",
         label: "Compact context",
@@ -441,7 +450,7 @@ export function useEntries(): CommandEntry[] {
           if (!cleared) return;
           await runBuiltinCommand("clear", "");
         },
-        search: "clear reset wipe messages"
+        search: "clear wipe messages"
       });
       entries.push({
         id: "suggested:copy-session-id",

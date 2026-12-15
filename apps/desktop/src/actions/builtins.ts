@@ -1,5 +1,6 @@
 import {
   BRANCH_REQUEST,
+  CONTEXT_RESET,
   PARENT_MESSAGE,
   REVERT_TO,
   SESSION_NAME,
@@ -7,7 +8,12 @@ import {
 } from "@arden-hq/protocol/sessions";
 import { compactCount, countOf, quoted } from "@arden-hq/std/count";
 import { compactSessionApi } from "@/api/core";
-import { branchSessionApi, clearSessionApi, revertSessionApi } from "@/api/sessions";
+import {
+  branchSessionApi,
+  clearSessionApi,
+  resetSessionContextApi,
+  revertSessionApi
+} from "@/api/sessions";
 import { getState } from "@/stores";
 import { refreshSessions } from "@/actions/session-roster";
 import { renameSession, switchSession } from "@/actions/sessions";
@@ -22,7 +28,15 @@ import { appendError, appendStatus } from "@/actions/_shared";
 import { formatUsd } from "@/lib/format/usage";
 import { userErrorText } from "@/lib/format/userErrorText";
 
-type BuiltinCommandName = "clear" | "compact" | "revert" | "branch" | "rename" | "cost" | "goal";
+type BuiltinCommandName =
+  | "reset"
+  | "clear"
+  | "compact"
+  | "revert"
+  | "branch"
+  | "rename"
+  | "cost"
+  | "goal";
 
 export interface BuiltinCommand {
   name: BuiltinCommandName;
@@ -31,6 +45,7 @@ export interface BuiltinCommand {
 }
 
 export const BUILTIN_COMMANDS: BuiltinCommand[] = [
+  { name: "reset", description: "Reset context without deleting history" },
   { name: "clear", description: "Clear this Chat’s messages" },
   { name: "compact", description: "Compact context window" },
   { name: "revert", description: "Revert one turn" },
@@ -82,6 +97,28 @@ export async function runBuiltinCommand(name: string, args: string): Promise<voi
         return;
       }
       await startChatTask(arg);
+      return;
+    }
+    case "reset": {
+      if (!s.currentSessionId) return;
+      try {
+        const result = await resetSessionContextApi({
+          kind: SESSION_TARGET.session,
+          session_id: s.currentSessionId
+        });
+        refreshSessionSync({ sessionId: s.currentSessionId });
+        if (result.reset.kind === CONTEXT_RESET.none) {
+          failure("This chat cannot be reset right now.");
+          return;
+        }
+        if (result.reset.messages_cleared > 0) {
+          status("Context reset. Earlier messages stay in history, out of the next context.");
+        } else {
+          status("Context is already empty.");
+        }
+      } catch (error) {
+        failure(userErrorText(error));
+      }
       return;
     }
     case "clear": {

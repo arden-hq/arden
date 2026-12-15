@@ -21,6 +21,8 @@ import {
   MoveSessionToSpaceResponseSchema,
   RenameSessionRequestSchema,
   RenameSessionResponseSchema,
+  ResetSessionContextRequestSchema,
+  ResetSessionContextResponseSchema,
   RevertSessionRequestSchema,
   RevertSessionResponseSchema,
   SessionEndQuerySchema,
@@ -46,6 +48,7 @@ import {
   BRANCH_REQUEST,
   CHAT_SEARCH_MATCH,
   CLEARED,
+  CONTEXT_RESET,
   PARENT_MESSAGE,
   REVERT_TO,
   RUNNING_WORK,
@@ -470,6 +473,24 @@ export const sessionRoutes = defineRoutes(
               sessionId === undefined
                 ? { kind: CLEARED.none }
                 : { kind: CLEARED.session, session_id: sessionId }
+          }))
+        )
+    ),
+    r.post(
+      "/session/reset-context",
+      { success: ResetSessionContextResponseSchema, payload: ResetSessionContextRequestSchema },
+      ({ payload }, { store }) =>
+        store.resetContext(targetSessionId(payload.target)).pipe(
+          Effect.map((result) => ({
+            status: "reset" as const,
+            reset:
+              result === undefined
+                ? { kind: CONTEXT_RESET.none }
+                : {
+                    kind: CONTEXT_RESET.session,
+                    session_id: result.sessionId,
+                    messages_cleared: result.messagesCleared
+                  }
           }))
         )
     ),

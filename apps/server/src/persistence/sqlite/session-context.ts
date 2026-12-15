@@ -8,7 +8,8 @@ import type { SessionLifecycleEvents } from "../sessions/events.js"
 import {
   COMPACTION_KIND,
   type StoredMessageEnvelope,
-  StoredMessageEnvelopeSchema
+  StoredMessageEnvelopeSchema,
+  visibleMessageCount
 } from "../transcript/model.js"
 import { JsonObjectSchema } from "../json.js"
 import {
@@ -27,11 +28,13 @@ import { messageTurnIdSql, rebuildSessionTurns } from "./turns.js"
 import { restoreKeyMessageCopies } from "./chat-transcript.js"
 import { activePostPrepStatusList } from "./status-sets.js"
 
-type ContextMutation = "clear" | "revert"
+type ContextMutation = "clear" | "reset" | "revert"
 
 interface MutableSessionRow {
   readonly session_id: string
   readonly context_generation: number
+  readonly active_message_count: number
+  readonly archived_at: string | null
   readonly metadata: string | null
   readonly has_active_run: number
   readonly has_active_external_work: number
@@ -49,7 +52,7 @@ const loadMutableSession = Effect.fn("SqliteSessionStore.loadMutableSession")(fu
       ? sql`WHERE s.archived_at IS NULL ORDER BY s.last_activity DESC, s.session_id DESC`
       : sql`WHERE s.session_id = ${sessionId}`
   const row = (yield* sql<MutableSessionRow>`
-    SELECT s.session_id, s.context_generation, s.metadata,
+    SELECT s.session_id, s.context_generation, s.active_message_count, s.archived_at, s.metadata,
            ${activeSessionRunPredicate(sql)} AS has_active_run,
            ${activeSessionExternalWorkPredicate(sql)} AS has_active_external_work,
            EXISTS (
@@ -153,10 +156,15 @@ const extractText = (rawContent: unknown): string => {
 
 export const makeSessionContext = ({
   writer,
-  sessionEvents
+  sessionEvents,
+  chatEvents
 }: Pick<PersistenceDeps, "writer"> & {
-  readonly sessionEvents: Pick<PersistenceDeps["sessionEvents"], "appendEventInTransaction">
-}): Pick<SessionStore["Service"], "clear" | "revert"> => {
+  readonly sessionEvents: Pick<
+    PersistenceDeps["sessionEvents"],
+    "appendInTransaction" | "appendEventInTransaction"
+  >
+  readonly chatEvents: Pick<PersistenceDeps["chatEvents"], "appendInTransaction">
+}): Pick<SessionStore["Service"], "clear" | "resetContext" | "revert"> => {
   const sql = writer.sql
 
   const clear = Effect.fn("SqliteSessionStore.clear")(function* (sessionIdInput?: string) {
@@ -216,6 +224,67 @@ export const makeSessionContext = ({
       .pipe(
         Effect.mapError(
           preserveSessionError("clear", "Could not clear the session", sessionId ?? undefined)
+        )
+      )
+  })
+
+  const resetContext = Effect.fn("SqliteSessionStore.resetContext")(function* (
+    sessionIdInput?: string
+  ) {
+    const sessionId =
+      sessionIdInput === undefined ? null : yield* requireSessionId(sessionIdInput, "reset")
+    return yield* writer
+      .transact(
+        Effect.gen(function* () {
+          const row = yield* loadMutableSession(sql, sessionId, "reset")
+          if (row === null || row.archived_at !== null) return undefined
+          const metadata = yield* decodeJson(JsonObjectSchema, row.metadata ?? "{}")
+          const hasInputTokens = metadata["last_input_tokens"] !== undefined
+          const hadActiveState = row.active_message_count > 0 || hasInputTokens
+          const timestamp = DateTime.formatIso(yield* DateTime.now)
+          const updated = yield* sql<{ readonly session_id: string }>`
+            UPDATE sessions
+            SET metadata = json_set(
+                  json_remove(COALESCE(metadata, '{}'), '$.last_input_tokens'),
+                  '$.context_reset_at',
+                  ${timestamp}
+                ),
+                context_generation = context_generation + 1,
+                last_activity = CASE
+                  WHEN ${hadActiveState ? 1 : 0} = 1 THEN ${timestamp}
+                  ELSE last_activity
+                END,
+                has_unread = 0
+            WHERE session_id = ${row.session_id} AND context_generation = ${row.context_generation}
+            RETURNING session_id`
+          if (updated.length !== 1) {
+            return yield* storeError(
+              "reset",
+              "conflict",
+              "This chat changed while resetting context. Try again.",
+              row.session_id
+            )
+          }
+          yield* sql`DELETE FROM chat_event_deliveries
+            WHERE session_id = ${row.session_id} AND event_key LIKE 'waiting:%'`
+          if (hadActiveState) {
+            yield* replaceActiveContext(sql, row.session_id, [], { preserveVisibleCount: true })
+            yield* sessionEvents.appendInTransaction("session_activity", row.session_id)
+            yield* chatEvents.appendInTransaction({
+              sessionId: row.session_id,
+              events: [{ event: { type: "transcript_changed" } }]
+            })
+          }
+          return { sessionId: row.session_id, messagesCleared: row.active_message_count }
+        })
+      )
+      .pipe(
+        Effect.mapError(
+          preserveSessionError(
+            "reset",
+            "Could not reset the session context",
+            sessionId ?? undefined
+          )
         )
       )
   })
@@ -397,7 +466,20 @@ export const makeSessionContext = ({
               sql`DELETE FROM session_messages WHERE session_id = ${row.session_id} AND message_id = ${messageId}`,
             { discard: true }
           )
-          yield* replaceActiveContext(sql, row.session_id, replacement)
+          const discardedVisible = visibleMessageCount(projection.slice(target))
+          yield* replaceActiveContext(sql, row.session_id, replacement, {
+            preserveVisibleCount: true
+          })
+          if (discardedVisible > 0) {
+            yield* sql`UPDATE sessions
+              SET visible_message_count = MAX(0, visible_message_count - ${discardedVisible})
+              WHERE session_id = ${row.session_id}`
+          }
+          if (replacement.length === 0) {
+            yield* sql`UPDATE sessions
+              SET metadata = json_remove(COALESCE(metadata, '{}'), '$.last_input_tokens')
+              WHERE session_id = ${row.session_id}`
+          }
           yield* rebuildSessionTurns(sql, row.session_id, {
             fromSeq: firstDiscarded[0]?.seq ?? 0
           })
@@ -417,5 +499,5 @@ export const makeSessionContext = ({
       )
   })
 
-  return { clear, revert }
+  return { clear, resetContext, revert }
 }

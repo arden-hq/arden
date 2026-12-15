@@ -44,6 +44,7 @@ export const BRANCH_REQUEST = { once: "once", keyed: "keyed" } as const
 export const RUNNING_WORK = { none: "none", running: "running" } as const
 export const SESSION_TARGET = { latest: "latest", session: "session" } as const
 export const CLEARED = { none: "none", session: "session" } as const
+export const CONTEXT_RESET = { none: "none", session: "session" } as const
 export const REVERT_TO = { turns: "turns", message: "message" } as const
 export const SESSION_EXPORT_FORMAT = {
   archive: "archive",
@@ -311,6 +312,22 @@ export const ClearSessionResponseSchema = withExtras({
     Schema.Struct({ kind: Schema.Literal(CLEARED.session), session_id: Schema.String })
   ])
 })
+
+export const ResetSessionContextRequestSchema = Schema.Struct({ target: SessionTargetSchema })
+
+export const ResetSessionContextResponseSchema = withExtras({
+  status: Schema.Literal("reset"),
+  reset: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal(CONTEXT_RESET.none) }),
+    Schema.Struct({
+      kind: Schema.Literal(CONTEXT_RESET.session),
+      session_id: Schema.String,
+      messages_cleared: NonNegativeIntSchema
+    })
+  ])
+})
+
+export type ResetSessionContextResponse = typeof ResetSessionContextResponseSchema.Type
 
 export const RevertSessionRequestSchema = Schema.Struct({
   target: SessionTargetSchema,

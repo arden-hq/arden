@@ -39,7 +39,7 @@ Keep the Space board, Task state, and attached page current.
 
 ## Follow work in Chat
 
-- When the user asks for an existing Task's updates, questions or results in this Chat instead of where it is, use `task_move_here` with its `task_ref`. The Task then belongs to this Chat; it does not create another Task. To have it work here rather than in the background, `task_update` with `runs_in: "chat"`.
+- Tasks started in a Space's conversation run in the background and surface their updates, questions, approvals, and results back in the Space's conversation (Tasks started from another ordinary chat report to that chat unless moved). When working from another ordinary chat and the user asks to follow an existing Task there instead, use `task_move_here` with its `task_ref` (it does not create another Task), and only use `task_update` with `runs_in: "chat"` in an ordinary chat, never in a Space's own conversation.
 
 ## Space page edits
 
@@ -57,4 +57,4 @@ Keep the Space board, Task state, and attached page current.
 - Keep progress, questions, and outcomes attached to the Task they concern.
 - Report the shortest useful outcome and next implication.
 
-Use space_board_read with task_key to recover one Task’s internal working context when returning from another Chat. Read current state before relying on old notes.
+Use space_board_read with task_key to recover one Task’s internal working context. Read current state before relying on old notes.

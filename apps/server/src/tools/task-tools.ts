@@ -569,7 +569,7 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
       owner: ann(draftFields.owner, TASK_OWNER_DESCRIPTION),
       runs_in: ann(
         draftFields.runs_in,
-        'Where Arden works on it. Omit for "background", the default: it runs on its own and reports back; use it for work expected to span hours or several wakes. "chat" keeps working on it here, turn after turn, until it is done or needs the user: use it for short work the user is steering in this chat.'
+        'Where Arden works on it. Omit for "background", the default: it runs on its own and reports updates, questions, and results back to its home conversation (the Space\'s conversation when started on a Space, or this chat when started from an ordinary chat). Required in a Space\'s own conversation, where multiple Tasks run in parallel. "chat" runs in place only in an ordinary chat, not a Space\'s own conversation.'
       ),
       token_budget: ann(
         draftFields.token_budget,
@@ -645,7 +645,7 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
             owner: ann(patchFields.owner, `Replacement owner. ${TASK_OWNER_DESCRIPTION}`),
             runs_in: ann(
               patchFields.runs_in,
-              'Where Arden works on it: "chat" in its own chat, "background" on its own. Move it to the background when it turns out to span hours or several wakes, or when the user turns to something else in this chat; say so in one line.'
+              'Where Arden works on it: "background" runs on its own and reports back (required for a Space\'s own conversation); "chat" works in place only in an ordinary chat. Move an in-chat Task to "background" when it spans hours or several wakes, or when the user turns to something else; say so in one line.'
             ),
             due_at: ann(
               patchFields.due_at,

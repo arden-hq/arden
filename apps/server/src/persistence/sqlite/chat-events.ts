@@ -187,6 +187,8 @@ interface ChatScope {
   readonly space_id: string | null
   readonly space_conversation_id: string | null
   readonly checked_at: string | null
+  readonly context_reset_at: string | null
+  readonly context_generation: number
 }
 
 interface AskerRow {
@@ -463,7 +465,7 @@ const approvalPauseWhere = (sql: SqlClient.SqlClient, sessionId: string) => sql`
   AND COALESCE(job.purpose, '') <> 'system'`
 
 const waiting = Effect.fn("SqliteChatEvents.waiting")(function* (ctx: EventQueryCtx) {
-  const { sql, sessionId, since, inScope } = ctx
+  const { sql, sessionId, inScope } = ctx
   const questionRows = yield* sql<
     AskerRow & {
       readonly question_id: string
@@ -481,7 +483,7 @@ const waiting = Effect.fn("SqliteChatEvents.waiting")(function* (ctx: EventQuery
       resolution: sql`question.resolution`,
       closedAt: sql`question.closed_at`
     })}
-      AND question.created_at > ${since} AND run.session_id <> ${sessionId}
+      AND run.session_id <> ${sessionId}
       AND COALESCE(job.purpose, '') <> 'system'`
   const approvalRows = yield* sql<ApprovalBaseRow & { readonly requested_at: string }>`
     SELECT approval.run_id, approval.tool_call_id, approval.tool_name, approval.preview,
@@ -490,8 +492,7 @@ const waiting = Effect.fn("SqliteChatEvents.waiting")(function* (ctx: EventQuery
     JOIN chat_runs AS run ON run.run_id = approval.run_id
     JOIN sessions AS asking ON asking.session_id = approval.session_id
     ${askerJoins(sql)}
-    WHERE ${approvalPauseWhere(sql, sessionId)} AND approval.status = 'pending'
-      AND approval.requested_at > ${since}`
+    WHERE ${approvalPauseWhere(sql, sessionId)} AND approval.status = 'pending'`
   const here = (row: Pick<AskerRow, "destination_session_id" | "item_id" | "task_space_id">) =>
     row.destination_session_id === sessionId ||
     inScope({ itemId: row.item_id, spaceId: row.task_space_id })
@@ -627,7 +628,9 @@ export const findChatEvents = Effect.fn("SqliteChatEvents.find")(function* (
 ) {
   const { sessionId } = options
   const scope = (yield* sql<ChatScope>`SELECT s.session_type, s.space_id,
-      conversation.session_id AS space_conversation_id, cursor.checked_at
+      conversation.session_id AS space_conversation_id, cursor.checked_at,
+      json_extract(s.metadata, '$.context_reset_at') AS context_reset_at,
+      s.context_generation
     FROM sessions AS s
     LEFT JOIN space_conversations AS conversation ON conversation.space_id = s.space_id
     LEFT JOIN chat_event_cursors AS cursor ON cursor.session_id = s.session_id
@@ -638,6 +641,10 @@ export const findChatEvents = Effect.fn("SqliteChatEvents.find")(function* (
       ? DateTime.subtractDuration(options.now, FIRST_LOOK)
       : DateTime.subtractDuration(DateTime.makeUnsafe(scope.checked_at), LATE_SLACK)
   )
+  const historicalSince =
+    scope.context_reset_at !== null && scope.context_reset_at > since
+      ? scope.context_reset_at
+      : since
   const spaceHome = scope.space_conversation_id === sessionId ? scope.space_id : null
   const started = new Set(
     spaceHome !== null || scope.space_id === null
@@ -650,9 +657,16 @@ export const findChatEvents = Effect.fn("SqliteChatEvents.find")(function* (
     (item.itemId !== null && started.has(item.itemId))
 
   const ctx: EventQueryCtx = { sql, sessionId, since, scope, spaceHome, inScope }
+  const historicalCtx: EventQueryCtx = { ...ctx, since: historicalSince }
   const byKey = new Map<string, ChatEvent>()
-  for (const collector of [arrivals, waiting, answers, approvals, failedTurns]) {
-    for (const event of yield* collector(ctx)) {
+  for (const [collector, queryCtx] of [
+    [arrivals, historicalCtx],
+    [waiting, ctx],
+    [answers, historicalCtx],
+    [approvals, historicalCtx],
+    [failedTurns, historicalCtx]
+  ] as const) {
+    for (const event of yield* collector(queryCtx)) {
       if (!byKey.has(event.key)) byKey.set(event.key, event)
     }
   }
@@ -663,15 +677,25 @@ export const findChatEvents = Effect.fn("SqliteChatEvents.find")(function* (
       : (yield* sql<{ readonly event_key: string }>`
           SELECT event_key FROM chat_event_deliveries AS delivered
           WHERE event_key IN ${sql.in(found.map((event) => event.key))}
-            AND (delivered.session_id = ${sessionId} OR EXISTS (
-              SELECT 1 FROM session_messages AS inherited
-              WHERE inherited.session_id = ${sessionId}
-                AND inherited.message_id = delivered.message_id))`).map((row) => row.event_key)
+            AND (
+              delivered.session_id = ${sessionId}
+              OR (
+                ${scope.context_reset_at === null ? sql`1 = 1` : sql`0 = 1`}
+                AND EXISTS (
+                  SELECT 1 FROM session_messages AS inherited
+                  WHERE inherited.session_id = ${sessionId}
+                    AND inherited.message_id = delivered.message_id)
+              )
+            )`).map((row) => row.event_key)
   )
   const fresh = found.filter((event) => !delivered.has(event.key))
   if (fresh.length === 0) return { since, batch: undefined }
   const keys = fresh.map((event) => event.key)
-  const messageId = `chat-events:${sha256Hex(keys.join("\n")).slice(0, 32)}`
+  const keySeed =
+    scope.context_reset_at === null
+      ? keys.join("\n")
+      : `${scope.context_generation}\n${keys.join("\n")}`
+  const messageId = `chat-events:${sha256Hex(keySeed).slice(0, 32)}`
   const existing = yield* sql`SELECT 1 FROM session_messages
     WHERE session_id = ${sessionId} AND message_id = ${messageId} LIMIT 1`
   if (existing.length > 0) return { since, batch: undefined }
@@ -746,11 +770,16 @@ const recordChatEvents = Effect.fn("SqliteChatEvents.record")(function* (
     yield* sql`INSERT INTO chat_event_cursors (session_id, checked_at) VALUES (${sessionId}, ${nowIso})
       ON CONFLICT(session_id) DO UPDATE SET checked_at = MAX(checked_at, excluded.checked_at)`
     yield* sql`DELETE FROM chat_event_deliveries
-      WHERE session_id = ${sessionId} AND delivered_at < ${options.look.since}`
+      WHERE session_id = ${sessionId}
+        AND delivered_at < ${options.look.since}
+        AND event_key NOT LIKE 'waiting:%'`
     if (batch === undefined) return
     for (const key of batch.keys) {
       yield* sql`INSERT INTO chat_event_deliveries (session_id, event_key, message_id, delivered_at)
-        VALUES (${sessionId}, ${key}, ${batch.message.message_id}, ${nowIso})`
+        VALUES (${sessionId}, ${key}, ${batch.message.message_id}, ${nowIso})
+        ON CONFLICT(session_id, event_key) DO UPDATE SET
+          message_id = excluded.message_id,
+          delivered_at = excluded.delivered_at`
     }
   }).pipe(
     Effect.mapError((cause) =>
