@@ -315,4 +315,87 @@ describe("backfill retirement", () => {
       activeDeskLeftover.close()
     }
   })
+
+  it("retires key_message_copies and slim_tool_results in migration 239 when finished and blocks unfinished rows", () => {
+    const buildAt238 = (): DatabaseSync => {
+      const database = new DatabaseSync(":memory:")
+      for (const statement of baselineStatements) database.exec(statement)
+      database.exec(`PRAGMA user_version = ${BASELINE_VERSION}`)
+      const through238 = migrations.filter((migration) => migration.version <= 238)
+      for (const step of pendingMigrationSteps(
+        { kind: "pending", from: BASELINE_VERSION },
+        through238
+      ))
+        step.run(database)
+      return database
+    }
+    const runFrom238 = (database: DatabaseSync): void => {
+      const through239 = migrations.filter((migration) => migration.version <= 239)
+      for (const step of pendingMigrationSteps({ kind: "pending", from: 238 }, through239))
+        step.run(database)
+    }
+
+    const unfinishedCopy = buildAt238()
+    try {
+      unfinishedCopy.exec("PRAGMA foreign_keys = OFF")
+      unfinishedCopy
+        .prepare(
+          `INSERT INTO session_messages (session_id, message_id, seq, role, message_json, created_at)
+           VALUES ('s1', 'm1', 0, 'user', '{}', ?)`
+        )
+        .run(AT)
+      unfinishedCopy
+        .prepare(
+          `INSERT INTO chat_idempotency_keys (session_id, client_id, request_hash, message_id, message_json, status, run_id, created_at, updated_at)
+           VALUES ('s1', 'c1', 'h1', 'm1', '{"content":"copy"}', 'completed', 'r1', ?, ?)`
+        )
+        .run(AT, AT)
+      unfinishedCopy.exec("PRAGMA foreign_keys = ON")
+
+      expect(() => runFrom238(unfinishedCopy)).toThrow(/key_message_copies conversion/)
+      expect(userVersion(unfinishedCopy)).toBe(238)
+    } finally {
+      unfinishedCopy.close()
+    }
+
+    const unfinishedTool = buildAt238()
+    try {
+      unfinishedTool.exec("PRAGMA foreign_keys = OFF")
+      unfinishedTool
+        .prepare(
+          `INSERT INTO tool_calls (run_id, tool_call_id, session_id, tool_name, arguments_json, changes_state, status, result_json, started_at, ended_at)
+           VALUES ('r1', 'tc1', 's1', 'shell', '{}', 0, 'completed', ?, ?, ?)`
+        )
+        .run(JSON.stringify({ content: "x".repeat(20_000), preview: "x" }), AT, AT)
+      unfinishedTool.exec("PRAGMA foreign_keys = ON")
+
+      expect(() => runFrom238(unfinishedTool)).toThrow(/slim_tool_results conversion/)
+      expect(userVersion(unfinishedTool)).toBe(238)
+    } finally {
+      unfinishedTool.close()
+    }
+
+    const finished = buildAt238()
+    try {
+      const insert = finished.prepare(
+        "INSERT INTO data_backfills (name, started_at, updated_at, finished_at) VALUES (?, ?, ?, ?)"
+      )
+      insert.run("key_message_copies", AT, AT, AT)
+      insert.run("slim_tool_results", AT, AT, AT)
+      finished.exec("PRAGMA foreign_keys = OFF")
+      finished
+        .prepare(
+          `INSERT INTO tool_calls (run_id, tool_call_id, session_id, tool_name, arguments_json, changes_state, status, result_json, started_at, ended_at)
+           VALUES ('r1', 'tc1', 's1', 'shell', '{}', 0, 'completed', ?, ?, ?)`
+        )
+        .run(JSON.stringify({ unparseable: "x".repeat(20_000) }), AT, AT)
+      finished.exec("PRAGMA foreign_keys = ON")
+
+      runFrom238(finished)
+      expect(userVersion(finished)).toBe(239)
+      expect(finished.prepare("SELECT name FROM data_backfills").all()).toEqual([])
+    } finally {
+      finished.close()
+    }
+  })
 })

@@ -51,7 +51,7 @@ export const PersistedToolResultSchema = Schema.Struct({
 
 export type PersistedToolResult = (typeof PersistedToolResultSchema)["Type"]
 
-export const STORED_RESULT_INLINE_BYTES = 16 * 1024
+const STORED_RESULT_INLINE_BYTES = 16 * 1024
 const CONTENT_HEAD_BYTES = 4 * 1024
 const INLINE_FIELD_BYTES = 2 * 1024
 const INLINE_DATA_FIELDS: ReadonlySet<string> = new Set([

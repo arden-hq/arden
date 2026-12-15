@@ -1,23 +1,11 @@
-import { Effect, Option, Schema } from "effect"
+import { Effect } from "effect"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { SqlClient } from "effect/unstable/sql"
 import { isRecord } from "@arden-hq/std/json"
 import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
 
-import {
-  PersistedToolResultSchema,
-  publishLargeToolResult,
-  STORED_RESULT_INLINE_BYTES,
-  storedResultJson
-} from "../tool-rows.js"
 import { MESSAGE_AUTHOR, messageAuthor } from "../../transcript/model.js"
-import { ToolResultObjects } from "../../managed-output/tool-result-objects.js"
-import {
-  type AnyBackfill,
-  type Backfill,
-  checkBackfills,
-  type PreparedBackfill
-} from "./backfill.js"
+import { type AnyBackfill, type Backfill, checkBackfills } from "./backfill.js"
 import { questionIds, withQuestionWords } from "../../work/question-words.js"
 import { storedReadFormsBackfill } from "./stored-read-forms.js"
 import { storedRefFormsBackfill } from "./stored-ref-forms.js"
@@ -100,106 +88,6 @@ const messageAuthorsBackfill: Backfill = {
           - COALESCE(CAST(state.cursor AS INTEGER), 0)) END AS n
       FROM (SELECT 1) LEFT JOIN data_backfills AS state ON state.name = ${MESSAGE_AUTHORS_BACKFILL}`
     return row?.n ?? 0
-  })
-}
-
-const decodeResult = Schema.decodeUnknownOption(Schema.fromJsonString(PersistedToolResultSchema))
-
-const swapRows = Effect.fn("ToolResults.slimBackfillSwap")(function* (
-  swaps: ReadonlyArray<{ readonly rowKey: number; readonly from: string; readonly to: string }>
-) {
-  const sql = yield* SqlClient.SqlClient
-  let converted = 0
-  for (const swap of swaps) {
-    const changed = yield* sql`UPDATE tool_calls SET result_json = ${swap.to}
-      WHERE rowid = ${swap.rowKey} AND result_json = ${swap.from} RETURNING rowid`
-    converted += changed.length
-  }
-  return converted
-})
-
-const slimToolResultsBackfill: PreparedBackfill = {
-  name: "slim_tool_results",
-  landed: "2026-11-13",
-  prepare: Effect.fn("ToolResults.slimBackfillPrepare")(function* ({ cursor, limit, reader }) {
-    if ((yield* ToolResultObjects) === undefined)
-      return Effect.succeed({ converted: 0, next: undefined })
-    const after = cursor === undefined ? 0 : Number(cursor)
-    const rows = yield* reader<{
-      readonly row_key: number
-      readonly session_id: string
-      readonly tool_name: string
-      readonly tool_call_id: string
-      readonly result_json: string
-    }>`SELECT rowid AS row_key, session_id, tool_name, tool_call_id, result_json FROM tool_calls
-      WHERE rowid > ${after} AND octet_length(result_json) > ${STORED_RESULT_INLINE_BYTES}
-        AND json_type(result_json, '$.stored_result') IS NULL ORDER BY rowid LIMIT ${limit}`
-    const swaps: Array<{ readonly rowKey: number; readonly from: string; readonly to: string }> = []
-    for (const row of rows) {
-      const result = Option.getOrUndefined(decodeResult(row.result_json))
-      if (result === undefined) continue
-      const published = yield* publishLargeToolResult(
-        { sessionId: row.session_id, toolName: row.tool_name, toolCallId: row.tool_call_id },
-        result
-      )
-      if (published === undefined) continue
-      swaps.push({
-        rowKey: row.row_key,
-        from: row.result_json,
-        to: yield* storedResultJson(result, published)
-      })
-    }
-    const last = rows.at(-1)
-    const next = rows.length < limit || last === undefined ? undefined : String(last.row_key)
-    return swapRows(swaps).pipe(Effect.map((converted) => ({ converted, next })))
-  }),
-  remaining: Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient
-    const [state] = yield* sql<{ readonly cursor: string | null }>`
-      SELECT cursor FROM data_backfills WHERE name = 'slim_tool_results'`
-    const [top] = yield* sql<{
-      readonly top: number | null
-    }>`SELECT max(rowid) AS top FROM tool_calls`
-    return Math.max(0, (top?.top ?? 0) - Number(state?.cursor ?? 0))
-  })
-}
-
-const KEY_MESSAGE_COPIES_BACKFILL = "key_message_copies"
-
-const keyMessageCopiesBackfill: Backfill = {
-  name: KEY_MESSAGE_COPIES_BACKFILL,
-  landed: "2026-11-13",
-  chunk: Effect.fn("KeyMessageCopies.backfillChunk")(function* ({ cursor, limit }) {
-    const sql = yield* SqlClient.SqlClient
-    const after = cursor === undefined ? 0 : Number(cursor)
-    const [window] = yield* sql<{ readonly last: number | null; readonly keys: number }>`
-      SELECT max(rowid) AS last, count(*) AS keys FROM (
-        SELECT rowid FROM chat_idempotency_keys WHERE rowid > ${after} ORDER BY rowid LIMIT ${limit})`
-    const last = window?.last ?? undefined
-    if (last === undefined) return { converted: 0, next: undefined }
-    const released = yield* sql<{ readonly rowid: number }>`
-      UPDATE chat_idempotency_keys SET message_json = NULL
-      WHERE rowid > ${after} AND rowid <= ${last} AND message_json IS NOT NULL
-        AND EXISTS (SELECT 1 FROM session_messages AS transcript
-          WHERE transcript.session_id = chat_idempotency_keys.session_id
-            AND transcript.message_id = chat_idempotency_keys.message_id)
-      RETURNING rowid`
-    return {
-      converted: released.length,
-      next: (window?.keys ?? 0) < limit ? undefined : String(last)
-    }
-  }),
-  remaining: Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient
-    const [state] = yield* sql<{
-      readonly cursor: string | null
-      readonly finished_at: string | null
-    }>`
-      SELECT cursor, finished_at FROM data_backfills WHERE name = ${KEY_MESSAGE_COPIES_BACKFILL}`
-    if (state?.finished_at != null) return 0
-    const [row] = yield* sql<{ readonly top: number | null }>`
-      SELECT max(rowid) AS top FROM chat_idempotency_keys`
-    return Math.max(0, (row?.top ?? 0) - Number(state?.cursor ?? 0))
   })
 }
 
@@ -371,8 +259,6 @@ const handoffRoleBackfill: Backfill = {
 }
 
 export const backfills: ReadonlyArray<AnyBackfill> = checkBackfills([
-  keyMessageCopiesBackfill,
-  slimToolResultsBackfill,
   messageAuthorsBackfill,
   taskTextQuestionIdsBackfill,
   storedRefFormsBackfill,
