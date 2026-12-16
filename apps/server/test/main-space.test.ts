@@ -144,12 +144,12 @@ it("triage files a chat from Main into another Space and undo brings it back to 
       const offered: Array<unknown> = []
       const dependencies = {
         completion: {
-          run: <S extends Schema.ConstraintDecoder<unknown>>(request: {
+          runTool: <S extends Schema.ConstraintDecoder<unknown>>(request: {
             readonly user: string
-            readonly output: S
+            readonly result: { readonly schema: S }
           }) => {
             offered.push(JSON.parse(request.user).spaces)
-            return Schema.decodeUnknownEffect(request.output)({
+            return Schema.decodeUnknownEffect(request.result.schema)({
               decision: "move",
               target: { space_ref: work.space_ref, title: "Work" },
               new_title: null,
@@ -264,7 +264,7 @@ it("triage and storage cleanup leave Main's own conversation alone; other Main c
       expect(protections.get(bound)).toContain("space_owned")
       expect(protections.get(other.sessionId)).not.toContain("space_owned")
       const triage = makeSessionTriage({
-        completion: { run: () => Effect.die("triage must not run") },
+        completion: { runTool: () => Effect.die("triage must not run") },
         sessions: queries,
         spaces: yield* SpaceStore,
         wiki: { ensureSpacePage: () => Effect.die("no Memory in this test") },
