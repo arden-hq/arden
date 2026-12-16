@@ -355,8 +355,27 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
     )
   })
 
-  it("returns the single-pass compaction summary without a second rewrite pass", async () => {
-    const model = recordingProvider(["a".repeat(12_000)])
+  it("accepts 1.25x target in one call, and rewrites only the draft at low effort above 2x without throwing", async () => {
+    const modest = recordingProvider(["d".repeat(12_000)])
+    expect(
+      await summarizeContext({
+        provider: modest.provider,
+        model: "m",
+        reasoningEffort: "medium",
+        declaredEfforts: ["low", "medium", "high"],
+        sessionRef: "chat-1",
+        sourceText: "u".repeat(200_000),
+        contextWindow: 1_000_000,
+        summaryTargetTokens: 3_200,
+        outputCap: 65_536,
+        replacedBytes: 200_000,
+        onResponse: () => undefined
+      })
+    ).toHaveLength(12_000)
+    expect(modest.requests).toHaveLength(1)
+
+    const transcriptMarker = "UNIQUE_TRANSCRIPT_PAYLOAD_DO_NOT_REPLAY"
+    const model = recordingProvider(["a".repeat(12_000), "b".repeat(10_500)])
     expect(
       await summarizeContext({
         provider: model.provider,
@@ -365,14 +384,22 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
         declaredEfforts: ["low", "medium", "high"],
         sessionRef: "chat-1",
         sourceSessionRef: "fork-parent-1",
-        sourceText: "user: hello\n\nassistant: hi",
+        sourceText: `user: ${transcriptMarker}\n\nassistant: hi`,
         contextWindow: 32_000,
         summaryTargetTokens: 1_500,
         outputCap: undefined,
+        replacedBytes: 100_000,
         onResponse: () => undefined
       })
-    ).toBe("a".repeat(12_000))
-    expect(model.requests).toHaveLength(1)
+    ).toBe("b".repeat(10_500))
+    expect(model.requests).toHaveLength(2)
+    expect(model.requests[1]?.reasoningEffort).toBe("low")
+    const rewritePayload = model.requests[1]?.messages
+      .map((m) => String(m.content ?? ""))
+      .join("\n")
+    expect(rewritePayload).toContain("[DRAFT HANDOFF TO TIGHTEN]")
+    expect(rewritePayload).toContain("fork-parent-1")
+    expect(rewritePayload).not.toContain(transcriptMarker)
   })
 
   it("gates cold fallback on warm LENGTH: fails fast at low effort, retries at low from high", async () => {

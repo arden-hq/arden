@@ -32,6 +32,7 @@ import type { AgentOutputOptions } from "./support.js"
 interface AgentLimits {
   readonly maxIterations?: number
   readonly maxToolCalls?: number
+  readonly maxNoProgressSteps: number
 }
 
 export interface AgentConfigInput extends Partial<AgentLimits> {
@@ -110,9 +111,14 @@ const validateConfig = (input: AgentConfigInput): AgentConfig => {
   }
   if (typeof input.model !== "string" || input.model.length === 0) fail("model")
   if (input.maxOutputTokens !== undefined && !posInt(input.maxOutputTokens)) fail("maxOutputTokens")
-  if (!nonNegInt(input.maxIterations) || !nonNegInt(input.maxToolCalls)) {
+  const maxNoProgressSteps = input.maxNoProgressSteps ?? 0
+  if (
+    !nonNegInt(input.maxIterations) ||
+    !nonNegInt(input.maxToolCalls) ||
+    !nonNegInt(maxNoProgressSteps)
+  ) {
     throw new InvalidAgentConfigError(
-      "iteration and tool-call limits must be non-negative integers"
+      "iteration, tool-call, and no-progress limits must be non-negative integers"
     )
   }
   const toolChoice = input.toolChoice ?? ToolChoice.AUTO
@@ -129,6 +135,7 @@ const validateConfig = (input: AgentConfigInput): AgentConfig => {
     ...(input.maxOutputTokens === undefined ? {} : { maxOutputTokens: input.maxOutputTokens }),
     ...(input.maxIterations === undefined ? {} : { maxIterations: input.maxIterations }),
     ...(input.maxToolCalls === undefined ? {} : { maxToolCalls: input.maxToolCalls }),
+    maxNoProgressSteps,
     toolChoice,
     maxToolConcurrency,
     backgroundGraceMs,

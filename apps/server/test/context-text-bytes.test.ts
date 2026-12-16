@@ -13,6 +13,7 @@ import { Effect, Layer } from "effect"
 import { describe, expect, it } from "vitest"
 import { DATA_LOCATION, ServerConfig, type ServerConfigShape } from "../src/config/service.js"
 import { ALL_TOOLS_PROFILE } from "../src/tools/tool-profile.js"
+import { TIME_SINCE_LAST_MESSAGE_CONTEXT } from "../src/context/idle-gap.js"
 import {
   defaultCompactionSummaryTargetTokens,
   estimateHistoryTokens,
@@ -204,7 +205,7 @@ const makeDepsLayer = (options: {
   )
 
 describe("I-06 Fix 4: messageTextBytes excludes opaque blobs across planning and shrink checks", () => {
-  it("measures only text, context, media placeholders, and tool call payloads", () => {
+  it("measures only text, non-idle context, media placeholders, and tool call payloads", () => {
     const bare = storedMessage("m-1", ROLE.assistant, "hello world", {
       tool_calls: [
         {
@@ -243,6 +244,11 @@ describe("I-06 Fix 4: messageTextBytes excludes opaque blobs across planning and
 
     const multimodal = storedMessage("m-2", ROLE.user, [
       { type: CONTENT_BLOCK_TYPE.text, text: "Look at this" },
+      {
+        type: CONTENT_BLOCK_TYPE.context,
+        content_type: TIME_SINCE_LAST_MESSAGE_CONTEXT,
+        content: "2 hours ago"
+      },
       { type: CONTENT_BLOCK_TYPE.context, content_type: "attachment_note", content: "photo.png" },
       { type: CONTENT_BLOCK_TYPE.image, media_type: "image/png", data: "A".repeat(200_000) },
       { type: CONTENT_BLOCK_TYPE.audio, media_type: "audio/mp3", data: "B".repeat(200_000) }

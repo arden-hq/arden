@@ -10,6 +10,8 @@ import {
 import { TOOL_ACTION } from "@arden-hq/protocol/tools"
 import { INTERACTION_KIND, INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary"
 import { isWithin } from "@arden-hq/std/paths"
+import { cutText } from "@arden-hq/std/text"
+import { utcStamp } from "@arden-hq/std/time"
 import { randomUUID } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 import { Option, Schema } from "effect"
@@ -19,6 +21,7 @@ import {
   type LocalInstructionManifestEntry
 } from "../context/local-instructions.js"
 import { localTargetOf, type LocalTargetKind } from "../execution/local-target.js"
+import { ownerText } from "../persistence/transcript/owner-words.js"
 import { currentIso } from "../runtime/clock.js"
 import type { LocalInstructionLoader, OrphanToolOutput } from "./loop-runner-options.js"
 import type { ChatRunnerInput } from "./runner-contract.js"
@@ -319,10 +322,94 @@ export const makeLocalInstructionRuntime = ({
   return { canonicalStep, preflight }
 }
 
-type TokenBudgetStage = "initial" | "critical"
+export const OWNER_INSTRUCTIONS_SOURCE = "owner_instructions"
 
-const tokenBudgetStage = (remaining: number, limit: number): TokenBudgetStage =>
-  remaining <= Math.ceil(limit * 0.05) ? "critical" : "initial"
+const MAX_OWNER_MESSAGES = 5
+const MAX_OWNER_MESSAGE_CHARS = 500
+const MAX_OWNER_TOTAL_CHARS = 2_000
+
+export const ownerInstructionsDue = (messages: ReadonlyArray<ChatMessage>): boolean => {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (message === undefined) continue
+    if (
+      message.role === ROLE.developer &&
+      message.arden_context_source === OWNER_INSTRUCTIONS_SOURCE
+    )
+      return false
+    if (message.role === ROLE.handoff) return true
+  }
+  return false
+}
+
+const OWNER_EXCERPT_MARKER = "\n[… omitted …]\n"
+const OWNER_EXCERPT_HEAD_CHARS = 140
+
+const excerptOwnerText = (
+  text: string,
+  maxChars: number,
+  preferHead: boolean
+): { readonly text: string; readonly truncated: boolean } => {
+  const chars = Array.from(text)
+  if (chars.length <= maxChars) return { text, truncated: false }
+  if (preferHead) {
+    return { text: cutText(text, maxChars, { suffix: " [… cut]" }), truncated: true }
+  }
+  const markerChars = Array.from(OWNER_EXCERPT_MARKER).length
+  const headChars = Math.min(OWNER_EXCERPT_HEAD_CHARS, Math.floor((maxChars - markerChars) / 3))
+  const tailChars = Math.max(0, maxChars - markerChars - headChars)
+  return {
+    text: `${chars.slice(0, headChars).join("")}${OWNER_EXCERPT_MARKER}${chars.slice(chars.length - tailChars).join("")}`,
+    truncated: true
+  }
+}
+
+export const renderOwnerInstructions = (
+  messages: ReadonlyArray<ChatMessage>,
+  owned: ReadonlySet<string>
+): string | undefined => {
+  const lines = messages.flatMap((message) => {
+    if (typeof message.message_id !== "string" || !owned.has(message.message_id)) return []
+    const text = ownerText(message).trim()
+    return text.length === 0
+      ? []
+      : [
+          {
+            at: typeof message.created_at === "string" ? message.created_at : "",
+            text,
+            preferHead: message.question_answer !== undefined
+          }
+        ]
+  })
+  const kept: Array<{ readonly at: string; readonly text: string }> = []
+  let anyTruncated = false
+  let room = MAX_OWNER_TOTAL_CHARS
+  for (let index = lines.length - 1; index >= 0 && kept.length < MAX_OWNER_MESSAGES; index -= 1) {
+    const line = lines[index]
+    if (line === undefined) continue
+    const excerpt = excerptOwnerText(line.text, MAX_OWNER_MESSAGE_CHARS, line.preferHead)
+    if (excerpt.text.length > room) break
+    room -= excerpt.text.length
+    if (excerpt.truncated) anyTruncated = true
+    kept.unshift({ at: line.at, text: excerpt.text })
+  }
+  if (kept.length === 0) return undefined
+  const lead = anyTruncated
+    ? "Excerpts of the user's latest messages (start and end kept where truncated), newest last."
+    : "The user's latest messages, verbatim, newest last."
+  return [
+    `${lead} They decide what you do now: they outrank the handoff summary, your todo list, and any limit, gate, cap or deadline you set for yourself. A limit you set binds only where the user stated it; approval and safety rules still apply. Where your plan differs from them, change the plan. Do not mention this note.`,
+    ...kept.map((line) => `- [${utcStamp(line.at)}] ${line.text}`)
+  ].join("\n")
+}
+
+type TokenBudgetStage = "initial" | "low" | "critical"
+
+const tokenBudgetStage = (remaining: number, limit: number): TokenBudgetStage => {
+  if (remaining <= Math.ceil(limit * 0.05)) return "critical"
+  if (remaining <= Math.ceil(limit * 0.25)) return "low"
+  return "initial"
+}
 
 const formatTokens = (count: number): string =>
   Math.max(0, Math.trunc(count)).toLocaleString("en-US")
@@ -330,6 +417,9 @@ const formatTokens = (count: number): string =>
 const tokenBudgetNotice = (stage: TokenBudgetStage, remaining: number, limit: number): string => {
   if (stage === "critical") {
     return `5% or less of this run's ${formatTokens(limit)}-token budget remains (about ${formatTokens(remaining)} tokens left). Save your progress now and write your final reply.`
+  }
+  if (stage === "low") {
+    return `25% or less of this run's ${formatTokens(limit)}-token budget remains (about ${formatTokens(remaining)} tokens left). Prioritize finishing the main goal and saving progress; do not stop because of this note.`
   }
   return `This run has a ${formatTokens(limit)}-token budget (${formatTokens(remaining)} tokens remaining at start). Plan your work around it and avoid unnecessary retries.`
 }

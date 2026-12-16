@@ -16,13 +16,19 @@ import { makeGoogleInteractionsProvider } from "@arden-hq/loop/providers/google-
 import { APPROVAL_MODE } from "@arden-hq/protocol/permissions"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
-import { DEVELOPER_CONTEXT_SOURCE } from "../src/chat/local-instruction-runtime.js"
+import {
+  DEVELOPER_CONTEXT_SOURCE,
+  OWNER_INSTRUCTIONS_SOURCE,
+  ownerInstructionsDue
+} from "../src/chat/local-instruction-runtime.js"
 import { makeLoopChatRunner } from "../src/chat/loop-runner.js"
 import { LOOP_COMPACTION_RESULT } from "../src/chat/loop-runner-options.js"
 import type { ChatRunnerInput, ChatRunnerMessage } from "../src/chat/runner-contract.js"
 import type { GlobalInstructionSnapshot } from "../src/context/global-instructions.js"
 import type { LocalInstructionManifestEntry } from "../src/context/local-instructions.js"
+import { TIME_SINCE_LAST_MESSAGE_CONTEXT } from "../src/context/idle-gap.js"
 import { RUNTIME_SECTION, SECTION_LIFETIME } from "../src/context/runtime-update.js"
+import { TODO_REMINDER_SOURCE, todoReminderDue } from "../src/context/todo-reminder.js"
 import { COMPACTION_KIND } from "../src/persistence/transcript/model.js"
 
 const emptyToolset: Toolset = {
@@ -205,7 +211,9 @@ describe("2-phase loop pipeline", () => {
         ],
         endNote: undefined
       }),
-      localTime: () => `2026-11-26T12:0${timeTick++}:00Z`
+      localTime: () => `2026-11-26T12:0${timeTick++}:00Z`,
+      todoReminder: async () => "Open todo item: finish check",
+      ownerWords: async ({ messageIds }) => new Set(messageIds)
     })
 
     const initialHistory: ReadonlyArray<ChatRunnerMessage> = [
@@ -247,7 +255,9 @@ describe("2-phase loop pipeline", () => {
     expect(step0Sources).toEqual([
       DEVELOPER_CONTEXT_SOURCE.localInstructions,
       "runtime",
-      DEVELOPER_CONTEXT_SOURCE.localTime
+      DEVELOPER_CONTEXT_SOURCE.localTime,
+      TODO_REMINDER_SOURCE,
+      OWNER_INSTRUCTIONS_SOURCE
     ])
 
     const step2Sources = (requests[2]?.messages ?? [])
@@ -257,7 +267,9 @@ describe("2-phase loop pipeline", () => {
       DEVELOPER_CONTEXT_SOURCE.localInstructions,
       "runtime",
       DEVELOPER_CONTEXT_SOURCE.stepLimit,
-      DEVELOPER_CONTEXT_SOURCE.localTime
+      DEVELOPER_CONTEXT_SOURCE.localTime,
+      TODO_REMINDER_SOURCE,
+      OWNER_INSTRUCTIONS_SOURCE
     ])
     expect(requests[2]?.toolChoice).toBe(ToolChoice.NONE)
     expect(result.messages[0]).toEqual({ role: ROLE.system, content: "System prompt." })
@@ -302,7 +314,7 @@ describe("2-phase loop pipeline", () => {
         content: [
           {
             type: "context",
-            content_type: "session_context",
+            content_type: TIME_SINCE_LAST_MESSAGE_CONTEXT,
             content: "2 hours"
           },
           { type: "text", text: "Earlier question" }
@@ -370,7 +382,7 @@ describe("2-phase loop pipeline", () => {
     const sent = requests[0]?.messages ?? []
     const sentOldUser = sent.find((m) => m.message_id === "u-old")
     expect(Array.isArray(sentOldUser?.content)).toBe(true)
-    expect(JSON.stringify(sentOldUser?.content)).toContain("session_context")
+    expect(JSON.stringify(sentOldUser?.content)).toContain(TIME_SINCE_LAST_MESSAGE_CONTEXT)
 
     const sentOldAssistant = sent.find((m) => m.message_id === "a-old")
     expect(sentOldAssistant?.content).toBe(answerBlockMarkdown)
@@ -383,7 +395,7 @@ describe("2-phase loop pipeline", () => {
 
     const verifyCanonical = (messages: ReadonlyArray<ChatMessage>) => {
       const oldUser = messages.find((m) => m.message_id === "u-old")
-      expect(JSON.stringify(oldUser?.content)).toContain("session_context")
+      expect(JSON.stringify(oldUser?.content)).toContain(TIME_SINCE_LAST_MESSAGE_CONTEXT)
 
       const oldAssistant = messages.find((m) => m.message_id === "a-old")
       expect(oldAssistant?.content).toBe(answerBlockMarkdown)
@@ -887,10 +899,44 @@ describe("2-phase loop pipeline", () => {
       )
     expect(tokenNotices(requests[0])).toHaveLength(1)
     expect(tokenNotices(requests[1])).toHaveLength(1)
-    expect(tokenNotices(requests[2])).toHaveLength(1)
-    expect(tokenNotices(requests[3])).toHaveLength(2)
+    expect(tokenNotices(requests[2])).toHaveLength(2)
+    expect(tokenNotices(requests[3])).toHaveLength(3)
     expect(String(tokenNotices(requests[3]).at(-1)?.content)).toContain("5% or less")
     expect(timeNotices(requests[3])).toHaveLength(1)
     expect(timeTick).toBe(1)
+  })
+
+  it("does not re-inject todo or owner reminders mid-run after many turns, only after handoff compaction", () => {
+    const twelveTurns: ReadonlyArray<ChatRunnerMessage> = [
+      { role: ROLE.user, message_id: "u-1", content: "Do the work." },
+      {
+        role: ROLE.developer,
+        content: "Todo reminder",
+        arden_context_source: TODO_REMINDER_SOURCE
+      },
+      {
+        role: ROLE.developer,
+        content: "Owner instructions",
+        arden_context_source: OWNER_INSTRUCTIONS_SOURCE
+      },
+      ...Array.from({ length: 12 }, (_, index) => ({
+        role: ROLE.assistant,
+        content: `Step ${index + 1}`
+      }))
+    ]
+    expect(todoReminderDue(twelveTurns)).toBe(false)
+    expect(ownerInstructionsDue(twelveTurns)).toBe(false)
+
+    const afterHandoff: ReadonlyArray<ChatRunnerMessage> = [
+      ...twelveTurns,
+      {
+        role: ROLE.handoff,
+        message_id: "handoff-1",
+        compaction: { kind: COMPACTION_KIND.sessionHandoff },
+        content: "Summary"
+      }
+    ]
+    expect(todoReminderDue(afterHandoff)).toBe(true)
+    expect(ownerInstructionsDue(afterHandoff)).toBe(true)
   })
 })

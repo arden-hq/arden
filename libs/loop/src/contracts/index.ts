@@ -659,6 +659,7 @@ export const StopReason = {
   END_TURN: "end_turn",
   MAX_ITERATIONS: "max_iterations",
   MAX_TOOL_CALLS: "max_tool_calls",
+  NO_PROGRESS: "no_progress",
   MAX_OUTPUT_LENGTH: "max_output_length",
   CANCELLED: "cancelled",
   PAUSED: "paused"

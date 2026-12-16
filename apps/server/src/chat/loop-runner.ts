@@ -42,6 +42,7 @@ import {
   runtimeUpdate,
   type RuntimeContext
 } from "../context/runtime-update.js"
+import { TODO_REMINDER_SOURCE, todoReminderDue } from "../context/todo-reminder.js"
 import { persistToolCallHost } from "../execution/tool-call-presentation.js"
 import { ToolEffectSchema } from "../execution/tool-effect.js"
 import { chatStepOutputLimit, outputLimitDelivery } from "../models/side-call.js"
@@ -52,11 +53,14 @@ import { currentIso, currentMillis } from "../runtime/clock.js"
 import { SKILL_CREATE_TOOL_NAME, SKILL_UPDATE_TOOL_NAME } from "../skills/guard.js"
 import {
   DEVELOPER_CONTEXT_SOURCE,
+  OWNER_INSTRUCTIONS_SOURCE,
   developerContextBody,
   developerContextUpdate,
   makeLocalInstructionRuntime,
   makeLocalTimeStep,
   makeTokenBudgetStep,
+  ownerInstructionsDue,
+  renderOwnerInstructions,
   repairOrphanToolOutputs
 } from "./local-instruction-runtime.js"
 import { answerFixInHistory } from "./loop-events.js"
@@ -342,15 +346,20 @@ const makeStepLimitStep =
   (context) => {
     const remaining = maxSteps - context.step
     const saveThreshold = Math.ceil(maxSteps * 0.05)
-    let isFinal = false
+    const planThreshold = Math.ceil(maxSteps * 0.25)
+    let stage: "far" | "plan" | "save" | "final" = "far"
     let note = ""
     if (remaining <= 1) {
-      isFinal = true
+      stage = "final"
       note = explicitMessaging
         ? `This is the last step of this run's ${maxSteps}-step limit. Only \`${SEND_MESSAGE_TOOL_NAME}\` is available on this step. Call \`${SEND_MESSAGE_TOOL_NAME}\` with \`end_turn: true\` now: what is done, what is left, where your work is saved.`
         : `This is the last step of this run's ${maxSteps}-step limit. Tools are off for this step. Write your final reply now: what is done, what is left, where your work is saved.`
     } else if (remaining <= saveThreshold) {
+      stage = "save"
       note = `${saveThreshold} or fewer steps remain of this run's ${maxSteps}-step limit. Save your progress now (files, Task notes), then write your report.`
+    } else if (remaining <= planThreshold) {
+      stage = "plan"
+      note = `About ${planThreshold} steps remain of this run's ${maxSteps}-step limit. Continue the task: keep to the main goal, save progress as you go, and plan how to finish. Do not stop because of this note.`
     }
     const update = developerContextUpdate({
       messages: context.messages,
@@ -358,7 +367,66 @@ const makeStepLimitStep =
       source: DEVELOPER_CONTEXT_SOURCE.stepLimit,
       content: note
     })
-    return isFinal && !explicitMessaging ? { ...update, toolChoice: ToolChoice.NONE } : update
+    return stage === "final" && !explicitMessaging
+      ? { ...update, toolChoice: ToolChoice.NONE }
+      : update
+  }
+
+const makeTodoReminderStep =
+  (
+    load: NonNullable<LoopChatRunnerOptions["todoReminder"]>,
+    input: ChatRunnerInput
+  ): CanonicalHistoryStep =>
+  async (context) => {
+    if (!todoReminderDue(context.messages)) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+    const reminder = await load({ sessionId: input.sessionId, signal: input.signal })
+    if (reminder === undefined) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+    return {
+      kind: CANONICAL_HISTORY_RESULT.append,
+      messages: [
+        {
+          role: ROLE.developer,
+          message_id: `${input.runId}:context:${TODO_REMINDER_SOURCE}:${randomUUID()}`,
+          created_at: currentIso(),
+          turn_id: input.turnId,
+          arden_context_source: TODO_REMINDER_SOURCE,
+          content: reminder
+        }
+      ]
+    }
+  }
+
+const makeOwnerInstructionsStep =
+  (
+    load: NonNullable<LoopChatRunnerOptions["ownerWords"]>,
+    input: ChatRunnerInput
+  ): CanonicalHistoryStep =>
+  async (context) => {
+    if (!ownerInstructionsDue(context.messages)) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+    const owned = await load({
+      sessionId: input.sessionId,
+      messageIds: context.messages.flatMap((message) =>
+        message.role === ROLE.user && typeof message.message_id === "string"
+          ? [message.message_id]
+          : []
+      ),
+      signal: input.signal
+    })
+    const recital = renderOwnerInstructions(context.messages, owned)
+    if (recital === undefined) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+    return {
+      kind: CANONICAL_HISTORY_RESULT.append,
+      messages: [
+        {
+          role: ROLE.developer,
+          message_id: `${input.runId}:context:${OWNER_INSTRUCTIONS_SOURCE}:${randomUUID()}`,
+          created_at: currentIso(),
+          turn_id: input.turnId,
+          arden_context_source: OWNER_INSTRUCTIONS_SOURCE,
+          content: recital
+        }
+      ]
+    }
   }
 
 const NO_RUNTIME_CONTEXT: RuntimeContext = { sections: [], endNote: undefined }
@@ -609,6 +677,8 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
     const openSession = provider.openSession
     const compact = config.compact
     const localTime = config.localTime
+    const todoReminder = config.todoReminder
+    const ownerWords = config.ownerWords
     const maxSteps = config.config?.maxIterations
     const tokenBudgetStep = makeTokenBudgetStep(input, initialBudget)
     const preloadTools = await config.preloadTools?.({
@@ -699,6 +769,8 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
             : [makeStepLimitStep(input, maxSteps, explicitMessaging)]),
           tokenBudgetStep,
           ...(localTime === undefined ? [] : [makeLocalTimeStep(localTime, input)]),
+          ...(todoReminder === undefined ? [] : [makeTodoReminderStep(todoReminder, input)]),
+          ...(ownerWords === undefined ? [] : [makeOwnerInstructionsStep(ownerWords, input)]),
           ...(config.config?.prepareCanonicalHistory ?? [])
         ],
         projectModelRequest: [
@@ -822,6 +894,11 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
                       return `Your plain text is private and was not shown to the user. Call \`${SEND_MESSAGE_TOOL_NAME}\` with your reply (set \`end_turn: true\` if you are done), or call \`no_reply\` if no reply is needed.`
                     }
                     return undefined
+                  }
+                  if (text.length === 0) {
+                    return needsReply
+                      ? "Your previous message had no final answer. Respond directly using the results you already have. Do not repeat completed actions."
+                      : undefined
                   }
                   return answerBlockCorrection(text, (callId) =>
                     seenToolResult(seenMessages, callId)

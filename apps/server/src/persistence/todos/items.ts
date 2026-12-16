@@ -7,7 +7,8 @@ import {
   type TodoOverrideItemInput
 } from "@arden-hq/protocol/sessions/todos"
 
-const isOpenTodo = (item: Pick<TodoListItem, "status">): boolean => OPEN_STATUSES[item.status]
+export const isOpenTodo = (item: Pick<TodoListItem, "status">): boolean =>
+  OPEN_STATUSES[item.status]
 
 const OPEN_STATUSES: Record<TodoStatus, boolean> = {
   pending: true,
@@ -36,7 +37,7 @@ export const assignTodoIds = ({
   })
 }
 
-const statedReason = (item: TodoListItem): ReadonlyArray<string> =>
+export const statedReason = (item: TodoListItem): ReadonlyArray<string> =>
   item.status === TODO_STATUS.cancelled && item.reason.kind === TODO_REASON.stated
     ? [item.reason.text]
     : []

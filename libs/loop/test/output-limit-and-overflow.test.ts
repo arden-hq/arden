@@ -68,8 +68,27 @@ const overflowingOnce = (): {
 }
 
 describe("a reply cut off at the output limit", () => {
-  it("stops immediately with max_output_length and keeps the partial reply", async () => {
-    const model = scriptedProvider([[response("part one", "length")]])
+  it("continues the run with the partial reply kept and ends on the next full reply", async () => {
+    const model = scriptedProvider([[response("part one", "length")], [response("part two")]])
+    const agent = makeAgent(
+      { model: "test-model" },
+      { provider: model.shape, toolset: emptyToolset }
+    )
+
+    const result = await agent.run([{ role: ROLE.user, content: "write a lot" }])
+
+    expect(result.stop_reason).toBe("end_turn")
+    expect(result.text).toBe("part two")
+    expect(model.requests).toHaveLength(2)
+    expect(contents(model.requests[1])).toContain("part one")
+  })
+
+  it("stops with max_output_length after two continuations in a row", async () => {
+    const model = scriptedProvider([
+      [response("one", "length")],
+      [response("two", "length")],
+      [response("three", "length")]
+    ])
     const agent = makeAgent(
       { model: "test-model" },
       { provider: model.shape, toolset: emptyToolset }
@@ -78,15 +97,15 @@ describe("a reply cut off at the output limit", () => {
     const result = await agent.run([{ role: ROLE.user, content: "write a lot" }])
 
     expect(result.stop_reason).toBe("max_output_length")
-    expect(result.text).toBe("part one")
-    expect(model.requests).toHaveLength(1)
+    expect(result.text).toBe("three")
+    expect(model.requests).toHaveLength(3)
   })
 
-  it("denies undispatched tool calls and stops with max_output_length", async () => {
-    const cutCall = {
-      ...response("checking", "length"),
+  it("counts cut-offs in a row, so a full reply in between starts the count again", async () => {
+    const toolReply = {
+      ...response("checking"),
       message: {
-        ...response("checking", "length").message,
+        ...response("checking").message,
         tool_calls: [
           {
             id: "c1",
@@ -94,20 +113,26 @@ describe("a reply cut off at the output limit", () => {
             function: { name: "weather", arguments: "{}" }
           }
         ]
-      }
+      },
+      finish_reason: "tool_calls" as const
     }
-    const model = scriptedProvider([[cutCall]])
+    const model = scriptedProvider([
+      [response("a", "length")],
+      [response("b", "length")],
+      [toolReply],
+      [response("c", "length")],
+      [response("d", "length")],
+      [response("fin")]
+    ])
     const agent = makeAgent(
       { model: "test-model" },
       { provider: model.shape, toolset: weatherToolset }
     )
 
-    const result = await agent.run([{ role: ROLE.user, content: "check weather" }])
+    const result = await agent.run([{ role: ROLE.user, content: "write a lot" }])
 
-    expect(result.stop_reason).toBe("max_output_length")
-    expect(result.text).toBe("checking")
-    expect(model.requests).toHaveLength(1)
-    expect(result.messages.some((m) => m.role === ROLE.tool && m.tool_call_id === "c1")).toBe(true)
+    expect(result.stop_reason).toBe("end_turn")
+    expect(result.text).toBe("fin")
   })
 })
 
@@ -305,11 +330,9 @@ describe("a call the output limit cut off after it was announced", () => {
       { provider, toolset: weatherToolset }
     ).stream([{ role: ROLE.user, content: "Weather?" }])
     let text: string | undefined
-    let stopReason: string | undefined
     for await (const event of stream) {
       if (!("_tag" in event)) {
         text = event.text
-        stopReason = event.stop_reason
         continue
       }
       if (event._tag === "ToolInputStarted") started.push(event.tool_id)
@@ -325,7 +348,6 @@ describe("a call the output limit cut off after it was announced", () => {
     return {
       resets,
       unsettled: started.filter((id) => !settled.has(id)),
-      stop_reason: stopReason,
       text
     }
   }
@@ -380,7 +402,8 @@ describe("a call the output limit cut off after it was announced", () => {
             }),
             chunk({}, "length"),
             "[DONE]"
-          ])
+          ]),
+          sse([chunk({ content: "Sunny." }), chunk({}, "stop"), "[DONE]"])
         ])
       })
     )
@@ -424,6 +447,22 @@ describe("a call the output limit cut off after it was announced", () => {
                 incomplete_details: { reason: "max_output_tokens" }
               }
             }
+          ]),
+          sse([
+            {
+              type: "response.completed",
+              response: {
+                id: "r2",
+                output: [
+                  {
+                    id: "m",
+                    type: "message",
+                    role: ROLE.assistant,
+                    content: [{ type: "output_text", text: "Sunny." }]
+                  }
+                ]
+              }
+            }
           ])
         ])
       })
@@ -431,8 +470,7 @@ describe("a call the output limit cut off after it was announced", () => {
     const expected = {
       resets: [{ message_ids: [], tool_call_ids: ["cut"] }],
       unsettled: [],
-      stop_reason: "max_output_length",
-      text: ""
+      text: "Sunny."
     }
     expect(chatCompletions).toEqual(expected)
     expect(responses).toEqual(expected)

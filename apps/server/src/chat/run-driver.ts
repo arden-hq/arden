@@ -836,60 +836,11 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
       ? deliveredRunText(messages, { skipMessageIds: priorTurnIds })
       : ""
     const terminalText = explicitMessaging ? delivered : result.text
-    const silentToolCompleted = completedSilentTurnTool(messages, { skipMessageIds: priorTurnIds })
-    if (
-      explicitMessaging &&
-      result.stop_reason === StopReason.MAX_OUTPUT_LENGTH &&
-      delivered.length === 0
-    ) {
-      yield* whileRunActive(
-        host,
-        input,
-        store
-          .checkpoint({
-            runId: input.runId,
-            messages,
-            ...(input.eventSequence.value === undefined
-              ? {}
-              : { eventSequence: input.eventSequence.value })
-          })
-          .pipe(Effect.mapError(mapWriteError))
-      )
-      return yield* runnerError(
-        input,
-        result.text.length > 0
-          ? result.text
-          : "Stopped at the model output limit before delivering a reply."
-      )
-    }
-    if (
-      !explicitMessaging &&
-      input.interactiveChat === true &&
-      result.stop_reason === StopReason.END_TURN &&
-      terminalText.trim().length === 0 &&
-      result.object === undefined &&
-      !silentToolCompleted
-    ) {
-      yield* whileRunActive(
-        host,
-        input,
-        store
-          .checkpoint({
-            runId: input.runId,
-            messages,
-            ...(input.eventSequence.value === undefined
-              ? {}
-              : { eventSequence: input.eventSequence.value })
-          })
-          .pipe(Effect.mapError(mapWriteError))
-      )
-      return yield* runnerError(input, "The model finished without returning a reply.")
-    }
     if (
       explicitMessaging &&
       result.stop_reason === StopReason.END_TURN &&
       delivered.length === 0 &&
-      !silentToolCompleted
+      !completedSilentTurnTool(messages, { skipMessageIds: priorTurnIds })
     ) {
       yield* Effect.logWarning(
         `Explicit-messaging run ended without ${SEND_MESSAGE_TOOL_NAME} or no_reply`,

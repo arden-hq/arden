@@ -33,6 +33,7 @@ import {
 } from "../persistence/transcript/model.js"
 import { ownerText } from "../persistence/transcript/owner-words.js"
 import { PROMPTS } from "../prompts/catalog.js"
+import { TIME_SINCE_LAST_MESSAGE_CONTEXT } from "./idle-gap.js"
 
 const HANDOFF_BYTES_PER_TOKEN = 3
 
@@ -64,7 +65,7 @@ export const COMPACTION_SUMMARY_FAILURE = {
 type CompactionSummaryFailureReason =
   (typeof COMPACTION_SUMMARY_FAILURE)[keyof typeof COMPACTION_SUMMARY_FAILURE]
 
-type CompactionAttemptMode = "cached" | "standalone"
+type CompactionAttemptMode = "cached" | "standalone" | "rewrite"
 
 class CompactionSummaryError extends Error {
   readonly reason: CompactionSummaryFailureReason
@@ -127,7 +128,8 @@ export interface SummarizeContextInput {
   readonly contextWindow: number
   readonly summaryTargetTokens: number
   readonly outputCap: number | undefined
-  readonly replacedBytes?: number
+  readonly replacedBytes?: number | undefined
+  readonly rewriteOversized?: boolean | undefined
   readonly signal?: AbortSignal
   readonly onResponse: (response: CompletionResponse) => void
   readonly cachedRequest?: ModelProviderRequest | undefined
@@ -143,10 +145,12 @@ const contentBlockParts = (
     if (!Predicate.isObject(block)) return []
     if (block.type === CONTENT_BLOCK_TYPE.text && typeof block.text === "string")
       return [{ text: block.text, bytes: Buffer.byteLength(block.text) }]
-    if (block.type === CONTENT_BLOCK_TYPE.context && typeof block.content === "string") {
-      if (block.name === "time_since_last_message") return []
+    if (
+      block.type === CONTENT_BLOCK_TYPE.context &&
+      block.content_type !== TIME_SINCE_LAST_MESSAGE_CONTEXT &&
+      typeof block.content === "string"
+    )
       return [{ text: block.content, bytes: Buffer.byteLength(block.content) }]
-    }
     if (block.type === CONTENT_BLOCK_TYPE.image)
       return [{ text: "[image omitted]", bytes: MEDIA_BLOCK_PLACEHOLDER_BYTES }]
     if (block.type === CONTENT_BLOCK_TYPE.audio)
@@ -668,11 +672,7 @@ export const summarizeContext = async (input: SummarizeContextInput): Promise<st
   )
   const targetBytes = targetTokens * HANDOFF_BYTES_PER_TOKEN
   const wrapperBytes = Buffer.byteLength(handoffContent({ ...input, summary: "" }))
-  const maxBytes =
-    input.replacedBytes === undefined
-      ? targetBytes
-      : Math.min(targetBytes, Math.max(wrapperBytes + 1, input.replacedBytes - 1))
-  const summaryTargetBytes = maxBytes - wrapperBytes
+  const summaryTargetBytes = targetBytes - wrapperBytes
   if (summaryTargetBytes <= 0)
     throw new Error("Compaction budget cannot fit its recovery reference")
   const coldEffort = capReasoningEffort({
@@ -732,25 +732,70 @@ export const summarizeContext = async (input: SummarizeContextInput): Promise<st
     return true
   }
 
-  if (!warmFits || input.cachedRequest === undefined)
-    return completeSummary(input, standalone, taskSuffix, standaloneRequestTokens, "standalone")
-  const cachedRequestTokens = compactionOutputLimit({
-    targetTokens,
-    contextWindow: input.contextWindow,
-    effort: input.reasoningEffort ?? undefined,
-    outputCap: input.outputCap,
-    availableWindow: warmAvailableWindow
-  })
+  const runInitial = async (): Promise<string> => {
+    if (!warmFits || input.cachedRequest === undefined)
+      return completeSummary(input, standalone, taskSuffix, standaloneRequestTokens, "standalone")
+    const cachedRequestTokens = compactionOutputLimit({
+      targetTokens,
+      contextWindow: input.contextWindow,
+      effort: input.reasoningEffort ?? undefined,
+      outputCap: input.outputCap,
+      availableWindow: warmAvailableWindow
+    })
+    try {
+      return await completeSummary(
+        input,
+        input.cachedRequest,
+        `${compactionSystem}\n\n${taskSuffix}`,
+        cachedRequestTokens,
+        "cached"
+      )
+    } catch (cause) {
+      if (!canFallbackToStandalone(cause)) throw cause
+      return completeSummary(input, standalone, taskSuffix, standaloneRequestTokens, "standalone")
+    }
+  }
+
+  const summary = await runInitial()
+
+  const wrappedBytes = Buffer.byteLength(handoffContent({ ...input, summary }))
+  const maxNextContextBytes =
+    Math.max(1, Math.floor(input.contextWindow / COMPACTION_WINDOW_DIVISOR)) *
+    HANDOFF_BYTES_PER_TOKEN
+  const softRewriteThreshold = Math.min(maxNextContextBytes, targetBytes * 2)
+  const failsShrink = input.replacedBytes !== undefined && wrappedBytes >= input.replacedBytes
+  const needsTighten =
+    input.rewriteOversized !== false && (wrappedBytes > softRewriteThreshold || failsShrink)
+  if (!needsTighten) return summary
+
+  const rewriteTargetBytes =
+    input.replacedBytes !== undefined && input.replacedBytes <= softRewriteThreshold
+      ? Math.max(1, input.replacedBytes - wrapperBytes - 1)
+      : summaryTargetBytes
+  const rewriteTargetWords = Math.max(1, Math.floor(rewriteTargetBytes / HANDOFF_BYTES_PER_WORD))
+  const sourceLineage =
+    input.sourceSessionRef === undefined
+      ? ""
+      : ` and source chat ${JSON.stringify(input.sourceSessionRef)}`
+  const rewriteInstruction = `The previous draft handoff was ${wrappedBytes} UTF-8 bytes, above the target budget. Rewrite only the draft above more concisely, targeting at most ${rewriteTargetWords} words. Keep active objective, constraints, user corrections, accepted decisions, open loops, and distinctive lookup hints for session_ref ${JSON.stringify(input.sessionRef)}${sourceLineage}. Return only the tightened handoff. Do not call tools.`
+  const draftRequest = makeTextOnlyRequest(
+    input.model,
+    compactionSystem,
+    `[DRAFT HANDOFF TO TIGHTEN]\n${summary}`,
+    coldEffort,
+    "Draft rewrite"
+  )
   try {
-    return await completeSummary(
+    const rewritten = await completeSummary(
       input,
-      input.cachedRequest,
-      `${compactionSystem}\n\n${taskSuffix}`,
-      cachedRequestTokens,
-      "cached"
+      draftRequest,
+      rewriteInstruction,
+      standaloneRequestTokens,
+      "rewrite"
     )
+    return Buffer.byteLength(rewritten) < Buffer.byteLength(summary) ? rewritten : summary
   } catch (cause) {
-    if (!canFallbackToStandalone(cause)) throw cause
-    return completeSummary(input, standalone, taskSuffix, standaloneRequestTokens, "standalone")
+    if (input.signal?.aborted === true) throw cause
+    return summary
   }
 }

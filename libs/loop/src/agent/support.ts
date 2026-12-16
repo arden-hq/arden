@@ -42,7 +42,7 @@ import {
 import { decodeMessages, normalizeToolResult } from "../internal/validate.js"
 import { CANCELLED_TOOL_RESULT, gateUnavailableCalls, parseToolCalls } from "../tools/dispatch.js"
 import type { JsonSchemaConverter } from "../tools/tool.js"
-import { carryLoadedTools, projectReplies, type HistoryBuffer } from "./history.js"
+import { carryLoadedTools, harnessNotice, projectReplies, type HistoryBuffer } from "./history.js"
 import type { StepView } from "./run.js"
 
 export const invoke = <A>(operation: string, body: () => A): A => {
@@ -301,6 +301,15 @@ export const turnEndingBatchRefusal = (
   return { rejection, refused, refusedRaw: rawCalls.filter((call) => refusedIds.has(call.id)) }
 }
 
+export const nextNoProgressCount = (
+  current: number,
+  completions: ReadonlyArray<ToolCompleted>
+): number =>
+  completions.length > 0 &&
+  completions.every((event) => event.is_error && event.retryable === false)
+    ? current + 1
+    : 0
+
 export const terminalCompletionText = (
   completions: ReadonlyArray<ToolCompleted>,
   metas: ReadonlyMap<string, ToolMeta>
@@ -367,6 +376,26 @@ export const appendCancelledResults = (
       : []
   )
   history.append(...denialMessages(open, CANCELLED_TOOL_RESULT))
+}
+
+export const maxOutputLimitContinuations = 2
+
+export const appendOutputLimitContinuation = (
+  history: Pick<HistoryBuffer, "append">,
+  calls: ReadonlyArray<ToolCall>
+): void => {
+  history.append(
+    ...denialMessages(
+      calls,
+      "Not run: the reply was cut off at the output token limit before this call was sent. " +
+        "Make the call again, with shorter arguments if it was long."
+    ),
+    harnessNotice(
+      "output_limit",
+      "Your last reply was cut off at the output token limit. Continue from where it stopped " +
+        "and do not repeat what you already wrote. Split the remaining work into smaller steps."
+    )
+  )
 }
 
 export const recoveredTerminalText = (

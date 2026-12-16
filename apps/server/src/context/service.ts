@@ -559,6 +559,7 @@ export const makeIdleCompactor = Effect.fn("ContextCompaction.makeIdleCompactor"
               summaryTargetTokens,
               outputCap,
               replacedBytes: messagesTextBytes(plan.source),
+              rewriteOversized: false,
               cachedRequest: {
                 ...cachedRequest,
                 messages: [
