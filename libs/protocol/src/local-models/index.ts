@@ -18,8 +18,5 @@ export const localModelsDecoders = {
 } as const
 
 export const localModelsRoutes = {
-  status: "/local-models",
-  install: (id: string): string => `/local-models/${encodeURIComponent(id)}/install`,
-  stop: (id: string): string => `/local-models/${encodeURIComponent(id)}/stop`,
-  remove: (id: string): string => `/local-models/${encodeURIComponent(id)}`
-} as const
+  status: "/local-models"
+}

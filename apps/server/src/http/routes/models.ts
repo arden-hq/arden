@@ -1,7 +1,5 @@
 import { LocalModelsStatusSchema } from "@arden-hq/protocol/effect/local-models"
 import {
-  chatEndpointCheckResponse,
-  ChatEndpointCheckResponseSchema,
   ChatEndpointDraftRequestSchema,
   ChatEndpointIdSchema,
   ChatEndpointSaveResponseSchema,
@@ -21,7 +19,7 @@ import {
   type ModelSettingsResponseSchema
 } from "@arden-hq/protocol/effect/models"
 import type { ModelCatalog as CatalogListing } from "@arden-hq/protocol/models"
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { LocalModels } from "../../local-models/service.js"
 import { ModelCatalog } from "../../models/catalog.js"
 import { ModelEndpoints, type ModelEndpointsError } from "../../models/endpoints/service.js"
@@ -29,7 +27,7 @@ import { ModelProviderService } from "../../models/provider.js"
 import { makeOpenAiApiTranscription } from "../../providers/openai-api/route.js"
 import { STORE_REASON } from "../../persistence/errors.js"
 import type { ModelSettingsSnapshot } from "../../persistence/models/store.js"
-import { conflict, internalError, notFound, serviceUnavailable, unprocessable } from "../errors.js"
+import { internalError, notFound, serviceUnavailable, unprocessable } from "../errors.js"
 import { defineRoutes } from "../route.js"
 
 type ModelSettingsWire = typeof ModelSettingsResponseSchema.Type
@@ -116,7 +114,6 @@ const endpointFailed = (error: ModelEndpointsError) => {
   }
 }
 
-const localModelParams = { id: Schema.NonEmptyString }
 const chatEndpointParams = { id: ChatEndpointIdSchema }
 
 export const modelRoutes = defineRoutes(
@@ -178,34 +175,6 @@ export const modelRoutes = defineRoutes(
     r.get("/local-models", { success: LocalModelsStatusSchema }, (_req, { localModels }) =>
       localModels.status()
     ),
-    r.post(
-      "/local-models/:id/install",
-      { success: LocalModelsStatusSchema, params: localModelParams },
-      ({ params }, { localModels }) =>
-        localModels
-          .install(params.id)
-          .pipe(Effect.catchTag("LocalModelNotFound", () => Effect.fail(notFound())))
-    ),
-    r.post(
-      "/local-models/:id/stop",
-      { success: LocalModelsStatusSchema, params: localModelParams },
-      ({ params }, { localModels }) =>
-        localModels
-          .stop(params.id)
-          .pipe(Effect.catchTag("LocalModelNotFound", () => Effect.fail(notFound())))
-    ),
-    r.delete(
-      "/local-models/:id",
-      { success: LocalModelsStatusSchema, params: localModelParams },
-      ({ params }, { localModels }) =>
-        localModels.remove(params.id).pipe(
-          Effect.catchTags({
-            LocalModelNotFound: () => Effect.fail(notFound()),
-            LocalModelInUse: () => Effect.fail(conflict()),
-            LocalModelsError: (error) => Effect.fail(internalError(error))
-          })
-        )
-    ),
     r.get("/model-endpoints", { success: ModelEndpointsResponseSchema }, (_req, { endpoints }) =>
       endpoints.list().pipe(Effect.map(modelEndpointsResponse), Effect.catch(endpointFailed))
     ),
@@ -215,14 +184,6 @@ export const modelRoutes = defineRoutes(
       ({ payload }, { endpoints, withChatDraft }) =>
         withChatDraft(payload, (draft) => endpoints.saveChat({ draft, editing: undefined })).pipe(
           Effect.map(chatEndpointSaveResponse)
-        )
-    ),
-    r.post(
-      "/model-endpoints/chat/check",
-      { success: ChatEndpointCheckResponseSchema, payload: ChatEndpointDraftRequestSchema },
-      ({ payload }, { endpoints, withChatDraft }) =>
-        withChatDraft(payload, (draft) => endpoints.checkChat({ draft, editing: undefined })).pipe(
-          Effect.map(chatEndpointCheckResponse)
         )
     ),
     r.put(
@@ -244,18 +205,6 @@ export const modelRoutes = defineRoutes(
         endpoints
           .removeChat(params.id)
           .pipe(Effect.map(modelEndpointsResponse), Effect.catch(endpointFailed))
-    ),
-    r.post(
-      "/model-endpoints/chat/:id/check",
-      {
-        success: ChatEndpointCheckResponseSchema,
-        params: chatEndpointParams,
-        payload: ChatEndpointDraftRequestSchema
-      },
-      ({ params, payload }, { endpoints, withChatDraft }) =>
-        withChatDraft(payload, (draft) => endpoints.checkChat({ draft, editing: params.id })).pipe(
-          Effect.map(chatEndpointCheckResponse)
-        )
     )
   ]
 )

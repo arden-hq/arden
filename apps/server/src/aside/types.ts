@@ -53,16 +53,6 @@ export interface AsideAskInput {
   readonly handoff: boolean
 }
 
-export interface AsideVoiceAskInput {
-  readonly pcmBase64: string
-  readonly sampleRate: 16_000 | 24_000
-  readonly image: AsideImageData | undefined
-  readonly appName: string | undefined
-  readonly windowTitle: string | undefined
-  readonly handoff: boolean
-  readonly languages?: readonly string[] | undefined
-}
-
 export interface AsideHoldAudioInput {
   readonly pcmBase64: string
   readonly sampleRate: 16_000 | 24_000

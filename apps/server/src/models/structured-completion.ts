@@ -61,7 +61,7 @@ export class StructuredCompletionError extends Schema.TaggedError<StructuredComp
   }
 ) {}
 
-export interface CompletionImage {
+interface CompletionImage {
   readonly mediaType: "image/png" | "image/jpeg"
   readonly data: string
 }

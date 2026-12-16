@@ -16,8 +16,6 @@ import {
   CreateSessionRequestSchema,
   CreateSessionResponseSchema,
   FindQueryTextSchema,
-  HandCaptureRequestSchema,
-  HandCaptureResponseSchema,
   MoveSessionToSpaceResponseSchema,
   RenameSessionResponseSchema,
   RevertSessionResponseSchema,
@@ -84,8 +82,7 @@ export const sessionDecoders = {
   triageDecision: decoderFor(SessionTriageDecisionSchema, "Invalid session-triage decision"),
   exportResponse: decoderFor(SessionExportResponseSchema, "Invalid session-export response"),
   findResponse: decoderFor(ChatFindResponseSchema, "Invalid chat-find response"),
-  searchResponse: decoderFor(ChatSearchResponseSchema, "Invalid chat-search response"),
-  captureResponse: decoderFor(HandCaptureResponseSchema, "Invalid hand-capture response")
+  searchResponse: decoderFor(ChatSearchResponseSchema, "Invalid chat-search response")
 } as const
 
 const renameRequest = strictEncoderFor(RenameSessionRequestSchema, "Invalid rename-session request")
@@ -122,8 +119,7 @@ export const sessionRequests = {
   resetContext: (target: SessionTarget): string => resetContextRequest({ target }),
   revert: strictEncoderFor(RevertSessionRequestSchema, "Invalid revert-session request"),
   moveToSpace: (space: SessionSpace): string => moveRequest({ space }),
-  triageAction: (action: SessionTriageAction): string => triageActionRequest({ action }),
-  capture: strictEncoderFor(HandCaptureRequestSchema, "Invalid capture request")
+  triageAction: (action: SessionTriageAction): string => triageActionRequest({ action })
 } as const
 
 const filterParams = (filter: SessionListFilter): ReadonlyArray<readonly [string, string]> => {
@@ -193,7 +189,6 @@ const endRoute = (suffix: string, message: string) => {
 
 export const sessionRoutes = {
   collection: "/sessions",
-  capture: "/captures",
   list: routeFor(
     SessionListOptionsSchema,
     (options) =>

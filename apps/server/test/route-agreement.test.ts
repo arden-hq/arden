@@ -103,7 +103,6 @@ const tables: Readonly<Record<string, RouteTable>> = {
         window: { kind: HISTORY_WINDOW.latest },
         view: TURN_WORK_VIEW.full
       }),
-    turnDetails: () => chatRoutes.turnDetails({ sessionId, turnId: "turn-1" }),
     toolCall: () => chatRoutes.toolCall({ sessionId, turnId: "turn-1", toolCallId: "call-1" }),
     toolResultValue: () =>
       chatRoutes.toolResultValue({ sessionId, toolCallId: "call-1", path: "items.0" }),
@@ -149,11 +148,7 @@ const tables: Readonly<Record<string, RouteTable>> = {
   healthRoutes: table(healthRoutes, {}),
   modelEndpointRoutes: table(modelEndpointRoutes, {}),
   inboxRoutes: table(inboxRoutes, {}),
-  localModelsRoutes: table(localModelsRoutes, {
-    install: () => localModelsRoutes.install("model-1"),
-    stop: () => localModelsRoutes.stop("model-1"),
-    remove: () => localModelsRoutes.remove("model-1")
-  }),
+  localModelsRoutes: table(localModelsRoutes, {}),
   mcpRoutes: table(mcpRoutes, {
     installPreset: () => mcpRoutes.installPreset("github"),
     server: () => mcpRoutes.server("server-1"),
@@ -175,7 +170,6 @@ const tables: Readonly<Record<string, RouteTable>> = {
     device: () => relayRoutes.device("abcdefghijklmnopqrstuv")
   }),
   runRoutes: table(runRoutes, {
-    taskAttempts: () => runRoutes.taskAttempts(itemId, { limit: 25, page: { kind: "first" } }),
     questions: () =>
       runRoutes.questions({
         filter: { kind: "all" },
@@ -235,8 +229,7 @@ const tables: Readonly<Record<string, RouteTable>> = {
     output: () => terminalRoutes.output(sessionId, 1, 0)
   }),
   todoRoutes: table(todoRoutes, {
-    item: () => todoRoutes.item(sessionId),
-    override: () => todoRoutes.override(sessionId)
+    item: () => todoRoutes.item(sessionId)
   }),
   intelligenceSettingsRoutes: table(intelligenceSettingsRoutes, {}),
   limitSettingsRoutes: table(limitSettingsRoutes, {}),
@@ -262,7 +255,6 @@ const tables: Readonly<Record<string, RouteTable>> = {
         offset: 0,
         limit: 100
       }),
-    versionDiff: () => wikiRoutes.versionDiff("page-1", { before: "absent", after: "version-1" }),
     links: () => wikiRoutes.links("page-1")
   }),
   scriptRoutes: table(scriptRoutes, {

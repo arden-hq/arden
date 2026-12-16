@@ -81,13 +81,6 @@ export const EffectiveSessionTodoResponseSchema = Schema.Union([
 
 export type EffectiveSessionTodoResponse = typeof EffectiveSessionTodoResponseSchema.Type
 
-export const TodoLifecycleResponseSchema = withExtras({
-  status: Schema.Literals(["cleared", "noop"]),
-  session_id: Schema.String
-})
-
-export type TodoLifecycleResponse = typeof TodoLifecycleResponseSchema.Type
-
 export type TodoExplanation = typeof TodoExplanationSchema.Type
 export type TodoOverrideItemInput = typeof TodoOverrideItemInputSchema.Type
 export type SetTodoOverrideRequest = typeof SetTodoOverrideRequestSchema.Type

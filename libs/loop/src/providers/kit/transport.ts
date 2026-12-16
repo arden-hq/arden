@@ -296,35 +296,6 @@ export const nextRetry = (
     ? retryDelayMs(attempt, error, options.wireHintMs)
     : undefined
 
-export const retryingFetch =
-  (fetch: typeof globalThis.fetch, maxAttempts = DEFAULT_MAX_ATTEMPTS): typeof globalThis.fetch =>
-  async (input, init) => {
-    const replayable =
-      !(input instanceof Request) &&
-      (init?.body === undefined || init.body === null || typeof init.body === "string")
-    for (let attempt = 1; ; attempt += 1) {
-      let failure: unknown
-      try {
-        const response = await fetch(input, init)
-        if (response.ok || !replayable) return response
-        failure = new HttpStatusError(`HTTP ${String(response.status)}`, {
-          status: response.status,
-          ...retryAfterHints(response.headers),
-          code: "provider_unavailable"
-        })
-        const delayMs = nextRetry(attempt, failure, { maxAttempts })
-        if (delayMs === undefined) return response
-        await response.body?.cancel().catch(() => undefined)
-        await backoffSleep(delayMs, init?.signal ?? undefined)
-      } catch (error) {
-        if (failure !== undefined || init?.signal?.aborted || !replayable) throw error
-        const delayMs = nextRetry(attempt, error, { maxAttempts })
-        if (delayMs === undefined) throw error
-        await backoffSleep(delayMs, init?.signal ?? undefined)
-      }
-    }
-  }
-
 export const retrying = async <T>(
   run: () => Promise<T>,
   signal: AbortSignal | undefined,

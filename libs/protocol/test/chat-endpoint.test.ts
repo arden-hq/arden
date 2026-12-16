@@ -53,7 +53,6 @@ it("sends a model server draft as the server reads it, and never a key it was no
 
 it("builds each model server's route from its id, and refuses an id that is not one", () => {
   expect(modelEndpointRoutes.chatServer("b2")).toBe("/model-endpoints/chat/b2")
-  expect(modelEndpointRoutes.chatServerCheck("b2")).toBe("/model-endpoints/chat/b2/check")
   expect(() => modelEndpointRoutes.chatServer("../search")).toThrow()
   expect(() => modelEndpointRoutes.chatServer("check")).toThrow()
 })

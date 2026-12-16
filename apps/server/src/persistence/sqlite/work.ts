@@ -1,17 +1,5 @@
 import type { SqlClient } from "effect/unstable/sql"
-import {
-  ATTEMPT_END,
-  ATTEMPT_RUN,
-  ATTEMPT_TEXT,
-  RUN_PAGE,
-  RUN_PAGE_NEXT,
-  type WorkerAttemptPageOptions
-} from "@arden-hq/protocol/runs"
 import { DateTime, Effect, Schema } from "effect"
-import {
-  WorkerAttemptPageOptionsSchema,
-  WorkerAttemptPageSchema
-} from "@arden-hq/protocol/effect/runs"
 import { countOf } from "@arden-hq/std/count"
 import { decodeCreateSpaceTaskCommentInputEffect } from "@arden-hq/protocol/effect/spaces/work"
 import {
@@ -30,12 +18,10 @@ import type { PersistenceDeps } from "./deps.js"
 import { JOB_PURPOSE } from "../job-classification.js"
 import { JOB_SUBJECT_KIND, taskJobId } from "../space-job-id.js"
 import { RecordedHistoryError } from "../history.js"
-import { RunOriginSchema, wireRunContext } from "../runs/stored-context.js"
 import { STORE_REASON } from "../errors.js"
 import { TaskDirectionChanged } from "../work/task-direction.js"
 import { assertRunTaskAuthority } from "./run-authority.js"
 import { captureMutationVersions } from "./mutation-links.js"
-import { decodeJson } from "./json.js"
 import {
   decodeTaskUpdateRequestEffect,
   decodeUpdateSpaceTaskPatchEffect,
@@ -69,7 +55,7 @@ import {
 } from "./work-page.js"
 import { makeWorkQuestionSql } from "./work-questions.js"
 import { readRecordedHistory } from "./recorded-history.js"
-import { countsAsRun, readWorkOwner } from "./automation-rows.js"
+import { readWorkOwner } from "./automation-rows.js"
 import { spaceChoices } from "../spaces/store.js"
 import {
   assertCallPlan,
@@ -181,75 +167,6 @@ const makeWorkJobTarget = (sql: SqlClient.SqlClient): JobTarget => {
     }
   })
 }
-
-const attemptText = (text: string | null) =>
-  text === null ? { kind: ATTEMPT_TEXT.none } : { kind: ATTEMPT_TEXT.text, text }
-
-const makeWorkAttempts = (sql: SqlClient.SqlClient) =>
-  Effect.fn("Work.attempts")(
-    function* (itemId: string, input: WorkerAttemptPageOptions) {
-      const options = yield* Schema.decodeUnknownEffect(WorkerAttemptPageOptionsSchema)(input).pipe(
-        Effect.mapError((cause) => workError("invalid", "Invalid attempts page", cause))
-      )
-      const limit = options.limit
-      const before = options.page.kind === RUN_PAGE.after ? options.page.cursor : null
-      const rows = yield* sql<{
-        readonly id: number
-        readonly run_id: string | null
-        readonly session_id: string | null
-        readonly origin: string
-        readonly item_id: string
-        readonly task_generation: number
-        readonly status: string
-        readonly started_at: string
-        readonly ended_at: string | null
-        readonly result: string | null
-        readonly error: string | null
-      }>`SELECT attempt.id, attempt.chat_run_id AS run_id, attempt.chat_session_id AS session_id,
-          attempt.origin, attempt.item_id, attempt.task_generation,
-          COALESCE(run.status, attempt.status) AS status, attempt.started_at, attempt.ended_at,
-          attempt.result, attempt.error
-        FROM automation_runs AS attempt
-        LEFT JOIN chat_runs AS run ON run.run_id = attempt.chat_run_id
-        WHERE attempt.item_id = ${itemId} AND ${countsAsRun(sql, sql`attempt`)}
-          AND (${before} IS NULL OR attempt.id < ${before})
-        ORDER BY attempt.id DESC LIMIT ${limit + 1}`
-      const visible = rows.slice(0, limit)
-      const attempts = yield* Effect.forEach(
-        visible,
-        Effect.fn(function* (row) {
-          return {
-            id: row.id,
-            run:
-              row.run_id === null || row.session_id === null
-                ? { kind: ATTEMPT_RUN.none }
-                : { kind: ATTEMPT_RUN.run, run_id: row.run_id, session_id: row.session_id },
-            status: row.status,
-            started_at: row.started_at,
-            end:
-              row.ended_at === null
-                ? { kind: ATTEMPT_END.open }
-                : { kind: ATTEMPT_END.ended, at: row.ended_at },
-            result: attemptText(row.result),
-            error: attemptText(row.error),
-            context: wireRunContext({
-              origin: yield* decodeJson(RunOriginSchema, row.origin),
-              task: { item_id: row.item_id, generation: row.task_generation }
-            })
-          }
-        })
-      )
-      const lastId = rows.length > limit ? visible.at(-1)?.id : undefined
-      return yield* Schema.decodeUnknownEffect(WorkerAttemptPageSchema)({
-        attempts,
-        next:
-          lastId === undefined
-            ? { kind: RUN_PAGE_NEXT.end }
-            : { kind: RUN_PAGE_NEXT.more, cursor: lastId }
-      })
-    },
-    Effect.mapError(preserveWorkError("Could not read worker attempts"))
-  )
 
 const makeTaskComments = ({
   writer,
@@ -715,7 +632,6 @@ export const makeWorkStore = ({
     ...makeTaskContextReads({ writer }),
     execution: makeWorkExecution(sql),
     ...makeWorkVisibility({ writer }),
-    attempts: makeWorkAttempts(sql),
     ...makeWorkDeliverySql({ writer, sessionEvents, diagnostics }),
     ...makeWorkQuestionSql({ writer, sessionEvents }),
     ...makeTaskContractSql({ writer }),

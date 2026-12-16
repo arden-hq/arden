@@ -12,7 +12,6 @@ import {
   migrations
 } from "../src/persistence/migrations/index.js"
 import { pendingMigrationSteps } from "../src/persistence/migrations/runner.js"
-import { AuthorityHistoryStore } from "../src/persistence/permissions/history.js"
 import { PermissionStore } from "../src/persistence/permissions/store.js"
 import { SESSION_LIFECYCLE_STREAM_ID } from "../src/persistence/sessions/events.js"
 import { captureStatements } from "../src/persistence/sqlite/tells/capture.js"
@@ -219,7 +218,6 @@ describe("0209 collapse_ask_side_tables migration", () => {
         Effect.gen(function* () {
           const permissions = yield* PermissionStore
           const work = yield* WorkStore
-          const history = yield* AuthorityHistoryStore
 
           const openHistory = yield* permissions.offerHistory("run-1", BROWSER_OPEN_CHANGE)
           const settledHistory = yield* permissions.offerHistory("run-1", SEARCH_SETTLED_CHANGE)
@@ -232,16 +230,12 @@ describe("0209 collapse_ask_side_tables migration", () => {
             }
           })
           const offerAfter = yield* permissions.offerHistory("run-1", BROWSER_OPEN_CHANGE)
-          const permissionChanges = (yield* history.permissionChanges({})).entries.filter(
-            (entry) => entry.source_question_id === "q-offer-open"
-          )
 
           return {
             openHistory,
             settledHistory,
             answeredOffer,
-            offerAfter,
-            permissionChanges
+            offerAfter
           }
         }).pipe(
           Effect.provide(
@@ -256,6 +250,7 @@ describe("0209 collapse_ask_side_tables migration", () => {
       let remainingQuestions: ReadonlyArray<Record<string, unknown>>
       let focusIndexes: ReadonlyArray<Record<string, unknown>>
       let columns: ReadonlyArray<Record<string, unknown>>
+      let permissionChanges: ReadonlyArray<Record<string, unknown>>
       try {
         expect(readonlyDb.prepare("PRAGMA foreign_key_check").all()).toEqual([])
         remainingQuestions = readonlyDb
@@ -274,6 +269,11 @@ describe("0209 collapse_ask_side_tables migration", () => {
             "SELECT name FROM pragma_table_info('run_questions') WHERE name = 'focus_choice_json'"
           )
           .all()
+        permissionChanges = readonlyDb
+          .prepare(
+            "SELECT action, source_question_id, source_session_id, next_mode FROM permission_changes WHERE source_question_id = 'q-offer-open' ORDER BY change_id"
+          )
+          .all()
       } finally {
         readonlyDb.close()
       }
@@ -285,7 +285,7 @@ describe("0209 collapse_ask_side_tables migration", () => {
         saved_in: { kind: "everywhere" }
       })
       expect(verified.offerAfter).toEqual({ approvals: 0, offer: "saved" })
-      expect(verified.permissionChanges).toContainEqual(
+      expect(permissionChanges).toContainEqual(
         expect.objectContaining({
           action: "granted",
           source_question_id: "q-offer-open",

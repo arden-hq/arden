@@ -147,7 +147,6 @@ const runResumeScenario = async (options: {
             }),
           get: () => Effect.die("unused"),
           getTurnWork: () => Effect.die("unused"),
-          getTurnDetails: () => Effect.die("unused"),
           getToolCall: () => Effect.die("unused"),
           getToolResultValue: () => Effect.die("unused")
         })

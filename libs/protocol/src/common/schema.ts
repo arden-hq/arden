@@ -152,23 +152,6 @@ export const AppDestinationSchema = Schema.Union([
   withExtras({ kind: Schema.Literal(APP_DESTINATION.space), space_id: Schema.NonEmptyString })
 ])
 
-const focusEvidence = withExtras({
-  text: Schema.String,
-  created_at: IsoDateTimeStringSchema
-})
-
-export const SessionFocusSchema = withExtras({
-  session_id: Schema.String,
-  focus_id: Schema.String,
-  objective: Schema.String,
-  status: Schema.Literals(["active", "paused", "blocked", "budget_limited", "complete"] as const),
-  evidence: Schema.Array(focusEvidence),
-  tokens_used: NonNegativeIntSchema,
-  time_used_seconds: NonNegativeIntSchema,
-  created_at: IsoDateTimeStringSchema,
-  updated_at: IsoDateTimeStringSchema
-})
-
 export const TODO_STATUS = {
   pending: "pending",
   in_progress: "in_progress",

@@ -136,11 +136,6 @@ export const chatDelivery = (status: ChatReceiptStatus): ChatDelivery => {
   return CHAT_DELIVERY.none
 }
 
-export const TurnDetailsQuerySchema = withExtras({
-  session_id: Schema.NonEmptyString,
-  turn_id: Schema.NonEmptyString
-})
-
 export const ToolCallQuerySchema = withExtras({
   session_id: Schema.NonEmptyString,
   turn_id: Schema.NonEmptyString,
@@ -197,13 +192,6 @@ export const TurnWorkResponseSchema = withExtras({
   transcript: CanonicalTurnWorkSchema
 })
 export type TurnWorkResponse = typeof TurnWorkResponseSchema.Type
-
-export const TurnDetailsResponseSchema = withExtras({
-  turn_id: Schema.String,
-  messages: Schema.Array(HistoryMessageSchema),
-  complete: Schema.Boolean
-})
-export type TurnDetailsResponse = typeof TurnDetailsResponseSchema.Type
 
 const ActiveWorkTailSchema = withExtras({
   turn_id: Schema.NonEmptyString,

@@ -11,7 +11,7 @@ export interface DownloadFile {
   readonly sha256: string
 }
 
-export const DOWNLOAD_REASON = {
+const DOWNLOAD_REASON = {
   http: "http",
   incomplete: "incomplete",
   size: "size",

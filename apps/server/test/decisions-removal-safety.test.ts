@@ -5,19 +5,11 @@ import { describe, expect, it } from "vitest"
 import type { ServerToolRun } from "../src/chat/runner-contract.js"
 import { LOCAL_MODEL_CATALOG } from "../src/local-models/catalog.js"
 import type { ModelCatalog } from "../src/models/catalog.js"
-import {
-  StructuredCompletionError,
-  type StructuredCompletion
-} from "../src/models/structured-completion.js"
 import { ModelStore } from "../src/persistence/models/store.js"
 import { RunQueries } from "../src/persistence/runs/queries.js"
 import { SessionLifecycleEvents } from "../src/persistence/sessions/events.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
-import { SpaceStore } from "../src/persistence/spaces/store.js"
-import { SummaryStore } from "../src/persistence/summaries/store.js"
 import { TranscriptQueries } from "../src/persistence/transcript/queries.js"
-import { WorkStore } from "../src/persistence/work/store.js"
-import { makeCaptureRouter } from "../src/routing/capture.js"
 import type { ServerTool } from "../src/tools/define.js"
 import { makeWorkflowNodeRunner } from "../src/tools/workflow-node-runner.js"
 import { SPAWN_AGENT_TOOL } from "../src/persistence/tools/tool-roles.js"
@@ -31,73 +23,6 @@ import { CHAT_WRITE_START, ChatWriteStore } from "../src/persistence/chat/store.
 describe("I-13c safety facts", () => {
   it("removes bundled Granite local embedding model from the catalog", () => {
     expect(LOCAL_MODEL_CATALOG).toEqual([])
-  })
-
-  it("routes screenshots via StructuredCompletion helper role", async () => {
-    await withTempDatabase(
-      Effect.gen(function* () {
-        const spaces = yield* SpaceStore
-        const sessions = yield* SessionStore
-        const createdSpace = yield* spaces.create({
-          name: "Design",
-          instructions: { kind: "written", text: "UI mockups and screenshots." }
-        })
-        const calls: Array<{ readonly role: unknown; readonly usage: unknown }> = []
-        const completion: Pick<StructuredCompletion["Service"], "run"> = {
-          run: (input) => {
-            calls.push({ role: input.role, usage: input.usage })
-            return Schema.decodeUnknownEffect(input.output)({
-              destination: `space:${createdSpace.space_id}`
-            }).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new StructuredCompletionError({
-                    reason: "invalid_output",
-                    message: String(cause)
-                  })
-              )
-            )
-          }
-        }
-        const route = makeCaptureRouter({
-          spaces,
-          work: yield* WorkStore,
-          sessions,
-          summaries: yield* SummaryStore,
-          completion
-        })
-        const decision = yield* route({
-          image: { mediaType: "image/png", data: "AAAA" },
-          note: "New header mockup"
-        })
-        expect(calls).toEqual([
-          { role: "helper", usage: { kind: "capture", owner: { type: "none" } } }
-        ])
-        expect(decision).toMatchObject({
-          kind: "space",
-          spaceId: createdSpace.space_id,
-          spaceName: "Design"
-        })
-
-        const failingRoute = makeCaptureRouter({
-          spaces,
-          work: yield* WorkStore,
-          sessions,
-          summaries: yield* SummaryStore,
-          completion: {
-            run: () =>
-              Effect.fail(
-                new StructuredCompletionError({ reason: "unavailable", message: "no helper" })
-              )
-          }
-        })
-        const fallback = yield* failingRoute({
-          image: { mediaType: "image/png", data: "AAAA" },
-          note: "Fallback"
-        })
-        expect(fallback).toMatchObject({ kind: "space", spaceId: createdSpace.space_id })
-      })
-    )
   })
 
   it("returns parsed JSON from workflow-node-runner and fails without 3x Ajv retries on invalid JSON", async () => {

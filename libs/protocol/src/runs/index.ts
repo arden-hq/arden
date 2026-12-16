@@ -10,14 +10,12 @@ import {
   RunQuestionListOptionsSchema,
   SessionUsageOptionsSchema,
   UsageReportOptionsSchema,
-  WorkerAttemptPageOptionsSchema,
   type RunEventPageOptions,
   type RunListFilter,
   type RunPage,
   type RunQuestionFilter,
   type SessionUsageOptions,
-  type UsageReportOptions,
-  type WorkerAttemptPageOptions
+  type UsageReportOptions
 } from "./list-options.js"
 import { OwnerPresenceInputSchema, OwnerPresenceReceiptSchema } from "./presence.js"
 import {
@@ -40,7 +38,6 @@ export * from "./run-states.js"
 export * from "./memory.js"
 export * from "./usage-report.js"
 export * from "./context.js"
-export * from "./attempts.js"
 export * from "./list-options.js"
 export * from "./progress.js"
 export * from "./schema.js"
@@ -102,15 +99,6 @@ export const runDecoders = {
   sessionUsage: decoderFor(SessionUsageReportSchema, "Invalid session usage report")
 } as const
 
-const taskAttemptsRoute = routeFor(
-  Schema.Struct({ itemId: routeSegment(), options: WorkerAttemptPageOptionsSchema }),
-  ({ itemId, options }) =>
-    appendSearch(`/spaces/work/${encodeSegment(itemId)}/attempts`, [
-      ["limit", options.limit],
-      ...pageParams(options.page)
-    ]),
-  "Invalid Task attempts route"
-)
 const detailRoute = routeFor(
   routeSegment(),
   (runId) => `/chat/runs/${encodeSegment(runId)}`,
@@ -139,8 +127,6 @@ const sessionUsageRoute = routeFor(
 
 export const runRoutes = {
   ownerPresence: "/owner/presence",
-  taskAttempts: (itemId: string, options: WorkerAttemptPageOptions): string =>
-    taskAttemptsRoute({ itemId, options }),
   questions: routeFor(
     RunQuestionListOptionsSchema,
     (options) =>

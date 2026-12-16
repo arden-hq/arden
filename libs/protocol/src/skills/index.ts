@@ -37,7 +37,6 @@ export const skillRequests = {
 
 export const skillRoutes = {
   collection: "/skills",
-  marketplacePopular: "/skills/marketplace/popular",
   marketplaceSearch: routeFor(
     MarketplaceSkillSearchTextSchema,
     (query) => `/skills/marketplace/search?${new URLSearchParams({ q: query }).toString()}`,

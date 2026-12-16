@@ -1,4 +1,3 @@
-import { CHANGE_ENTRY_VERSION } from "@arden-hq/protocol/chat"
 import {
   CHANGE_ACTION,
   PATH_SEGMENT,
@@ -23,9 +22,7 @@ import {
   type WikiPageDiff,
   type WikiPageHistoryResponse,
   type WikiPageLinks,
-  type WikiRestoreSide,
-  type WikiVersionDiff,
-  type WikiVersionDiffRouteOptions
+  type WikiRestoreSide
 } from "@arden-hq/protocol/wiki"
 import { diffLines } from "diff"
 import { Effect } from "effect"
@@ -69,7 +66,6 @@ const CHANGE_DIFF_CHARS = 12_000
 const MIN_PAGE_CHARS = 400
 const CHANGE_SEARCH_COMMITS = 2_000
 const VERSION_SEARCH_COMMITS = 500
-const VERSION_DIFF_CHARS = 65_536
 const RESTORE_SIDES: ReadonlyArray<WikiRestoreSide> = ["after", "before"]
 
 export interface WikiChangeRead {
@@ -144,10 +140,6 @@ export interface WikiHistoryMethods {
     pageId: string,
     options: WikiDiffRouteOptions
   ) => Effect.Effect<WikiPageDiff, WikiError>
-  readonly versionDiff: (
-    pageId: string,
-    options: WikiVersionDiffRouteOptions
-  ) => Effect.Effect<WikiVersionDiff, WikiError>
   readonly links: (
     pageId: string
   ) => Effect.Effect<
@@ -625,36 +617,6 @@ export const makeWikiHistoryMethods = (
         hasMore: page.hasMore,
         unifiedDiff: page.unifiedDiff
       }
-    }),
-    versionDiff: Effect.fn("Wiki.versionDiff")(function* (
-      pageId: string,
-      options: WikiVersionDiffRouteOptions
-    ) {
-      const head = yield* mapRev(repository.currentRevision, "diff")
-      if (head === null) return yield* notFound("diff", pageId)
-      const commits = yield* mapRev(
-        repository.history({ resourceId: pageId, start: head, limit: VERSION_SEARCH_COMMITS }),
-        "diff",
-        pageId
-      )
-      const known = new Map<string, ResourceVersion>()
-      for (const c of commits)
-        for (const ch of c.changes)
-          for (const v of [ch.before, ch.after])
-            if (v?.resourceId === pageId) known.set(v.versionId, v)
-      const after = known.get(options.after)
-      const before =
-        options.before === CHANGE_ENTRY_VERSION.absent ? null : known.get(options.before)
-      if (after === undefined || before === undefined) return yield* notFound("diff", pageId)
-      const page = yield* mapRev(
-        repository.diffVersionsPage(live(before), live(after), {
-          offset: 0,
-          limit: VERSION_DIFF_CHARS
-        }),
-        "diff",
-        pageId
-      )
-      return { hasMore: page.hasMore, unifiedDiff: page.unifiedDiff }
     }),
     links: Effect.fn("Wiki.links")(function* (pageId: string) {
       const current = yield* snapshot()

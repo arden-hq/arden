@@ -1,12 +1,6 @@
 import { SERVER_EVENT_TYPE } from "../../common/event-types.js"
 import { Schema } from "effect"
-import {
-  SessionFocusSchema,
-  TodoListItemSchema,
-  event,
-  sessionEvent,
-  NonNegativeIntSchema
-} from "../../common/schema.js"
+import { TodoListItemSchema, event, NonNegativeIntSchema } from "../../common/schema.js"
 import { MessageReactionSchema } from "../reactions.js"
 
 export const COMPACTION_OUTCOME = {
@@ -65,16 +59,6 @@ export const CompactionFinishedEventSchema = event(SERVER_EVENT_TYPE.compactionF
   })
 )
 
-export const FocusUpdatedEventSchema = sessionEvent(SERVER_EVENT_TYPE.focusUpdated, Schema.String, {
-  focus: SessionFocusSchema
-})
-
-export const FocusClearedEventSchema = sessionEvent(
-  SERVER_EVENT_TYPE.focusCleared,
-  Schema.String,
-  {}
-)
-
 const TodoExplanationSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(TODO_EXPLANATION.none) }),
   Schema.Struct({ kind: Schema.Literal(TODO_EXPLANATION.given), text: Schema.String })
@@ -93,8 +77,6 @@ export const sessionStateEventSchemas = [
   MessageReactionsUpdatedEventSchema,
   CompactionStartedEventSchema,
   CompactionFinishedEventSchema,
-  FocusUpdatedEventSchema,
-  FocusClearedEventSchema,
   TodoUpdatedEventSchema
 ] as const
 

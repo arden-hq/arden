@@ -109,16 +109,6 @@ export const AsideAskRequestSchema = Schema.Struct({
   handoff: Schema.Boolean
 })
 
-export const AsideVoiceAskRequestSchema = Schema.Struct({
-  pcm_base64: Schema.NonEmptyString,
-  sample_rate: Schema.Literals([16000, 24000] as const),
-  image: AsideImageFieldSchema,
-  app_name: Schema.String,
-  window_title: Schema.String,
-  handoff: Schema.Boolean,
-  languages: AsideLanguagesSchema
-})
-
 export const AsideHandoffRequestSchema = Schema.Struct({
   prompt: Schema.String
 })

@@ -31,7 +31,6 @@ import {
   PermissionRules,
   PermissionRulesError,
   type PermissionRule,
-  type RuleInput,
   type RuleList,
   type RuleSubject
 } from "../../persistence/permissions/rules.js"
@@ -163,14 +162,6 @@ const ruleLimits = (run: RunRules, names: RuleNames) => {
 const ruleNotFound = (message: string) =>
   new PermissionRulesError({ operation: "save", reason: "not_found", message })
 
-const BatchPermissionRulesSchema = Schema.Struct({
-  rules: Schema.Array(NewPermissionRuleSchema)
-})
-
-const BatchPermissionRulesResponseSchema = Schema.Struct({
-  skipped: Schema.Array(Schema.Int)
-})
-
 const sessionIdParam = { sessionId: Schema.NonEmptyString }
 const ruleIdParam = { ruleId: PermissionIdSchema }
 
@@ -279,36 +270,6 @@ export const permissionRoutes = defineRoutes(
       return yield* listed(pageOf(list))
     })
 
-    const saveBatch = Effect.fn("PermissionRoutes.saveBatch")(function* (
-      payload: typeof BatchPermissionRulesSchema.Type
-    ) {
-      const toSave: Array<RuleInput> = []
-      const skipped: Array<number> = []
-      for (const [index, item] of payload.rules.entries()) {
-        const list = yield* listOf(item.list)
-        const subjects = yield* tools.settingsRuleSubjects(item.subject).pipe(
-          Effect.catchIf(
-            (cause) => cause.reason === "invalid",
-            () => Effect.succeed(undefined)
-          )
-        )
-        if (subjects === undefined) {
-          skipped.push(index)
-          continue
-        }
-        for (const subject of subjects) {
-          toSave.push({
-            subject,
-            list,
-            decision: item.decision,
-            source: { kind: "settings" }
-          })
-        }
-      }
-      yield* rules.saveMany(toSave)
-      return { skipped }
-    })
-
     const saveWords = Effect.fn("PermissionRoutes.saveWords")(function* (
       payload: typeof NewWordsRuleSchema.Type
     ) {
@@ -331,7 +292,6 @@ export const permissionRoutes = defineRoutes(
       automationRules,
       spaceRules,
       saveRule,
-      saveBatch,
       saveWords
     }
   }),
@@ -379,11 +339,6 @@ export const permissionRoutes = defineRoutes(
       "/permissions/rules",
       { success: PermissionRuleListResponseSchema, payload: NewPermissionRuleSchema },
       ({ payload }, { saveRule }) => saveRule(payload)
-    ),
-    r.post(
-      "/permissions/rules/batch",
-      { success: BatchPermissionRulesResponseSchema, payload: BatchPermissionRulesSchema },
-      ({ payload }, { saveBatch }) => saveBatch(payload)
     ),
     r.post(
       "/permissions/rules/words",

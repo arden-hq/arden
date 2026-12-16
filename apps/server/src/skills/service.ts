@@ -478,12 +478,6 @@ const make = Effect.fn("Skills.make")(function* (
 
   return SkillCatalog.of({
     list,
-    marketplacePopular: () =>
-      list().pipe(
-        Effect.flatMap((installed) =>
-          marketplace.popular(new Set(installed.map((skill) => skill.name)))
-        )
-      ),
     marketplaceSearch: (query) =>
       list().pipe(
         Effect.flatMap((installed) =>
@@ -563,7 +557,6 @@ export class SkillCatalog extends Context.Service<
   SkillCatalog,
   {
     readonly list: () => Effect.Effect<ReadonlyArray<Skill>, SkillError>
-    readonly marketplacePopular: () => Effect.Effect<ReadonlyArray<MarketplaceSkill>, SkillError>
     readonly marketplaceSearch: (
       query: string
     ) => Effect.Effect<ReadonlyArray<MarketplaceSkill>, SkillError>

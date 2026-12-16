@@ -5,13 +5,11 @@ import {
   RUN_PAGE,
   RUN_QUESTION_FILTER,
   RunQuestionStateSchema,
-  WORKER_ATTEMPT_PAGE_MAX,
   type RunListFilter,
   type RunListOptions,
   type RunPage,
   type RunQuestionFilter,
-  type RunQuestionListOptions,
-  type WorkerAttemptPageOptions
+  type RunQuestionListOptions
 } from "./list-options.js"
 
 const identity = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(1024))
@@ -80,16 +78,6 @@ export const runListOptions = (query: typeof RunListQuerySchema.Type): RunListOp
   limit: query.limit,
   page: pageOf(query)
 })
-
-export const WorkerAttemptPageQuerySchema = Schema.Union(
-  queryPages(queryInt(1, Number.MAX_SAFE_INTEGER)).map((page) =>
-    Schema.Struct({ limit: queryInt(1, WORKER_ATTEMPT_PAGE_MAX), ...page })
-  )
-)
-
-export const workerAttemptPageOptions = (
-  query: typeof WorkerAttemptPageQuerySchema.Type
-): WorkerAttemptPageOptions => ({ limit: query.limit, page: pageOf(query) })
 
 const questionFilters = [
   { filter: Schema.Literal(RUN_QUESTION_FILTER.all) },

@@ -13,7 +13,6 @@ export const RUN_QUESTION_FILTER = {
 export const RUN_LIST_FILTER = { all: "all", session: "session" } as const
 export const RUN_QUESTION_STATE = { actionable: "actionable", all: "all" } as const
 export const RUN_LIST_PAGE_MAX = 500
-export const WORKER_ATTEMPT_PAGE_MAX = 100
 
 export type RunPage<Cursor> =
   | { readonly kind: typeof RUN_PAGE.first }
@@ -32,7 +31,6 @@ const runPageNextSchema = <C extends Schema.Top>(cursor: C) =>
   ])
 
 export const RunCursorPageNextSchema = runPageNextSchema(Schema.NonEmptyString)
-export const RunAttemptPageNextSchema = runPageNextSchema(PositiveIntSchema)
 
 const identity = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(1024))
 
@@ -49,11 +47,6 @@ export const RunQuestionListOptionsSchema = Schema.Struct({
   filter: RunQuestionFilterSchema,
   state: RunQuestionStateSchema,
   page: runPageSchema(identity)
-})
-
-export const WorkerAttemptPageOptionsSchema = Schema.Struct({
-  limit: PositiveIntSchema.check(Schema.isLessThanOrEqualTo(WORKER_ATTEMPT_PAGE_MAX)),
-  page: runPageSchema(PositiveIntSchema)
 })
 
 const RunListFilterSchema = Schema.Union([
@@ -84,7 +77,6 @@ export const SessionUsageOptionsSchema = Schema.Struct({
 export type RunQuestionFilter = typeof RunQuestionFilterSchema.Type
 export type RunQuestionState = typeof RunQuestionStateSchema.Type
 export type RunQuestionListOptions = typeof RunQuestionListOptionsSchema.Type
-export type WorkerAttemptPageOptions = typeof WorkerAttemptPageOptionsSchema.Type
 export type RunListFilter = typeof RunListFilterSchema.Type
 export type RunListOptions = typeof RunListOptionsSchema.Type
 export type RunEventPageOptions = typeof RunEventPageOptionsSchema.Type

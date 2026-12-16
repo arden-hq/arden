@@ -8,12 +8,7 @@ export type * from "./schema.js"
 const todoPath = (sessionId: string): string => `/sessions/${encodeSegment(sessionId)}/todo`
 
 export const todoRoutes = {
-  item: routeFor(routeSegment(), todoPath, "Invalid session-todo route"),
-  override: routeFor(
-    routeSegment(),
-    (sessionId) => `${todoPath(sessionId)}/override`,
-    "Invalid todo-override route"
-  )
+  item: routeFor(routeSegment(), todoPath, "Invalid session-todo route")
 } as const
 
 export const todoDecoders = {

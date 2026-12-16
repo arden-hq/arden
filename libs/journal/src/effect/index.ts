@@ -4,7 +4,6 @@ export {
   appendInTransaction,
   appendTransientAtomic,
   deleteStreamInTransaction,
-  JOURNAL_HEAD_SEQUENCE_SQL,
   journalHeadSequenceSql,
   journalRecordsSql,
   journalStreamsSql,

@@ -12,13 +12,11 @@ import { ERRNO, isErrnoCode } from "@arden-hq/std/errors"
 import { Effect, Schema } from "effect"
 import { lstat, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
-import { currentMillis } from "../runtime/clock.js"
 import { SKILL_ERROR_REASON, SKILL_OPERATION, skillError, type SkillError } from "./errors.js"
 import { GIT_DIRECTORY, GIT_TREE_TYPE, SKILL_FILE_NAME, SKILL_TREE_MODE } from "./names.js"
 import { declaredVersion, parseSkillMetadata } from "./skill-schemas.js"
 
 const SEARCH_ROOT = "https://skills.sh/api/search"
-const POPULAR_ROOT = "https://skills.sh/api/skills/all-time/0"
 const GITHUB_API_ROOT = "https://api.github.com/repos"
 const GITHUB_RAW_ROOT = "https://raw.githubusercontent.com"
 const REQUEST_TIMEOUT_MS = 20_000
@@ -28,8 +26,6 @@ const MAX_SKILL_FILES = 128
 const MAX_FILE_BYTES = 2 * 1024 * 1024
 const MAX_SKILL_BYTES = 10 * 1024 * 1024
 const MAX_SKILL_FILE_BYTES = 512 * 1024
-const POPULAR_LIMIT = 12
-const POPULAR_CACHE_MS = 60 * 60 * 1_000
 
 const ProviderSkillFields = {
   skillId: Schema.String,
@@ -52,7 +48,6 @@ const boundedSkills = <S extends Schema.Top>(item: S) =>
 const ProviderSearchSchema = boundedSkills(
   Schema.Struct({ id: Schema.String, ...ProviderSkillFields })
 )
-const ProviderPopularSchema = boundedSkills(Schema.Struct(ProviderSkillFields))
 const CommitSchema = Schema.Struct({ sha: Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/)) })
 
 const safeRelativePath = (maxLen: number, maxDepth: number, checkReserved: boolean) =>
@@ -148,9 +143,6 @@ interface RemoteSkillFile {
 }
 
 export interface SkillMarketplaceSource {
-  readonly popular: (
-    installedNames: ReadonlySet<string>
-  ) => Effect.Effect<ReadonlyArray<MarketplaceSkill>, SkillError>
   readonly search: (
     query: string,
     installedNames: ReadonlySet<string>
@@ -160,8 +152,6 @@ export interface SkillMarketplaceSource {
 
 export interface SkillMarketplaceOptions {
   readonly fetch?: MarketplaceFetch
-  readonly now?: () => number
-  readonly cacheTtlMs?: number
 }
 
 const toMarketplaceItem = (skill: {
@@ -450,39 +440,8 @@ export const makeSkillMarketplace = (
   options: SkillMarketplaceOptions = {}
 ): SkillMarketplaceSource => {
   const fetcher = options.fetch ?? ((input, init) => globalThis.fetch(input, init))
-  const now = options.now ?? currentMillis
-  const cacheTtlMs = options.cacheTtlMs ?? POPULAR_CACHE_MS
-  let cachedPopular:
-    | { readonly expiresAt: number; readonly items: ReadonlyArray<MarketplaceCatalogItem> }
-    | undefined
-
-  const popular = Effect.fn("SkillMarketplace.popularSource")(function* () {
-    if (cachedPopular !== undefined && cachedPopular.expiresAt > now()) return cachedPopular.items
-    const response = yield* requestJson(fetcher, POPULAR_ROOT, ProviderPopularSchema, "marketplace")
-    const seen = new Set<string>()
-    const items = response.skills
-      .flatMap((skill): ReadonlyArray<MarketplaceCatalogItem> => {
-        const item = toMarketplaceItem(skill)
-        if (item === undefined || seen.has(item.id)) return []
-        seen.add(item.id)
-        return [item]
-      })
-      .sort((left, right) => right.installs - left.installs || left.id.localeCompare(right.id))
-      .slice(0, POPULAR_LIMIT)
-    if (items.length === 0)
-      return yield* skillError(
-        "marketplace",
-        "unavailable",
-        "Skill marketplace has no available skills"
-      )
-    cachedPopular = { expiresAt: now() + cacheTtlMs, items }
-    return items
-  })
 
   return {
-    popular: Effect.fn("SkillMarketplace.popular")(function* (installedNames) {
-      return withInstalled(yield* popular(), installedNames)
-    }),
     search: Effect.fn("SkillMarketplace.search")(function* (query, installedNames) {
       return withInstalled(yield* searchMarketplace(fetcher, query), installedNames)
     }),

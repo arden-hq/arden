@@ -3,7 +3,6 @@ import {
   CHAT_ENDPOINT_SERVICE,
   MODEL_ENDPOINT_HEALTH,
   MODEL_ENDPOINT_RESULT,
-  type ChatEndpointCheck,
   type ChatEndpointDraft,
   type ChatEndpointSaveResult,
   type ChatModelEndpoint,
@@ -138,21 +137,6 @@ const takenBy = (
   )
 }
 
-const isSavedChat = (stored: StoredChatEndpoint, draft: ChatEndpointDraft): boolean =>
-  stored.service === draft.service &&
-  stored.baseUrl === draft.baseUrl &&
-  (draft.service === CHAT_ENDPOINT_SERVICE.llamaCpp ||
-    JSON.stringify(stored.models.map((model) => model.id)) === JSON.stringify(draft.models)) &&
-  (draft.auth.kind === CHAT_ENDPOINT_AUTH.keep ||
-    (draft.auth.kind === CHAT_ENDPOINT_AUTH.none && stored.auth.kind === CHAT_ENDPOINT_AUTH.none))
-
-const chatHealthOf = (result: ChatEndpointCheck["result"]): EndpointFailureReason | undefined => {
-  if (result === MODEL_ENDPOINT_RESULT.works) return undefined
-  if (result === MODEL_ENDPOINT_RESULT.keyRefused || result === MODEL_ENDPOINT_RESULT.unreachable)
-    return result
-  return "wrong_format"
-}
-
 const chatTargetOf = (
   stored: StoredChatEndpoint,
   key: string | undefined,
@@ -191,9 +175,6 @@ export class ModelEndpoints extends Context.Service<
   {
     readonly list: () => Effect.Effect<ModelEndpointsView, ModelEndpointsError>
     readonly openAiRuntime: () => OpenAiRuntimeCredentials | undefined
-    readonly checkChat: (
-      request: ChatEndpointRequest
-    ) => Effect.Effect<ChatEndpointCheck, ModelEndpointsError>
     readonly saveChat: (
       request: ChatEndpointRequest
     ) => Effect.Effect<ChatEndpointSaveResult, ModelEndpointsError>
@@ -388,33 +369,6 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
     )
   })
 
-  const checkChat = Effect.fn("ChatEndpoint.check")(function* (request: ChatEndpointRequest) {
-    const { draft, editing } = request
-    const seen = editing === undefined ? 0 : chatRevisionOf(editing)
-    const target = yield* credentialLock.withPermit(resolveChatUnlocked(request))
-    const servers = yield* savedChats()
-    const result = yield* Effect.promise(() =>
-      checkChatEndpoint(target, { taken: takenBy(servers, editing) })
-    )
-    const stored = servers.find((server) => server.id === editing)
-    if (stored !== undefined && isSavedChat(stored, draft))
-      yield* reportChat(stored.id, chatHealthOf(result.result), seen)
-    if (result.result !== MODEL_ENDPOINT_RESULT.works) return result
-    const checked: ChatServerIdentity = {
-      id: editing ?? "check",
-      service: draft.service,
-      baseUrl: draft.baseUrl
-    }
-    return {
-      result: "works",
-      host: new URL(draft.baseUrl).host,
-      group: groupOf(chatGroups(placed(servers, checked)), checked.id).name,
-      models: result.models.map(modelView),
-      skipped: result.skipped,
-      ms: result.ms
-    } satisfies ChatEndpointCheck
-  })
-
   const saveChat = Effect.fn("ChatEndpoint.save")(function* (request: ChatEndpointRequest) {
     const { draft, editing } = request
     const target = yield* credentialLock.withPermit(resolveChatUnlocked(request))
@@ -552,7 +506,6 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
   return ModelEndpoints.of({
     list: () => settings().pipe(Effect.map(viewAll)),
     openAiRuntime: () => openAiState,
-    checkChat,
     saveChat,
     removeChat
   })

@@ -14,10 +14,8 @@ import {
   WikiPageSchema,
   WikiRenamePlanSchema,
   WikiRenameRequestSchema,
-  WikiResourceDiffPageSchema,
   WikiRevisionIdSchema,
   WikiUpdateRequestSchema,
-  WikiVersionDiffRouteOptionsSchema,
   WikiVersionRequestSchema
 } from "@arden-hq/protocol/effect/wiki"
 import {
@@ -324,23 +322,6 @@ export const wikiRoutes = defineRoutes(
             })),
             Effect.mapError(writeError)
           )
-    ),
-    r.get(
-      "/admin/wiki/pages/:pageId/versions/diff",
-      {
-        success: WikiResourceDiffPageSchema,
-        params: pageIdParam,
-        query: WikiVersionDiffRouteOptionsSchema
-      },
-      ({ params, query }, { wiki }) =>
-        wiki.versionDiff(params.pageId, query).pipe(
-          Effect.map((result) => ({
-            offset: 0,
-            end_offset: result.unifiedDiff.length,
-            has_more: result.hasMore,
-            unified_diff: result.unifiedDiff
-          }))
-        )
     ),
     r.get(
       "/admin/wiki/pages/:pageId/links",

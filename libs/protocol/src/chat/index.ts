@@ -34,7 +34,6 @@ import {
   ToolCallRouteOptionsSchema,
   ToolResultInputSchema,
   ToolResultValueRouteOptionsSchema,
-  TurnDetailsRouteOptionsSchema,
   TurnWorkRouteOptionsSchema,
   type ChatImageInput,
   type HistoryWindow,
@@ -241,15 +240,6 @@ export const chatRoutes = {
       return `/session/turn-work?${query.toString()}`
     },
     "Invalid turn-work route"
-  ),
-  turnDetails: routeFor(
-    TurnDetailsRouteOptionsSchema,
-    (options) =>
-      `/session/turn-details?${new URLSearchParams({
-        session_id: options.sessionId,
-        turn_id: options.turnId
-      }).toString()}`,
-    "Invalid turn-details route"
   ),
   toolCall: routeFor(
     ToolCallRouteOptionsSchema,

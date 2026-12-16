@@ -38,7 +38,6 @@ import {
   type ActiveListen
 } from "./audio-runtime.js"
 import { loadFireRedVadWeights, type FireRedVadWeights } from "./firered-vad.js"
-import { transcribeOnce } from "./openai-transcribe.js"
 import { TranscriptBuffer } from "./transcript.js"
 import {
   ASIDE_ERROR_REASON,
@@ -53,8 +52,7 @@ import {
   type AsideHoldCommitInput,
   type AsideHoldStartInput,
   type AsideServiceOptions,
-  type AsideStartInput,
-  type AsideVoiceAskInput
+  type AsideStartInput
 } from "./types.js"
 
 export { ASIDE_ERROR_REASON, AsideError, type AsideServiceOptions }
@@ -82,7 +80,6 @@ export interface AsideServiceShape {
   readonly commitHold: (input: AsideHoldCommitInput) => Effect.Effect<AsideAskResponse, AsideError>
   readonly cancelHold: () => Effect.Effect<void>
   readonly ask: (input: AsideAskInput) => Effect.Effect<AsideAskResponse, AsideError>
-  readonly voiceAsk: (input: AsideVoiceAskInput) => Effect.Effect<AsideAskResponse, AsideError>
   readonly handoff: (prompt: string | undefined) => Effect.Effect<AsideAskResponse, AsideError>
   readonly reset: () => Effect.Effect<void>
 }
@@ -879,28 +876,6 @@ export class AsideService extends Context.Service<AsideService, AsideServiceShap
           }
         })
 
-        const voiceAsk = Effect.fn("Aside.voiceAsk")(function* (
-          input: AsideVoiceAskInput
-        ): Effect.fn.Return<AsideAskResponse, AsideError> {
-          const apiKey = yield* requireApiKey()
-          const pcm24k = decodePcm24k(input.pcmBase64, input.sampleRate)
-          const spoken = yield* Effect.tryPromise({
-            try: () => transcribeOnce({ apiKey, pcm24k, languages: input.languages }),
-            catch: (cause) =>
-              new AsideError({
-                reason: ASIDE_ERROR_REASON.upstream,
-                message: errorMessage(cause, "Could not transcribe voice ask.")
-              })
-          })
-          return yield* ask({
-            prompt: spoken || undefined,
-            image: input.image,
-            appName: input.appName,
-            windowTitle: input.windowTitle,
-            handoff: input.handoff
-          })
-        })
-
         const handoff = Effect.fn("Aside.handoff")(function* (
           prompt: string | undefined
         ): Effect.fn.Return<AsideAskResponse, AsideError> {
@@ -929,7 +904,6 @@ export class AsideService extends Context.Service<AsideService, AsideServiceShap
           commitHold,
           cancelHold,
           ask,
-          voiceAsk,
           handoff,
           reset
         })

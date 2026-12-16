@@ -35,11 +35,6 @@ export const WikiDiffRouteOptionsSchema = Schema.Struct({
   limit: DiffLimitSchema
 })
 
-export const WikiVersionDiffRouteOptionsSchema = Schema.Struct({
-  before: WikiRevisionIdSchema,
-  after: WikiRevisionIdSchema
-})
-
 const queryInt = (minimum: number, maximum: number) =>
   Schema.NumberFromString.check(
     Schema.isInt(),
@@ -82,4 +77,3 @@ export type WikiListStart = typeof WikiListStartSchema.Type
 export type WikiPageListOptions = typeof WikiPageListOptionsSchema.Type
 export type WikiHistoryRouteOptions = typeof WikiHistoryRouteOptionsSchema.Type
 export type WikiDiffRouteOptions = typeof WikiDiffRouteOptionsSchema.Type
-export type WikiVersionDiffRouteOptions = typeof WikiVersionDiffRouteOptionsSchema.Type

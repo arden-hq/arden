@@ -68,6 +68,19 @@ const decodeFrontmatter = Schema.decodeUnknownEffect(
 )
 const RESERVED = new Set(["page_id", "title", "aliases", "lifecycle", "redirect_to"])
 const GENERATED_TOKEN = /<!--\s*\/?\s*generated\s*-->/iu
+const REVISION_FIELDS = [
+  "content_hash",
+  "content_sha256",
+  "content_revision",
+  "current_hash",
+  "current_revision",
+  "hash",
+  "page_hash",
+  "page_revision",
+  "revision",
+  "revision_id",
+  "sha256"
+]
 
 export interface ParsedWikiPage {
   readonly pageId: string
@@ -222,6 +235,9 @@ export const parseWikiPage = Effect.fn("WikiPage.parse")(function* (
   if (fm.title.trim().length === 0) return yield* fail("title must be nonempty")
   if (expectedPageId !== undefined && fm.page_id !== expectedPageId)
     return yield* fail("page_id does not match the resource identity")
+  const forbidden = REVISION_FIELDS.find((key) => Object.hasOwn(fm, key))
+  if (forbidden !== undefined)
+    return yield* fail(`page content identity belongs in revision history: ${forbidden}`)
   yield* tryFormat(() => validateBodyAndAliases(fm.title, fm.aliases, body), "invalid Memory page")
   const redirectTo = fm.redirect_to ?? null
   if (fm.lifecycle === WIKI_PAGE_LIFECYCLE.redirect && redirectTo === null)

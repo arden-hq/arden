@@ -20,7 +20,6 @@ import {
   WikiRenameRequestSchema,
   WikiRevisionIdSchema,
   WikiUpdateRequestSchema,
-  WikiVersionDiffRouteOptionsSchema,
   WikiVersionRequestSchema,
   toWikiArchiveResponse,
   toWikiArchivedPages,
@@ -34,8 +33,7 @@ import {
   type WikiDiffRouteOptions,
   type WikiHistoryRouteOptions,
   type WikiPageGuard,
-  type WikiRestoreSide,
-  type WikiVersionDiffRouteOptions
+  type WikiRestoreSide
 } from "./schema.js"
 
 export * from "./schema.js"
@@ -157,12 +155,6 @@ const diffRoute = routeFor(
   },
   "Invalid Wiki diff route"
 )
-const versionDiffRoute = routeFor(
-  Schema.Struct({ pageId: WikiPageIdSchema, options: WikiVersionDiffRouteOptionsSchema }),
-  ({ pageId, options }) =>
-    `${encodePagePath(pageId)}/versions/diff?${new URLSearchParams({ before: options.before, after: options.after }).toString()}`,
-  "Invalid Wiki version-diff route"
-)
 
 export const wikiRoutes = {
   pages: routeFor(
@@ -187,8 +179,6 @@ export const wikiRoutes = {
   historyRestore: (pageId: string, commitId: string): string =>
     historyRestoreRoute({ pageId, commitId }),
   diff: (pageId: string, options: WikiDiffRouteOptions): string => diffRoute({ pageId, options }),
-  versionDiff: (pageId: string, options: WikiVersionDiffRouteOptions): string =>
-    versionDiffRoute({ pageId, options }),
   links: pageRoute("/links", "Invalid Wiki links route"),
   renamePreview: "/admin/wiki/rename/preview",
   rename: "/admin/wiki/rename"

@@ -103,6 +103,13 @@ export const formatDeferredCatalog = (
   return rows.map((row) => (collapsed.has(row.group) ? row.compact : row.expanded)).join("\n")
 }
 
+const stem = (word: string): string => {
+  if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`
+  if (word.length > 4 && word.endsWith("ing")) return word.slice(0, -3)
+  if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1)
+  return word
+}
+
 const splitIdentifiers = (text: string): string =>
   text.replace(/([a-z0-9])([A-Z])/gu, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/gu, "$1 $2")
 
@@ -111,7 +118,9 @@ const tokenize = (text: string): ReadonlyArray<string> =>
     splitIdentifiers(text)
       .toLowerCase()
       .match(/[a-z0-9]+/gu) ?? []
-  ).filter((w) => w.length > 1)
+  )
+    .filter((w) => w.length > 1)
+    .map(stem)
 
 const schemaText = (schema: unknown): string => {
   if (typeof schema !== "object" || schema === null) return ""

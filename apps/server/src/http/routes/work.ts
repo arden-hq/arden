@@ -6,10 +6,7 @@ import {
   RunQuestionListQuerySchema,
   RunQuestionListSchema,
   RunQuestionSchema,
-  WorkerAttemptPageSchema,
-  runQuestionListOptions,
-  WorkerAttemptPageQuerySchema,
-  workerAttemptPageOptions
+  runQuestionListOptions
 } from "@arden-hq/protocol/effect/runs"
 import {
   AcknowledgeTaskResultInputSchema,
@@ -169,16 +166,6 @@ export const workRoutes = defineRoutes(
         store
           .acknowledgeResult({ itemId: params.itemId, resultKey: payload.result_key })
           .pipe(Effect.as({ ok: true as const }))
-    ),
-    r.get(
-      "/spaces/work/:itemId/attempts",
-      {
-        success: WorkerAttemptPageSchema,
-        params: itemIdParam,
-        query: WorkerAttemptPageQuerySchema
-      },
-      ({ params, query }, { store }) =>
-        store.attempts(params.itemId, workerAttemptPageOptions(query))
     ),
     r.get(
       "/chat/questions",

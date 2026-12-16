@@ -161,33 +161,23 @@ const llamaDraft = (baseUrl: string): ChatEndpointDraft => ({
   baseUrl,
   auth: { kind: "none" }
 })
-const save = async (running: Running, draft: ChatEndpointDraft, id?: string) =>
-  modelEndpointDecoders.chatSave(
-    (
-      await running.call(
-        id === undefined ? modelEndpointRoutes.chatServers : modelEndpointRoutes.chatServer(id),
-        {
-          method: id === undefined ? "POST" : "PUT",
-          headers,
-          body: modelEndpointRequests.chatDraft(draft)
-        }
-      )
-    ).body
+const saveRaw = async (running: Running, draft: ChatEndpointDraft, id?: string) =>
+  running.call(
+    id === undefined ? modelEndpointRoutes.chatServers : modelEndpointRoutes.chatServer(id),
+    {
+      method: id === undefined ? "POST" : "PUT",
+      headers,
+      body: modelEndpointRequests.chatDraft(draft)
+    }
   )
+
+const save = async (running: Running, draft: ChatEndpointDraft, id?: string) =>
+  modelEndpointDecoders.chatSave((await saveRaw(running, draft, id)).body)
 
 const saved = async (running: Running, draft: ChatEndpointDraft) => {
   const result = await save(running, draft)
   if (result.result !== "saved") throw new Error(`not saved: ${JSON.stringify(result)}`)
   return result.endpoint
-}
-const check = async (running: Running, draft: ChatEndpointDraft, id?: string) => {
-  const response = await running.call(
-    id === undefined ? modelEndpointRoutes.chatCheck : modelEndpointRoutes.chatServerCheck(id),
-    { method: "POST", headers, body: modelEndpointRequests.chatDraft(draft) }
-  )
-  return response.status === 200
-    ? modelEndpointDecoders.chatCheck(response.body)
-    : { status: response.status }
 }
 
 const remove = async (running: Running, id: string) =>
@@ -335,12 +325,8 @@ describe("the model server beside the signed-in account", () => {
     expect(second.keys).toEqual(["sk-second-456"])
     expect(JSON.stringify((await running.call(modelEndpointRoutes.list)).body)).not.toContain("sk-")
     const kept: ChatEndpointDraft = { ...firstDraft, auth: { kind: "keep" } }
-    expect(await check(running, kept)).toEqual({ status: 422 })
-    expect(await check(running, kept, oneId)).toMatchObject({ result: "works" })
-    expect(first.keys.at(-1)).toBe("sk-first-123")
-    expect(await check(running, { ...kept, baseUrl: second.baseUrl }, oneId)).toEqual({
-      status: 422
-    })
+    expect((await saveRaw(running, kept)).status).toBe(422)
+    expect((await saveRaw(running, { ...kept, baseUrl: second.baseUrl }, oneId)).status).toBe(422)
     expect(second.keys).toEqual(["sk-second-456"])
     const edited = await save(running, { ...kept, models: [GEMMA, "gemma-4-fast"] }, oneId)
     expect(edited).toMatchObject({

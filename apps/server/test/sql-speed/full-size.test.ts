@@ -40,7 +40,6 @@ const NO_REAL_ID: Readonly<Record<string, string>> = {
   "/admin/wiki/pages/:pageId": "wiki pages are files, none is seeded",
   "/admin/wiki/pages/:pageId/history": "wiki pages are files, none is seeded",
   "/admin/wiki/pages/:pageId/diff": "wiki pages are files, none is seeded",
-  "/admin/wiki/pages/:pageId/versions/diff": "wiki pages are files, none is seeded",
   "/admin/wiki/pages/:pageId/links": "wiki pages are files, none is seeded",
   "/sessions/:sessionId/terminals/:terminalId/output": "terminals live in memory, none is open"
 }
@@ -49,7 +48,6 @@ const MISSING = "not-seeded"
 
 const OUTSIDE: ReadonlySet<string> = new Set([
   "/mcp/github",
-  "/skills/marketplace/popular",
   "/skills/marketplace/search",
   "/google/accounts"
 ])
@@ -83,7 +81,6 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
     "/mcp/github": ["/mcp/github"],
     "/google/accounts": ["/google/accounts"],
     "/skills": ["/skills"],
-    "/skills/marketplace/popular": ["/skills/marketplace/popular"],
     "/skills/marketplace/search": [`/skills/marketplace/search${q({ q: "pdf" })}`],
     "/skills/:name/content": [`/skills/${MISSING}/content`],
     "/storage/backfills": ["/storage/backfills"],
@@ -100,9 +97,6 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
     ),
     "/session/turn-work": [
       `/session/turn-work${q({ session_id: ids.chat, turn_id: ids.chatTurn, limit: "100", window: "latest", view: "full" })}`
-    ],
-    "/session/turn-details": [
-      `/session/turn-details${q({ session_id: ids.chat, turn_id: ids.chatTurn })}`
     ],
     "/session/tool-call": [
       `/session/tool-call${q({ session_id: ids.chat, turn_id: ids.chatTurn, tool_call_id: ids.chatToolCall })}`
@@ -164,9 +158,6 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
     "/spaces/work/:itemId/history": [
       `/spaces/work/${ids.taskItem}/history${q({ after_version: "0", through: "head", limit: "50" })}`
     ],
-    "/spaces/work/:itemId/attempts": [
-      `/spaces/work/${ids.taskItem}/attempts${q({ limit: "25", page: "first" })}`
-    ],
     "/chat/questions": [
       `/chat/questions${q({ filter: "all", state: "actionable", page: "first" })}`,
       `/chat/questions${q({ filter: "space", space_id: ids.space, state: "actionable", page: "first" })}`,
@@ -217,7 +208,6 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
     "/admin/wiki/pages/:pageId": [`/admin/wiki/pages/${MISSING}`],
     "/admin/wiki/pages/:pageId/history": [`/admin/wiki/pages/${MISSING}/history`],
     "/admin/wiki/pages/:pageId/diff": [`/admin/wiki/pages/${MISSING}/diff`],
-    "/admin/wiki/pages/:pageId/versions/diff": [`/admin/wiki/pages/${MISSING}/versions/diff`],
     "/admin/wiki/pages/:pageId/links": [`/admin/wiki/pages/${MISSING}/links`],
     "/sessions/:sessionId/terminals": [`/sessions/${ids.chat}/terminals`],
     "/sessions/:sessionId/terminals/:terminalId/output": [

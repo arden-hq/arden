@@ -10,9 +10,6 @@ import { appendMessagesInTransaction } from "../src/persistence/sqlite/chat-tran
 import { withTempDatabase } from "./fixtures/temp-database.js"
 import { listedSessionToWire } from "../src/http/wire/sessions.js"
 import { looseChats } from "../src/mobile/spaces.js"
-import { makeCaptureRouter } from "../src/routing/capture.js"
-import { WorkStore } from "../src/persistence/work/store.js"
-import { SummaryStore } from "../src/persistence/summaries/store.js"
 import { journalRecordsSql } from "@arden-hq/journal/effect"
 import { SESSION_LIFECYCLE_STREAM_ID } from "../src/persistence/sessions/events.js"
 import { deriveAuthority, type RunAuthority } from "../src/execution/authority.js"
@@ -331,23 +328,6 @@ it("the phone's loose list shows Main's chats but not Main's own conversation", 
       )
       expect(looseChats(listed).map((row) => row.session_id)).toEqual([chat.sessionId])
       expect(listed.map((row) => row.session_id)).toContain(bound)
-    })
-  )
-})
-
-it("an unmatched capture is kept in its own chat when Main is the only Space", async () => {
-  await withTempDatabase(
-    Effect.gen(function* () {
-      const route = makeCaptureRouter({
-        spaces: yield* SpaceStore,
-        work: yield* WorkStore,
-        sessions: yield* SessionStore,
-        summaries: yield* SummaryStore,
-        completion: { run: () => Effect.die("nothing to choose between") }
-      })
-      expect(yield* route({ image: { mediaType: "image/png", data: "AAAA" }, note: "" })).toEqual({
-        kind: "keep"
-      })
     })
   )
 })

@@ -99,7 +99,7 @@ const decodeServerEventFrame = Effect.fn("decodeServerEventFrame")(function* (
   return Option.some(yield* validateServerEventFrame({ id: frame.id, event: frame.event, data }))
 })
 
-export const decodeSseFramesEffect = Effect.fn("decodeSseFramesEffect")(function* (
+const decodeSseFramesEffect = Effect.fn("decodeSseFramesEffect")(function* (
   input: string,
   options: SseDecodeOptions = SSE_DECODE_DEFAULTS
 ) {

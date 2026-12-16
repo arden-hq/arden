@@ -4,16 +4,13 @@ import { expect, it } from "vitest"
 import {
   RunListQuerySchema,
   RunQuestionListQuerySchema,
-  WorkerAttemptPageQuerySchema,
   runListOptions,
-  runQuestionListOptions,
-  workerAttemptPageOptions
+  runQuestionListOptions
 } from "@arden-hq/protocol/effect/runs"
 import {
   runRoutes,
   type RunListOptions,
-  type RunQuestionListOptions,
-  type WorkerAttemptPageOptions
+  type RunQuestionListOptions
 } from "@arden-hq/protocol/runs"
 
 const queryOf = (path: string): Record<string, string> =>
@@ -38,7 +35,7 @@ it("reads back every question list option it writes", () => {
   }
 })
 
-it("reads back every Run list and attempt page option it writes", () => {
+it("reads back every Run list option it writes", () => {
   const lists: ReadonlyArray<RunListOptions> = [
     { filter: { kind: "all" }, active: false, limit: 500, page: { kind: "first" } },
     {
@@ -51,15 +48,5 @@ it("reads back every Run list and attempt page option it writes", () => {
   for (const options of lists) {
     const query = Schema.decodeUnknownSync(RunListQuerySchema)(queryOf(runRoutes.list(options)))
     expect(runListOptions(query)).toEqual(options)
-  }
-  const attempts: ReadonlyArray<WorkerAttemptPageOptions> = [
-    { limit: 25, page: { kind: "first" } },
-    { limit: 100, page: { kind: "after", cursor: 7 } }
-  ]
-  for (const options of attempts) {
-    const query = Schema.decodeUnknownSync(WorkerAttemptPageQuerySchema)(
-      queryOf(runRoutes.taskAttempts("item-1", options))
-    )
-    expect(workerAttemptPageOptions(query)).toEqual(options)
   }
 })

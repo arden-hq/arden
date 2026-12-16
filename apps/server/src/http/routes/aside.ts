@@ -13,8 +13,7 @@ import {
   AsideHoldStartRequestSchema,
   AsideStartRequestSchema,
   AsideStatusSchema,
-  AsideStopResponseSchema,
-  AsideVoiceAskRequestSchema
+  AsideStopResponseSchema
 } from "@arden-hq/protocol/effect/aside"
 import { Effect, Schedule, Stream } from "effect"
 import type { Event as SseEvent } from "effect/unstable/encoding/Sse"
@@ -197,22 +196,6 @@ export const asideRoutes = defineRoutes(
           })
           .pipe(Effect.map(mapAskResponse), Effect.mapError(mapAsideError))
       }
-    ),
-    r.post(
-      "/aside/voice-ask",
-      { success: AsideAskResponseSchema, payload: AsideVoiceAskRequestSchema },
-      ({ payload }, { aside }) =>
-        aside
-          .voiceAsk({
-            pcmBase64: payload.pcm_base64,
-            sampleRate: payload.sample_rate,
-            image: imageFromField(payload.image),
-            appName: nonEmpty(payload.app_name),
-            windowTitle: nonEmpty(payload.window_title),
-            handoff: payload.handoff,
-            languages: payload.languages
-          })
-          .pipe(Effect.map(mapAskResponse), Effect.mapError(mapAsideError))
     ),
     r.post(
       "/aside/handoff",

@@ -13,7 +13,6 @@ import type { OfferChoice, PermissionChange } from "../src/persistence/permissio
 import { ApprovalPolicyStore } from "../src/persistence/permissions/approval-policy.js"
 import { PermissionStore } from "../src/persistence/permissions/store.js"
 import { PermissionRules } from "../src/persistence/permissions/rules.js"
-import { AuthorityHistoryStore } from "../src/persistence/permissions/history.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
@@ -25,7 +24,6 @@ type Stores =
   | SpaceStore
   | McpStore
   | PermissionStore
-  | AuthorityHistoryStore
   | PermissionRules
   | SessionStore
   | WorkStore
@@ -290,10 +288,10 @@ it("an offer from the person's words needs a message they typed in this chat", a
 })
 
 it("a tap on Off replaces the person's own Allow for that tool, and the change is kept", async () => {
-  await withStore(
+  await withTempDatabase(
     Effect.gen(function* () {
       const rules = yield* PermissionRules
-      const history = yield* AuthorityHistoryStore
+      const sql = yield* SqlClient.SqlClient
       const chat = yield* chatOnSpace({ text: "never use the browser again" })
       yield* rules.save({
         subject: browser,
@@ -312,15 +310,15 @@ it("a tap on Off replaces the person's own Allow for that tool, and the change i
       expect(yield* saved).toEqual([
         { subject: browser, list: { kind: "global" }, decision: "never" }
       ])
-      expect(
-        (yield* history.permissionChanges({})).entries
-          .filter((entry) => entry.permission_kind === "rule")
-          .map((entry) => ({
-            source_question_id: entry.source_question_id,
-            previous_mode: entry.previous_mode,
-            next_mode: entry.next_mode
-          }))
-      ).toContainEqual({
+      const ruleChanges = yield* sql<{
+        readonly source_question_id: string | null
+        readonly previous_mode: string | null
+        readonly next_mode: string | null
+      }>`SELECT source_question_id, previous_mode, next_mode
+        FROM permission_changes
+        WHERE permission_kind = 'rule'
+        ORDER BY change_id`
+      expect(ruleChanges).toContainEqual({
         source_question_id: question.question_id,
         previous_mode: "allow",
         next_mode: "never"

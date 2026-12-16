@@ -80,7 +80,7 @@ interface ChatRunnerToolOutputRequest {
   readonly delta: string
 }
 
-export interface ChatRunnerToolOperationContext {
+interface ChatRunnerToolOperationContext {
   readonly approval?: {
     readonly approved: true
     readonly feedback: string | null

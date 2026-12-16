@@ -2,7 +2,7 @@ import { isWebProtocol } from "@arden-hq/std/url"
 import { Effect, Schema } from "effect"
 import { strict } from "../common/boundary.js"
 import type { Mapped } from "../common/json.js"
-import { IsoDateTimeStringSchema, NonNegativeIntSchema, withExtras } from "../common/schema.js"
+import { IsoDateTimeStringSchema, withExtras } from "../common/schema.js"
 
 export const MODEL_ENDPOINT_INPUT = { text: "text", textImage: "text+image" } as const
 export const MODEL_ENDPOINT_RESULT = {
@@ -203,18 +203,6 @@ const ChatFailureWireSchema = Schema.Union([
   Schema.Struct({ result: Schema.Literal(MODEL_ENDPOINT_RESULT.noModel), message: MessageSchema })
 ])
 
-export const ChatEndpointCheckResponseSchema = Schema.Union([
-  Schema.Struct({
-    result: Schema.Literal(MODEL_ENDPOINT_RESULT.works),
-    host: ModelNameSchema,
-    group: ModelNameSchema,
-    models: Schema.Array(ChatModelWireSchema),
-    skipped: Schema.Array(ChatSkipWireSchema),
-    ms: NonNegativeIntSchema
-  }),
-  ChatFailureWireSchema
-])
-
 export const ChatEndpointSaveResponseSchema = Schema.Union([
   Schema.Struct({
     result: Schema.Literal(MODEL_ENDPOINT_RESULT.saved),
@@ -271,11 +259,6 @@ const mapModelEndpointsValue = (wire: typeof ModelEndpointsResponseSchema.Type) 
   chat: wire.chat.map(chatEndpointFromWire)
 })
 
-const mapChatEndpointCheckValue = (wire: typeof ChatEndpointCheckResponseSchema.Type) =>
-  wire.result === MODEL_ENDPOINT_RESULT.works
-    ? { ...wire, models: wire.models.map(chatModelFromWire) }
-    : wire
-
 const mapChatEndpointSaveValue = (wire: typeof ChatEndpointSaveResponseSchema.Type) =>
   wire.result === MODEL_ENDPOINT_RESULT.saved
     ? { result: MODEL_ENDPOINT_RESULT.saved, endpoint: chatEndpointFromWire(wire.endpoint) }
@@ -285,7 +268,16 @@ export type ChatEndpointDraft = Mapped<typeof chatDraftFromWire>
 export type ChatEndpointModel = Mapped<typeof chatModelFromWire>
 export type ChatModelEndpoint = Mapped<typeof chatEndpointFromWire>
 export type ModelEndpoints = Mapped<typeof mapModelEndpointsValue>
-export type ChatEndpointCheck = Mapped<typeof mapChatEndpointCheckValue>
+export type ChatEndpointCheck =
+  | {
+      readonly result: typeof MODEL_ENDPOINT_RESULT.works
+      readonly host: string
+      readonly group: string
+      readonly models: ReadonlyArray<ChatEndpointModel>
+      readonly skipped: ReadonlyArray<ChatEndpointSkip>
+      readonly ms: number
+    }
+  | ChatEndpointCheckFailure
 export type ChatEndpointSaveResult = Mapped<typeof mapChatEndpointSaveValue>
 
 export const decodeChatEndpointDraftEffect = (
@@ -323,17 +315,6 @@ export const modelEndpointsResponse = (
 ): typeof ModelEndpointsResponseSchema.Type => ({
   chat: endpoints.chat.map(chatEndpointResponse)
 })
-
-export const mapChatEndpointCheck = (
-  wire: typeof ChatEndpointCheckResponseSchema.Type
-): ChatEndpointCheck => mapChatEndpointCheckValue(wire)
-
-export const chatEndpointCheckResponse = (
-  check: ChatEndpointCheck
-): typeof ChatEndpointCheckResponseSchema.Type =>
-  check.result === MODEL_ENDPOINT_RESULT.works
-    ? { ...check, models: check.models.map(chatModelResponse) }
-    : check
 
 export const mapChatEndpointSave = (
   wire: typeof ChatEndpointSaveResponseSchema.Type

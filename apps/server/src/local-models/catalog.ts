@@ -67,7 +67,7 @@ const ModelManifestSchema = EmbeddingManifestSchema.check(
   })
 )
 
-export type ModelManifest = (typeof ModelManifestSchema)["Type"]
+type ModelManifest = (typeof ModelManifestSchema)["Type"]
 
 export const LOCAL_MODEL_CATALOG: ReadonlyArray<ModelManifest> = Schema.decodeUnknownSync(
   Schema.Array(ModelManifestSchema)

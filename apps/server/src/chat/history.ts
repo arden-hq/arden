@@ -13,15 +13,12 @@ import {
   TURN_WORK_VIEW,
   type ContextBudgetSnapshot,
   type HistoryMessage,
-  type HistoryPage,
   type HistoryResponse,
   type HistoryRouteOptions,
   type ToolCallResponse,
   type ToolCallRouteOptions,
   type ToolResultValueResponse,
   type ToolResultValueRouteOptions,
-  type TurnDetailsResponse,
-  type TurnDetailsRouteOptions,
   type TurnEnding,
   type TurnWorkResponse,
   type TurnWorkRouteOptions
@@ -83,7 +80,6 @@ import { projectHistoryTranscript, type RawActiveWork } from "./transcript-histo
 import { projectTurnBoundaryPositions, projectTurnWorkTranscript } from "./transcript-projection.js"
 
 const TURN_WORK_PAGE_CARRIERS = 100
-const TURN_DETAILS_PAGES = 10
 
 const IDLE_WORK: RawActiveWork = { kind: ACTIVE_WORK.idle }
 
@@ -91,9 +87,6 @@ const runningWork = (work: TurnWorkResponse): RawActiveWork => ({
   kind: ACTIVE_WORK.running,
   work: boundActiveWorkTail(work)
 })
-
-const pageBefore = (page: HistoryPage): string | undefined =>
-  page.bounds.kind === PAGE_BOUNDS.bounded ? page.bounds.before : undefined
 
 const turnEnding = (
   failure: { readonly code: string; readonly message: string } | undefined
@@ -315,9 +308,6 @@ export interface ChatHistoryShape {
   readonly getTurnWork: (
     input: TurnWorkRouteOptions
   ) => Effect.Effect<TurnWorkResponse, ChatHistoryFailure>
-  readonly getTurnDetails: (
-    input: TurnDetailsRouteOptions
-  ) => Effect.Effect<TurnDetailsResponse, ChatHistoryFailure>
   readonly getToolCall: (
     input: ToolCallRouteOptions
   ) => Effect.Effect<ToolCallResponse, ChatHistoryFailure>
@@ -586,55 +576,6 @@ export class ChatHistory extends Context.Service<ChatHistory, ChatHistoryShape>(
           }
         })
 
-        const getTurnDetails = Effect.fn("ChatHistory.getTurnDetails")(function* (
-          input: TurnDetailsRouteOptions
-        ): Effect.fn.Return<TurnDetailsResponse, ChatHistoryFailure> {
-          const header = yield* sessions.loadHistoryHeader(input.sessionId)
-          if (header === null) {
-            return yield* new ChatSessionNotFound({ sessionId: input.sessionId })
-          }
-          const shells = yield* turns.shellsFor(input.sessionId, [input.turnId])
-          if (shells.length === 0) {
-            return yield* new ChatTurnNotFound({
-              sessionId: input.sessionId,
-              turnId: input.turnId
-            })
-          }
-          const parentSource = yield* agentParentSource(header)
-          const pages: Array<TurnWorkResponse> = []
-          let before: string | undefined
-          let complete = false
-          for (let read = 0; read < TURN_DETAILS_PAGES; read += 1) {
-            const snapshot = yield* loadStableTurnWorkSnapshot(transcript, journal, {
-              sessionId: input.sessionId,
-              turnId: input.turnId,
-              limit: TURN_WORK_PAGE_CARRIERS,
-              view: TURN_WORK_VIEW.compact,
-              window:
-                before === undefined
-                  ? { kind: HISTORY_WINDOW.latest }
-                  : { kind: HISTORY_WINDOW.before, cursor: before }
-            })
-            const page = yield* projectTurnWork(
-              tools,
-              input.sessionId,
-              input.turnId,
-              snapshot.page,
-              snapshot.results,
-              parentSource
-            )
-            pages.unshift(compactTurnWork(page))
-            complete = !page.page.has_more_before
-            before = pageBefore(page.page)
-            if (complete || before === undefined) break
-          }
-          return {
-            turn_id: input.turnId,
-            messages: pages.flatMap((page) => page.messages),
-            complete
-          }
-        })
-
         const getToolCall = Effect.fn("ChatHistory.getToolCall")(function* (
           input: ToolCallRouteOptions
         ): Effect.fn.Return<ToolCallResponse, ChatHistoryFailure> {
@@ -707,7 +648,6 @@ export class ChatHistory extends Context.Service<ChatHistory, ChatHistoryShape>(
           read,
           withBudget,
           getTurnWork,
-          getTurnDetails,
           getToolCall,
           getToolResultValue
         })

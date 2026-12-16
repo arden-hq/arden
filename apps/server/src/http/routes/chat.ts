@@ -49,19 +49,13 @@ import {
   ToolResultRequestSchema,
   ToolResultValueQuerySchema,
   ToolResultValueResponseSchema,
-  TurnDetailsQuerySchema,
-  TurnDetailsResponseSchema,
   TurnWorkQuerySchema,
   TurnWorkResponseSchema
 } from "@arden-hq/protocol/effect/chat"
-import {
-  HandCaptureRequestSchema,
-  HandCaptureResponseSchema
-} from "@arden-hq/protocol/effect/sessions"
 import { commandLineApprovalMode } from "@arden-hq/protocol/permissions"
 import { DECISION_DELIVERY } from "@arden-hq/protocol/runs"
 import { grantedOnlyInTheApp } from "@arden-hq/protocol/tools"
-import { Effect, Option, Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { ChatEventStream } from "../../chat/events.js"
 import { ChatHistory, stripHistoryRawMessages } from "../../chat/history.js"
 import {
@@ -83,7 +77,6 @@ import { ServerConfig } from "../../config/service.js"
 import { connectionChecks } from "../../connections/check.js"
 import { CONNECTION_CHECK_FAILURE, type ConnectionCheckError } from "../../connections/recovery.js"
 import { ModelProviderService } from "../../models/provider.js"
-import { StructuredCompletion } from "../../models/structured-completion.js"
 import { outputSchemaProblem } from "../../models/structured-output.js"
 import {
   CHAT_WRITE_FAILURE,
@@ -92,19 +85,12 @@ import {
   type ChatQueuedMessage,
   type ChatWriteFailure
 } from "../../persistence/chat/store.js"
-import { ModelStore } from "../../persistence/models/store.js"
-import { SessionStore } from "../../persistence/sessions/store.js"
-import { SpaceStore } from "../../persistence/spaces/store.js"
-import { SummaryStore } from "../../persistence/summaries/store.js"
 import { ToolHistoryQueries } from "../../persistence/tools/history-queries.js"
 import {
   TOOL_STORE_FAILURE,
   ToolExecutionStore,
   ToolExecutionStoreError
 } from "../../persistence/tools/store.js"
-import { WorkStore } from "../../persistence/work/store.js"
-import { makeCaptureRouter, ROUTER_DECISION, type RouterDecision } from "../../routing/capture.js"
-import { keptCapture, makeSessionCreation } from "../../sessions/create.js"
 import { DEFERRED_DECISION, DeferredCalls } from "../../tools/deferred-calls.js"
 import { ServerToolRegistry } from "../../tools/registry.js"
 import {
@@ -203,15 +189,6 @@ export const chatRoutes = defineRoutes(
     const tools = yield* ToolExecutionStore
     const checkConnection = yield* connectionChecks
     const writes = yield* ChatWriteStore
-    const sessionStore = yield* SessionStore
-    const creation = makeSessionCreation({ store: sessionStore, models: yield* ModelStore })
-    const routeCapture = makeCaptureRouter({
-      spaces: yield* SpaceStore,
-      work: yield* WorkStore,
-      sessions: sessionStore,
-      summaries: yield* SummaryStore,
-      completion: yield* StructuredCompletion
-    })
     const fixedApprovalMode = (yield* ServerConfig).approvalMode
 
     const refuseAppOnlyGrant = Effect.fn("ChatRoutes.refuseAppOnlyGrant")(function* (payload: {
@@ -239,21 +216,6 @@ export const chatRoutes = defineRoutes(
       })
     })
 
-    const captureTarget = Effect.fn("ChatRoutes.captureTarget")(function* (
-      decision: RouterDecision
-    ) {
-      if (decision.kind === ROUTER_DECISION.move)
-        return { sessionId: decision.sessionId, name: decision.name }
-      if (decision.kind === ROUTER_DECISION.keep) return undefined
-      for (const space of [decision, ...decision.later]) {
-        const opened = yield* sessionStore
-          .ensureSpaceConversation(space.spaceId)
-          .pipe(Effect.option)
-        if (Option.isSome(opened)) return { sessionId: opened.value, name: space.spaceName }
-      }
-      return undefined
-    })
-
     const sender = Effect.fn("ChatRoutes.sender")(function* (
       requested: ChatApprovalMode | undefined,
       sentFrom: ChatSentFrom | undefined
@@ -266,47 +228,6 @@ export const chatRoutes = defineRoutes(
         }
       if (caller !== LOCAL_CALLER.cli) return { approvalMode: requested, sentFrom }
       return { approvalMode: commandLineApprovalMode(requested), sentFrom: CHAT_SENT_FROM.cli }
-    })
-
-    const capture = Effect.fn("ChatRoutes.capture")(function* (
-      payload: typeof HandCaptureRequestSchema.Type
-    ) {
-      const image = { mediaType: payload.image.media_type, data: payload.image.data }
-      const decision = yield* routeCapture({ image, note: payload.note })
-      const target = yield* captureTarget(decision)
-      if (target !== undefined) {
-        const clientId = `capture:${payload.capture_id}`
-        yield* message
-          .send({
-            sessionId: target.sessionId,
-            clientId,
-            message: payload.note,
-            images: [image],
-            announce: true,
-            capture: "screenshot"
-          })
-          .pipe(Effect.mapError(messageError))
-        return {
-          kind: "moved" as const,
-          session_id: target.sessionId,
-          name: target.name,
-          line: decision.kind === ROUTER_DECISION.keep ? "Added your screenshot." : decision.line,
-          client_id: clientId
-        }
-      }
-      const created = yield* creation({ origin: "capture" })
-      yield* message
-        .send({
-          sessionId: created.sessionId,
-          clientId: payload.capture_id,
-          message: payload.note,
-          images: [image],
-          modelRole: "helper",
-          announce: true,
-          capture: "screenshot"
-        })
-        .pipe(Effect.mapError(messageError))
-      return keptCapture(created.sessionId)
     })
 
     const cancel = Effect.fn("ChatRoutes.cancel")(function* (
@@ -581,7 +502,6 @@ export const chatRoutes = defineRoutes(
     return {
       history,
       writes,
-      capture,
       sendChat,
       cancel,
       resolveTool,
@@ -592,11 +512,6 @@ export const chatRoutes = defineRoutes(
     }
   }),
   (r) => [
-    r.post(
-      "/captures",
-      { success: HandCaptureResponseSchema, payload: HandCaptureRequestSchema },
-      ({ payload }, { capture }) => capture(payload)
-    ),
     r.post(
       "/chat/message",
       { success: ChatReceiptResponseSchema, payload: ChatRequestSchema },
@@ -649,15 +564,6 @@ export const chatRoutes = defineRoutes(
             view: query.view
           })
         )
-    ),
-    r.get(
-      "/session/turn-details",
-      { success: TurnDetailsResponseSchema, query: TurnDetailsQuerySchema },
-      ({ query }, { history, mapHistory }) =>
-        mapHistory("Chat turn details failed", {
-          sessionId: query.session_id,
-          turnId: query.turn_id
-        })(history.getTurnDetails({ sessionId: query.session_id, turnId: query.turn_id }))
     ),
     r.get(
       "/session/tool-call",

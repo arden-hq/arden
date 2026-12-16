@@ -147,13 +147,11 @@ export interface Run extends ToolConcurrency {
   readonly background: BackgroundTools
 }
 
-const toolCallLimitReached = (run: Run): boolean =>
-  run.wiring.config.maxToolCalls !== undefined &&
-  run.state.toolCalls >= run.wiring.config.maxToolCalls
+const toolCallLimitReached = ({ wiring, state }: Run): boolean =>
+  wiring.config.maxToolCalls !== undefined && state.toolCalls >= wiring.config.maxToolCalls
 
-const noProgressLimitReached = (run: Run): boolean =>
-  run.wiring.config.maxNoProgressSteps > 0 &&
-  run.state.noProgressSteps >= run.wiring.config.maxNoProgressSteps
+const noProgressLimitReached = ({ wiring, state }: Run): boolean =>
+  wiring.config.maxNoProgressSteps > 0 && state.noProgressSteps >= wiring.config.maxNoProgressSteps
 
 const reserveToolCalls = (run: Run, count: number): boolean => {
   const limit = run.wiring.config.maxToolCalls

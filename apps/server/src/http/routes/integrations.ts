@@ -471,12 +471,6 @@ export const integrationRoutes = defineRoutes(
       skills.list().pipe(Effect.map((items) => ({ skills: items })))
     ),
     r.get(
-      "/skills/marketplace/popular",
-      { success: MarketplaceSkillListResponseSchema },
-      (_req, { skills }) =>
-        skills.marketplacePopular().pipe(Effect.map((items) => ({ skills: items })))
-    ),
-    r.get(
       "/skills/marketplace/search",
       { success: MarketplaceSkillListResponseSchema, query: MarketplaceSkillSearchQuerySchema },
       ({ query }, { skills }) =>

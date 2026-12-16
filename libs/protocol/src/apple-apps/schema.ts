@@ -76,7 +76,6 @@ export const APPLE_AUTOMATION_STATUS = {
 export type AppleAutomationStatus =
   (typeof APPLE_AUTOMATION_STATUS)[keyof typeof APPLE_AUTOMATION_STATUS]
 
-export const AppleAppSchema = Schema.Literals(Object.values(APPLE_APP))
 export const AppleAppModeSchema = Schema.Literals(Object.values(APPLE_APP_MODE))
 export const AppleAppContactsModeSchema = Schema.Literals(Object.values(APPLE_APP_CONTACTS_MODE))
 export const AppleAppsUnavailableReasonSchema = Schema.Literals(

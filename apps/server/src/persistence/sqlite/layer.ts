@@ -91,8 +91,6 @@ import { McpStore } from "../mcp/store.js"
 import { makeMcpStore } from "./mcp.js"
 import { PermissionStore } from "../permissions/store.js"
 import { makeApprovalPolicyStore, makePermissionStore } from "./permissions.js"
-import { AuthorityHistoryStore } from "../permissions/history.js"
-import { makeAuthorityHistoryStore } from "./run-authority.js"
 import { StoragePolicyStore } from "../storage/store.js"
 import { makeStoragePolicyStore, makeStorageSessionStore } from "./storage.js"
 import { StorageSessionStore } from "../storage/session-store.js"
@@ -254,7 +252,6 @@ const persistencePorts = (built: BuiltStores) => {
     Context.make(McpStore, makeMcpStore(deps)),
     Context.make(PermissionStore, makePermissionStore(deps)),
     Context.make(PermissionRules, makePermissionRules(deps)),
-    Context.make(AuthorityHistoryStore, makeAuthorityHistoryStore(deps)),
     Context.make(StoragePolicyStore, storagePolicy),
     Context.make(StorageSessionStore, makeStorageSessionStore(deps, built.filename)),
     Context.make(IntelligenceSettingsStore, intelligence),

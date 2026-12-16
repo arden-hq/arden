@@ -1,6 +1,5 @@
 import { Schema } from "effect"
 import { ContextBudgetSnapshotSchema } from "../chat/history-message-schema.js"
-import { ImageDataSchema, ImageMediaTypeSchema } from "../chat/schema-fields.js"
 import { QueryBooleanTextSchema, routeSegment } from "../common/routes.js"
 import {
   IsoDateTimeStringSchema,
@@ -39,7 +38,6 @@ export const SESSION_LIST_NEXT = { end: "end", more: "more" } as const
 export const SESSION_LIST_PAGE = { first: "first", offset: "offset", after: "after" } as const
 export const SESSION_LIST_SCOPE = { primary: "primary", agent: "agent", all: "all" } as const
 export const SESSION_LIST_SORT = { activity: "activity", accessed: "accessed" } as const
-export const CAPTURE_LINE = { none: "none", line: "line" } as const
 export const BRANCH_REQUEST = { once: "once", keyed: "keyed" } as const
 export const RUNNING_WORK = { none: "none", running: "running" } as const
 export const SESSION_TARGET = { latest: "latest", session: "session" } as const
@@ -154,34 +152,6 @@ export const CreateSessionRequestSchema = Schema.Struct({
   chat_model: SessionChatModelInputSchema,
   origin: SessionOriginSchema
 })
-
-export const HandCaptureRequestSchema = Schema.Struct({
-  capture_id: Schema.NonEmptyString.check(Schema.isMaxLength(200)),
-  image: Schema.Struct({ media_type: ImageMediaTypeSchema, data: ImageDataSchema }),
-  note: Schema.String.check(Schema.isMaxLength(4_000))
-})
-
-const CaptureLineSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(CAPTURE_LINE.none) }),
-  Schema.Struct({ kind: Schema.Literal(CAPTURE_LINE.line), text: Schema.String })
-])
-
-export const HandCaptureResponseSchema = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("moved"),
-    session_id: Schema.NonEmptyString,
-    name: Schema.String,
-    line: Schema.String,
-    client_id: Schema.NonEmptyString
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("kept"),
-    session_id: Schema.NonEmptyString,
-    line: CaptureLineSchema
-  })
-])
-
-export type HandCaptureResponse = typeof HandCaptureResponseSchema.Type
 
 export const CreateSessionResponseSchema = withExtras({
   session_id: Schema.NonEmptyString,
@@ -468,7 +438,6 @@ export type SessionListSort = typeof SessionListSortSchema.Type
 export type SessionListCursor = typeof SessionListCursorSchema.Type
 export type SessionListResponse = typeof SessionListResponseSchema.Type
 export type CreateSessionRequest = typeof CreateSessionRequestSchema.Type
-export type HandCaptureRequest = typeof HandCaptureRequestSchema.Type
 export type CreateSessionResponse = typeof CreateSessionResponseSchema.Type
 export type BranchSessionRequest = typeof BranchSessionRequestSchema.Type
 export type BranchSessionResponse = typeof BranchSessionResponseSchema.Type
@@ -480,9 +449,3 @@ export type RevertSessionRequest = typeof RevertSessionRequestSchema.Type
 export type SessionExportFormat = typeof SessionExportFormatSchema.Type
 export type ClearedKind = (typeof CLEARED)[keyof typeof CLEARED]
 export type SessionTriageAction = (typeof SESSION_TRIAGE_ACTION)[keyof typeof SESSION_TRIAGE_ACTION]
-
-export const keptCapture = (sessionId: string): HandCaptureResponse => ({
-  kind: "kept",
-  session_id: sessionId,
-  line: { kind: CAPTURE_LINE.none }
-})

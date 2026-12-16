@@ -49,11 +49,7 @@ const sessionId = (value: string, operation: TodoOp) =>
     )
   )
 
-const decodeSnapshot = (
-  row: TodoRow,
-  operation: "get" | "set_agent" | "set_override",
-  id: string
-) =>
+const decodeSnapshot = (row: TodoRow, operation: "get" | "set_agent", id: string) =>
   decodeJson(TodoItemsSchema, row.items_json).pipe(
     Effect.flatMap((items) =>
       Schema.decodeUnknownEffect(TodoSnapshotSchema)({
@@ -66,11 +62,6 @@ const decodeSnapshot = (
       todoError(operation, "storage", "Stored todo snapshot is corrupt", id, cause)
     )
   )
-
-const lifecycle = (id: string, cleared: boolean) => ({
-  status: cleared ? ("cleared" as const) : ("noop" as const),
-  session_id: id
-})
 
 export const makeTodoStore = ({
   writer,
@@ -177,66 +168,6 @@ export const makeTodoStore = ({
           })
         )
         .pipe(Effect.mapError(preserve("set_agent", id, "Could not complete agent todo update")))
-    }),
-    setOverride: Effect.fn("SqliteTodoStore.setOverride")(function* (value, request) {
-      const id = yield* sessionId(value, "set_override")
-      const input = yield* Schema.decodeUnknownEffect(SetTodoOverrideRequestSchema)(request).pipe(
-        Effect.mapError((cause) =>
-          todoError("set_override", "invalid", "Invalid todo override", id, cause)
-        )
-      )
-      return yield* writer
-        .transact(
-          Effect.gen(function* () {
-            const items = yield* identified(id, input.items)
-            const itemsJson = yield* encodeJson(TodoItemsSchema, items).pipe(
-              Effect.mapError((cause) =>
-                todoError(
-                  "set_override",
-                  "invalid",
-                  "Todo override items cannot be encoded",
-                  id,
-                  cause
-                )
-              )
-            )
-            const updatedAt = DateTime.formatIso(yield* DateTime.now)
-            const rows = yield* sql<TodoRow>`
-              INSERT INTO session_todos (session_id, edited, items_json, explanation, updated_at)
-              SELECT ${id}, 1, ${itemsJson}, ${explanationText(input.explanation)}, ${updatedAt}
-              FROM sessions WHERE session_id = ${id}
-              ON CONFLICT(session_id, edited) DO UPDATE SET
-                items_json = excluded.items_json,
-                explanation = excluded.explanation,
-                updated_at = excluded.updated_at
-              RETURNING items_json, explanation, updated_at`
-            const row = rows[0]
-            if (row !== undefined) return yield* decodeSnapshot(row, "set_override", id)
-            return yield* todoError("set_override", "not_found", "Session not found", id)
-          })
-        )
-        .pipe(
-          Effect.mapError(preserve("set_override", id, "Could not complete todo override write"))
-        )
-    }),
-    clear: Effect.fn("SqliteTodoStore.clear")(function* (value) {
-      const id = yield* sessionId(value, "clear")
-      return yield* writer
-        .transact(
-          sql<{ readonly session_id: string }>`
-            DELETE FROM session_todos WHERE session_id = ${id} RETURNING session_id`.pipe(
-            Effect.map((rows) => lifecycle(id, rows.length > 0))
-          )
-        )
-        .pipe(Effect.mapError(preserve("clear", id, "Could not complete todo clear")))
-    }),
-    clearOverride: Effect.fn("SqliteTodoStore.clearOverride")(function* (value) {
-      const id = yield* sessionId(value, "clear_override")
-      const rows = yield* sql<{ readonly session_id: string }>`
-        DELETE FROM session_todos WHERE session_id = ${id} AND edited = 1 RETURNING session_id`.pipe(
-        Effect.mapError(preserve("clear_override", id, "Could not clear todo override"))
-      )
-      return lifecycle(id, rows.length > 0)
     })
   })
 }

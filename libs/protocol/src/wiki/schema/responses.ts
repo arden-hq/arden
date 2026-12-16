@@ -412,11 +412,6 @@ const mapPageHistoryResponse = ({
   commits: commits.map(mapHistoryCommit)
 })
 
-export interface WikiVersionDiff {
-  readonly hasMore: boolean
-  readonly unifiedDiff: string
-}
-
 const mapPageDiff = ({
   base,
   target,

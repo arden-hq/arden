@@ -5,8 +5,7 @@ import { ServerEventSchema, type ServerEvent } from "./events/schema.js"
 import {
   decodeServerEventStream,
   decodeServerEventStreamBuffer,
-  decodeSseFrameStream,
-  decodeSseFrames
+  decodeSseFrameStream
 } from "./transport/sse.js"
 import type { EncodeServerEventOptions } from "./transport/contracts.js"
 
@@ -89,8 +88,7 @@ export {
   ProtocolError,
   decodeServerEventStream,
   decodeServerEventStreamBuffer,
-  decodeSseFrameStream,
-  decodeSseFrames
+  decodeSseFrameStream
 }
 export {
   VISUALIZATION_KIND,

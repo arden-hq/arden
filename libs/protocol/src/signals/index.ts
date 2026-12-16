@@ -231,9 +231,6 @@ export const isSignalSource = (source: string): source is SignalSource =>
 export const signalSourceLabel = (source: string): string =>
   isSignalSource(source) ? SIGNAL_SOURCES[source].label : source
 
-export const signalSourceBrand = (source: string): string =>
-  isSignalSource(source) ? SIGNAL_SOURCES[source].brand : source
-
 export interface ConnectionEventSpec<T extends ConnectionEventType = ConnectionEventType> {
   readonly eventType: T
   readonly connectionId: SignalConnectionId

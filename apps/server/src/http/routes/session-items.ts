@@ -20,12 +20,7 @@ import {
   TerminalInputResponseSchema,
   TerminalOutputResponseSchema
 } from "@arden-hq/protocol/effect/sessions/terminals"
-import {
-  EffectiveSessionTodoResponseSchema,
-  SetTodoOverrideRequestSchema,
-  TodoLifecycleResponseSchema,
-  TodoSnapshotSchema
-} from "@arden-hq/protocol/effect/sessions/todos"
+import { EffectiveSessionTodoResponseSchema } from "@arden-hq/protocol/effect/sessions/todos"
 import {
   ScriptDetailSchema,
   ScriptOwnerQuerySchema,
@@ -364,25 +359,6 @@ export const sessionItemRoutes = defineRoutes(
       "/sessions/:sessionId/todo",
       { success: EffectiveSessionTodoResponseSchema, params: sessionIdParam },
       ({ params }, { todos }) => todos.get(params.sessionId)
-    ),
-    r.post(
-      "/sessions/:sessionId/todo",
-      {
-        success: TodoSnapshotSchema,
-        params: sessionIdParam,
-        payload: SetTodoOverrideRequestSchema
-      },
-      ({ params, payload }, { todos }) => todos.setOverride(params.sessionId, payload)
-    ),
-    r.delete(
-      "/sessions/:sessionId/todo",
-      { success: TodoLifecycleResponseSchema, params: sessionIdParam },
-      ({ params }, { todos }) => todos.clear(params.sessionId)
-    ),
-    r.delete(
-      "/sessions/:sessionId/todo/override",
-      { success: TodoLifecycleResponseSchema, params: sessionIdParam },
-      ({ params }, { todos }) => todos.clearOverride(params.sessionId)
     ),
     r.get(
       "/sessions/:sessionId/answer-blocks",

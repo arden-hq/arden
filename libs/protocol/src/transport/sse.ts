@@ -3,18 +3,10 @@ import { Stream } from "effect"
 import {
   decodeSseFrameStreamEffect,
   decodeServerEventFramesEffect,
-  decodeServerEventStreamEffect,
-  decodeSseFramesEffect
+  decodeServerEventStreamEffect
 } from "./sse-effect.js"
 import { asyncIterableBoundary, runBoundary } from "../common/boundary.js"
 import type { DecodedServerEventFrame, SseDecodeOptions, SseFrame } from "./contracts.js"
-
-export function decodeSseFrames(
-  input: string,
-  options?: SseDecodeOptions
-): ReadonlyArray<SseFrame> {
-  return runBoundary(decodeSseFramesEffect(input, options), "Invalid SSE stream", "stream")
-}
 
 export function decodeServerEventStreamBuffer(
   input: string,

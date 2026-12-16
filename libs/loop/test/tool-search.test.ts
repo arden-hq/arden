@@ -89,19 +89,20 @@ describe("tool search ranking and tokenization", () => {
     expect(search.search({ query: "HTMLParser" }).matched).toEqual(["HTMLParser"])
   })
 
-  it("matches exact lowercase tokens without suffix stemming", () => {
+  it("stems plurals and suffixes so plural queries and +terms recall singular tools", () => {
     const search = makeToolSearch({
       catalog: [
-        doc("metrics_series", "Read time series status metrics.", { group: "metrics" }),
-        doc("format_string", "Format a string value.", { group: "text" })
+        doc("bookmark_fetch", "Fetch a saved bookmark.", { group: "vault" }),
+        doc("event_create", "Create a calendar event.", { group: "calendar" }),
+        doc("category_list", "List categories.", { group: "catalog" })
       ],
       loaded: new Set()
     })
 
-    expect(search.search({ query: "series status" }).matched).toEqual(["metrics_series"])
-    expect(search.search({ query: "string" }).matched).toEqual(["format_string"])
-    expect(search.search({ query: "str" }).matched).toEqual([])
-    expect(search.search({ query: "statu" }).matched).toEqual([])
+    expect(search.search({ query: "bookmarks" }).matched).toEqual(["bookmark_fetch"])
+    expect(search.search({ query: "+events" }).matched).toEqual(["event_create"])
+    expect(search.search({ query: "category" }).matched).toEqual(["category_list"])
+    expect(search.search({ query: "fetching" }).matched).toEqual(["bookmark_fetch"])
   })
 
   it("reports already-loaded and visible tools on select: instead of saying no tools matched", () => {

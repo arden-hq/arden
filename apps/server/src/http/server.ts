@@ -9,8 +9,7 @@ import { HttpRouter, type Etag, type HttpPlatform, type HttpServer } from "effec
 import { createServer } from "node:http"
 import { BrowserClient } from "../browser/service.js"
 import { VaultKeys } from "../credentials/vault-keys.js"
-import { llamaServerLayer } from "../local-models/llama-server.js"
-import { installedPresetModels, localModelsLayer } from "../local-models/service.js"
+import { localModelsLayer } from "../local-models/service.js"
 import type { ServerConfigShape } from "../config/service.js"
 import { ServerConfig } from "../config/service.js"
 import { ChatEventStream } from "../chat/events.js"
@@ -134,11 +133,6 @@ const composeServer = (
   const skills = skillCatalogLayer(root.skills, { extraRoots: config.sharedSkillRoots })
   const rulesMove = rulesMoveLayer(root.globalInstructions).pipe(Layer.provide(wiki))
   const modelsRoot = join(root.dir, "models")
-  const llama = llamaServerLayer({
-    binary: config.llamaServer,
-    root: modelsRoot,
-    models: () => installedPresetModels(modelsRoot)
-  })
   const providerSwitch = ModelProviderSwitch.layer({
     route: hostRoute,
     host: options.modelHost ?? EMPTY_MODEL_HOST_SOURCE,
@@ -149,7 +143,7 @@ const composeServer = (
     chatFetch: globalThis.fetch,
     modelListChanged: options.onModelListChange ?? (() => undefined)
   }).pipe(Layer.provide(providerSwitch), Layer.provide(storage))
-  const localModels = localModelsLayer({ root: modelsRoot }).pipe(Layer.provide(llama))
+  const localModels = localModelsLayer({ root: modelsRoot })
   const artifacts = ConversationArtifacts.layer(root.conversations)
   const mcp = mcpConnectionsLayer(options.credentialVault).pipe(Layer.provide(storage))
   const google = googleConnectionsLayer({
@@ -236,7 +230,6 @@ const composeServer = (
     skills,
     rulesMove,
     localModels,
-    llama,
     workflows,
     procedures,
     research,

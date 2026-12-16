@@ -165,9 +165,6 @@ export const journalHeadSequenceSql = (
 ): Statement.Fragment =>
   sql`(SELECT head_sequence FROM journal_streams WHERE stream_id = ${streamId})`
 
-export const JOURNAL_HEAD_SEQUENCE_SQL =
-  "(SELECT head_sequence FROM journal_streams WHERE stream_id = ?)"
-
 export const readHeadSequence = Effect.fn("Journal.readHeadSequence")(function* (
   sql: SqlClient.SqlClient,
   streamId: string

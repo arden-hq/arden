@@ -29,7 +29,6 @@ import type {
 } from "@arden-hq/protocol/spaces/work"
 import type { CreateSpaceTaskAttachmentRequest } from "@arden-hq/protocol/effect/spaces/work"
 import type { RunDelivery } from "../deliveries/model.js"
-import type { WorkerAttemptPage, WorkerAttemptPageOptions } from "@arden-hq/protocol/runs"
 import type { RunQuestionListOptions } from "@arden-hq/protocol/runs"
 import { Context, Effect, Schema } from "effect"
 import type { TaskDirectionChanged } from "./task-direction.js"
@@ -160,10 +159,6 @@ export class WorkStore extends Context.Service<
       readonly toolCallId: string
       readonly text: string
     }) => Effect.Effect<TellOutcome, WorkStoreError>
-    readonly attempts: (
-      itemId: string,
-      options: WorkerAttemptPageOptions
-    ) => Effect.Effect<WorkerAttemptPage, WorkStoreError>
     readonly revokedRuns: () => Effect.Effect<
       ReadonlyArray<{ readonly runId: string; readonly sessionId: string }>,
       WorkStoreError

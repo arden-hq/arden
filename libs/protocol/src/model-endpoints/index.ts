@@ -2,12 +2,10 @@ import { projectedDecoderFor, routeFor, strictEncoderFor } from "../common/bound
 import {
   CHAT_ENDPOINT_AUTH,
   CHAT_ENDPOINT_SERVICE,
-  ChatEndpointCheckResponseSchema,
   ChatEndpointDraftRequestSchema,
   ChatEndpointIdSchema,
   ChatEndpointSaveResponseSchema,
   ModelEndpointsResponseSchema,
-  mapChatEndpointCheck,
   mapChatEndpointSave,
   mapModelEndpoints,
   type ChatEndpointDraft
@@ -27,11 +25,6 @@ export const modelEndpointDecoders = {
     ChatEndpointSaveResponseSchema,
     mapChatEndpointSave,
     "Invalid model server save result"
-  ),
-  chatCheck: projectedDecoderFor(
-    ChatEndpointCheckResponseSchema,
-    mapChatEndpointCheck,
-    "Invalid model server check"
   )
 } as const
 
@@ -68,7 +61,5 @@ const chatServerPath = routeFor(
 export const modelEndpointRoutes = {
   list: "/model-endpoints",
   chatServers: "/model-endpoints/chat",
-  chatServer: chatServerPath,
-  chatCheck: "/model-endpoints/chat/check",
-  chatServerCheck: (id: string) => `${chatServerPath(id)}/check`
+  chatServer: chatServerPath
 } as const

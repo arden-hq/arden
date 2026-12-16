@@ -197,12 +197,6 @@ export const TurnWorkRouteOptionsSchema = Schema.Struct({
 })
 export type TurnWorkRouteOptions = typeof TurnWorkRouteOptionsSchema.Type
 
-export const TurnDetailsRouteOptionsSchema = Schema.Struct({
-  sessionId: chatIdentifier,
-  turnId: chatIdentifier
-})
-export type TurnDetailsRouteOptions = typeof TurnDetailsRouteOptionsSchema.Type
-
 export const ToolCallRouteOptionsSchema = Schema.Struct({
   sessionId: chatIdentifier,
   turnId: chatIdentifier,

@@ -42,7 +42,6 @@ Send `message.body` again, unchanged, if the request must be retried. It holds a
 
 - `decodeServerEventStream(source)` decodes a live stream of text or UTF-8 chunks. A chunk may end inside a multi-byte character. Returning the iterator closes the stream.
 - `decodeServerEventStreamBuffer(text)` decodes a payload that is already in memory.
-- `decodeSseFrames(text)` returns raw frames with no event validation.
 - `encodeServerEventFrame(event)` writes one frame.
 - Pass `onRetry` to see an SSE `retry:` line. A live decoder then ends cleanly so the transport can reconnect.
 - `chatRoutes.events(sessionId)` is the stream of a session: a snapshot, then a live tail.

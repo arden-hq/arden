@@ -146,9 +146,7 @@ const ModelHostSchema = Schema.Struct({
   })
 )
 
-export type ModelContextLimits = typeof ModelContextLimitsSchema.Type
 export type ModelDefinition = typeof ModelDefinitionSchema.Type
-export type ModelHostDefaults = typeof ModelHostDefaultsSchema.Type
 export type ModelHost = typeof ModelHostSchema.Type
 
 export const MODEL_HOST_SOURCE = { ready: "ready", discovering: "discovering" } as const
