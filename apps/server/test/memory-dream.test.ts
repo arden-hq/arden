@@ -83,10 +83,10 @@ describe("Memory Dream and granular Wiki integration", () => {
     expect(skill).toBeDefined()
     expect(skill?.userInvocable).toBe(true)
     expect(skill?.content).toContain("Bounded nightly window")
-    expect(skill?.content).toContain("Phase 1: Scope Inventory and Lossless Digests")
-    expect(skill?.content).toContain("standing-preference sweep")
-    expect(skill?.content).toContain("clause by clause")
-    expect(skill?.content).toContain("Phase 4: Procedural Skill Distillation")
+    expect(skill?.content).toContain("Phase 1–2: Lossless Sweep & Reflection")
+    expect(skill?.content).toContain("Standing-preference sweep")
+    expect(skill?.content).toContain("clause-by-clause")
+    expect(skill?.content).toContain("Phase 4: Skill Distillation")
   })
 
   it("registers the nightly builtin-memory-dream automation and isolates capture tools", async () => {

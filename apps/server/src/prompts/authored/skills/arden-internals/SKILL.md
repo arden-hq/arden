@@ -35,3 +35,18 @@ For improvements, inspect saved instructions, schedules, and actual outcomes. Pr
 ## Inline references
 
 For `arden:automation/<ref>`, use the decoded public reference with automation reads. For `arden:task/<task_ref>` (older history may hold `arden:task/work%3A...` or `arden:work/<id>`), inspect that Task with `task_get`. For `arden:space/<space_ref>`, read that Space with `space_list` or `space_board_read`. For `arden:memory/<path>`, read that Memory path and follow a reported redirect. Labels may be outdated; use tool results for current names and state. If the target is missing or inaccessible, say so instead of substituting a similarly named entity. `arden:automation` means all accessible Automations; `arden:memory` means the Memory vault (`wiki_list_pages`, `wiki_search`). A Settings tab is a read, not a page: `arden:settings/usage` means `usage_limits` plus `usage_report` for the asked window, `arden:settings/skills` means `skill_list`, `arden:settings/integrations` means `google_accounts_list` plus the connected-capability tool descriptions. A place reference names scope, never a state: answer from the read behind it, and say so when no tool exposes what was asked. Usage drafts carry the selected UTC window and grouping as editable text.
+
+## Valid Settings link targets
+
+Valid `arden:settings/<tab>/<target>` targets (never invent a target id):
+- `integrations`: `gmail`, `gmail-events`, `google-calendar`, `google-calendar-events`, `google-drive`, `google-client`, `apple-apps`, `apple-calendar`, `apple-reminders`, `apple-contacts`, `apple-notes`, `apple-messages`, `apple-messages-events`, `github`, `github-events`, `gitlab`, `gitlab-events`, `linear`, `linear-events`, `sentry`, `sentry-events`, `vercel`, `vercel-events`, `stripe`, `stripe-events`, `slack`, `notion`, `cloudflare`, `posthog`, `supabase`, `granola`, `add-connection`
+- `appearance`: `appearance-theme`, `appearance-notifications`, `appearance-links`, `appearance-updates`
+- `models`: `models-providers`, `models-defaults`, `models-voice`
+- `advanced`: `advanced-subagents`, `advanced-background`
+- `permissions`: `permissions-computer-control`, `permissions-images`
+- `vault`: `vault-passwords`, `vault-keys`, `vault-cards`, `vault-contact`
+- `iphone`: `iphone-pairing`
+- `usage`: `usage-limits`, `usage-top-chats`, `usage-background`
+- `storage`: `storage-space`, `storage-tidying`
+- `archive`: `archive-chats`
+- Tab-only: `tools`, `skills`

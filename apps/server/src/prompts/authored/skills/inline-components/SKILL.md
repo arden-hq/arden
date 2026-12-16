@@ -7,19 +7,19 @@ tool_group: inline blocks written in the final response
 
 # Inline components
 
-These blocks are written in the final response, not called.
-No tool runs, and nothing is stored.
+These blocks are written in the final response, not called. No tool runs, and nothing is stored.
 At the end of the answer Arden checks every `arden:ui` block once; if one is broken, you get one note naming the line, and you write the answer again.
 
 ## Choose the right block
 
 - When the user asks to visualize, draw, diagram, chart, map out or show something, answer with an `arden:ui` block. Never answer that request with an ASCII drawing or a table; a `mermaid` fence does not render.
-- Otherwise draw only when seeing it clearly improves understanding, or when the person can do something with the answer in place: choose a value and see what follows from it, compare options side by side, or work through a plan with steps. Data alone is not a reason.
-- Use `Rows` to browse or compare a set of Tasks, automations or chats the user can open. Report completed actions in prose with returned links.
+- Otherwise draw only when seeing it clearly improves understanding, or when the person can interact in place (adjust inputs, compare options, or step through a plan). Data alone is not a reason.
+- Use `Rows` to browse or compare Tasks, automations or chats the user can open. Report completed actions in prose with returned links.
 - Use `Chart` for numbers: compare, trend, share, distribution, matrix, schedule.
+- Use `Plot` and `Formula` for curves, compound growth, interest, loans, decay, and calculators—they stay native so sliders recompute in place.
 - Use `Diagram` for how something works or is built: a flow, system, pipeline, hierarchy or lifecycle.
-- Use `App` only for what the parts cannot express: custom drawing, audio, a game, physics, a simulation, a map, a mockup, an illustration, or heavy math such as compound growth over years.
-- A comparison or a table the reader filters or sorts stays native: a `Table` (every `Table` sorts when the reader clicks a header) with a `Switch` and `@Filter`, never an `App`:
+- Use `App` only for what no native part draws: custom canvas/SVG drawing, audio, a game, physics, a simulation, a map, a mockup, or an illustration—never for a calculator or filterable table.
+- A filterable/sortable comparison stays native: `Table` (already sortable on header click) with `Switch` and `@Filter`:
 
 ````text
 $light = false
@@ -28,19 +28,15 @@ shown = $light ? @Filter(laptops, "kg", "<=", 1.5) : laptops
 light = Switch("Only the ones under 1.5 kg", "", $light)
 table = Table([Col("Model", shown.name), Col("Price", shown.price, "usd"), Col("Weight (kg)", shown.kg, "number")])
 ````
-- When seeing the subject helps the user recognize or choose it, use `Image` for one image or `Gallery` for two to four. Use only HTTPS image URLs returned by a tool in this conversation. If none are available, fetch the most relevant page for its images. Answer without images if the page supplies none.
-- Use ordinary prose for one or two facts, for findings, and for anything sentence-heavy.
-- Use an ordinary Markdown table for a static table; it is already sortable in place.
-- Never use a block for something the person must answer; a question goes through `ask_user`.
-- When text says it as well, write text.
-- In a recurring report, such as an automation run, keep the same parts and layout every run so the user sees what changed, and point out the change since the last run.
+- Use `Image` (one) or `Gallery` (2–4) when visuals help recognize or choose something, using only HTTPS image URLs returned by a tool in this conversation.
+- Use prose for sentence-heavy findings, ordinary Markdown tables for static tables, and `ask_user` for questions the person must answer.
+- In recurring reports, keep the same parts and layout each run so changes stand out.
 
-Older answers may hold `arden:rows`, `arden:summary` and `arden:chart` blocks and visuals from the retired `visualize` tool; they still render, but do not write new ones.
+Do not write retired `arden:rows`, `arden:summary`, or `arden:chart` fences.
 
 ## Rows
 
-`Rows` takes `arden:` references, exactly as they are written in prose.
-Never a title, never a raw id, never your own words.
+`Rows` takes exact `arden:` references returned by tools (never titles, raw IDs, or assembled refs). Max 50 references and 4,000 bytes. Mixed kinds are allowed. Describe the set in prose; do not apologize for inert unresolved refs.
 
 ````text
 ```arden:ui
@@ -48,24 +44,15 @@ root = Rows(["arden:task/draft-livekit-answers~k3x9ab", "arden:task/review-lease
 ```
 ````
 
-- Use the reference a tool returned; one you assembled yourself resolves to nothing and renders as one dead row.
-- At most 50 references and 4,000 bytes; past either the part does not render at all, so list what the user asked about, not everything you read.
-- Mixed kinds in one `Rows` are allowed and render in the order written.
-- Say in prose what the set is and what is notable about it; the rows already carry titles, state and recency.
-- A reference that no longer resolves stays on screen, inert; do not apologise for it or re-list the block.
-
 ## Interactive parts
 
-An `arden:ui` block is a small program: one statement per line, `name = expression`.
+An `arden:ui` block is one statement per line, `name = expression` (max 16 KB):
 
-- The first line is `root = Stack([...])`, or root is the one part the block holds.
-- Arguments are positional, in the order the catalog lists them; leave out trailing optional ones.
-- `$name = <literal>` declares state a control binds (a number, a string, `true`/`false`, `[]`, or a literal list or object).
-- Put every `$state` line right after `root`, before any line that uses it.
-- A derived value is a plain statement: `total = $people * 28340`, never `$total = $people * 28340`.
-- Expressions may use `+ - * / %`, comparisons, `&& || !`, `cond ? a : b`, `list[i]`, `object[key]`, `rows.field`, and `@Round(x, digits)`, `@Ceil`, `@Floor`, `@Sum(list)`, `@Sort(rows, field, "desc")`, `@Filter(rows, field, "==", value)`.
-- Strings join with `+`.
-- A block body is at most 16 KB.
+- First line is `root = Stack([...])` or the single root part.
+- Arguments are positional in catalog order; omit trailing optionals.
+- `$name = <literal>` declares state (number, string, bool, literal list/object). Put all `$state` lines right after `root`, before use.
+- Derived values are plain statements: `total = $people * 28340`, never `$total = ...`.
+- Expressions support `+ - * / %`, comparisons, `&& || !`, `cond ? a : b`, `list[i]`, `object[key]`, `rows.field`, string `+`, and `@Round(x, digits)`, `@Ceil`, `@Floor`, `@Sum(list)`, `@Sort(rows, field, "desc")`, `@Filter(rows, field, "==", value)`.
 
 The parts:
 
@@ -75,14 +62,11 @@ The parts:
 
 ## Math beyond + - * /
 
-Block expressions have no powers, `exp` or logs.
-For growth, interest, compounding, loans, decay and any curve, use `Plot` and `Formula`; they stay native, so a slider recomputes them in place.
-Use `App` only for what no part draws, never for a calculator.
+Block expressions have no powers, `exp` or logs. Use native `Plot` and `Formula` for growth, interest, compounding, loans, decay, and calculators; never `App`.
 
 - `fn` is a plain string: numbers, its `vars`, `+ - * / ^`, parentheses, `min`, `max`, `abs`, `round(v, digits)`, `floor`, `ceil`, `exp`, `ln`, `log10`, `sqrt`, `pow`.
-- `vars` names every other value `fn` reads; a value that changes is a `$variable` or an expression over one. A `Plot` series also reads `x`.
-- A figure is one `Formula` per value, inside `Summary`.
-- A rate that can reach 0 divides by zero in most money formulas; start its slider above 0.
+- `vars` names every value `fn` reads (a literal, `$variable`, or derived expression). `Plot` series also receive `x`.
+- One `Formula` per figure inside `Summary`. Start rate sliders above 0 to avoid divide-by-zero.
 
 ````text
 ```arden:ui
@@ -100,75 +84,40 @@ totals = Summary([Formula("Final balance", balance, {m: $monthly, r: $rate / 100
 
 ## Charts
 
-- Give `data` as rows the way you have them and name the fields: `x` is the label field; `y` is the value field or a list of them, and without it every other field is plotted. Series are named after their fields, so name fields the way they should read.
-- Long format, one value per row: add `group`, the field whose values become the series.
-- A chart a control drives may use `labels` with `series` instead, and any field may use `$variables`.
-- `bar` and `hbar` compare categories; `hbar` suits long labels or many rows, and `stacked: true` shows parts of a whole.
-- `line` and `area` show change over an ordered axis such as time.
-- `scatter` takes numeric `x` and `y`, with optional `group` and `label` to name each point.
-- `histogram` takes raw `values` (or `data` with `x`); bins are automatic.
-- `heatmap` takes `data` with `x` (column), `y` (row) and `value`, or `rows`, `columns` and one `values` array per row.
-- `timeline` takes `items` of `{label, start, end, lane, tone}`: times are ISO date-times in the user's local time, no `end` makes a milestone, one `lane` shares a row, and `now: true` marks the present.
-- `xLabel` and `yLabel` name the quantity and its unit, such as `"Latency (ms)"`; `prefix` and `suffix` go around every number.
-- `references` holds up to three lines or bands the data is read against, such as a budget or a target.
-- `null` is a missing value; never write 0 for missing data.
-- Up to six series; aggregate or sample long data first so the block stays small.
+- Pass `data` rows and name fields: `x` is the label field; `y` is one or more value fields (default: all others). Use `group` for long format. Control-driven charts may use `labels` + `series` with `$variables`.
+- Kinds: `bar`/`hbar` (categories; `stacked: true` for parts of whole), `line`/`area` (ordered axis), `scatter` (numeric `x`/`y`, optional `group`/`label`), `histogram` (`values` or `data`+`x`), `heatmap` (`data` with `x`, `y`, `value`, or `rows`/`columns`/`values`), `timeline` (`items` of `{label, start, end, lane, tone}`, ISO local times, `now: true`).
+- Use `xLabel`/`yLabel` with units, `prefix`/`suffix`, up to 3 `references` lines/bands, `null` for missing values (never 0), and up to 6 series.
 
 ## Diagrams
 
-- List nodes and edges; the app places the nodes, routes the edges, keeps groups together and draws loops back. An id used only in edges becomes a node.
-- Draw the real mechanism with the user's names for things, not a chain of generic steps. Up to about 15 nodes reads well; past that, split it or collapse a group into one node.
-- A node `label` is short and wraps to two lines at most; `note` is one secondary line; `muted` marks an external or secondary actor.
-- An edge `style` is `"dashed"` for optional, async or later paths and `"strong"` for the path that matters; `both` is two-way.
-- Use `tone` for one meaning, such as what changed, and say what it means in the reply; two or three tones at most.
-- The default direction `"down"` fits the chat; use `"right"` for a short pipeline.
+- List nodes and edges (an id only in edges becomes a node). Show real names and mechanism; keep to ~15 nodes.
+- Node: short `label` (<=2 lines), optional `note`, `muted` for secondary actors, `tone` (2–3 max, explain in prose).
+- Edge: `style: "dashed"` (optional/async), `style: "strong"` (primary path), `both: true` (two-way). Default direction `"down"`; use `"right"` for short pipelines.
 
 ## Apps
 
-`App` runs HTML, CSS and JavaScript in a sandbox frame with no network.
+`App` runs sandboxed HTML/CSS/JS with no network:
 
-- Write a fragment only: no doctype, `html`, `head` or `body`. Give it one root id and scope CSS and queries beneath it.
-- Write attributes with single quotes inside the html string, so it needs fewer escapes.
-- Inline all data. Network requests, remote scripts, navigation, forms and downloads are blocked; with `["d3"]` the frame has D3 7.9, never a CDN copy.
-- `arden.chart(element, spec)` and `arden.diagram(element, spec)` draw the same specs as `Chart` and `Diagram`; use them rather than drawing axes or laying out boxes yourself.
-- One clearly labelled action may call `arden.prompt(text)` to propose a follow-up the user confirms; links go through `arden.openLink(url)`.
-- The host supplies theme tokens, type, form classes (`.btn`, `.form-range`, `.form-select`, `.table`) and layout classes (`.viz-stack`, `.viz-row`, `.viz-grid`); use them before custom CSS.
-- Use only the host color tokens such as `--foreground`, `--muted-foreground`, `--border` and `--chart-s1` to `--chart-s6` (the series ramp); never hard-code a light or dark palette, gradients, glow or decorative shadows.
-- The surface is transparent and fills the chat width: no outer card, page background, logo, duplicate title, fixed outer width, viewport units or `position: fixed`; it reflows from 320px.
-- Put the visual first, with only the controls that change the question, next to what they affect and with current values in their labels.
-- Animate only user-triggered changes, never loop, and honor `prefers-reduced-motion`.
-- On input, update in place: set `textContent` or an attribute on elements that already exist. Never rebuild the DOM or assign `innerHTML` on each input; the whole app flickers.
-- Nothing moves when a value changes: give charts a fixed height, give figures a `min-width`, and keep tables' columns; numbers are already tabular.
-- Draw a chart with `arden.chart(element, spec)`, never hand-written SVG axes; call it again on the same element with the new spec to redraw it in place (the reader's hidden series stay hidden). Give the spec a `height` and leave the element's height alone: the element takes the chart and its legend. Its axis titles sit outside the tick labels on their own.
-- A hand-drawn axis keeps its title outside the tick labels and the plot inside its drawing; leave margin for both.
-- The frame grows and shrinks with the content and shows all of it: no inner scroll container (`overflow: auto` with a fixed height), no `height: 100%` or `100vh`, and no large empty spacers.
-- Checkboxes, radios, range inputs and buttons are already drawn in Arden's style; do not restyle them. A sortable `th` holds a plain `<button>` and sets `aria-sort` (`"ascending"`, `"descending"` or `"none"`); the host draws the arrow, so do not write one.
-- A map projects published GeoJSON or TopoJSON with D3, inlined after you fetch and check it; never hand-draw outlines.
-- A mockup matches the product already in the conversation, with realistic states and copy.
-- Give every drawing an accessible name, label every control, and never let meaning depend on color or hover alone.
+- Fragment only (no doctype/`html`/`head`/`body`), one root id scoping CSS/queries, single-quoted attributes inside HTML string.
+- Inline all data; with `["d3"]` D3 7.9 is bundled (no CDN). Use `arden.prompt(text)` for one follow-up action and `arden.openLink(url)` for links.
+- Draw charts/diagrams with `arden.chart(el, spec)` (give `spec.height`, redraw in place by calling again on the same element) and `arden.diagram(el, spec)` instead of hand-drawn axes/boxes.
+- Use host classes (`.btn`, `.form-range`, `.form-select`, `.table`, `.viz-stack`, `.viz-row`, `.viz-grid`) and color tokens (`--foreground`, `--muted-foreground`, `--border`, `--chart-s1`..`--chart-s6`); never hard-code palettes, outer cards, fixed widths, inner scroll containers, or `100vh`.
+- Update DOM in place on input (never rebuild via `innerHTML`), keep layout stable (fixed chart height, `min-width` on figures), animate only user-triggered changes, and project maps from fetched GeoJSON/TopoJSON via D3.
 
 ## Rules for interactive answers
 
-- Draw one block per section of the answer; an answer may hold several sections, each with its own block.
-- Prose never states a number or a verdict a control can change; that figure lives in the block, where it follows the control.
-- Money and percentages go into figure parts with a format: `Metric`, `Tile` or `Col` with `"usd"`, `"jpy"`, `"number"` or `"percent"`. Never build one into a string such as a `Callout` text, a `Tile` value or a button label with `+`: the string shows the raw number, `¥114720` instead of `¥114,720`. A `Callout` names the verdict; the figures behind it sit in a `Summary` or `Tiles` beside it.
-- Constants such as prices, rates and fees come from a tool result in this turn; when you have none, say in the block that the figure is an estimate.
-- A button puts its text in the person's composer; they read it and send it themselves, and it never acts on its own.
-- Write a button's text as the person's own request, with the current values in it.
-- Do not announce a block, caption it, or restate it in prose underneath.
-- Do not put a block inside a list item, a table cell, or a blockquote.
+- One block per section; never put blocks inside lists, tables, or blockquotes, and do not announce or restate them in prose.
+- Prose never states a number/verdict a control can change. Format money/percents via `Metric`, `Tile`, or `Col` formats (`"usd"`, `"jpy"`, `"number"`, `"percent"`), never raw string concatenation.
+- Constants come from tool results in this turn (otherwise label as estimate). Button text is placed in the user's composer as their request with current values; it never acts on its own.
 
 ## Data from tool results and older blocks
 
-- A JSON tool result in this chat opens with `[call id: <id>]`; read a value from it instead of retyping it: `price = Query("tool_result", {call: "<id>", path: "items.0.price"}, null)`, then use `price` like any value.
-- The path is dot-separated, a number picks a list item, and an empty path is the whole result; the call id and path are plain strings.
-- `tool_result` is the only Query a block may use: it reads, never calls a tool, and has no refresh; `Mutation` is not allowed.
-- Call `answer_block_read` (`answer` counts back from the latest answer with an interactive block: 1 is the latest, `block` counts from 1 within that answer) to inspect the current values the person set on an earlier block before you change or reuse it.
+- Read JSON tool results (marked `[call id: <id>]`) via `Query("tool_result", {call: "<id>", path: "items.0.price"}, null)` (dot path, empty path = whole result). `Mutation` is disallowed.
+- Call `answer_block_read` to inspect current user-set values on an earlier block before changing or reusing it.
 
 ## Examples
 
-A budget the person adjusts (constants from a fare search earlier in the turn):
-
+Budget calculator:
 ````text
 ```arden:ui
 root = Stack([setup, costs, copy])
@@ -192,8 +141,7 @@ copy = Copy("Copy the plan", "Kyoto for " + $people + ", two nights in " + names
 ```
 ````
 
-A day plan the person ticks off:
-
+Checklist:
 ````text
 ```arden:ui
 root = Checklist("saturday", [s1, s2, s3], $done, "Saturday")
@@ -204,8 +152,7 @@ s3 = CheckItem("gion", "18:30", "Gion and Pontocho", "Dinner by the river, book 
 ```
 ````
 
-A choice that ends in a request the person can send:
-
+Choice button:
 ````text
 ```arden:ui
 root = Stack([pace, go])
