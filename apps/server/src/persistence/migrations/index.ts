@@ -64,6 +64,7 @@ import { mailCompositions } from "./0236_mail_compositions.js"
 import { postPreps } from "./0237_post_preps.js"
 import { retireFocusChoices } from "./0238_retire_focus_choices.js"
 import { retireNov132026Backfills } from "./0239_retire_nov13_2026_backfills.js"
+import { detachCompiledRules } from "./0240_detach_compiled_rules.js"
 import { permissionRuleOrigins } from "./0235_permission_rule_origins.js"
 
 export const FOREIGN_KEY_CHECK = {
@@ -152,7 +153,8 @@ export const migrations: ReadonlyArray<Migration> = [
   mailCompositions,
   postPreps,
   retireFocusChoices,
-  retireNov132026Backfills
+  retireNov132026Backfills,
+  detachCompiledRules
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

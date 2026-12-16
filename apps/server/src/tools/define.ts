@@ -168,7 +168,7 @@ export interface ServerToolDefinition<S extends StandardSchemaV1> extends Omit<
     input: StandardSchemaV1.InferOutput<S>,
     ctx: ToolContext<ServerRunContext>
   ) => CallImpact
-  readonly site?: (input: StandardSchemaV1.InferOutput<S>) => string
+  readonly site?: (input: StandardSchemaV1.InferOutput<S>) => string | undefined
 }
 
 export interface ShellCommand {
@@ -187,7 +187,7 @@ type ImpactOf = (input: unknown, ctx: ToolContext<ServerRunContext>) => CallImpa
 
 const IMPACTS = new WeakMap<object, ImpactOf>()
 
-type SiteOf = (input: unknown) => string
+type SiteOf = (input: unknown) => string | undefined
 
 const SITES = new WeakMap<object, SiteOf>()
 

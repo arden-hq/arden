@@ -1,5 +1,3 @@
-import { homedir } from "node:os"
-import { join } from "node:path"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import type { ToolFacts } from "../src/execution/decide.js"
@@ -172,8 +170,7 @@ describe("who may raise an offer", () => {
     live: () => Promise.reject(new Error("live is outside this test")),
     modeHolder: () => Promise.reject(new Error("modeHolder is outside this test")),
     commandGrant: () => Promise.reject(new Error("commandGrant is outside this test")),
-    connectorTitles: () => Promise.reject(new Error("connectorTitles is outside this test")),
-    compileWords: () => Promise.reject(new Error("compileWords is outside this test"))
+    connectorTitles: () => Promise.reject(new Error("connectorTitles is outside this test"))
   })
   const actors = [
     [
@@ -332,12 +329,6 @@ describe("an offer from the person's words in any mode", () => {
   })
 
   const asked: Array<Parameters<WorkStore["Service"]["askQuestion"]>[0]> = []
-  const compiledInputs: Array<{
-    readonly text: string
-    readonly decision: string
-    readonly sessionId: string
-  }> = []
-  const DOCUMENTS = join(homedir(), "Documents")
   const offersIn = () =>
     makePermissionOffers({
       permissions: partialService<PermissionStore["Service"]>("PermissionStore", {
@@ -361,28 +352,11 @@ describe("an offer from the person's words in any mode", () => {
         }),
       modeHolder: () => Promise.resolve(undefined),
       commandGrant: () => Promise.reject(new Error("commandGrant is outside this test")),
-      connectorTitles: () => Promise.resolve(new Map()),
-      compileWords: (input) => {
-        compiledInputs.push(input)
-        return Promise.resolve({
-          decision: "ask" as const,
-          rules: input.text.includes("Documents")
-            ? [
-                {
-                  decision: input.decision,
-                  wire: { kind: "path" as const, path: DOCUMENTS, access: "read" as const },
-                  subject: { kind: "path" as const, path: DOCUMENTS, access: "read" as const }
-                }
-              ]
-            : [],
-          dropped: []
-        })
-      }
+      connectorTitles: () => Promise.resolve(new Map())
     })
 
-  it("keeps the offer's decision even if the compiler returns another, and passes it to compileWords", async () => {
+  it("saves words offers directly as Auto guidance with the requested decision", async () => {
     asked.length = 0
-    compiledInputs.length = 0
     for (const [text, decision, prompt] of [
       ["sending replies", "allow", "Save “sending replies” as guidance for Auto?"],
       ["sending an email", "ask", "Save “sending an email” as guidance for Auto?"],
@@ -402,44 +376,9 @@ describe("an offer from the person's words in any mode", () => {
       expect(latest?.permissionOffer?.change).toEqual({
         kind: "words",
         text,
-        decision,
-        rules: []
+        decision
       })
     }
-    expect(compiledInputs).toEqual([
-      { text: "sending replies", decision: "allow", sessionId: "session-fixture" },
-      { text: "sending an email", decision: "ask", sessionId: "session-fixture" },
-      { text: "drafting messages in X", decision: "never", sessionId: "session-fixture" }
-    ])
-  })
-
-  it("compiles words into the hard rules the card shows and the tap saves", async () => {
-    asked.length = 0
-    await offersIn().offer({
-      run: serverRunContext(),
-      toolCallId: "ask",
-      request: { kind: "words", text: "touching Documents", decision: "never" },
-      tools: [],
-      source: { kind: "message" }
-    })
-    expect(asked[0]?.content.prompt).toBe("Always deny “touching Documents”?")
-    expect(asked[0]?.permissionOffer?.change).toEqual({
-      kind: "words",
-      text: "touching Documents",
-      decision: "never",
-      rules: [{ subject: { kind: "path", path: DOCUMENTS, access: "read" }, decision: "never" }]
-    })
-    expect(asked[0]?.content.detail).toBe("- Deny: Read files in ~/Documents")
-    asked.length = 0
-    await offersIn().offer({
-      run: serverRunContext(),
-      toolCallId: "ask-2",
-      request: { kind: "words", text: "emailing anyone outside my company", decision: "never" },
-      tools: [],
-      source: { kind: "message" }
-    })
-    expect(asked[0]?.permissionOffer?.change).toMatchObject({ kind: "words", rules: [] })
-    expect(asked[0]?.content.detail).toContain("can’t block an action")
   })
 })
 

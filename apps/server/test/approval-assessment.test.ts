@@ -45,7 +45,7 @@ describe("approval assessment contracts", () => {
         policy_category: "none",
         rationale: "Low risk, nothing the policy names."
       },
-      "allow"
+      "ask"
     ],
     [
       {

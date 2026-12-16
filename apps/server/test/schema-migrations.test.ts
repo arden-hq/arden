@@ -799,4 +799,30 @@ describe("schema migrations", () => {
       timers: [{ question_id: "q-still-open", status: "cancelled" }]
     })
   })
+
+  it("migration 240 detaches compiled child rules and keeps the strictest decision on collision", () => {
+    createBaseline()
+    const upTo239 = migrations.filter((m) => m.version < 240)
+    const migration240 = migrations.filter((m) => m.version === 240)
+    const at = "2026-12-16T00:00:00.000Z"
+    const rows = withDatabase((database) => {
+      runMigrations(database, { kind: "pending", from: BASELINE_VERSION }, upTo239)
+      database.exec(`INSERT INTO permission_rules
+        (rule_id, list_kind, subject_kind, tool_name, words, decision, source_kind, created_at, from_rule_id)
+        VALUES
+          ('r-words', 'global', 'words', NULL, 'no browser', 'never', 'settings', '${at}', NULL),
+          ('r-own', 'global', 'tool', 'browser_act', NULL, 'ask', 'settings', '${at}', NULL),
+          ('r-dup', 'global', 'tool', 'browser_act', NULL, 'never', 'settings', '${at}', 'r-words'),
+          ('r-unique', 'global', 'tool', 'browser_upload', NULL, 'never', 'settings', '${at}', 'r-words')`)
+      runMigrations(database, { kind: "pending", from: 239 }, migration240)
+      return database
+        .prepare("SELECT rule_id, decision, from_rule_id FROM permission_rules ORDER BY rule_id")
+        .all()
+    })
+    expect(rows).toEqual([
+      { rule_id: "r-dup", decision: "never", from_rule_id: null },
+      { rule_id: "r-unique", decision: "never", from_rule_id: null },
+      { rule_id: "r-words", decision: "never", from_rule_id: null }
+    ])
+  })
 })

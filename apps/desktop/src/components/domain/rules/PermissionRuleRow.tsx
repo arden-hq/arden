@@ -170,6 +170,7 @@ export function PermissionRuleRow({
           open
           list={rule.list}
           initial={words}
+          decision={rule.decision}
           replaces={rule.id}
           onClose={() => setEditing(false)}
           onSaved={onSaved}

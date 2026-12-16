@@ -145,7 +145,7 @@ export const scopedRuleSummary = ({
   if (rule.subject.kind === "words") {
     const count = compiledFrom(inherited ? scope.inherited : scope.rules, rule).length;
     if (count) return result(countOf(count, "rule"));
-    const status = mode === "safe" ? "Guidance" : "Guidance off";
+    const status = mode === "safe" ? "Auto guidance" : "Auto guidance off";
     return {
       ...result(mode === undefined ? "Check mode" : status),
       hint: `${GUIDANCE_PREFERENCE[rule.decision]} in Auto only`

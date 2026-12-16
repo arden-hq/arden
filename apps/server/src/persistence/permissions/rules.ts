@@ -132,7 +132,6 @@ export interface WordsInput {
   readonly text: string
   readonly list: RuleList
   readonly decision: RuleDecision
-  readonly rules: ReadonlyArray<{ readonly subject: RuleSubject; readonly decision: RuleDecision }>
   readonly source: RuleSource
   readonly replaces: WordsRuleReplaces
 }

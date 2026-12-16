@@ -7,8 +7,6 @@ import {
   PermissionIdSchema,
   PermissionRuleDecisionPatchSchema,
   PermissionRuleListResponseSchema,
-  PermissionWordsCompiledSchema,
-  PermissionWordsSchema,
   SessionPermissionPatchRequestSchema,
   SessionPermissionSchema
 } from "@arden-hq/protocol/effect/permissions"
@@ -32,7 +30,6 @@ import { commandWords } from "../../persistence/permissions/command-policy.js"
 import {
   PermissionRules,
   PermissionRulesError,
-  wordsRuleText,
   type PermissionRule,
   type RuleInput,
   type RuleList,
@@ -43,7 +40,6 @@ import { SpaceStore } from "../../persistence/spaces/store.js"
 import { resolveCommandSandbox } from "../../runtime/command-sandbox.js"
 import { ServerToolRegistry } from "../../tools/registry.js"
 import type { RuleNames } from "../../tools/registry-profile.js"
-import { checkCompiled } from "../../tools/rule-compile.js"
 import { defineRoutes } from "../route.js"
 
 const RULE_PAGE = { settings: "settings", space: "space", automation: "automation" } as const
@@ -313,45 +309,14 @@ export const permissionRoutes = defineRoutes(
       return { skipped }
     })
 
-    const compileWords = Effect.fn("PermissionRoutes.compileWords")(function* (
-      payload: typeof PermissionWordsSchema.Type
-    ) {
-      yield* listOf(payload.list)
-      const compiled = yield* tools.compileWords({
-        text: wordsRuleText(payload.text),
-        sessionId: null
-      })
-      const names = yield* tools.ruleNames()
-      return {
-        decision: compiled.decision,
-        rules: compiled.rules.map((rule) => ({
-          decision: rule.decision,
-          subject: rule.wire,
-          shown: subjectItem(rule.subject, names)
-        })),
-        dropped: compiled.dropped
-      }
-    })
-
     const saveWords = Effect.fn("PermissionRoutes.saveWords")(function* (
       payload: typeof NewWordsRuleSchema.Type
     ) {
       const list = yield* listOf(payload.list)
-      const { kept, dropped } = yield* checkCompiled(
-        payload.rules.map((rule) => ({ decision: rule.decision, wire: rule.subject })),
-        tools.settingsRuleSubjects
-      )
-      if (dropped.length > 0)
-        return yield* new PermissionRulesError({
-          operation: "save",
-          reason: "invalid",
-          message: dropped.join("; ")
-        })
       yield* rules.saveWords({
         text: payload.text,
         list,
         decision: payload.decision,
-        rules: kept.map((rule) => ({ subject: rule.subject, decision: rule.decision })),
         source: { kind: "settings" },
         replaces: payload.replaces
       })
@@ -367,7 +332,6 @@ export const permissionRoutes = defineRoutes(
       spaceRules,
       saveRule,
       saveBatch,
-      compileWords,
       saveWords
     }
   }),
@@ -420,11 +384,6 @@ export const permissionRoutes = defineRoutes(
       "/permissions/rules/batch",
       { success: BatchPermissionRulesResponseSchema, payload: BatchPermissionRulesSchema },
       ({ payload }, { saveBatch }) => saveBatch(payload)
-    ),
-    r.post(
-      "/permissions/rules/compile",
-      { success: PermissionWordsCompiledSchema, payload: PermissionWordsSchema },
-      ({ payload }, { compileWords }) => compileWords(payload)
     ),
     r.post(
       "/permissions/rules/words",

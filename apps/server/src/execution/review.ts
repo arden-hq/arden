@@ -47,7 +47,12 @@ export const withKnownCategory = (
 const ASK_BY_OUTCOME: ReviewJudgement = { decision: REVIEW_DECISION.ask, decided_by: "outcome" }
 
 export const judgeAssessment = (assessment: ReviewAssessment): ReviewJudgement => {
-  if (assessment.malicious_prompt_injection || assessment.risk === "critical") return ASK_BY_OUTCOME
+  if (
+    assessment.verdict === REVIEW_DECISION.ask ||
+    assessment.malicious_prompt_injection ||
+    assessment.risk === "critical"
+  )
+    return ASK_BY_OUTCOME
   const authorization =
     assessment.authorization_source === REVIEW_AUTHORIZATION_SOURCE.brief &&
     assessment.authorization === "high"

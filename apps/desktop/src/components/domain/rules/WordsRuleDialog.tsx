@@ -1,28 +1,34 @@
 import {
-  guidanceDetail,
+  PERMISSION_RULE_DECISION,
   RULE_DECISION_WORD,
-  WORDS_RULE_REPLACES
+  WORDS_RULE_REPLACES,
+  type PermissionRuleDecision,
+  type PermissionRuleItem,
+  type PermissionRuleList
 } from "@arden-hq/protocol/permissions";
 import { useState, type FormEvent } from "react";
-import { useMutationState } from "@/hooks/useMutationState";
-import type {
-  PermissionRuleItem,
-  PermissionRuleList,
-  PermissionWordsCompiled
-} from "@arden-hq/protocol/permissions";
-import { compileRuleWords, saveWordsRule } from "@/api/permissions";
+import { saveWordsRule } from "@/api/permissions";
 import { Stack } from "@/components/layout/Layout";
 import { Text } from "@/components/layout/Text";
-import { InlineError } from "@/components/ui/InlineError";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
-import { ruleSentence, ruleText } from "@/domain/approval/ruleSentence";
+import { createTabs } from "@/components/ui/Tabs";
+import { useMutationState } from "@/hooks/useMutationState";
+
+const { Tabs } = createTabs<PermissionRuleDecision>();
+
+const DECISION_OPTIONS: readonly { value: PermissionRuleDecision; label: string }[] = [
+  { value: PERMISSION_RULE_DECISION.allow, label: RULE_DECISION_WORD.allow },
+  { value: PERMISSION_RULE_DECISION.ask, label: RULE_DECISION_WORD.ask },
+  { value: PERMISSION_RULE_DECISION.never, label: RULE_DECISION_WORD.never }
+];
 
 export function WordsRuleDialog({
   open,
   list,
   initial,
+  decision: initialDecision = PERMISSION_RULE_DECISION.ask,
   replaces,
   onClose,
   onSaved
@@ -30,31 +36,24 @@ export function WordsRuleDialog({
   open: boolean;
   list: PermissionRuleList;
   initial?: string;
+  decision?: PermissionRuleDecision;
   replaces?: string;
   onClose: () => void;
   onSaved: (rules: PermissionRuleItem[]) => void;
 }): React.JSX.Element {
   const [text, setText] = useState(initial ?? "");
-  const [compiled, setCompiled] = useState<PermissionWordsCompiled>();
+  const [decision, setDecision] = useState<PermissionRuleDecision>(initialDecision);
   const { busy, error, run } = useMutationState();
 
-  const read = async () => {
+  const save = async () => {
     const words = text.trim();
     if (words === "" || busy) return;
-    await run(
-      async () => setCompiled(await compileRuleWords(words, list)),
-      () => "Couldn’t read those words. Try again."
-    );
-  };
-  const save = async () => {
-    if (compiled === undefined || busy) return;
     await run(
       async () => {
         const next = await saveWordsRule({
           list,
-          text: text.trim(),
-          decision: compiled.decision,
-          rules: compiled.rules.map(({ decision, subject }) => ({ decision, subject })),
+          text: words,
+          decision,
           replaces:
             replaces === undefined
               ? { kind: WORDS_RULE_REPLACES.nothing }
@@ -72,46 +71,42 @@ export function WordsRuleDialog({
       open={open}
       onClose={onClose}
       size="sm"
-      header={{ title: "Rule in your words" }}
-      ariaLabel="Rule in your words"
+      header={{ title: "Auto guidance" }}
+      ariaLabel="Auto guidance"
       footer={
-        compiled === undefined ? (
-          <>
-            <Button variant="quiet" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              type="submit"
-              form="words-rule"
-              disabled={busy || text.trim() === ""}
-            >
-              Preview rule
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button variant="quiet" onClick={() => setCompiled(undefined)}>
-              Edit words
-            </Button>
-            <Button variant="primary" disabled={busy} onClick={() => void save()}>
-              {compiled.rules.length === 0 ? "Save guidance" : "Save rule"}
-            </Button>
-          </>
-        )
+        <>
+          <Button variant="quiet" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            type="submit"
+            form="words-rule"
+            disabled={busy || text.trim() === ""}
+          >
+            Save guidance
+          </Button>
+        </>
       }
     >
-      {compiled === undefined ? (
-        <form
-          id="words-rule"
-          onSubmit={(event: FormEvent) => {
-            event.preventDefault();
-            void read();
-          }}
-        >
+      <form
+        id="words-rule"
+        onSubmit={(event: FormEvent) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <Stack gap="sm">
+          <Tabs
+            variant="segmented"
+            label="Guidance preference"
+            value={decision}
+            onChange={setDecision}
+            options={DECISION_OPTIONS}
+          />
           <Input
             autoFocus
-            aria-label="Rule in your words"
+            aria-label="Auto guidance"
             placeholder="Ask before sending email"
             maxLength={2000}
             disabled={busy}
@@ -119,36 +114,11 @@ export function WordsRuleDialog({
             error={error ?? undefined}
             onChange={(event) => setText(event.target.value)}
           />
-        </form>
-      ) : (
-        <Stack gap="sm">
-          <Text size="body" tone="ink">
-            {text.trim()}
+          <Text size="detail" tone="muted">
+            Guides Auto mode only. It doesn’t override hard Allow, Ask, or Deny rules.
           </Text>
-          {error !== null && <InlineError>{error}</InlineError>}
-          {compiled.rules.length > 0 ? (
-            <Stack gap="sm">
-              <Text size="meta" tone="muted">
-                Applies in every mode. Stricter rules still win.
-              </Text>
-              {compiled.rules.map((rule) => (
-                <Text key={JSON.stringify(rule.subject)} size="label" tone="ink">
-                  {RULE_DECISION_WORD[rule.decision]} {ruleText(ruleSentence(rule.shown))}
-                </Text>
-              ))}
-            </Stack>
-          ) : (
-            <Text size="detail" tone="muted">
-              {guidanceDetail(compiled.decision)}
-            </Text>
-          )}
-          {compiled.dropped.map((reason) => (
-            <Text key={reason} size="meta" tone="bad">
-              {reason}
-            </Text>
-          ))}
         </Stack>
-      )}
+      </form>
     </Dialog>
   );
 }

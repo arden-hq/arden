@@ -119,8 +119,8 @@ test("advisory words stay out of enforced groups and each compiled decision is v
   expect(ruleState(child, rules)).toBe("Ask");
   expect(ruleState(other, rules)).toBe("Deny");
   const view = { rule: soft, scope: { ...scope, inherited: rules } };
-  expect(scopedRuleSummary({ ...view, mode: "safe" }).status).toBe("Guidance");
-  expect(scopedRuleSummary({ ...view, mode: "allow" }).status).toBe("Guidance off");
+  expect(scopedRuleSummary({ ...view, mode: "safe" }).status).toBe("Auto guidance");
+  expect(scopedRuleSummary({ ...view, mode: "allow" }).status).toBe("Auto guidance off");
 });
 
 test("Space guidance shows the preference once and never claims to enforce it", () => {
@@ -139,9 +139,9 @@ test("Space guidance shows the preference once and never claims to enforce it", 
     const view = (mode: "safe" | "allow" | "ask" | "read_only" | undefined) =>
       scopedRuleSummary({ rule, scope: current, mode });
     const hint = `${status} in Auto only`;
-    expect(view("safe")).toEqual({ status: "Guidance", detail: undefined, hint });
+    expect(view("safe")).toEqual({ status: "Auto guidance", detail: undefined, hint });
     for (const mode of ["allow", "ask", "read_only"] as const) {
-      expect(view(mode)).toEqual({ status: "Guidance off", detail: undefined, hint });
+      expect(view(mode)).toEqual({ status: "Auto guidance off", detail: undefined, hint });
     }
     expect(view(undefined).status).toBe("Check mode");
   }

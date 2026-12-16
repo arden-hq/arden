@@ -70,6 +70,7 @@ import {
   withPageAfter,
   withPageRead
 } from "./browser-support.js"
+import { webUrl } from "./browser-parameters.js"
 import { bodyFields } from "./code-mode-result.js"
 import { defineServerTool, type ServerApprovalPrompt, type ServerTool } from "./define.js"
 import { cwdFor, displayFor, resolveFor } from "./file-tool-support.js"
@@ -331,6 +332,14 @@ export const browserTools = Effect.gen(function* () {
         "Open a URL in a new tab or navigate one exact tab in the shared browser. A local HTML file opens in a tab that stays in the file's folder; a file outside the Local folders asks the user first. New tabs use profile_ref (default default); current navigation requires tab_ref and keeps that tab's profile. Navigation invalidates prior snapshots; set read to interactive or text whenever you plan to inspect the page right away instead of following with browser_snapshot.",
       parameters: Schema.toStandardSchemaV1(OpenParametersSchema),
       metadata: OPEN_METADATA,
+      site: (input) => webUrl(input.url)?.origin,
+      approvalPrompt: (input) => {
+        const origin = webUrl(input.url)?.origin
+        return {
+          preview: "Open a browser page.",
+          ...(origin === undefined ? {} : { data: { origin } })
+        }
+      },
       approvalRequirement: (input, ctx) => local.requirement(input.url, ctx),
       execute: async (input, ctx, effects) => {
         const url = await local.target(

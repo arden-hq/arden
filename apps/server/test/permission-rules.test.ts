@@ -1,10 +1,12 @@
 import { homedir } from "node:os"
 import path from "node:path"
 import { Effect } from "effect"
+import { SqlClient } from "effect/unstable/sql"
 import { expect, it } from "vitest"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { McpStore } from "../src/persistence/mcp/store.js"
 import { PermissionRules, type RuleInput } from "../src/persistence/permissions/rules.js"
+import { allowsSave } from "../src/persistence/sqlite/permission-rules.js"
 import { cardRuleList } from "../src/persistence/sqlite/permissions.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 
@@ -15,29 +17,14 @@ const settings = (input: Omit<RuleInput, "source">): RuleInput => ({
   source: { kind: "settings" }
 })
 
-let attempts = 0
 const allowIsOverridden = (
-  rules: PermissionRules["Service"],
+  _rules: PermissionRules["Service"],
   subject: RuleInput["subject"],
   list: RuleInput["list"]
 ) =>
   Effect.gen(function* () {
-    attempts += 1
-    yield* rules.saveWords({
-      text: `allow ${attempts}`,
-      list,
-      decision: "allow",
-      rules: [{ subject, decision: "allow" }],
-      source: { kind: "settings" },
-      replaces: { kind: "nothing" }
-    })
-    const held = yield* rules.list()
-    return !held.some(
-      (rule) =>
-        rule.decision === "allow" &&
-        JSON.stringify(rule.subject) === JSON.stringify(subject) &&
-        JSON.stringify(rule.list) === JSON.stringify(list)
-    )
+    const sql = yield* SqlClient.SqlClient
+    return !(yield* allowsSave(sql, { subjects: [subject], list }))
   })
 
 it("a second rule for the same subject in the same list replaces the first, and no other list's", async () => {
@@ -80,7 +67,7 @@ it("a second rule for the same subject in the same list replaces the first, and 
   )
 })
 
-it("keeps an independent rule and both spoken restrictions until each is removed", async () => {
+it("keeps an independent rule and words guidance until each is removed", async () => {
   await withTempDatabase(
     Effect.gen(function* () {
       const rules = yield* PermissionRules
@@ -91,7 +78,6 @@ it("keeps an independent rule and both spoken restrictions until each is removed
         list,
         text: "Ask to use the browser",
         decision: "ask",
-        rules: [{ subject: browser, decision: "ask" }],
         source,
         replaces: { kind: "nothing" }
       })
@@ -99,22 +85,10 @@ it("keeps an independent rule and both spoken restrictions until each is removed
         list,
         text: "Do not use the browser",
         decision: "never",
-        rules: [{ subject: browser, decision: "never" }],
         source,
         replaces: { kind: "nothing" }
       })
-      const selected = () =>
-        rules.list().pipe(
-          Effect.map((all) =>
-            all
-              .filter((rule) => rule.subject.kind === "tool")
-              .map((rule) => rule.decision)
-              .sort()
-          )
-        )
-      expect(yield* selected()).toEqual(["allow", "ask", "never"])
       yield* rules.change({ ruleId: never.id, decision: "remove", source })
-      expect(yield* selected()).toEqual(["allow", "ask"])
       yield* rules.change({ ruleId: ask.id, decision: "remove", source })
       expect(yield* rules.list()).toEqual([direct])
     })
@@ -368,67 +342,6 @@ it("a folder rule allows or never, and no allow opens home or a secret", async (
   )
 })
 
-it("saves words with their hard rules, and removing or recompiling the words replaces them", async () => {
-  await withTempDatabase(
-    Effect.gen(function* () {
-      const rules = yield* PermissionRules
-      const global = { kind: "global" } as const
-      const documents = { kind: "path", path: "/Users/me/Documents", access: "read" } as const
-      const words = yield* rules.saveWords({
-        text: "never touch Documents",
-        list: global,
-        decision: "never",
-        rules: [{ subject: documents, decision: "never" }],
-        source: { kind: "settings" },
-        replaces: { kind: "nothing" }
-      })
-      const shape = () =>
-        rules
-          .list()
-          .pipe(
-            Effect.map((all) =>
-              all.map(({ subject, decision, fromRuleId }) => ({ subject, decision, fromRuleId }))
-            )
-          )
-      expect(yield* shape()).toEqual(
-        expect.arrayContaining([
-          {
-            subject: { kind: "words", text: "never touch Documents" },
-            decision: "never",
-            fromRuleId: null
-          },
-          { subject: documents, decision: "never", fromRuleId: words.id }
-        ])
-      )
-      yield* rules.saveWords({
-        text: "never touch Documents",
-        list: global,
-        decision: "never",
-        rules: [],
-        source: { kind: "settings" },
-        replaces: { kind: "nothing" }
-      })
-      expect(yield* shape()).toEqual([
-        {
-          subject: { kind: "words", text: "never touch Documents" },
-          decision: "never",
-          fromRuleId: null
-        }
-      ])
-      yield* rules.saveWords({
-        text: "never touch Documents",
-        list: global,
-        decision: "never",
-        rules: [{ subject: documents, decision: "never" }],
-        source: { kind: "settings" },
-        replaces: { kind: "nothing" }
-      })
-      yield* rules.change({ ruleId: words.id, decision: "remove", source: { kind: "settings" } })
-      expect(yield* shape()).toEqual([])
-    })
-  )
-})
-
 it("words never change or take over a rule the owner set", async () => {
   await withTempDatabase(
     Effect.gen(function* () {
@@ -445,7 +358,6 @@ it("words never change or take over a rule the owner set", async () => {
         text: "read my Documents",
         list: global,
         decision: "allow",
-        rules: [{ subject: documents, decision: "allow" }],
         source: { kind: "settings" },
         replaces: { kind: "nothing" }
       })
@@ -454,7 +366,6 @@ it("words never change or take over a rule the owner set", async () => {
           text: "anything",
           list: global,
           decision: "allow",
-          rules: [],
           replaces: { kind: "rule", rule_id: own.id },
           source: { kind: "settings" }
         })
@@ -465,47 +376,6 @@ it("words never change or take over a rule the owner set", async () => {
       expect(left.map(({ id, decision, fromRuleId }) => ({ id, decision, fromRuleId }))).toEqual([
         { id: own.id, decision: "never", fromRuleId: null }
       ])
-    })
-  )
-})
-
-it("a words rule's new decision reaches the hard rules it compiled to", async () => {
-  await withTempDatabase(
-    Effect.gen(function* () {
-      const rules = yield* PermissionRules
-      const global = { kind: "global" } as const
-      const folder = { kind: "path", path: "/Users/me/src/resume", access: "change" } as const
-      const command = { kind: "command", executable: "git", argumentPrefix: ["push"] } as const
-      const words = yield* rules.saveWords({
-        text: "changing my resume and pushing it",
-        list: global,
-        decision: "allow",
-        rules: [
-          { subject: folder, decision: "allow" },
-          { subject: command, decision: "allow" }
-        ],
-        source: { kind: "settings" },
-        replaces: { kind: "nothing" }
-      })
-      const children = () =>
-        rules
-          .list()
-          .pipe(
-            Effect.map((all) =>
-              all
-                .filter((rule) => rule.fromRuleId === words.id)
-                .map(({ subject, decision }) => ({ kind: subject.kind, decision }))
-            )
-          )
-      yield* rules.change({ ruleId: words.id, decision: "never", source: { kind: "settings" } })
-      expect(yield* children()).toEqual(
-        expect.arrayContaining([
-          { kind: "path", decision: "never" },
-          { kind: "command", decision: "never" }
-        ])
-      )
-      yield* rules.change({ ruleId: words.id, decision: "ask", source: { kind: "settings" } })
-      expect(yield* children()).toEqual([{ kind: "command", decision: "ask" }])
     })
   )
 })

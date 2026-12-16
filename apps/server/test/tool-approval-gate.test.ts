@@ -607,6 +607,16 @@ describe("tool approval gate", () => {
     expect(matchesTool({ tool: "browser_upload", server: null, site: "https://x.com" })(rule)).toBe(
       false
     )
+    expect(matchesTool({ tool: "browser_open", server: null, site: "https://x.com" })(rule)).toBe(
+      false
+    )
+    const openRule = { kind: "site" as const, tool: "browser_open", origin: "https://x.com" }
+    expect(
+      matchesTool({ tool: "browser_open", server: null, site: "https://x.com" })(openRule)
+    ).toBe(true)
+    expect(
+      matchesTool({ tool: "browser_act", server: null, site: "https://x.com" })(openRule)
+    ).toBe(false)
 
     const offered: Array<{ readonly name: string; readonly site: string | undefined }> = []
     const browserSiteTool = defineServerTool({

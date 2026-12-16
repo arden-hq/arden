@@ -147,28 +147,27 @@ export const ScopedPermissionRulesSchema = withExtras({
 
 export type ScopedPermissionRules = typeof ScopedPermissionRulesSchema.Type
 
-const CompiledSubjectSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(PERMISSION_RULE_SUBJECT.tool), tool: boundedNonEmpty(256) }),
-  Schema.Struct({
-    kind: Schema.Literal(PERMISSION_RULE_SUBJECT.connector),
-    server: boundedNonEmpty(256)
-  }),
-  Schema.Struct({
-    kind: Schema.Literal(PERMISSION_RULE_SUBJECT.command),
-    command: boundedNonEmpty(512)
-  }),
-  Schema.Struct({
-    kind: Schema.Literal(PERMISSION_RULE_SUBJECT.path),
-    path: boundedNonEmpty(1000),
-    access: PathAccessSchema
-  })
-])
-
 export const NewPermissionRuleSchema = Schema.Struct({
   list: RuleListSchema,
   decision: RuleDecisionSchema,
   subject: Schema.Union([
-    ...CompiledSubjectSchema.members,
+    Schema.Struct({
+      kind: Schema.Literal(PERMISSION_RULE_SUBJECT.tool),
+      tool: boundedNonEmpty(256)
+    }),
+    Schema.Struct({
+      kind: Schema.Literal(PERMISSION_RULE_SUBJECT.connector),
+      server: boundedNonEmpty(256)
+    }),
+    Schema.Struct({
+      kind: Schema.Literal(PERMISSION_RULE_SUBJECT.command),
+      command: boundedNonEmpty(512)
+    }),
+    Schema.Struct({
+      kind: Schema.Literal(PERMISSION_RULE_SUBJECT.path),
+      path: boundedNonEmpty(1000),
+      access: PathAccessSchema
+    }),
     Schema.Struct({ kind: Schema.Literal(PERMISSION_RULE_SUBJECT.hostCommands) }),
     Schema.Struct({
       kind: Schema.Literal(PERMISSION_RULE_SUBJECT.words),
@@ -218,33 +217,9 @@ export const SessionPermissionSchema = Schema.Union([
 
 export type SessionPermission = typeof SessionPermissionSchema.Type
 
-const CompiledRuleSchema = withExtras({
-  decision: RuleDecisionSchema,
-  subject: CompiledSubjectSchema
-})
-
 export const CommandSandboxResponseSchema = Schema.Struct({
   status: Schema.Literals(Object.values(COMMAND_SANDBOX_STATUS))
 })
-
-export const PermissionWordsSchema = Schema.Struct({
-  text: boundedNonEmpty(2000),
-  list: RuleListSchema
-})
-
-export const PermissionWordsCompiledSchema = Schema.Struct({
-  decision: RuleDecisionSchema,
-  rules: Schema.Array(
-    Schema.Struct({
-      decision: RuleDecisionSchema,
-      subject: CompiledSubjectSchema,
-      shown: PermissionRuleSubjectSchema
-    })
-  ),
-  dropped: Schema.Array(Schema.String)
-})
-
-export type PermissionWordsCompiled = typeof PermissionWordsCompiledSchema.Type
 
 const WordsRuleReplacesSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(WORDS_RULE_REPLACES.nothing) }),
@@ -255,7 +230,6 @@ export const NewWordsRuleSchema = withExtras({
   list: RuleListSchema,
   text: boundedNonEmpty(2000),
   decision: RuleDecisionSchema,
-  rules: Schema.Array(CompiledRuleSchema).check(Schema.isMaxLength(16)),
   replaces: WordsRuleReplacesSchema
 })
 export type PermissionRuleSubjectKind =
@@ -268,7 +242,6 @@ export type PermissionRuleListResponse = typeof PermissionRuleListResponseSchema
 export type NewPermissionRule = typeof NewPermissionRuleSchema.Type
 export type PermissionPathAccess = typeof PathAccessSchema.Type
 export type DefaultApprovalMode = typeof DefaultApprovalModeSchema.Type
-export type CompiledRule = typeof CompiledRuleSchema.Type
 export type WordsRuleReplaces = typeof WordsRuleReplacesSchema.Type
 export type NewWordsRule = typeof NewWordsRuleSchema.Type
 

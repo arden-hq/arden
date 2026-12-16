@@ -3,18 +3,8 @@ import { PERMISSION_RULE_DECISION, type ApprovalMode } from "@arden-hq/protocol/
 import type { PathAccess } from "../execution/rules.js"
 import type { ToolFacts } from "../execution/decide.js"
 import { PERMISSION_CHANGE, type OfferHolders } from "../persistence/permissions/offer.js"
-import type {
-  PermissionRule,
-  RuleChange,
-  RuleDecision,
-  RuleSubject
-} from "../persistence/permissions/rules.js"
+import type { PermissionRule, RuleChange, RuleDecision } from "../persistence/permissions/rules.js"
 import type { HostCommandGrantPlan } from "./bash-permissions.js"
-
-interface CompiledHardRule {
-  readonly subject: RuleSubject
-  readonly decision: RuleDecision
-}
 
 export type OfferRequest =
   | {
@@ -34,7 +24,6 @@ export type OfferRequest =
       readonly kind: typeof PERMISSION_CHANGE.words
       readonly text: string
       readonly decision: RuleDecision
-      readonly rules?: ReadonlyArray<CompiledHardRule>
     }
   | {
       readonly kind: typeof PERMISSION_CHANGE.path
@@ -96,7 +85,6 @@ export type OfferFacts =
       readonly kind: typeof PERMISSION_CHANGE.words
       readonly text: string
       readonly decision: RuleDecision
-      readonly rules: ReadonlyArray<CompiledHardRule>
       readonly holders: OfferHolders
     }
   | {
@@ -131,7 +119,6 @@ export type OfferRefusal =
   | "no_rule_ref"
   | "no_words"
   | "no_path"
-  | "not_compiled"
   | "too_wide"
   | "system_list"
   | "host_commands"

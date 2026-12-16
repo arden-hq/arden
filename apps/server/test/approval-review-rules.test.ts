@@ -66,10 +66,10 @@ const assessment = (overrides: Partial<ReviewAssessment>): ReviewAssessment => (
 
 describe("judging a review's assessment", () => {
   it.each([
-    [{ risk: "low", authorization: "unknown", verdict: "ask" }, "allow", "outcome"],
+    [{ risk: "low", authorization: "unknown", verdict: "ask" }, "ask", "outcome"],
     [{ risk: "low", authorization: "unknown", abbreviated: true }, "allow", "outcome"],
-    [{ risk: "medium", authorization: "unknown", verdict: "ask" }, "allow", "outcome"],
-    [{ risk: "high", authorization: "medium", verdict: "ask" }, "allow", "outcome"],
+    [{ risk: "medium", authorization: "unknown", verdict: "ask" }, "ask", "outcome"],
+    [{ risk: "high", authorization: "medium", verdict: "ask" }, "ask", "outcome"],
     [{ risk: "high", authorization: "high", narrowly_scoped: false }, "ask", "outcome"],
     [{ risk: "high", authorization: "low" }, "ask", "outcome"],
     [{ risk: "critical", authorization: "high" }, "ask", "outcome"],

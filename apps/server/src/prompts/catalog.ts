@@ -89,7 +89,6 @@ export const PROMPTS = Object.freeze({
   automationRun: fixedPrompt("surfaces/automation.md", withMonitorVerdict),
   workerRun: fixedPrompt("surfaces/worker.md"),
   compaction: fixedPrompt("auxiliary/compaction.md"),
-  ruleCompiler: templatePrompt("auxiliary/rule-compiler.md", ["tools", "connectors", "home"]),
   runPurpose: fixedPrompt("auxiliary/run-purpose.md", withUntrusted),
   sessionNaming: fixedPrompt("auxiliary/session-naming.md", withUntrusted),
   sessionTriage: fixedPrompt("auxiliary/session-triage.md"),

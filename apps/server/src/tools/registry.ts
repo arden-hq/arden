@@ -47,7 +47,6 @@ import {
   PermissionRules,
   PermissionRulesError,
   wordsRuleText,
-  type RuleDecision,
   type RuleSubject
 } from "../persistence/permissions/rules.js"
 import { PermissionStore } from "../persistence/permissions/store.js"
@@ -88,7 +87,6 @@ import {
   type ScopedToolsetOptions
 } from "./registry-profile.js"
 import { captureResearchSources } from "./research-capture.js"
-import { compileWords, type CompiledWords } from "./rule-compile.js"
 import {
   makeBrowserObservationRegistry,
   makeObservationRegistry,
@@ -134,11 +132,6 @@ export class ServerToolRegistry extends Context.Service<
     readonly settingsRuleSubjects: (
       subject: NewPermissionRule["subject"]
     ) => Effect.Effect<ReadonlyArray<RuleSubject>, PermissionRulesError>
-    readonly compileWords: (input: {
-      readonly text: string
-      readonly decision?: RuleDecision
-      readonly sessionId: string | null
-    }) => Effect.Effect<CompiledWords, PermissionRulesError>
     readonly mailAccess: MailAccessLookup
     readonly runToolset: (
       run: ServerToolRun,
@@ -294,36 +287,6 @@ export class ServerToolRegistry extends Context.Service<
         }
       })
 
-      const compileFor = Effect.fn("ServerToolRegistry.compileWords")(function* ({
-        text,
-        decision,
-        sessionId
-      }: {
-        readonly text: string
-        readonly decision?: RuleDecision
-        readonly sessionId: string | null
-      }): Effect.fn.Return<CompiledWords, PermissionRulesError> {
-        const servers = yield* listMcpServers()
-        return yield* compileWords({
-          text,
-          ...(decision === undefined ? {} : { decision }),
-          sessionId,
-          role: sessionId === null ? "helper" : { chat: sessionId },
-          structured,
-          tools: publicTools()
-            .filter((tool) => tool.meta.always_ask !== true)
-            .map((tool) => ({
-              name: tool.definition.name,
-              title: toolTitle(tool, serverOf(tool))
-            })),
-          connectors: servers.map((server) => ({
-            name: server.name,
-            title: mcpServiceTitle(server)
-          })),
-          subjects: settingsRuleSubjects
-        })
-      })
-
       const offers = makePermissionOffers({
         permissions,
         work,
@@ -353,7 +316,6 @@ export class ServerToolRegistry extends Context.Service<
             alwaysAsk: views.alwaysAsk
           }
         },
-        compileWords: (input) => runEffect(compileFor(input)),
         connectorTitles: () =>
           runEffect(
             mcpServers
@@ -657,7 +619,6 @@ export class ServerToolRegistry extends Context.Service<
           mailAccess,
           ruleNames,
           settingsRuleSubjects,
-          compileWords: compileFor,
           runToolset: Effect.fn("ServerToolRegistry.runToolset")(function* (run, options = {}) {
             const [scope, ...intersectScopes] = authorityScopes(run.authority)
             const shellByRules = yield* readJobShell(rules, run.authority)

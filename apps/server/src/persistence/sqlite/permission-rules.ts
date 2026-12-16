@@ -510,27 +510,6 @@ const changeRuleInTransaction = Effect.fn("SqlitePermissionRules.changeInTransac
       decision: input.decision,
       source: input.source
     })
-    if (held.subject.kind === PERMISSION_RULE_SUBJECT.words) {
-      const children = yield* sql<RuleRow>`SELECT ${sql.unsafe(COLUMNS)} FROM permission_rules
-        WHERE from_rule_id = ${held.id}`
-      yield* sql`DELETE FROM permission_rules WHERE from_rule_id = ${held.id}`
-      for (const row of children) {
-        const child = yield* ruleFromRow(row)
-        if (!isAllowedRuleDecision(child.subject, input.decision)) continue
-        if (
-          input.decision === PERMISSION_RULE_DECISION.allow &&
-          (yield* allowOverrides(sql, { subject: child.subject, list: held.list }))
-        )
-          continue
-        yield* saveRuleInTransaction(sql, {
-          subject: child.subject,
-          list: held.list,
-          decision: input.decision,
-          source: input.source,
-          fromRuleId: held.id
-        })
-      }
-    }
     return saved
   },
   (effect) => effect.pipe(Effect.mapError(storage("save", "Could not change the permission rule")))
@@ -550,28 +529,12 @@ const saveWordsInTransaction = Effect.fn("SqlitePermissionRules.saveWordsInTrans
         list: input.list
       })
     }
-    const words = yield* saveRuleInTransaction(sql, {
+    return yield* saveRuleInTransaction(sql, {
       subject: { kind: "words", text: wordsRuleText(input.text) },
       list: input.list,
       decision: input.decision,
       source: input.source
     })
-    yield* sql`DELETE FROM permission_rules WHERE from_rule_id = ${words.id}`
-    for (const rule of input.rules) {
-      if (
-        rule.decision === PERMISSION_RULE_DECISION.allow &&
-        (yield* allowOverrides(sql, { subject: rule.subject, list: input.list }))
-      )
-        continue
-      yield* saveRuleInTransaction(sql, {
-        subject: rule.subject,
-        list: input.list,
-        decision: rule.decision,
-        source: input.source,
-        fromRuleId: words.id
-      })
-    }
-    return words
   },
   (effect) => effect.pipe(Effect.mapError(storage("save", "Could not save the rule")))
 )
@@ -815,13 +778,27 @@ const saveChange = Effect.fn("PermissionOffer.saveChange")(function* (input: {
   }
   if (change.kind === PERMISSION_CHANGE.words) {
     yield* settleGone(
-      saveWordsInTransaction(sql, {
-        text: change.text,
-        list,
-        decision: change.decision,
-        rules: change.rules ?? [],
-        source,
-        replaces: { kind: WORDS_RULE_REPLACES.nothing }
+      Effect.gen(function* () {
+        yield* saveWordsInTransaction(sql, {
+          text: change.text,
+          list,
+          decision: change.decision,
+          source,
+          replaces: { kind: WORDS_RULE_REPLACES.nothing }
+        })
+        for (const rule of change.rules ?? []) {
+          if (
+            rule.decision === PERMISSION_RULE_DECISION.allow &&
+            (yield* allowOverrides(sql, { subject: rule.subject, list }))
+          )
+            continue
+          yield* saveRuleInTransaction(sql, {
+            subject: rule.subject,
+            list,
+            decision: rule.decision,
+            source
+          })
+        }
       })
     )
     return

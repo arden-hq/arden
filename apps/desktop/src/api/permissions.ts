@@ -7,8 +7,6 @@ import {
   type PermissionRuleDecision,
   type PermissionRuleItem,
   type NewWordsRule,
-  type PermissionRuleList,
-  type PermissionWordsCompiled,
   type SessionPermission
 } from "@arden-hq/protocol/permissions";
 import { apiDecoded } from "@/api/core";
@@ -76,16 +74,6 @@ async function writeRules(
 
 export function saveRule(rule: NewPermissionRule): Promise<PermissionRuleItem[]> {
   return writeRules(permissionRoutes.rules, { method: "POST", body: JSON.stringify(rule) });
-}
-
-export async function compileRuleWords(
-  text: string,
-  list: PermissionRuleList
-): Promise<PermissionWordsCompiled> {
-  return apiDecoded(permissionRoutes.compileWords, permissionDecoders.compiledWords, {
-    method: "POST",
-    body: JSON.stringify({ text, list })
-  });
 }
 
 export function saveWordsRule(rule: NewWordsRule): Promise<PermissionRuleItem[]> {

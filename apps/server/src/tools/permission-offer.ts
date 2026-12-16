@@ -4,7 +4,6 @@ import { collapseHome } from "@arden-hq/std/paths"
 import { homedir } from "node:os"
 import { canonicalRulePath, tooWide } from "../fs/protected-paths.js"
 import { namedPublicRef } from "../persistence/public-ref.js"
-import type { CompiledWords } from "./rule-compile.js"
 import { ruleDecision } from "../execution/rules.js"
 import { PERSON_CARD, personCard, waivesRequirement } from "../execution/decide.js"
 import { TOOL_EFFECT } from "../execution/tool-effect.js"
@@ -209,8 +208,7 @@ export const planPermissionOffer = (facts: OfferFacts): OfferPlan => {
         {
           kind: PERMISSION_CHANGE.words,
           text: facts.text,
-          decision: facts.decision,
-          rules: facts.rules
+          decision: facts.decision
         },
         ruleChoices(facts.holders)
       )
@@ -308,8 +306,6 @@ const OFFER_REFUSAL: Record<OfferRefusal, string> = {
   no_tool: "This chat has no tool by that name.",
   too_wide:
     "That folder is too wide to allow (home, a folder above it, or one holding secrets). Name the project folder.",
-  not_compiled:
-    "Arden couldn't read those words into rules just now. Say what you need, or try the words again.",
   no_path: "Name the folder by its full path, or from ~.",
   no_words: "The rule has no words. Write what Arden may or may not do.",
   no_rule_ref: "No rule this chat reads has that ref. Read the rules with permissions_read.",
@@ -426,9 +422,7 @@ const offerPrompt = (
     case PERMISSION_CHANGE.path:
       return `${STANDING_DECISION_WORD[change.decision]} ${PATH_DOING[change.access]} ${collapseHome(change.path)}?`
     case PERMISSION_CHANGE.words:
-      return change.rules?.length
-        ? `${STANDING_DECISION_WORD[change.decision]} ${quoted(change.text)}?`
-        : `Save ${quoted(change.text)} as guidance for ${APPROVAL_MODE_LABEL.safe}?`
+      return `Save ${quoted(change.text)} as guidance for ${APPROVAL_MODE_LABEL.safe}?`
     case PERMISSION_CHANGE.rule: {
       if (held === undefined) return ""
       const rule = `${quoted(label)} ${held.list.kind === PERMISSION_RULE_LIST.space ? "in this Space" : "everywhere"}`
@@ -437,17 +431,6 @@ const offerPrompt = (
         : `Change ${rule} from ${RULE_DECISION_WORD[held.decision]} to ${RULE_DECISION_WORD[change.decision]}?`
     }
   }
-}
-
-const wordsDetail = (
-  change: Extract<PermissionChange, { kind: "words" }>,
-  tools: ReadonlyArray<ServerTool>
-): string | null => {
-  const rules = change.rules ?? []
-  if (rules.length === 0) return guidanceDetail(change.decision)
-  return rules
-    .map((rule) => `- ${RULE_DECISION_WORD[rule.decision]}: ${subjectWords(rule.subject, tools)}`)
-    .join("\n")
 }
 
 export const permissionRuleRef = (
@@ -496,11 +479,6 @@ export const makePermissionOffers = (services: {
     readonly alwaysAsk: boolean
   }>
   readonly connectorTitles: () => Promise<ReadonlyMap<string, string>>
-  readonly compileWords: (input: {
-    readonly text: string
-    readonly decision: RuleDecision
-    readonly sessionId: string
-  }) => Promise<CompiledWords>
 }): PermissionOffers => {
   const factsOf = async (
     run: ServerToolRun,
@@ -581,7 +559,6 @@ export const makePermissionOffers = (services: {
           kind: "words",
           text: request.text,
           decision: request.decision,
-          rules: request.rules ?? [],
           holders
         }
       case PERMISSION_CHANGE.path: {
@@ -631,35 +608,11 @@ export const makePermissionOffers = (services: {
     const live = await services.live(run)
     if (source.kind === OFFER_SOURCE.approvals && personCard(live.mode) !== PERSON_CARD.ask)
       return { kind: "skipped" }
-    const compiled =
-      input.request.kind === PERMISSION_CHANGE.words
-        ? await services
-            .compileWords({
-              text: input.request.text,
-              decision: input.request.decision,
-              sessionId: run.sessionId
-            })
-            .catch(() => undefined)
-        : undefined
-    if (input.request.kind === PERMISSION_CHANGE.words && compiled === undefined)
-      return refused("not_compiled")
-    const request: OfferRequest =
-      input.request.kind === PERMISSION_CHANGE.words && compiled !== undefined
-        ? {
-            kind: "words",
-            text: input.request.text,
-            decision: input.request.decision,
-            rules: compiled.rules.map((rule) => ({
-              subject: rule.subject,
-              decision: rule.decision
-            }))
-          }
-        : input.request
     const titles =
       input.request.kind === PERMISSION_CHANGE.connector
         ? await services.connectorTitles()
         : new Map<string, string>()
-    const target = offerTarget(request, input.tools, titles)
+    const target = offerTarget(input.request, input.tools, titles)
     const tool =
       target.request.kind === PERMISSION_CHANGE.tool ||
       target.request.kind === PERMISSION_CHANGE.site
@@ -707,7 +660,7 @@ export const makePermissionOffers = (services: {
           prompt: offerPrompt(plan.change, label, held),
           detail:
             plan.change.kind === PERMISSION_CHANGE.words
-              ? wordsDetail(plan.change, input.tools)
+              ? guidanceDetail(plan.change.decision)
               : null,
           choices: choices.map(({ id, label: choice, detail }) => ({
             id,
