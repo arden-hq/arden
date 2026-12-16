@@ -13,6 +13,9 @@ import { connectionItemRef } from "../src/persistence/connections/item-ref.js"
 import { MailStore } from "../src/persistence/mail/store.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
+import { defineServerTool } from "../src/tools/define.js"
+import { readToolMeta } from "../src/tools/tool-kit.js"
+import { scopedToolNames } from "../src/tools/tool-scopes.js"
 import { startChat } from "./fixtures/job-runs.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 import { AT, setup as postSetup } from "./post-delivery-kit.js"
@@ -476,7 +479,37 @@ describe("post_prep lease recovery, busy-chat deferral, thread dedupe, and chat-
     )
   })
 
-  it("never delivers a deleted Space's recovered prep run into another Space", async () => {
+  it("never delivers a deleted Space's recovered prep run into another Space and excludes unscoped wiki history tools from prep", async () => {
+    const readTool = (name: string) =>
+      defineServerTool({
+        name,
+        summary: name,
+        description: name,
+        parameters: Schema.toStandardSchemaV1(Schema.Struct({})),
+        metadata: readToolMeta({
+          display_name: name,
+          approval_preview: name,
+          source: "_wiki"
+        }),
+        execute: async () => ({ result: "ok", preview: "ok" })
+      })
+    const scopes = scopedToolNames([
+      readTool("wiki_read_page"),
+      readTool("wiki_list_pages"),
+      readTool("wiki_search"),
+      readTool("wiki_read_change"),
+      readTool("wiki_list_changes"),
+      readTool("wiki_page_history"),
+      readTool("wiki_links")
+    ])
+    expect(scopes.prep.has("wiki_read_page")).toBe(true)
+    expect(scopes.prep.has("wiki_list_pages")).toBe(true)
+    expect(scopes.prep.has("wiki_search")).toBe(true)
+    expect(scopes.prep.has("wiki_read_change")).toBe(false)
+    expect(scopes.prep.has("wiki_list_changes")).toBe(false)
+    expect(scopes.prep.has("wiki_page_history")).toBe(false)
+    expect(scopes.prep.has("wiki_links")).toBe(false)
+
     await withTempDatabase(
       Effect.gen(function* () {
         const { sql, spaces, enqueuePrep, posts } = yield* postSetup

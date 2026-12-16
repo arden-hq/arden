@@ -127,6 +127,7 @@ export interface SummarizeContextInput {
   readonly contextWindow: number
   readonly summaryTargetTokens: number
   readonly outputCap: number | undefined
+  readonly replacedBytes?: number
   readonly signal?: AbortSignal
   readonly onResponse: (response: CompletionResponse) => void
   readonly cachedRequest?: ModelProviderRequest | undefined
@@ -142,8 +143,10 @@ const contentBlockParts = (
     if (!Predicate.isObject(block)) return []
     if (block.type === CONTENT_BLOCK_TYPE.text && typeof block.text === "string")
       return [{ text: block.text, bytes: Buffer.byteLength(block.text) }]
-    if (block.type === CONTENT_BLOCK_TYPE.context && typeof block.content === "string")
+    if (block.type === CONTENT_BLOCK_TYPE.context && typeof block.content === "string") {
+      if (block.name === "time_since_last_message") return []
       return [{ text: block.content, bytes: Buffer.byteLength(block.content) }]
+    }
     if (block.type === CONTENT_BLOCK_TYPE.image)
       return [{ text: "[image omitted]", bytes: MEDIA_BLOCK_PLACEHOLDER_BYTES }]
     if (block.type === CONTENT_BLOCK_TYPE.audio)
@@ -665,7 +668,11 @@ export const summarizeContext = async (input: SummarizeContextInput): Promise<st
   )
   const targetBytes = targetTokens * HANDOFF_BYTES_PER_TOKEN
   const wrapperBytes = Buffer.byteLength(handoffContent({ ...input, summary: "" }))
-  const summaryTargetBytes = targetBytes - wrapperBytes
+  const maxBytes =
+    input.replacedBytes === undefined
+      ? targetBytes
+      : Math.min(targetBytes, Math.max(wrapperBytes + 1, input.replacedBytes - 1))
+  const summaryTargetBytes = maxBytes - wrapperBytes
   if (summaryTargetBytes <= 0)
     throw new Error("Compaction budget cannot fit its recovery reference")
   const coldEffort = capReasoningEffort({

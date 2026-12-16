@@ -87,6 +87,13 @@ const joinsScope = (metadata: ServerToolMetadata, scope: ToolScopeKey): boolean 
   (metadata.outcome && OUTCOME_SCOPES.has(scope)) ||
   (metadata.internal_catalog && metadata.private_scope === scope)
 
+const PREP_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
+  "wiki_list_changes",
+  "wiki_read_change",
+  "wiki_page_history",
+  "wiki_links"
+])
+
 export const scopedToolNames = (
   tools: ReadonlyArray<ServerTool>
 ): Record<ToolScopeKey, ReadonlySet<string>> => {
@@ -95,6 +102,7 @@ export const scopedToolNames = (
     return new Set(
       tools
         .filter((tool) => {
+          if (scope === "prep" && PREP_EXCLUDED_TOOLS.has(tool.definition.name)) return false
           const metadata = tool.meta
           return (
             ((rule.internal || !metadata.internal_catalog || metadata.invocation_only === true) &&
