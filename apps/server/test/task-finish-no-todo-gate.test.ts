@@ -4,7 +4,6 @@ import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { TODO_EXPLANATION, TODO_REASON, TODO_STATUS } from "@arden-hq/protocol/sessions/todos"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { renderTodoReminder } from "../src/context/todo-reminder.js"
 import { ACTOR } from "../src/execution/authority.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
@@ -86,8 +85,6 @@ describe("task_finish without todo_update finish gate", () => {
           items: openTodos
         })
 
-        const reminder = renderTodoReminder(yield* todos.get(session.sessionId))
-
         const observations = makeObservationRegistry()
         observations.observe(observedKey.task(task.item_id), taskRevision(task))
 
@@ -132,13 +129,12 @@ describe("task_finish without todo_update finish gate", () => {
 
         const updated = yield* work.get({ kind: "item", itemId: task.item_id })
         const storedTodos = yield* todos.get(session.sessionId)
-        return { output, updated, reminder, storedTodos }
+        return { output, updated, storedTodos }
       })
     )
 
     expect(result.updated.status).toBe("done")
     expect(result.output.preview).toBe("Task completed")
-    expect(result.reminder).toContain("Polish appendix")
     expect(result.storedTodos.items).toHaveLength(2)
   })
 })

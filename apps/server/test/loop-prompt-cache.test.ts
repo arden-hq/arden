@@ -112,45 +112,6 @@ const completedToolCall = (id: string, name: string) => ({
 })
 
 describe("loop prompt-cache stability", () => {
-  it("retries one empty reply with an unstructured output resolver and leaves a silent wake alone", async () => {
-    const user: ChatRunnerMessage = {
-      role: ROLE.user,
-      message_id: "u-1",
-      content: "Check the docket."
-    }
-    const run = async (messages: ReadonlyArray<ChatRunnerMessage>) => {
-      const requests: Array<ModelProviderRequest> = []
-      const runner = makeLoopChatRunner({
-        provider: {
-          protocolVersion: MODEL_PROVIDER_PROTOCOL,
-          stream: (request) => {
-            requests.push(request)
-            return [completedText(requests.length === 1 ? "" : "Recovered.")]
-          }
-        },
-        toolset: emptyToolset,
-        systemPrompt: "Answer briefly.",
-        output: async () => undefined
-      })
-      const result = await runToResult(runner(makeRunnerInput({ messages })))
-      return { count: requests.length, text: result.text }
-    }
-    expect(await run([user])).toEqual({ count: 2, text: "Recovered." })
-    expect(
-      await run([
-        user,
-        { role: ROLE.assistant, message_id: "answered", content: "Done." },
-        {
-          role: ROLE.interaction,
-          kind: "completion",
-          from: { source: "tool", id: "job-1", name: "exec_command" },
-          outcome: "completed",
-          content: "The command exited."
-        }
-      ])
-    ).toEqual({ count: 1, text: "" })
-  })
-
   it("delivers a fast Memory read to the very next request", async () => {
     const requests: Array<ModelProviderRequest> = []
     const name = "wiki_read_page"

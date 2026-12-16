@@ -106,15 +106,6 @@ export interface LoopChatRunnerOptions {
     readonly error: unknown
   }) => void
   readonly localTime?: () => string
-  readonly todoReminder?: (input: {
-    readonly sessionId: string
-    readonly signal: AbortSignal
-  }) => PromiseLike<string | undefined>
-  readonly ownerWords?: (input: {
-    readonly sessionId: string
-    readonly messageIds: ReadonlyArray<string>
-    readonly signal: AbortSignal
-  }) => PromiseLike<ReadonlySet<string>>
   readonly systemContext?: (input: {
     readonly availableTools: ReadonlyArray<ToolMeta>
     readonly sessionId: string

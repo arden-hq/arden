@@ -558,8 +558,6 @@ export const makeIdleCompactor = Effect.fn("ContextCompaction.makeIdleCompactor"
               contextWindow: budget.hard_limit,
               summaryTargetTokens,
               outputCap,
-              replacedBytes: messagesTextBytes(plan.source),
-              rewriteOversized: false,
               cachedRequest: {
                 ...cachedRequest,
                 messages: [
@@ -826,7 +824,6 @@ export class ContextCompaction extends Context.Service<
                   contextWindow: budget.hard_limit,
                   summaryTargetTokens: defaultCompactionSummaryTargetTokens(budget.hard_limit),
                   outputCap: modelDefinition?.context.outputCap,
-                  replacedBytes: messagesTextBytes(plan.source),
                   ...(signal === undefined ? {} : { signal }),
                   onResponse,
                   cachedRequest: cached?.request,

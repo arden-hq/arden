@@ -19,7 +19,6 @@ import {
 import { readSpecialChat, SPECIAL_CHAT_KIND } from "../../context/special-chat.js"
 import { promptClock, renderLocalTimeContext } from "../../context/system-context.js"
 import { renderThreadContext } from "../../context/thread.js"
-import { renderTodoReminder } from "../../context/todo-reminder.js"
 import { composeTurnContext, type TurnContextServices } from "../../context/turn-context.js"
 import { VaultKeys } from "../../credentials/vault-keys.js"
 import { authorityScopes } from "../../execution/authority.js"
@@ -49,7 +48,6 @@ import { SavedScriptStore } from "../../persistence/scripts/saved-store.js"
 import { IntelligenceSettingsStore } from "../../persistence/settings/store.js"
 import { SpaceStore } from "../../persistence/spaces/store.js"
 import { TodoStore } from "../../persistence/todos/store.js"
-import { TranscriptQueries } from "../../persistence/transcript/queries.js"
 import { WorkStore } from "../../persistence/work/store.js"
 import { DataRoot } from "../../runtime/data-root.js"
 import { readAgentSessionMetadata } from "../../sessions/agent-mode.js"
@@ -117,7 +115,6 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
 }) {
   const dataRoot = yield* DataRoot
   const chat = yield* ChatWriteStore
-  const transcript = yield* TranscriptQueries
   const rules = yield* PermissionRules
   const services: TurnContextServices = {
     sessions: yield* SessionQueries,
@@ -353,20 +350,6 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
           clockFile === undefined
             ? renderLocalTimeContext
             : () => renderLocalTimeContext({ now: promptClock(clockFile) }),
-        todoReminder: ({ sessionId, signal }) =>
-          runEffect(
-            services.todos.get(sessionId).pipe(
-              Effect.map(renderTodoReminder),
-              Effect.catchCause((cause) =>
-                Effect.logWarning("Todo reminder unavailable", { sessionId, cause }).pipe(
-                  Effect.as(undefined)
-                )
-              )
-            ),
-            signal
-          ),
-        ownerWords: ({ sessionId, messageIds, signal }) =>
-          runEffect(transcript.ownerWordsIn(sessionId, messageIds), signal),
         systemContext: (input) =>
           runEffect(
             sessionOrigin(input.sessionId, input.automationId).pipe(
