@@ -7,8 +7,7 @@ import {
   type ChatMessage,
   type ModelProvider,
   type ModelProviderRequest,
-  type ToolDeclaration,
-  type ToolMeta
+  type ToolDeclaration
 } from "../src/contracts/index.js"
 import { carryLoadedTools, deferredCatalogRecord } from "../src/agent/history.js"
 import { makeAgent, searchToolCatalog, type ToolSearchCatalogEntry } from "../src/index.js"
@@ -21,7 +20,6 @@ const doc = (
   options: {
     readonly group?: string
     readonly parameters?: ToolDeclaration["parameters"]
-    readonly input_sources?: ToolMeta["input_sources"]
   } = {}
 ) => ({
   declaration: {
@@ -33,8 +31,7 @@ const doc = (
   meta: {
     name,
     deferred: true,
-    ...(options.group === undefined ? {} : { group: options.group }),
-    ...(options.input_sources === undefined ? {} : { input_sources: options.input_sources })
+    ...(options.group === undefined ? {} : { group: options.group })
   }
 })
 
@@ -147,7 +144,7 @@ describe("tool search ranking and tokenization", () => {
     expect(answeredMixed.call.loaded_tool_names).toEqual(["mail_send"])
   })
 
-  it("keeps ToolSearch.description static across catalog changes and formats typescript results with input hints", () => {
+  it("keeps ToolSearch.description static across catalog changes and formats typescript results", () => {
     const small = makeToolSearch({
       catalog: [
         doc("mail_send", "Send an email to a recipient.\nExtra detail.", {
@@ -159,8 +156,7 @@ describe("tool search ranking and tokenization", () => {
               subject: { type: "string" }
             },
             required: ["to"]
-          },
-          input_sources: [{ input: "to", tools: ["contacts_search"] }]
+          }
         }),
         doc("contacts_search", "Find email addresses.", {
           group: "mail",
@@ -189,14 +185,11 @@ describe("tool search ranking and tokenization", () => {
     })
     expect(tsAnswered.call.result).toBe(
       [
-        "Loaded 2 tools; call them via code_mode:",
-        "- `mail_send(args: { to: string; subject?: string }): Promise<unknown>`: Send an email to a recipient.",
-        "Where required inputs come from:",
-        "- to: from contacts_search.",
-        "- `contacts_search(args: { query: string }): Promise<unknown>`: Find email addresses."
+        "Loaded 1 tool; call it via code_mode:",
+        "- `mail_send(args: { to: string; subject?: string }): Promise<unknown>`: Send an email to a recipient."
       ].join("\n")
     )
-    expect(tsAnswered.call.loaded_tool_names).toEqual(["mail_send", "contacts_search"])
+    expect(tsAnswered.call.loaded_tool_names).toEqual(["mail_send"])
 
     const hugeCatalog = Array.from({ length: 1_000 }, (_, i) => ({
       name: `very_long_deferred_tool_name_${String(i).padStart(4, "0")}`,

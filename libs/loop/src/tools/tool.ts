@@ -12,7 +12,6 @@ import {
   type ToolCallRequest,
   type ToolDisplayTitle,
   type ToolEntry,
-  type ToolInputSource,
   type ToolMeta,
   type ToolPhase,
   type ToolProgressUpdate,
@@ -59,7 +58,6 @@ export interface LoopToolMetadata {
   readonly concurrency_group?: string | null
   readonly deferred?: boolean
   readonly group?: string
-  readonly input_sources?: ReadonlyArray<ToolInputSource>
   readonly ends_turn?: EndsTurn
   readonly ends_turn_text?: EndsTurnText
   readonly batch_ends_turn?: boolean
@@ -223,9 +221,6 @@ export const createTool = <
     ...(definition.metadata.batch_ends_turn === true ? { batch_ends_turn: true } : {}),
     deferred: definition.metadata.deferred ?? false,
     ...(definition.metadata.group === undefined ? {} : { group: definition.metadata.group }),
-    ...(definition.metadata.input_sources === undefined
-      ? {}
-      : { input_sources: definition.metadata.input_sources }),
     host: { ...(definition.metadata as object) }
   }
   return Object.freeze({

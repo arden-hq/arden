@@ -263,26 +263,13 @@ export interface AnswerToolSearchOptions {
   readonly runner?: string
 }
 
-const INPUT_HINTS_MARKER = "\n\nWhere required inputs come from:\n"
-
-const splitToolDescription = (
-  description: string
-): { readonly summary: string; readonly inputHints: string | undefined } => {
-  const markerIndex = description.indexOf(INPUT_HINTS_MARKER)
-  const body = markerIndex < 0 ? description : description.slice(0, markerIndex)
-  const inputHints = markerIndex < 0 ? undefined : description.slice(markerIndex + 2)
-  return { summary: clipLine(firstLine(body), 160), inputHints }
-}
-
 const formatToolSearchEntry = (tool: ToolDeclaration, format: "summary" | "typescript"): string => {
+  const summary = clipLine(firstLine(tool.description), 160)
   if (format === "summary") {
-    const summary = clipLine(firstLine(tool.description), 160)
     return summary.length === 0 ? `- ${tool.name}` : `- ${tool.name}: ${summary}`
   }
-  const { summary, inputHints } = splitToolDescription(tool.description)
   const signature = renderToolSignature(tool)
-  const headline = summary.length === 0 ? `- \`${signature}\`` : `- \`${signature}\`: ${summary}`
-  return inputHints === undefined ? headline : `${headline}\n${inputHints}`
+  return summary.length === 0 ? `- \`${signature}\`` : `- \`${signature}\`: ${summary}`
 }
 
 const alreadyAvailableLine = (names: ReadonlyArray<string>, runner: string | undefined): string =>

@@ -225,8 +225,7 @@ describe("Chat Completions client tool search", () => {
           meta: {
             name: richMail.name,
             deferred: true,
-            group: richMail.group,
-            input_sources: [{ input: "to", tools: ["shell_run"] }]
+            group: richMail.group
           }
         }
       ],
@@ -278,21 +277,12 @@ describe("Chat Completions client tool search", () => {
         name: "tool_search",
         arguments: { query: "select:mail_send" },
         result: [
-          "Loaded 2 tools; call them via code_mode:",
-          "- `mail_send(args: { to: string; subject?: string }): Promise<unknown>`: Send an email.",
-          "Where required inputs come from:",
-          "- to: from shell_run.",
-          "- `shell_run(args?: { command?: string }): Promise<unknown>`: Run a shell command and return its output."
+          "Loaded 1 tool; call it via code_mode:",
+          "- `mail_send(args: { to: string; subject?: string }): Promise<unknown>`: Send an email."
         ].join("\n"),
         done: true,
-        loaded_tool_names: ["mail_send", "shell_run"],
-        loaded_tool_declarations: [
-          {
-            ...richMail,
-            description: "Send an email.\n\nWhere required inputs come from:\n- to: from shell_run."
-          },
-          shell
-        ],
+        loaded_tool_names: ["mail_send"],
+        loaded_tool_declarations: [richMail],
         source_refs: []
       }
     ])

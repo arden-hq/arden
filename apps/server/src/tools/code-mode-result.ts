@@ -70,18 +70,12 @@ export const outputShapeOf = (toolName: string, outputSchema?: unknown): string 
   return renderJsonSchemaToTs(outputSchema)
 }
 
-type ScriptToolInputSource = {
-  readonly input: string
-  readonly tools: ReadonlyArray<string>
-}
-
 export type ScriptToolDescription = {
   readonly name: string
   readonly agent_modes: ReadonlyArray<string>
   readonly signature: string
   readonly description: string
   readonly input_schema: Schema.Json
-  readonly input_sources?: ReadonlyArray<ScriptToolInputSource>
   readonly output_shape?: string
   readonly returns: string
   readonly changes_state: boolean

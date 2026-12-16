@@ -42,7 +42,7 @@ const toCatalogEntry = (doc: ToolSearchDocument): ToolSearchCatalogEntry => ({
 const STATIC_SEARCH_DESCRIPTION = [
   "Load deferred tools before you call them. Loaded tools stay available for the rest of this conversation.",
   "Search with capability keywords, +keyword to require a term, a group name to browse, group plus capability to prefer matching tools in that group, or `select:name1,name2` for exact names in order.",
-  "The primary-match limit applies to every search (default 8, maximum 20); batch larger exact selections. Required input tools may load in addition.",
+  "The primary-match limit applies to every search (default 8, maximum 20); batch larger exact selections.",
   "Search whenever the request needs a capability from the deferred tool catalog; do not ask whether to load it.",
   "Tools already in your tool list are callable directly; never search for them."
 ].join("\n")
@@ -59,22 +59,12 @@ const SEARCH_PARAMETERS = {
       type: "integer",
       minimum: 1,
       maximum: MAX_LIMIT,
-      description: `Maximum primary matches (default ${DEFAULT_LIMIT}, max ${MAX_LIMIT}); required input tools may load in addition.`
+      description: `Maximum matches (default ${DEFAULT_LIMIT}, max ${MAX_LIMIT}).`
     }
   },
   required: ["query"],
   additionalProperties: false
 } as const
-
-const withInputHints = (doc: ToolSearchDocument): ToolDeclaration => {
-  const sources = doc.meta.input_sources ?? []
-  if (sources.length === 0) return doc.declaration
-  const lines = sources.map((s) => `- ${s.input}: from ${s.tools.join(" or ")}.`).join("\n")
-  return {
-    ...doc.declaration,
-    description: `${doc.declaration.description}\n\nWhere required inputs come from:\n${lines}`
-  }
-}
 
 const CATALOG_LISTING_MAX_CHARS = 6_000
 
@@ -262,16 +252,8 @@ export const makeToolSearch = (options: {
   const lookup = (names: ReadonlyArray<string>): ReadonlyArray<ToolDeclaration> =>
     names.flatMap((name) => {
       const doc = byName.get(name)
-      return doc === undefined ? [] : [withInputHints(doc)]
+      return doc === undefined ? [] : [doc.declaration]
     })
-  const companionsFor = (matched: ReadonlyArray<string>): ReadonlyArray<string> => [
-    ...new Set(
-      matched
-        .flatMap((name) => byName.get(name)?.meta.input_sources ?? [])
-        .flatMap((s) => s.tools)
-        .filter((name) => byName.has(name) && !matched.includes(name) && !options.loaded.has(name))
-    )
-  ]
   const listing = formatDeferredCatalog(entries)
   return {
     description: STATIC_SEARCH_DESCRIPTION,
@@ -293,14 +275,14 @@ export const makeToolSearch = (options: {
           .slice(0, bounded)
         return {
           matched,
-          tools: lookup([...matched, ...companionsFor(matched)]),
+          tools: lookup(matched),
           alreadyLoaded
         }
       }
       const matched = searchToolCatalog(entries, trimmed, limit)
       return {
         matched,
-        tools: lookup([...matched, ...companionsFor(matched)]),
+        tools: lookup(matched),
         alreadyLoaded: []
       }
     }

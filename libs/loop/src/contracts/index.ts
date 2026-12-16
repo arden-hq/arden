@@ -289,10 +289,6 @@ export const mayEndTurn = (meta: { readonly ends_turn?: EndsTurn } | undefined):
 export const ENDS_TURN_TEXT = { result: "result", none: "none" } as const
 export type EndsTurnText = (typeof ENDS_TURN_TEXT)[keyof typeof ENDS_TURN_TEXT]
 
-export interface ToolInputSource {
-  readonly input: string
-  readonly tools: ReadonlyArray<string>
-}
 export interface ToolMeta {
   readonly background?: boolean
   readonly foreground_budget_ms?: number
@@ -307,7 +303,6 @@ export interface ToolMeta {
   readonly deferred?: boolean
   readonly direct_only?: boolean
   readonly group?: string
-  readonly input_sources?: ReadonlyArray<ToolInputSource>
   readonly host?: Metadata
 }
 export interface ToolEntry {
@@ -664,7 +659,6 @@ export const StopReason = {
   END_TURN: "end_turn",
   MAX_ITERATIONS: "max_iterations",
   MAX_TOOL_CALLS: "max_tool_calls",
-  NO_PROGRESS: "no_progress",
   MAX_OUTPUT_LENGTH: "max_output_length",
   CANCELLED: "cancelled",
   PAUSED: "paused"
