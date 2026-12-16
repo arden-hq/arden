@@ -73,7 +73,6 @@ export type Target =
       readonly kind: "chat"
       readonly verb: "message" | "change" | "open"
       readonly other_space: boolean
-      readonly handed: boolean
     }
 
 export const PATH = { tool: "tool", askUser: "ask_user", report: "report" } as const
@@ -304,7 +303,7 @@ export const boundary = (authority: RunAuthority, target: Target): BoundaryVerdi
       if (!target.other_space) return ALLOW
       if (isUserAutomation(authority.actor) && target.verb !== "open") return ALLOW
       if (authority.actor.kind === ACTOR.person && target.verb === "message") {
-        return target.handed ? ALLOW : { kind: VERDICT.ask }
+        return { kind: VERDICT.ask }
       }
       if (authority.actor.kind === ACTOR.person && target.verb === "open") return ALLOW
       return deniedTo(refusalPath(authority.actor))

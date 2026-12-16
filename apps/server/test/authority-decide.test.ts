@@ -64,8 +64,7 @@ const standing = (kind: "always" | "requirement", overrides: Partial<CallFacts> 
   return { ...base, tool: { ...base.tool, standing: kind } }
 }
 
-const crossSpace = (handed: boolean) =>
-  ({ kind: "chat", verb: "message", other_space: true, handed }) as const
+const crossSpace = () => ({ kind: "chat", verb: "message", other_space: true }) as const
 
 describe("decide: one row per case", () => {
   it("decides each recorded case the way the rules say", () => {
@@ -194,7 +193,7 @@ describe("decide: one row per case", () => {
           person,
           live({ mode: "safe" }),
           call(write, {
-            target: { kind: "chat", verb: "message", other_space: true, handed: false }
+            target: { kind: "chat", verb: "message", other_space: true }
           })
         )
       ),
@@ -203,7 +202,7 @@ describe("decide: one row per case", () => {
           person,
           live({ mode: "allow" }),
           call(write, {
-            target: { kind: "chat", verb: "message", other_space: true, handed: false }
+            target: { kind: "chat", verb: "message", other_space: true }
           })
         )
       ),
@@ -212,7 +211,7 @@ describe("decide: one row per case", () => {
           person,
           live({ mode: "allow", rule: "ask" }),
           call(write, {
-            target: { kind: "chat", verb: "message", other_space: true, handed: false }
+            target: { kind: "chat", verb: "message", other_space: true }
           })
         )
       ),
@@ -226,14 +225,8 @@ describe("decide: one row per case", () => {
         decide(
           person,
           live({ mode: "safe", rule: "allow" }),
-          call(send, { target: crossSpace(false), requirement: true, user_only: true })
+          call(send, { target: crossSpace(), requirement: true, user_only: true })
         )
-      ),
-      "person forwards a handed capture to another Space, Ask": verdict(
-        decide(person, live(), call(write, { target: crossSpace(true) }))
-      ),
-      "agent forwards a handed capture to another Space": verdict(
-        decide(delegateOf(person), live(), call(write, { target: crossSpace(true) }))
       ),
       "Automation directives, Never ask": verdict(
         decide(automation, live({ mode: "allow" }), standing("always"))
@@ -255,7 +248,7 @@ describe("decide: one row per case", () => {
           automation,
           live(),
           call(write, {
-            target: { kind: "chat", verb: "message", other_space: true, handed: false }
+            target: { kind: "chat", verb: "message", other_space: true }
           })
         )
       )
@@ -332,8 +325,6 @@ describe("decide: one row per case", () => {
         helper: false,
         delivery: "pause"
       },
-      "person forwards a handed capture to another Space, Ask": { allow: "default" },
-      "agent forwards a handed capture to another Space": { deny: "boundary", instead: ["report"] },
       "Automation directives, Never ask": { ask: "standing", helper: false, delivery: "chat" },
       "Automation directives, Auto": { ask: "standing", helper: false, delivery: "chat" },
       "person's own directives, Never ask": { allow: "mode" },
@@ -392,14 +383,12 @@ describe("decide: one row per case", () => {
       "person opens a chat on another Space": boundary(person, {
         kind: "chat",
         verb: "open",
-        other_space: true,
-        handed: false
+        other_space: true
       }),
       "Automation opens a chat on another Space": boundary(automation, {
         kind: "chat",
         verb: "open",
-        other_space: true,
-        handed: false
+        other_space: true
       }),
       "agent of a chat sets directives": boundary(delegateOf(person), { kind: "directives" })
     }).toEqual({

@@ -357,7 +357,6 @@ interface ChatAccess {
   readonly run: ServerRunContext
   readonly tool: string
   readonly verb: ChatVerb
-  readonly handed: boolean
 }
 
 const reachSession = async (
@@ -385,7 +384,7 @@ const reachSession = async (
 const crossSpace = (access: ChatAccess, approved: boolean) =>
   boundaryReach(
     access.run.authority,
-    { kind: "chat", verb: access.verb, other_space: true, handed: access.handed },
+    { kind: "chat", verb: access.verb, other_space: true },
     { mode: access.run.approvalMode, approved }
   )
 
@@ -415,7 +414,7 @@ const otherSpaceCard = async (
     readonly presentation: Omit<ApprovalPresentationDraft, "fields">
   }
 ): Promise<ServerApprovalPrompt | undefined> => {
-  const access = { run: ctx.run, tool, verb: "message", handed: false } as const
+  const access = { run: ctx.run, tool, verb: "message" } as const
   const { session, otherSpace } = await reachSession(services, access, sessionRef, ctx.signal)
   if (!otherSpace) return undefined
   const reach = crossSpace(access, false)
@@ -447,7 +446,7 @@ const deliverToSession = async (
 ): Promise<{ readonly target: SessionListEntry; readonly receipt: SentReceipt }> => {
   const target = await resolveSession(
     services,
-    { run: ctx.run, tool, verb: "message", handed: false, approval: ctx.approval },
+    { run: ctx.run, tool, verb: "message", approval: ctx.approval },
     sessionRef,
     ctx.signal
   )
@@ -559,7 +558,7 @@ export const makeSessionActionTools = (
     execute: async (input, ctx, effects) => {
       const target = await resolveSession(
         services,
-        { run: ctx.run, tool: "session_rename", verb: "change", handed: false },
+        { run: ctx.run, tool: "session_rename", verb: "change" },
         input.session_ref,
         ctx.signal
       )
@@ -728,7 +727,7 @@ export const makeSessionActionTools = (
           (
             await resolveSession(
               services,
-              { run: ctx.run, tool: "app_open", verb: "open", handed: false },
+              { run: ctx.run, tool: "app_open", verb: "open" },
               sessionRef,
               ctx.signal
             )

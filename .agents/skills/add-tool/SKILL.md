@@ -101,9 +101,6 @@ Commit `9529af5` gave `wiki_page_history` an optional `line`, now in
     .pipe(Schema.optionalKey)
 ```
 
-Add the pair to its `INPUT_SOURCES` row: `["line", "wiki_read_page"]`. A renamed
-or removed parameter must leave that row and the prompts too.
-
 ## Check
 
 ```bash
@@ -117,10 +114,7 @@ start Arden server`; the lines under `Built-in tools break their contract:` say 
 - `<tool> has no summary` or `<tool> has an empty summary`: add `summary` (step 1).
 - `Tool <tool> has an invalid discovery: …`: use `"always_loaded"` or
   `{ group: "<name>" }` (step 1).
-- `INPUT_SOURCES names <tool>, which is not a built-in tool`: step 2 is missing.
 - `<tool>.<param> has no description`: use `annotateEncoded` (step 1).
-- `INPUT_SOURCES.<tool> names input <x>, which <tool> does not take`: a wrong
-  or removed parameter in that row.
 - `<tool> parameters must be type "object" at the root`: use `EmptyParametersSchema`.
 - `<tool> is labeled read but changes state`, or `Tool <tool> changes state but
   does not declare its target`: fix `action` or add `target: "reported"`.
