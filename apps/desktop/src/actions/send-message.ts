@@ -68,8 +68,7 @@ async function resolveHomeMessageSession(): Promise<string | null> {
       getState().setHistory([]);
     }
     return sessionId;
-  } catch (error) {
-    getState().setError(userErrorText(error));
+  } catch {
     return null;
   } finally {
     if (pendingHomeSessionCreations.get(draftId) === creation)

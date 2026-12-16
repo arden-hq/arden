@@ -292,8 +292,8 @@ describe("what a peek covers", () => {
     const state = await load(windowed, {
       messages: new Map(rows.map((row) => [row.id, row] as const)),
       turnWork: new Map([
-        ["a", { authorityBefore: UNKNOWN_AUTHORITY, ids: ["a-work-1", "a-work-2"], hasEarlier: false, hasLater: false }],
-        ["b", { authorityBefore: UNKNOWN_AUTHORITY, ids: ["b-work"], hasEarlier: false, hasLater: false }],
+        ["a", { authorityBefore: UNKNOWN_AUTHORITY, ids: ["a-work-1", "a-work-2"] }],
+        ["b", { authorityBefore: UNKNOWN_AUTHORITY, ids: ["b-work"] }],
       ]),
     });
     expect(useStore.getState().order).not.toContain("a-work-1");
@@ -307,8 +307,8 @@ describe("what a peek covers", () => {
     const { selectTurnSteps } = await import("@/stores/work-peek");
     const state = await load(request(), {
       turnWork: new Map([
-        ["a", { authorityBefore: UNKNOWN_AUTHORITY, ids: ["a-work-1", "a-work-2"], hasEarlier: false, hasLater: false }],
-        ["b", { authorityBefore: UNKNOWN_AUTHORITY, ids: ["b-work"], hasEarlier: false, hasLater: false }],
+        ["a", { authorityBefore: UNKNOWN_AUTHORITY, ids: ["a-work-1", "a-work-2"] }],
+        ["b", { authorityBefore: UNKNOWN_AUTHORITY, ids: ["b-work"] }],
       ]),
     });
     expect(ids(selectTurnSteps(state, { turnId: "a", replyId: null }))).toEqual(["step-1", "step-2", "step-3"]);

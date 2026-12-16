@@ -56,7 +56,6 @@ export function fetchSpacesOverview(): Promise<boolean> {
 
 async function loadOverview(): Promise<boolean> {
   const requestId = ++latestOverviewRequestId;
-  if (!getState().spaces.overview) getState().setSpacesOverviewPhase("loading");
   try {
     const overview = await fetchSpacesOverviewApi();
     if (requestId !== latestOverviewRequestId) return false;
@@ -81,12 +80,10 @@ async function loadOverview(): Promise<boolean> {
     if (serviceNotReady()) {
       retryWhenServiceReady({
         key: "spaces-overview",
-        retry: () => void fetchSpacesOverview(),
-        failed: () => getState().setSpacesOverviewPhase("error")
+        retry: () => void fetchSpacesOverview()
       });
       return false;
     }
-    getState().setSpacesOverviewPhase("error");
     return false;
   }
 }

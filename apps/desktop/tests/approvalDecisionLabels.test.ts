@@ -44,8 +44,6 @@ const pending = (
   actions: ApprovalActionsDescriptor = descriptor()
 ): ApprovalState => ({
   toolId: "tool-1",
-  toolName: "unknown_tool",
-  status: "pending",
   presentation: null,
   path: null,
   diff: null,
@@ -55,8 +53,6 @@ const pending = (
   runId: "run-1",
   sessionId: "session-1",
   action: "execute",
-  rulePlaces: [],
-  canAttachFolderToSpace: false,
   work: null,
   actions,
   ...overrides
@@ -93,7 +89,7 @@ test("ApprovalDecisionRow renders primary, reject, and standing buttons directly
     const html = renderToStaticMarkup(
       createElement(ApprovalDecisionRow, {
         approval: pending(
-          { toolName: "browser_ask_secret" },
+          {},
           descriptor({
             headline: "Sign in to github.com",
             primary: { label: "Save password", decision: APPROVAL_ACTION_DECISION.approve },
@@ -112,7 +108,7 @@ test("ApprovalDecisionRow renders primary, reject, and standing buttons directly
     const withStandingHtml = renderToStaticMarkup(
       createElement(ApprovalDecisionRow, {
         approval: pending(
-          { toolName: "file_write" },
+          {},
           descriptor({
             headline: "Create notes.md?",
             primary: { label: "Allow once", decision: APPROVAL_ACTION_DECISION.approve },

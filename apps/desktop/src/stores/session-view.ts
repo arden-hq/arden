@@ -2,14 +2,9 @@ import { pageAfter, pageBefore } from "@/api/chat";
 import type { HistoryPage } from "@/api/chat";
 import { type RelativeSide } from "@/lib/relativeSide";
 
-type HistoryPhase = "idle" | "cached-preview";
-
 export interface SessionViewState {
   currentSessionId: string | null;
   historyVisit: number;
-  historyPhase: HistoryPhase;
-  historyError: string | null;
-  cachePreviewRestoredFor: string | null;
   canonicalHistoryRequired: boolean;
   historyLoadedFor: string | null;
   historyLoadedVisit: number | null;
@@ -27,9 +22,6 @@ export function createInitialSessionViewState(): SessionViewState {
   return {
     currentSessionId: null,
     historyVisit: 0,
-    historyPhase: "idle",
-    historyError: null,
-    cachePreviewRestoredFor: null,
     canonicalHistoryRequired: false,
     historyLoadedFor: null,
     historyLoadedVisit: null,
@@ -81,9 +73,6 @@ export function reduceHistoryLoadSucceeded(
   return {
     ...state,
     currentSessionId: sessionId,
-    historyPhase: "idle",
-    historyError: null,
-    cachePreviewRestoredFor: null,
     canonicalHistoryRequired: false,
     historyLoadedFor: sessionId,
     historyLoadedVisit: state.historyVisit,
@@ -98,15 +87,12 @@ export function reduceHistoryLoadSucceeded(
 
 export function reduceHistoryLoadFailed(
   state: SessionViewState,
-  sessionId: string,
-  error: string
+  sessionId: string
 ): SessionViewState {
   if (state.currentSessionId !== sessionId) return state;
 
   return {
     ...state,
-    historyPhase: state.cachePreviewRestoredFor === sessionId ? "cached-preview" : "idle",
-    historyError: error,
     canonicalHistoryRequired: true,
     historyLoadingBefore: false,
     historyLoadingAfter: false

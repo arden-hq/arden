@@ -1,4 +1,3 @@
-import { PREVIEW_EXIT_DELAY_MS } from "@/lib/shell/previewCard";
 import { siteHost } from "@/lib/browser/siteHost";
 
 export interface OpenPages {
@@ -51,17 +50,6 @@ export function tabStatus(tab: BrowserTab, engaged = false): BrowserTabStatus {
   if (tab.loading) return { kind: "loading" };
   if (tab.ownership === "user") return { kind: "user" };
   return { kind: "idle" };
-}
-
-export function agentInBrowserTab(
-  tab: BrowserTab,
-  now = Date.now(),
-  lingerMs = PREVIEW_EXIT_DELAY_MS
-): boolean {
-  if (tab.ownership !== "agent") return false;
-  if (tab.agent_active) return true;
-  const releasedAt = tab.agent_released_at ?? 0;
-  return releasedAt > 0 && now - releasedAt < lingerMs;
 }
 
 export function agentUsesTab(tab: BrowserTab, engaged = false): boolean {

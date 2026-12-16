@@ -32,7 +32,6 @@ import { selectSessionSpaceKey } from "@/stores/session-space";
 import { reduceOpenSpace } from "@/stores/spaces-domain";
 import { fetchQueuedMessages } from "@/actions/queue";
 import { loadAnswerBlockStates } from "@/stores/answerBlockState";
-import { fetchSessionTodo } from "@/actions/todos";
 import { loadAroundHistory, type LoadHistoryOptions } from "@/actions/history";
 import { refreshOpenSpaceDetail } from "@/actions/spaces/records";
 import { downloadSessionExport } from "@/lib/dom/sessionExport";
@@ -102,7 +101,6 @@ export async function switchSession(
   };
   intent.addEventListener("abort", abandonFocus, { once: true });
   holdSessionLease(lease.release);
-  void fetchSessionTodo(sessionId);
   void fetchQueuedMessages(sessionId);
   void loadAnswerBlockStates(sessionId);
   try {

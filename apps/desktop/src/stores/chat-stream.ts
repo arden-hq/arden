@@ -11,7 +11,6 @@ import {
 } from "@arden-hq/protocol/chat";
 import { PROVIDER_COST, type EventUsage, type FramedChatProjectionEvent } from "@arden-hq/protocol";
 import { SESSION_ACTIVITY, SESSION_RUN } from "@arden-hq/protocol/sessions";
-import { TODO_EXPLANATION } from "@arden-hq/protocol/sessions/todos";
 import { TOOL_DISPLAY_REFRESH } from "@arden-hq/protocol/tools";
 import { approvalFromEvent } from "@/domain/approval/approvalSnapshot";
 import { pendingConnectionFromEvent } from "@/domain/approval/connectionSnapshot";
@@ -24,7 +23,7 @@ import {
   runActivityOf,
   sessionActivityOf
 } from "@/stores/background-agent-domain";
-import { LIVE_WORK_TAIL_ITEMS, normalizeTodoItems } from "@/stores/live-transcript";
+import { LIVE_WORK_TAIL_ITEMS } from "@/stores/live-transcript";
 import {
   isCurrentRunIdentity,
   reduceReadingMessage,
@@ -321,17 +320,6 @@ export function applyAcceptedServerEvent(
       );
     }
     return terminalMarkReadEffect(event);
-  }
-  if (event.type === "todo_updated") {
-    const sessionId = getState().currentSessionId;
-    if (sessionId !== null)
-      getState().setSessionTodo(sessionId, {
-        items: normalizeTodoItems(event.items),
-        explanation:
-          event.explanation.kind === TODO_EXPLANATION.given ? event.explanation.text : null,
-        edited: false
-      });
-    return noEffects;
   }
   return terminalMarkReadEffect(event);
 }

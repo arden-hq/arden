@@ -13,16 +13,6 @@ export function workspaceOwnsRail(workspace: ShellWorkspace): boolean {
   return WORKSPACE_ROUTES[workspace].ownsRail;
 }
 
-export interface ShellLayout {
-  compact: boolean;
-  workspace: ShellWorkspace;
-}
-
-export const DEFAULT_SHELL_LAYOUT: ShellLayout = {
-  compact: false,
-  workspace: "home"
-};
-
 export const SIDEBAR_AUTO_COLLAPSE_QUERY = "(max-width: 55rem)";
 
 export function resolveSidebarCollapsed(

@@ -190,8 +190,7 @@ export function Icon({
       data-bearing={effectiveBearing}
       style={withCssVars({
         ...resolvedStyle,
-        ...(glyphSize === undefined ? {} : { "--glyph-size": glyphSize }),
-        ...(effectiveBearing === undefined ? {} : { "--bearing": `${effectiveBearing}px` })
+        ...(glyphSize === undefined ? {} : { "--glyph-size": glyphSize })
       })}
     />
   );

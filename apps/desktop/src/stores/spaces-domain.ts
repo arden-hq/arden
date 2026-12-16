@@ -15,7 +15,6 @@ export interface SpacesDomainState {
   detailByKey: Record<string, SpaceDetail>;
   detailPhaseByKey: Record<string, SpacesLoadPhase>;
   openSpaceKey: string | null;
-  overviewPhase: SpacesLoadPhase;
 }
 
 export function createSpacesDomainState(): SpacesDomainState {
@@ -25,8 +24,7 @@ export function createSpacesDomainState(): SpacesDomainState {
     recordOrder: [],
     detailByKey: {},
     detailPhaseByKey: {},
-    openSpaceKey: null,
-    overviewPhase: "idle"
+    openSpaceKey: null
   };
 }
 
@@ -102,8 +100,7 @@ export function reduceOverviewLoaded(
 ): SpacesDomainState {
   return {
     ...state,
-    overview,
-    overviewPhase: "ready"
+    overview
   };
 }
 
@@ -116,13 +113,6 @@ export function reduceDetailLoaded(
     detailByKey: { ...state.detailByKey, [detail.key]: detail },
     detailPhaseByKey: { ...state.detailPhaseByKey, [detail.key]: "ready" }
   };
-}
-
-export function reduceOverviewPhase(
-  state: SpacesDomainState,
-  phase: SpacesLoadPhase
-): SpacesDomainState {
-  return { ...state, overviewPhase: phase };
 }
 
 export function reduceDetailPhase(

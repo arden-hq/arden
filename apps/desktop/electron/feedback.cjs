@@ -295,15 +295,7 @@ function createFeedback({ directory, home, fetch: send = fetch, diagnostics }) {
       const entry = (await read()).find((item) => item.id === id);
       if (!entry) throw new Error("Report not found");
       return isSent(entry) ? summary(entry) : submit(entry.payload);
-    },
-    /** @param {unknown} id */
-    remove: (id) =>
-      update((entries) => {
-        if (typeof id === "string" && active.has(id))
-          throw new Error("Wait for this send to finish");
-        const index = entries.findIndex((item) => item.id === id);
-        if (index >= 0) entries.splice(index, 1);
-      })
+    }
   };
 }
 
@@ -432,7 +424,6 @@ function registerFeedback({
         return mergeProblemLogs(service, desktop);
       },
       retry: (_event, id) => feedback.retry(id),
-      remove: (_event, id) => feedback.remove(id),
       capture: async (event, rect) => {
         if (
           !rect ||

@@ -84,19 +84,13 @@
   --shadow-sm: var(--shadow-2);
   --shadow-md: var(--shadow-3);
   --shadow-pop: var(--shadow-5);
-  --shadow-window: var(--shadow-window-card);
 
-  --animate-roll-in: rollIn var(--motion-base) var(--smooth-out);
   --animate-fade-in: fadeIn var(--motion-base) var(--smooth-out);
   --animate-answer-replace: fadeIn var(--motion-snap) var(--smooth-out);
-  --duration-indicator: var(--motion-snap);
   --duration-fast: var(--motion-snap);
   --duration-check: var(--motion-snap);
-  --duration-row: var(--motion-snap);
   --duration-palette: var(--motion-base);
-  --duration-trace: var(--motion-base);
   --duration-panel: var(--motion-base);
-  --duration-travel: var(--motion-base);
   --ease-out: var(--smooth-out);
   --default-transition-duration: var(--motion-snap);
   --default-transition-timing-function: var(--smooth-out);

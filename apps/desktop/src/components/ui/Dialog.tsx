@@ -20,8 +20,7 @@ import {
   POSE_SHEET_VISIBLE,
   ROUTE_FADE_TRANSITION,
   SHEET_ENTER_TRANSITION,
-  SHEET_EXIT_TRANSITION,
-  modalOriginTransform
+  SHEET_EXIT_TRANSITION
 } from "@/lib/motion/tokens";
 import { statusToneOf } from "@/lib/theme/statusTone";
 import { CORNER } from "@/components/layout/corners";
@@ -59,7 +58,6 @@ export interface DialogProps {
   dismissTransientsOnOpen?: boolean;
   ariaLabel?: string;
   role?: "dialog" | "alertdialog";
-  origin?: { x: number; y: number } | null;
   scrimTone?: ScrimTone;
   onExited?: (() => void) | undefined;
 }
@@ -109,7 +107,6 @@ export function Dialog({
   dismissTransientsOnOpen = true,
   ariaLabel,
   role = "dialog",
-  origin = null,
   scrimTone = "default",
   onExited
 }: DialogProps): React.JSX.Element | null {
@@ -134,18 +131,6 @@ export function Dialog({
   });
   const covered = useCoveredByOverlay(layerRef);
 
-  const [heldOrigin, setHeldOrigin] = useState<{ x: number; y: number } | null>(null);
-  const [wasOpen, setWasOpen] = useState(false);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open) setHeldOrigin(origin);
-  }
-  if (!open && !present && heldOrigin !== null) setHeldOrigin(null);
-  const originDelta = modalOriginTransform(heldOrigin);
-  const shown = originDelta ? { opacity: 1, scale: 1, x: 0, y: 0 } : POSE_SHEET_VISIBLE;
-  const hidden = originDelta
-    ? { opacity: 0, scale: 0.94, x: originDelta.x * 0.6, y: originDelta.y * 0.6 }
-    : POSE_SHEET_OUT;
   const transition = open ? SHEET_ENTER_TRANSITION : SHEET_EXIT_TRANSITION;
 
   const root = document.querySelector<HTMLElement>("#app");
@@ -223,12 +208,8 @@ export function Dialog({
                   onClick={(event) => event.stopPropagation()}
                   render={
                     <motion.div
-                      initial={
-                        originDelta
-                          ? { opacity: 0, scale: 0.94, x: originDelta.x, y: originDelta.y }
-                          : POSE_SHEET_IN
-                      }
-                      animate={open ? shown : hidden}
+                      initial={POSE_SHEET_IN}
+                      animate={open ? POSE_SHEET_VISIBLE : POSE_SHEET_OUT}
                       transition={reducedMotion ? { duration: MOTION.reduced } : transition}
                     />
                   }

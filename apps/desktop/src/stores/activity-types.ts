@@ -9,7 +9,7 @@ import type {
   TranscriptScriptCallItem,
   TranscriptSourceRef
 } from "@arden-hq/protocol/chat";
-import type { RuleSavedIn, RunApprovalWork } from "@arden-hq/protocol/runs";
+import type { RunApprovalWork } from "@arden-hq/protocol/runs";
 import type { AgentExtensionMap, CallExtensionMap } from "@/stores/tool-result-extensions";
 
 export const BACKGROUND_AGENT_STATUS = {
@@ -99,19 +99,15 @@ type ApprovalSource = NonNullable<ApprovalNeededEvent["decision_route"]>["source
 
 export interface ApprovalState {
   toolId: string;
-  toolName: string;
   presentation: ApprovalPresentation | null;
   path: string | null;
   diff: string | null;
   preview: string | null;
-  status: "pending";
   source: ApprovalSource | null;
   askedAt: string | null;
   runId: string | null;
   sessionId: string | null;
   action: string;
-  rulePlaces: ReadonlyArray<RuleSavedIn>;
-  canAttachFolderToSpace: boolean;
   work: RunApprovalWork | null;
   actions: ApprovalActionsDescriptor;
 }

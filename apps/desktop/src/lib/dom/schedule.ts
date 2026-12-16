@@ -29,25 +29,6 @@ export function timerSlot(): TimerSlot {
   };
 }
 
-export function pollUntil(
-  reached: () => boolean,
-  { firstMs, everyMs, limitMs }: { firstMs: number; everyMs: number; limitMs: number }
-): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      next();
-      limit();
-      resolve();
-    };
-    const check = () => {
-      if (reached()) done();
-      else next = after(everyMs, check);
-    };
-    let next = after(firstMs, check);
-    const limit = after(limitMs, done);
-  });
-}
-
 export function afterFrames(count: number, run: (now: number) => void): Cancel {
   let left = count;
   const step = (now: number) => {

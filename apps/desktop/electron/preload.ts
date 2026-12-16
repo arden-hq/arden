@@ -55,7 +55,6 @@ const domains = Object.entries(surface.domains).map(
 );
 
 contextBridge.exposeInMainWorld(surface.name, {
-  version: () => process.versions.electron,
   ...(surface.flat
     ? Object.assign({}, ...domains.map(([, methods]) => methods))
     : {

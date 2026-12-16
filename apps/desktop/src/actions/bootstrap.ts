@@ -15,7 +15,6 @@ import { fetchServerConfig } from "@/actions/server";
 import { readToolCatalog } from "@/domain/tool-display";
 import { sessionPages } from "@/stores/session-pages";
 import { holdServerRead, noteServerChanged } from "@/lib/data/serverBoot";
-import { userErrorText } from "@/lib/format/userErrorText";
 
 const SERVER_CONNECTION_POLL_MS = 3_000;
 let stopPreviousPresence: (() => void) | null = null;
@@ -31,12 +30,9 @@ async function runRefresh(): Promise<void> {
   );
   try {
     const health = await checkHealth();
-    if (!health.ok) throw new Error(health.error ?? "Arden isn’t answering right now.");
-    s.setError(null);
-    s.setConnected(true);
-  } catch (error) {
+    s.setConnected(health.ok);
+  } catch {
     s.setConnected(false);
-    s.setError(userErrorText(error));
   }
 }
 

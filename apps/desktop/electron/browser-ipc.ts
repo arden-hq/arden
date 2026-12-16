@@ -275,10 +275,6 @@ export function createDesktopBrowser({
             answer: answer?.answer
           });
         },
-        clearProfile: async (_event, profileRef) => {
-          await manager?.clearProfile(profileRef);
-          return true;
-        },
         saveSiteSecret: async (_event, request) => {
           if (!siteSecrets) throw new Error("Secure storage is unavailable");
           return siteSecrets.save({

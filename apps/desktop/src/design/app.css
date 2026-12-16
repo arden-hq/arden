@@ -8,16 +8,6 @@
     transform: translateY(0);
   }
 }
-@keyframes rollIn {
-  from {
-    opacity: 0;
-    transform: translateY(var(--motion-distance-entry));
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
 
 [role="status"][data-inline] {
   display: inline-flex;
@@ -398,20 +388,6 @@ button,
 }
 .md .wikilink--unresolved:hover {
   color: var(--color-muted);
-}
-.md .prov {
-  display: inline-block;
-  margin-left: 0.45em;
-  padding: 0 0.5em;
-  border-radius: var(--r-control);
-  background: var(--color-surface-sunken);
-  font-size: 0.7em;
-  line-height: 1.75;
-  color: var(--color-muted);
-  white-space: nowrap;
-  vertical-align: 0.14em;
-  letter-spacing: var(--tracking-data);
-  user-select: none;
 }
 
 .skip-to-content {

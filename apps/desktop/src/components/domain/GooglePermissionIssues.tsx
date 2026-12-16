@@ -20,7 +20,6 @@ export function GooglePermissionIssues({
   mutable = true
 }: {
   approvals: ReadonlyArray<{
-    toolName: string;
     presentation?: ApprovalPresentation | null | undefined;
   }>;
   mutable?: boolean;

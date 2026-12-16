@@ -179,19 +179,10 @@
 .surface-head[data-kind="page"][data-lead][data-end] {
   grid-template-columns: minmax(0, 1fr) auto;
 }
-.surface-head[data-kind="page"] > .surface-head__lead {
-  grid-column: 1 / -1;
-}
 .surface-head[data-kind="page"]:has(
     > .line__main > .surface-head__title > .editable-title:first-child
   ) {
   --line-pad-start: calc(var(--head-pad-start) - var(--inline-edit-title-inset));
-}
-.surface-head[data-kind="page"]:has(
-    > .line__main > .surface-head__title > .editable-title:first-child
-  )
-  > .surface-head__lead {
-  margin-inline-start: var(--inline-edit-title-inset);
 }
 
 [data-surface="dialog"] {

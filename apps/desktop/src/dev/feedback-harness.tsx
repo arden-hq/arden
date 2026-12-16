@@ -45,9 +45,6 @@ window.ardenDesktop = {
       return receipt;
     },
     retry: async (id) => ({ id, comment: "", createdAt: new Date().toISOString(), status: "sent" }),
-    remove: async (id) => {
-      receipts = receipts.filter((receipt) => receipt.id !== id);
-    },
     capture: async () => await screenAsJpeg()
   }
 };

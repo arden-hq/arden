@@ -655,8 +655,7 @@ describe("createBrowserToolHost upload errors", () => {
             check: () => unexpected("permission check"),
             request: () => unexpected("permission request"),
             pageChanged: () => unexpected("permission page change"),
-            end: () => unexpected("permission end"),
-            forget: () => unexpected("forget permission")
+            end: () => unexpected("permission end")
           }
         },
         adapter: {

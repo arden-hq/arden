@@ -18,12 +18,11 @@ export interface TriageFiling {
 }
 
 export interface TriageDomainState {
-  readonly filing: ReadonlySet<string>;
   readonly filedBySession: Readonly<Record<string, TriageFiling>>;
 }
 
 export function createTriageDomainState(): TriageDomainState {
-  return { filing: new Set(), filedBySession: {} };
+  return { filedBySession: {} };
 }
 
 export function triageSuggestion(
@@ -51,17 +50,6 @@ export function triageSuggestion(
     case "moved":
       return undefined;
   }
-}
-
-export function reduceTriageFiling(
-  state: TriageDomainState,
-  sessionId: string,
-  filing: boolean
-): TriageDomainState {
-  const next = new Set(state.filing);
-  if (filing) next.add(sessionId);
-  else next.delete(sessionId);
-  return { ...state, filing: next };
 }
 
 export function reduceTriageFiled(

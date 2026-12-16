@@ -42,7 +42,6 @@ export interface DesktopContract {
     readonly list: Invoke<0, "main-frame">;
     readonly submit: Invoke<1, "main-frame">;
     readonly retry: Invoke<1, "main-frame">;
-    readonly remove: Invoke<1, "main-frame">;
     readonly capture: Invoke<1, "main-frame">;
     readonly problemLog: Invoke<0, "main-frame">;
   };
@@ -167,7 +166,6 @@ export interface DesktopContract {
     readonly navigate: Invoke<2>;
     readonly setOwnership: Invoke<2>;
     readonly answerPermission: Invoke<2>;
-    readonly clearProfile: Invoke<1>;
     readonly saveSiteSecret: Invoke<1, "main-window">;
     readonly listSiteSecrets: Invoke<0, "main-window">;
     readonly deleteSiteSecret: Invoke<1, "main-window">;
@@ -193,8 +191,6 @@ export interface DesktopContract {
     readonly tick: Send<1>;
   };
   readonly aside: {
-    readonly status: Invoke<0>;
-    readonly start: Invoke<1>;
     readonly stop: Invoke<0>;
     readonly finish: Invoke<1>;
     readonly ask: Invoke<1>;
@@ -204,9 +200,7 @@ export interface DesktopContract {
     readonly setLanguage: Invoke<1, "main-window">;
     readonly setMuted: Invoke<1>;
     readonly resize: Invoke<1>;
-    readonly captureScreen: Invoke<0>;
     readonly close: Invoke<0>;
-    readonly openChat: Invoke<1>;
     readonly onEvent: Push;
   };
   readonly notifications: {
@@ -305,6 +299,5 @@ export type ArdenDesktopBridge<S extends SignaturesFor<ArdenDesktopContract, S>>
   ArdenDesktopContract,
   S
 > & {
-  readonly version: () => string;
   readonly pathForFile: (file: File) => string;
 };

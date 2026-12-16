@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { InboxGroup, InboxItem } from "@/api/inbox";
 import { isAgent } from "@/domain/activity/agent";
 import { isTerminalAgentStatus } from "@/domain/run/agentStatus";
-import { DEFAULT_SHELL_LAYOUT, toggledSidebarPrefs } from "@/lib/shell/shellOwnership";
+import { toggledSidebarPrefs } from "@/lib/shell/shellOwnership";
 import {
   ACTIVITY_ITEM_TASK_STATUS,
   BACKGROUND_AGENT_STATUS,
@@ -50,20 +50,14 @@ import {
   reduceDetailPhase,
   reduceOpenSpace,
   reduceOverviewLoaded,
-  reduceOverviewPhase,
   reduceRecordArchived,
   reduceRecordsLoaded,
   reduceRecordUpserted
 } from "@/stores/spaces-domain";
 import { createTranscriptActions } from "@/stores/transcript-actions";
 import { commitChanged, commitTranscript } from "@/stores/transcript-commit";
-import {
-  createTriageDomainState,
-  reduceTriageFiled,
-  reduceTriageFiling
-} from "@/stores/triage-domain";
+import { createTriageDomainState, reduceTriageFiled } from "@/stores/triage-domain";
 import type { Actions, State, UsageReading } from "@/stores/types";
-import { viewState } from "@/stores/view";
 import {
   reduceClearPanelTarget,
   reduceClosePanel,
@@ -156,10 +150,6 @@ const addObservedUsage = (
   totalCost: prev.totalCost + cost
 });
 
-const patchAutomation = (s: State, patch: Partial<State["automationStream"]>): Partial<State> => ({
-  automationStream: { ...s.automationStream, ...patch, updatedAt: Date.now() }
-});
-
 export type {
   ActivityItem,
   ApprovalState,
@@ -217,8 +207,6 @@ export const useStore = create<State & Actions>((set) => ({
   activeRunSessionIds: new Set(),
   connected: false,
   running: false,
-  blockingWork: false,
-  error: null,
   composers: loadComposerDrafts(),
   workspace: null,
   usage: initialUsage,
@@ -234,9 +222,8 @@ export const useStore = create<State & Actions>((set) => ({
   skills: [],
   browserPaneHidden: true,
   browserPaneExpanded: false,
-  automationStream: { phase: "idle", statuses: {}, error: null, updatedAt: null },
+  automationStream: { phase: "idle" },
   compacting: false,
-  compactingSince: null,
   sourceFocus: null,
   pendingApprovals: [],
   decisionReceipts: [],
@@ -248,9 +235,7 @@ export const useStore = create<State & Actions>((set) => ({
   stoppingRunId: null,
   terminalRunIds: new Set(),
   backgroundAgents: createBackgroundAgentsDomainState(),
-  sessionTodos: {},
   prefs: loadPrefs(),
-  shellLayout: DEFAULT_SHELL_LAYOUT,
   spaces: createSpacesDomainState(),
   inbox: { view: null, phase: "idle" },
   triage: createTriageDomainState(),
@@ -266,7 +251,6 @@ export const useStore = create<State & Actions>((set) => ({
   ...createHistoryActions(set),
   ...createTranscriptActions(set),
   setConnected: (connected) => set({ connected }),
-  setError: (error) => set({ error }),
   setEditingId: (editingId) => set({ editingId }),
   setAgentChatPeek: (agentChatPeek) => set({ agentChatPeek }),
   resetUsage: () =>
@@ -302,10 +286,7 @@ export const useStore = create<State & Actions>((set) => ({
     })),
   ...createComposerDraftActions(set),
 
-  openPanel: (open) => {
-    set((state) => reduceOpenPanel(state, open));
-    viewState().setModalOrigin(null);
-  },
+  openPanel: (open) => set((state) => reduceOpenPanel(state, open)),
   closePanel: (panel) => set((state) => reduceClosePanel(state, panel)),
   clearPanelTarget: (panel) => set((state) => reduceClearPanelTarget(state, panel)),
   setPanelCurrent: (panel, current) => set((state) => reduceSetPanelCurrent(state, panel, current)),
@@ -377,40 +358,20 @@ export const useStore = create<State & Actions>((set) => ({
     set((s) => withRoster(s, reduceBackgroundAgentsFromSessions(s.backgroundAgents, sessions))),
   upsertBackgroundAgent: (agent) =>
     set((s) => withRoster(s, reduceBackgroundAgentUpsert(s.backgroundAgents, agent))),
-  setSessionTodo: (sessionId, todo) =>
-    set((s) => {
-      const sessionTodos = { ...s.sessionTodos };
-      if (todo) sessionTodos[sessionId] = todo;
-      else delete sessionTodos[sessionId];
-      return { sessionTodos };
-    }),
   setSkills: (skills) => set({ skills }),
   showBrowserPane: () => set({ browserPaneHidden: false }),
   hideBrowserPane: () => set(BROWSER_PANE_CLOSED),
   setBrowserPaneExpanded: (browserPaneExpanded) => set({ browserPaneExpanded }),
   automationStreamConnecting: () =>
-    set((s) =>
-      patchAutomation(s, {
-        phase: s.automationStream.phase === "idle" ? "connecting" : "reconnecting",
-        error: null
-      })
-    ),
-  automationStreamConnected: () =>
-    set((s) => patchAutomation(s, { phase: "connected", error: null })),
-  automationStreamStale: () => set((s) => patchAutomation(s, { phase: "stale" })),
-  automationStreamFailed: (error) => set((s) => patchAutomation(s, { phase: "failed", error })),
-  automationStreamIdle: () => set((s) => patchAutomation(s, { phase: "idle", error: null })),
-  automationStreamReset: () => set((s) => patchAutomation(s, { statuses: {} })),
-  automationProgress: (taskId, status) =>
-    set((s) =>
-      patchAutomation(s, { statuses: { ...s.automationStream.statuses, [taskId]: status } })
-    ),
-  automationFinished: (taskId) =>
-    set((s) => {
-      if (!(taskId in s.automationStream.statuses)) return {};
-      const { [taskId]: _removed, ...statuses } = s.automationStream.statuses;
-      return patchAutomation(s, { statuses });
-    }),
+    set((s) => ({
+      automationStream: {
+        phase: s.automationStream.phase === "idle" ? "connecting" : "reconnecting"
+      }
+    })),
+  automationStreamConnected: () => set({ automationStream: { phase: "connected" } }),
+  automationStreamStale: () => set({ automationStream: { phase: "stale" } }),
+  automationStreamFailed: () => set({ automationStream: { phase: "failed" } }),
+  automationStreamIdle: () => set({ automationStream: { phase: "idle" } }),
   memoryVaultChanged: (change) =>
     set((s) => {
       const memoryVaultChanges = change
@@ -419,21 +380,13 @@ export const useStore = create<State & Actions>((set) => ({
       if (change && memoryVaultChanges === s.memoryVaultChanges) return {};
       return { memoryVaultVersion: s.memoryVaultVersion + 1, memoryVaultChanges };
     }),
-  setCompacting: (compacting) => set((state) => reduceCompacting(state, compacting)),
+  setCompacting: (compacting) => set(() => reduceCompacting(compacting)),
   setSourceFocus: (sourceFocus) => set({ sourceFocus }),
   setPref: (key, value) =>
     set((s) => (isValidPrefValue(key, value) ? { prefs: { ...s.prefs, [key]: value } } : {})),
-  setShellLayout: (shellLayout) =>
-    set((s) =>
-      s.shellLayout.compact === shellLayout.compact &&
-      s.shellLayout.workspace === shellLayout.workspace
-        ? {}
-        : { shellLayout }
-    ),
   toggleSidebar: () => set((s) => ({ prefs: toggledSidebarPrefs(s.prefs) })),
   spacesOverviewLoaded: (overview) =>
     set((s) => ({ spaces: reduceOverviewLoaded(s.spaces, overview) })),
-  setSpacesOverviewPhase: (phase) => set((s) => ({ spaces: reduceOverviewPhase(s.spaces, phase) })),
   spaceDetailLoaded: (detail) => set((s) => ({ spaces: reduceDetailLoaded(s.spaces, detail) })),
   setSpaceDetailPhase: (key, phase) =>
     set((s) => ({ spaces: reduceDetailPhase(s.spaces, key, phase) })),
@@ -510,8 +463,6 @@ export const useStore = create<State & Actions>((set) => ({
         }
       };
     }),
-  setTriageFiling: (sessionId, filing) =>
-    set((s) => ({ triage: reduceTriageFiling(s.triage, sessionId, filing) })),
   setTriageFiled: (sessionId, filed) =>
     set((s) => ({ triage: reduceTriageFiled(s.triage, sessionId, filed) }))
 }));

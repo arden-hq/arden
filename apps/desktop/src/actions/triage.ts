@@ -52,8 +52,6 @@ export async function acceptTriage(sessionId: string): Promise<void> {
   const suggestion =
     session === undefined ? undefined : triageSuggestion(session, selectMainSpaceId(getState()));
   if (suggestion === undefined) return;
-  const state = getState();
-  state.setTriageFiling(sessionId, true);
   if (suggestion.kind === "move")
     patchSession(sessionId, { space: sessionSpaceOf(suggestion.spaceId) });
   try {
@@ -69,7 +67,6 @@ export async function acceptTriage(sessionId: string): Promise<void> {
     const refused = isApiStatus(error, 409);
     const space = sessionSpaceOf(selectMainSpaceId(getState()));
     patchSession(sessionId, refused ? { space, triage: NO_SUGGESTION } : { space });
-    getState().setTriageFiling(sessionId, false);
     resync();
     showToast({
       id: `triage-fail:${sessionId}`,
@@ -118,7 +115,6 @@ export function closeTriageReceipt(sessionId: string): void {
 function landFiling(sessionId: string, filed: TriageFiling): void {
   const state = getState();
   patchSession(sessionId, { space: sessionSpaceOf(filed.spaceId), triage: NO_SUGGESTION });
-  state.setTriageFiling(sessionId, false);
   state.setTriageFiled(sessionId, filed);
   if (state.currentSessionId === sessionId && state.spaces.openSpaceKey !== filed.spaceId)
     state.openSpace(filed.spaceId);

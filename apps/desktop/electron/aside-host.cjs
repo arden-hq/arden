@@ -878,24 +878,6 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
         ipcMain,
         ipc.aside,
         {
-          status: async () => {
-            const res = await requestJson("/aside/status", "GET");
-            return res.ok ? res.data : { state: "off", has_api_key: false };
-          },
-          start: (_event, input) => {
-            const payload = isRecord(input)
-              ? {
-                  mode:
-                    fieldOf(input, "mode") === "both"
-                      ? /** @type {"both"} */ ("both")
-                      : /** @type {"mic"} */ ("mic"),
-                  ...(typeof fieldOf(input, "note") === "string"
-                    ? { note: /** @type {string} */ (fieldOf(input, "note")) }
-                    : {})
-                }
-              : {};
-            return startListen(payload);
-          },
           stop: () => stopListen(),
           finish: (_event, action) => {
             const act =
@@ -1002,17 +984,11 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
             const fit = asideFit(input);
             if (fit !== undefined) asideWindow.resize?.(fit);
           },
-          captureScreen: () => captureScreen(),
           close: () => {
             if (listenState === "listening") {
               presentCapsule({ kind: "listen-started", mode: lastMode }, { focus: false });
             } else {
               asideWindow.hide();
-            }
-          },
-          openChat: (_event, sessionId) => {
-            if (typeof sessionId === "string" && sessionId.length > 0) {
-              asideWindow.openChat(sessionId);
             }
           }
         },

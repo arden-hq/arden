@@ -17,15 +17,9 @@ import {
 
 export type TodoListState = TranscriptTodoList;
 
-export interface SessionTodo extends TodoListState {
-  edited: boolean;
-}
-
 export interface TurnWorkState {
   authorityBefore: TranscriptWorkAuthority;
   ids: string[];
-  hasEarlier: boolean;
-  hasLater: boolean;
 }
 
 export interface TurnUiState {

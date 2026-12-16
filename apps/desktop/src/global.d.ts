@@ -24,7 +24,6 @@ interface ArdenDesktopSignatures {
       report: import("@/features/feedback/model").Report
     ) => Promise<import("@/features/feedback/model").FeedbackReceipt>;
     retry: (id: string) => Promise<import("@/features/feedback/model").FeedbackReceipt>;
-    remove: (id: string) => Promise<void>;
     capture: (area: { x: number; y: number; width: number; height: number }) => Promise<string>;
     problemLog: () => Promise<string[]>;
   };
@@ -163,7 +162,6 @@ interface ArdenDesktopSignatures {
         answer: "once" | "always" | "deny";
       }
     ) => Promise<unknown>;
-    clearProfile: (profileRef: string) => Promise<boolean>;
     saveSiteSecret: (request: {
       origin: string;
       name: string;
@@ -240,8 +238,6 @@ interface ArdenDesktopSignatures {
     tick: (pattern: "alignment" | "levelChange" | "generic") => void;
   };
   aside: {
-    status: () => Promise<unknown>;
-    start: (input: { readonly mode?: "mic" | "both"; readonly note?: string }) => Promise<unknown>;
     stop: () => Promise<unknown>;
     finish: (action: "save" | "resume" | "discard") => Promise<unknown>;
     ask: (input: {
@@ -261,9 +257,7 @@ interface ArdenDesktopSignatures {
       readonly height: number;
       readonly fit: "compact" | "collapsed" | "open";
     }) => Promise<void>;
-    captureScreen: () => Promise<unknown>;
     close: () => Promise<void>;
-    openChat: (sessionId: string) => Promise<void>;
     onEvent: (callback: (value: unknown) => void) => () => void;
   };
   notifications: {

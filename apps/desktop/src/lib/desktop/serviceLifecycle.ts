@@ -168,7 +168,7 @@ export function retryWhenServiceReady({
 }: {
   readonly key: string;
   readonly retry: () => void;
-  readonly failed: () => void;
+  readonly failed?: () => void;
   readonly lifecycle?: ServiceLifecycle;
 }): void {
   if (pendingRetries.has(key)) return;
@@ -180,7 +180,7 @@ export function retryWhenServiceReady({
     },
     () => {
       pendingRetries.delete(key);
-      failed();
+      failed?.();
     }
   );
 }

@@ -7,7 +7,6 @@ import { BrowserViewSync } from "../electron/browser-view-sync.cjs";
 import { captureBrowserStill } from "../electron/browser-capture.cjs";
 import { createBrowserViews } from "../electron/browser-views.cjs";
 import {
-  agentInBrowserTab,
   agentUsesTab,
   openPages,
   tabStatus
@@ -130,14 +129,12 @@ describe("browser activity and preview selection", () => {
     expect(previewTarget({ selection: followed, groups: nextGroups })?.tab_ref).toBe("t2");
   });
 
-  test("agentInBrowserTab respects active flag and release linger window", () => {
+  test("agentUsesTab, openPages, and tabStatus reflect tab state", () => {
     const released = makePublicTab({
       tab_ref: "t1",
       agent_active: false,
       agent_released_at: 10_000
     });
-    expect(agentInBrowserTab(released, 11_000, 2_500)).toBe(true);
-    expect(agentInBrowserTab(released, 13_000, 2_500)).toBe(false);
     expect(agentUsesTab(released)).toBe(false);
 
     const active = makePublicTab({ tab_ref: "t2", agent_active: true, agent_action: "Clicking" });

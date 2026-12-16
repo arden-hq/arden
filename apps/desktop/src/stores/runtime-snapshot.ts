@@ -20,7 +20,6 @@ export interface RuntimeView {
   currentTurnId: string | null;
   activeRunId: string | null;
   activeTurnId: string | null;
-  blockingWork: boolean;
 }
 
 function sessionContextBudgetFromHistory(
@@ -71,8 +70,7 @@ export function runtimeView(
     currentRunId: hasForegroundRun ? (activeRun?.run_id ?? activeForegroundRunId) : null,
     currentTurnId: hasForegroundRun ? (activeRun?.turn_id ?? null) : null,
     activeRunId: activeRun?.run_id ?? activeForegroundRunId,
-    activeTurnId: activeRun?.turn_id ?? null,
-    blockingWork: runtime?.blocking_work ?? false
+    activeTurnId: activeRun?.turn_id ?? null
   };
 }
 
@@ -91,12 +89,7 @@ export function sessionStateFromSnapshot(input: {
   readonly compacting: boolean;
 }): Pick<
   SessionScoped,
-  | "usage"
-  | "blockingWork"
-  | "pendingApprovals"
-  | "pendingConnections"
-  | "focusedApproval"
-  | "compacting"
+  "usage" | "pendingApprovals" | "pendingConnections" | "focusedApproval" | "compacting"
 > {
   const { runtime, context_budget: contextBudget } = input.history;
   return {
@@ -105,7 +98,6 @@ export function sessionStateFromSnapshot(input: {
       messageCount: contextBudget.message_count,
       contextBudget: sessionContextBudgetFromHistory(contextBudget)
     }),
-    blockingWork: runtime?.blocking_work ?? false,
     pendingApprovals: runtime?.pending_approvals.map(approvalFromSnapshot) ?? [],
     pendingConnections: runtime?.pending_connections.map(pendingConnectionFromSnapshot) ?? [],
     focusedApproval: null,

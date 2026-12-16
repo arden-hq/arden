@@ -27,8 +27,6 @@ export function RawDiffRenderer({
   const dark = useDarkTheme();
   const surface = bare ? "transparent" : "var(--color-bg-main)";
   const style = withCssVars({
-    "--diff-review-bg": surface,
-    "--diff-review-fg": "var(--color-ink)",
     "--diffs-bg": surface,
     "--diffs-fg": "var(--color-ink)",
     "--diffs-font-family": "var(--mono)",

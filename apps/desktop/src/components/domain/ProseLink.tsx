@@ -38,10 +38,6 @@ export function ProseLink({
   const wiki = use(WikiLinkContext);
   const showExternalFavicon = use(ExternalLinkFaviconContext);
   const faviconDomain = showExternalFavicon ? linkFaviconDomain(href) : null;
-  const prov = (rest as Record<string, unknown>)["data-prov"] as string | undefined;
-  if (prov != null) {
-    return <span className="prov">{children}</span>;
-  }
   const target = (rest as Record<string, unknown>)["data-wikilink"] as string | undefined;
   if (target == null && href === "") return <span className={rest.className}>{children}</span>;
   if (target != null) {

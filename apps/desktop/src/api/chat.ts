@@ -38,11 +38,6 @@ import {
   type ToolResultValueResponse,
   type ToolResultValueRouteOptions
 } from "@arden-hq/protocol/chat";
-import {
-  todoDecoders,
-  todoRoutes,
-  type EffectiveSessionTodoResponse
-} from "@arden-hq/protocol/sessions/todos";
 import { apiDecoded } from "@/api/core";
 
 export type { HistoryMessage, HistoryPage, HistoryResponse, TurnWorkResponse };
@@ -253,8 +248,4 @@ export async function cancelRun(
     sessionId,
     holdQueue: options.holdQueue === true
   });
-}
-
-export function getSessionTodoApi(sessionId: string): Promise<EffectiveSessionTodoResponse> {
-  return apiDecoded(todoRoutes.item(sessionId), todoDecoders.item);
 }

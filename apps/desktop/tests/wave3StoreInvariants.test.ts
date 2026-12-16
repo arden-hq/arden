@@ -18,19 +18,15 @@ describe("Wave 3 store invariants", () => {
     const base = getState();
     const card: ApprovalState = {
       toolId: "tool1",
-      toolName: "write_file",
       presentation: null,
       path: null,
       diff: null,
       preview: null,
-      status: "pending",
       source: null,
       askedAt: null,
       runId: "r1",
       sessionId: "s1",
       action: "write",
-      rulePlaces: [],
-      canAttachFolderToSpace: false,
       work: null,
       actions: {
         kind: "permission",

@@ -43,7 +43,7 @@ import { toolDataOf } from "@/stores/tool-result-event";
 import { isHiddenUserRow } from "@/stores/transcript-display";
 import { activityRow, assistantRow, errorRow, reasoningRow, todoRow } from "@/stores/ui-message";
 
-export { endTurnInMessages, normalizeTodoItems, toolResultPatchFrom, withActivityClosedBy };
+export { endTurnInMessages, toolResultPatchFrom, withActivityClosedBy };
 
 export const LIVE_WORK_TAIL_ITEMS = 200;
 

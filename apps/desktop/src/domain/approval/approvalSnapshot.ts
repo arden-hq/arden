@@ -43,16 +43,12 @@ function factsOf(
 export function approvalFromEvent(event: ApprovalNeededEvent): ApprovalState {
   return {
     toolId: event.tool_id,
-    toolName: event.name,
     ...factsOf(event),
     path: null,
-    status: "pending",
     source: event.decision_route.source_kind,
     runId: event.run_id,
     sessionId: event.decision_route.source_session_id,
     action: event.action,
-    rulePlaces: event.rule_places,
-    canAttachFolderToSpace: event.can_attach_folder_to_space,
     actions: event.actions
   };
 }
@@ -60,7 +56,6 @@ export function approvalFromEvent(event: ApprovalNeededEvent): ApprovalState {
 export function approvalFromSnapshot(approval: RuntimeApprovalSnapshot): ApprovalState {
   return {
     toolId: approval.tool_id,
-    toolName: approval.tool_name,
     ...factsOf({
       asked: { kind: APPROVAL_ASKED.recorded, at: approval.requested_at },
       preview: approval.preview,
@@ -69,13 +64,10 @@ export function approvalFromSnapshot(approval: RuntimeApprovalSnapshot): Approva
       asker: approval.asker
     }),
     path: null,
-    status: "pending",
     source: approval.source,
     runId: approval.run_id,
     sessionId: approval.session_id,
     action: approval.action,
-    rulePlaces: approval.rule_places,
-    canAttachFolderToSpace: approval.can_attach_folder_to_space,
     actions: approval.actions
   };
 }
@@ -83,7 +75,6 @@ export function approvalFromSnapshot(approval: RuntimeApprovalSnapshot): Approva
 export function approvalFromRun(approval: RunApproval): ApprovalState {
   return {
     toolId: approval.tool_call_id,
-    toolName: approval.tool_name,
     ...factsOf({
       asked: { kind: APPROVAL_ASKED.recorded, at: approval.at },
       preview: approval.preview,
@@ -92,13 +83,10 @@ export function approvalFromRun(approval: RunApproval): ApprovalState {
       asker: { kind: APPROVAL_ASKER.chat }
     }),
     path: null,
-    status: "pending",
     source: approval.decision_delivery === "deferred" ? "deferred" : "run",
     runId: approval.run_id,
     sessionId: approval.session_id,
     action: approval.kind === "tool_outcome" ? "verify_outcome" : approval.action,
-    rulePlaces: approval.rule_places,
-    canAttachFolderToSpace: approval.can_attach_folder_to_space,
     actions: approval.actions
   };
 }

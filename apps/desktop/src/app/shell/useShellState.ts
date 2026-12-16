@@ -48,10 +48,6 @@ export function useShellState(): UseShellStateResult {
   const ownsRail = workspaceOwnsRail(route.workspace);
 
   const browserFullBleed = useMediaQuery(BROWSER_PANE_FULL_BLEED_QUERY);
-  const setShellLayout = useStore((s) => s.setShellLayout);
-  useMirror(compact, (narrow) => setShellLayout({ compact: narrow, workspace: route.workspace }), {
-    restartOn: [setShellLayout, route.workspace]
-  });
 
   const panelCurrent = useStore((s) =>
     s.workspace && "current" in s.workspace ? s.workspace.current : null

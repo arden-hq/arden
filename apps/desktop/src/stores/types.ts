@@ -28,7 +28,6 @@ import type {
   WorkspaceOpen,
   WorkspacePanel
 } from "@/stores/workspace";
-import type { ShellLayout } from "@/lib/shell/shellOwnership";
 import type { LOAD_PHASE } from "@/lib/data/loadView";
 import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
 import type { LocalTranscript } from "@/stores/local-transcript";
@@ -46,7 +45,6 @@ import {
   type PendingConnection
 } from "@/stores/activity-types";
 import {
-  type SessionTodo,
   type TurnUiState,
   type TurnWorkRequestState,
   type TurnWorkState,
@@ -97,9 +95,6 @@ export interface SessionUsage {
 
 interface AutomationStreamDomainState {
   phase: "idle" | "connecting" | "connected" | "reconnecting" | "stale" | "failed";
-  statuses: Record<string, string>;
-  error: string | null;
-  updatedAt: number | null;
 }
 
 type InboxPhase =
@@ -137,8 +132,6 @@ export interface State {
   activeRunSessionIds: Set<string>;
   connected: boolean;
   running: boolean;
-  blockingWork: boolean;
-  error: string | null;
   composers: ReadonlyMap<string, ComposerDraft>;
   workspace: Workspace | null;
   usage: SessionUsage;
@@ -160,7 +153,6 @@ export interface State {
   browserPaneExpanded: boolean;
   automationStream: AutomationStreamDomainState;
   compacting: boolean;
-  compactingSince: number | null;
   memoryVaultVersion: number;
   memoryVaultChanges: readonly SequencedMemoryVaultChange[];
   sourceFocus: MessageSourceFocus | null;
@@ -174,9 +166,7 @@ export interface State {
   stoppingRunId: string | null;
   terminalRunIds: Set<string>;
   backgroundAgents: BackgroundAgentsDomainState;
-  sessionTodos: Record<string, SessionTodo>;
   prefs: Prefs;
-  shellLayout: ShellLayout;
   spaces: SpacesDomainState;
   inbox: InboxDomainState;
   triage: TriageDomainState;
@@ -207,7 +197,6 @@ export interface Actions {
     activeActivityId: string | null
   ) => void;
   setHistoryLoading: (direction: "before" | "after", loading: boolean) => void;
-  appendMessage: (message: UiMessage) => void;
   appendLocalMessage: (message: UiMessage) => void;
   removeLocalMessage: (id: string) => void;
   clearLocalTranscript: () => void;
@@ -226,14 +215,12 @@ export interface Actions {
     replacesAnswer?: boolean
   ) => void;
   endTurn: (endedAt: number, turnId: string | null) => void;
-  truncateFrom: (id: string) => void;
   setMessageReactions: (
     sessionId: string,
     ownerId: string,
     reactions: ReadonlyArray<MessageReaction>
   ) => void;
   setConnected: (connected: boolean) => void;
-  setError: (error: string | null) => void;
   patchComposerDraft: (key: string, patch: Partial<ComposerDraft>) => void;
   setEditingDraft: (editingId: string | null, key: string, patch: Partial<ComposerDraft>) => void;
   consumeComposerDraft: (key: string, clear: Partial<ComposerDraft>) => DraftSettlement;
@@ -241,7 +228,6 @@ export interface Actions {
   appendDraftFiles: (key: string, files: ReadonlyArray<AttachedFile>) => void;
   removePendingFile: (index: number) => void;
   setDraft: (draft: string) => void;
-  addPendingImages: (images: UiMessageImage[]) => void;
   removePendingImage: (index: number) => void;
   setEditingId: (id: string | null) => void;
   setReplyTo: (replyTo: ReadonlyArray<ChatReplyContext> | null) => void;
@@ -284,20 +270,14 @@ export interface Actions {
   automationStreamConnecting: () => void;
   automationStreamConnected: () => void;
   automationStreamStale: () => void;
-  automationStreamFailed: (error: string) => void;
+  automationStreamFailed: () => void;
   automationStreamIdle: () => void;
-  automationStreamReset: () => void;
-  automationProgress: (taskId: string, status: string) => void;
-  automationFinished: (taskId: string) => void;
   memoryVaultChanged: (change?: MemoryVaultChange) => void;
-  setSessionTodo: (sessionId: string, todo: SessionTodo | null) => void;
   setCompacting: (compacting: boolean) => void;
   setSourceFocus: (focus: MessageSourceFocus | null) => void;
   setPref: <K extends keyof Prefs>(key: K, value: Prefs[K]) => void;
-  setShellLayout: (layout: ShellLayout) => void;
   toggleSidebar: () => void;
   spacesOverviewLoaded: (overview: SpacesOverview) => void;
-  setSpacesOverviewPhase: (phase: SpacesLoadPhase) => void;
   spaceDetailLoaded: (detail: SpaceDetail) => void;
   setSpaceDetailPhase: (key: string, phase: SpacesLoadPhase) => void;
   openSpace: (key: string | null) => void;
@@ -305,6 +285,5 @@ export interface Actions {
   setInboxPhase: (phase: InboxPhase) => void;
   inboxMarkedRead: (keys: string[] | null, readAt: string) => void;
   inboxDismissed: (keys: string[] | null) => void;
-  setTriageFiling: (sessionId: string, filing: boolean) => void;
   setTriageFiled: (sessionId: string, filed: TriageFiling | undefined) => void;
 }

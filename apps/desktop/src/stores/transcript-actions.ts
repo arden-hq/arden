@@ -35,7 +35,6 @@ function appendVisibleMessage(state: State, message: UiMessage): Partial<State> 
 
 type TranscriptActions = Pick<
   Actions,
-  | "appendMessage"
   | "appendLocalMessage"
   | "removeLocalMessage"
   | "clearLocalTranscript"
@@ -45,7 +44,6 @@ type TranscriptActions = Pick<
   | "setTurnUi"
   | "applyTranscriptEvents"
   | "endTurn"
-  | "truncateFrom"
   | "setMessageReactions"
 >;
 
@@ -100,7 +98,6 @@ function reduceMessageReactions(
 
 export function createTranscriptActions(set: StoreSet): TranscriptActions {
   return {
-    appendMessage: (message) => set((state) => appendVisibleMessage(state, message)),
     appendLocalMessage: (message) => set((state) => reduceAppendLocalMessage(state, message)),
     removeLocalMessage: (id) =>
       set((state) => {
@@ -253,7 +250,6 @@ export function createTranscriptActions(set: StoreSet): TranscriptActions {
         const settled = endTurnInMessages(state.messages, state.order, { endedAt, turnId });
         return settled === null ? state : commitChanged(state, settled.messages, settled.changed);
       }),
-    truncateFrom: (id) => set((state) => reduceTruncateFrom(state, id)),
     setMessageReactions: (sessionId, ownerId, reactions) =>
       set((state) => reduceMessageReactions(state, sessionId, ownerId, reactions))
   };

@@ -151,7 +151,6 @@ export class StreamResyncError extends Error {
 async function reconcileStreamReset(): Promise<void> {
   clearLiveSessionActivity();
   const state = useStore.getState();
-  state.automationStreamReset();
   invalidateMemoryPages();
   state.memoryVaultChanged();
 
@@ -204,13 +203,11 @@ export function handleAutomationEvent(event: AutomationEvent): Promise<void> | u
 
   switch (event.type) {
     case "automation_progress":
-      store().automationProgress(event.task_id, event.status);
       // oxlint-disable-next-line arden/source-contracts -- wire protocol status string from server
       if (event.status === "starting...") reread.automations();
       return undefined;
 
     case "automation_finished": {
-      store().automationFinished(event.task_id);
       const auto = automationsRemote.get()?.find((c) => c.task_id === event.task_id) ?? null;
       const toast = automationToast({
         taskId: event.task_id,
@@ -313,8 +310,6 @@ export function handleAutomationEvent(event: AutomationEvent): Promise<void> | u
 
     case "session_blocking_work":
       reread.tasks({ runSessionId: event.session_id });
-      if (store().currentSessionId === event.session_id)
-        useStore.setState({ blockingWork: event.blocking_work });
       return undefined;
 
     case "navigation_requested":

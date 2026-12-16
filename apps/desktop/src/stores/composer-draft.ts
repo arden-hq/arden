@@ -292,7 +292,6 @@ type ComposerDraftActions = Pick<
   | "removePendingFile"
   | "setDraft"
   | "setReplyTo"
-  | "addPendingImages"
   | "removePendingImage"
 >;
 
@@ -368,7 +367,6 @@ export function createComposerDraftActions(
       })),
     setDraft: (text) => patchStage(() => ({ text })),
     setReplyTo: (replyTo) => patchStage(() => ({ replyTo })),
-    addPendingImages: (images) => patchStage((draft) => ({ images: [...draft.images, ...images] })),
     removePendingImage: (index) =>
       patchStage((draft) => ({
         images: draft.images.filter((_, itemIndex) => itemIndex !== index)

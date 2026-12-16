@@ -155,7 +155,6 @@ function readGrants(file: string): Map<string, Map<string, SitePermission[]>> {
 export interface SiteGrants {
   granted(profileId: string, origin: string): Set<SitePermission>;
   remember(profileId: string, origin: string, permissions: readonly SitePermission[]): void;
-  forgetProfile(profileId: string): void;
 }
 
 export function createSiteGrants({ file }: { file?: string } = {}): SiteGrants {
@@ -178,9 +177,6 @@ export function createSiteGrants({ file }: { file?: string } = {}): SiteGrants {
       origins.set(origin, sitePermissionList([...(origins.get(origin) ?? []), ...permissions]));
       profiles.set(profileId, origins);
       save();
-    },
-    forgetProfile(profileId) {
-      if (profiles.delete(profileId)) save();
     }
   };
 }
@@ -211,7 +207,6 @@ export interface PermissionSpace<T extends PermissionTab> {
   ): PermissionAnswerResult;
   pageChanged(tab: T, url: unknown): void;
   end(tab: T): void;
-  forget(profileId: string): void;
 }
 
 export function createPermissionSpace<T extends PermissionTab>(
@@ -327,8 +322,7 @@ export function createPermissionSpace<T extends PermissionTab>(
       end(tab);
       emit();
     },
-    end,
-    forget: (profileId) => grants.forgetProfile(profileId)
+    end
   };
 }
 

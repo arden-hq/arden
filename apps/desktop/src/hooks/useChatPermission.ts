@@ -80,11 +80,7 @@ export function useChatPermission(sessionId: string | null): {
         (error: unknown) => {
           if (generation.current !== current) return;
           setHeld({ request, state: { kind: "ready", permission } });
-          useStore
-            .getState()
-            .setError(
-              `Couldn’t save permission settings. ${reportActionFailure("change chat approval mode", error, { context: { sessionId, next } })}`
-            );
+          reportActionFailure("change chat approval mode", error, { context: { sessionId, next } });
         }
       );
     },

@@ -25,7 +25,6 @@ export type RunLifecyclePatch = Partial<
       | "terminalRunIds"
       | "activeActivityId"
       | "compacting"
-      | "compactingSince"
       | "localTranscript"
     >
 >;
@@ -61,9 +60,8 @@ export const focusedApprovalPending = (
   approvals.some(
     (a) => a.toolId === state.focusedApproval?.toolId && a.runId === state.focusedApproval?.runId
   );
-export const reduceCompacting = (state: State, compacting: boolean): RunLifecyclePatch => ({
-  compacting,
-  compactingSince: compacting ? (state.compactingSince ?? Date.now()) : null
+export const reduceCompacting = (compacting: boolean): RunLifecyclePatch => ({
+  compacting
 });
 
 export function reduceRunStarted(

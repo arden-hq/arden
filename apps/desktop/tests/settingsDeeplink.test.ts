@@ -10,7 +10,7 @@ import {
   connectionsViewForTarget,
   fallbackAnchorForTarget
 } from "@/features/settings/lib/settingsTarget";
-import { APP_SETTINGS_TARGETS } from "@/lib/navigation/appDestination";
+import { APP_SETTINGS_TARGETS } from "@arden-hq/protocol/destinations";
 import { useStore } from "@/stores";
 import { navigationRequestFromToolResultData } from "@/stores/navigation-request";
 import { reduceOpenPanel } from "@/stores/workspace";

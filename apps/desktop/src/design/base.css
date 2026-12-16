@@ -54,7 +54,6 @@
   --window-drop:
     0 1px 2px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 40%)),
     0 5px 12px -4px light-dark(rgb(0 0 0 / 16%), rgb(0 0 0 / 60%));
-  --shadow-window-card: var(--shadow-1), inset 0 1px 0 var(--rim-top), var(--window-drop);
   --shadow-aside-glass:
     var(--aside-glass-rim), 0 0 0 1px light-dark(rgb(0 0 0 / 9%), rgb(0 0 0 / 45%)),
     var(--window-drop);
@@ -250,7 +249,6 @@
   --tracking-title: -0.004em;
   --tracking-heading: -0.012em;
   --tracking-caps: 0.07em;
-  --tracking-data: 0.02em;
   --tracking-badge: 0.005em;
 
   --type-page-title: var(--weight-semibold) var(--text-title)/var(--leading-title) var(--sans);

@@ -767,17 +767,6 @@ export class BrowserManager {
       .filter((contents): contents is WebContents => contents !== null && !contents.isDestroyed());
   }
 
-  async clearProfile(profileRef: unknown): Promise<void> {
-    const profile = this.ensureProfile(profileRef);
-    for (const tab of [...this._tabs.values()]) {
-      if (tab.profileId === profile.id) this.closeTab(tab.id);
-    }
-    this.permissions.forget(profile.id);
-    await profile.session.clearStorageData();
-    await profile.session.clearCache();
-    await profile.session.cookies.flushStore();
-  }
-
   requireTab(tabRef: string): BrowserTab {
     const tab = this._tabs.get(tabRef);
     if (!tab) throw new Error(`Unknown browser tab reference: ${tabRef}`);

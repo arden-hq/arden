@@ -189,7 +189,7 @@ function installSelectedSession(state: RendererSyncState, opening: boolean): voi
           snapshot.pendingConnections,
           held.decisionReceipts
         ),
-        ...reduceCompacting(current, snapshot.compacting)
+        ...reduceCompacting(snapshot.compacting)
       };
     });
     if (sessionUpdated !== undefined) applyAcceptedEffects({ ...sessionUpdated, replay: true });
@@ -256,13 +256,9 @@ function applyLiveEvent(
 
 function failSession(state: Extract<RendererSyncState, { readonly phase: "failed" }>): void {
   flushStreamedDeltas();
-  const message =
-    state.failure.reason === "overflow"
-      ? state.failure.message
-      : `${state.failure.reason}: ${state.failure.message}`;
   setState((current) => ({
     ...current,
-    sessionView: reduceHistoryLoadFailed(current.sessionView, state.sessionId, message)
+    sessionView: reduceHistoryLoadFailed(current.sessionView, state.sessionId)
   }));
 }
 

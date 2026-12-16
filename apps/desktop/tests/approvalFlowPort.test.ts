@@ -54,18 +54,14 @@ const { activityItemOf } = await import("@/stores/activity-item");
 function makeApproval(overrides: Partial<ApprovalState> = {}): ApprovalState {
   return {
     toolId: "tool-1",
-    toolName: "gmail_send",
     runId: "run-1",
     sessionId: "sess-1",
     askedAt: "2026-12-05T10:42:00.000Z",
     source: "run",
-    status: "pending",
     path: "",
     diff: null,
     preview: "",
     action: "mail.send",
-    rulePlaces: [],
-    canAttachFolderToSpace: false,
     work: null,
     presentation: null,
     actions: {

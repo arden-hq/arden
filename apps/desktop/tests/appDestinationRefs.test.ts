@@ -1,9 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
-import {
-  appDestinationHref,
-  parseAppDestinationHref,
-  taskTargetOf
-} from "@/lib/navigation/appDestination";
+import { taskTargetOf } from "@arden-hq/protocol/destinations";
+import { appDestinationHref, parseAppDestinationHref } from "@/lib/navigation/appDestination";
 
 const SPACE_UUID = "0b1f4a52-7c1e-4d3a-9a64-2f6d8e1c5b70";
 const TASK_ID = "work:0b1f4a52-7c1e-4d3a-9a64-2f6d8e1c5b70";

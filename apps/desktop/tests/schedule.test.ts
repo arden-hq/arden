@@ -89,20 +89,6 @@ test("whenIdle falls back to a timer without idle callbacks", async () => {
   expect(seen).toEqual(["ran"]);
 });
 
-test("pollUntil settles when reached or at the limit and stops checking", async () => {
-  const { pollUntil } = await import("@/lib/dom/schedule");
-  let checks = 0;
-  await pollUntil(() => ++checks === 3, { firstMs: 2, everyMs: 2, limitMs: 1_000 });
-  expect(checks).toBe(3);
-  let late = 0;
-  const started = Date.now();
-  await pollUntil(() => (late += 1) < 0, { firstMs: 2, everyMs: 2, limitMs: 20 });
-  expect(Date.now() - started).toBeLessThan(200);
-  const settled = late;
-  await wait(20);
-  expect(late).toBe(settled);
-});
-
 test("oncePerFrame hands its run the batch so a run can ask for the next frame", async () => {
   const { oncePerFrame } = await import("@/lib/dom/schedule");
   let runs = 0;

@@ -253,16 +253,3 @@ export function sheetMotion({
     ? { pose: POSE_SHEET_VISIBLE, transition: SHEET_ENTER_TRANSITION }
     : { pose: POSE_SHEET_OUT, transition: SHEET_EXIT_TRANSITION };
 }
-
-export function modalOriginTransform(
-  origin: { x: number; y: number } | null
-): { x: number; y: number } | null {
-  if (!origin) return null;
-  const cx = window.innerWidth / 2;
-  const cy = window.innerHeight / 2;
-  const dx = origin.x - cx;
-  const dy = origin.y - cy;
-  const MAX = 64;
-  const clamp = (v: number) => Math.sign(v) * Math.min(Math.abs(v) * 0.18, MAX);
-  return { x: clamp(dx), y: clamp(dy) };
-}

@@ -51,7 +51,6 @@ const ipcContract = {
     list: invoke("feedback:list", 0, "main-frame"),
     submit: invoke("feedback:submit", 1, "main-frame"),
     retry: invoke("feedback:retry", 1, "main-frame"),
-    remove: invoke("feedback:remove", 1, "main-frame"),
     capture: invoke("feedback:capture", 1, "main-frame"),
     problemLog: invoke("feedback:problem-log", 0, "main-frame")
   },
@@ -160,7 +159,6 @@ const ipcContract = {
     navigate: invoke("browser:navigate", 2),
     setOwnership: invoke("browser:ownership", 2),
     answerPermission: invoke("browser:answerPermission", 2),
-    clearProfile: invoke("browser:clearProfile", 1),
     saveSiteSecret: invoke("browser:saveSiteSecret", 1, "main-window"),
     listSiteSecrets: invoke("browser:listSiteSecrets", 0, "main-window"),
     deleteSiteSecret: invoke("browser:deleteSiteSecret", 1, "main-window"),
@@ -202,8 +200,6 @@ const ipcContract = {
     tick: send("haptic:tick", 1)
   },
   aside: {
-    status: invoke("aside:status", 0),
-    start: invoke("aside:start", 1),
     stop: invoke("aside:stop", 0),
     finish: invoke("aside:finish", 1),
     ask: invoke("aside:ask", 1),
@@ -213,9 +209,7 @@ const ipcContract = {
     setLanguage: invoke("aside:set-language", 1, "main-window"),
     setMuted: invoke("aside:set-muted", 1),
     resize: invoke("aside:resize", 1),
-    captureScreen: invoke("aside:capture-screen", 0),
     close: invoke("aside:close", 0),
-    openChat: invoke("aside:open-chat", 1),
     onEvent: event("aside:event")
   },
   notifications: {

@@ -1,5 +1,4 @@
 import { UI_ROLE } from "@/stores/message-types";
-import type { HistoryPage } from "@/api/chat";
 import type { State } from "@/stores/types";
 import type {
   TurnMeta,
@@ -69,7 +68,7 @@ export function carryTurnWorkRequests(
 
 export function appendTurnWorkPage(
   previous: TurnWorkState | null,
-  loaded: { readonly items: readonly UiMessage[]; readonly page: HistoryPage },
+  loaded: { readonly items: readonly UiMessage[] },
   authorityBefore: WorkAuthority
 ): { work: TurnWorkState; evictedIds: string[] } {
   const ids = loaded.items.flatMap((item) =>
@@ -79,9 +78,7 @@ export function appendTurnWorkPage(
   return {
     work: {
       authorityBefore,
-      ids,
-      hasEarlier: loaded.page.has_more_before,
-      hasLater: loaded.page.has_more_after
+      ids
     },
     evictedIds: (previous?.ids ?? []).filter((id) => !held.has(id))
   };

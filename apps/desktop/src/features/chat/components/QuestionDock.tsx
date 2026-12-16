@@ -115,7 +115,6 @@ function DockedPage({
           <GooglePermissionIssues
             approvals={[
               {
-                toolName: page.approval.tool_name,
                 presentation: runApprovalPresentation(page.approval)
               }
             ]}

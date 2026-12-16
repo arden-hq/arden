@@ -5,7 +5,6 @@ import { getDefaultApprovalMode, setDefaultApprovalMode } from "@/api/permission
 import { usePermissionsRevision } from "@/hooks/usePermissionsRevision";
 import { queryClient } from "@/lib/data/queryClient";
 import { reportActionFailure } from "@/lib/format/actionFailure";
-import { useStore } from "@/stores";
 
 export function useDefaultApprovalMode(): {
   readonly mode: ApprovalMode | undefined;
@@ -40,7 +39,6 @@ export function useDefaultApprovalMode(): {
           void read.refetch();
           const message = `Couldn’t save permission settings. ${reportActionFailure("change the default approval mode", cause, { context: { next } })}`;
           if (requestIdRef.current === id) setError(message);
-          useStore.getState().setError(message);
           return false;
         }
       )

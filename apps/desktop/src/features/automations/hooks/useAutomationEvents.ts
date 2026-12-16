@@ -344,7 +344,7 @@ export function useAutomationEvents(): () => void {
         }
         permanentFailureRef.current = true;
         console.error("[arden] Global update projection failed", error);
-        store().automationStreamFailed("Updates couldn’t be read.");
+        store().automationStreamFailed();
         controller.abort();
       });
     };
@@ -388,9 +388,9 @@ export function useAutomationEvents(): () => void {
       if (kind === "invalid") {
         permanentFailureRef.current = true;
         console.error("[arden] Global update stream failed", message);
-        store().automationStreamFailed("Updates couldn’t be read.");
+        store().automationStreamFailed();
       } else if (kind === "unavailable") {
-        store().automationStreamFailed("Updates are unavailable.");
+        store().automationStreamFailed();
       } else {
         store().automationStreamStale();
       }

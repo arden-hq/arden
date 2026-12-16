@@ -18,7 +18,6 @@ export interface PageModalProps extends Pick<
   | "dismissTransientsOnOpen"
   | "ariaLabel"
   | "role"
-  | "origin"
 > {
   size?: DialogSize;
   header?: PageModalHeader;

@@ -1,7 +1,6 @@
 import { defaultUrlTransform } from "react-markdown";
 import {
   APP_DESTINATION_REF_KIND,
-  APP_SETTINGS_TARGETS,
   appDestinationBody,
   appDestinationHref,
   isAppDestinationHref,
@@ -13,7 +12,6 @@ import {
   settingsTargetMeta,
   spaceTargetAddress,
   taskTargetAddress,
-  taskTargetOf,
   type AppDestinationRef,
   type AppSettingsTargetId,
   type SpaceTarget,
@@ -22,7 +20,6 @@ import {
 
 export {
   APP_DESTINATION_REF_KIND,
-  APP_SETTINGS_TARGETS,
   appDestinationBody,
   appDestinationHref,
   isAppDestinationHref,
@@ -34,7 +31,6 @@ export {
   settingsTargetMeta,
   spaceTargetAddress,
   taskTargetAddress,
-  taskTargetOf,
   type AppDestinationRef,
   type AppSettingsTargetId,
   type SpaceTarget,
