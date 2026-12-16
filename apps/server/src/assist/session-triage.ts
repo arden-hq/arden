@@ -37,7 +37,7 @@ import type { Wiki } from "../wiki/service.js"
 import { createSpaceWithPage } from "../wiki/space-page.js"
 
 export interface SessionTriageDependencies {
-  readonly completion: Pick<StructuredCompletion["Service"], "runTool">
+  readonly completion: Pick<StructuredCompletion["Service"], "run">
   readonly sessions: Pick<SessionQueries["Service"], "load" | "loadHeaderSnapshot" | "blockingWork">
   readonly spaces: Pick<SpaceStore["Service"], "list" | "create" | "archive">
   readonly wiki: Pick<Wiki["Service"], "ensureSpacePage">
@@ -86,7 +86,7 @@ export const makeSessionTriage = (
         space_ref: space.space_ref,
         title: space.name
       }))
-    const output = yield* dependencies.completion.runTool({
+    const output = yield* dependencies.completion.run({
       role: "helper",
       usage: { kind: "chat_triage", owner: { type: "session", sessionId } },
       system: PROMPTS.sessionTriage,
@@ -94,13 +94,8 @@ export const makeSessionTriage = (
         conversation: transcript,
         spaces: candidates.map(({ space_ref, title }) => ({ space_ref, title }))
       }),
-      result: {
-        schema: TriageOutputSchema,
-        name: "triage_session",
-        displayName: "Triage Chat",
-        description:
-          "Submit the single final filing decision for this Chat. Call this exactly once after considering the conversation and supplied Space catalog."
-      },
+      output: TriageOutputSchema,
+      outputName: "session_triage",
       maxOutputTokens: 256
     })
     const validated = yield* validatedTriageDecision(output, candidates)

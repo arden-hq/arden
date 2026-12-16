@@ -53,21 +53,6 @@ describe("tool search ranking and tokenization", () => {
     expect(result.matched).toContain("mail_send")
   })
 
-  it("supports +term mandatory keyword filtering while ranking by all query terms", () => {
-    const search = makeToolSearch({
-      catalog: [
-        doc("slack_send", "Send a Slack message.", { group: "slack" }),
-        doc("slack_list", "List Slack channels.", { group: "slack" }),
-        doc("mail_send", "Send an email message.", { group: "mail" })
-      ],
-      loaded: new Set()
-    })
-
-    expect(search.search({ query: "+slack send" }).matched).toEqual(["slack_send", "slack_list"])
-    expect(search.search({ query: "+slack +send" }).matched).toEqual(["slack_send"])
-    expect(search.search({ query: "+nonexistent send" }).matched).toEqual([])
-  })
-
   it("splits camelCase and PascalCase identifiers in tool names, schemas, and queries", () => {
     const search = makeToolSearch({
       catalog: [
@@ -89,7 +74,7 @@ describe("tool search ranking and tokenization", () => {
     expect(search.search({ query: "HTMLParser" }).matched).toEqual(["HTMLParser"])
   })
 
-  it("stems plurals and suffixes so plural queries and +terms recall singular tools", () => {
+  it("stems plurals and suffixes so plural queries recall singular tools", () => {
     const search = makeToolSearch({
       catalog: [
         doc("bookmark_fetch", "Fetch a saved bookmark.", { group: "vault" }),
@@ -100,7 +85,7 @@ describe("tool search ranking and tokenization", () => {
     })
 
     expect(search.search({ query: "bookmarks" }).matched).toEqual(["bookmark_fetch"])
-    expect(search.search({ query: "+events" }).matched).toEqual(["event_create"])
+    expect(search.search({ query: "events" }).matched).toEqual(["event_create"])
     expect(search.search({ query: "category" }).matched).toEqual(["category_list"])
     expect(search.search({ query: "fetching" }).matched).toEqual(["bookmark_fetch"])
   })
@@ -230,7 +215,7 @@ describe("tool search ranking and tokenization", () => {
     )
   })
 
-  it("exports searchToolCatalog with BM25, +term, camelCase, select:, and limit clamping", () => {
+  it("exports searchToolCatalog with BM25, camelCase, select:, and limit clamping", () => {
     const entries: ReadonlyArray<ToolSearchCatalogEntry> = [
       {
         name: "slack_send_message",
@@ -263,12 +248,6 @@ describe("tool search ranking and tokenization", () => {
 
     expect(searchToolCatalog(entries, "   ")).toEqual([])
     expect(searchToolCatalog(entries, "send slack message")[0]).toBe("slack_send_message")
-    expect(searchToolCatalog(entries, "+slack send")).toEqual([
-      "slack_send_message",
-      "slack_list_channels"
-    ])
-    expect(searchToolCatalog(entries, "+slack +channel +send")).toEqual(["slack_send_message"])
-    expect(searchToolCatalog(entries, "+missing send")).toEqual([])
     expect(searchToolCatalog(entries, "list pull requests")[0]).toBe(
       "mcp__linear__listPullRequests"
     )

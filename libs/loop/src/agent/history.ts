@@ -229,7 +229,7 @@ export const projectReplies = (messages: ReadonlyArray<ChatMessage>): ReadonlyAr
   })
 
 export const harnessNotice = (
-  notice: "output_limit" | "final_text_check" | "output_schema",
+  notice: "output_limit" | "final_text_check",
   content: string,
   id: string = messageId("text")
 ): InteractionMessage => ({

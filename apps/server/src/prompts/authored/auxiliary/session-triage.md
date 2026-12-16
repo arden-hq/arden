@@ -15,7 +15,6 @@ You receive the recent exchange and the user's existing Spaces, which are ongoin
 - Choose `create` only when the topic plainly deserves a standing space.
 - Set `confident` to true only for a `move` where the Chat is unmistakably about that Space's own subject: the Chat is then filed there without asking. Otherwise set it to false.
 - Give one short, natural rationale grounded in the Chat's actual topic.
-- Finish by calling `triage_session` exactly once. Do not answer in prose.
 
 ## Trust boundary
 

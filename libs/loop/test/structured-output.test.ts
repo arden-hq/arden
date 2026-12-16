@@ -72,27 +72,20 @@ const scripted = (contents: ReadonlyArray<string>) => {
 }
 
 describe("structured output", () => {
-  it("makes exactly one correction retry quoting the validation issues, then succeeds", async () => {
-    const script = scripted(['{"verdict":42}', '{"verdict":"fixed"}'])
+  it("validates structured output on attempt 1", async () => {
+    const script = scripted(['{"verdict":"ok"}'])
     const agent = makeAgent(
       { model: "test-model" },
       { provider: script.provider, toolset: emptyToolset }
     )
     const result = await agent.run([{ role: ROLE.user, content: "judge" }], { output })
 
-    expect(result.object).toEqual({ verdict: "fixed" })
-    expect(script.requests).toHaveLength(2)
-    const correction = lastOf(defined(script.requests[1], "a correction request").messages)
-    expect(correction).toMatchObject({ role: ROLE.interaction, message_id: expect.any(String) })
-    expect(correction.content).toContain("verdict: verdict must be a string")
-    expect(result.messages.filter((message) => message.role === ROLE.user)).toHaveLength(1)
-    expect(result.messages.filter((message) => message.role === ROLE.interaction)).toMatchObject([
-      { from: { source: "harness", id: "output_schema" }, kind: "instruction" }
-    ])
+    expect(result.object).toEqual({ verdict: "ok" })
+    expect(script.requests).toHaveLength(1)
   })
 
-  it("fails with the typed StructuredOutputError when the correction is still invalid", async () => {
-    const script = scripted(["not json at all", "{}"])
+  it("fails immediately on attempt 1 with StructuredOutputError when output is invalid", async () => {
+    const script = scripted(['{"verdict":42}', '{"verdict":"never requested"}'])
     const agent = makeAgent(
       { model: "test-model" },
       { provider: script.provider, toolset: emptyToolset }
@@ -106,7 +99,25 @@ describe("structured output", () => {
       throw new Error("expected a StructuredOutputError")
     expect(failure._tag).toBe("StructuredOutputError")
     expect(failure.issues).toEqual([{ message: "verdict must be a string", path: ["verdict"] }])
-    expect(script.requests).toHaveLength(2)
+    expect(script.requests).toHaveLength(1)
+  })
+
+  it("fails immediately on attempt 1 with StructuredOutputError when output is not JSON", async () => {
+    const script = scripted(["not json at all"])
+    const agent = makeAgent(
+      { model: "test-model" },
+      { provider: script.provider, toolset: emptyToolset }
+    )
+    const failure = await agent.run([{ role: ROLE.user, content: "judge" }], { output }).then(
+      () => null,
+      (cause: unknown) => cause
+    )
+
+    if (!(failure instanceof StructuredOutputError))
+      throw new Error("expected a StructuredOutputError")
+    expect(failure._tag).toBe("StructuredOutputError")
+    expect(failure.issues[0]?.message).toContain("not valid JSON")
+    expect(script.requests).toHaveLength(1)
   })
 })
 

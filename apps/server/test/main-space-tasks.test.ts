@@ -36,10 +36,8 @@ it("triage never proposes a new Space under a name a Space already has", async (
       )
       const decision = yield* makeSessionTriage({
         completion: {
-          runTool: <S extends Schema.ConstraintDecoder<unknown>>(request: {
-            readonly result: { readonly schema: S }
-          }) =>
-            Schema.decodeUnknownEffect(request.result.schema)({
+          run: <S extends Schema.ConstraintDecoder<unknown>>(request: { readonly output: S }) =>
+            Schema.decodeUnknownEffect(request.output)({
               decision: "create",
               target: null,
               new_title: "main",
@@ -79,10 +77,8 @@ it("a Space name already in use is a conflict, and triage then leaves the other 
       )
       const dependencies = {
         completion: {
-          runTool: <S extends Schema.ConstraintDecoder<unknown>>(request: {
-            readonly result: { readonly schema: S }
-          }) =>
-            Schema.decodeUnknownEffect(request.result.schema)({
+          run: <S extends Schema.ConstraintDecoder<unknown>>(request: { readonly output: S }) =>
+            Schema.decodeUnknownEffect(request.output)({
               decision: "create",
               target: null,
               new_title: "Projects",

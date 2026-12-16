@@ -40,11 +40,8 @@ const toCatalogEntry = (doc: ToolSearchDocument): ToolSearchCatalogEntry => ({
 })
 
 const STATIC_SEARCH_DESCRIPTION = [
-  "Load deferred tools before you call them. Loaded tools stay available for the rest of this conversation.",
-  "Search with capability keywords, +keyword to require a term, a group name to browse, group plus capability to prefer matching tools in that group, or `select:name1,name2` for exact names in order.",
-  "The primary-match limit applies to every search (default 8, maximum 20); batch larger exact selections.",
-  "Search whenever the request needs a capability from the deferred tool catalog; do not ask whether to load it.",
-  "Tools already in your tool list are callable directly; never search for them."
+  "Load deferred tools before calling them (they stay loaded for this chat).",
+  "Search when a task needs deferred tools; never search for tools already in your list."
 ].join("\n")
 
 const SEARCH_PARAMETERS = {
@@ -53,13 +50,13 @@ const SEARCH_PARAMETERS = {
     query: {
       type: "string",
       description:
-        "Capability keywords, +keyword to require a term, a group name to browse, group plus capability to target it, or `select:name1,name2` for exact names in order. All obey the primary-match limit."
+        "Keywords, group name, group + keywords, or `select:name1,name2` for exact names."
     },
     limit: {
       type: "integer",
       minimum: 1,
       maximum: MAX_LIMIT,
-      description: `Maximum matches (default ${DEFAULT_LIMIT}, max ${MAX_LIMIT}).`
+      description: `Max matches (default ${DEFAULT_LIMIT}, max ${MAX_LIMIT}).`
     }
   },
   required: ["query"],
@@ -140,7 +137,6 @@ const schemaText = (schema: unknown): string => {
 
 const rankBm25 = (
   words: ReadonlyArray<string>,
-  mandatory: ReadonlyArray<string>,
   catalog: ReadonlyArray<ToolSearchCatalogEntry>
 ): ReadonlyArray<string> => {
   const docs = catalog.map((doc) => {
@@ -160,18 +156,13 @@ const rankBm25 = (
   for (const doc of docs) {
     for (const term of new Set(doc.terms)) freq.set(term, (freq.get(term) ?? 0) + 1)
   }
-  const mandatoryTerms = [...new Set(mandatory.flatMap(tokenize))]
-  if (mandatoryTerms.some((term) => !freq.has(term))) return []
-  const qTerms = [...new Set([...mandatoryTerms, ...words.flatMap(tokenize)])].filter((t) =>
-    freq.has(t)
-  )
+  const qTerms = [...new Set(words.flatMap(tokenize))].filter((t) => freq.has(t))
   if (qTerms.length === 0) return []
   const avgLen = docs.reduce((sum, d) => sum + d.terms.length, 0) / Math.max(1, docs.length)
   return docs
     .flatMap((doc) => {
       const counts = new Map<string, number>()
       for (const term of doc.terms) counts.set(term, (counts.get(term) ?? 0) + 1)
-      if (mandatoryTerms.some((term) => !counts.has(term))) return []
       const present = qTerms.filter((t) => counts.has(t))
       if (present.length === 0) return []
       const score = present.reduce((sum, t) => {
@@ -193,13 +184,8 @@ const rankTools = (
   const trimmed = query.trim()
   const exact: string[] = []
   const group: string[] = []
-  const mandatory: string[] = []
   const rest: string[] = []
   for (const word of trimmed.split(/[\s,;]+/u).filter(Boolean)) {
-    if (word.startsWith("+") && word.length > 1) {
-      mandatory.push(word.slice(1))
-      continue
-    }
     const lower = word.toLowerCase()
     const match = catalog.find((d) => d.name.toLowerCase() === lower)
     if (match !== undefined) {
@@ -214,16 +200,7 @@ const rankTools = (
     else rest.push(word)
   }
   const groupSet = new Set(group)
-  const ranked =
-    rest.length === 0 && mandatory.length === 0 ? [] : rankBm25(rest, mandatory, catalog)
-  if (mandatory.length > 0) {
-    const allowed = new Set(ranked)
-    return [
-      ...exact.filter((n) => allowed.has(n)),
-      ...ranked.filter((n) => groupSet.has(n)),
-      ...ranked.filter((n) => !groupSet.has(n))
-    ]
-  }
+  const ranked = rest.length === 0 ? [] : rankBm25(rest, catalog)
   return [
     ...exact,
     ...ranked.filter((n) => groupSet.has(n)),

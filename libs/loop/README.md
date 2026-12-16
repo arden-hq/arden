@@ -47,7 +47,7 @@ console.log(result.text, result.stop_reason)
 - **Tools.** `createTool` takes a name, a description, a Standard Schema for the parameters, a `metadata` bag and `execute`. Bad model arguments never throw. The model gets a message that tells it how to fix the call. `createToolset` binds a tool list to one run. The host gives it the schema-to-JSON-Schema function once.
 - **Metadata keys the loop reads.** `approval`, `background`, `detached`, `changes_state`, `concurrency_group`, `deferred`, `ends_turn`, `ends_turn_text`, `hosted`. A state-changing tool takes the write side of a fair read/write lock. Calls in one `concurrency_group` run one at a time. A tool with `ends_turn_text: "none"` ends the turn with no text. The loop refuses it when the run needs structured output or when the same reply has visible text.
 - **Streaming.** `agent.stream()` yields `AgentEvent` values with a `_tag`, then one `Result` without a `_tag`. Closing the iterator cancels the run, the model request and all running tools.
-- **Structured output.** Pass `output: { schema, toJsonSchema }` to `run` or `stream`. The loop validates the last text. It makes one correction retry, then fails with `StructuredOutputError`.
+- **Structured output.** Pass `output: { schema, toJsonSchema }` to `run` or `stream`. The loop validates the last text and fails with `StructuredOutputError` if it does not match.
 - **Limits.** `makeAgent` config accepts `maxIterations`, `maxToolCalls`, `maxNoProgressSteps` and `maxToolConcurrency` (default 6). Each limit sets a `Result.stop_reason`.
 - **Errors.** All errors extend `LoopError` and carry a `_tag`. An abort is a plain `AbortError`, never a `LoopError`.
 

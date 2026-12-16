@@ -4,7 +4,6 @@ import { strict } from "../common/boundary.js"
 import type { Mapped } from "../common/json.js"
 import { IsoDateTimeStringSchema, withExtras } from "../common/schema.js"
 
-export const MODEL_ENDPOINT_INPUT = { text: "text", textImage: "text+image" } as const
 export const MODEL_ENDPOINT_RESULT = {
   works: "works",
   saved: "saved",

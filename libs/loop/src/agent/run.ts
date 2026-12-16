@@ -72,7 +72,6 @@ import {
   applyCanonicalHistorySteps,
   applyModelRequestProjections,
   budgetDenialResult,
-  correctionContent,
   formatIssues,
   hookCall,
   incompleteToolStep,
@@ -125,7 +124,6 @@ interface RunState {
   lastResponse: CompletionResponse | null
   modelTurnCount: number
   structuredObject: { readonly value: unknown } | null
-  outputCorrectionUsed: boolean
   finalTextChecked: boolean
   deferredNames: ReadonlySet<string> | undefined
 }
@@ -278,7 +276,6 @@ const makeRun = (
     modelTurnCount: 0,
     streamedTools: { ids: new Set(), output: { completions: [], paused: [] } },
     structuredObject: null,
-    outputCorrectionUsed: false,
     finalTextChecked: false,
     deferredNames: undefined
   }
@@ -797,15 +794,8 @@ const settleTextTurn = async (
   if (run.output !== undefined) {
     const validated = await validateOutputText(run.output.schema, finalText)
     if ("issues" in validated) {
-      if (!state.outputCorrectionUsed) {
-        state.outputCorrectionUsed = true
-        run.history.append(harnessNotice("output_schema", correctionContent(validated.issues)))
-        state.step += 1
-        await stepFinished(run)
-        return false
-      }
       throw new StructuredOutputError(
-        `structured output failed validation after one correction retry: ${formatIssues(validated.issues) || "the value does not match the schema"}`,
+        `structured output failed validation: ${formatIssues(validated.issues) || "the value does not match the schema"}`,
         validated.issues
       )
     }

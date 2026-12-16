@@ -510,11 +510,6 @@ export const formatIssues = (issues: ReadonlyArray<StandardSchemaV1.Issue>): str
     })
     .join("; ")
 
-export const correctionContent = (issues: ReadonlyArray<StandardSchemaV1.Issue>): string =>
-  "Your final answer must be a single JSON object matching the required output schema. " +
-  `It failed validation: ${formatIssues(issues) || "the value does not match the schema"}. ` +
-  "Reply again with only the corrected JSON object."
-
 export const validateOutputText = async (
   schema: StandardSchemaV1,
   text: string
