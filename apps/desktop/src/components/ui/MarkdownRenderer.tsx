@@ -50,7 +50,6 @@ import "@/components/ui/work-rows.css";
 import {
   escapeWikiLinkPipes,
   remarkArdenLink,
-  remarkProvenance,
   remarkWikiLink,
   WikiLinkContext
 } from "@/lib/markdown/wikilink";
@@ -110,7 +109,7 @@ const sanitizeSchema = {
     code: [...(defaultSchema.attributes?.code ?? []), ["className"]],
     span: [...(defaultSchema.attributes?.span ?? []), ["className"], "style"],
     div: [...(defaultSchema.attributes?.div ?? []), ["className"], "style"],
-    a: [...(defaultSchema.attributes?.a ?? []), ["className"], ["data-wikilink"], ["data-prov"]],
+    a: [...(defaultSchema.attributes?.a ?? []), ["className"], ["data-wikilink"]],
     math: [["xmlns"], "display"],
     annotation: [["encoding"]],
     mi: [["mathvariant"]],
@@ -123,13 +122,6 @@ const sanitizeSchema = {
 };
 
 const REMARK_PLUGINS: PluggableList = [remarkGfm, REMARK_MATH, remarkWikiLink, remarkArdenLink];
-const REMARK_PLUGINS_PROVENANCE: PluggableList = [
-  remarkGfm,
-  REMARK_MATH,
-  remarkWikiLink,
-  remarkArdenLink,
-  remarkProvenance
-];
 
 const REHYPE_PLUGINS_STREAMING: PluggableList = [
   [rehypeKatex, { strict: false, throwOnError: false }],
@@ -190,7 +182,6 @@ export const Markdown = memo(function Markdown({
   streaming = false,
   animateWords = true,
   live = false,
-  provenance = false,
   externalLinkFavicons = false,
   standaloneLinkActions = false,
   column = false,
@@ -202,7 +193,6 @@ export const Markdown = memo(function Markdown({
   streaming?: boolean;
   animateWords?: boolean;
   live?: boolean;
-  provenance?: boolean;
   externalLinkFavicons?: boolean;
   standaloneLinkActions?: boolean;
   onToggleTask?: (index: number, checked: boolean) => void;
@@ -238,12 +228,11 @@ export const Markdown = memo(function Markdown({
       })
     );
   }, [blockRenderer, tickable, standaloneLinkActions]);
-  const remarkPlugins = provenance ? REMARK_PLUGINS_PROVENANCE : REMARK_PLUGINS;
   const parsed = blockRenderer ? (
     <StreamingMarkdown
       components={components}
       rehypePlugins={rehypePlugins}
-      remarkPlugins={remarkPlugins}
+      remarkPlugins={REMARK_PLUGINS}
       source={source}
       healTail={streaming}
       animateWords={animateWords}
@@ -252,7 +241,7 @@ export const Markdown = memo(function Markdown({
     <MarkdownContent
       components={components}
       rehypePlugins={rehypePlugins}
-      remarkPlugins={remarkPlugins}
+      remarkPlugins={REMARK_PLUGINS}
       content={source}
     />
   );

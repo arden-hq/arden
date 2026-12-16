@@ -36,26 +36,10 @@ import {
 } from "./code-mode-result.js"
 import { summaryOf, type ServerTool } from "./define.js"
 import type { BrowserObservationRegistry } from "./run-context.js"
-import { groupOf, inputSourcesOf, inToolCatalog, type AgentToolCatalog } from "./tool-catalog.js"
+import { groupOf, inToolCatalog, type AgentToolCatalog } from "./tool-catalog.js"
 import { toolOutcomeError, toolRefusal } from "./tool-failure.js"
 import { toolParametersJsonSchema } from "./tool-json-schema.js"
 import { TOOL_SOURCE } from "./tool-scopes.js"
-
-const resolveToolName = (requested: string, known: ReadonlySet<string>): string | undefined => {
-  const name = requested.trim()
-  if (known.has(name)) return name
-  if (name.startsWith("mcp__")) return undefined
-  for (let index = 0; index < name.length; index += 1) {
-    let separator = 0
-    if (name.startsWith("__", index)) separator = 2
-    else if (name[index] === ".") separator = 1
-    if (separator === 0) continue
-    const rest = name.slice(index + separator)
-    if (known.has(rest)) return rest
-    if (rest.startsWith("mcp__")) return undefined
-  }
-  return undefined
-}
 
 const refusalReason = (tool: ServerTool, inScope: boolean): string | undefined => {
   const { name } = tool.definition
@@ -74,27 +58,10 @@ const refusalReason = (tool: ServerTool, inScope: boolean): string | undefined =
   return undefined
 }
 
-const comparable = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, "")
-
-const unknownToolMessage = (requested: string, callable: ReadonlyArray<string>): string => {
-  const needle = comparable(requested.split(".").at(-1) ?? requested)
-  const close =
-    needle.length === 0
-      ? []
-      : callable
-          .filter((name) => {
-            const candidate = comparable(name)
-            return (
-              candidate.length > 0 && (candidate.includes(needle) || needle.includes(candidate))
-            )
-          })
-          .slice(0, 5)
-  if (close.length > 0) return `Unknown tool ${requested}. Did you mean ${close.join(", ")}?`
-  if (callable.length > 0 && callable.length <= 20) {
-    return `Unknown tool ${requested}. Available: ${callable.join(", ")}.`
-  }
-  return `Unknown tool ${requested}.`
-}
+const unknownToolMessage = (requested: string, callable: ReadonlyArray<string>): string =>
+  callable.length > 0 && callable.length <= 20
+    ? `Unknown tool ${requested}. Available: ${callable.join(", ")}.`
+    : `Unknown tool ${requested}.`
 
 interface PendingCall {
   result: ToolResult | undefined
@@ -123,7 +90,7 @@ export const makeCodeModeHost = (options: {
   const { run, tools } = options
   const pending = new Map<string, PendingCall>()
   const entries = new Map<string, ToolEntry>()
-  const knownNames = new Set(tools.map((tool) => tool.definition.name))
+  const byName = new Map(tools.map((tool) => [tool.definition.name, tool] as const))
   const refusalFor = (tool: ServerTool) =>
     refusalReason(tool, options.scope.has(tool.definition.name))
   const isDiscoverable = (tool: ServerTool): boolean =>
@@ -142,12 +109,7 @@ export const makeCodeModeHost = (options: {
     entries.set(tool.definition.name, created)
     return created
   }
-  const find = (requested: string): ServerTool | undefined => {
-    const resolved = resolveToolName(requested, knownNames)
-    return resolved === undefined
-      ? undefined
-      : tools.find((candidate) => candidate.definition.name === resolved)
-  }
+  const find = (requested: string): ServerTool | undefined => byName.get(requested.trim())
   return {
     captureResult: (request, result) => {
       const call = pending.get(request.toolCallId)
@@ -169,7 +131,6 @@ export const makeCodeModeHost = (options: {
       const entry = entryFor(tool)
       const outputSchema = outputSchemaOf(tool)
       const outputShape = outputShapeOf(tool.definition.name, outputSchema)
-      const sources = inputSourcesOf(tool.definition.name)
       const agentModes =
         options.scope.has(SPAWN_AGENT_TOOL) && !denied?.has(SPAWN_AGENT_TOOL)
           ? (options.agentModes?.(tool) ?? [])
@@ -180,9 +141,6 @@ export const makeCodeModeHost = (options: {
         signature: scriptSignature(tool.definition.name, entry.parameters, outputSchema),
         description: entry.description,
         input_schema: entry.parameters as Schema.Json,
-        ...(sources !== undefined && sources.length > 0
-          ? { input_sources: sources.map(({ input, tools: from }) => ({ input, tools: from })) }
-          : {}),
         ...(outputShape === undefined ? {} : { output_shape: outputShape }),
         returns: SCRIPT_RETURNS,
         changes_state: tool.meta.changes_state

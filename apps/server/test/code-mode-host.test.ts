@@ -758,7 +758,7 @@ const discoveryTool = (options: {
     : { ...base, definition: { ...base.definition, outputSchema: options.outputSchema } }
 }
 
-it("describes tools with signatures, input_sources, and output_shape while enforcing visibility", async () => {
+it("describes tools with signatures and output_shape while enforcing visibility", async () => {
   const all = [
     discoveryTool({
       name: "email_read",
@@ -815,7 +815,6 @@ it("describes tools with signatures, input_sources, and output_shape while enfor
       required: ["message_ref"],
       additionalProperties: false
     },
-    input_sources: [{ input: "message_ref", tools: ["email_search", "email_thread_read"] }],
     output_shape: OUTPUT_SHAPES["email_read"],
     returns: SCRIPT_RETURNS,
     changes_state: false

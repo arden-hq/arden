@@ -104,17 +104,6 @@ const ManageParametersSchema = Schema.Struct({
   )
 })
 
-const stripQuotedLiterals = (code: string): string =>
-  code.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/gu, '""')
-
-const validateQuickJsFootguns = (code: string): string | undefined => {
-  const cleaned = stripQuotedLiterals(code)
-  if (/(?<![.\w$])fetch\s*\(/u.test(cleaned)) {
-    return 'Code Mode has no global fetch(). Use await tools.call("web_fetch", { url }) instead.'
-  }
-  return undefined
-}
-
 const mapStoreError = (cause: unknown): never => {
   if (cause instanceof SavedScriptStoreError) {
     if (cause.reason === "invalid" || cause.reason === "not_found" || cause.reason === "conflict") {
@@ -194,10 +183,6 @@ export const savedScriptTools = Effect.gen(function* () {
         const syntaxError = await validateQuickJsAsyncBody(input.code)
         if (syntaxError !== undefined) {
           throw toolRefusal(`JavaScript syntax error: ${syntaxError}`, "Syntax error")
-        }
-        const footgunError = validateQuickJsFootguns(input.code)
-        if (footgunError !== undefined) {
-          throw toolRefusal(footgunError, "Unsupported API")
         }
         const callerSpace = await currentSpaceId(ctx.run.sessionId, ctx.signal)
         const existingVisible = await runEffect(store.get(slug), ctx.signal).catch(mapStoreError)

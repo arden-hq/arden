@@ -25,13 +25,7 @@ import { markdownValue } from "../../prompts/format.js"
 import type { Wiki } from "../../wiki/service.js"
 import { GLOBAL_WIKI_LOCATION_AUTHORITY } from "../../wiki/authority.js"
 import { automationOrigin } from "../../wiki/origin.js"
-import {
-  directorySections,
-  pageKind,
-  producingAutomation,
-  recordFolders
-} from "../../wiki/collections.js"
-import { formatWikiPage } from "../../wiki/page.js"
+import { pageKind, producingAutomation, recordFolders } from "../../wiki/collections.js"
 import type { ReaderPosition } from "../../persistence/reader-position.js"
 import {
   handlerItemText,
@@ -54,9 +48,6 @@ const markdownLink = (title: string, href: string): string => {
 const DAILY_DIRECTORY = "daily"
 const DAILY_CONTRACT_PATH = `${DAILY_DIRECTORY}/README.md`
 const DAILY_RETENTION_DAYS = 60
-const LEGACY_DAILY_RETENTION_LINE = "Keep dated notes until the user requests removal."
-const UPDATED_DAILY_RETENTION_LINE =
-  "Keep for 60 days; older dated notes are recoverably archived in revision history while raw chat transcripts stay searchable."
 
 const DAILY_CONTRACT = `## Purpose
 Dated personal chronology and reflection, including summaries of recorded Arden activity.
@@ -67,7 +58,7 @@ Questions about what happened on a date; follow evidence links for details.
 ## Boundaries
 Recorded activity only, not comprehensive life tracking or a second current backlog. Preserve user-authored pages.
 ## Retention
-${UPDATED_DAILY_RETENTION_LINE}
+Keep for 60 days; older dated notes are recoverably archived in revision history while raw chat transcripts stay searchable.
 ## Records
 YYYY-MM-DD.md uses the machine's local calendar date. Read its observation period, source references, and coverage gaps.
 `
@@ -240,9 +231,7 @@ type DayPreparation =
 
 export const makeDailySummaryRunner = (
   services: ItemLoopServices & {
-    readonly wiki: Pick<Wiki["Service"], "snapshot" | "pageTimes" | "createDirectory"> & {
-      readonly update?: Wiki["Service"]["update"]
-    }
+    readonly wiki: Pick<Wiki["Service"], "snapshot" | "pageTimes" | "createDirectory">
     readonly sessions: Pick<SessionStore["Service"], "list">
     readonly transcripts: Pick<TranscriptQueries["Service"], "conversationPage" | "ownerWordsIn">
     readonly dayActivity: Pick<DayActivity["Service"], "read">
@@ -447,47 +436,6 @@ export const makeDailySummaryRunner = (
           "Daily collection needs its producer binding configured; preserved the existing daily collection"
         )
       )
-    else if (
-      services.wiki.update !== undefined &&
-      snapshot.head !== null &&
-      contract.page.metadata["retention_days"] === undefined &&
-      contract.page.metadata["retentionDays"] === undefined &&
-      directorySections(contract.page.body).get("Retention")?.trim() === LEGACY_DAILY_RETENTION_LINE
-    ) {
-      const upgradedBody = contract.page.body.replace(
-        LEGACY_DAILY_RETENTION_LINE,
-        UPDATED_DAILY_RETENTION_LINE
-      )
-      yield* services.wiki
-        .update({
-          authority: GLOBAL_WIKI_LOCATION_AUTHORITY,
-          commit: {
-            actor: "system:daily_retention_upgrade",
-            origin: { kind: "system", name: "wiki.daily_retention_upgrade" },
-            reason: `Set ${DAILY_RETENTION_DAYS}-day retention policy on ${DAILY_CONTRACT_PATH}`
-          },
-          expectedHead: snapshot.head,
-          edits: [
-            {
-              pageId: contract.page.pageId,
-              expectedVersion: contract.resource.versionId,
-              content: formatWikiPage({
-                ...contract.page,
-                metadata: {
-                  ...contract.page.metadata,
-                  retention_days: DAILY_RETENTION_DAYS
-                },
-                body: upgradedBody
-              })
-            }
-          ]
-        })
-        .pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Could not upgrade daily/README.md retention metadata", cause)
-          )
-        )
-    }
     const taskCount = new Set(activity.taskEvents.map((event) => event.itemId)).size
     const leftOut =
       messages -

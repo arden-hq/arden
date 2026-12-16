@@ -71,41 +71,11 @@ export function remarkWikiLink(): (tree: Root) => void {
   };
 }
 
-const PROV_RE = /\((from [a-z0-9_.:-]+(?: \+ [a-z0-9_.:-]+)*|inferred(?: \+ [a-z0-9_.:-]+)*)\)/g;
-
-export function remarkProvenance(): (tree: Root) => void {
-  return (tree: Root) => {
-    visit(tree, "text", (node: Text, index, parent) => {
-      if (!parent || index == null || !node.value.includes("(")) return;
-      const parts: Array<Text | WikiLinkNode> = [];
-      let last = 0;
-      PROV_RE.lastIndex = 0;
-      let m: RegExpExecArray | null;
-      while ((m = PROV_RE.exec(node.value))) {
-        const lead = node.value.slice(last, m.index).replace(/ $/, "");
-        if (lead) parts.push({ type: "text", value: lead });
-        const [, provenance = ""] = m;
-        parts.push({
-          type: "link",
-          url: "#prov",
-          data: { hProperties: { className: "prov", "data-prov": provenance } },
-          children: [{ type: "text", value: provenance }]
-        });
-        last = m.index + m[0].length;
-      }
-      if (parts.length === 0) return;
-      if (last < node.value.length) parts.push({ type: "text", value: node.value.slice(last) });
-      parent.children.splice(index, 1, ...parts);
-      return index + parts.length;
-    });
-  };
-}
-
 type WikiLinkNode = {
   type: "link";
   url: string;
   data: {
-    hProperties: { className: string } & ({ "data-wikilink": string } | { "data-prov": string });
+    hProperties: { className: string; "data-wikilink": string };
   };
   children: Text[];
 };

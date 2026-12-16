@@ -648,7 +648,7 @@ describe("saved Code Mode scripts", () => {
     })
   })
 
-  it("enforces unattended save block, QuickJS footguns, Space scope validation, and full delete dependency guards", async () => {
+  it("enforces unattended save block, QuickJS syntax validation, Space scope validation, and full delete dependency guards", async () => {
     const dir = await mkdtemp(join(tmpdir(), "arden-saved-tools-"))
     const filename = join(dir, "arden.db")
     try {
@@ -750,17 +750,6 @@ describe("saved Code Mode scripts", () => {
                 personCtx
               )
             ).rejects.toThrow("outside of a Space")
-
-            await expect(
-              saveTool.execute(
-                {
-                  slug: "bad-fetch",
-                  description: "uses fetch",
-                  code: 'return await fetch("https://x")'
-                },
-                personCtx
-              )
-            ).rejects.toThrow("no global fetch()")
 
             await expect(
               saveTool.execute(
