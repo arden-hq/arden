@@ -324,59 +324,41 @@ export class StructuredCompletion extends Context.Service<
           schema: converted.jsonSchema
         }
         const history = buildMessages(input.system, input.user, input.images, input.history)
-        return yield* metered(resolved, input.usage, (onResponse) => {
-          const ask = (messages: ReadonlyArray<ChatMessage>) =>
-            Effect.tryPromise({
-              try: (interrupted) =>
-                streamOnce(resolved, {
-                  messages,
-                  maxOutputTokens: input.maxOutputTokens,
-                  responseFormat,
-                  ...(input.cacheScope === undefined ? {} : { cacheScope: input.cacheScope }),
-                  ...(input.maxReasoningEffort === undefined
-                    ? {}
-                    : { maxReasoningEffort: input.maxReasoningEffort }),
-                  signal: combinedSignal(interrupted, input.signal),
-                  onResponse: (response) => {
-                    onResponse(response)
-                    input.onResponse?.(response)
-                  }
-                }),
-              catch: (cause) =>
-                cause instanceof UnsupportedStructuredOutputError
-                  ? completionError("unavailable", unavailableMessage(cause.model), cause)
-                  : completionError("provider", `The ${resolved.label} model request failed`, cause)
-            })
-          return ask(history).pipe(
-            Effect.flatMap((firstText) =>
-              decode(firstText.trim(), { onExcessProperty: "error" }).pipe(
-                Effect.catch(() =>
-                  ask([
-                    ...history,
-                    { role: ROLE.assistant, content: firstText },
-                    {
-                      role: ROLE.user,
-                      content:
-                        "Your previous response did not match the required JSON schema. Reply with valid JSON that strictly satisfies the schema."
-                    }
-                  ]).pipe(
-                    Effect.flatMap((retryText) =>
-                      decode(retryText.trim(), { onExcessProperty: "error" }).pipe(
-                        Effect.mapError((cause) =>
-                          completionError(
-                            "invalid_output",
-                            `The ${resolved.label} model returned invalid output`,
-                            cause
-                          )
-                        )
-                      )
-                    )
+        return yield* metered(resolved, input.usage, (onResponse) =>
+          Effect.tryPromise({
+            try: (interrupted) =>
+              streamOnce(resolved, {
+                messages: history,
+                maxOutputTokens: input.maxOutputTokens,
+                responseFormat,
+                ...(input.cacheScope === undefined ? {} : { cacheScope: input.cacheScope }),
+                ...(input.maxReasoningEffort === undefined
+                  ? {}
+                  : { maxReasoningEffort: input.maxReasoningEffort }),
+                signal: combinedSignal(interrupted, input.signal),
+                onResponse: (response) => {
+                  onResponse(response)
+                  input.onResponse?.(response)
+                }
+              }),
+            catch: (cause) =>
+              cause instanceof UnsupportedStructuredOutputError
+                ? completionError("unavailable", unavailableMessage(cause.model), cause)
+                : completionError("provider", `The ${resolved.label} model request failed`, cause)
+          }).pipe(
+            Effect.flatMap((text) =>
+              decode(text.trim(), { onExcessProperty: "error" }).pipe(
+                Effect.mapError((cause) =>
+                  completionError(
+                    "invalid_output",
+                    `The ${resolved.label} model returned invalid output`,
+                    cause
                   )
                 )
               )
             )
           )
-        })
+        )
       })
 
       const runText = Effect.fn("StructuredCompletion.runText")(function* (

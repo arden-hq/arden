@@ -159,26 +159,6 @@ export interface CreateToolsetOptions<
 
 export const INVALID_ARGUMENTS_OUTCOME = "invalid_arguments"
 
-const removeNullAt = (value: unknown, path: ReadonlyArray<PropertyKey>): unknown => {
-  const [head, ...rest] = path
-  if (value === null || typeof value !== "object" || head === undefined) return value
-  if (Array.isArray(value)) {
-    const idx = typeof head === "number" ? head : Number(head)
-    if (!Number.isInteger(idx) || rest.length === 0) return value
-    const item = removeNullAt(value[idx], rest)
-    return item === value[idx] ? value : value.map((e, i) => (i === idx ? item : e))
-  }
-  const entries = Object.entries(value)
-  const found = entries.find(([k]) => k === String(head))
-  if (found === undefined) return value
-  if (rest.length === 0)
-    return found[1] === null ? Object.fromEntries(entries.filter(([k]) => k !== found[0])) : value
-  const field = removeNullAt(found[1], rest)
-  return field === found[1]
-    ? value
-    : Object.fromEntries(entries.map(([k, v]) => [k, k === found[0] ? field : v]))
-}
-
 const pauseUntilApproved = async <RunCtx, HostMeta extends object>(
   call: ToolApprovalCall<RunCtx, HostMeta>,
   execute: (ctx: ToolContext<RunCtx>) => Promise<Required<ToolResult>>
@@ -269,17 +249,7 @@ export const createTool = <
       options: ToolExecuteOptions<RunCtx, HostMeta> = {}
     ): Promise<Required<ToolResult>> => {
       const sent = ctx.approval?.edited?.arguments ?? args
-      let validated = await definition.parameters["~standard"].validate(sent)
-      if (validated.issues !== undefined) {
-        const absent = validated.issues.reduce<unknown>((cur, issue) => {
-          const path = (issue.path ?? []).map((s) => (typeof s === "object" ? s.key : s))
-          return path.length === 0 ? cur : removeNullAt(cur, path)
-        }, sent)
-        if (absent !== sent) {
-          const retried = await definition.parameters["~standard"].validate(absent)
-          if (retried.issues === undefined) validated = retried
-        }
-      }
+      const validated = await definition.parameters["~standard"].validate(sent)
       if (validated.issues !== undefined) {
         const detail = validated.issues
           .map((issue) => {

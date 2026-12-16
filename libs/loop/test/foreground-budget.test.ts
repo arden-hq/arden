@@ -588,3 +588,33 @@ it("a tool with foreground_budget_ms stays in the foreground past the agent defa
   ])
   expect(deliveries(result.messages)).toEqual([])
 })
+
+it("omits the background-tool system notice when foregroundBudgetMs is Infinity and no tool starts in the background", async () => {
+  const infiniteRequests: Array<ReadonlyArray<ChatMessage>> = []
+  await makeAgent(
+    { model: "test", foregroundBudgetMs: Infinity },
+    {
+      provider: scripted([], infiniteRequests),
+      toolset: toolsetOf([{ name: "lookup" }], async () => ({ content: "ok", preview: "ok" }))
+    }
+  ).run([
+    { role: ROLE.system, content: "Base instructions." },
+    { role: ROLE.user, content: "Go" }
+  ])
+  expect(infiniteRequests[0]?.filter((m) => m.role === ROLE.system)).toEqual([
+    { role: ROLE.system, content: "Base instructions." }
+  ])
+
+  const finiteRequests: Array<ReadonlyArray<ChatMessage>> = []
+  await makeAgent(
+    { model: "test", foregroundBudgetMs: 10_000 },
+    {
+      provider: scripted([], finiteRequests),
+      toolset: toolsetOf([{ name: "lookup" }], async () => ({ content: "ok", preview: "ok" }))
+    }
+  ).run([
+    { role: ROLE.system, content: "Base instructions." },
+    { role: ROLE.user, content: "Go" }
+  ])
+  expect(finiteRequests[0]?.filter((m) => m.role === ROLE.system)).toHaveLength(2)
+})

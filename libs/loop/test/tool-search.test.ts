@@ -92,6 +92,21 @@ describe("tool search ranking and tokenization", () => {
     expect(search.search({ query: "HTMLParser" }).matched).toEqual(["HTMLParser"])
   })
 
+  it("matches exact lowercase tokens without suffix stemming", () => {
+    const search = makeToolSearch({
+      catalog: [
+        doc("metrics_series", "Read time series status metrics.", { group: "metrics" }),
+        doc("format_string", "Format a string value.", { group: "text" })
+      ],
+      loaded: new Set()
+    })
+
+    expect(search.search({ query: "series status" }).matched).toEqual(["metrics_series"])
+    expect(search.search({ query: "string" }).matched).toEqual(["format_string"])
+    expect(search.search({ query: "str" }).matched).toEqual([])
+    expect(search.search({ query: "statu" }).matched).toEqual([])
+  })
+
   it("reports already-loaded and visible tools on select: instead of saying no tools matched", () => {
     const search = makeToolSearch({
       catalog: [

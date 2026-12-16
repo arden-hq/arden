@@ -780,7 +780,7 @@ describe("OpenAI Responses provider", () => {
       content: [{ type: "input_text", text: "Static base prompt." }]
     })
     expect(input[1]?.role).toBe(ROLE.developer)
-    expect(JSON.stringify(input[1]?.content)).toContain("A tool call still running")
+    expect(JSON.stringify(input[1]?.content)).toContain("moves to the background")
     expect(input[2]).toEqual({
       type: "message",
       role: ROLE.developer,

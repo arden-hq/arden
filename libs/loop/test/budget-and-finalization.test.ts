@@ -2,8 +2,11 @@ import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
 
 import {
-  ToolExecutionError,
+  INVALID_ARGUMENTS_OUTCOME,
+  createTool,
+  createToolset,
   makeAgent,
+  type StandardSchemaV1,
   type ToolCallRequest,
   type ToolEntry,
   type ToolResult,
@@ -15,7 +18,7 @@ const response = (
   options: {
     content?: string | null
     finishReason?: "stop" | "tool_calls"
-    toolCalls?: ReadonlyArray<{ id: string; name: string }>
+    toolCalls?: ReadonlyArray<{ id: string; name: string; arguments?: string }>
     completionTokens?: number
   } = {}
 ) => ({
@@ -27,7 +30,7 @@ const response = (
     tool_calls: (options.toolCalls ?? []).map((call) => ({
       id: call.id,
       type: "function" as const,
-      function: { name: call.name, arguments: "{}" }
+      function: { name: call.name, arguments: call.arguments ?? "{}" }
     })),
     reasoning_content: null
   },
@@ -58,7 +61,7 @@ const toolset = (
   return { shape, calls }
 }
 
-describe("limits and no-progress stopping", () => {
+describe("limits and tool argument validation", () => {
   it("stops when maxToolCalls is reached", async () => {
     const model = scriptedProvider([
       [
@@ -81,59 +84,67 @@ describe("limits and no-progress stopping", () => {
     expect(tools.calls).toHaveLength(1)
   })
 
-  it("stops after N all-error non-retryable steps with NO_PROGRESS", async () => {
-    const model = scriptedProvider([
-      [response({ finishReason: "tool_calls", toolCalls: [{ id: "n1", name: "broken" }] })],
-      [response({ finishReason: "tool_calls", toolCalls: [{ id: "n2", name: "broken" }] })]
-    ])
-    const tools = toolset([tool("broken")], () => {
-      throw new ToolExecutionError("permanent", { retryable: false })
-    })
-    const agent = makeAgent(
-      { model: "test-model", maxNoProgressSteps: 2 },
-      {
-        provider: model.shape,
-        toolset: tools.shape
+  it("rejects null for non-nullable optional tool parameters without stripping", async () => {
+    const schema: StandardSchemaV1<unknown, { readonly note?: string }> = {
+      "~standard": {
+        version: 1,
+        vendor: "test",
+        validate: (value) => {
+          if (typeof value !== "object" || value === null || Array.isArray(value))
+            return { issues: [{ message: "Expected object" }] }
+          const note = "note" in value ? value.note : undefined
+          if (note !== undefined && typeof note !== "string")
+            return { issues: [{ path: ["note"], message: "Expected string" }] }
+          return { value: note === undefined ? {} : { note } }
+        }
       }
-    )
-    const result = await agent.run([{ role: ROLE.user, content: "go" }])
-    expect(result.stop_reason).toBe("no_progress")
-    expect(model.requests).toHaveLength(2)
+    }
+    let executed = false
+    const write = createTool({
+      name: "write_note",
+      description: "Write a note",
+      parameters: schema,
+      metadata: {},
+      execute: async () => {
+        executed = true
+        return "saved"
+      }
+    })
+    const tools = createToolset([write], {
+      toJsonSchema: () => ({ type: "object", properties: { note: { type: "string" } } })
+    })(undefined)
+    const result = await tools.execute({
+      name: "write_note",
+      args: { note: null },
+      toolCallId: "c1",
+      signal: new AbortController().signal,
+      messages: []
+    })
+    expect(executed).toBe(false)
+    expect(result.is_error).toBe(true)
+    expect(result.data).toEqual({ outcome: INVALID_ARGUMENTS_OUTCOME })
+    expect(result.content).toContain("note: Expected string")
   })
 
-  it.each([
-    {
-      label: "retryable errors",
-      steps: [[{ id: "r", name: "flaky" }], [{ id: "r2", name: "flaky" }]]
-    },
-    {
-      label: "a batch mixing a permanent error with a success",
-      steps: [
-        [
-          { id: "m1", name: "broken" },
-          { id: "m2", name: "fine" }
-        ],
-        [
-          { id: "m3", name: "broken" },
-          { id: "m4", name: "fine" }
-        ]
-      ]
-    }
-  ])("does not count $label as no progress", async ({ steps }) => {
+  it("reports malformed JSON tool arguments directly", async () => {
     const model = scriptedProvider([
-      ...steps.map((toolCalls) => [response({ finishReason: "tool_calls", toolCalls })]),
-      [response({ content: "recovered" })]
+      [
+        response({
+          finishReason: "tool_calls",
+          toolCalls: [{ id: "bad-json", name: "evidence", arguments: "{broken" }]
+        })
+      ],
+      [response({ content: "fixed" })]
     ])
-    const tools = toolset([tool("flaky"), tool("broken"), tool("fine")], (request) => {
-      if (request.name === "fine") return { content: "ok", preview: "ok" }
-      throw new ToolExecutionError("failed", { retryable: request.name === "flaky" })
-    })
+    const tools = toolset([tool("evidence")], () => ({ content: "ok", preview: "ok" }))
     const agent = makeAgent(
-      { model: "test-model", maxNoProgressSteps: 2 },
+      { model: "test-model" },
       { provider: model.shape, toolset: tools.shape }
     )
     const result = await agent.run([{ role: ROLE.user, content: "go" }])
     expect(result.stop_reason).toBe("end_turn")
-    expect(result.text).toBe("recovered")
+    expect(tools.calls).toHaveLength(0)
+    const toolMsg = result.messages.find((m) => m.role === ROLE.tool)
+    expect(toolMsg?.content).toMatch(/^Invalid JSON arguments: /)
   })
 })

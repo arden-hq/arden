@@ -87,22 +87,6 @@ export const splitToolArguments = (
   }
 }
 
-const EXPECTS_PROP = /(?:property name|property\s+name|expected ['"]?\})/i
-
-const malformedJsonMessage = (source: string, cause: unknown): string => {
-  const detail = errorMessage(cause)
-  const explicitPos = /position\s+(\d+)/i.exec(detail)?.[1]
-  let pos = 0
-  if (explicitPos !== undefined) pos = Number(explicitPos)
-  else if (/(?:unexpected\s+(?:eof|end)|unexpected end)/i.test(detail)) pos = source.length
-  else if (EXPECTS_PROP.test(detail))
-    pos = Math.max(0, Math.max(source.lastIndexOf(","), source.lastIndexOf("{")) + 1)
-  let reason = detail.replace(/\s+at position\s+\d+.*$/i, "")
-  if (EXPECTS_PROP.test(detail)) reason = "Expecting property name enclosed in double quotes"
-  else if (/(?:unexpected\s+(?:eof|end))/i.test(detail)) reason = "Expecting value"
-  return `Malformed JSON at character ${pos}: ${reason}. Retry the tool call with one valid JSON object matching its schema.`
-}
-
 export const parseToolCalls = (
   calls: ReadonlyArray<ToolCall>,
   displayTitleArg: ToolDisplayTitle | undefined
@@ -129,7 +113,10 @@ export const parseToolCalls = (
         toolCall,
         name: toolCall.function.name,
         args: {},
-        argumentError: { code: "invalid_tool_arguments", message: malformedJsonMessage(raw, cause) }
+        argumentError: {
+          code: "invalid_tool_arguments",
+          message: `Invalid JSON arguments: ${errorMessage(cause)}`
+        }
       }
     }
     if (!isRecord(decoded)) {

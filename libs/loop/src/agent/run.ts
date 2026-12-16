@@ -68,7 +68,6 @@ import {
   admitToolCalls,
   appendBudgetDenials,
   appendCancelledResults,
-  appendOutputLimitContinuation,
   applyCanonicalHistorySteps,
   applyModelRequestProjections,
   budgetDenialResult,
@@ -78,8 +77,6 @@ import {
   incompleteToolStep,
   invoke,
   loadDeferredCalls,
-  maxOutputLimitContinuations,
-  nextNoProgressCount,
   prepareProviderRequest,
   recoveredTerminalText,
   resolveModelCapabilities,
@@ -118,8 +115,6 @@ interface RunState {
   step: number
   toolCalls: number
   resultText: string
-  noProgressSteps: number
-  outputLimitContinuations: number
   usage: Usage
   toolTimeMs: number
   lastResponse: CompletionResponse | null
@@ -150,10 +145,6 @@ export interface Run extends ToolConcurrency {
 const toolCallLimitReached = (run: Run): boolean =>
   run.wiring.config.maxToolCalls !== undefined &&
   run.state.toolCalls >= run.wiring.config.maxToolCalls
-
-const noProgressLimitReached = (run: Run): boolean =>
-  run.wiring.config.maxNoProgressSteps > 0 &&
-  run.state.noProgressSteps >= run.wiring.config.maxNoProgressSteps
 
 const reserveToolCalls = (run: Run, count: number): boolean => {
   const limit = run.wiring.config.maxToolCalls
@@ -272,8 +263,6 @@ const makeRun = (
     step: 0,
     toolCalls: 0,
     resultText: "",
-    noProgressSteps: 0,
-    outputLimitContinuations: 0,
     usage: zeroUsage(),
     toolTimeMs: 0,
     lastResponse: null,
@@ -404,7 +393,8 @@ const prepare = async (run: Run, contextOverflow = false): Promise<StepView> => 
   const prepared = await prepareProviderRequest({
     provider: wiring.provider,
     request: projected,
-    entries
+    entries,
+    foregroundBudgetMs: config.foregroundBudgetMs
   })
   const metas = new Map(entries.map((entry) => [entry.meta.name, entry.meta]))
   const asyncMode =
@@ -761,8 +751,6 @@ const settleTextTurn = async (
       await finalizePaused(run, state.step, settled.paused)
       return true
     }
-    if (settled.completions.length > 0)
-      state.noProgressSteps = nextNoProgressCount(state.noProgressSteps, settled.completions)
     state.step += 1
     return false
   }
@@ -848,12 +836,7 @@ const runToolTurn = async (
     (c) => !state.streamedTools.ids.has(c.id) && !(refusal?.refusedRaw ?? []).includes(c)
   )
   if (refusal !== null && others.length === 0 && state.streamedTools.ids.size === 0) {
-    state.noProgressSteps += 1
     state.step += 1
-    if (noProgressLimitReached(run)) {
-      await finalize(run, state.resultText, StopReason.NO_PROGRESS, state.step)
-      return true
-    }
     await stepFinished(run)
     return false
   }
@@ -888,13 +871,6 @@ const runToolTurn = async (
     await finalize(run, terminal, StopReason.END_TURN, state.step)
     return true
   }
-  if (completions.length > 0)
-    state.noProgressSteps = nextNoProgressCount(state.noProgressSteps, completions)
-  if (noProgressLimitReached(run)) {
-    state.step += 1
-    await finalize(run, state.resultText, StopReason.NO_PROGRESS, state.step)
-    return true
-  }
   if (toolCallLimitReached(run)) {
     await finalize(run, state.resultText, StopReason.MAX_TOOL_CALLS, state.step)
     return true
@@ -907,12 +883,6 @@ const runToolTurn = async (
 const step = async (run: Run): Promise<boolean> => {
   const { wiring, state } = run
   const settled = await run.background.drain({ grace: true })
-  if (settled.completions.length > 0)
-    state.noProgressSteps = nextNoProgressCount(state.noProgressSteps, settled.completions)
-  if (noProgressLimitReached(run)) {
-    await finalize(run, state.resultText, StopReason.NO_PROGRESS, state.step)
-    return true
-  }
   if (settled.paused.length > 0) {
     await finalizePaused(run, state.step, settled.paused)
     return true
@@ -970,19 +940,11 @@ const step = async (run: Run): Promise<boolean> => {
     return true
   }
   if (response.finish_reason === FinishReason.LENGTH) {
-    if (run.output === undefined && state.outputLimitContinuations < maxOutputLimitContinuations) {
-      state.outputLimitContinuations += 1
-      appendOutputLimitContinuation(run.history, undispatched)
-      state.step += 1
-      await stepFinished(run)
-      return false
-    }
     if (rawCalls.length > 0)
       appendBudgetDenials(run.history, undispatched, StopReason.MAX_OUTPUT_LENGTH)
     await finalize(run, turn.finalText, StopReason.MAX_OUTPUT_LENGTH, state.step)
     return true
   }
-  state.outputLimitContinuations = 0
   if (rawCalls.length === 0 && response.continuation === true && !run.background.pending) {
     state.step += 1
     return false
