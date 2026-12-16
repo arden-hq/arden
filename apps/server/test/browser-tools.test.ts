@@ -624,9 +624,7 @@ describe("browser tools single-IPC after and native browser_steps", () => {
       ? []
       : String(contractExit.cause)
           .split("\n")
-          .filter(
-            (line) => line.startsWith("browser_") || line.startsWith("INPUT_SOURCES.browser_")
-          )
+          .filter((line) => line.startsWith("browser_"))
     expect(browserProblems).toEqual([])
     expect(OUTPUT_SHAPES["browser_steps"]).toContain("completed_steps")
   })

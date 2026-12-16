@@ -75,14 +75,11 @@ In `apps/server/src/tools/registry-profile.ts`, import it and add it to `builtin
 (`import { answerBlockTools, artifactTools, chatFilesTools } from "./artifacts.js"`, then
 `artifactTools,`).
 
-## 3. Catalog and words
+## 3. Words
 
-- `apps/server/src/tools/tool-catalog.ts`: for each parameter that takes an id
-  or link, add an `INPUT_SOURCES` row: the parameter, then the tools that hand it out.
 - `libs/protocol/src/views/tool-words.ts`: the verb the app shows, starting with a word from `VERB_FORMS` in that file (typecheck refuses any other).
 
 ```ts
-  artifact_delete: inputs(["refs", "artifact_save", "browser_screenshot", "exec_command"]),
   artifact_delete: { verb: "Deleted an artifact", icon: "dot", many: "Deleted artifacts" },
 ```
 
