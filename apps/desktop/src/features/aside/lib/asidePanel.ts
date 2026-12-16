@@ -1,6 +1,5 @@
 import { isRecord } from "@arden-hq/std/json";
 
-type AsideAudioMode = "mic" | "both";
 type AsideListenPhase = "off" | "listening" | "stopped";
 type AsideAnchorEdge = "top" | "bottom";
 
@@ -56,7 +55,6 @@ type AsideSurface =
 
 export interface AsidePanelState {
   readonly listen: AsideListenPhase;
-  readonly mode: AsideAudioMode;
   readonly muted: boolean;
   readonly edge: AsideAnchorEdge;
   readonly manualSize: boolean;
@@ -78,7 +76,6 @@ export type AsidePanelEvent =
       readonly screen: AsideScreenAttachment | undefined;
       readonly screenAvailable?: boolean;
       readonly listen?: AsideListenPhase;
-      readonly mode?: AsideAudioMode;
     }
   | { readonly type: "screen-ready"; readonly screen: AsideScreenAttachment | undefined }
   | { readonly type: "toggle-screen" }
@@ -93,8 +90,8 @@ export type AsidePanelEvent =
   | { readonly type: "answer-delta"; readonly delta: string }
   | { readonly type: "answer"; readonly answer: AsideAnswerData }
   | { readonly type: "clear-answer" }
-  | { readonly type: "listen-started"; readonly mode: AsideAudioMode }
-  | { readonly type: "listen-resumed"; readonly mode: AsideAudioMode }
+  | { readonly type: "listen-started" }
+  | { readonly type: "listen-resumed" }
   | { readonly type: "listen-stopped"; readonly lines: number; readonly durationSec: number }
   | { readonly type: "listen-finished" }
   | { readonly type: "error"; readonly id: string; readonly message: string }
@@ -119,7 +116,6 @@ const EMPTY_MAIN: AsideMainSurface = {
 
 export const ASIDE_PANEL_START: AsidePanelState = {
   listen: "off",
-  mode: "both",
   muted: false,
   edge: "bottom",
   manualSize: false,
@@ -216,7 +212,6 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
         ...state,
         ...(fresh ? { turns: [], ardenUnread: false } : {}),
         listen,
-        mode: event.mode ?? state.mode,
         errorId: undefined,
         surface: {
           ...prev,
@@ -450,7 +445,6 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
       return {
         ...state,
         listen: "listening",
-        mode: event.mode,
         muted: false,
         listenIncludeScreen: false,
         activeTab: "transcript",
@@ -468,7 +462,6 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
       return {
         ...state,
         listen: "listening",
-        mode: event.mode,
         muted: false,
         wellOpen: true,
         errorId: undefined,
@@ -624,15 +617,12 @@ export function parseAsideHostEvent(
         rawListen === "off" || rawListen === "listening" || rawListen === "stopped"
           ? rawListen
           : undefined;
-      const rawMode = value["mode"];
-      const mode = rawMode === "mic" || rawMode === "both" ? rawMode : undefined;
       const screenAvailable = value["screenAvailable"] === true ? true : undefined;
       return {
         type: "tap",
         screen: parseScreen(value["screen"]),
         ...(screenAvailable === undefined ? {} : { screenAvailable }),
-        ...(listen === undefined ? {} : { listen }),
-        ...(mode === undefined ? {} : { mode })
+        ...(listen === undefined ? {} : { listen })
       };
     }
     case "screen-ready":
@@ -663,14 +653,10 @@ export function parseAsideHostEvent(
       const answer = parseAsideAnswer(value["result"]);
       return answer === undefined ? undefined : { type: "answer", answer };
     }
-    case "listen-started": {
-      const mode = value["mode"] === "both" ? "both" : "mic";
-      return { type: "listen-started", mode };
-    }
-    case "listen-resumed": {
-      const mode = value["mode"] === "both" ? "both" : "mic";
-      return { type: "listen-resumed", mode };
-    }
+    case "listen-started":
+      return { type: "listen-started" };
+    case "listen-resumed":
+      return { type: "listen-resumed" };
     case "listen-stopped": {
       const stop = isRecord(value["stop"]) ? value["stop"] : undefined;
       const lines = typeof stop?.["lines"] === "number" ? stop["lines"] : 0;

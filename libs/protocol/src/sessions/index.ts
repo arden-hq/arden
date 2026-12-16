@@ -16,7 +16,6 @@ import {
   CreateSessionRequestSchema,
   CreateSessionResponseSchema,
   FindQueryTextSchema,
-  MoveSessionToSpaceResponseSchema,
   RenameSessionResponseSchema,
   RevertSessionResponseSchema,
   SessionExportResponseSchema,
@@ -25,7 +24,6 @@ import {
   UpdateSessionModelResponseSchema,
   UpdateSessionServiceTierRequestSchema,
   UpdateSessionServiceTierResponseSchema,
-  MoveSessionToSpaceRequestSchema,
   RenameSessionRequestSchema,
   RevertSessionRequestSchema,
   SESSION_LIST_FILTER,
@@ -43,7 +41,6 @@ import {
   type SessionListFilter,
   type SessionListPage,
   type SessionServiceTier,
-  type SessionSpace,
   type SessionTarget,
   type SessionTriageAction
 } from "./schema.js"
@@ -69,7 +66,6 @@ export const sessionDecoders = {
     "Invalid reset-session-context response"
   ),
   revertResponse: decoderFor(RevertSessionResponseSchema, "Invalid revert-session response"),
-  moveResponse: decoderFor(MoveSessionToSpaceResponseSchema, "Invalid move-session response"),
   lifecycleResponse: decoderFor(
     SessionLifecycleResponseSchema,
     "Invalid session-lifecycle response"
@@ -103,10 +99,6 @@ const triageActionRequest = strictEncoderFor(
   SessionTriageActionRequestSchema,
   "Invalid session-triage action request"
 )
-const moveRequest = strictEncoderFor(
-  MoveSessionToSpaceRequestSchema,
-  "Invalid move-session request"
-)
 
 export const sessionRequests = {
   create: strictEncoderFor(CreateSessionRequestSchema, "Invalid create-session request"),
@@ -118,7 +110,6 @@ export const sessionRequests = {
   clear: (target: SessionTarget): string => clearRequest({ target }),
   resetContext: (target: SessionTarget): string => resetContextRequest({ target }),
   revert: strictEncoderFor(RevertSessionRequestSchema, "Invalid revert-session request"),
-  moveToSpace: (space: SessionSpace): string => moveRequest({ space }),
   triageAction: (action: SessionTriageAction): string => triageActionRequest({ action })
 } as const
 
@@ -212,7 +203,6 @@ export const sessionRoutes = {
   branch: sessionRoute("/branch", "Invalid session-branch route"),
   model: sessionRoute("/model", "Invalid session-model route"),
   serviceTier: sessionRoute("/service-tier", "Invalid session-service-tier route"),
-  moveToSpace: sessionRoute("/space", "Invalid move-session route"),
   export: (sessionId: string, format: SessionExportFormat): string =>
     exportRoute({ sessionId, format }),
   restore: sessionRoute("/restore", "Invalid session-restore route"),

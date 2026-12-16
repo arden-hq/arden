@@ -17,7 +17,6 @@ import {
 import type { PersistenceDeps } from "./deps.js"
 import { JOB_PURPOSE } from "../job-classification.js"
 import { JOB_SUBJECT_KIND, taskJobId } from "../space-job-id.js"
-import { RecordedHistoryError } from "../history.js"
 import { STORE_REASON } from "../errors.js"
 import { TaskDirectionChanged } from "../work/task-direction.js"
 import { assertRunTaskAuthority } from "./run-authority.js"
@@ -54,7 +53,6 @@ import {
   verifyTaskCompletion
 } from "./work-page.js"
 import { makeWorkQuestionSql } from "./work-questions.js"
-import { readRecordedHistory } from "./recorded-history.js"
 import { readWorkOwner } from "./automation-rows.js"
 import { spaceChoices } from "../spaces/store.js"
 import {
@@ -615,20 +613,6 @@ export const makeWorkStore = ({
   const get: WorkStore["Service"]["get"] = (address) => readTask(sql, page, address)
 
   return WorkStore.of({
-    history: (input) =>
-      writer
-        .snapshot(readRecordedHistory(reader, "task", input))
-        .pipe(
-          Effect.mapError((cause) =>
-            cause instanceof WorkStoreError
-              ? cause
-              : workError(
-                  cause instanceof RecordedHistoryError ? cause.reason : "storage",
-                  "Could not read Task history",
-                  cause
-                )
-          )
-        ),
     ...makeTaskContextReads({ writer }),
     execution: makeWorkExecution(sql),
     ...makeWorkVisibility({ writer }),

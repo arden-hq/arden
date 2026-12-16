@@ -33,8 +33,7 @@ export const onboardingRefusal = Effect.fn("Onboarding.refusal")(function* (
 ) {
   const row = (yield* sql<{ readonly eligible: number; readonly busy: number }>`
     SELECT ${userChatSql("session")} AND session.parent_session_id IS NULL
-        AND session.space_id = ${mainSpaceIdSql(sql)}
-        AND json_type(session.metadata, '$.capture') IS NULL AS eligible,
+        AND session.space_id = ${mainSpaceIdSql(sql)} AS eligible,
       ${chatHasActiveWork(sql, sql`session`)} AS busy
     FROM sessions AS session WHERE session.session_id = ${sessionId}`)[0]
   if (row?.eligible !== 1) return "Getting started runs only in an ordinary chat in the Main Space"
@@ -92,7 +91,7 @@ const SessionCreateRowSchema = Schema.Struct({
   message_count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   space_id: Schema.NullOr(Schema.String),
   chat_model: Schema.NullOr(Schema.String),
-  origin: Schema.NullOr(Schema.Literals(["capture", "onboarding", "aside"]))
+  origin: Schema.NullOr(Schema.Literals(["onboarding", "aside"]))
 })
 
 type SessionCreateRow = (typeof SessionCreateRowSchema)["Encoded"]

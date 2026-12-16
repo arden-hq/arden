@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Effect, Schema, SchemaTransformation } from "effect"
 import { LINK } from "../common/links.js"
 import { ServiceTierSchema, type ServiceTier } from "../models/schema.js"
 import {
@@ -24,7 +24,6 @@ export const SESSION_MODEL = { inherited: "inherited", pinned: "pinned" } as con
 export const SESSION_SERVICE_TIER = { inherited: "inherited", pinned: "pinned" } as const
 export const SESSION_ORIGIN = {
   ordinary: "ordinary",
-  capture: "capture",
   onboarding: "onboarding",
   aside: "aside"
 } as const
@@ -88,7 +87,20 @@ export const SessionNameInputSchema = sessionNameSchema(InputTextSchema)
 export const SessionSpaceInputSchema = sessionSpaceSchema(Schema.NonEmptyString)
 export const SessionChatModelInputSchema = sessionChatModelSchema(InputTextSchema)
 
-export const SessionOriginSchema = Schema.Literals(Object.values(SESSION_ORIGIN))
+const StoredSessionOriginSchema = Schema.Literals([
+  ...Object.values(SESSION_ORIGIN),
+  "capture"
+] as const)
+
+export const SessionOriginSchema = StoredSessionOriginSchema.pipe(
+  Schema.decodeTo(
+    Schema.Literals(Object.values(SESSION_ORIGIN)),
+    SchemaTransformation.transform({
+      decode: (origin) => (origin === "capture" ? SESSION_ORIGIN.ordinary : origin),
+      encode: (origin) => origin
+    })
+  )
+)
 
 export const ParentMessageSchema = Schema.Union([
   tagged(PARENT_MESSAGE.whole),

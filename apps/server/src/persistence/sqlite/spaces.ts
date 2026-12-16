@@ -45,7 +45,6 @@ import { taskJobId } from "../space-job-id.js"
 import { nextId, type PersistenceDeps } from "./deps.js"
 import { mintFreeRef, REF_OWNER } from "./ref-mint.js"
 import { pauseForArchivedSpace } from "./automation-auto-pause.js"
-import { recordedHistoryReader } from "./recorded-history.js"
 import { runMayActSql } from "./run-liveness.js"
 import { storedMark, type StoredMarkLook } from "../spaces/mark.js"
 import { preserveOrMap, requireNonEmpty } from "./store-helpers.js"
@@ -217,7 +216,6 @@ export const makeSpaceStore = ({
   })
 
   return SpaceStore.of({
-    history: recordedHistoryReader({ writer, reader }, "space"),
     list,
     listArchived,
     detail,

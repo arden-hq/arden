@@ -91,7 +91,6 @@ const ripgrepOutput = path.join(outputDirectory, "bin", "rg");
 await mkdir(path.dirname(ripgrepOutput), { recursive: true });
 await copyFile(rgPath, ripgrepOutput);
 await chmod(ripgrepOutput, 0o755);
-await run("node", [path.join(desktopRoot, "scripts", "stage-llama.mjs")]);
 await run("node", [path.join(desktopRoot, "scripts", "stage-google-oauth.mjs")]);
 await run("node", [path.join(desktopRoot, "scripts", "stage-slack-oauth.mjs")]);
 await run("node", [path.join(desktopRoot, "scripts", "stage-github-oauth.mjs")]);

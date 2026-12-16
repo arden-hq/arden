@@ -65,8 +65,8 @@ it("a chat made, moved or branched with no Space lands in Main and sees every Sp
       const work = yield* spaces.create({ name: "Work", instructions: { kind: "unwritten" } })
 
       const loose = yield* sessions.create({ name: "Loose" })
-      const capture = yield* sessions.create({ origin: "capture" })
-      expect([loose.spaceId, capture.spaceId]).toEqual([main.space_id, main.space_id])
+      const aside = yield* sessions.create({ origin: "aside" })
+      expect([loose.spaceId, aside.spaceId]).toEqual([main.space_id, main.space_id])
 
       const filed = yield* sessions.create({ name: "Filed", spaceId: work.space_id })
       expect(yield* sessions.moveToSpace(filed.sessionId, undefined)).toBe(main.space_id)
@@ -98,7 +98,7 @@ it("a chat made, moved or branched with no Space lands in Main and sees every Sp
         scope: "primary"
       })
       expect(listed.map((entry) => entry.sessionId).toSorted()).toEqual(
-        [loose.sessionId, capture.sessionId, filed.sessionId, kept?.sessionId].toSorted()
+        [loose.sessionId, aside.sessionId, filed.sessionId, kept?.sessionId].toSorted()
       )
     })
   )

@@ -25,8 +25,7 @@ export const todoReminderDue = (messages: ReadonlyArray<ChatMessage>): boolean =
 }
 
 export const renderTodoReminder = (todo: EffectiveSessionTodoResponse): string | undefined => {
-  if (todo.kind === SESSION_TODO.none || todo.edited || !todo.items.some(isOpenTodo))
-    return undefined
+  if (todo.kind === SESSION_TODO.none || !todo.items.some(isOpenTodo)) return undefined
   return [
     "Your todo list in this chat still has open items. Keep it current with todo_update: mark items completed as you finish them, or cancelled with a reason. Do not mention this reminder.",
     ...todo.items.map(

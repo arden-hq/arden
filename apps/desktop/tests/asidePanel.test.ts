@@ -56,7 +56,7 @@ describe("Aside panel reducer", () => {
   });
 
   it("defaults listening to audio-only and preserves screen toggle across reopen and Stop -> Resume", () => {
-    const s1 = asidePanelReducer(ASIDE_PANEL_START, { type: "listen-started", mode: "both" });
+    const s1 = asidePanelReducer(ASIDE_PANEL_START, { type: "listen-started" });
     expect(s1.listen).toBe("listening");
     expect(s1.wellOpen).toBe(true);
     expect(s1.activeTab).toBe("transcript");
@@ -77,7 +77,7 @@ describe("Aside panel reducer", () => {
       lines: 5,
       durationSec: 40
     });
-    const sResumed = asidePanelReducer(sPaused, { type: "listen-resumed", mode: "both" });
+    const sResumed = asidePanelReducer(sPaused, { type: "listen-resumed" });
     if (sResumed.surface.kind === "main") expect(sResumed.surface.includeScreen).toBe(true);
 
     const sOffAgain = asidePanelReducer(sResumed, { type: "toggle-screen" });
@@ -86,7 +86,7 @@ describe("Aside panel reducer", () => {
       lines: 6,
       durationSec: 50
     });
-    const sResumed2 = asidePanelReducer(sPaused2, { type: "listen-resumed", mode: "both" });
+    const sResumed2 = asidePanelReducer(sPaused2, { type: "listen-resumed" });
     if (sResumed2.surface.kind === "main") expect(sResumed2.surface.includeScreen).toBe(false);
 
     const sMuted = asidePanelReducer(s1, { type: "muted", muted: true });
@@ -177,7 +177,7 @@ describe("Aside panel reducer", () => {
   });
 
   it("switches tabs, toggles the well, and flags unread replies while listening", () => {
-    const s1 = asidePanelReducer(ASIDE_PANEL_START, { type: "listen-started", mode: "both" });
+    const s1 = asidePanelReducer(ASIDE_PANEL_START, { type: "listen-started" });
     const s2 = asidePanelReducer(s1, { type: "toggle-well" });
     expect(s2.wellOpen).toBe(false);
     const s3 = asidePanelReducer(s2, { type: "select-tab", tab: "arden" });

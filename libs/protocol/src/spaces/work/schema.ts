@@ -568,7 +568,6 @@ const SpaceTaskRunSchema = Schema.Struct({
   run: TaskRunStateSchema
 })
 
-export const MoveTaskToChatInputSchema = Schema.Struct({ session_id: NonEmptyStringSchema })
 export const AcknowledgeTaskResultInputSchema = Schema.Struct({ result_key: NonEmptyStringSchema })
 export const StopSpaceTaskInputSchema = Schema.Struct({ expected_updated_at: WorkTimestampSchema })
 

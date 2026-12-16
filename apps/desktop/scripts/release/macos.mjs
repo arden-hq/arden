@@ -9,7 +9,6 @@ import { pathToFileURL } from "node:url";
 import { parseJson, readJsonFile } from "../../../../tooling/json-edge.mjs";
 import {
   KEYCHAIN_ACCESS_GROUP,
-  RELEASE_FILE_NAME,
   NOTARY_AUTH_KIND,
   bucket,
   builderYaml,
@@ -106,16 +105,9 @@ export async function archiveSource({ ref, destination, sourceRepository = repos
 
 async function verifyLooseSignatures(app) {
   const resources = path.join(app, "Contents", "Resources");
-  const llama = (await readdir(path.join(resources, "server", "llama"))).filter(
-    (name) => name !== RELEASE_FILE_NAME.license
-  );
-  if (!llama.includes("llama-server")) throw new Error("Packaged app has no llama-server");
   const native = await readdir(path.join(resources, "native"));
   if (!native.includes("arden-apple")) throw new Error("Packaged app has no arden-apple");
-  const files = [
-    ...llama.map((name) => path.join(resources, "server", "llama", name)),
-    ...native.map((name) => path.join(resources, "native", name))
-  ];
+  const files = native.map((name) => path.join(resources, "native", name));
   for (const file of files) {
     const signature = spawnSync("codesign", ["-dv", "--verbose=4", file], { encoding: "utf8" });
     const lines = signature.stderr.split("\n");

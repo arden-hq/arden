@@ -40,7 +40,6 @@ import {
 } from "../transcript/model.js"
 import { keyMessageJson } from "./chat-transcript.js"
 import { mutationOperationId, readMutationReceipt } from "../tools/mutation-receipt.js"
-import { readCapture } from "../sessions/capture.js"
 import { sessionBlockingWorkPredicate } from "./session-archive.js"
 import { sessionForkOriginFromMetadata } from "../sessions/fork-origin.js"
 
@@ -486,10 +485,6 @@ export const makeSessionQueries = ({
         .pipe(Effect.mapError(mapQuery("tool_evidence", "Could not read durable tool evidence"))),
     load,
     loadHeaderSnapshot,
-    loadCapture: (sessionId) =>
-      loadHeaderSnapshot(sessionId).pipe(
-        Effect.map((snap) => (snap === null ? undefined : readCapture(snap.metadata)))
-      ),
     loadHistoryHeader: (sessionId) =>
       loadHeaderSnapshot(sessionId).pipe(Effect.map((snap) => snap?.header ?? null)),
     sessionIdForRef: Effect.fn("SqliteSessionQueries.sessionIdForRef")(function* (

@@ -26,7 +26,6 @@ import {
   type RunMemorySource
 } from "@arden-hq/protocol/runs"
 import { skillMentions } from "@arden-hq/protocol/skills"
-import { SPACE_KIND } from "@arden-hq/protocol/spaces"
 import { CONTRACT_LINE } from "@arden-hq/protocol/spaces/work"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { byteLength, clipLine } from "@arden-hq/std/text"
@@ -49,7 +48,6 @@ import { sessionLineage } from "../persistence/sessions/lineage.js"
 import type { SessionQueries } from "../persistence/sessions/queries.js"
 import type { SavedScriptStore, SavedScriptSummary } from "../persistence/scripts/saved-store.js"
 import type { SpaceStore } from "../persistence/spaces/store.js"
-import type { TodoStore } from "../persistence/todos/store.js"
 import { latestHumanText } from "../persistence/transcript/content.js"
 import {
   isPrivateTextEnvelope,
@@ -96,14 +94,13 @@ import {
   type SpacePageInput,
   type SpaceView
 } from "./space-render.js"
-import { renderCaptureSpaces, SPECIAL_CHAT_KIND } from "./special-chat.js"
+import { SPECIAL_CHAT_KIND } from "./special-chat.js"
 import {
   renderAgentFamilyContext,
   renderChatTaskContext,
   renderExecutionContext,
   renderForkOriginContext,
-  renderResearchAgentContext,
-  renderTodoOverrideContext
+  renderResearchAgentContext
 } from "./system-context.js"
 
 export interface TurnContextServices {
@@ -113,7 +110,6 @@ export interface TurnContextServices {
   readonly runs: RunQueries["Service"]
   readonly skills: SkillCatalog["Service"]
   readonly memory: Memory["Service"]
-  readonly todos: TodoStore["Service"]
   readonly spaces: SpaceStore["Service"]
   readonly work: WorkStore["Service"]
   readonly wiki: Wiki["Service"]
@@ -268,7 +264,6 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
       lineage: sessionLineage(services.sessions, input.sessionId),
       directChildren: services.sessions.listDirectAgentChildren(input.sessionId),
       chatTask: services.work.chatTask(input.sessionId),
-      todo: services.todos.getOverride(input.sessionId),
       spaceInstructions:
         space === undefined && !isAside
           ? spaceInstructionsContext({
@@ -287,19 +282,6 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
       answerBlocks:
         origin.source === SESSION_ORIGIN_SOURCE.personal && !isAside
           ? answerBlockNote(services.answerBlocks, input)
-          : Effect.succeed(undefined),
-      captureSpaces:
-        origin.source === SESSION_ORIGIN_SOURCE.personal &&
-        origin.special?.kind === SPECIAL_CHAT_KIND.capture
-          ? services.spaces.list().pipe(
-              Effect.map((spaces) =>
-                renderCaptureSpaces({
-                  spaces,
-                  chatInMain: origin.header?.spaceKind === SPACE_KIND.main
-                })
-              ),
-              warnUndefined("Capture Space list failed")
-            )
           : Effect.succeed(undefined),
       access:
         authority.actor.kind !== ACTOR.automation &&
@@ -431,7 +413,6 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
       ...contractSections.lines,
       ...textSection("Task in this chat", renderChatTaskContext(context.chatTask)),
       ...contractSections.progress,
-      ...textSection("Todo override", renderTodoOverrideContext(context.todo)),
       ...textSection(
         "Current Task continuation",
         origin.source !== SESSION_ORIGIN_SOURCE.scheduledTask && context.task !== undefined
@@ -471,7 +452,6 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
         "Special chat",
         origin.source === SESSION_ORIGIN_SOURCE.personal ? origin.special?.context : undefined
       ),
-      ...textSection("Capture Spaces", context.captureSpaces),
       ...textSection("Connected readable sources", connectedReadableSources)
     ],
     endNote: undefined

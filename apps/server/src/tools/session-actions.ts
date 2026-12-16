@@ -24,7 +24,6 @@ import type { Refusal } from "../execution/refusal.js"
 import { recordApplied, type CallEffects } from "../execution/tool-effect.js"
 import { memoryHref } from "../lib/memory-link.js"
 import { AutomationCatalog } from "../persistence/automations/catalog.js"
-import { handedCapture, readCapture } from "../persistence/sessions/capture.js"
 import { SessionLifecycleEvents } from "../persistence/sessions/events.js"
 import type { SessionHistoryHeader } from "../persistence/sessions/model.js"
 import { SessionQueries, type SessionQueryFailure } from "../persistence/sessions/queries.js"
@@ -409,15 +408,14 @@ const resolveSession = async (
 const otherSpaceCard = async (
   services: SessionActionToolServices,
   ctx: ToolContext<ServerRunContext>,
-  tool: "session_send_message" | "forward_message",
+  tool: "session_send_message",
   sessionRef: string,
-  handed: boolean,
   card: (target: { readonly name: string; readonly space: string }) => {
     readonly preview: string
     readonly presentation: Omit<ApprovalPresentationDraft, "fields">
   }
 ): Promise<ServerApprovalPrompt | undefined> => {
-  const access = { run: ctx.run, tool, verb: "message", handed } as const
+  const access = { run: ctx.run, tool, verb: "message", handed: false } as const
   const { session, otherSpace } = await reachSession(services, access, sessionRef, ctx.signal)
   if (!otherSpace) return undefined
   const reach = crossSpace(access, false)
@@ -441,16 +439,15 @@ const otherSpaceCard = async (
 const deliverToSession = async (
   services: SessionActionToolServices,
   ctx: ToolContext<ServerRunContext>,
-  tool: "session_send_message" | "forward_message",
+  tool: "session_send_message",
   sessionRef: string,
-  handed: boolean,
   request: (
     target: SessionListEntry
   ) => Omit<Parameters<ServerRunContext["sendMessage"]>[0], "sessionId">
 ): Promise<{ readonly target: SessionListEntry; readonly receipt: SentReceipt }> => {
   const target = await resolveSession(
     services,
-    { run: ctx.run, tool, verb: "message", handed, approval: ctx.approval },
+    { run: ctx.run, tool, verb: "message", handed: false, approval: ctx.approval },
     sessionRef,
     ctx.signal
   )
@@ -509,7 +506,7 @@ export const makeSessionActionTools = (
       })
     }),
     approvalRequirement: (input, ctx) =>
-      otherSpaceCard(services, ctx, "session_send_message", input.session_ref, false, (target) => ({
+      otherSpaceCard(services, ctx, "session_send_message", input.session_ref, (target) => ({
         preview: `Send a message to ${target.name} on another Space`,
         presentation: {
           title: "Send this message to a chat on another Space?",
@@ -525,7 +522,7 @@ export const makeSessionActionTools = (
         throw toolFault("This chat's identity is unavailable", "Session unavailable")
       const { target, receipt } = await recordApplied(
         effects,
-        deliverToSession(services, ctx, "session_send_message", input.session_ref, false, (to) =>
+        deliverToSession(services, ctx, "session_send_message", input.session_ref, (to) =>
           chatHandoff({
             source,
             targetRef: to.publicRef,
@@ -541,90 +538,6 @@ export const makeSessionActionTools = (
         result: `Delivered to ${name} (${input.session_ref}). The reply appears in that Session.`,
         preview: `Sent to ${name}`,
         data: { session_ref: input.session_ref, status: receipt.status, source_refs: [ref] },
-        host: { source_refs: [ref], ...appliedReceipt(ctx, chatTarget(target, name)) }
-      }
-    }
-  }),
-  defineServerTool({
-    name: "forward_message",
-    summary: "Forwards what you handed over into the chat it belongs to.",
-    discovery: { group: "sessions" },
-    description:
-      "Forward this chat's first message, unchanged, into the chat it belongs to, by exact session_ref from session_list: a capture the user handed over (screenshot and note) arrives there as the user's own message, and that chat answers it; this chat closes once your answer ends. Only in a chat made to route what the user handed over; the chat may be on any Space.",
-    parameters: params({
-      session_ref: SessionRefSchema.annotate({
-        description: "Exact session_ref of the chat this capture belongs to, from session_list."
-      })
-    }),
-    metadata: sessionWriteMeta({
-      display_name: "Forward Message",
-      approval_preview: "Forward the user's message into another chat.",
-      destructive: false,
-      default_approval: "approve",
-      requirement: "boundary"
-    }),
-    approvalRequirement: async (input, ctx) => {
-      const capture = await runQuery(services.queries.loadCapture(ctx.run.sessionId), ctx.signal)
-      return otherSpaceCard(
-        services,
-        ctx,
-        "forward_message",
-        input.session_ref,
-        capture !== undefined && capture.forwarded === undefined,
-        (target) => ({
-          preview: `Forward this to ${target.name} on another Space`,
-          presentation: {
-            title: "Forward this to a chat on another Space?",
-            approve_label: "Forward"
-          }
-        })
-      )
-    },
-    execute: async (input, ctx, effects) => {
-      const current = await runQuery(services.queries.load(ctx.run.sessionId), ctx.signal)
-      const capture = current === null ? undefined : readCapture(current.metadata)
-      const handed = current === null ? undefined : handedCapture(current.messages)
-      if (capture === undefined || handed === undefined || handed.images.length === 0)
-        throw toolRefusal(
-          "forward_message works only in a chat made to route what the user handed over",
-          "Nothing to forward"
-        )
-      const clientId = `capture:${ctx.run.sessionId}`
-      const { target } = await recordApplied(
-        effects,
-        deliverToSession(
-          services,
-          ctx,
-          "forward_message",
-          input.session_ref,
-          capture.forwarded === undefined,
-          () => ({ clientId, message: handed.note, images: handed.images })
-        )
-      )
-      const name = sessionName(target.name, input.session_ref)
-      const forwarded = {
-        session_id: target.sessionId,
-        session_ref: input.session_ref,
-        name,
-        client_id: clientId
-      }
-      await applyStore(
-        effects,
-        services.store.saveCaptureForward(ctx.run.sessionId, forwarded),
-        ctx.signal
-      )
-      await runStore(
-        services.store.archiveWhenIdle(ctx.run.sessionId, {
-          runId: ctx.run.runId,
-          toolCallId: ctx.toolCallId
-        }),
-        ctx.signal
-      )
-      const ref = sourceRef(input.session_ref, target.name)
-      return {
-        result: `Forwarded into ${name} (${input.session_ref}); that chat answers it. End with one sentence for the user: what it is and that it went to ${name}.`,
-        preview: `Forwarded to ${name}`,
-        data: { forwarded, source_refs: [ref] },
         host: { source_refs: [ref], ...appliedReceipt(ctx, chatTarget(target, name)) }
       }
     }

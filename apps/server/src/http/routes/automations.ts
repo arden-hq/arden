@@ -1,4 +1,3 @@
-import { RecordedHistoryPageSchema } from "@arden-hq/protocol/effect/history"
 import {
   AutomationEventCatalogSchema,
   AutomationListSchema,
@@ -23,7 +22,6 @@ import { StructuredCompletion } from "../../models/structured-completion.js"
 import { AutomationCatalog, type PromptWriter } from "../../persistence/automations/catalog.js"
 import { AutomationId } from "../../persistence/automations/model.js"
 import { SignalSwitchStore } from "../../persistence/connections/switches.js"
-import { RecordedHistoryHttpQuerySchema } from "../../persistence/history.js"
 import { ChatEventStore } from "../../persistence/events/store.js"
 import {
   SESSION_LIFECYCLE_STREAM_ID,
@@ -92,15 +90,6 @@ export const automationRoutes = defineRoutes(
     return { openEvents, google, mcp, signals, switches, store, runtime, describe }
   }),
   (r) => [
-    r.get(
-      "/automations/:taskId/configuration-history",
-      {
-        success: RecordedHistoryPageSchema,
-        params: taskIdParam,
-        query: RecordedHistoryHttpQuerySchema
-      },
-      ({ params, query }, { store }) => store.history({ id: params.taskId, ...query })
-    ),
     r.get("/automations", { success: AutomationListSchema }, (_req, { store, runtime }) =>
       runtime.awaitReady.pipe(
         Effect.andThen(store.list()),

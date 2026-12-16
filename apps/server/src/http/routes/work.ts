@@ -1,4 +1,3 @@
-import { RecordedHistoryPageSchema } from "@arden-hq/protocol/effect/history"
 import {
   OwnerPresenceInputSchema,
   OwnerPresenceReceiptSchema,
@@ -11,10 +10,8 @@ import {
 import {
   AcknowledgeTaskResultInputSchema,
   CreateChatTaskInputSchema,
-  CreateLooseTaskInputSchema,
   CreateSpaceTaskAttachmentInputSchema,
   CreateSpaceTaskCommentInputSchema,
-  MoveTaskToChatInputSchema,
   NewTaskInputSchema,
   SpaceTaskAttachmentSchema,
   SpaceTaskCommentSchema,
@@ -27,7 +24,6 @@ import {
   WorkOkResponseSchema
 } from "@arden-hq/protocol/effect/spaces/work"
 import {
-  LOOSE_TASK_HOME,
   TASK_STATUS,
   WORK_PAGE_SCOPE,
   WORK_PAGE_START,
@@ -39,7 +35,6 @@ import { Effect, Schema } from "effect"
 import { HttpServerResponse } from "effect/unstable/http"
 import { ChatMessage } from "../../chat/message.js"
 import type { ChatMessageShape } from "../../chat/message-shape.js"
-import { RecordedHistoryHttpQuerySchema } from "../../persistence/history.js"
 import { OwnerPresenceStore } from "../../persistence/presence/store.js"
 import {
   storedResolveInput,
@@ -128,15 +123,6 @@ export const workRoutes = defineRoutes(
   Effect.all({ presence: OwnerPresenceStore, store: WorkStore, chat: ChatMessage }),
   (r) => [
     r.get(
-      "/spaces/work/:itemId/history",
-      {
-        success: RecordedHistoryPageSchema,
-        params: itemIdParam,
-        query: RecordedHistoryHttpQuerySchema
-      },
-      ({ params, query }, { store }) => store.history({ id: params.itemId, ...query })
-    ),
-    r.get(
       "/spaces/work/by-ref/:taskRef",
       { success: SpaceTaskSchema, params: { taskRef: Schema.NonEmptyString } },
       ({ params }, { store }) =>
@@ -146,14 +132,6 @@ export const workRoutes = defineRoutes(
       "/owner/presence",
       { success: OwnerPresenceReceiptSchema, payload: OwnerPresenceInputSchema },
       ({ payload }, { presence }) => presence.record(payload).pipe(Effect.as({ ok: true as const }))
-    ),
-    r.post(
-      "/spaces/work/:itemId/chat",
-      { success: WorkOkResponseSchema, params: itemIdParam, payload: MoveTaskToChatInputSchema },
-      ({ params, payload }, { store }) =>
-        store
-          .moveToChat({ itemId: params.itemId, sessionId: payload.session_id })
-          .pipe(Effect.as({ ok: true as const }))
     ),
     r.post(
       "/spaces/work/:itemId/result-read",
@@ -195,19 +173,6 @@ export const workRoutes = defineRoutes(
       ({ params, payload }, { store }) =>
         store
           .create({ kind: "space", spaceId: params.spaceId }, taskDraft(payload))
-          .pipe(Effect.map(publicTask))
-    ),
-    r.post(
-      "/spaces/work",
-      { success: SpaceTaskSchema, payload: CreateLooseTaskInputSchema },
-      ({ payload }, { store }) =>
-        store
-          .create(
-            payload.home.kind === LOOSE_TASK_HOME.chat
-              ? { kind: "chat", sessionId: payload.home.session_id }
-              : { kind: "none" },
-            taskDraft(payload)
-          )
           .pipe(Effect.map(publicTask))
     ),
     r.post(

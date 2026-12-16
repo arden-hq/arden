@@ -1,5 +1,4 @@
 import type { MutationOperationIdentity } from "../tools/mutation-receipt.js"
-import type { RecordedHistoryInput, RecordedHistoryPage, RecordedHistoryError } from "../history.js"
 import { storeErrorFields } from "../errors.js"
 import type { RuntimeRunStatus, SessionPresentation } from "@arden-hq/protocol"
 import type { ServiceTier } from "@arden-hq/protocol/models"
@@ -8,7 +7,6 @@ import { Context, Effect, Schema } from "effect"
 import type { StoredFork } from "./fork.js"
 import type { SessionForkOrigin } from "./fork-origin.js"
 import type { StoredTriage } from "./triage.js"
-import type { CaptureForward } from "./capture.js"
 
 export class SessionStoreError extends Schema.TaggedError<SessionStoreError>()(
   "SessionStoreError",
@@ -29,7 +27,6 @@ export class SessionStoreError extends Schema.TaggedError<SessionStoreError>()(
         "reset",
         "revert",
         "triage",
-        "capture",
         "onboarding"
       ],
       reasons: ["invalid", "not_found", "conflict", "storage"]
@@ -106,7 +103,7 @@ export interface SessionListEntry extends StoredSession {
     | { readonly sessionId: string; readonly sessionRef: string | null }
     | undefined
   readonly summary: string | undefined
-  readonly origin: "capture" | "onboarding" | "aside" | undefined
+  readonly origin: "onboarding" | "aside" | undefined
 }
 
 export const ARCHIVE_WHEN_IDLE = { kept: "kept", gone: "gone", automations: "automations" } as const
@@ -129,7 +126,7 @@ export interface ArchivedSessionEntry extends StoredSession {
 export interface NewSession {
   readonly name?: string | undefined
   readonly spaceId?: string | undefined
-  readonly origin?: "capture" | "onboarding" | "aside" | undefined
+  readonly origin?: "onboarding" | "aside" | undefined
   readonly parentSessionId?: string | undefined
   readonly commandLine?: true | undefined
 }
@@ -142,7 +139,7 @@ export interface CreatedSession {
   readonly messageCount: number
   readonly spaceId: string | undefined
   readonly chatModel: string | undefined
-  readonly origin: "capture" | "onboarding" | "aside" | undefined
+  readonly origin: "onboarding" | "aside" | undefined
 }
 
 export const OWN_CHAT_MOVE_WHEN = { now: "now", run_end: "run_end" } as const
@@ -183,9 +180,6 @@ export interface RevertedTurns {
 export class SessionStore extends Context.Service<
   SessionStore,
   {
-    readonly history: (
-      input: RecordedHistoryInput
-    ) => Effect.Effect<RecordedHistoryPage, RecordedHistoryError>
     readonly list: (
       query?: SessionListQuery
     ) => Effect.Effect<ReadonlyArray<SessionListEntry>, SessionStoreError>
@@ -236,10 +230,6 @@ export class SessionStore extends Context.Service<
     ) => Effect.Effect<OwnChatMove | undefined, SessionStoreError>
     readonly onboardingKickedOff: (sessionId: string) => Effect.Effect<boolean, SessionStoreError>
     readonly finishOnboarding: (sessionId: string) => Effect.Effect<boolean, SessionStoreError>
-    readonly saveCaptureForward: (
-      sessionId: string,
-      forwarded: CaptureForward
-    ) => Effect.Effect<boolean, SessionStoreError>
     readonly saveTriage: (
       sessionId: string,
       triage: StoredTriage

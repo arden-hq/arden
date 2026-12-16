@@ -45,7 +45,7 @@ Google is optional. Without a build client, the build writes an empty client and
 | `src/design/`, `src/styles.css` | Tokens and shared styles |
 | `src/api/`, `src/stores/`, `src/session-sync/`, `src/lib/` | Server calls, state, session sync, helpers |
 | `contracts/` | Lint rules that hold the layout and UI rules |
-| `native/` | Swift helpers (speech, hand capture, notifications) |
+| `native/` | Swift helpers (speech, notifications) |
 
 ## Developer menu
 

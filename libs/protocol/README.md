@@ -20,7 +20,7 @@ Each domain folder in `src/` has the same shape:
 - `<domain>Decoders` decodes a response. A bad response throws `ProtocolError`.
 - `schema.ts` holds the Effect schemas. `index.ts` holds the plain decoders, routes and types.
 
-Domains are `chat`, `sessions`, `runs`, `models`, `config`, `context`, `permissions`, `tools`, `skills`, `wiki`, `spaces`, `automations`, `inbox`, `google`, `mcp`, `storage`, `health`, `notifications`, `mobile`, `relay`, `local-models` and more. Read `src/<domain>/index.ts` for the exact exports.
+Domains are `chat`, `sessions`, `runs`, `models`, `config`, `context`, `permissions`, `tools`, `skills`, `wiki`, `spaces`, `automations`, `inbox`, `google`, `mcp`, `storage`, `health`, `notifications`, `mobile`, `relay` and more. Read `src/<domain>/index.ts` for the exact exports.
 
 ## Example
 
@@ -41,8 +41,6 @@ Send `message.body` again, unchanged, if the request must be retried. It holds a
 ## Server-Sent Events
 
 - `decodeServerEventStream(source)` decodes a live stream of text or UTF-8 chunks. A chunk may end inside a multi-byte character. Returning the iterator closes the stream.
-- `decodeServerEventStreamBuffer(text)` decodes a payload that is already in memory.
-- `encodeServerEventFrame(event)` writes one frame.
 - Pass `onRetry` to see an SSE `retry:` line. A live decoder then ends cleanly so the transport can reconnect.
 - `chatRoutes.events(sessionId)` is the stream of a session: a snapshot, then a live tail.
 

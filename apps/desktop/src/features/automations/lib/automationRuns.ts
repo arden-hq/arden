@@ -141,13 +141,10 @@ export const skippedEventWords = (
   predicate: EVENT_PREDICATE[event.event_type]
 });
 
-export function checkedBy(
-  backend: string,
-  localModels: ReadonlyArray<{ readonly id: string; readonly name: string }>
-): string {
+export function checkedBy(backend: string): string {
   if (backend === "llm") return "the Helper";
   if (backend === "endpoint") return "your endpoint";
-  return localModels.find((m) => m.id === backend)?.name ?? "the decision model";
+  return "the decision model";
 }
 
 export function skippedEventTaskId(link: AutomationEventLink): string | undefined {

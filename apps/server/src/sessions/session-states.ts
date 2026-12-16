@@ -68,11 +68,7 @@ export const sessionServiceTier = (tier: ServiceTier | Absent): SessionServiceTi
     : { kind: SESSION_SERVICE_TIER.pinned, service_tier: tier }
 
 export const sessionOrigin = (
-  origin:
-    | typeof SESSION_ORIGIN.capture
-    | typeof SESSION_ORIGIN.onboarding
-    | typeof SESSION_ORIGIN.aside
-    | Absent
+  origin: typeof SESSION_ORIGIN.onboarding | typeof SESSION_ORIGIN.aside | Absent
 ): SessionOrigin => origin ?? SESSION_ORIGIN.ordinary
 
 export const originAutomation = (automationId: string | Absent): LinkedAutomation =>

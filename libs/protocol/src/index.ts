@@ -1,13 +1,7 @@
-import { decoderFor, runBoundary } from "./common/boundary.js"
+import { decoderFor } from "./common/boundary.js"
 import { ProtocolError } from "./common/errors.js"
-import { encodeServerEventFrameEffect } from "./transport/sse-effect.js"
-import { ServerEventSchema, type ServerEvent } from "./events/schema.js"
-import {
-  decodeServerEventStream,
-  decodeServerEventStreamBuffer,
-  decodeSseFrameStream
-} from "./transport/sse.js"
-import type { EncodeServerEventOptions } from "./transport/contracts.js"
+import { ServerEventSchema } from "./events/schema.js"
+import { decodeServerEventStream, decodeSseFrameStream } from "./transport/sse.js"
 
 export type { JsonPrimitive, JsonValue, JsonRecord } from "./common/json.js"
 export type * from "./chat/approvals.js"
@@ -84,12 +78,7 @@ export type {
   VisualizationLibrary,
   VisualizationManifest
 } from "./visualizations/schema.js"
-export {
-  ProtocolError,
-  decodeServerEventStream,
-  decodeServerEventStreamBuffer,
-  decodeSseFrameStream
-}
+export { ProtocolError, decodeServerEventStream, decodeSseFrameStream }
 export {
   VISUALIZATION_KIND,
   VISUALIZATION_LIBRARIES,
@@ -137,10 +126,3 @@ export {
 } from "./events/schema.js"
 
 export const decodeServerEvent = decoderFor(ServerEventSchema, "Invalid server event")
-
-export function encodeServerEventFrame(
-  event: ServerEvent,
-  options?: EncodeServerEventOptions
-): string {
-  return runBoundary(encodeServerEventFrameEffect(event, options), "Invalid server event", "encode")
-}

@@ -119,13 +119,13 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
   const chat = yield* ChatWriteStore
   const transcript = yield* TranscriptQueries
   const rules = yield* PermissionRules
+  const todos = yield* TodoStore
   const services: TurnContextServices = {
     sessions: yield* SessionQueries,
     savedScripts: yield* SavedScriptStore,
     runs: yield* RunQueries,
     skills: yield* SkillCatalog,
     memory: yield* Memory,
-    todos: yield* TodoStore,
     spaces: yield* SpaceStore,
     work: yield* WorkStore,
     wiki: yield* Wiki,
@@ -355,7 +355,7 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
             : () => renderLocalTimeContext({ now: promptClock(clockFile) }),
         todoReminder: ({ sessionId, signal }) =>
           runEffect(
-            services.todos.get(sessionId).pipe(
+            todos.get(sessionId).pipe(
               Effect.map(renderTodoReminder),
               Effect.catchCause((cause) =>
                 Effect.logWarning("Todo reminder unavailable", { sessionId, cause }).pipe(

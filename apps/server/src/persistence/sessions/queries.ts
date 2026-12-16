@@ -1,7 +1,6 @@
 import type { BrowserScopeInput, BrowserScopeSnapshot } from "@arden-hq/protocol/browser-scope"
 import { Context, Effect, Schema } from "effect"
 import type { SessionToolEvidenceInput, SessionToolEvidencePage } from "./tool-evidence.js"
-import type { StoredCapture } from "./capture.js"
 import type {
   ActiveSessionSnapshot,
   AgentChildReference,
@@ -22,7 +21,6 @@ export class SessionQueryError extends Schema.TaggedError<SessionQueryError>()(
       "space_work_origin",
       "blocking_work",
       "session_ref",
-      "capture",
       "tool_evidence",
       "space_chats",
       "browser_scope"
@@ -68,9 +66,6 @@ export class SessionQueries extends Context.Service<
     readonly listDirectAgentChildren: (
       sessionId: string
     ) => Effect.Effect<ReadonlyArray<AgentChildReference>, SessionQueryFailure>
-    readonly loadCapture: (
-      sessionId: string
-    ) => Effect.Effect<StoredCapture | undefined, SessionQueryFailure>
     readonly loadNameSeed: (
       sessionId: string
     ) => Effect.Effect<SessionNameSeed | null, SessionQueryFailure>

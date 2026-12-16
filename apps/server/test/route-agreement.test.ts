@@ -6,14 +6,12 @@ import { automationRoutes } from "@arden-hq/protocol/automations"
 import { browserProcedureRoutes } from "@arden-hq/protocol/browser-procedures"
 import { chatRoutes } from "@arden-hq/protocol/chat"
 import { computerRoutes } from "@arden-hq/protocol/computer"
-import { contextRoutes } from "@arden-hq/protocol/context"
 import { spaceRoutes } from "@arden-hq/protocol/spaces"
 import { spaceContinuityRoutes } from "@arden-hq/protocol/spaces/continuity"
 import { workRoutes } from "@arden-hq/protocol/spaces/work"
 import { googleRoutes } from "@arden-hq/protocol/google"
 import { healthRoutes } from "@arden-hq/protocol/health"
 import { inboxRoutes } from "@arden-hq/protocol/inbox"
-import { localModelsRoutes } from "@arden-hq/protocol/local-models"
 import { mcpRoutes } from "@arden-hq/protocol/mcp"
 import { mobileRoutes } from "@arden-hq/protocol/mobile"
 import { modelEndpointRoutes } from "@arden-hq/protocol/model-endpoints"
@@ -24,7 +22,6 @@ import { runRoutes } from "@arden-hq/protocol/runs"
 import { sessionRoutes } from "@arden-hq/protocol/sessions"
 import { answerBlockRoutes } from "@arden-hq/protocol/sessions/answer-blocks"
 import { terminalRoutes } from "@arden-hq/protocol/sessions/terminals"
-import { todoRoutes } from "@arden-hq/protocol/sessions/todos"
 import { intelligenceSettingsRoutes, limitSettingsRoutes } from "@arden-hq/protocol/settings"
 import { skillRoutes } from "@arden-hq/protocol/skills"
 import { storageRoutes } from "@arden-hq/protocol/storage"
@@ -112,7 +109,6 @@ const tables: Readonly<Record<string, RouteTable>> = {
     queuedMessage: () => chatRoutes.queuedMessage({ sessionId, clientId: "client-1" })
   }),
   computerRoutes: table(computerRoutes, {}),
-  contextRoutes: table(contextRoutes, {}),
   spaceRoutes: table(spaceRoutes, {
     item: () => spaceRoutes.item(spaceId),
     archive: () => spaceRoutes.archive(spaceId, { stop: true }),
@@ -128,12 +124,10 @@ const tables: Readonly<Record<string, RouteTable>> = {
     acknowledge: () => spaceContinuityRoutes.acknowledge(spaceId)
   }),
   workRoutes: table(workRoutes, {
-    taskChat: () => workRoutes.taskChat(itemId),
     resultRead: () => workRoutes.resultRead(itemId),
     page: () => workRoutes.page({ scope: { kind: "all" }, start: { kind: "first" }, limit: 50 }),
     attachment: () => workRoutes.attachment(7),
     collection: () => workRoutes.collection(spaceId),
-    looseCollection: () => workRoutes.looseCollection(),
     chatTask: () => workRoutes.chatTask(sessionId),
     item: () => workRoutes.item(itemId),
     stop: () => workRoutes.stop(itemId),
@@ -148,7 +142,6 @@ const tables: Readonly<Record<string, RouteTable>> = {
   healthRoutes: table(healthRoutes, {}),
   modelEndpointRoutes: table(modelEndpointRoutes, {}),
   inboxRoutes: table(inboxRoutes, {}),
-  localModelsRoutes: table(localModelsRoutes, {}),
   mcpRoutes: table(mcpRoutes, {
     installPreset: () => mcpRoutes.installPreset("github"),
     server: () => mcpRoutes.server("server-1"),
@@ -203,7 +196,6 @@ const tables: Readonly<Record<string, RouteTable>> = {
     item: () => sessionRoutes.item(sessionId),
     branch: () => sessionRoutes.branch(sessionId),
     model: () => sessionRoutes.model(sessionId),
-    moveToSpace: () => sessionRoutes.moveToSpace(sessionId),
     export: () => sessionRoutes.export(sessionId, "markdown"),
     find: () => sessionRoutes.find(sessionId, "deploy"),
     search: () => sessionRoutes.search("deploy"),
@@ -227,9 +219,6 @@ const tables: Readonly<Record<string, RouteTable>> = {
     stop: () => terminalRoutes.item(sessionId, 1, "/stop"),
     input: () => terminalRoutes.item(sessionId, 1, "/input"),
     output: () => terminalRoutes.output(sessionId, 1, 0)
-  }),
-  todoRoutes: table(todoRoutes, {
-    item: () => todoRoutes.item(sessionId)
   }),
   intelligenceSettingsRoutes: table(intelligenceSettingsRoutes, {}),
   limitSettingsRoutes: table(limitSettingsRoutes, {}),
@@ -258,9 +247,7 @@ const tables: Readonly<Record<string, RouteTable>> = {
     links: () => wikiRoutes.links("page-1")
   }),
   scriptRoutes: table(scriptRoutes, {
-    item: () => scriptRoutes.item(workflowTarget),
-    retry: () => scriptRoutes.retry(workflowTarget),
-    cancel: () => scriptRoutes.cancel(workflowTarget)
+    item: () => scriptRoutes.item(workflowTarget)
   })
 }
 

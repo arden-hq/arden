@@ -117,7 +117,6 @@ export const PROMPTS = Object.freeze({
   chatTaskOpen: fixedPrompt("context/chat-task-open.md"),
   taskContract: fixedPrompt("context/task-contract.md"),
   taskAudit: fixedPrompt("context/task-audit.md"),
-  todoOverride: templatePrompt("context/todo-override.md", ["todo_state"]),
   globalInstructions: templatePrompt("context/global-instructions.md", ["assistant_name"]),
   effectiveAccess: templatePrompt("context/effective-access.md", [
     "folders",
@@ -126,7 +125,6 @@ export const PROMPTS = Object.freeze({
   ]),
   spaceAuthority: fixedPrompt("context/space-authority.md"),
   spaceNavigation: fixedPrompt("context/space-navigation.md"),
-  capture: fixedPrompt("context/capture.md"),
   aside: fixedPrompt("context/aside.md"),
   onboarding: fixedPrompt("context/onboarding.md"),
   onboardingKickoff: fixedPrompt("chat/onboarding-kickoff.md"),

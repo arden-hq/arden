@@ -20,12 +20,9 @@ import {
   TerminalInputResponseSchema,
   TerminalOutputResponseSchema
 } from "@arden-hq/protocol/effect/sessions/terminals"
-import { EffectiveSessionTodoResponseSchema } from "@arden-hq/protocol/effect/sessions/todos"
 import {
   ScriptDetailSchema,
   ScriptOwnerQuerySchema,
-  ScriptRetryRequestSchema,
-  ScriptSummarySchema,
   WorkflowRefSchema
 } from "@arden-hq/protocol/effect/workflows"
 import {
@@ -37,7 +34,6 @@ import {
 import type { SavedAnswerBlock } from "@arden-hq/protocol/sessions/answer-blocks"
 import { TERMINAL_STATE, type SessionTerminal } from "@arden-hq/protocol/sessions/terminals"
 import { Effect, Schema } from "effect"
-import { ManagedOutputs } from "../../artifacts/managed-output/managed-output.js"
 import {
   MailListSchema,
   MailChangeSchema,
@@ -45,7 +41,6 @@ import {
 } from "@arden-hq/protocol/effect/sessions/mail"
 import { mailCards } from "../../chat/mail.js"
 import { CallerIsTheApp } from "../middleware/local-only.js"
-import { ChatMessage } from "../../chat/message.js"
 import { ServerConfig } from "../../config/service.js"
 import {
   AnswerBlockStore,
@@ -55,33 +50,22 @@ import { InboxStore, type InboxEntry, type InboxState } from "../../persistence/
 import { MessageReactionStore, type MessageReactions } from "../../persistence/reactions/store.js"
 import { wireRunQuestion } from "../../persistence/runs/stored-question.js"
 import { ScriptJournal } from "../../persistence/scripts/journal.js"
-import { ScriptResults } from "../../persistence/scripts/results.js"
 import {
   SCRIPT_STORE_REASON,
   ScriptStore,
   ScriptStoreError
 } from "../../persistence/scripts/store.js"
 import { SessionQueries } from "../../persistence/sessions/queries.js"
-import { TodoStore } from "../../persistence/todos/store.js"
 import { iso } from "../../runtime/clock.js"
 import { PROCESS_INPUT } from "../../terminals/live-process.js"
 import { TerminalSessions } from "../../terminals/service.js"
 import { TERMINAL_PHASE, type TerminalInfo } from "../../terminals/store.js"
-import {
-  ScriptAccessError,
-  readOwnedScript,
-  scriptDetail,
-  scriptSummary
-} from "../../workflows/access.js"
-import { drainScriptResults } from "../../workflows/delivery.js"
-import { WorkflowHost } from "../../workflows/host.js"
-import { ScriptRunner } from "../../workflows/script-runner.js"
+import { ScriptAccessError, readOwnedScript, scriptDetail } from "../../workflows/access.js"
 import {
   type HttpReplyError,
   forbidden,
   internalError,
   notFound,
-  serviceUnavailable,
   storeErrorToHttp,
   StoreInvalid
 } from "../errors.js"
@@ -220,19 +204,13 @@ export const sessionItemRoutes = defineRoutes(
     const mail = yield* mailCards
     yield* mail.recover.pipe(Effect.orDie)
     const inbox = yield* InboxStore
-    const todos = yield* TodoStore
     const blocks = yield* AnswerBlockStore
     const reactions = yield* MessageReactionStore
     const reactionWakeDelayMs = (yield* ServerConfig).reactionWakeDelayMs
     const terminals = yield* TerminalSessions
     const scriptStore = yield* ScriptStore
     const journal = yield* ScriptJournal
-    const results = yield* ScriptResults
-    const runner = yield* ScriptRunner
     const sessions = yield* SessionQueries
-    const message = yield* ChatMessage
-    const workflowHost = yield* WorkflowHost
-    const outputs = yield* ManagedOutputs
 
     const ownedTerminal = (
       sessionId: string,
@@ -246,17 +224,6 @@ export const sessionItemRoutes = defineRoutes(
         : Effect.fail(notFound())
     }
 
-    const drainScripts = drainScriptResults({
-      results,
-      limit: 100,
-      send: (request) => Effect.runPromise(message.send(request)),
-      outputs
-    }).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("A script result is waiting to be sent", cause)
-      )
-    )
-
     const ownedScript = (ref: string, sessionId: string) =>
       readOwnedScript({ store: scriptStore, sessions, ref, sessionId }).pipe(
         Effect.mapError(scriptAccessError)
@@ -267,57 +234,15 @@ export const sessionItemRoutes = defineRoutes(
       return yield* scriptDetail(journal, record)
     })
 
-    const retryScript = Effect.fn("ScriptRoutes.retry")(function* (
-      ref: string,
-      sessionId: string,
-      expectedVersion: number
-    ) {
-      const record = yield* ownedScript(ref, sessionId)
-      const run = yield* message
-        .detachedRun({ sessionId: record.originSessionId, runId: record.originRunId })
-        .pipe(Effect.mapError(() => serviceUnavailable()))
-      const host = yield* Effect.try({
-        try: () => workflowHost.forRun(run),
-        catch: () => serviceUnavailable()
-      })
-      const retried = yield* runner
-        .retry({
-          ref: record.ref,
-          expectedVersion,
-          binding: { run, host }
-        })
-        .pipe(Effect.mapError(scriptStoreError))
-      return scriptSummary(retried)
-    })
-
-    const cancelScript = Effect.fn("ScriptRoutes.cancel")(function* (
-      ref: string,
-      sessionId: string
-    ) {
-      const record = yield* ownedScript(ref, sessionId)
-      const cancelled = yield* runner
-        .cancel({
-          ref: record.ref,
-          cancelAgent: (input) =>
-            Effect.runPromise(message.cancel({ runId: input.runId }).pipe(Effect.asVoid))
-        })
-        .pipe(Effect.mapError(scriptStoreError))
-      yield* drainScripts
-      return scriptSummary(cancelled)
-    })
-
     return {
       inbox,
       mail,
-      todos,
       blocks,
       reactions,
       reactionWakeDelayMs,
       terminals,
       ownedTerminal,
-      getScript,
-      retryScript,
-      cancelScript
+      getScript
     }
   }),
   (r) => [
@@ -354,11 +279,6 @@ export const sessionItemRoutes = defineRoutes(
           Effect.flatMap((app) => (app ? Effect.void : forbidden())),
           Effect.andThen(mail.change(params.sessionId, payload))
         )
-    ),
-    r.get(
-      "/sessions/:sessionId/todo",
-      { success: EffectiveSessionTodoResponseSchema, params: sessionIdParam },
-      ({ params }, { todos }) => todos.get(params.sessionId)
     ),
     r.get(
       "/sessions/:sessionId/answer-blocks",
@@ -501,23 +421,6 @@ export const sessionItemRoutes = defineRoutes(
       "/scripts/:workflowRef",
       { success: ScriptDetailSchema, params: scriptParams, query: ScriptOwnerQuerySchema },
       ({ params, query }, { getScript }) => getScript(params.workflowRef, query.session_id)
-    ),
-    r.post(
-      "/scripts/:workflowRef/retry",
-      {
-        success: ScriptSummarySchema,
-        params: scriptParams,
-        query: ScriptOwnerQuerySchema,
-        payload: ScriptRetryRequestSchema,
-        status: 202
-      },
-      ({ params, payload, query }, { retryScript }) =>
-        retryScript(params.workflowRef, query.session_id, payload.expected_version)
-    ),
-    r.post(
-      "/scripts/:workflowRef/cancel",
-      { success: ScriptSummarySchema, params: scriptParams, query: ScriptOwnerQuerySchema },
-      ({ params, query }, { cancelScript }) => cancelScript(params.workflowRef, query.session_id)
     )
   ]
 )

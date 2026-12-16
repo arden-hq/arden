@@ -90,7 +90,7 @@ it("every stored session snapshot decodes as tagged states after the migration",
     fork: { kind: "fork", turn_id: "t0" },
     thread_source: { kind: "gone", session_id: "src" },
     presentation: { owner: { kind: "none" } },
-    origin: "capture"
+    origin: "ordinary"
   })
   expect(migrated.map(todaySession)).toEqual(migrated)
 })

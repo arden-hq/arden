@@ -30,34 +30,20 @@ export const RecordedHistoryPageSchema = Schema.Struct({
 
 export type RecordedHistoryPage = typeof RecordedHistoryPageSchema.Type
 
-const queryFields = <Version extends Schema.Top, Limit extends Schema.Top>(
-  version: Version,
-  limit: Limit
-) =>
-  Schema.Union([
-    Schema.Struct({
-      after_version: version,
-      limit,
-      through: Schema.Literal(RECORDED_HISTORY_THROUGH.head)
-    }),
-    Schema.Struct({
-      after_version: version,
-      limit,
-      through: Schema.Literal(RECORDED_HISTORY_THROUGH.version),
-      through_version: version
-    })
-  ])
-
-export const RecordedHistoryQuerySchema = queryFields(
-  Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))
-)
+export const RecordedHistoryQuerySchema = Schema.Union([
+  Schema.Struct({
+    after_version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })),
+    through: Schema.Literal(RECORDED_HISTORY_THROUGH.head)
+  }),
+  Schema.Struct({
+    after_version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })),
+    through: Schema.Literal(RECORDED_HISTORY_THROUGH.version),
+    through_version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+  })
+])
 
 export type RecordedHistoryQuery = typeof RecordedHistoryQuerySchema.Type
 
 export type RecordedHistoryInput = { readonly id: string } & RecordedHistoryQuery
-
-export const RecordedHistoryHttpQuerySchema = queryFields(
-  Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
-  Schema.NumberFromString.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 }))
-)

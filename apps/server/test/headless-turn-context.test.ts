@@ -15,7 +15,6 @@ import { PermissionRules } from "../src/persistence/permissions/rules.js"
 import { RunQueries } from "../src/persistence/runs/queries.js"
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
-import { TodoStore } from "../src/persistence/todos/store.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import { SkillCatalog, skillCatalogLayer } from "../src/skills/service.js"
 import type { LiveRead, ToolApprovalPolicy } from "../src/tools/approval-policy.js"
@@ -92,7 +91,6 @@ const runCase = (options: {
         memory: partialService("Memory", {
           withTurn: (fn) => fn(partialService<MemoryTurn>("MemoryTurn", {}))
         }),
-        todos: yield* TodoStore,
         spaces,
         work: yield* WorkStore,
         wiki: partialService("Wiki", {}),

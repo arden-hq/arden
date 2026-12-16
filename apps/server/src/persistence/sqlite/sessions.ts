@@ -34,7 +34,6 @@ import {
 } from "../transcript/model.js"
 import { pendingDecisionCards } from "./run-question-read.js"
 import { previewLine } from "../transcript/preview-line.js"
-import { recordedHistoryReader } from "./recorded-history.js"
 import { sessionForkOriginFromMetadata } from "../sessions/fork-origin.js"
 import {
   latestSessionRunQuery,
@@ -55,7 +54,6 @@ import {
   SessionStore,
   type StoredSession
 } from "../sessions/store.js"
-import { CaptureForwardSchema } from "../sessions/capture.js"
 import { StoredTriageSchema } from "../sessions/triage.js"
 import { userAutomationSql } from "./authority-sql.js"
 
@@ -134,7 +132,7 @@ const SessionListRowSchema = Schema.Struct({
   thread_source_id: nullableText,
   thread_source_ref: nullableText,
   summary: nullableText,
-  origin: Schema.NullOr(Schema.Literals(["capture", "onboarding", "aside"])),
+  origin: Schema.NullOr(Schema.Literals(["onboarding", "aside"])),
   parent_step_tool_call_id: nullableText
 })
 
@@ -559,50 +557,27 @@ const makeSessionBranch = ({ writer }: Pick<PersistenceDeps, "writer">) => {
 
 const makeSessionMetadataRecords = ({ writer }: Pick<PersistenceDeps, "writer">) => {
   const sql = writer.sql
-  const saveJsonField = <S extends Schema.Top>(
-    operation: "triage" | "capture",
-    schema: S,
-    invalidMessage: string,
-    storageMessage: string,
-    write: (
-      sessionId: string,
-      text: string
-    ) => Effect.Effect<ReadonlyArray<{ readonly session_id: string }>, unknown>
-  ) =>
-    Effect.fn(`SqliteSessionStore.save_${operation}`)(function* (
-      sessionId: string,
-      value: S["Type"]
-    ) {
-      const validSessionId = yield* requireSessionId(sessionId, operation)
-      const text = yield* encodeJsonWith(schema, value, (cause) =>
-        storeError(operation, "invalid", invalidMessage, validSessionId, cause)
+  const saveTriage = Effect.fn("SqliteSessionStore.save_triage")(function* (
+    sessionId: string,
+    value: (typeof StoredTriageSchema)["Type"]
+  ) {
+    const validSessionId = yield* requireSessionId(sessionId, "triage")
+    const text = yield* encodeJsonWith(StoredTriageSchema, value, (cause) =>
+      storeError("triage", "invalid", "Triage decision cannot be stored", validSessionId, cause)
+    )
+    const updated = yield* writer
+      .transact(
+        sql<{ readonly session_id: string }>`
+          UPDATE sessions SET metadata = json_set(COALESCE(metadata, '{}'), '$.triage', json(${text}))
+          WHERE session_id = ${validSessionId} AND archived_at IS NULL RETURNING session_id`
       )
-      const updated = yield* writer
-        .transact(write(validSessionId, text))
-        .pipe(Effect.mapError(preserveSessionError(operation, storageMessage, validSessionId)))
-      return updated.length > 0
-    })
-
-  const saveTriage = saveJsonField(
-    "triage",
-    StoredTriageSchema,
-    "Triage decision cannot be stored",
-    "Could not store the triage decision",
-    (id, text) => sql<{ readonly session_id: string }>`
-      UPDATE sessions SET metadata = json_set(COALESCE(metadata, '{}'), '$.triage', json(${text}))
-      WHERE session_id = ${id} AND archived_at IS NULL RETURNING session_id`
-  )
-
-  const saveCaptureForward = saveJsonField(
-    "capture",
-    CaptureForwardSchema,
-    "Capture forward cannot be stored",
-    "Could not store the capture forward",
-    (id, text) => sql<{ readonly session_id: string }>`
-      UPDATE sessions SET metadata = json_set(metadata, '$.capture.forwarded', json(${text}))
-      WHERE session_id = ${id} AND archived_at IS NULL AND json_type(metadata, '$.capture') = 'object'
-      RETURNING session_id`
-  )
+      .pipe(
+        Effect.mapError(
+          preserveSessionError("triage", "Could not store the triage decision", validSessionId)
+        )
+      )
+    return updated.length > 0
+  })
 
   const adoptSpaceConversation = Effect.fn("SqliteSessionStore.adoptSpaceConversation")(function* (
     spaceId: string,
@@ -649,14 +624,13 @@ const makeSessionMetadataRecords = ({ writer }: Pick<PersistenceDeps, "writer">)
     }
   )
 
-  return { saveTriage, adoptSpaceConversation, releaseSpaceConversation, saveCaptureForward }
+  return { saveTriage, adoptSpaceConversation, releaseSpaceConversation }
 }
 
 export const makeSessionStore = (
   deps: Pick<PersistenceDeps, "writer" | "chatEvents" | "sessionEvents" | "reader">
 ): SessionStore["Service"] =>
   SessionStore.of({
-    history: recordedHistoryReader(deps, "session"),
     ensureSpaceConversation: makeEnsureSpaceConversation(deps),
     ...makeSessionListing(deps),
     ...makeSessionLifecycle(deps),

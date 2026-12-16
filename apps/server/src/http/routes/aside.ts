@@ -68,14 +68,6 @@ export const asideRoutes = defineRoutes(
     return { aside }
   }),
   (r) => [
-    r.get("/aside/status", { success: AsideStatusSchema }, (_req, { aside }) =>
-      aside.status().pipe(
-        Effect.map((status) => ({
-          ...status,
-          jobs: [...status.jobs]
-        }))
-      )
-    ),
     r.get("/aside/events", { success: RawResponse }, (_req, { aside }) =>
       Effect.sync(() => {
         const live = aside.events().pipe(

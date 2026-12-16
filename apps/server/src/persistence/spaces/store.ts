@@ -1,6 +1,5 @@
 import { type SnapshotRecord } from "../work/task-record.js"
 import type { MutationOperationIdentity } from "../tools/mutation-receipt.js"
-import type { RecordedHistoryInput, RecordedHistoryPage, RecordedHistoryError } from "../history.js"
 import { storeErrorFields } from "../errors.js"
 import type {
   CreateSpaceInput,
@@ -136,9 +135,6 @@ export class SpaceStoreError extends Schema.TaggedError<SpaceStoreError>()("Spac
 export class SpaceStore extends Context.Service<
   SpaceStore,
   {
-    readonly history: (
-      input: RecordedHistoryInput
-    ) => Effect.Effect<RecordedHistoryPage, RecordedHistoryError>
     readonly list: () => Effect.Effect<ReadonlyArray<PersistedSpace>, SpaceStoreError>
     readonly listArchived: () => Effect.Effect<ReadonlyArray<PersistedSpace>, SpaceStoreError>
     readonly getByRef: (

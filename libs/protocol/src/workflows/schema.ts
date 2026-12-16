@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { PositiveIntSchema, RuntimeRunStatusSchema, withExtras } from "../common/schema.js"
+import { RuntimeRunStatusSchema, withExtras } from "../common/schema.js"
 import { routeSegment } from "../common/routes.js"
 import { WORKFLOW_STATUS } from "./status.js"
 
@@ -132,10 +132,6 @@ export const WorkflowRefSchema = routeSegment()
 
 export const ScriptOwnerQuerySchema = Schema.Struct({
   session_id: Schema.NonEmptyString.check(Schema.isMaxLength(512))
-})
-
-export const ScriptRetryRequestSchema = Schema.Struct({
-  expected_version: PositiveIntSchema
 })
 
 export const WorkflowRouteTargetSchema = Schema.Struct({

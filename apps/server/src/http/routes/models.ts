@@ -1,4 +1,3 @@
-import { LocalModelsStatusSchema } from "@arden-hq/protocol/effect/local-models"
 import {
   ChatEndpointDraftRequestSchema,
   ChatEndpointIdSchema,
@@ -20,7 +19,6 @@ import {
 } from "@arden-hq/protocol/effect/models"
 import type { ModelCatalog as CatalogListing } from "@arden-hq/protocol/models"
 import { Effect } from "effect"
-import { LocalModels } from "../../local-models/service.js"
 import { ModelCatalog } from "../../models/catalog.js"
 import { ModelEndpoints, type ModelEndpointsError } from "../../models/endpoints/service.js"
 import { ModelProviderService } from "../../models/provider.js"
@@ -120,7 +118,6 @@ export const modelRoutes = defineRoutes(
   Effect.gen(function* () {
     const catalog = yield* ModelCatalog
     const provider = yield* ModelProviderService
-    const localModels = yield* LocalModels
     const endpoints = yield* ModelEndpoints
 
     const withChatDraft = <A>(
@@ -137,7 +134,6 @@ export const modelRoutes = defineRoutes(
     return {
       catalog,
       provider,
-      localModels,
       endpoints,
       withChatDraft
     }
@@ -171,9 +167,6 @@ export const modelRoutes = defineRoutes(
           Effect.tapError((cause) => Effect.logWarning("Transcription failed", { cause }))
         )
       }
-    ),
-    r.get("/local-models", { success: LocalModelsStatusSchema }, (_req, { localModels }) =>
-      localModels.status()
     ),
     r.get("/model-endpoints", { success: ModelEndpointsResponseSchema }, (_req, { endpoints }) =>
       endpoints.list().pipe(Effect.map(modelEndpointsResponse), Effect.catch(endpointFailed))

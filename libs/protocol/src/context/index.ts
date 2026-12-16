@@ -6,7 +6,3 @@ export { CONTEXT_COMPACTION_STATUS, type ContextCompactionResponse } from "./sch
 export const contextDecoders = {
   compact: decoderFor(ContextCompactionResponseSchema, "Invalid compaction result")
 } as const
-
-export const contextRoutes = {
-  compact: "/compact"
-}

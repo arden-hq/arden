@@ -9,8 +9,6 @@ import {
   WORK_TASK_BODY_MAX_CHARS
 } from "./schema.js"
 
-export const LOOSE_TASK_HOME = { standalone: "standalone", chat: "chat" } as const
-
 const boundedTrimmed = (maximum: number) =>
   Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(maximum))
 
@@ -39,14 +37,5 @@ export const CreateChatTaskInputSchema = Schema.Struct({
   token_budget: TaskTokenCapSchema
 })
 
-const LooseTaskHomeSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(LOOSE_TASK_HOME.standalone) }),
-  Schema.Struct({ kind: Schema.Literal(LOOSE_TASK_HOME.chat), session_id: Schema.NonEmptyString })
-]).pipe(Schema.toTaggedUnion("kind"))
-
-export const CreateLooseTaskInputSchema = Schema.Struct({
-  ...newTaskInputFields,
-  home: LooseTaskHomeSchema
-})
 export type NewTaskInput = typeof NewTaskInputSchema.Type
 export type CreateChatTaskInput = typeof CreateChatTaskInputSchema.Type

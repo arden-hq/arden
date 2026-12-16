@@ -51,7 +51,6 @@ export const NOTARY_AUTH_KIND = Object.freeze({ profile: "profile" });
 export const PUBLISH_STEP_KIND = Object.freeze({ copy: "copy", verify: "verify" });
 
 export const RELEASE_FILE_NAME = Object.freeze({
-  license: "LICENSE",
   checksums: "SHA256SUMS"
 });
 

@@ -167,7 +167,6 @@ export const TOOL_META: Record<string, ToolMeta> = {
   automation_diagnose: { verb: "Checked an automation", icon: "clock" },
 
   agent_message: { verb: "Messaged an agent", icon: "dot" },
-  forward_message: { verb: "Forwarded a message", icon: "dot" },
   report: { verb: "Reported back", icon: "dot" },
   post_message: { verb: "Posted a message", icon: "dot" },
   run_inspect: { verb: "Checked a run", icon: "dot" },
@@ -303,7 +302,6 @@ export const TOOL_GROUP_WORDS: Record<string, ToolGroupWords> = {
   automation_run: { kind: "many", many: "Ran automations" },
   automation_diagnose: { kind: "many", many: "Checked automations" },
   agent_message: { kind: "many", many: "Messaged agents" },
-  forward_message: { kind: "many", many: "Forwarded messages" },
   run_inspect: { kind: "many", many: "Checked runs" },
   workflow_get: { kind: "many", many: "Checked workflows" },
   workflow_retry: { kind: "many", many: "Retried workflows" },

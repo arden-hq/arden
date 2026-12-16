@@ -1,23 +1,8 @@
 import { Stream } from "effect"
 
-import {
-  decodeSseFrameStreamEffect,
-  decodeServerEventFramesEffect,
-  decodeServerEventStreamEffect
-} from "./sse-effect.js"
-import { asyncIterableBoundary, runBoundary } from "../common/boundary.js"
+import { decodeSseFrameStreamEffect, decodeServerEventStreamEffect } from "./sse-effect.js"
+import { asyncIterableBoundary } from "../common/boundary.js"
 import type { DecodedServerEventFrame, SseDecodeOptions, SseFrame } from "./contracts.js"
-
-export function decodeServerEventStreamBuffer(
-  input: string,
-  options?: SseDecodeOptions
-): ReadonlyArray<DecodedServerEventFrame> {
-  return runBoundary(
-    decodeServerEventFramesEffect(input, options),
-    "Invalid server event stream",
-    "stream"
-  )
-}
 
 export function decodeServerEventStream(
   input: AsyncIterable<string | Uint8Array>,

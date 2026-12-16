@@ -1,4 +1,3 @@
-const { execFileSync } = require("node:child_process");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 
@@ -32,15 +31,6 @@ async function verifyRipgrepTarget(context, resourcesDir) {
   await fs.access(path.join(resourcesDir, "server", "bin", "rg"));
 }
 
-async function verifyLlamaTarget(resourcesDir, arch) {
-  const binary = path.join(resourcesDir, "server", "llama", "llama-server");
-  const archs = execFileSync("lipo", ["-archs", binary], { encoding: "utf8" }).trim().split(/\s+/);
-  const expected = arch === "x64" ? "x86_64" : arch;
-  if (!archs.includes(expected)) {
-    throw new Error(`llama-server is built for ${archs.join(", ")}, not ${expected}`);
-  }
-}
-
 async function verifyTerminalNative(context, resourcesDir, arch) {
   const moduleDir = path.join(resourcesDir, "app.asar.unpacked", "node_modules", "node-pty");
   const candidates = [
@@ -67,7 +57,6 @@ async function afterPack(context) {
   const resourcesDir = resourcesDirForPack(context);
   await verifyRipgrepTarget(context, resourcesDir);
   await verifyTerminalNative(context, resourcesDir, arch);
-  await verifyLlamaTarget(resourcesDir, arch);
   const { buildNativeHelpers } = require("./build-native-helpers.cjs");
   buildNativeHelpers({ directory: path.join(resourcesDir, "native"), arch });
 }

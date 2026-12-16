@@ -1,7 +1,6 @@
 import { Channel, Data, Effect, Option, Schema, Stream } from "effect"
 import {
   type AnyEvent,
-  encoder as sseEncoder,
   EventEncoded,
   makeParser,
   type SseError,
@@ -10,12 +9,10 @@ import {
 import { SERVER_EVENT_TYPE } from "../common/event-types.js"
 import { ServerEventSchema, isKnownServerEventType } from "../events/schema.js"
 import {
-  ANONYMOUS_FRAME,
   SSE_DECODE_DEFAULTS,
   SSE_FRAME_ID,
   sseFrameId,
   type DecodedServerEventFrame,
-  type EncodeServerEventOptions,
   type SseDecodeOptions,
   type SseFrame
 } from "./contracts.js"
@@ -30,10 +27,6 @@ class EventTypeMismatch extends Data.TaggedError("EventTypeMismatch")<{
 class EventSequenceMismatch extends Data.TaggedError("EventSequenceMismatch")<{
   readonly frameId: string
   readonly payloadSequence: number | undefined
-}> {}
-
-class InvalidSseId extends Data.TaggedError("InvalidSseId")<{
-  readonly id: string
 }> {}
 
 class StreamInputError extends Data.TaggedError("StreamInputError")<{
@@ -97,67 +90,6 @@ const decodeServerEventFrame = Effect.fn("decodeServerEventFrame")(function* (
   }
   const data = yield* Schema.decodeUnknownEffect(ServerEventSchema)(payload)
   return Option.some(yield* validateServerEventFrame({ id: frame.id, event: frame.event, data }))
-})
-
-const decodeSseFramesEffect = Effect.fn("decodeSseFramesEffect")(function* (
-  input: string,
-  options: SseDecodeOptions = SSE_DECODE_DEFAULTS
-) {
-  const parsed: Array<EventEncoded> = []
-  const retries: Array<Retry> = []
-  const parser = makeParser((value) => {
-    if (Retry.is(value)) {
-      retries.push(value)
-    } else {
-      parsed.push(value)
-    }
-  }, parserOptions(options))
-  const parserError = parser.feed(input)
-  if (parserError !== undefined) {
-    return yield* Effect.fail(parserError)
-  }
-  const flushError = parser.feed("\n\n")
-  if (flushError !== undefined) {
-    return yield* Effect.fail(flushError)
-  }
-  for (const retry of retries) yield* notifyRetry(options, retry)
-
-  const frames: Array<SseFrame> = []
-  for (const value of parsed) {
-    frames.push(toFrame(yield* Schema.decodeUnknownEffect(EventEncoded)(value)))
-  }
-  return frames
-})
-
-export const decodeServerEventFramesEffect = Effect.fn("decodeServerEventFramesEffect")(function* (
-  input: string,
-  options: SseDecodeOptions = SSE_DECODE_DEFAULTS
-) {
-  const frames = yield* decodeSseFramesEffect(input, options)
-  const decoded: Array<DecodedServerEventFrame> = []
-  for (const frame of frames) {
-    const event = yield* decodeServerEventFrame(frame, options)
-    if (Option.isSome(event)) decoded.push(event.value)
-  }
-  return decoded
-})
-
-export const encodeServerEventFrameEffect = Effect.fn("encodeServerEventFrameEffect")(function* (
-  eventValue: ServerEvent,
-  options: EncodeServerEventOptions = { id: ANONYMOUS_FRAME }
-) {
-  const id = options.id.kind === SSE_FRAME_ID.identified ? options.id.id : undefined
-  if (id?.includes("\0") || id?.includes("\r") || id?.includes("\n")) {
-    return yield* Effect.fail(new InvalidSseId({ id }))
-  }
-  const eventData = yield* Schema.decodeUnknownEffect(ServerEventSchema)(eventValue)
-  const data = JSON.stringify(eventData)
-  return sseEncoder.write({
-    _tag: "Event",
-    id,
-    event: eventData.type,
-    data
-  })
 })
 
 export const decodeSseFrameStreamEffect = (

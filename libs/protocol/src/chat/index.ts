@@ -1,9 +1,8 @@
 import { decoderFor, routeFor, strict } from "../common/boundary.js"
-import { decodeServerEventStream, decodeServerEventStreamBuffer } from "../transport/sse.js"
+import { decodeServerEventStream } from "../transport/sse.js"
 import { ServerEventSchema } from "../events/schema.js"
 import { ChangeEvidenceSchema } from "./change-evidence.js"
 import { PersistedChildAgentMetadataSchema } from "./child-agent.js"
-import { CommunicationEnvelopeSchema } from "./communication-schema.js"
 import { GmailSendReceiptSchema } from "./gmail-receipt.js"
 import { MessageReactionsResponseSchema, SetMessageReactionRequestSchema } from "./reactions.js"
 import {
@@ -89,13 +88,11 @@ export const chatDecoders = {
   read: decoderFor(ReadResponseSchema, "Invalid read receipt"),
   event: decoderFor(ServerEventSchema, "Invalid server event"),
   eventStream: decodeServerEventStream,
-  eventStreamBuffer: decodeServerEventStreamBuffer,
   childAgentMetadata: decoderFor(
     PersistedChildAgentMetadataSchema,
     "Invalid child-agent metadata",
     strict
   ),
-  communication: decoderFor(CommunicationEnvelopeSchema, "Invalid communication envelope"),
   gmailSendReceipt: decoderFor(GmailSendReceiptSchema, "Invalid Gmail send receipt"),
   reactions: decoderFor(MessageReactionsResponseSchema, "Invalid message reactions response")
 } as const

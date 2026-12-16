@@ -88,24 +88,15 @@ export const makeTodoStore = ({
   return TodoStore.of({
     get: Effect.fn("SqliteTodoStore.get")(function* (value) {
       const id = yield* sessionId(value, "get")
-      const rows = yield* sql<TodoRow & { readonly edited: number }>`
-        SELECT items_json, explanation, updated_at, edited FROM session_todos
+      const rows = yield* sql<TodoRow>`
+        SELECT items_json, explanation, updated_at FROM session_todos
         WHERE session_id = ${id} ORDER BY edited DESC LIMIT 1`.pipe(
         Effect.mapError(preserve("get", id, "Could not read session todo"))
       )
       const row = rows[0]
       if (row === undefined) return { kind: SESSION_TODO.none }
       const snapshot = yield* decodeSnapshot(row, "get", id)
-      return { ...snapshot, kind: SESSION_TODO.list, edited: row.edited !== 0 }
-    }),
-    getOverride: Effect.fn("SqliteTodoStore.getOverride")(function* (value) {
-      const id = yield* sessionId(value, "get")
-      const rows = yield* sql<TodoRow>`
-        SELECT items_json, explanation, updated_at FROM session_todos
-        WHERE session_id = ${id} AND edited = 1`.pipe(
-        Effect.mapError(preserve("get", id, "Could not read session todo override"))
-      )
-      return rows[0] === undefined ? null : yield* decodeSnapshot(rows[0], "get", id)
+      return { ...snapshot, kind: SESSION_TODO.list }
     }),
     setAgent: Effect.fn("SqliteTodoStore.setAgent")(function* (value, runId, toolCallId, request) {
       const id = yield* sessionId(value, "set_agent")

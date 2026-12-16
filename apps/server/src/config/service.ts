@@ -34,7 +34,6 @@ export interface ServerConfigShape {
   readonly idleCompactionAfterMs: number
   readonly reactionWakeDelayMs: number
   readonly data: DataLocation
-  readonly llamaServer?: string
   readonly sharedSkillRoots: ReadonlyArray<string>
   readonly commandSandbox: boolean
   readonly shell?: string
@@ -60,7 +59,6 @@ const ServerOptionsSchema = Schema.Struct({
   version: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
   databasePath: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
   managedOutputRoot: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
-  llamaServer: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
   sharedSkillRoots: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isMinLength(1)))),
   commandSandbox: Schema.optionalKey(Schema.Boolean),
   shell: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
@@ -101,7 +99,6 @@ type ServerConfigInput = Pick<
   | "version"
   | "databasePath"
   | "managedOutputRoot"
-  | "llamaServer"
   | "sharedSkillRoots"
   | "idleCompactionAfterMs"
   | "reactionWakeDelayMs"
@@ -128,7 +125,6 @@ const fromOptions = Effect.fn("ServerConfig.fromOptions")(function* (
     idleCompactionAfterMs: parsed.idleCompactionAfterMs ?? DEFAULT_IDLE_COMPACTION_AFTER_MS,
     reactionWakeDelayMs: parsed.reactionWakeDelayMs ?? DEFAULT_REACTION_WAKE_DELAY_MS,
     data,
-    ...(parsed.llamaServer === undefined ? {} : { llamaServer: resolve(parsed.llamaServer) }),
     sharedSkillRoots: (parsed.sharedSkillRoots ?? defaultSharedSkillRoots(data)).map((root) =>
       resolve(root)
     ),
@@ -160,22 +156,17 @@ const environmentConfig = Config.all({
   port: Config.int("ARDEN_PORT").pipe(Config.withDefault(DEFAULT_PORT)),
   version: Config.string("ARDEN_VERSION").pipe(Config.withDefault(DEFAULT_VERSION)),
   ardenDirectory: Config.option(Config.string(ARDEN_DIR_VARIABLE)),
-  databasePath: Config.option(Config.string("ARDEN_DATABASE_PATH")),
-  llamaServer: Config.option(Config.string("ARDEN_LLAMA_SERVER"))
+  databasePath: Config.option(Config.string("ARDEN_DATABASE_PATH"))
 }).pipe(
-  Config.map(({ ardenDirectory, databasePath, llamaServer, ...options }) => {
-    const resolvedLlamaServer = Option.getOrUndefined(llamaServer)
-    return {
-      ...options,
-      databasePath: Option.getOrElse(databasePath, () =>
-        join(
-          resolveArdenDir({ [ARDEN_DIR_VARIABLE]: Option.getOrUndefined(ardenDirectory) }),
-          "arden.db"
-        )
-      ),
-      ...(resolvedLlamaServer === undefined ? {} : { llamaServer: resolvedLlamaServer })
-    }
-  })
+  Config.map(({ ardenDirectory, databasePath, ...options }) => ({
+    ...options,
+    databasePath: Option.getOrElse(databasePath, () =>
+      join(
+        resolveArdenDir({ [ARDEN_DIR_VARIABLE]: Option.getOrUndefined(ardenDirectory) }),
+        "arden.db"
+      )
+    )
+  }))
 )
 
 export const layerFromEnv = Layer.effect(

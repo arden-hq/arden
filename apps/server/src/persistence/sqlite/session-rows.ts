@@ -661,7 +661,6 @@ export const liftChat = Effect.fn("SessionUnread.liftChat")(function* (
 
 export const sessionOriginQuery = `
   CASE
-    WHEN json_extract(s.metadata, '$.capture.at') IS NOT NULL THEN 'capture'
     WHEN json_extract(s.metadata, '$.onboarding.at') IS NOT NULL THEN 'onboarding'
     WHEN json_extract(s.metadata, '$.aside.at') IS NOT NULL THEN 'aside'
   END`

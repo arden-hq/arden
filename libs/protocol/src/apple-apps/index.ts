@@ -9,7 +9,6 @@ import {
   APPLE_AUTOMATION_STATUS,
   APPLE_FDA_STATUS,
   APPLE_TCC_STATUS,
-  AppleAppModesSchema,
   AppleAppModesUpdateSchema,
   AppleAppsStateWireSchema,
   applyAppleAppModesUpdate,
@@ -75,8 +74,7 @@ export type AppleAppsRoute = (typeof APPLE_APPS_ROUTES)[keyof typeof APPLE_APPS_
 export const appleAppSupportsAct = (app: AppleApp): boolean => app !== APPLE_APP.contacts
 
 export const appleAppsDecoders = {
-  state: decoderFor(AppleAppsStateWireSchema, "Invalid Apple apps state"),
-  modes: decoderFor(AppleAppModesSchema, "Invalid Apple app modes")
+  state: decoderFor(AppleAppsStateWireSchema, "Invalid Apple apps state")
 } as const
 
 export const appleAppsRequests = {

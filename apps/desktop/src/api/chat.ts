@@ -13,7 +13,6 @@ import {
   PAGE_BOUNDS,
   type CancelInput,
   type ChatApprovalMode,
-  type ChatCaptureVia,
   type ChatImageInput,
   type ChatReplyContext,
   type ChatSentFrom,
@@ -63,7 +62,6 @@ export interface ChatSend {
     | undefined;
   readonly approvalMode?: ChatApprovalMode | undefined;
   readonly sentFrom?: ChatSentFrom | undefined;
-  readonly capture?: ChatCaptureVia | undefined;
 }
 
 const surfaceOf = (sentFrom: ChatSentFrom | undefined): SentFrom =>
@@ -92,10 +90,7 @@ function chatMessageInput(send: ChatSend): ChatMessageInput {
         ? { kind: REQUESTED_MODE.current }
         : { kind: REQUESTED_MODE.mode, mode: send.approvalMode },
     sentFrom: surfaceOf(send.sentFrom),
-    capture:
-      send.capture === undefined
-        ? { kind: CHAT_CAPTURE.none }
-        : { kind: CHAT_CAPTURE.capture, via: send.capture },
+    capture: { kind: CHAT_CAPTURE.none },
     outputSchema: { kind: ANSWER_SHAPE.free }
   };
 }

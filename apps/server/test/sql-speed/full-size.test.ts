@@ -90,7 +90,6 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
     "/storage": ["/storage"],
     "/settings/intelligence": ["/settings/intelligence"],
     "/settings/limits": ["/settings/limits"],
-    "/local-models": ["/local-models"],
     "/model-endpoints": ["/model-endpoints"],
     "/session/history": chats.map(
       (id) => `/session/history${q({ session_id: id, limit: "100", window: "latest" })}`
@@ -132,9 +131,6 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
     "/scripts/:workflowRef": [`/scripts/${MISSING}${q({ session_id: ids.chat })}`],
     "/browser-procedures": ["/browser-procedures"],
     "/browser-procedures/:id": [`/browser-procedures/${MISSING}`],
-    "/automations/:taskId/configuration-history": [
-      `/automations/${ids.busyAutomation}/configuration-history${q({ after_version: "0", through: "head", limit: "50" })}`
-    ],
     "/automations": ["/automations"],
     "/automations/event-catalog": ["/automations/event-catalog"],
     "/automations/:taskId": [ids.busyAutomation, ids.freshAutomation].map(
@@ -144,9 +140,6 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
       (id) => `/automations/${id}/runs`
     ),
     "/automations/events": [`/automations/events${q({ after_seq: "0" })}`],
-    "/spaces/:spaceId/history": [
-      `/spaces/${ids.space}/history${q({ after_version: "0", through: "head", limit: "50" })}`
-    ],
     "/spaces": ["/spaces"],
     "/spaces/overview": ["/spaces/overview"],
     "/spaces/archived": ["/spaces/archived"],
@@ -155,9 +148,6 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
     "/spaces/:spaceId/continuity/state": [`/spaces/${ids.space}/continuity/state`],
     "/sessions/:sessionId/answer-blocks": [`/sessions/${ids.chat}/answer-blocks`],
     "/spaces/work/by-ref/:taskRef": [`/spaces/work/by-ref/${ids.taskRef}`],
-    "/spaces/work/:itemId/history": [
-      `/spaces/work/${ids.taskItem}/history${q({ after_version: "0", through: "head", limit: "50" })}`
-    ],
     "/chat/questions": [
       `/chat/questions${q({ filter: "all", state: "actionable", page: "first" })}`,
       `/chat/questions${q({ filter: "space", space_id: ids.space, state: "actionable", page: "first" })}`,
@@ -169,9 +159,6 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
       `/spaces/work/all${q({ scope: "all", start: "first", limit: "50" })}`,
       `/spaces/work/all${q({ scope: "space", space_id: ids.space, start: "first", limit: "50" })}`,
       `/spaces/work/all${q({ scope: "chat", session_id: ids.chat, start: "first", limit: "50" })}`
-    ],
-    "/sessions/:sessionId/configuration-history": [
-      `/sessions/${ids.chat}/configuration-history${q({ after_version: "0", through: "head", limit: "50" })}`
     ],
     "/sessions": [
       list({}),
@@ -201,7 +188,6 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
     ],
     "/sessions/archived": ["/sessions/archived"],
     "/sessions/:sessionId/email-drafts": chats.map((id) => `/sessions/${id}/email-drafts`),
-    "/sessions/:sessionId/todo": [`/sessions/${ids.chat}/todo`],
     "/inbox": ["/inbox"],
     "/admin/wiki/pages": ["/admin/wiki/pages"],
     "/admin/wiki/archived-pages": ["/admin/wiki/archived-pages"],
@@ -221,7 +207,6 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
     "/relay": ["/relay"],
     "/apple-apps": ["/apple-apps"],
     "/signals": ["/signals"],
-    "/aside/status": ["/aside/status"],
     "/aside/events": ["/aside/events"]
   }
 }

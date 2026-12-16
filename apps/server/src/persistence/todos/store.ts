@@ -18,7 +18,6 @@ export class TodoStore extends Context.Service<
   TodoStore,
   {
     readonly get: (sessionId: string) => Effect.Effect<EffectiveSessionTodoResponse, TodoStoreError>
-    readonly getOverride: (sessionId: string) => Effect.Effect<TodoSnapshot | null, TodoStoreError>
     readonly setAgent: (
       sessionId: string,
       runId: string,

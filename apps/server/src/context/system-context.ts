@@ -1,7 +1,6 @@
 import { cutText } from "@arden-hq/std/text"
 import { readFileSync } from "node:fs"
 import { TASK_STATUS } from "@arden-hq/protocol/spaces/work"
-import { TODO_EXPLANATION, type TodoSnapshot } from "@arden-hq/protocol/sessions/todos"
 
 import type { AutomationOriginPolicy } from "../persistence/automations/catalog.js"
 import type { SessionRunReference } from "../persistence/runs/queries.js"
@@ -190,20 +189,4 @@ export const renderChatTaskContext = (current: ChatTaskContext | undefined): str
     ...(working ? [PROMPTS.chatTaskOpen] : [])
   ].join("\n")
   return renderPromptSection("Task in this chat", body)
-}
-
-export const renderTodoOverrideContext = (todo: TodoSnapshot | null): string | undefined => {
-  if (todo === null) return undefined
-  const todoState = [
-    ...(todo.items.length === 0
-      ? ["- no current items"]
-      : todo.items.map((item) => `- [${item.status}] ${jsonText(item.content, 500)}`)),
-    ...(todo.explanation.kind === TODO_EXPLANATION.none
-      ? []
-      : [`Explanation: ${jsonText(todo.explanation.text, 2_000)}`])
-  ].join("\n")
-  return renderPromptSection(
-    "Todo list (edited by the user)",
-    PROMPTS.todoOverride({ todo_state: todoState })
-  )
 }

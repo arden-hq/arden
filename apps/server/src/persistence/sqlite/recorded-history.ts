@@ -200,7 +200,7 @@ export const makeReaderPositions = ({
     memoryDream: readerPosition("memoryDream").on(writer)
   })
 
-export const readRecordedHistory = Effect.fn("RecordedHistory.read")(
+const readRecordedHistory = Effect.fn("RecordedHistory.read")(
   function* (
     sql: SqlClient.SqlClient,
     kind: keyof typeof historyTables,

@@ -4,7 +4,6 @@ import {
   BrowserScopeSnapshotSchema
 } from "@arden-hq/protocol/effect/browser-scope"
 import { ReadResponseSchema } from "@arden-hq/protocol/effect/chat"
-import { RecordedHistoryPageSchema } from "@arden-hq/protocol/effect/history"
 import {
   ArchivedSessionsResponseSchema,
   BranchSessionRequestSchema,
@@ -17,8 +16,6 @@ import {
   ClearSessionResponseSchema,
   CreateSessionRequestSchema,
   CreateSessionResponseSchema,
-  MoveSessionToSpaceRequestSchema,
-  MoveSessionToSpaceResponseSchema,
   RenameSessionRequestSchema,
   RenameSessionResponseSchema,
   ResetSessionContextRequestSchema,
@@ -84,7 +81,6 @@ import { makeForkPreparation } from "../../chat/session-fork.js"
 import { Memory } from "../../memory/service.js"
 import { StructuredCompletion } from "../../models/structured-completion.js"
 import { STORE_REASON } from "../../persistence/errors.js"
-import { RecordedHistoryHttpQuerySchema } from "../../persistence/history.js"
 import { ModelStore } from "../../persistence/models/store.js"
 import { RunQueries, type RunQueryError } from "../../persistence/runs/queries.js"
 import { type ScriptStoreError } from "../../persistence/scripts/store.js"
@@ -117,7 +113,6 @@ import {
   sessionChatModel,
   sessionName,
   sessionServiceTier,
-  sessionSpace,
   spaceIdOf
 } from "../../sessions/session-states.js"
 import { SessionFileCleanup } from "../../storage/session-file-cleanup.js"
@@ -453,15 +448,6 @@ export const sessionRoutes = defineRoutes(
       { success: BrowserScopeSnapshotSchema, payload: BrowserScopeInputSchema },
       ({ payload }, { sessions }) => sessions.browserScope(payload).pipe(Effect.flatMap(orNotFound))
     ),
-    r.get(
-      "/sessions/:sessionId/configuration-history",
-      {
-        success: RecordedHistoryPageSchema,
-        params: sessionIdParam,
-        query: RecordedHistoryHttpQuerySchema
-      },
-      ({ params, query }, { store }) => store.history({ id: params.sessionId, ...query })
-    ),
     r.post(
       "/session/clear",
       { success: ClearSessionResponseSchema, payload: ClearSessionRequestSchema },
@@ -648,24 +634,6 @@ export const sessionRoutes = defineRoutes(
       },
       ({ params, payload }, { setSessionServiceTier }) =>
         setSessionServiceTier(params.sessionId, payload)
-    ),
-    r.post(
-      "/sessions/:sessionId/space",
-      {
-        success: MoveSessionToSpaceResponseSchema,
-        params: sessionIdParam,
-        payload: MoveSessionToSpaceRequestSchema
-      },
-      ({ params, payload }, { store }) =>
-        store
-          .moveToSpace(params.sessionId, spaceIdOf(payload.space) ?? undefined)
-          .pipe(
-            Effect.flatMap((spaceId) =>
-              spaceId === undefined
-                ? Effect.fail(notFound())
-                : Effect.succeed({ session_id: params.sessionId, space: sessionSpace(spaceId) })
-            )
-          )
     ),
     r.get(
       "/sessions/:sessionId/export",

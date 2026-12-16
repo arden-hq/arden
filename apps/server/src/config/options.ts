@@ -21,7 +21,6 @@ export interface ServerOptions {
   readonly reactionWakeDelayMs?: number
   readonly databasePath?: string
   readonly managedOutputRoot?: string
-  readonly llamaServer?: string
   readonly sharedSkillRoots?: ReadonlyArray<string>
   readonly commandSandbox?: boolean
   readonly shell?: string

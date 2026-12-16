@@ -17,7 +17,6 @@ import {
   WORK_PAGE_SCOPE,
   WORK_PAGE_START
 } from "@arden-hq/protocol/spaces/work"
-import type { RecordedHistoryInput, RecordedHistoryPage } from "../history.js"
 import type { TaskWorkerSnapshot } from "../automations/job-prompt.js"
 import type { PermissionOfferRecord } from "../permissions/offer.js"
 import type { ContractProposalRecord, CriterionMet, EvidenceInput } from "./contract.js"
@@ -146,9 +145,6 @@ export type TaskExecutionReceipt =
 export class WorkStore extends Context.Service<
   WorkStore,
   {
-    readonly history: (
-      input: RecordedHistoryInput
-    ) => Effect.Effect<RecordedHistoryPage, WorkStoreError>
     readonly reportNoChange: (input: {
       readonly runId: string
       readonly reason: string

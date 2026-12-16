@@ -2,16 +2,11 @@ import { decoderFor, makeEncoder, routeFor, strictEncoderFor } from "../../commo
 import { encodeSegment, routeSegment } from "../../common/routes.js"
 import { PositiveIntSchema } from "../../common/schema.js"
 import { UpdateSpaceTaskRequestSchema, type TaskChange } from "./change-schema.js"
-import {
-  CreateChatTaskInputSchema,
-  CreateLooseTaskInputSchema,
-  NewTaskInputSchema
-} from "./input-schema.js"
+import { CreateChatTaskInputSchema } from "./input-schema.js"
 import { SpaceWorkPageOptionsSchema, WORK_PAGE_SCOPE, WORK_PAGE_START } from "./page-schema.js"
 import {
   AcknowledgeTaskResultInputSchema,
   CreateSpaceTaskCommentInputSchema,
-  MoveTaskToChatInputSchema,
   SpaceTaskAttachmentSchema,
   SpaceTaskCommentSchema,
   SpaceTaskSchema,
@@ -43,10 +38,7 @@ const encodeUpdate = strictEncoderFor(UpdateSpaceTaskRequestSchema, "Invalid upd
 const encodeStop = strictEncoderFor(StopSpaceTaskInputSchema, "Invalid Task stop request")
 
 export const workRequests = {
-  moveToChat: strictEncoderFor(MoveTaskToChatInputSchema, "Invalid Task move request"),
   resultRead: strictEncoderFor(AcknowledgeTaskResultInputSchema, "Invalid result-read request"),
-  create: strictEncoderFor(NewTaskInputSchema, "Invalid create-work request"),
-  createLoose: strictEncoderFor(CreateLooseTaskInputSchema, "Invalid create-work request"),
   createChatTask: strictEncoderFor(CreateChatTaskInputSchema, "Invalid chat Task request"),
   comment: strictEncoderFor(CreateSpaceTaskCommentInputSchema, "Invalid work-comment request"),
   attachment: makeEncoder<CreateSpaceTaskAttachmentInput>(
@@ -63,7 +55,6 @@ const itemRoute = (suffix: string, message: string) =>
   routeFor(routeSegment(), (itemId) => `/spaces/work/${encodeSegment(itemId)}${suffix}`, message)
 
 export const workRoutes = {
-  taskChat: itemRoute("/chat", "Invalid Task chat route"),
   resultRead: itemRoute("/result-read", "Invalid result-read route"),
   chatTask: routeFor(
     routeSegment(),
@@ -117,7 +108,6 @@ export const workRoutes = {
     (spaceId) => `/spaces/${encodeSegment(spaceId)}/work`,
     "Invalid Space-work route"
   ),
-  looseCollection: (): string => "/spaces/work",
   item: itemRoute("", "Invalid work-item route"),
   byRef: routeFor(
     routeSegment(),

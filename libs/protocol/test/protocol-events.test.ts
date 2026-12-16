@@ -9,10 +9,9 @@ import {
   isKnownServerEventType,
   decodeServerEvent,
   decodeServerEventStream,
-  decodeServerEventStreamBuffer,
-  encodeServerEventFrame,
   SSE_DECODE_DEFAULTS,
-  sseFrameId
+  sseFrameId,
+  type SseDecodeOptions
 } from "@arden-hq/protocol"
 import { reasoningStreamEventSchemas, textStreamEventSchemas } from "@arden-hq/protocol/effect/chat"
 import { isChatEventFrame } from "@arden-hq/protocol/effect/common"
@@ -47,33 +46,29 @@ const resumeHistory = {
   transcript: { rows: [], active_activity_id: null }
 }
 
-it("rejects frame ids that could inject fields and headers that disagree with the data", () => {
-  const event = {
-    type: "TEXT_MESSAGE_CONTENT" as const,
-    timestamp: 1,
-    seq: 7,
-    session_id: "session-1",
-    message_id: "message-1",
-    delta: "x"
-  }
-  expect(() => encodeServerEventFrame(event, { id: sseFrameId("7\nevent: injected") })).toThrow(
-    ProtocolError
+const decodeStreamText = (text: string, options?: SseDecodeOptions) =>
+  collect(
+    decodeServerEventStream(
+      (async function* () {
+        yield text
+      })(),
+      options
+    )
   )
-  expect(() => encodeServerEventFrame(event, { id: sseFrameId("7\0ignored") })).toThrow(
-    ProtocolError
-  )
-  expect(() =>
-    decodeServerEventStreamBuffer(
+
+it("rejects headers that disagree with the data and accepts mixed live frames", async () => {
+  await expect(
+    decodeStreamText(
       'event: TEXT_MESSAGE_START\ndata: {"type":"TEXT_MESSAGE_CONTENT","message_id":"m","delta":"x"}\n\n'
     )
-  ).toThrow(ProtocolError)
-  expect(() =>
-    decodeServerEventStreamBuffer(
+  ).rejects.toThrow(ProtocolError)
+  await expect(
+    decodeStreamText(
       'id: 8\nevent: TEXT_MESSAGE_CONTENT\ndata: {"type":"TEXT_MESSAGE_CONTENT","seq":7,"message_id":"m","delta":"x"}\n\n'
     )
-  ).toThrow(ProtocolError)
+  ).rejects.toThrow(ProtocolError)
 
-  const mixed = decodeServerEventStreamBuffer(
+  const mixed = await decodeStreamText(
     [
       'id: 7\nevent: stream_keepalive\ndata: {"type":"stream_keepalive","session_id":"automation:events","seq":7,"latest_seq":7}\n\n',
       'event: session_run_activity\ndata: {"type":"session_run_activity","session_id":"agent-1","activity":{"kind":"idle","run_id":"run-1","sequence":4}}\n\n'
@@ -89,14 +84,14 @@ it("skips an event type this build does not know and keeps the stream open", asy
   expect(isKnownServerEventType("RUN_STARTED")).toBe(true)
   expect(isKnownServerEventType("run_teleported")).toBe(false)
 
-  expect(() =>
-    decodeServerEventStreamBuffer('event: RUN_FINISHED\ndata: {"type":"RUN_FINISHED"}\n\n', {
+  await expect(
+    decodeStreamText('event: RUN_FINISHED\ndata: {"type":"RUN_FINISHED"}\n\n', {
       ...SSE_DECODE_DEFAULTS,
       onUnknownEvent: () => {
         throw new Error("must not be called")
       }
     })
-  ).toThrow(ProtocolError)
+  ).rejects.toThrow(ProtocolError)
 
   const snapshot = decodeServerEvent({
     type: "stream_snapshot",
@@ -162,9 +157,7 @@ it("streams any mix of known and unknown events, split anywhere: known ones arri
         const text = items
           .map((item) =>
             item.known
-              ? encodeServerEventFrame(item.event, {
-                  id: sseFrameId(String(item.event.seq))
-                })
+              ? `id: ${item.event.seq}\nevent: ${item.event.type}\ndata: ${JSON.stringify(item.event)}\n\n`
               : `${item.id === undefined ? "" : `id: ${item.id}\n`}event: ${item.type}\ndata: ${JSON.stringify({ ...item.payload, type: item.type })}\n\n`
           )
           .join("")
@@ -195,7 +188,6 @@ it("streams any mix of known and unknown events, split anywhere: known ones arri
           else expectedDropped.push({ ...withId, event: item.type, type: item.type })
         }
         expect({ decoded, dropped }).toEqual({ decoded: expected, dropped: expectedDropped })
-        expect(decodeServerEventStreamBuffer(text)).toEqual(decoded)
       }
     ),
     { numRuns: 50 }

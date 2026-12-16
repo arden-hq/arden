@@ -4,7 +4,6 @@ import { DaemonClientHandshakeSchema } from "@arden-hq/protocol/daemon/effect"
 import { GOOGLE_CLIENT_SECRET, type GoogleOAuthClient } from "@arden-hq/protocol/google"
 import { Schema } from "effect"
 import { randomBytes } from "node:crypto"
-import { fileURLToPath } from "node:url"
 import { createBrowserBrokerBridge } from "./browser/bridge.js"
 import { cliAccessPath, publishCliAccess, withdrawCliAccess } from "./runtime/cli-access.js"
 import { createCredentialVaultBridge } from "./daemon-credential-vault.js"
@@ -31,9 +30,6 @@ import { failureText } from "@arden-hq/std/errors"
 import { after } from "@arden-hq/std/timer"
 
 const CREDENTIAL_REQUEST_TIMEOUT_MS = 35_000
-
-const LLAMA_SERVER =
-  process.env.ARDEN_LLAMA_SERVER ?? fileURLToPath(new URL("./llama/llama-server", import.meta.url))
 
 interface ParentPort {
   readonly on: (event: "message", listener: (event: { readonly data: unknown }) => void) => void
@@ -258,7 +254,6 @@ const start = async (input: unknown): Promise<void> => {
       port: message.options.port,
       version: message.options.version,
       databasePath: message.options.databasePath,
-      llamaServer: LLAMA_SERVER,
       ...(message.options.sharedSkillRoots === undefined
         ? {}
         : { sharedSkillRoots: message.options.sharedSkillRoots }),

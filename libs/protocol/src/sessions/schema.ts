@@ -307,16 +307,9 @@ export const RevertSessionRequestSchema = Schema.Struct({
   ])
 })
 
-export const MoveSessionToSpaceRequestSchema = Schema.Struct({ space: SessionSpaceInputSchema })
-
 export const RevertSessionResponseSchema = withExtras({
   user_message: Schema.String,
   reverted_count: PositiveIntSchema
-})
-
-export const MoveSessionToSpaceResponseSchema = withExtras({
-  session_id: Schema.NonEmptyString,
-  space: SessionSpaceSchema
 })
 
 export const StartOnboardingResponseSchema = withExtras({

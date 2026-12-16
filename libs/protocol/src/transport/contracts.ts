@@ -45,7 +45,3 @@ export const SSE_DECODE_DEFAULTS: SseDecodeOptions = {
   onRetry: () => undefined,
   onUnknownEvent: () => undefined
 }
-
-export interface EncodeServerEventOptions {
-  readonly id: SseFrameId
-}

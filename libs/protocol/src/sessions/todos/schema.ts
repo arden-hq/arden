@@ -74,8 +74,7 @@ export const EffectiveSessionTodoResponseSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(SESSION_TODO.none) }),
   withExtras({
     ...todoFields,
-    kind: Schema.Literal(SESSION_TODO.list),
-    edited: Schema.Boolean
+    kind: Schema.Literal(SESSION_TODO.list)
   })
 ])
 

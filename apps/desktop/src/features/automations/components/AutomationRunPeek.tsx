@@ -22,10 +22,8 @@ import {
   skippedEventWords
 } from "@/features/automations/lib/automationRuns";
 import { localWidth } from "@/hooks/useDragWidth";
-import { useLocalModels } from "@/hooks/useModelReads";
 import { useMutationState } from "@/hooks/useMutationState";
 import { useRetainedWhile } from "@/hooks/useRetainedWhile";
-import { LOAD_PHASE } from "@/lib/data/loadView";
 import { linksBridge } from "@/lib/desktop/bridge";
 import { openTaskPeek } from "@/stores/tasks";
 import "@/features/automations/components/automations-workspace.css";
@@ -54,8 +52,6 @@ function SkippedRunBody({
   onOpenPage: (path: string) => void;
 }) {
   const { busy, run } = useMutationState();
-  const read = useLocalModels().state;
-  const models = read.kind === LOAD_PHASE.ready ? read.value.models : [];
   const { subject, predicate } = skippedEventWords(skip.event);
   const rwe = skip.run_with_event;
   const link = skip.event.link;
@@ -82,7 +78,7 @@ function SkippedRunBody({
           <strong>{subject}</strong> {predicate}. It did not match <strong>Run only if</strong>
           {skip.asked.length === 0 ? "." : ` ${skip.asked.map((s) => quoted(s)).join(" or ")}.`}
         </p>
-        <p className="text-muted">Checked by {checkedBy(skip.backend, models)}.</p>
+        <p className="text-muted">Checked by {checkedBy(skip.backend)}.</p>
         {(rwe.kind === "queued" || rwe.kind === "started") && (
           <p>You ran it with this event {ranWhen(rwe.at)}.</p>
         )}

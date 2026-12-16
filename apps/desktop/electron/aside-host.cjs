@@ -253,8 +253,6 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
   let language = DEFAULT_LANGUAGE;
   /** @type {"off" | "listening" | "stopped"} */
   let listenState = "off";
-  /** @type {"mic" | "both"} */
-  let lastMode = "both";
   let muted = false;
   let lastApp = "";
   let lastTitle = "";
@@ -443,7 +441,6 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
       {
         kind: "tap",
         listenState,
-        mode: lastMode,
         screenAvailable: screenAccess() === "granted"
       },
       { focus: true }
@@ -476,7 +473,7 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
       muted,
       hasLastAnswer: lastAnswerResult !== undefined,
       onAsk: openAskBar,
-      onStartListen: () => void startListen({}),
+      onStartListen: () => void startListen(),
       onToggleMute: () => setMuted(!muted),
       onStop: () => void stopListen(),
       onFinish: (action) => void finishListen(action),
@@ -542,14 +539,11 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
     return proc;
   };
 
-  /** @param {{ mode?: "mic" | "both", note?: string }} input */
-  const startListen = async (input = {}) => {
+  const startListen = async () => {
     const seq = ++listenSeq;
     ensureEventsStream();
     muted = false;
-    const mode = input.mode ?? "both";
-    lastMode = mode;
-    presentCapsule({ kind: "listen-started", mode }, { focus: false });
+    presentCapsule({ kind: "listen-started" }, { focus: false });
     if (!(await ensureMicAccess())) {
       if (seq !== listenSeq) return { ok: false, cancelled: true };
       const message = "Allow Microphone access in System Settings to listen.";
@@ -561,8 +555,8 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
       "/aside/listen/start",
       "POST",
       {
-        mode,
-        note: input.note ?? "",
+        mode: "both",
+        note: "",
         languages: languagesForSetting(language)
       },
       15_000
@@ -585,9 +579,7 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
     stopAudioProcs();
     listenState = "listening";
     micProc = spawnAudioStream("me");
-    if (mode === "both") {
-      systemProc = spawnAudioStream("them");
-    }
+    systemProc = spawnAudioStream("them");
     void readFrontWindow();
     windowPollTimer = setInterval(() => void readFrontWindow(), 4_000);
     syncTray();
@@ -642,10 +634,10 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
         ensureEventsStream();
         listenState = "listening";
         micProc = spawnAudioStream("me");
-        if (lastMode === "both") systemProc = spawnAudioStream("them");
+        systemProc = spawnAudioStream("them");
         windowPollTimer = setInterval(() => void readFrontWindow(), 4_000);
         syncTray();
-        presentCapsule({ kind: "listen-resumed", mode: lastMode }, { focus: false });
+        presentCapsule({ kind: "listen-resumed" }, { focus: false });
         return { ok: true, data: res.data };
       }
       const detail = errorDetail(res, "Could not resume listening.");
@@ -735,7 +727,7 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
         sender?.close();
         void requestJson("/aside/hold/cancel", "POST").catch(() => undefined);
         if (listenState === "listening") {
-          presentCapsule({ kind: "listen-started", mode: lastMode }, { focus: false });
+          presentCapsule({ kind: "listen-started" }, { focus: false });
         } else {
           asideWindow.hide();
         }
@@ -986,7 +978,7 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
           },
           close: () => {
             if (listenState === "listening") {
-              presentCapsule({ kind: "listen-started", mode: lastMode }, { focus: false });
+              presentCapsule({ kind: "listen-started" }, { focus: false });
             } else {
               asideWindow.hide();
             }

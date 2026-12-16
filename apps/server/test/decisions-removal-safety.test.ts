@@ -3,7 +3,6 @@ import { createTool, createToolset, type ToolResult } from "@arden-hq/loop"
 import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import type { ServerToolRun } from "../src/chat/runner-contract.js"
-import { LOCAL_MODEL_CATALOG } from "../src/local-models/catalog.js"
 import type { ModelCatalog } from "../src/models/catalog.js"
 import { ModelStore } from "../src/persistence/models/store.js"
 import { RunQueries } from "../src/persistence/runs/queries.js"
@@ -21,10 +20,6 @@ import { withTempDatabase } from "./fixtures/temp-database.js"
 import { CHAT_WRITE_START, ChatWriteStore } from "../src/persistence/chat/store.js"
 
 describe("I-13c safety facts", () => {
-  it("removes bundled Granite local embedding model from the catalog", () => {
-    expect(LOCAL_MODEL_CATALOG).toEqual([])
-  })
-
   it("returns parsed JSON from workflow-node-runner and fails without 3x Ajv retries on invalid JSON", async () => {
     await withTempDatabase(
       Effect.gen(function* () {

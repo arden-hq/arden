@@ -1,5 +1,4 @@
 import { queryFlag } from "@arden-hq/protocol/common"
-import { RecordedHistoryPageSchema } from "@arden-hq/protocol/effect/history"
 import { SessionEndQuerySchema } from "@arden-hq/protocol/effect/sessions"
 import {
   CreateSpaceInputSchema,
@@ -24,7 +23,6 @@ import { ChatStop, END_RESULT } from "../../chat/chat-stop.js"
 import { StructuredCompletion } from "../../models/structured-completion.js"
 import { CommunicationStore } from "../../persistence/continuity/store.js"
 import { STORE_REASON } from "../../persistence/errors.js"
-import { RecordedHistoryHttpQuerySchema } from "../../persistence/history.js"
 import { SessionStore } from "../../persistence/sessions/store.js"
 import { publicDetail, publicSpace } from "../../persistence/spaces/public.js"
 import { SpaceStore, SpaceStoreError } from "../../persistence/spaces/store.js"
@@ -71,15 +69,6 @@ export const spaceRoutes = defineRoutes(
     return { sessions, store, wiki, communication, draftInstructions, archiveSpace }
   }),
   (r) => [
-    r.get(
-      "/spaces/:spaceId/history",
-      {
-        success: RecordedHistoryPageSchema,
-        params: spaceIdParam,
-        query: RecordedHistoryHttpQuerySchema
-      },
-      ({ params, query }, { store }) => store.history({ id: params.spaceId, ...query })
-    ),
     r.get("/spaces", { success: SpaceListResponseSchema }, (_req, { store }) =>
       store.list().pipe(Effect.map((spaces) => ({ spaces: spaces.map(publicSpace) })))
     ),

@@ -22,7 +22,6 @@ import { PermissionRules } from "../src/persistence/permissions/rules.js"
 import { RunQueries } from "../src/persistence/runs/queries.js"
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
-import { TodoStore } from "../src/persistence/todos/store.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import { renderSpaceJobPrompt } from "../src/prompts/space-jobs.js"
 import { SkillCatalog } from "../src/skills/service.js"
@@ -66,7 +65,6 @@ const makeServices = (memoryCalls: Array<string>) =>
           return use(memoryTurn)
         }
       }),
-      todos: yield* TodoStore,
       spaces: yield* SpaceStore,
       work: yield* WorkStore,
       wiki: partialService("Wiki", {}),

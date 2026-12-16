@@ -78,7 +78,6 @@ export interface ChatPreload {
 }
 
 export const SPECIAL_CHAT_PRELOAD: Readonly<Record<SpecialChat["kind"], ChatPreload>> = {
-  capture: { tools: ["forward_message", "session_list", "session_move"], groups: [] },
   aside: {
     tools: [
       "wiki_search",

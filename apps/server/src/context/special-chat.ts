@@ -1,11 +1,8 @@
 import { Option, Schema } from "effect"
 import { PROMPTS } from "../prompts/catalog.js"
-import { cutText } from "@arden-hq/std/text"
 import { renderPromptSection } from "../prompts/format.js"
-import { SPACE_KIND, type SpaceKind } from "@arden-hq/protocol/spaces"
 
 export const SPECIAL_CHAT_KIND = {
-  capture: "capture",
   onboarding: "onboarding",
   aside: "aside"
 } as const
@@ -24,11 +21,6 @@ const marked = (value: unknown): boolean =>
 export const readSpecialChat = (
   metadata: Readonly<Record<string, unknown>>
 ): SpecialChat | undefined => {
-  if (marked(metadata["capture"]))
-    return {
-      kind: SPECIAL_CHAT_KIND.capture,
-      context: renderPromptSection("Handed capture", PROMPTS.capture)
-    }
   if (marked(metadata["aside"]))
     return {
       kind: SPECIAL_CHAT_KIND.aside,
@@ -41,34 +33,3 @@ export const readSpecialChat = (
     }
   return undefined
 }
-
-const CAPTURE_SPACE_TEXT_MAX = 300
-
-export const renderCaptureSpaces = ({
-  spaces,
-  chatInMain
-}: {
-  readonly spaces: ReadonlyArray<{
-    readonly space_ref: string
-    readonly kind: SpaceKind
-    readonly name: string
-    readonly instructions: string | null
-  }>
-  readonly chatInMain: boolean
-}): string =>
-  renderPromptSection(
-    "Spaces to file it under",
-    [
-      chatInMain ? "This chat is in the Main Space." : "This chat is already on a Space.",
-      ...spaces
-        .filter((space) => space.kind !== SPACE_KIND.main)
-        .map((space) => {
-          const purpose = (space.instructions ?? "").replace(/\s+/gu, " ").trim()
-          return `- ${space.name} (space_ref ${space.space_ref}): ${
-            purpose.length === 0
-              ? "no description; judge by its name"
-              : cutText(purpose, CAPTURE_SPACE_TEXT_MAX)
-          }`
-        })
-    ].join("\n")
-  )

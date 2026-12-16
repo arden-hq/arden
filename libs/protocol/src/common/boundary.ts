@@ -1,7 +1,7 @@
 import { Effect, Schema, type SchemaAST } from "effect"
 import { ProtocolError, type ProtocolErrorKind } from "./errors.js"
 
-export const runBoundary = <A>(
+const runBoundary = <A>(
   program: Effect.Effect<A, unknown>,
   message: string,
   kind: ProtocolErrorKind
