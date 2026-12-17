@@ -110,6 +110,7 @@ export function useSessionLiveStatus({
     control: selectedControl,
     purpose,
     remainingWork,
+    runId,
     work: remainingWork && !live?.reading && !live?.thinking ? "tool" : (live?.work ?? "model")
   });
   const subjectRunId = subject.kind === "delegated" ? subject.runId : null;

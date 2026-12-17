@@ -81,7 +81,11 @@ export function isImmediateLiveStep(step: LiveReadout["step"]): boolean {
 }
 
 export function primaryRunActivity(
-  input: LiveFacts & { readonly purpose: string | null; readonly remainingWork: boolean }
+  input: LiveFacts & {
+    readonly purpose: string | null;
+    readonly remainingWork: boolean;
+    readonly runId: string | null;
+  }
 ): { readonly readout: LiveReadout; readonly immediate: boolean; readonly visible: boolean } {
   const control = controlPresentation(input.control);
   const ongoingCall =
@@ -155,12 +159,34 @@ export function quietStartDelayMs(step: LiveReadout["step"]): number | null {
   return null;
 }
 
+const READING_MESSAGE_PHRASES = [
+  "Reading your message",
+  "Taking a look",
+  "Having a look",
+  "Catching up",
+  "On it",
+  "Reading it over"
+] as const;
+
+function readingMessagePhrase(runId: string | null): string {
+  if (!runId) return READING_MESSAGE_PHRASES[0];
+  let hash = 2166136261;
+  for (let index = 0; index < runId.length; index += 1) {
+    hash = Math.imul(hash ^ runId.charCodeAt(index), 16777619);
+  }
+  return (
+    READING_MESSAGE_PHRASES[(hash >>> 0) % READING_MESSAGE_PHRASES.length] ??
+    READING_MESSAGE_PHRASES[0]
+  );
+}
+
 function stepWords(input: {
   readonly purpose: string | null;
   readonly reading: boolean;
+  readonly runId: string | null;
   readonly thinking: boolean;
 }): readonly [LiveStep, string] {
-  if (input.reading) return ["reading", "Reading your message"];
+  if (input.reading) return ["reading", readingMessagePhrase(input.runId)];
   if (input.purpose !== null) return [`purpose:${input.purpose}`, input.purpose];
   if (input.thinking === true) return ["thinking", "Thinking"];
   return ["working", "Working"];

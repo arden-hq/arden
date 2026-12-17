@@ -40,7 +40,8 @@ describe("primaryRunActivity", () => {
       thinking: true,
       answer: "none",
       purpose: null,
-      remainingWork: false
+      remainingWork: false,
+      runId: null
     });
     expect(beforePurpose.readout.text).toBe("Thinking");
 
@@ -52,7 +53,8 @@ describe("primaryRunActivity", () => {
       thinking: true,
       answer: "none",
       purpose: "Inspecting checkout retry logic",
-      remainingWork: false
+      remainingWork: false,
+      runId: null
     });
     expect(duringThinking.readout.text).toBe("Inspecting checkout retry logic");
 
@@ -64,10 +66,45 @@ describe("primaryRunActivity", () => {
       thinking: false,
       answer: "none",
       purpose: "Inspecting checkout retry logic",
-      remainingWork: false
+      remainingWork: false,
+      runId: null
     });
     expect(whileReading.readout.text).toBe("Reading your message");
     expect(whileReading.immediate).toBe(true);
+  });
+
+  test("varies the reading phrase deterministically per runId", () => {
+    const readingFor = (runId: string) =>
+      primaryRunActivity({
+        control: { kind: "none" },
+        work: "model",
+        reading: true,
+        call: null,
+        thinking: false,
+        answer: "none",
+        purpose: null,
+        remainingWork: false,
+        runId
+      });
+
+    const first = readingFor("run-alpha");
+    expect(readingFor("run-alpha")).toEqual(first);
+    expect(first.readout.step).toBe("reading");
+    expect(first.immediate).toBe(true);
+
+    const seen = new Set(
+      Array.from({ length: 64 }, (_, index) => readingFor(`run-${index}`).readout.text)
+    );
+    expect(seen).toEqual(
+      new Set([
+        "Reading your message",
+        "Taking a look",
+        "Having a look",
+        "Catching up",
+        "On it",
+        "Reading it over"
+      ])
+    );
   });
 
   test("yields stale purpose and working text into quiet composing when answering, and hides once settled", () => {
@@ -79,7 +116,8 @@ describe("primaryRunActivity", () => {
       thinking: false,
       answer: "streaming",
       purpose: "Searching H-1B filings",
-      remainingWork: false
+      remainingWork: false,
+      runId: null
     });
     expect(composing.readout.step).toBe("composing");
     expect(composing.readout.text).toBe("");
@@ -94,7 +132,8 @@ describe("primaryRunActivity", () => {
       thinking: false,
       answer: "settled",
       purpose: "Searching H-1B filings",
-      remainingWork: false
+      remainingWork: false,
+      runId: null
     });
     expect(settling.readout.step).toBe("settling");
     expect(settling.visible).toBe(false);
@@ -107,7 +146,8 @@ describe("primaryRunActivity", () => {
       thinking: false,
       answer: "streaming",
       purpose: null,
-      remainingWork: false
+      remainingWork: false,
+      runId: null
     });
     expect(approvalDuringAnswer.readout.step).toBe("control:approval");
     expect(approvalDuringAnswer.visible).toBe(true);
