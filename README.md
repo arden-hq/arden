@@ -1,6 +1,8 @@
 # Arden
 
-Personal agent for Mac and iPhone. Desktop app, SwiftUI iPhone app, local server, CLI, and self-hosted relay in one repo.
+**Arden is an open-source, always-on personal AI assistant that runs locally on your Mac.**
+
+Give it a goal and it keeps work moving between conversations — watching your inbox and calendar, researching, remembering context in a local Markdown wiki, and checking in when something needs a decision. Mac app, iPhone companion, local server, CLI, and self-hosted relay in one repo.
 
 **[Download for Apple Silicon](https://fromarden.com/download)** · [Build from source](#build-from-source)
 
