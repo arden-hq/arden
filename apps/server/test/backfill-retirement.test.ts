@@ -398,4 +398,56 @@ describe("backfill retirement", () => {
       finished.close()
     }
   })
+
+  it("retires message_authors in migration 241 when finished and blocks unfinished user rows", () => {
+    const buildAt240 = (): DatabaseSync => {
+      const database = new DatabaseSync(":memory:")
+      for (const statement of baselineStatements) database.exec(statement)
+      database.exec(`PRAGMA user_version = ${BASELINE_VERSION}`)
+      const through240 = migrations.filter((migration) => migration.version <= 240)
+      for (const step of pendingMigrationSteps(
+        { kind: "pending", from: BASELINE_VERSION },
+        through240
+      ))
+        step.run(database)
+      return database
+    }
+    const runFrom240 = (database: DatabaseSync): void => {
+      const through241 = migrations.filter((migration) => migration.version <= 241)
+      for (const step of pendingMigrationSteps({ kind: "pending", from: 240 }, through241))
+        step.run(database)
+    }
+
+    const unfinished = buildAt240()
+    try {
+      unfinished.exec("PRAGMA foreign_keys = OFF")
+      unfinished
+        .prepare(
+          `INSERT INTO session_messages (session_id, message_id, seq, role, message_json, created_at, author)
+           VALUES ('s1', 'm1', 0, 'user', '{}', ?, NULL)`
+        )
+        .run(AT)
+      unfinished.exec("PRAGMA foreign_keys = ON")
+
+      expect(() => runFrom240(unfinished)).toThrow(/message_authors conversion/)
+      expect(userVersion(unfinished)).toBe(240)
+    } finally {
+      unfinished.close()
+    }
+
+    const finished = buildAt240()
+    try {
+      finished
+        .prepare(
+          "INSERT INTO data_backfills (name, started_at, updated_at, finished_at) VALUES (?, ?, ?, ?)"
+        )
+        .run("message_authors", AT, AT, AT)
+
+      runFrom240(finished)
+      expect(userVersion(finished)).toBe(241)
+      expect(finished.prepare("SELECT name FROM data_backfills").all()).toEqual([])
+    } finally {
+      finished.close()
+    }
+  })
 })
