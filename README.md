@@ -25,6 +25,16 @@ The agent server listens on `127.0.0.1`. State lives in SQLite and memory lives 
 
 Connect ChatGPT sign-in, OpenAI, Anthropic, Google Gemini, OpenRouter, local `llama.cpp`, or any OpenAI-compatible endpoint. Pick separate default models for chat, Aside, background Tasks, and helpers.
 
+## Benchmarks
+
+Evaluated on Meta's unmodified `gaia2-cli` (GAIA2-mini, 160 tasks, 32 per split, 128 untimed, pass@1) with `gpt-6.2-sol` at medium effort and `claude-sonnet-4-6` as judge against stock OpenClaw and Hermes ([charts and split breakdown](benchmarks/README.md#gaia2-mini-results)).
+
+| Agent | Untimed | All tasks | Est. cost / task | Prompt cache hit |
+| --- | ---: | ---: | ---: | ---: |
+| **Arden** | **82.0%** | **65.6%** | $0.046 | 81.0% |
+| OpenClaw | 78.9% | 64.4% | $0.043 | 84.5% |
+| Hermes | 79.7% | 63.8% | $0.056 | 72.3% |
+
 ## Build from source
 
 Requires [Bun](https://bun.sh) 1.4.4+, [just](https://just.systems), and Node.js 26+.
