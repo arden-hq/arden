@@ -1,8 +1,8 @@
 # Arden
 
-**Arden is an open-source, always-on personal AI assistant that runs locally on your Mac.**
+Arden is an open-source personal AI assistant that runs locally on your Mac.
 
-Give it a goal and it keeps work moving between conversations — watching your inbox and calendar, researching, remembering context in a local Markdown wiki, and checking in when something needs a decision. Mac app, iPhone companion, local server, CLI, and self-hosted relay in one repo.
+Give it a goal and it keeps working between conversations. It watches your inbox and calendar, runs research in the background, saves notes to a local Markdown wiki, and asks when a decision needs you. This repository holds the Mac app, iPhone companion, local server, CLI, and self-hosted relay.
 
 **[Download for Apple Silicon](https://fromarden.com/download)** · [Build from source](#build-from-source)
 
@@ -29,9 +29,9 @@ Connect ChatGPT sign-in, OpenAI, Anthropic, Google Gemini, OpenRouter, local `ll
 
 ## Benchmarks
 
-Evaluated on Meta's unmodified `gaia2-cli` (GAIA2-mini, 160 tasks, 32 per split, 128 untimed, pass@1) with `gpt-6.2-sol` at medium effort and `claude-sonnet-4-6` as judge against stock OpenClaw and Hermes ([charts and split breakdown](benchmarks/README.md#gaia2-mini-results)).
+We ran Meta's unmodified `gaia2-cli` on GAIA2-mini across 160 tasks, 32 per split and 128 untimed, at pass@1. Arden, OpenClaw, and Hermes all used `gpt-6.2-sol` at medium effort with `claude-sonnet-4-6` as judge. See [benchmarks/README.md](benchmarks/README.md#gaia2-mini-results) for charts and per-split scores.
 
-| Agent | Untimed | All tasks | Est. cost / task | Prompt cache hit |
+| Agent | Untimed | All tasks | Estimated cost / task | Prompt cache hit |
 | --- | ---: | ---: | ---: | ---: |
 | **Arden** | **82.0%** | **65.6%** | $0.046 | 81.0% |
 | OpenClaw | 78.9% | 64.4% | $0.043 | 84.5% |

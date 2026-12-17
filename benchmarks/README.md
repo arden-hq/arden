@@ -7,12 +7,12 @@ and DeepResearch Bench. Upstream commits and datasets are pinned in
 
 ## GAIA2-mini results
 
-Evaluated on Meta's unmodified `gaia2-cli` (`a9fd2ed`) across all 160 GAIA2-mini
-tasks (32 per split, 128 untimed, pass@1). All three harnesses used
-`gpt-6.2-sol` at medium effort over the OpenAI API and `claude-sonnet-4-6` as
-the in-container judge.
+We ran Meta's unmodified `gaia2-cli` at commit `a9fd2ed` across all 160
+GAIA2-mini tasks, 32 per split and 128 untimed, at pass@1. Arden, OpenClaw, and
+Hermes all used `gpt-6.2-sol` at medium effort over the OpenAI API with
+`claude-sonnet-4-6` as the in-container judge.
 
-| Agent | Search | Execution | Ambiguity | Adaptability | Time | Untimed | All tasks | Calls / task | Cache hit | Est. cost / task |
+| Agent | Search | Execution | Ambiguity | Adaptability | Time | Untimed | All tasks | Calls / task | Cache hit | Estimated cost / task |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | **Arden** | 97% | 94% | 72% | 66% | 0% | **82.0%** | **65.6%** | 9.5 | 81.0% | $0.046 |
 | OpenClaw | 94% | 97% | 72% | 53% | 6% | 78.9% | 64.4% | 9.5 | 84.5% | $0.043 |
@@ -22,25 +22,25 @@ the in-container judge.
 
 ![GAIA2-mini estimated cost and token efficiency](../docs/media/gaia2-cost.png)
 
-### Reproducing GAIA2 (stock ARE)
+### Reproducing GAIA2
 
 [adapters/gaia2.Containerfile](adapters/gaia2.Containerfile) layers Arden onto a
 stock `gaia2-hermes` image without modifying Meta's runner, simulator, apps,
-prompts, timers, judge, or peer connectors. Only `/opt/entrypoint.sh` changes
-([adapters/gaia2-arden.sh](adapters/gaia2-arden.sh)), starting
+prompts, timers, judge, or peer connectors. Only `/opt/entrypoint.sh` changes,
+via [adapters/gaia2-arden.sh](adapters/gaia2-arden.sh), which starts
 [adapters/gaia2.mjs](adapters/gaia2.mjs):
 
-- Preserves Meta's restricted `PATH` (`unset SHELL`), `TZ=UTC`, and runs
-  `exec_command` through Meta's `libfaketime` wrapper (`/home/agent/bin/bash`).
-- Reads `/tmp/faketime.rc` dynamically for Arden's prompt clock (`clockFile`)
-  while keeping HTTPS/TLS on real time.
-- Maps `terminal` -> `exec_command` in Arden's temporary `dataDirectory`
-  `AGENTS.md` (leaving `/home/agent/AGENTS.md` untouched).
+- Preserves Meta's restricted `PATH` with `unset SHELL`, sets `TZ=UTC`, and runs
+  `exec_command` through Meta's `libfaketime` wrapper at `/home/agent/bin/bash`.
+- Reads `/tmp/faketime.rc` dynamically for Arden's `clockFile` prompt clock
+  while keeping HTTPS and TLS on real time.
+- Maps `terminal` to `exec_command` in Arden's temporary `dataDirectory`
+  `AGENTS.md`, leaving `/home/agent/AGENTS.md` untouched.
 - Supports stock `openai`, `anthropic`, `openrouter`, `openai-compat`, and
   `openai-codex` providers.
 
-Verify any image (`$kind` = `hermes`, `openclaw`, or `arden`) against a clean
-archive of the pinned ARE commit before running:
+Verify any image with `$kind` set to `hermes`, `openclaw`, or `arden` against a
+clean archive of the pinned ARE commit before running:
 
 ```bash
 git -C "$are" archive a9fd2edccb4bc7e22fbf45c8482a5fef30a2a5a4:gaia2-cli | \
