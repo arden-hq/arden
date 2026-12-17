@@ -62,11 +62,12 @@ describe("0209 collapse_ask_side_tables migration", () => {
           VALUES
             ('chat-source', 'chat~source', '${T0}', '${T0}', 'chat', 'space-1', 'Source chat'),
             ('chat-target', 'chat~target', '${T0}', '${T0}', 'chat', 'space-1', 'Target chat')`)
-        database.exec(`INSERT INTO session_messages (session_id, message_id, seq, role, message_json, created_at)
+        database.exec(`INSERT INTO session_messages (session_id, message_id, seq, role, message_json, created_at, author)
           VALUES (
             'chat-source', 'msg-1', 0, '${ROLE.user}',
             '${JSON.stringify({ message_id: "msg-1", role: ROLE.user, content: "Move this thread please", turn_id: "msg-1" })}',
-            '${T0}'
+            '${T0}',
+            'owner'
           )`)
         const runContext = JSON.stringify({
           turn_id: "msg-1",

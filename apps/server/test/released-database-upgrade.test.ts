@@ -92,8 +92,8 @@ const seedBeforeUpgrade = (filename: string): void => {
         JSON.stringify(activeMessages)
       )
     const storeMessage = database.prepare(`INSERT INTO session_messages
-      (session_id, message_id, seq, role, message_json, created_at, search_text)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      (session_id, message_id, seq, role, message_json, created_at, search_text, author)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
     for (const [sequence, message] of pastMessages.entries()) {
       storeMessage.run(
         sessionId,
@@ -102,7 +102,8 @@ const seedBeforeUpgrade = (filename: string): void => {
         message.role,
         JSON.stringify(message),
         message.created_at,
-        message.content
+        message.content,
+        message.role === ROLE.user ? "owner" : null
       )
     }
     database
