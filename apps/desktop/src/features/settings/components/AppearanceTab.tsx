@@ -173,6 +173,11 @@ export function AppearanceTab(): React.JSX.Element {
             options={ASIDE_CHORD_OPTIONS}
             onChange={(next) => setPref("asideChord", next)}
           />
+          <SettingsSwitchRow
+            title="Hide Aside from screen capture"
+            checked={prefs.asideHideFromCapture}
+            onChange={(next) => setPref("asideHideFromCapture", next)}
+          />
         </SettingsRows>
       </Section>
 

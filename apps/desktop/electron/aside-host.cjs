@@ -180,6 +180,7 @@ function createOrderedAudioSender(sendBatch) {
  *     present: (payload: Record<string, unknown>, options?: { focus?: boolean }) => void,
  *     emit?: (payload: Record<string, unknown>) => void,
  *     resize?: (input: { height: number, fit: "compact" | "collapsed" | "open" }) => void,
+ *     setContentProtection?: (enabled: boolean) => void,
  *     isVisible?: () => boolean,
  *     isFocused?: () => boolean,
  *     getWindowId?: () => number | undefined,
@@ -971,6 +972,11 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
           },
           setChord: (_event, next) => typeof next === "string" && setChord(next),
           setLanguage: (_event, next) => typeof next === "string" && setLanguage(next),
+          setContentProtection: (_event, next) => {
+            if (typeof next !== "boolean") return false;
+            asideWindow.setContentProtection?.(next);
+            return true;
+          },
           setMuted: (_event, next) => setMuted(next === true),
           resize: (_event, input) => {
             const fit = asideFit(input);

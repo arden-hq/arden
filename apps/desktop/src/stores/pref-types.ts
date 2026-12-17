@@ -60,6 +60,7 @@ export interface Prefs {
   browserPreviewPosition: { x: number; y: number } | null;
   asideChord: AsideChord;
   asideLanguage: AsideLanguage;
+  asideHideFromCapture: boolean;
   automaticUpdates: boolean;
   haptics: boolean;
   onboarding: OnboardingStep;

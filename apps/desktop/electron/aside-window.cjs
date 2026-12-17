@@ -138,6 +138,7 @@ function createAsideWindow({ BrowserWindow, screen, url, openChat, openLink }) {
   let pendingEvents = [];
   let loadAttached = false;
   let positioning = false;
+  let contentProtection = true;
   let currentWidth = ASIDE_DEFAULT_WIDTH;
   let currentHeight = ASIDE_MIN_HEIGHT;
   let appliedHeight = ASIDE_MIN_HEIGHT;
@@ -219,7 +220,7 @@ function createAsideWindow({ BrowserWindow, screen, url, openChat, openLink }) {
     });
     asideWindow = win;
     watchWindowPresentation(win, () => {});
-    win.setContentProtection(true);
+    win.setContentProtection(contentProtection);
     win.setVisibleOnAllWorkspaces(true, FLOAT_OVER_FULLSCREEN_KEEPING_DOCK_ICON);
     win.webContents.setWindowOpenHandler(({ url: target }) => {
       if (typeof openLink === "function") void openLink(target);
@@ -370,6 +371,14 @@ function createAsideWindow({ BrowserWindow, screen, url, openChat, openLink }) {
     }
   }
 
+  /** @param {boolean} enabled */
+  function setContentProtection(enabled) {
+    contentProtection = enabled;
+    if (asideWindow && !asideWindow.isDestroyed()) {
+      asideWindow.setContentProtection(enabled);
+    }
+  }
+
   /** @param {string} sessionId */
   function openMainChat(sessionId) {
     hide();
@@ -380,6 +389,7 @@ function createAsideWindow({ BrowserWindow, screen, url, openChat, openLink }) {
     present,
     emit,
     resize,
+    setContentProtection,
     hide,
     isVisible,
     isFocused,

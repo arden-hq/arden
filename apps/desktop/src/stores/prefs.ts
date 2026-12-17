@@ -57,6 +57,7 @@ export const DEFAULT_PREFS: Prefs = {
   browserPreviewPosition: null,
   asideChord: ASIDE_CHORD.optCmd,
   asideLanguage: ASIDE_LANGUAGE.auto,
+  asideHideFromCapture: true,
   automaticUpdates: true,
   haptics: true,
   notificationLevel: "needs_you",
@@ -154,6 +155,7 @@ function decodePrefs(value: unknown): Prefs | undefined {
     browserPreviewPosition: value.browserPreviewPosition,
     asideChord: isAsideChord(value.asideChord) ? value.asideChord : ASIDE_CHORD.optCmd,
     asideLanguage: isAsideLanguage(value.asideLanguage) ? value.asideLanguage : ASIDE_LANGUAGE.auto,
+    asideHideFromCapture: value.asideHideFromCapture !== false,
     automaticUpdates: value.automaticUpdates !== false,
     haptics: value.haptics !== false,
     notificationLevel: isNotificationLevel(value.notificationLevel)
@@ -209,6 +211,7 @@ export function isValidPrefValue(key: keyof Prefs, value: unknown): boolean {
   if (key === "dictationEngine") return isDictationEngine(value);
   if (key === "asideChord") return isAsideChord(value);
   if (key === "asideLanguage") return isAsideLanguage(value);
+  if (key === "asideHideFromCapture") return typeof value === "boolean";
   if (key === "approveChordHint") return isApproveChordHint(value);
   if (key === "imageSites") return Array.isArray(value) && value.every(isImageSite);
   if (key === "lastSpaceKey") return value === null || typeof value === "string";

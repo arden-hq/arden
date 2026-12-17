@@ -207,6 +207,7 @@ const ipcContract = {
     reset: invoke("aside:reset", 0),
     setChord: invoke("aside:set-chord", 1, "main-window"),
     setLanguage: invoke("aside:set-language", 1, "main-window"),
+    setContentProtection: invoke("aside:set-content-protection", 1, "main-window"),
     setMuted: invoke("aside:set-muted", 1),
     resize: invoke("aside:resize", 1),
     close: invoke("aside:close", 0),

@@ -107,6 +107,9 @@ describe("Aside Electron host HTTP serialization", () => {
       },
       asideWindow: {
         present: () => {},
+        setContentProtection: (enabled) => {
+          windowCalls.push(`contentProtection:${enabled}`);
+        },
         hide: () => {
           windowCalls.push("hide");
         },
@@ -163,6 +166,16 @@ describe("Aside Electron host HTTP serialization", () => {
 
     const resetOk = await invoke("aside:reset");
     expect(resetOk).toBe(true);
+
+    expect(await invoke("aside:set-content-protection", false)).toBe(true);
+    expect(await invoke("aside:set-content-protection", true)).toBe(true);
+    expect(await invoke("aside:set-content-protection", "no")).toBe(false);
+    expect(windowCalls).toEqual([
+      "hide",
+      "open:main-1",
+      "contentProtection:false",
+      "contentProtection:true"
+    ]);
 
     host.dispose();
   });
