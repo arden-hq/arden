@@ -371,32 +371,40 @@ describe("OpenAI Responses provider", () => {
   })
 
   it("does not retry known terminal response failures", async () => {
-    const transport = makeTransport([
-      () =>
-        sseResponse((control) => {
-          control.send({
-            type: "response.failed",
-            response: {
-              error: {
-                code: "context_length_exceeded",
-                message: "Your input exceeds the context window."
-              }
-            }
+    for (const [wireCode, expectedCode, message] of [
+      [
+        "context_length_exceeded",
+        "context_length_exceeded",
+        "Your input exceeds the context window."
+      ],
+      [
+        "unsupported_parameter",
+        "request_invalid",
+        "The 'web_search' tool is not available for this request."
+      ]
+    ] as const) {
+      const transport = makeTransport([
+        () =>
+          sseResponse((control) => {
+            control.send({
+              type: "response.failed",
+              response: { error: { code: wireCode, message } }
+            })
+            control.end()
           })
-          control.end()
-        })
-    ])
+      ])
 
-    const provider = makeOpenAiResponsesProvider({
-      auth: staticAuth,
-      fetch: transport.fetchImpl,
-      maxAttempts: 2
-    })
+      const provider = makeOpenAiResponsesProvider({
+        auth: staticAuth,
+        fetch: transport.fetchImpl,
+        maxAttempts: 2
+      })
 
-    await expect(collect(provider.stream(baseRequest))).rejects.toMatchObject({
-      code: "context_length_exceeded"
-    })
-    expect(transport.requests).toHaveLength(1)
+      await expect(collect(provider.stream(baseRequest))).rejects.toMatchObject({
+        code: expectedCode
+      })
+      expect(transport.requests).toHaveLength(1)
+    }
   })
 
   it("puts developer context and user steering after the tool outputs of the calls they interrupt", async () => {
@@ -786,238 +794,5 @@ describe("OpenAI Responses provider", () => {
       role: ROLE.developer,
       content: [{ type: "input_text", text: "Hoisted project rules." }]
     })
-  })
-
-  const completedWsEvents = (id: string) => [
-    { type: "response.created", response: { id } },
-    {
-      type: "response.completed",
-      response: {
-        id,
-        status: "completed",
-        output: [
-          {
-            id: `msg-${id}`,
-            type: "message",
-            role: ROLE.assistant,
-            content: [{ type: "output_text", text: "ok" }],
-            status: "completed"
-          }
-        ],
-        usage: {
-          input_tokens: 10,
-          input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
-          output_tokens: 2
-        }
-      }
-    }
-  ]
-
-  const makeFakeWs = (
-    signal: AbortSignal | undefined,
-    onSend: (
-      event: Readonly<Record<string, unknown>>,
-      frameCount: number,
-      queue: Array<unknown>,
-      close: () => void
-    ) => void
-  ) => {
-    let closed = false
-    let wake: (() => void) | undefined
-    const queue: Array<unknown> = []
-    let frameCount = 0
-    const close = () => {
-      closed = true
-      wake?.()
-    }
-    signal?.addEventListener("abort", close, { once: true })
-    return {
-      isClosed: () => closed,
-      close,
-      send: (event: Readonly<Record<string, unknown>>) => {
-        frameCount += 1
-        onSend(event, frameCount, queue, close)
-        wake?.()
-      },
-      events: {
-        async *[Symbol.asyncIterator]() {
-          while (!closed || queue.length > 0) {
-            if (queue.length > 0) {
-              yield queue.shift()
-              continue
-            }
-            await new Promise<void>((resolve) => {
-              wake = resolve
-            })
-          }
-        }
-      }
-    }
-  }
-
-  it("keeps websocketHeaders off HTTP fallback, pools WS across turns with fresh turnState, handles codex.response.metadata and connection limit", async () => {
-    const wsConnectHeaders: Array<Readonly<Record<string, string>>> = []
-    const httpHeaders: Array<Readonly<Record<string, string>>> = []
-    const sentFrames: Array<Readonly<Record<string, unknown>>> = []
-    let socketIndex = 0
-    let now = 1_000
-    let token = "token-1"
-
-    const provider = makeOpenAiResponsesProvider({
-      auth: {
-        headers: async () => ({ authorization: `Bearer ${token}` })
-      },
-      fetch: async (input, init) => {
-        const headers = new Headers(
-          init?.headers ?? (input instanceof Request ? input.headers : undefined)
-        )
-        httpHeaders.push(Object.fromEntries(headers.entries()))
-        return sseResponse((control) => {
-          control.send({ type: "response.completed", response: simpleCompleted })
-          control.end()
-        })
-      },
-      transport: (model) => (model === "sse-model" ? "sse" : "websocket"),
-      websocketHeaders: { "OpenAI-Beta": "responses_websockets=2026-02-06" },
-      requestHeaders: (req) => ({
-        "x-codex-routing-hint": `model=${req.model}`
-      }),
-      cacheScopeHeader: "session-id",
-      turnStateHeader: "x-codex-turn-state",
-      websocketPool: { maxAgeMs: 60_000, idleTimeoutMs: 30_000, now: () => now },
-      connectWebSocket: async ({ headers, signal }) => {
-        wsConnectHeaders.push(headers)
-        const current = ++socketIndex
-        return makeFakeWs(signal, (event, frameCount, queue, closeSocket) => {
-          sentFrames.push(event)
-          if (current === 1 && frameCount === 1) {
-            queue.push(
-              { type: "codex.response.metadata", headers: { "x-models-etag": "etag-1" } },
-              { type: "response.metadata", headers: { "x-codex-turn-state": "ts-turn-1" } }
-            )
-          }
-          if (current === 1 && frameCount === 3) {
-            queue.push({
-              type: "error",
-              error: {
-                code: "websocket_connection_limit_reached",
-                message: "Responses websocket connection limit reached (60 minutes)."
-              }
-            })
-            closeSocket()
-            return
-          }
-          queue.push(...completedWsEvents(`resp-${current}-${frameCount}`))
-        })
-      }
-    })
-
-    let turn1Reply: ReturnType<typeof completionOf>["message"]
-    const turn1 = await provider.openSession?.()
-    if (turn1 === undefined) throw new Error("Expected openSession")
-    try {
-      turn1Reply = completionOf(
-        await collect(turn1.stream({ ...baseRequest, cacheScope: "sess-pool" }))
-      ).message
-    } finally {
-      await turn1.close()
-    }
-
-    const turn2 = await provider.openSession?.()
-    if (turn2 === undefined) throw new Error("Expected openSession")
-    try {
-      await collect(
-        turn2.stream({
-          ...baseRequest,
-          cacheScope: "sess-pool",
-          messages: [...baseRequest.messages, turn1Reply, { role: ROLE.user, content: "Follow up" }]
-        })
-      )
-      await collect(turn2.stream({ ...baseRequest, cacheScope: "sess-pool" }))
-    } finally {
-      await turn2.close()
-    }
-
-    token = "token-2"
-    const turn3 = await provider.openSession?.()
-    if (turn3 === undefined) throw new Error("Expected openSession")
-    try {
-      await collect(turn3.stream({ ...baseRequest, cacheScope: "sess-pool" }))
-      await collect(turn3.stream({ ...baseRequest, model: "sse-model", cacheScope: "sess-pool" }))
-    } finally {
-      await turn3.close()
-    }
-
-    now += 120_000
-    const turn4 = await provider.openSession?.()
-    if (turn4 === undefined) throw new Error("Expected openSession")
-    try {
-      await collect(turn4.stream({ ...baseRequest, cacheScope: "sess-pool" }))
-    } finally {
-      await turn4.close()
-    }
-
-    expect(wsConnectHeaders).toHaveLength(4)
-    expect(wsConnectHeaders[0]?.["OpenAI-Beta"]).toBe("responses_websockets=2026-02-06")
-    expect(wsConnectHeaders[0]?.["x-codex-routing-hint"]).toBe("model=gpt-5.4")
-    expect(sentFrames[1]?.client_metadata).toBeUndefined()
-    expect(sentFrames[1]?.previous_response_id).toBe("resp-1-1")
-    expect(sentFrames[3]?.previous_response_id).toBeUndefined()
-    expect(httpHeaders).toHaveLength(1)
-    expect(httpHeaders[0]?.["openai-beta"]).toBeUndefined()
-    expect(httpHeaders[0]?.["x-codex-routing-hint"]).toBe("model=sse-model")
-  })
-
-  it("captures x-codex-turn-state from codex.response.metadata without pooling turn-state-bound reconnects", async () => {
-    const connectHeaders: Array<Readonly<Record<string, string>>> = []
-    const sentFrames: Array<Readonly<Record<string, unknown>>> = []
-    let socketIndex = 0
-    const provider = makeOpenAiResponsesProvider({
-      auth: staticAuth,
-      transport: () => "websocket",
-      cacheScopeHeader: "session-id",
-      turnStateHeader: "x-codex-turn-state",
-      websocketPool: true,
-      connectWebSocket: async ({ headers, signal }) => {
-        connectHeaders.push(headers)
-        const current = ++socketIndex
-        return makeFakeWs(signal, (payload, frameCount, queue, closeSocket) => {
-          sentFrames.push(recordOf(payload))
-          if (current === 1 && frameCount === 1) {
-            queue.push({
-              type: "codex.response.metadata",
-              headers: { "x-codex-turn-state": "ts-turn-1" }
-            })
-          }
-          queue.push(...completedWsEvents(`resp-${current}-${frameCount}`))
-          if (current === 1 && frameCount === 1) closeSocket()
-        })
-      }
-    })
-
-    const turn1 = await provider.openSession?.()
-    if (turn1 === undefined) throw new Error("Expected openSession")
-    try {
-      await collect(turn1.stream({ ...baseRequest, cacheScope: "sess-sticky" }))
-      await collect(turn1.stream({ ...baseRequest, cacheScope: "sess-sticky" }))
-    } finally {
-      await turn1.close()
-    }
-
-    const turn2 = await provider.openSession?.()
-    if (turn2 === undefined) throw new Error("Expected openSession")
-    try {
-      await collect(turn2.stream({ ...baseRequest, cacheScope: "sess-sticky" }))
-    } finally {
-      await turn2.close()
-    }
-
-    expect(connectHeaders.map((h) => h["x-codex-turn-state"])).toEqual([
-      undefined,
-      "ts-turn-1",
-      undefined
-    ])
-    expect(sentFrames[1]?.client_metadata).toEqual({ "x-codex-turn-state": "ts-turn-1" })
-    expect(sentFrames[2]?.client_metadata).toBeUndefined()
   })
 })

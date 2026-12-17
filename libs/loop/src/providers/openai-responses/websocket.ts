@@ -170,6 +170,7 @@ export const openResponsesSession = (options: {
         readonly socket: ResponsesWebSocket
         readonly events: AsyncIterator<unknown>
         readonly createdAt: number
+        readonly baseRouteKey: string
         readonly routeKey: string
         readonly authKey: string
         readonly portable: boolean
@@ -184,13 +185,6 @@ export const openResponsesSession = (options: {
   let pending:
     | { readonly kind: "submitted"; readonly target: string }
     | { readonly kind: "accepted"; readonly target: string; readonly id: string }
-    | undefined
-  let route:
-    | {
-        readonly model: string
-        readonly cacheScope: string | undefined
-        readonly serviceTier: ServiceTier | undefined
-      }
     | undefined
   let previous: ResponseContinuation | undefined
   let socketUnavailableUntil = 0
@@ -277,24 +271,25 @@ export const openResponsesSession = (options: {
     const portable =
       capabilities.steering !== STEERING_MODE.native &&
       capabilities.asyncTools !== DELIVERY_MODE.native
-    if (
-      route !== undefined &&
-      (route.model !== request.model ||
-        route.cacheScope !== request.cacheScope ||
-        route.serviceTier !== request.serviceTier)
-    )
-      releaseOrClose()
-    if (portable && connection?.socket.isClosed()) close()
-    route = {
-      model: request.model,
-      cacheScope: request.cacheScope,
-      serviceTier: request.serviceTier
-    }
-    const routeKey = JSON.stringify([
+    const hasWebSearch = request.tools.some((tool) => tool.hosted === true)
+    const baseRouteKey = JSON.stringify([
       request.model,
       request.cacheScope ?? null,
       request.serviceTier ?? null
     ])
+    const routeKey = JSON.stringify([
+      request.model,
+      request.cacheScope ?? null,
+      request.serviceTier ?? null,
+      hasWebSearch
+    ])
+    if (
+      connection !== undefined &&
+      connection.routeKey !== routeKey &&
+      ((next === "create" && pending === undefined) || connection.baseRouteKey !== baseRouteKey)
+    )
+      releaseOrClose()
+    if (portable && connection?.socket.isClosed()) close()
     const signal = AbortSignal.any([
       lifetime.signal,
       ...(request.signal === undefined ? [] : [request.signal])
@@ -327,6 +322,7 @@ export const openResponsesSession = (options: {
     let terminal: CompletionResponse | undefined
     let terminalRaw: RawResponseEvent | undefined
     let progressed = false
+    let completed = false
     let refreshHeaders = forceRefresh
     const map = makeEventMapper({
       requestedModel: request.model,
@@ -379,7 +375,15 @@ export const openResponsesSession = (options: {
       const headers = await options.headers(signal, refreshing)
       refreshHeaders = false
       const authKey = authFingerprint(headers)
-      if (allowPooled && !refreshing && portable && options.pool !== undefined) {
+      const turnStateHeader = options.turnStateHeader
+      const boundToTurnState = turnStateHeader !== undefined && turnState !== undefined
+      if (
+        allowPooled &&
+        !refreshing &&
+        !boundToTurnState &&
+        portable &&
+        options.pool !== undefined
+      ) {
         const pooled = options.pool.checkout({ routeKey, authKey })
         if (pooled !== undefined) {
           previous = pooled.previous
@@ -387,6 +391,7 @@ export const openResponsesSession = (options: {
             socket: pooled.socket,
             events: pooled.events,
             createdAt: pooled.createdAt,
+            baseRouteKey,
             routeKey,
             authKey,
             portable,
@@ -394,8 +399,6 @@ export const openResponsesSession = (options: {
           }
         }
       }
-      const turnStateHeader = options.turnStateHeader
-      const boundToTurnState = turnStateHeader !== undefined && turnState !== undefined
       const dynamicHeaders = options.requestHeaders?.(request)
       const connectAbort = new AbortController()
       const forwardConnectAbort = () => connectAbort.abort(signal.reason)
@@ -433,6 +436,7 @@ export const openResponsesSession = (options: {
         socket,
         events: socket.events[Symbol.asyncIterator](),
         createdAt: options.pool?.now() ?? Date.now(),
+        baseRouteKey,
         routeKey,
         authKey,
         portable,
@@ -598,6 +602,7 @@ export const openResponsesSession = (options: {
           if (terminal !== undefined) {
             saved = event
             next = "automatic"
+            completed = true
             yield { ...terminal, continuation: true }
             return
           }
@@ -635,6 +640,7 @@ export const openResponsesSession = (options: {
           pending = undefined
           failedSteer = true
           if (terminal !== undefined) {
+            completed = true
             yield { ...terminal, continuation: true }
             return
           }
@@ -644,6 +650,7 @@ export const openResponsesSession = (options: {
           if (terminal === undefined)
             throw new OpenAiResponsesProviderError("Steering pending without a completed response")
           next = "required"
+          completed = true
           yield { ...terminal, continuation: true }
           return
         }
@@ -701,6 +708,7 @@ export const openResponsesSession = (options: {
               }
             }
           }
+          completed = true
           yield deferredOutputs || failedSteer ? { ...terminal, continuation: true } : terminal
           return
         }
@@ -709,10 +717,11 @@ export const openResponsesSession = (options: {
       close()
       throw cause
     } finally {
-      inFlight = false
       generating = false
       timer.cancel()
       await pollWork
+      if (!completed) close()
+      inFlight = false
       signal.removeEventListener("abort", onAbort)
     }
   }

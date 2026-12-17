@@ -66,6 +66,7 @@ export const TERMINAL_RESPONSE_CODES: Readonly<Record<string, ProviderErrorCode>
   invalid_request_error: "request_invalid",
   misalignment_policy_violation: "provider_error",
   model_not_found: "model_unavailable",
+  unsupported_parameter: "request_invalid",
   usage_not_included: "provider_error"
 }
 
