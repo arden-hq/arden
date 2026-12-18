@@ -125,7 +125,6 @@ export const REQUEST_LIMIT_REACHED = "The settings file's model-request limit is
 export interface MeterOptions {
   readonly file: string
   readonly maxModelRequests: number | undefined
-  readonly toolSearch: boolean | undefined
 }
 
 export const meteredProvider = (
@@ -181,14 +180,7 @@ export const meteredProvider = (
     const prepare = budget?.prepareFor(actor)
     return {
       protocolVersion: MODEL_PROVIDER_PROTOCOL,
-      ...(capabilities === undefined
-        ? {}
-        : {
-            capabilities: async (model: string) => {
-              const own = await capabilities(model)
-              return options.toolSearch === false ? { ...own, toolSearch: "none" as const } : own
-            }
-          }),
+      ...(capabilities === undefined ? {} : { capabilities }),
       ...(openSession === undefined
         ? {}
         : {
@@ -545,8 +537,7 @@ export const startConfigured = async <Server extends StartedServer>(
           ...route,
           provider: meteredProvider(route.provider, {
             file: usageFile,
-            maxModelRequests: settings.maxModelRequests,
-            toolSearch: settings.toolSearch
+            maxModelRequests: settings.maxModelRequests
           })
         }
   const token = () => randomBytes(32).toString("base64url")

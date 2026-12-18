@@ -61,7 +61,6 @@ const run = (
     renderInteraction,
     model: "fixture-model",
     tools: [],
-    deferredTools: [],
     toolChoice: "auto",
     ...(options.signal === undefined ? {} : { signal: options.signal })
   }

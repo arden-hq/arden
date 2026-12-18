@@ -1,4 +1,5 @@
 export { isAbortError, raceAbort } from "../../abort.js"
 export { isAgentMail, rendersAsText } from "../../contracts/helpers.js"
 export * from "./history.js"
+export { projectLegacyToolSearch } from "./legacy-tool-search.js"
 export * from "./transport.js"

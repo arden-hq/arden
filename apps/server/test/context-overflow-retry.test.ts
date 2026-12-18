@@ -36,8 +36,6 @@ const modelHost = {
 
 const toolset: Toolset = {
   entries: () => [],
-  loadedNames: () => new Set(),
-  load: () => undefined,
   execute: () => ({ content: "", preview: "" })
 }
 

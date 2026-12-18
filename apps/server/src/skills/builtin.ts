@@ -13,12 +13,15 @@ import { readAuthoredFile } from "../prompts/catalog.js"
 import { APPLE_APPS_SERVER_NAME } from "../mcp/apple-apps.js"
 import { mcpSource } from "../mcp/naming.js"
 import { type SkillError, skillError, type SkillOperation } from "./errors.js"
+import { SKILL_GROUPS, type SkillGroup } from "./groups.js"
+import type { IndexedSkill } from "./skill-index.js"
 
 export interface BuiltInSkill {
   readonly name: BuiltInSkillName
   readonly description: string
   readonly version: string
   readonly toolGroup: string
+  readonly group: SkillGroup
   readonly userInvocable: boolean
   readonly content: string
 }
@@ -44,6 +47,31 @@ const BUILT_IN_SKILL_NAMES = [
 ] as const
 
 type BuiltInSkillName = (typeof BUILT_IN_SKILL_NAMES)[number]
+
+const BUILT_IN_GROUP: Record<BuiltInSkillName, SkillGroup> = {
+  gmail: "apps",
+  calendar: "apps",
+  drive: "apps",
+  "google-setup": "apps",
+  "apple-apps": "apps",
+  browser: "computer",
+  "computer-use": "computer",
+  github: "engineering",
+  "space-work": "work",
+  "work-coordination": "work",
+  "fan-out": "work",
+  "arden-internals": "arden-platform",
+  "automation-design": "arden-platform",
+  "skill-creator": "arden-platform",
+  "memory-dream": "memory",
+  visualize: "visuals",
+  "inline-components": "visuals"
+}
+
+const SHARED_NAME = SKILL_GROUPS.find((group) => new Set<string>(BUILT_IN_SKILL_NAMES).has(group))
+if (SHARED_NAME !== undefined) {
+  throw new Error(`Skill group '${SHARED_NAME}' has the name of a built-in Skill; rename one.`)
+}
 
 const SKILL_SLOT_VALUES: Partial<Record<BuiltInSkillName, Readonly<Record<string, string>>>> = {
   "inline-components": { component_catalog: catalogSignatures() }
@@ -83,6 +111,7 @@ const readBuiltInSkill = (name: BuiltInSkillName): BuiltInSkill => {
     description: metadata.description,
     version: metadata.version,
     toolGroup: metadata.tool_group,
+    group: BUILT_IN_GROUP[name],
     userInvocable: metadata.user_invocable === true,
     content
   })
@@ -162,3 +191,12 @@ export const builtInLoaded = (skill: BuiltInSkill): SkillLoadedContent => ({
 })
 
 export const BUILT_IN_LIST: ReadonlyArray<Skill> = BUILT_IN_SKILLS.map(builtInSkill)
+
+export const indexedBuiltIn = (skill: BuiltInSkill): IndexedSkill => ({
+  name: skill.name,
+  description: skill.description,
+  group: skill.group,
+  builtin: true
+})
+
+export const BUILT_IN_INDEX: ReadonlyArray<IndexedSkill> = BUILT_IN_SKILLS.map(indexedBuiltIn)

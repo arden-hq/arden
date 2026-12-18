@@ -164,7 +164,6 @@ async function main() {
     dataDirectory: stateRoot,
     ...modelSettings(profile),
     maxModelRequests: profile.maxModelRequests,
-    toolSearch: profile.toolSearch === true,
     ...(profile.tools ? { tools: profile.tools } : { blockedTools: profile.blockedTools }),
     workspace,
     memory: profile.memory,

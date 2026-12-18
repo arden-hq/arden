@@ -12,16 +12,13 @@ import {
   type MessageOrigin,
   type ModelStreamItem,
   type ProviderToolCall,
-  type ToolCall,
-  type ToolSearch
+  type ToolCall
 } from "../../contracts/index.js"
 import { toolCallPart } from "../../contracts/helpers.js"
 import { PROVIDER_ERROR_CODE } from "../../errors.js"
 import {
-  answerToolSearch,
   classifyRejection,
   MAX_STATUS_DETAIL_CHARS,
-  pendingToolSearch,
   ProviderError,
   reportedCost,
   RetryableProviderError,
@@ -34,7 +31,6 @@ import {
   incompleteReason,
   INVALID_REQUEST_ERROR_TYPE,
   messageItemText,
-  namespacedTools,
   normalizeOutputItem,
   PROVIDER_STATE_KEY,
   stringValue,
@@ -45,7 +41,6 @@ import {
   type ReasoningOutputItem,
   type ResponseShape,
   type ResponseUsage,
-  type ToolSearchOutputInputItem,
   type WebSearchOutputItem
 } from "./request.js"
 
@@ -183,37 +178,10 @@ const webSearchCalls = (response: ResponseShape): ReadonlyArray<ProviderToolCall
         arguments: args,
         result: cutText(rawResult, 20_000, { suffix: "\n[Source summary truncated.]" }),
         done: true,
-        loaded_tool_names: [],
         source_refs: sources
       }
     ]
   })
-}
-
-const answerToolSearches = (
-  output: ReadonlyArray<OutputItem>,
-  toolSearch: ToolSearch | undefined
-): {
-  readonly items: ReadonlyArray<OutputItem | ToolSearchOutputInputItem>
-  readonly calls: ReadonlyArray<ProviderToolCall>
-} => {
-  const calls: ProviderToolCall[] = []
-  const items = output.flatMap((item): ReadonlyArray<OutputItem | ToolSearchOutputInputItem> => {
-    if (item.type !== "tool_search_call" || item.execution !== "client") return [item]
-    const answered = answerToolSearch(item.id, item.arguments, toolSearch)
-    calls.push(answered.call)
-    return [
-      item,
-      {
-        type: "tool_search_output",
-        call_id: item.call_id,
-        status: "completed",
-        execution: "client",
-        tools: namespacedTools(answered.tools)
-      }
-    ]
-  })
-  return { items, calls }
 }
 
 const isIndex = (value: unknown): value is number =>
@@ -270,7 +238,6 @@ const completion = (
   response: ResponseShape,
   requestedModel: string,
   finishReason: FinishReason,
-  toolSearch: ToolSearch | undefined,
   origin: MessageOrigin
 ): CompletionResponse => {
   const calls: ToolCall[] = response.output.flatMap((item) =>
@@ -285,8 +252,7 @@ const completion = (
         ]
       : []
   )
-  const searches = answerToolSearches(response.output, toolSearch)
-  const providerCalls = [...webSearchCalls(response), ...searches.calls]
+  const providerCalls = webSearchCalls(response)
   const rawText = rawResponseText(response)
   const usage = response.usage
   const cacheRead = usage?.input_tokens_details.cached_tokens ?? 0
@@ -303,7 +269,7 @@ const completion = (
       reasoning_content: reasoningText(response),
       ...(providerCalls.length === 0 ? {} : { provider_tool_calls: providerCalls }),
       output_parts: outputParts(response),
-      provider_state: { [PROVIDER_STATE_KEY]: searches.items as unknown as JsonValue },
+      provider_state: { [PROVIDER_STATE_KEY]: response.output as unknown as JsonValue },
       origin
     },
     finish_reason:
@@ -392,12 +358,10 @@ export const responseStreamError = (event: RawResponseEvent, label = "OpenAI"): 
 
 export const makeEventMapper = ({
   requestedModel,
-  toolSearch,
   providerId,
   label = "OpenAI"
 }: {
   readonly requestedModel: string
-  readonly toolSearch: ToolSearch | undefined
   readonly providerId: string
   readonly label?: string
 }): ((event: RawResponseEvent) => ReadonlyArray<ModelStreamItem>) => {
@@ -482,13 +446,8 @@ export const makeEventMapper = ({
       return [
         {
           _tag: "OutputItemReady",
-          message: completion(
-            { output: [item], usage: null },
-            requestedModel,
-            "stop",
-            toolSearch,
-            origin()
-          ).message
+          message: completion({ output: [item], usage: null }, requestedModel, "stop", origin())
+            .message
         }
       ]
     })
@@ -529,8 +488,6 @@ export const makeEventMapper = ({
             }
           ]
         }
-        if (item.type === "tool_search_call")
-          return [{ _tag: "ProviderToolCall", call: pendingToolSearch(item.id, item.arguments) }]
         if (item.type === "web_search_call") {
           return [
             {
@@ -541,7 +498,6 @@ export const makeEventMapper = ({
                 arguments: searchArguments(item),
                 result: "",
                 done: false,
-                loaded_tool_names: [],
                 source_refs: []
               }
             }
@@ -599,7 +555,7 @@ export const makeEventMapper = ({
         return [
           ...readyItems(response.output),
           {
-            ...completion(response, requestedModel, "stop", toolSearch, origin()),
+            ...completion(response, requestedModel, "stop", origin()),
             ...(asRecord(event.response)?.end_turn === false ? { continuation: true } : {})
           }
         ]
@@ -617,20 +573,12 @@ export const makeEventMapper = ({
           }
           return [
             ...readyItems(completed.output),
-            completion(completed, requestedModel, "length", toolSearch, origin())
+            completion(completed, requestedModel, "length", origin())
           ]
         }
         if (reason === "content_filter") {
           citationFilter.finish()
-          return [
-            completion(
-              terminal(event.response),
-              requestedModel,
-              "content_filter",
-              toolSearch,
-              origin()
-            )
-          ]
+          return [completion(terminal(event.response), requestedModel, "content_filter", origin())]
         }
         throw new SemanticResponseError(`${label} returned an incomplete response`)
       }

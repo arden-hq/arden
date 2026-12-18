@@ -1,5 +1,4 @@
 import { after, type Timer } from "@arden-hq/std/timer"
-import type { InputItem } from "./request.js"
 import type { ResponsesWebSocket } from "./websocket.js"
 
 const DEFAULT_MAX_AGE_MS = 55 * 60_000
@@ -9,7 +8,6 @@ export interface ResponseContinuation {
   readonly responseId: string
   readonly properties: string
   readonly input: ReadonlyArray<string>
-  readonly pendingInput: ReadonlyArray<InputItem>
 }
 
 export interface WebSocketPoolOptions {

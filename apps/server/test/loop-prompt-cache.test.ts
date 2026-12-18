@@ -18,15 +18,11 @@ import { wikiReadMeta } from "../src/tools/wiki-access.js"
 
 const emptyToolset: Toolset = {
   entries: () => [],
-  loadedNames: () => new Set(),
-  load: () => undefined,
   execute: () => ({ content: "", preview: "" })
 }
 
 const lookupToolset: Toolset = {
   entries: () => [{ description: "lookup", parameters: {}, meta: { name: "lookup" } }],
-  loadedNames: () => new Set(),
-  load: () => undefined,
   execute: () => ({ content: JSON.stringify({ ok: true }), preview: "ok" })
 }
 
@@ -234,7 +230,7 @@ describe("loop prompt-cache stability", () => {
       runner(makeRunnerInput({ messages: [{ role: ROLE.user, message_id: "u-1", content: "Hi" }] }))
     )
     expect(snapshots).toEqual([new Set(["wiki_read_page"])])
-    const tools = [...(requests[0]?.tools ?? []), ...(requests[0]?.deferredTools ?? [])]
+    const tools = requests[0]?.tools ?? []
     expect(tools.map((tool) => tool.name)).toEqual(["wiki_read_page"])
     const prompt = requests[0]?.messages.find((message) => message.role === ROLE.system)?.content
     expect(prompt).toContain("wiki_read_page")

@@ -590,8 +590,10 @@ describe("a chat turn over the OpenAI SDK transport", () => {
             type: "function_call",
             id: "fc-inspect",
             call_id: "call-inspect",
-            name: "run_inspect",
-            arguments: JSON.stringify({ session_ref: childRef }),
+            name: "code_mode",
+            arguments: JSON.stringify({
+              code: `return await arden.automations.run_inspect({ session_ref: ${JSON.stringify(childRef)} })`
+            }),
             status: "completed"
           }
           wire.send({ type: "response.output_item.added", output_index: 0, item })

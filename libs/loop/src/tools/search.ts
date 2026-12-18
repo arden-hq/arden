@@ -1,15 +1,10 @@
-import type { ToolDeclaration, ToolMeta, ToolSearch } from "../contracts/index.js"
+import type { ToolDeclaration } from "../contracts/index.js"
 
 export interface ToolSearchCatalogEntry {
   readonly name: string
   readonly description: string
   readonly parameters: ToolDeclaration["parameters"]
   readonly group?: string
-}
-
-interface ToolSearchDocument {
-  readonly declaration: ToolDeclaration
-  readonly meta: ToolMeta
 }
 
 const DEFAULT_LIMIT = 8
@@ -29,76 +24,6 @@ const parseSelectNames = (trimmed: string): ReadonlyArray<string> => [
       .filter(Boolean)
   )
 ]
-
-const toCatalogEntry = (doc: ToolSearchDocument): ToolSearchCatalogEntry => ({
-  name: doc.declaration.name,
-  description: doc.declaration.description,
-  parameters: doc.declaration.parameters,
-  ...(doc.meta.group === undefined && doc.declaration.group === undefined
-    ? {}
-    : { group: doc.meta.group ?? doc.declaration.group })
-})
-
-const STATIC_SEARCH_DESCRIPTION = [
-  "Load deferred tools before calling them (they stay loaded for this chat).",
-  "Search when a task needs deferred tools; never search for tools already in your list."
-].join("\n")
-
-const SEARCH_PARAMETERS = {
-  type: "object",
-  properties: {
-    query: {
-      type: "string",
-      description:
-        "Keywords, group name, group + keywords, or `select:name1,name2` for exact names."
-    },
-    limit: {
-      type: "integer",
-      minimum: 1,
-      maximum: MAX_LIMIT,
-      description: `Max matches (default ${DEFAULT_LIMIT}, max ${MAX_LIMIT}).`
-    }
-  },
-  required: ["query"],
-  additionalProperties: false
-} as const
-
-const CATALOG_LISTING_MAX_CHARS = 6_000
-
-export const formatDeferredCatalog = (
-  tools: ReadonlyArray<Pick<ToolDeclaration, "name" | "group">>
-): string => {
-  const groups = new Map<string, string[]>()
-  for (const tool of tools) {
-    const group = tool.group ?? "other"
-    const names = groups.get(group) ?? []
-    names.push(tool.name)
-    groups.set(group, names)
-  }
-  const rows = [...groups.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([group, names]) => ({
-      group,
-      expanded: `- ${group}: ${[...names].sort().join(", ")}`,
-      compact: `- ${group}: ${names.length} tools`
-    }))
-  const totalWith = (collapsed: ReadonlySet<string>): number =>
-    rows.reduce((sum, row, index) => {
-      const line = collapsed.has(row.group) ? row.compact : row.expanded
-      return sum + line.length + (index > 0 ? 1 : 0)
-    }, 0)
-  const collapsed = new Set<string>()
-  if (totalWith(collapsed) > CATALOG_LISTING_MAX_CHARS) {
-    const bySavings = [...rows]
-      .map((row) => ({ ...row, savings: row.expanded.length - row.compact.length }))
-      .sort((a, b) => b.savings - a.savings || a.group.localeCompare(b.group))
-    for (const row of bySavings) {
-      if (totalWith(collapsed) <= CATALOG_LISTING_MAX_CHARS || row.savings <= 0) break
-      collapsed.add(row.group)
-    }
-  }
-  return rows.map((row) => (collapsed.has(row.group) ? row.compact : row.expanded)).join("\n")
-}
 
 const stem = (word: string): string => {
   if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`
@@ -226,51 +151,4 @@ export const searchToolCatalog = (
   return [...new Set(rankTools(trimmed, catalog))]
     .filter((name) => names.has(name))
     .slice(0, bounded)
-}
-
-export const makeToolSearch = (options: {
-  readonly catalog: ReadonlyArray<ToolSearchDocument>
-  readonly loaded: ReadonlySet<string>
-  readonly visibleNames?: ReadonlySet<string>
-}): ToolSearch => {
-  const byName = new Map(options.catalog.map((d) => [d.declaration.name, d]))
-  const entries = options.catalog.map(toCatalogEntry)
-  const lookup = (names: ReadonlyArray<string>): ReadonlyArray<ToolDeclaration> =>
-    names.flatMap((name) => {
-      const doc = byName.get(name)
-      return doc === undefined ? [] : [doc.declaration]
-    })
-  const listing = formatDeferredCatalog(entries)
-  return {
-    description: STATIC_SEARCH_DESCRIPTION,
-    catalogListing: listing,
-    parameters: SEARCH_PARAMETERS,
-    lookup,
-    search: ({ query, limit, includeLoaded }) => {
-      const trimmed = query.trim()
-      if (trimmed.toLowerCase().startsWith("select:")) {
-        const bounded = clampLimit(limit)
-        const requested = parseSelectNames(trimmed)
-        const alreadyLoaded = requested.filter((name) => {
-          if (options.visibleNames?.has(name) === true) return true
-          return includeLoaded !== true && options.loaded.has(name)
-        })
-        const alreadySet = new Set(alreadyLoaded)
-        const matched = requested
-          .filter((name) => byName.has(name) && !alreadySet.has(name))
-          .slice(0, bounded)
-        return {
-          matched,
-          tools: lookup(matched),
-          alreadyLoaded
-        }
-      }
-      const matched = searchToolCatalog(entries, trimmed, limit)
-      return {
-        matched,
-        tools: lookup(matched),
-        alreadyLoaded: []
-      }
-    }
-  }
 }

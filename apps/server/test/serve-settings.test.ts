@@ -12,6 +12,13 @@ import { parseSettings, SettingsError } from "../src/serve/settings.js"
 import { startServerWithLocalAccess } from "../src/server.js"
 import { ALL_TOOLS_PROFILE, TOOL_PROFILE } from "../src/tools/tool-profile.js"
 
+it("accepts the retired toolSearch setting while keeping strict validation for other fields", () => {
+  const current = { dataDirectory: "/tmp/arden-settings", maxSteps: 3 }
+  expect(parseSettings({ ...current, toolSearch: false })).toEqual(current)
+  expect(parseSettings({ ...current, toolSearch: true })).toEqual(current)
+  expect(() => parseSettings({ ...current, toolsSearch: false })).toThrow(SettingsError)
+})
+
 it("a settings file is refused with the reason when it cannot be applied", () => {
   const base = { dataDirectory: "/tmp/arden-settings" }
   expect(() => parseSettings({})).toThrow(SettingsError)

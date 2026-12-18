@@ -31,18 +31,20 @@ import {
 import { dirname, join } from "node:path"
 import { stringify } from "yaml"
 import { authoredSkillDirectory } from "../prompts/catalog.js"
-import { renderPromptSection } from "../prompts/format.js"
 import { atomicCompareAndSwap } from "../storage/local-revision.js"
 import {
+  BUILT_IN_INDEX,
   BUILT_IN_LIST,
   advertisedBuiltIns,
   builtInLoaded,
   builtInSkillByName,
   builtInUnchangeable,
+  indexedBuiltIn,
   isBuiltInSkillName,
   reservedName
 } from "./builtin.js"
 import { SKILL_ERROR_REASON, SkillError, skillError, type SkillOperation } from "./errors.js"
+import { skillGroupOf } from "./groups.js"
 import {
   makeSkillMarketplace,
   type SkillMarketplaceOptions,
@@ -50,7 +52,6 @@ import {
 } from "./marketplace.js"
 import {
   DISABLED_FILE,
-  MAX_CATALOG_CHARS,
   MAX_SKILL_BYTES,
   SKILL_FILE,
   SkillResourceFilesSchema,
@@ -62,6 +63,7 @@ import {
   type SkillRecord,
   type SkillRoots
 } from "./skill-schemas.js"
+import { renderSkillIndex, type IndexedSkill } from "./skill-index.js"
 
 const MAX_REFERENCE_BYTES = 128 * 1024
 
@@ -170,6 +172,7 @@ const loadRecord = Effect.fn("Skills.loadRecord")(function* (
     catch: (cause) => skillError(operation, "invalid", "Skill content is not valid UTF-8", cause)
   })
   const metadata = yield* parseSkillMetadata(content, folderIsName ? folder : null, operation)
+  if (isBuiltInSkillName(metadata.name)) return yield* reservedName(operation, metadata.name)
   const isDisabled = yield* storage(operation, "Skill state is unavailable", () =>
     lstat(join(directory, DISABLED_FILE))
   ).pipe(
@@ -189,67 +192,13 @@ const loadRecord = Effect.fn("Skills.loadRecord")(function* (
       version: declaredVersion(metadata.version),
       enabled: !isDisabled
     },
+    group: skillGroupOf(metadata["category"]),
     content,
     directory,
     identity,
     root
   } satisfies SkillRecord
 })
-
-const BUILT_IN_GUIDANCE = [
-  "Built-in Skills are part of the system; each carries the rules for one tool group.",
-  "Before the first call to a tool group listed below, load its Skill with the `skill` tool. Other tool groups have no Skill; call their tools directly.",
-  "Load a Skill only when its instructions are absent from context; reload after compaction if needed. Read linked references with skill(name, resource) only when relevant.",
-  "A Skill marked (/name) can also be called by the user: if a user message contains that exact `/name`, load the Skill before answering and do what it is for."
-].join("\n")
-
-const LOCAL_GUIDANCE = [
-  "Local Skills are installed by the user.",
-  "Load one with the `skill` tool only when its description clearly matches the request.",
-  "Do not load one for a direct operation unless its instructions add something beyond the available tool contracts.",
-  "If a user message starts with an exact `/name` from this list, load that Skill before answering.",
-  "Keep the user's message unchanged."
-].join("\n")
-
-const compactCatalog = (
-  skills: ReadonlyArray<Skill>,
-  options: SkillCatalogPromptOptions
-): string | undefined => {
-  const omit = options.omit ?? new Set<string>()
-  const builtins = advertisedBuiltIns(options)
-  const local = skills.filter(
-    (skill) => skill.place.kind === SKILL_PLACE.local && skill.enabled && !omit.has(skill.name)
-  )
-  if (builtins.length === 0 && local.length === 0) return undefined
-  const sections: Array<string> = []
-  if (builtins.length > 0) {
-    sections.push(
-      [
-        BUILT_IN_GUIDANCE,
-        "",
-        ...builtins.map(
-          (skill) =>
-            `- ${skill.name}${skill.userInvocable ? ` (/${skill.name})` : ""} (${skill.toolGroup}): ${JSON.stringify(skill.description)}`
-        )
-      ].join("\n")
-    )
-  }
-  if (local.length > 0) sections.push(LOCAL_GUIDANCE)
-  let output = renderPromptSection("Skills", sections.join("\n\n"))
-  const lines = local.map((skill) => `- ${skill.name}: ${JSON.stringify(skill.description)}`)
-  for (const [index, line] of lines.entries()) {
-    const separator = index === 0 ? "\n\n" : "\n"
-    if (output.length + line.length + separator.length > MAX_CATALOG_CHARS - 160) {
-      const lookup = options.hasTool("skill_list")
-        ? "Use skill_list to discover them, or load an exact known name directly."
-        : "Load an exact known name directly."
-      output += `\n\n${lines.length - index} more local Skills omitted. ${lookup}`
-      break
-    }
-    output += `${separator}${line}`
-  }
-  return output
-}
 
 const listRoot = Effect.fn("Skills.listRoot")(function* (
   root: string,
@@ -343,6 +292,21 @@ const make = Effect.fn("Skills.make")(function* (
 
   const list = Effect.fn("Skills.list")(function* () {
     return [...(yield* records()).map(located), ...BUILT_IN_LIST]
+  })
+
+  const enabledLocal = Effect.fn("Skills.enabledLocal")(function* () {
+    return (yield* records()).flatMap((record): ReadonlyArray<IndexedSkill> =>
+      record.skill.enabled
+        ? [
+            {
+              name: record.skill.name,
+              description: record.skill.description,
+              group: record.group,
+              builtin: false
+            }
+          ]
+        : []
+    )
   })
 
   const findRecord = Effect.fn("Skills.findRecord")(function* (
@@ -549,7 +513,19 @@ const make = Effect.fn("Skills.make")(function* (
       )
       return { name, status: "removed" } satisfies SkillRemoveReceipt
     }),
-    promptCatalog: (options) => list().pipe(Effect.map((skills) => compactCatalog(skills, options)))
+    index: () => enabledLocal().pipe(Effect.map((local) => [...BUILT_IN_INDEX, ...local])),
+    promptCatalog: (options) =>
+      enabledLocal().pipe(
+        Effect.map((local) =>
+          renderSkillIndex({
+            skills: [
+              ...advertisedBuiltIns(options).map(indexedBuiltIn),
+              ...local.filter((skill) => options.omit?.has(skill.name) !== true)
+            ],
+            canSearch: options.hasTool("skill_list")
+          })
+        )
+      )
   })
 })
 
@@ -571,6 +547,7 @@ export class SkillCatalog extends Context.Service<
       enabled: boolean
     ) => Effect.Effect<SkillToggleReceipt, SkillError>
     readonly remove: (name: string) => Effect.Effect<SkillRemoveReceipt, SkillError>
+    readonly index: () => Effect.Effect<ReadonlyArray<IndexedSkill>, SkillError>
     readonly promptCatalog: (
       options: SkillCatalogPromptOptions
     ) => Effect.Effect<string | undefined, SkillError>

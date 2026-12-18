@@ -175,7 +175,7 @@ describe("modelsFor a chat-completions provider", () => {
 })
 
 describe("modelsFor a responses provider", () => {
-  it("declares client tool search alongside hosted web search", async () => {
+  it("declares hosted web search and native structured output", async () => {
     const route = await modelsFor(
       settings({
         provider: {
@@ -190,10 +190,11 @@ describe("modelsFor a responses provider", () => {
     )
     const provider = route.provider
     if (provider === undefined) throw new Error("no provider")
-    expect(await resolveModelCapabilities({ provider, model: "gpt-6.2-sol" })).toMatchObject({
+    expect(await resolveModelCapabilities({ provider, model: "gpt-6.2-sol" })).toEqual({
       hostedTools: ["web_search"],
       structuredOutput: "native",
-      toolSearch: "client",
+      asyncTools: "message",
+      steering: "boundary",
       imageInput: { limits: undefined }
     })
   })

@@ -193,7 +193,6 @@ const streamOnce = async (
     maxOutputTokens,
     ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
     tools: [],
-    deferredTools: [],
     toolChoice: ToolChoice.NONE,
     ...(options.responseFormat === undefined ? {} : { responseFormat: options.responseFormat }),
     ...(options.cacheScope === undefined ? {} : { cacheScope: options.cacheScope }),

@@ -6,7 +6,6 @@ import {
   makeChatCompletionsProvider,
   type ChatCompletionsProviderOptions
 } from "../src/providers/chat-completions/provider.js"
-import { makeToolSearch } from "../src/tools/search.js"
 import { recordOf, scriptedFetch, sseResponse } from "./kit.js"
 
 export const GEMMA = "ggml-org/gemma-4-E2B-it-GGUF:Q8_0"
@@ -80,7 +79,6 @@ export const request = (overrides: Partial<ModelProviderRequest> = {}): ModelPro
   messages: [{ role: ROLE.user, content: "Hi." }],
   renderInteraction,
   tools: [],
-  deferredTools: [],
   toolChoice: "auto",
   ...overrides
 })
@@ -105,67 +103,3 @@ export const provider = (
 }
 
 export const sentMessages = (body: unknown): unknown => recordOf(body).messages
-
-export const shell = {
-  name: "shell_run",
-  description: "Run a shell command and return its output.\nUse for files and processes.",
-  parameters: { type: "object", properties: { command: { type: "string" } } },
-  group: "system"
-}
-
-export const mail = {
-  name: "mail_send",
-  description: "Send an email.",
-  parameters: { type: "object", properties: { to: { type: "string" } } },
-  group: "mail"
-}
-
-const search = makeToolSearch({
-  catalog: [shell, mail].map((declaration) => ({
-    declaration,
-    meta: { name: declaration.name, deferred: true, group: declaration.group }
-  })),
-  loaded: new Set()
-})
-
-export const searchTool = {
-  type: "function",
-  function: {
-    name: "tool_search",
-    description: search.description,
-    parameters: search.parameters
-  }
-}
-
-export const wire = (tool: {
-  name: string
-  description: string
-  parameters: unknown
-}): WireTool => ({
-  type: "function",
-  function: { name: tool.name, description: tool.description, parameters: tool.parameters }
-})
-
-export const searchRequest = (
-  overrides: Partial<ModelProviderRequest> = {}
-): ModelProviderRequest =>
-  request({ tools: [weather], deferredTools: [shell, mail], toolSearch: search, ...overrides })
-
-export const SHELL_LOADED =
-  "Loaded 1 tool; call it directly now:\n- shell_run: Run a shell command and return its output."
-
-export const searchChunk = (id: string, args: string, index = 0): LlamaChunk =>
-  llamaChunk({
-    tool_calls: [
-      { index, id, type: "function", function: { name: "tool_search", arguments: args } }
-    ]
-  })
-
-interface WireTool {
-  readonly type: string
-  readonly function: {
-    readonly name: string
-    readonly description: string
-    readonly parameters: unknown
-  }
-}

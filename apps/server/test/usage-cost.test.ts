@@ -123,8 +123,6 @@ const modelHost = {
 
 const noTools: Toolset = {
   entries: () => [],
-  loadedNames: () => new Set(),
-  load: () => undefined,
   execute: () => ({ content: "", preview: "" })
 }
 

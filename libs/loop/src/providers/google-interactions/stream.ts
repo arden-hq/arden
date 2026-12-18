@@ -15,21 +15,17 @@ import {
   type ModelStreamItem,
   type ReadablePartType,
   type ToolCall,
-  type ToolSearch,
   type Usage
 } from "../../contracts/index.js"
 import { toolCallPart } from "../../contracts/helpers.js"
 import { PROVIDER_ERROR_CODE, type ProviderErrorCode } from "../../errors.js"
 import {
-  answerToolSearch,
   classifyRejection,
   MAX_STATUS_DETAIL_CHARS,
-  pendingToolSearch,
   ProviderError,
   rejectionFields,
   RetryableProviderError,
   SemanticResponseError,
-  TOOL_SEARCH_TOOL_NAME,
   type OpenAiStreamMapper,
   type ProviderSseEvent
 } from "../kit/index.js"
@@ -129,7 +125,6 @@ type ActiveStep =
       arguments: string
       startedWithArgs: boolean
       signature: string
-      readonly search: boolean
     }
 
 const mapStatus = (raw: string | undefined, label: string): FinishReason => {
@@ -181,7 +176,6 @@ export const makeGoogleInteractionsStreamMapper = (options: {
   readonly providerId: string
   readonly label: string
   readonly generateId: () => string
-  readonly toolSearch: ToolSearch | undefined
   readonly callsAllowed: boolean
 }): OpenAiStreamMapper<ProviderSseEvent> => {
   let text = ""
@@ -203,7 +197,6 @@ export const makeGoogleInteractionsStreamMapper = (options: {
     readonly id: string
     readonly name: string
     arguments: string
-    readonly search: boolean
   }> = []
 
   const see = (part: ReadablePartType | number): void => {
@@ -233,19 +226,15 @@ export const makeGoogleInteractionsStreamMapper = (options: {
       )
     }
     const keptIds = new Set(kept.map((c) => c.id))
-    const runtime = kept.filter((c) => !c.search)
-    const toolCalls: ToolCall[] = runtime.map((c) => ({
+    const toolCalls: ToolCall[] = kept.map((c) => ({
       id: c.id,
       type: "function",
       function: { name: c.name, arguments: c.arguments }
     }))
-    const searches = kept
-      .filter((c) => c.search)
-      .map((c) => answerToolSearch(c.id, c.arguments, options.toolSearch).call)
     const keptParts = new Map(
       kept.map((c): [number, AssistantOutputPart] => [
         c.slot,
-        toolCallPart(c.id, c.search ? TOOL_EXECUTION.provider : TOOL_EXECUTION.runtime)
+        toolCallPart(c.id, TOOL_EXECUTION.runtime)
       ])
     )
     const origin: MessageOrigin = {
@@ -288,17 +277,15 @@ export const makeGoogleInteractionsStreamMapper = (options: {
           const k = keptParts.get(part)
           return k === undefined ? [] : [k]
         }),
-        ...(searches.length === 0 ? {} : { provider_tool_calls: searches }),
         ...(replaySteps.length > 0 ? { provider_state: { [API]: { steps: replaySteps } } } : {}),
         origin
       },
-      ...(searches.length === 0 ? {} : { continuation: true }),
       finish_reason: finalReason,
       usage,
       model: options.requestedModel
     }
     return [
-      ...runtime.map((c): ModelStreamItem => ({
+      ...kept.map((c): ModelStreamItem => ({
         _tag: "ToolCallDelta",
         index: c.slot,
         arguments_delta: null,
@@ -369,8 +356,7 @@ export const makeGoogleInteractionsStreamMapper = (options: {
               : ""
           const signature = typeof step?.signature === "string" ? step.signature : ""
           const slot = calls.length
-          const search = options.toolSearch !== undefined && name === TOOL_SEARCH_TOOL_NAME
-          const entry = { slot, id, name, arguments: initialArgs, search }
+          const entry = { slot, id, name, arguments: initialArgs }
           calls.push(entry)
           activeSteps.set(index, {
             kind: "function_call",
@@ -379,8 +365,6 @@ export const makeGoogleInteractionsStreamMapper = (options: {
             signature
           })
           see(slot)
-          if (search)
-            return [{ _tag: "ProviderToolCall", call: pendingToolSearch(id, initialArgs) }]
           return [
             {
               _tag: "ToolCallDelta",
@@ -442,7 +426,6 @@ export const makeGoogleInteractionsStreamMapper = (options: {
             active.startedWithArgs = false
             if (entry !== undefined) entry.arguments += delta.arguments
             active.arguments += delta.arguments
-            if (active.search) return []
             return [
               {
                 _tag: "ToolCallDelta",

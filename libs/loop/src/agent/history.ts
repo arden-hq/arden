@@ -12,14 +12,8 @@ import {
   type ToolEntry,
   type UserMessage
 } from "../contracts/index.js"
-import {
-  canRunInBackground,
-  isAgentMail,
-  loadedToolNames,
-  messageId
-} from "../contracts/helpers.js"
+import { canRunInBackground, isAgentMail, messageId } from "../contracts/helpers.js"
 import { decodeMessage, decodeMessages } from "../internal/validate.js"
-import { formatDeferredCatalog } from "../tools/search.js"
 
 export interface HistoryBuffer {
   readonly messages: ReadonlyArray<ChatMessage>
@@ -245,160 +239,15 @@ export const harnessNotice = (
   content
 })
 
-export const partitionToolEntries = (
+export const toolDeclarations = (
   entries: ReadonlyArray<ToolEntry>
-): {
-  readonly visible: ReadonlyArray<ToolDeclaration>
-  readonly deferred: ReadonlyArray<ToolDeclaration>
-} => {
-  const visible: ToolDeclaration[] = []
-  const deferred: ToolDeclaration[] = []
-  for (const entry of entries) {
-    const declaration: ToolDeclaration = {
-      name: entry.meta.name,
-      description: entry.description,
-      parameters: entry.parameters,
-      ...(entry.meta.hosted === true ? { hosted: true } : {}),
-      ...(entry.meta.direct_only === true ? { direct_only: true } : {}),
-      ...(entry.meta.group === undefined ? {} : { group: entry.meta.group })
-    }
-    if (entry.meta.deferred === true) deferred.push(declaration)
-    else visible.push(declaration)
-  }
-  return { visible, deferred }
-}
-
-type DeveloperRecord = Extract<ChatMessage, { readonly role: typeof ROLE.developer }>
-
-const developerRecord = (
-  kind: "tool-change" | "tool-load",
-  content: string,
-  tools?:
-    | {
-        readonly added_tools?: ReadonlyArray<string>
-        readonly removed_tools?: ReadonlyArray<string>
-      }
-    | {
-        readonly loaded_tools: ReadonlyArray<string>
-        readonly loaded_tool_declarations?: ReadonlyArray<ToolDeclaration>
-      }
-): DeveloperRecord => ({ message_id: messageId(kind), role: ROLE.developer, content, ...tools })
-
-const toolsChangedRecord = (
-  previous: ReadonlySet<string> | undefined,
-  deferred: ReadonlyArray<ToolDeclaration>
-): DeveloperRecord | undefined => {
-  if (previous === undefined) return undefined
-  const current = new Set(deferred.map((tool) => tool.name))
-  const added = [...current].filter((name) => !previous.has(name)).sort()
-  const removed = [...previous].filter((name) => !current.has(name)).sort()
-  if (added.length === 0 && removed.length === 0) return undefined
-  return developerRecord(
-    "tool-change",
-    [
-      "Tools changed in this conversation.",
-      ...(added.length === 0 ? [] : [`Now found by tool search: ${added.join(", ")}.`]),
-      ...(removed.length === 0 ? [] : [`No longer available: ${removed.join(", ")}.`])
-    ].join(" "),
-    {
-      ...(added.length === 0 ? {} : { added_tools: added }),
-      ...(removed.length === 0 ? {} : { removed_tools: removed })
-    }
-  )
-}
-
-const preloadRecord = (
-  names: ReadonlyArray<string>,
-  deferred: ReadonlyArray<ToolDeclaration>,
-  loaded: ReadonlySet<string>
-): DeveloperRecord | undefined => {
-  const byName = new Map(deferred.map((tool) => [tool.name, tool] as const))
-  const missing = [...new Set(names)].filter((name) => byName.has(name) && !loaded.has(name)).sort()
-  if (missing.length === 0) return undefined
-  const declarations = missing.flatMap((name) => {
-    const found = byName.get(name)
-    return found === undefined ? [] : [found]
-  })
-  return developerRecord(
-    "tool-load",
-    `Tools loaded for this conversation: ${missing.join(", ")}.`,
-    {
-      loaded_tools: missing,
-      ...(declarations.length === 0 ? {} : { loaded_tool_declarations: declarations })
-    }
-  )
-}
-
-export const hasToolSearchHistory = (messages: ReadonlyArray<ChatMessage>): boolean =>
-  messages.some(
-    (message) =>
-      (message.role === ROLE.developer &&
-        (message.deferred_catalog === true || (message.loaded_tools?.length ?? 0) > 0)) ||
-      (message.role === ROLE.assistant &&
-        (message.provider_tool_calls ?? []).some(
-          (call) => call.name === "tool_search" || (call.loaded_tool_names?.length ?? 0) > 0
-        ))
-  )
-
-const hasDeferredCatalog = (messages: ReadonlyArray<ChatMessage>): boolean =>
-  messages.some((message) => message.role === ROLE.developer && message.deferred_catalog === true)
-
-const announcedDeferredNames = (
-  messages: ReadonlyArray<ChatMessage>
-): ReadonlySet<string> | undefined => {
-  let announced: Set<string> | undefined
-  for (const message of messages) {
-    if (message.role !== ROLE.developer) continue
-    if (message.deferred_catalog === true) {
-      announced = new Set(message.deferred_catalog_names ?? [])
-      continue
-    }
-    if (announced === undefined) continue
-    for (const name of message.added_tools ?? []) announced.add(name)
-    for (const name of message.removed_tools ?? []) announced.delete(name)
-  }
-  return announced
-}
-
-export const deferredCatalogRecord = (
-  deferred: ReadonlyArray<ToolDeclaration>
-): DeveloperRecord | undefined =>
-  deferred.length === 0
-    ? undefined
-    : {
-        message_id: messageId("tool-catalog"),
-        role: ROLE.developer,
-        content: `Deferred tools by group (load with tool_search before calling):\n${formatDeferredCatalog(deferred)}`,
-        deferred_catalog: true,
-        deferred_catalog_names: deferred.map((tool) => tool.name).sort()
-      }
-
-export const syncDeferredToolHistory = (input: {
-  readonly history: HistoryBuffer
-  readonly previousNames: ReadonlySet<string> | undefined
-  readonly activeDeferred: ReadonlyArray<ToolDeclaration>
-  readonly loaded: Set<string>
-  readonly preloadTools: ReadonlyArray<string> | undefined
-}): ReadonlySet<string> => {
-  const previous = input.previousNames ?? announcedDeferredNames(input.history.messages)
-  const changed = toolsChangedRecord(previous, input.activeDeferred)
-  if (changed !== undefined) {
-    input.history.append(changed)
-    for (const name of changed.removed_tools ?? []) input.loaded.delete(name)
-  }
-  if (input.activeDeferred.length > 0 && !hasDeferredCatalog(input.history.messages)) {
-    const catalog = deferredCatalogRecord(input.activeDeferred)
-    if (catalog !== undefined) input.history.append(catalog)
-  }
-  if (input.preloadTools !== undefined) {
-    const preload = preloadRecord(input.preloadTools, input.activeDeferred, input.loaded)
-    if (preload !== undefined) {
-      input.history.append(preload)
-      for (const name of preload.loaded_tools ?? []) input.loaded.add(name)
-    }
-  }
-  return new Set(input.activeDeferred.map((tool) => tool.name))
-}
+): ReadonlyArray<ToolDeclaration> =>
+  entries.map((entry) => ({
+    name: entry.meta.name,
+    description: entry.description,
+    parameters: entry.parameters,
+    ...(entry.meta.hosted === true ? { hosted: true } : {})
+  }))
 
 export const syncBackgroundToolHistory = (input: {
   readonly history: HistoryBuffer
@@ -444,36 +293,4 @@ export const syncBackgroundToolHistory = (input: {
     content: text,
     background_tools: names
   })
-}
-
-export const carryLoadedTools = (
-  replacement: ReadonlyArray<ChatMessage>,
-  loaded: ReadonlySet<string>,
-  deferredTools: ReadonlyArray<ToolDeclaration>
-): ReadonlyArray<ChatMessage> => {
-  const byName = new Map(deferredTools.map((tool) => [tool.name, tool] as const))
-  const kept = loadedToolNames(replacement)
-  const names = [...loaded].filter((name) => byName.has(name) && !kept.has(name)).sort()
-  const additions: DeveloperRecord[] = []
-  if (deferredTools.length > 0 && !hasDeferredCatalog(replacement)) {
-    const catalog = deferredCatalogRecord(deferredTools)
-    if (catalog !== undefined) additions.push(catalog)
-  }
-  if (names.length > 0) {
-    const declarations = names.flatMap((name) => {
-      const found = byName.get(name)
-      return found === undefined ? [] : [found]
-    })
-    additions.push(
-      developerRecord(
-        "tool-load",
-        `Tools still loaded from earlier in this conversation: ${names.join(", ")}.`,
-        {
-          loaded_tools: names,
-          ...(declarations.length === 0 ? {} : { loaded_tool_declarations: declarations })
-        }
-      )
-    )
-  }
-  return additions.length === 0 ? replacement : [...replacement, ...additions]
 }

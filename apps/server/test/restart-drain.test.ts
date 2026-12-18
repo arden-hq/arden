@@ -91,8 +91,6 @@ const makeRig = (execute: (signal: AbortSignal) => Promise<ToolResult>) => {
   const toolset: Toolset = {
     entries: () => [entry],
     metadata: (name) => (name === entry.meta.name ? entry.meta : undefined),
-    loadedNames: () => new Set(),
-    load: () => undefined,
     execute: async ({ signal }) => {
       executions += 1
       return execute(present(signal, "the call's abort signal"))
@@ -353,8 +351,6 @@ it(
         if (name === nextEntry.meta.name) return nextEntry.meta
         return undefined
       },
-      loadedNames: () => new Set(),
-      load: () => undefined,
       execute: async ({ signal }) => {
         executions += 1
         if (executions > 1) return { content: "saved", preview: "saved", is_error: false }

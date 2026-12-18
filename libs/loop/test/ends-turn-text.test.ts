@@ -230,8 +230,6 @@ describe("ends_turn_text", () => {
     }
     const shape: Toolset = {
       entries: () => [entry],
-      loadedNames: () => new Set<string>(),
-      load: () => undefined,
       execute: () => ({ content: "Final report text", preview: "Report" })
     }
     const model = scriptedProvider([toolCallTurn([{ id: "r1", name: "report_back" }])])

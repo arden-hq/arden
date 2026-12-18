@@ -570,8 +570,6 @@ describe("Wave 4 wiki lint, retention, caps, and read telemetry", () => {
     const names = ["wiki_read_page", "wiki_archive_page", "wiki_merge_page"]
     const toolset = {
       entries: () => names.map((name) => ({ description: name, parameters: {}, meta: { name } })),
-      loadedNames: () => new Set(names),
-      load: () => undefined,
       execute: () => ({ content: "ok", preview: "ok" })
     }
     const captureNames = (await (memoryCaptureHandler.tools?.(toolset) ?? toolset).entries()).map(

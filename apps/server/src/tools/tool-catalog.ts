@@ -1,15 +1,15 @@
 import { resolveModelCapabilities, type ModelProvider, type ToolEntry } from "@arden-hq/loop"
 import { AGENT_MODE, type AgentMode } from "@arden-hq/protocol/chat"
 
-import type { SpecialChat } from "../context/special-chat.js"
 import { ACTOR, authorityScopes, type RunAuthority } from "../execution/authority.js"
 import { agentAccess } from "../execution/delegation.js"
 import { refusalPath } from "../execution/decide.js"
 import type { ToolScopeKey } from "../execution/policy.js"
 import { renderRefusal } from "../execution/refusal.js"
-import { parseMcpSource } from "../mcp/naming.js"
-import { ALWAYS_LOADED, discoveryOf, type ServerTool, type ServerToolMetadata } from "./define.js"
+import { DIRECT_TOOL, discoveryOf, type ServerTool } from "./define.js"
+import { codeModeRefusal, sdkCall, type CodeModeSdk } from "./code-mode-sdk.js"
 import { toolAvailableInScopes } from "./tool-scopes.js"
+import { CODE_MODE_TOOL } from "../persistence/tools/tool-roles.js"
 
 export type AgentToolModel = string | { readonly from: "parent" | "background" }
 
@@ -72,97 +72,6 @@ export const makeAgentToolCatalog = (options: {
   }
 }
 
-export interface ChatPreload {
-  readonly tools: ReadonlyArray<string>
-  readonly groups: ReadonlyArray<string>
-}
-
-export const SPECIAL_CHAT_PRELOAD: Readonly<Record<SpecialChat["kind"], ChatPreload>> = {
-  aside: {
-    tools: [
-      "wiki_search",
-      "wiki_read_page",
-      "wiki_list_pages",
-      "session_search_transcripts",
-      "session_read",
-      "session_list",
-      "spawn_agent",
-      "session_send_message"
-    ],
-    groups: []
-  },
-  onboarding: {
-    tools: ["wiki_create_page", "wiki_edit_page", "directives_get", "directives_set"],
-    groups: ["onboarding"]
-  }
-}
-
-export const SPACE_CHAT_PRELOAD: ChatPreload = {
-  tools: ["space_board_read", "task_get", "task_start", "task_update", "task_finish"],
-  groups: []
-}
-
-export const groupOf = (tool: ServerTool): string | undefined => {
-  const server = parseMcpSource(tool.meta.source)?.serverName
-  if (server !== undefined) return `mcp_${server.replace(/[^A-Za-z0-9_-]/g, "_")}`
-  const discovery = discoveryOf(tool.definition)
-  return discovery === undefined || discovery === ALWAYS_LOADED ? undefined : discovery.group
-}
-
-export const preloadToolNames = (
-  tools: ReadonlyArray<ServerTool>,
-  preload: ChatPreload
-): ReadonlyArray<string> => {
-  const available = new Set(tools.map((tool) => tool.definition.name))
-  return [
-    ...preload.tools.filter((name) => available.has(name)),
-    ...preload.groups.flatMap((group) =>
-      tools.filter((tool) => groupOf(tool) === group).map((tool) => tool.definition.name)
-    )
-  ]
-}
-
-export const catalogNameProblems = (tools: ReadonlyArray<ServerTool>): ReadonlyArray<string> => {
-  const names = new Set(tools.map((tool) => tool.definition.name))
-  const unknown = (where: string) => (name: string) =>
-    names.has(name) ? [] : [`${where} names ${name}, which is not a built-in tool`]
-  const groups = new Set(tools.map(groupOf))
-  const unknownGroup = (where: string) => (group: string) =>
-    groups.has(group) ? [] : [`${where} names group ${group}, which no built-in tool has`]
-  return [
-    ...Object.entries(SPECIAL_CHAT_PRELOAD).flatMap(([kind, preload]) => [
-      ...preload.tools.flatMap(unknown(`SPECIAL_CHAT_PRELOAD.${kind}`)),
-      ...preload.groups.flatMap(unknownGroup(`SPECIAL_CHAT_PRELOAD.${kind}`))
-    ]),
-    ...SPACE_CHAT_PRELOAD.tools.flatMap(unknown("SPACE_CHAT_PRELOAD")),
-    ...SPACE_CHAT_PRELOAD.groups.flatMap(unknownGroup("SPACE_CHAT_PRELOAD"))
-  ]
-}
-
-const ownedByScopes = (
-  metadata: ServerToolMetadata,
-  scopes: ReadonlyArray<ToolScopeKey>
-): boolean =>
-  scopes.some(
-    (scope) =>
-      metadata.scopes.includes(scope) ||
-      metadata.private_scope === scope ||
-      (metadata.outcome && scope === "worker")
-  )
-
-export const ownedToolNames = (
-  tools: ReadonlyArray<ServerTool>,
-  scopes: ReadonlyArray<ToolScopeKey>
-): ReadonlyArray<string> =>
-  tools
-    .filter(
-      (tool) =>
-        inToolCatalog(tool) &&
-        discoveryOf(tool.definition) !== ALWAYS_LOADED &&
-        ownedByScopes(tool.meta, scopes)
-    )
-    .map((tool) => tool.definition.name)
-
 const reachClause = (actor: RunAuthority["actor"]): string => {
   if (actor.kind !== ACTOR.agent) return "outside what this run may use"
   if (actor.mode === AGENT_MODE.research)
@@ -187,34 +96,54 @@ export const refusalText =
           instead: refusalPath(authority.actor)
         })
 
+export const TOOL_REACH = { direct: "direct", codeMode: "code_mode" } as const
+type ToolReach = (typeof TOOL_REACH)[keyof typeof TOOL_REACH]
+
+export interface CodeModeBus {
+  readonly sdk: CodeModeSdk
+  readonly readOnly: boolean
+}
+
 const BROAD_SCOPES: ReadonlySet<ToolScopeKey> = new Set(["all", "space"])
 
-export const applyToolCatalog = (
+const ownedByNarrowScope = (tool: ServerTool, scope: ToolScopeKey): boolean =>
+  !BROAD_SCOPES.has(scope) && (tool.meta.private_scope === scope || tool.meta.outcome)
+
+const reachOf = (entry: ToolEntry): ToolReach =>
+  entry.meta.host?.["reach"] === TOOL_REACH.codeMode ? TOOL_REACH.codeMode : TOOL_REACH.direct
+
+export const modelToolEntries = (entries: ReadonlyArray<ToolEntry>): ReadonlyArray<ToolEntry> =>
+  entries.some((entry) => entry.meta.name === CODE_MODE_TOOL)
+    ? entries.filter((entry) => reachOf(entry) === TOOL_REACH.direct)
+    : entries
+
+export const reachToolEntries = (
   entries: ReadonlyArray<ToolEntry>,
   context: {
-    readonly scopes: ReadonlyArray<ToolScopeKey>
     readonly tools: ReadonlyMap<string, ServerTool>
+    readonly scope: ToolScopeKey
+    readonly bus: CodeModeBus
   }
-): ReadonlyArray<ToolEntry> => {
-  const visible = entries.filter((entry) => inToolCatalog(context.tools.get(entry.meta.name)))
-  const [primary] = context.scopes
-  if (primary === undefined || !BROAD_SCOPES.has(primary)) return visible
-  return visible.map((entry) => {
-    const name = entry.meta.name
-    const tool = context.tools.get(name)
-    const group = tool === undefined ? undefined : groupOf(tool)
-    const deferred =
-      (tool === undefined || discoveryOf(tool.definition) !== ALWAYS_LOADED) &&
-      entry.meta.hosted !== true &&
-      !(tool !== undefined && ownedByScopes(tool.meta, context.scopes))
-    return {
-      ...entry,
-      meta: {
-        ...entry.meta,
-        deferred,
-        ...(tool?.meta.code_mode === false ? { direct_only: true } : {}),
-        ...(group === undefined ? {} : { group })
+): ReadonlyArray<ToolEntry> =>
+  entries.flatMap((entry) => {
+    const tool = context.tools.get(entry.meta.name)
+    if (tool === undefined || !inToolCatalog(tool)) return []
+    const path = context.bus.sdk.pathOf(entry.meta.name)
+    const direct =
+      discoveryOf(tool.definition) === DIRECT_TOOL ||
+      ownedByNarrowScope(tool, context.scope) ||
+      codeModeRefusal(tool, { inScope: true, readOnly: context.bus.readOnly }) !== undefined
+    return [
+      {
+        ...entry,
+        meta: {
+          ...entry.meta,
+          host: {
+            ...entry.meta.host,
+            reach: direct ? TOOL_REACH.direct : TOOL_REACH.codeMode,
+            ...(direct || path === undefined ? {} : { sdk: sdkCall(path) })
+          }
+        }
       }
-    }
+    ]
   })
-}

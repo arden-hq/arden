@@ -38,8 +38,9 @@ export interface CodeModeHost {
     limit?: number
   ) => Promise<ReadonlyArray<Schema.Json>> | ReadonlyArray<Schema.Json>
   readonly list?: (
-    group?: string
+    namespace?: string
   ) => Promise<ReadonlyArray<Schema.Json>> | ReadonlyArray<Schema.Json>
+  readonly sdk?: () => Promise<Schema.Json> | Schema.Json
   readonly scriptFields: (toolCallId: string, fields: () => ScriptFields) => void
   readonly concurrencyGroup?: (name: string) => string | null
 }
@@ -219,6 +220,7 @@ export interface ScriptHost {
   readonly describe?: CodeModeHost["describe"]
   readonly search?: CodeModeHost["search"]
   readonly list?: CodeModeHost["list"]
+  readonly sdk?: CodeModeHost["sdk"]
   readonly concurrencyGroup?: CodeModeHost["concurrencyGroup"]
   readonly rlm?: ScriptRlmHost
 }

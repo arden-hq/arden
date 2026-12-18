@@ -66,9 +66,11 @@ const makeScriptedProvider = (turns: ReadonlyArray<ScriptedTurn>) => {
   let index = 0
   const requests: Array<ReadonlyArray<ChatMessage>> = []
   const seenToolNames: Array<ReadonlyArray<string>> = []
+  const seenToolChoices: Array<string> = []
   const stream: ModelProvider["stream"] = async function* (request) {
     requests.push(request.messages)
     seenToolNames.push(request.tools.map((tool) => tool.name))
+    seenToolChoices.push(request.toolChoice)
     const turn = turns[index]
     index += 1
     if (turn === undefined) throw new Error(`Unexpected provider request #${index}`)
@@ -93,7 +95,12 @@ const makeScriptedProvider = (turns: ReadonlyArray<ScriptedTurn>) => {
       }
     }
   }
-  return { provider: { stream } satisfies SessionModelProvider, requests, seenToolNames }
+  return {
+    provider: { stream } satisfies SessionModelProvider,
+    requests,
+    seenToolNames,
+    seenToolChoices
+  }
 }
 
 const unused = async (): Promise<never> => {
@@ -541,13 +548,14 @@ describe("send_message explicit user messaging", () => {
     ).toEqual(["asst-ui"])
   })
 
-  it("restricts the final step of maxIterations to send_message and requires succeeded ask_user outcomes", async () => {
+  it("rejects extra calls on the final step and still delivers the closing message", async () => {
     const limited = await runTurn(
       "Do work",
       [
         { toolCalls: [{ id: "c-w", name: "echo_work", args: { query: "step1" } }] },
         {
           toolCalls: [
+            { id: "c-extra", name: "echo_work", args: { query: "too late" } },
             {
               id: "c-end",
               name: SEND_MESSAGE_TOOL_NAME,
@@ -560,8 +568,19 @@ describe("send_message explicit user messaging", () => {
     )
     expect(limited.seenToolNames[0]).toContain("echo_work")
     expect(limited.seenToolNames[1]).toEqual([SEND_MESSAGE_TOOL_NAME])
+    expect(limited.seenToolChoices).toEqual(["auto", "required"])
     expect(deliveredRunText(limited.result.messages)).toBe("Saved progress.")
+    expect(limited.result.stop_reason).toBe(StopReason.END_TURN)
+    expect(limited.result.messages).toContainEqual(
+      expect.objectContaining({
+        role: ROLE.tool,
+        tool_call_id: "c-extra",
+        content: expect.stringContaining("not available in this step")
+      })
+    )
+  })
 
+  it("requires succeeded ask_user outcomes to allow a silent wrap-up", async () => {
     const failedAsk = await runTurn("Proceed", [
       { toolCalls: [{ id: "c-fail", name: "ask_user", args: { prompt: "Pick?", fail: true } }] },
       { text: "Private thought after failed ask_user" },

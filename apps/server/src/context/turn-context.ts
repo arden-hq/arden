@@ -1,3 +1,4 @@
+import { renderSdkIndex } from "./sdk-index.js"
 import { answerBlockText, readAnswerBlock } from "@arden-hq/answer-ui"
 import { blockHasControls, type AnswerBlockState } from "@arden-hq/answer-ui/state"
 import type { ToolMeta } from "@arden-hq/loop"
@@ -389,6 +390,7 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
     shared: [...(memoryContext?.core ?? []), ...textSection("Skills", context.skills)],
     sections: [
       ...(memoryContext?.space ?? []),
+      ...textSection("Code Mode SDK", renderSdkIndex(input.availableTools, hasTool)),
       ...textSection("Saved scripts", context.savedScripts),
       ...textSection("Space context authority", space?.authority),
       ...textSection("Space instructions", context.spaceInstructions),
@@ -783,7 +785,18 @@ const requestedSkillsContext = Effect.fn("Context.requestedSkills")(function* (
         ),
         lifetime: SECTION_LIFETIME.turn
       })),
-      Effect.catchTag("SkillError", () => Effect.succeed(undefined))
+      Effect.catchTag("SkillError", (error) =>
+        Effect.succeed(
+          error.reason === "not_found"
+            ? undefined
+            : {
+                kind: RUNTIME_SECTION.text,
+                key: `Requested Skill /${name}`,
+                text: renderPromptSection(`Requested Skill /${name}`, error.message),
+                lifetime: SECTION_LIFETIME.turn
+              }
+        )
+      )
     )
   )
   return prepared.filter((skill) => skill !== undefined)

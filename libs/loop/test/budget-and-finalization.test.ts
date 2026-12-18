@@ -48,8 +48,6 @@ const toolset = (
   const calls: ToolCallRequest[] = []
   const shape: Toolset = {
     entries: () => entries,
-    loadedNames: () => new Set<string>(),
-    load: () => undefined,
     execute: (request) => {
       calls.push(request)
       return behavior(request)

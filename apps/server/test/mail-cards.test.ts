@@ -15,7 +15,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { emailComposeTool } from "../src/tools/email-compose.js"
-import { applyToolCatalog } from "../src/tools/tool-catalog.js"
+import { makeCodeModeSdk } from "../src/tools/code-mode-sdk.js"
+import { reachToolEntries } from "../src/tools/tool-catalog.js"
 import { present } from "./kit.js"
 import { account, text, layer, setup, approve, sendCard, saveCard } from "./fixtures/mail-cards.js"
 
@@ -27,11 +28,14 @@ it("offers the email editor on the first turn in chats and Spaces without Gmail"
       const tool = emailComposeTool(drafts)
       const tools = new Map([[tool.definition.name, tool]])
       for (const scope of ["all", "space"] as const) {
-        const entries = applyToolCatalog([tool.entry(() => ({ type: "object" }))], {
-          scopes: [scope],
-          tools
+        const entries = reachToolEntries([tool.entry(() => ({ type: "object" }))], {
+          scope,
+          tools,
+          bus: { sdk: makeCodeModeSdk([tool]), readOnly: false }
         })
-        expect(entries).toMatchObject([{ meta: { name: "email_compose", deferred: false } }])
+        expect(entries).toMatchObject([
+          { meta: { name: "email_compose", host: { reach: "direct" } } }
+        ])
       }
     }).pipe(Effect.provide(layer()))
   )

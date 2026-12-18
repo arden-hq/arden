@@ -52,8 +52,6 @@ describe("OpenAI Responses provider", () => {
         provider: makeOpenAiResponsesProvider({ auth: staticAuth, fetch: transport.fetchImpl }),
         toolset: {
           entries: () => [],
-          loadedNames: () => new Set(),
-          load: () => {},
           execute: () => ({ content: "", preview: "" })
         },
         hooks: {
@@ -213,8 +211,6 @@ describe("OpenAI Responses provider", () => {
         provider,
         toolset: {
           entries: () => [],
-          loadedNames: () => new Set(),
-          load: () => {},
           execute: () => ({ content: "", preview: "" })
         }
       }
@@ -766,8 +762,6 @@ describe("OpenAI Responses provider", () => {
               meta: { name: "slow_job", background: true }
             }
           ],
-          loadedNames: () => new Set(),
-          load: () => undefined,
           execute: async () => ({ content: "ok", preview: "ok" })
         }
       }

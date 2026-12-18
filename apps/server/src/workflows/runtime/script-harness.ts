@@ -38,12 +38,19 @@ export const CONTROL_RPCS: ReadonlySet<string> = new Set([
 
 export const buildScript = (
   userCode: string,
-  limits: {
-    readonly maxAgents: number
-    readonly maxToolCalls: number
-    readonly timeoutMs: number
-  },
-  argsJson: string
+  {
+    limits,
+    argsJson,
+    sdkJson
+  }: {
+    readonly limits: {
+      readonly maxAgents: number
+      readonly maxToolCalls: number
+      readonly timeoutMs: number
+    }
+    readonly argsJson: string
+    readonly sdkJson: string
+  }
 ): string => `
     const __rpc = globalThis.tools.call;
     delete globalThis.tools;
@@ -95,8 +102,8 @@ export const buildScript = (
       describe,
       search: (query = "", limit) =>
         __rpc("${SCRIPT_RPC_SEARCH}", limit === undefined ? { query: String(query) } : { query: String(query), limit }),
-      list: (group) =>
-        __rpc("${SCRIPT_RPC_LIST}", group === undefined ? {} : { group: String(group) }),
+      list: (namespace) =>
+        __rpc("${SCRIPT_RPC_LIST}", namespace === undefined ? {} : { namespace: String(namespace) }),
       call: async (name, callArgs = {}) => {
         if (typeof name !== "string") throw new TypeError("tools.call expects the tool name as a string, got " + __show(name).slice(0, 200));
         if (callArgs === null || typeof callArgs !== "object" || Array.isArray(callArgs)) {
@@ -134,6 +141,29 @@ export const buildScript = (
         return (callArgs = {}) => target.call(prop, callArgs);
       }
     });
+    const __guarded = (label, target) => new Proxy(target, {
+      get(object, prop, receiver) {
+        if (typeof prop !== "string" || prop in object || prop === "then" || prop === "toJSON" || prop in Object.prototype) {
+          return Reflect.get(object, prop, receiver);
+        }
+        throw new TypeError(label + "." + prop + " is not available in this run; see await tools.list()");
+      }
+    });
+    const __sdkFn = (name) => (callArgs = {}) => __toolsBase.call(name, callArgs);
+    const __sdkSpace = (label, entries, extra) => __guarded(label, Object.freeze({
+      ...Object.fromEntries(Object.entries(entries).map(([key, value]) =>
+        [key, typeof value === "string" ? __sdkFn(value) : __sdkSpace(label + "." + key, value, {})])),
+      ...extra
+    }));
+    const __skillsApi = {
+      list: (input = {}) => __toolsBase.call("skill_list", typeof input === "string" ? { group: input } : input),
+      search: (query, limit) =>
+        __toolsBase.call("skill_list", limit === undefined ? { query: String(query) } : { query: String(query), limit })
+    };
+    const __sdk = JSON.parse(${JSON.stringify(sdkJson)});
+    const __sdkTree = Object.fromEntries(Object.entries(__sdk).map(([key, value]) =>
+      [key, __sdkSpace("arden." + key, value, key === "skills" && value.list === "skill_list" ? __skillsApi : {})]));
+    const arden = __guarded("arden", Object.freeze(__sdkTree));
     const agent = async (prompt, options = {}) => {
       if (__state.calls >= __limit) throw new Error("script agent-call budget exhausted");
       __state.calls += 1;
@@ -356,6 +386,7 @@ export const buildScript = (
       }
     });
     Object.assign(globalThis, {
+      arden,
       tools,
       describe,
       agent,

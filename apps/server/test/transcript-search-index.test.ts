@@ -387,7 +387,11 @@ it("handles hyphenated tokens, C++ precision, stemming, title search, role/date 
       })
     )
 
-    expect(outcome.discoveries).toEqual(["always_loaded", "always_loaded", "always_loaded"])
+    expect(outcome.discoveries).toEqual([
+      { group: "sessions" },
+      { group: "sessions" },
+      { group: "sessions" }
+    ])
     expect(outcome.hyphenIds).toEqual(["v1"])
     expect(outcome.cppIds).toEqual(["c1"])
     expect(outcome.stemmedIds).toEqual(["v1"])

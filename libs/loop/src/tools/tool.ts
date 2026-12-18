@@ -56,8 +56,6 @@ export interface LoopToolMetadata {
   readonly hosted?: boolean
   readonly changes_state?: boolean
   readonly concurrency_group?: string | null
-  readonly deferred?: boolean
-  readonly group?: string
   readonly ends_turn?: EndsTurn
   readonly ends_turn_text?: EndsTurnText
   readonly batch_ends_turn?: boolean
@@ -219,8 +217,6 @@ export const createTool = <
       ? {}
       : { ends_turn_text: definition.metadata.ends_turn_text }),
     ...(definition.metadata.batch_ends_turn === true ? { batch_ends_turn: true } : {}),
-    deferred: definition.metadata.deferred ?? false,
-    ...(definition.metadata.group === undefined ? {} : { group: definition.metadata.group }),
     host: { ...(definition.metadata as object) }
   }
   return Object.freeze({
@@ -351,80 +347,70 @@ export const createToolset = <RunCtx, HostMeta extends object = Record<never, ne
       }))
   const approvals = options.approvals
 
-  return (run: RunCtx): Toolset => {
-    const loaded = new Set<string>()
-    const addLoaded = (names: ReadonlySet<string>): void => {
-      for (const name of names) if (byName.has(name)) loaded.add(name)
-    }
-    return {
-      ...(options.displayTitle === undefined ? {} : { displayTitle: options.displayTitle }),
-      entries:
-        approvals === undefined
-          ? () => entries
-          : async () => {
-              const decisions = await approvals(run, entryNames)
-              return entries.filter((e) => decisions[e.meta.name] !== TOOL_APPROVAL_DECISION.deny)
-            },
-      metadata: (name) => metas.get(name),
-      loadedNames: () => new Set(loaded),
-      load: addLoaded,
-      seedLoadedNames: addLoaded,
-      execute: async (request: ToolCallRequest): Promise<Required<ToolResult>> => {
-        const tool = byName.get(request.name)
-        if (tool === undefined)
-          throw new ToolExecutionError(`Tool '${request.name}' does not exist in this toolset.`, {
-            retryable: false
-          })
-        try {
-          if (scope !== null && !scope.has(request.name)) {
-            throw new ToolExecutionError(
-              options.refusal?.(request.name, "scope") ??
-                `Tool is outside this run's scope: ${request.name}`,
-              { preview: "Tool out of scope", retryable: false }
-            )
-          }
-          const approvalDecision =
-            approvals === undefined
-              ? undefined
-              : ((await approvals(run, [request.name]))[request.name] ??
-                TOOL_APPROVAL_DECISION.approve)
-          if (approvalDecision === TOOL_APPROVAL_DECISION.deny) {
-            throw new ToolExecutionError(
-              options.refusal?.(request.name, "denied") ??
-                `Tool denied by settings: ${request.name}`,
-              { preview: "Not allowed here", retryable: false }
-            )
-          }
-          return await scrubResult(
-            await tool.execute(
-              request.args,
-              {
-                toolCallId: request.toolCallId,
-                signal: request.signal ?? neverAborted,
-                ...(request.approval === undefined ? {} : { approval: request.approval }),
-                run,
-                messages: request.messages ?? [],
-                ...(request.beforeExecute === undefined
-                  ? {}
-                  : { beforeExecute: request.beforeExecute }),
-                ...(request.emit === undefined ? {} : { emit: request.emit })
-              },
-              {
-                ...(approvalDecision === undefined ? {} : { decision: approvalDecision }),
-                ...(options.approvalGate === undefined ? {} : { gate: options.approvalGate }),
-                ...(request.beforeExecute === undefined
-                  ? {}
-                  : { beforeExecute: request.beforeExecute }),
-                ...(request.phase === undefined ? {} : { phase: request.phase })
-              }
-            )
+  return (run: RunCtx): Toolset => ({
+    ...(options.displayTitle === undefined ? {} : { displayTitle: options.displayTitle }),
+    entries:
+      approvals === undefined
+        ? () => entries
+        : async () => {
+            const decisions = await approvals(run, entryNames)
+            return entries.filter((e) => decisions[e.meta.name] !== TOOL_APPROVAL_DECISION.deny)
+          },
+    metadata: (name) => metas.get(name),
+    execute: async (request: ToolCallRequest): Promise<Required<ToolResult>> => {
+      const tool = byName.get(request.name)
+      if (tool === undefined)
+        throw new ToolExecutionError(`Tool '${request.name}' does not exist in this toolset.`, {
+          retryable: false
+        })
+      try {
+        if (scope !== null && !scope.has(request.name)) {
+          throw new ToolExecutionError(
+            options.refusal?.(request.name, "scope") ??
+              `Tool is outside this run's scope: ${request.name}`,
+            { preview: "Tool out of scope", retryable: false }
           )
-        } catch (cause) {
-          if (cause instanceof PauseRequested) throw cause
-          if (cause instanceof ToolExecutionError) throw await scrubFailure(cause)
-          throw await scrubFailure(onExecuteError(cause, request))
         }
+        const approvalDecision =
+          approvals === undefined
+            ? undefined
+            : ((await approvals(run, [request.name]))[request.name] ??
+              TOOL_APPROVAL_DECISION.approve)
+        if (approvalDecision === TOOL_APPROVAL_DECISION.deny) {
+          throw new ToolExecutionError(
+            options.refusal?.(request.name, "denied") ?? `Tool denied by settings: ${request.name}`,
+            { preview: "Not allowed here", retryable: false }
+          )
+        }
+        return await scrubResult(
+          await tool.execute(
+            request.args,
+            {
+              toolCallId: request.toolCallId,
+              signal: request.signal ?? neverAborted,
+              ...(request.approval === undefined ? {} : { approval: request.approval }),
+              run,
+              messages: request.messages ?? [],
+              ...(request.beforeExecute === undefined
+                ? {}
+                : { beforeExecute: request.beforeExecute }),
+              ...(request.emit === undefined ? {} : { emit: request.emit })
+            },
+            {
+              ...(approvalDecision === undefined ? {} : { decision: approvalDecision }),
+              ...(options.approvalGate === undefined ? {} : { gate: options.approvalGate }),
+              ...(request.beforeExecute === undefined
+                ? {}
+                : { beforeExecute: request.beforeExecute }),
+              ...(request.phase === undefined ? {} : { phase: request.phase })
+            }
+          )
+        )
+      } catch (cause) {
+        if (cause instanceof PauseRequested) throw cause
+        if (cause instanceof ToolExecutionError) throw await scrubFailure(cause)
+        throw await scrubFailure(onExecuteError(cause, request))
       }
     }
-  }
+  })
 }

@@ -393,8 +393,10 @@ describe("message reaction turns", () => {
             toolCallReply(request, [
               {
                 id: "call-todo-steer",
-                name: "todo_update",
-                args: { items: [{ content: "Check details", status: "completed" }] }
+                name: "code_mode",
+                args: {
+                  code: 'return (await arden.todos.update({ items: [{ content: "Check details", status: "completed" }] })).content'
+                }
               }
             ])
           ])
@@ -455,15 +457,15 @@ describe("message reaction turns", () => {
 
         const events = await fetchRunEvents(server, run2Id)
         expect(findToolEvent(events.events, "call-todo-steer")).toEqual({
-          name: "todo_update",
-          content: "Todo list updated.",
-          preview: "1/1 done",
+          name: "code_mode",
+          content: '"Todo list updated."',
+          preview: "1 nested call",
           is_error: false
         })
 
         expect(scripted.chatRequests).toHaveLength(3)
         const step2Request = present(scripted.chatRequests[2], "steered step request")
-        expect(findToolResultContent(step2Request, "call-todo-steer")).toBe("Todo list updated.")
+        expect(findToolResultContent(step2Request, "call-todo-steer")).toBe('"Todo list updated."')
         const wakeMessages = findReactionInteractions(step2Request)
         expect(wakeMessages).toHaveLength(1)
         const rendered = step2Request.renderInteraction(

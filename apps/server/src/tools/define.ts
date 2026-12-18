@@ -207,14 +207,14 @@ export const approvalCardEnricherOf = (definition: object): EnrichApprovalCardOf
 export const summaryOf = (definition: object): string | undefined =>
   "summary" in definition && typeof definition.summary === "string" ? definition.summary : undefined
 
-export const ALWAYS_LOADED = "always_loaded"
+export const DIRECT_TOOL = "direct"
 
-export type ToolDiscovery = typeof ALWAYS_LOADED | { readonly group: string }
+export type ToolDiscovery = typeof DIRECT_TOOL | { readonly group: string }
 
 const GROUP_NAME = /^(?!browser$)(?!mcp_)[a-z][a-z0-9_]*$/
 
 const validDiscovery = (value: unknown): value is ToolDiscovery =>
-  value === ALWAYS_LOADED ||
+  value === DIRECT_TOOL ||
   (Predicate.isObject(value) &&
     Object.keys(value).length === 1 &&
     "group" in value &&

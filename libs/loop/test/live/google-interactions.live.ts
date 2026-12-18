@@ -8,6 +8,7 @@ import {
   type CompletionResponse,
   type ModelProvider,
   type ModelProviderRequest,
+  type ProviderMessage,
   type ToolEntry,
   type Toolset
 } from "../../src/contracts/index.js"
@@ -71,9 +72,19 @@ const streamOne = async (
   return completed
 }
 
+const cachedTokens = (response: CompletionResponse): number => response.usage.cache_read_tokens ?? 0
+
+const asHistory = (message: ProviderMessage): ChatMessage => ({
+  role: message.role,
+  content: message.content,
+  ...(message.tool_calls === null ? {} : { tool_calls: message.tool_calls }),
+  ...(message.provider_state === undefined ? {} : { provider_state: message.provider_state }),
+  ...(message.origin === undefined ? {} : { origin: message.origin })
+})
+
 const formatUsage = (response: CompletionResponse): string => {
   const totalIn = usageInputTokens(response.usage)
-  const cached = response.usage.cache_read_tokens
+  const cached = cachedTokens(response)
   const rate = totalIn > 0 ? ((cached / totalIn) * 100).toFixed(1) : "0.0"
   return `in=${totalIn} cached=${cached} (${rate}%) out=${response.usage.completion_tokens}`
 }
@@ -110,7 +121,6 @@ const cases: ReadonlyArray<{ readonly name: string; readonly run: () => Promise<
         messages: turn1Messages,
         renderInteraction: () => "",
         tools: baseTools,
-        deferredTools: [],
         toolChoice: ToolChoice.AUTO,
         maxOutputTokens: 4_096,
         reasoningEffort: effort
@@ -124,38 +134,33 @@ const cases: ReadonlyArray<{ readonly name: string; readonly run: () => Promise<
         model,
         messages: [
           ...turn1Messages,
-          turn1.message,
+          asHistory(turn1.message),
           { role: ROLE.user, content: "Where do billing disputes above $5,000 go?" }
         ],
         renderInteraction: () => "",
         tools: baseTools,
-        deferredTools: [],
         toolChoice: ToolChoice.AUTO,
         maxOutputTokens: 4_096,
         reasoningEffort: effort
       })
-      assert(
-        turn2.usage.cache_read_tokens > 0,
-        `expected cache hit on turn2, got ${formatUsage(turn2)}`
-      )
+      assert(cachedTokens(turn2) > 0, `expected cache hit on turn2, got ${formatUsage(turn2)}`)
 
       const turn3MaxTokens = await streamOne(provider, {
         model,
         messages: [
           ...turn1Messages,
-          turn1.message,
+          asHistory(turn1.message),
           { role: ROLE.user, content: "Summarize the SLA rule in one sentence. Do not call tools." }
         ],
         renderInteraction: () => "",
         tools: baseTools,
-        deferredTools: [],
         toolChoice: ToolChoice.AUTO,
         maxOutputTokens: 1_024,
         reasoningEffort: effort
       })
 
       assert(
-        turn3MaxTokens.usage.cache_read_tokens > 0,
+        cachedTokens(turn3MaxTokens) > 0,
         `expected cache hit when lowering max_output_tokens, got ${formatUsage(turn3MaxTokens)}`
       )
 
@@ -163,71 +168,50 @@ const cases: ReadonlyArray<{ readonly name: string; readonly run: () => Promise<
         model,
         messages: [
           ...turn1Messages,
-          turn1.message,
+          asHistory(turn1.message),
           { role: ROLE.user, content: "Summarize the two answers in one sentence without tools." }
         ],
         renderInteraction: () => "",
         tools: baseTools,
-        deferredTools: [],
         toolChoice: ToolChoice.NONE,
         maxOutputTokens: 4_096,
         reasoningEffort: effort
       })
       assert(
-        turn4ToolNone.usage.cache_read_tokens > 0,
+        cachedTokens(turn4ToolNone) > 0,
         `expected cache hit on multi-turn toolChoice=none, got ${formatUsage(turn4ToolNone)}`
       )
       return `turn1[${formatUsage(turn1)}] turn2[${formatUsage(turn2)}] max_tokens=1024[${formatUsage(turn3MaxTokens)}] tool_choice=none[${formatUsage(turn4ToolNone)}]`
     }
   },
   {
-    name: "preload-tool-search-and-disconnect",
+    name: "static-tools-across-runs",
     run: async () => {
-      const coreEntry: ToolEntry = {
-        description: "Ping a region health endpoint.",
+      const entry = (name: string, description: string, property: string): ToolEntry => ({
+        description,
         parameters: {
           type: "object",
-          properties: { region: { type: "string" } },
-          required: ["region"]
+          properties: { [property]: { type: "string" } },
+          required: [property]
         },
-        meta: { name: "ping_region" }
-      }
-      const preloadedEntry: ToolEntry = {
-        description: "Record a short audit note for this conversation.",
-        parameters: {
-          type: "object",
-          properties: { note: { type: "string" } },
-          required: ["note"]
-        },
-        meta: { name: "record_audit_note", deferred: true }
-      }
-      const searchedEntry: ToolEntry = {
-        description: "Convert a USD dispute amount into EUR.",
-        parameters: {
-          type: "object",
-          properties: { amount_usd: { type: "number" } },
-          required: ["amount_usd"]
-        },
-        meta: { name: "convert_usd_to_eur", deferred: true }
-      }
-      const deferredBgEntry: ToolEntry = {
-        description: "Run an asynchronous background compliance check.",
-        parameters: {
-          type: "object",
-          properties: { ticket: { type: "string" } },
-          required: ["ticket"]
-        },
-        meta: { name: "background_compliance_check", deferred: true, background: true }
-      }
-
-      let includeDeferred = true
-      const activeEntries = (): ReadonlyArray<ToolEntry> =>
-        includeDeferred ? [coreEntry, preloadedEntry, searchedEntry, deferredBgEntry] : [coreEntry]
+        meta: { name }
+      })
+      const entries: ReadonlyArray<ToolEntry> = [
+        entry("ping_region", "Ping a region health endpoint.", "region"),
+        entry("record_audit_note", "Record a short audit note for this conversation.", "note"),
+        entry("convert_usd_to_eur", "Convert a USD dispute amount into EUR.", "amount_usd"),
+        {
+          ...entry(
+            "background_compliance_check",
+            "Run an asynchronous background compliance check.",
+            "ticket"
+          ),
+          meta: { name: "background_compliance_check", background: true }
+        }
+      ]
       const toolset: Toolset = {
-        entries: () => activeEntries(),
-        loadedNames: () => [],
-        load: () => {},
-        metadata: (name) => activeEntries().find((entry) => entry.meta.name === name)?.meta,
+        entries: () => entries,
+        metadata: (name) => entries.find((candidate) => candidate.meta.name === name)?.meta,
         execute: async (request) => {
           if (request.name === "convert_usd_to_eur") {
             return { content: "5000 USD = 4600 EUR", preview: "4600 EUR" }
@@ -242,13 +226,13 @@ const cases: ReadonlyArray<{ readonly name: string; readonly run: () => Promise<
       const provider = makeProvider()
       const agent = makeAgent(
         { model, reasoningEffort: effort, maxIterations: 6 },
-        { provider, toolset, preloadTools: ["record_audit_note"] }
+        { provider, toolset }
       )
       const run1 = await agent.run([
         { role: ROLE.system, content: systemPrompt },
         {
           role: ROLE.user,
-          content: `${sharedManual}\n\nUse tool_search to load convert_usd_to_eur, convert 5000 USD to EUR, and report the EUR figure.`
+          content: `${sharedManual}\n\nUse convert_usd_to_eur to convert 5000 USD to EUR, and report the EUR figure.`
         }
       ])
       assert(
@@ -256,7 +240,6 @@ const cases: ReadonlyArray<{ readonly name: string; readonly run: () => Promise<
         `unexpected run1: ${run1.text}`
       )
 
-      includeDeferred = false
       const run2 = await agent.run([
         ...run1.messages,
         { role: ROLE.user, content: "What ticket code corresponds to Policy 10?" }
@@ -264,7 +247,7 @@ const cases: ReadonlyArray<{ readonly name: string; readonly run: () => Promise<
       assert(run2.text.includes("FIN-1009"), `unexpected run2: ${run2.text}`)
       assert(
         run2.usage.cache_read_tokens > 0,
-        `expected cache hit after deferred disconnect, got cached=${run2.usage.cache_read_tokens} in=${run2.last_input_tokens}`
+        `expected cache hit on the second run, got cached=${run2.usage.cache_read_tokens} in=${run2.last_input_tokens}`
       )
       return `run1_cached=${run1.usage.cache_read_tokens} run2_in=${run2.last_input_tokens} run2_cached=${run2.usage.cache_read_tokens}`
     }
@@ -282,7 +265,6 @@ const cases: ReadonlyArray<{ readonly name: string; readonly run: () => Promise<
         ],
         renderInteraction: () => "",
         tools: [],
-        deferredTools: [],
         toolChoice: ToolChoice.AUTO,
         reasoningEffort: effort
       })
@@ -298,7 +280,6 @@ const cases: ReadonlyArray<{ readonly name: string; readonly run: () => Promise<
         ],
         renderInteraction: () => "",
         tools: [],
-        deferredTools: [],
         toolChoice: ToolChoice.AUTO,
         reasoningEffort: effort
       })
@@ -306,7 +287,7 @@ const cases: ReadonlyArray<{ readonly name: string; readonly run: () => Promise<
         typeof argonResp.message.content === "string" ? argonResp.message.content : ""
       assert(argonText.includes("ARGON_RULE_OK"), `argon failed developer rule: ${argonText}`)
 
-      const preloadAndSystemInput = await streamOne(provider, {
+      const legacyPreload = await streamOne(provider, {
         model,
         messages: [
           { role: ROLE.system, content: systemPrompt },
@@ -332,30 +313,16 @@ const cases: ReadonlyArray<{ readonly name: string; readonly run: () => Promise<
         ],
         renderInteraction: () => "",
         tools: [],
-        deferredTools: [],
-        toolSearch: {
-          description: "Search deferred tools.",
-          catalogListing: "- audit: record_audit_note",
-          parameters: {
-            type: "object",
-            properties: { query: { type: "string" } },
-            required: ["query"]
-          },
-          search: () => ({ tools: [], matched: [], alreadyLoaded: [] }),
-          lookup: () => []
-        },
         toolChoice: ToolChoice.AUTO,
         reasoningEffort: effort
       })
       const preloadText =
-        typeof preloadAndSystemInput.message.content === "string"
-          ? preloadAndSystemInput.message.content
-          : ""
+        typeof legacyPreload.message.content === "string" ? legacyPreload.message.content : ""
       assert(
         preloadText.includes("PRELOAD_SYS_OK"),
-        `system_input + synthetic preload failed: ${preloadText}`
+        `system_input + legacy preload record failed: ${preloadText}`
       )
-      return `neon_ok argon_ok preload_with_system_input_ok`
+      return `neon_ok argon_ok legacy_preload_with_system_input_ok`
     }
   }
 ]

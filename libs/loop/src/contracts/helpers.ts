@@ -1,4 +1,4 @@
-import { INTERACTION_KIND, INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary"
+import { INTERACTION_KIND, INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary"
 import {
   addCost,
   AGENT_EVENT_TAG,
@@ -8,7 +8,6 @@ import {
   MODEL_STREAM_ITEM_TAG,
   type AssistantOutputPart,
   type AssistantTextPhase,
-  type ChatMessage,
   type CompletionResponse,
   type InteractionMessage,
   type ModelStreamItem,
@@ -41,16 +40,8 @@ export const isReasoningPart = (
 export const isToolCallPart = (part: AssistantOutputPart | undefined): part is ToolCallOutputPart =>
   part?.type === ASSISTANT_OUTPUT_PART_TYPE.toolCall
 
-export const messageId = (
-  kind:
-    | "text"
-    | "reasoning"
-    | "tool"
-    | "tool-load"
-    | "tool-change"
-    | "tool-catalog"
-    | "background-tools"
-): string => `${kind}-${globalThis.crypto.randomUUID()}`
+export const messageId = (kind: "text" | "reasoning" | "tool" | "background-tools"): string =>
+  `${kind}-${globalThis.crypto.randomUUID()}`
 
 export const zeroUsage = (): Usage => ({
   prompt_tokens: 0,
@@ -77,21 +68,6 @@ export const isToolPaused = (event: ToolCompleted | ToolPaused): event is ToolPa
 export const canRunInBackground = (
   meta: Pick<ToolMeta, "hosted" | "detached" | "ends_turn"> | undefined
 ): boolean => meta?.hosted !== true && meta?.detached !== true && !mayEndTurn(meta)
-
-export const loadedToolNames = (messages: ReadonlyArray<ChatMessage>): Set<string> => {
-  const loaded = new Set<string>()
-  for (const message of messages) {
-    if (message.role === ROLE.developer) {
-      for (const name of message.loaded_tools ?? []) loaded.add(name)
-      for (const name of message.removed_tools ?? []) loaded.delete(name)
-    } else if (message.role === ROLE.assistant) {
-      for (const call of message.provider_tool_calls ?? []) {
-        for (const name of call.loaded_tool_names ?? []) loaded.add(name)
-      }
-    }
-  }
-  return loaded
-}
 
 export const isAgentMail = (message: InteractionMessage): boolean =>
   message.from.source === INTERACTION_SOURCE.agent &&

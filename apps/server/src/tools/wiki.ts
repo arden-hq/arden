@@ -295,7 +295,7 @@ const makeWikiTools = ({
   defineServerTool({
     name: "wiki_read_page",
     summary: "Reads a memory page.",
-    discovery: "always_loaded",
+    discovery: { group: "wiki_upkeep" },
     description:
       "Read the current body of one wiki page by exact path, paginated by line. A moved or merged path reads the page that replaced it. Read the original page before relying on an earlier convention or changing the page. " +
       "Before the body it lists page provenance (user-owned Memory vs imported/automation report); after the body it lists any observation period, producer and original source references, the Core Memory size limit when one applies, and a README's child pages. " +

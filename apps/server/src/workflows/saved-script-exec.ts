@@ -250,6 +250,7 @@ export const makeSubScriptRunner = (input: {
   readonly describe?: ScriptOptions["describe"]
   readonly search?: ScriptOptions["search"]
   readonly list?: ScriptOptions["list"]
+  readonly sdk?: ScriptOptions["sdk"]
   readonly concurrencyGroup?: ScriptOptions["concurrencyGroup"]
   readonly rlm?: ScriptOptions["rlm"]
   readonly decider?: ScriptOptions["decider"]
@@ -297,6 +298,7 @@ export const makeSubScriptRunner = (input: {
         ...(input.describe === undefined ? {} : { describe: input.describe }),
         ...(input.search === undefined ? {} : { search: input.search }),
         ...(input.list === undefined ? {} : { list: input.list }),
+        ...(input.sdk === undefined ? {} : { sdk: input.sdk }),
         ...(input.concurrencyGroup === undefined
           ? {}
           : { concurrencyGroup: input.concurrencyGroup }),

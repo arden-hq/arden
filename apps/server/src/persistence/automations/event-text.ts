@@ -39,13 +39,6 @@ const eventBlock = (event: BatchedEvent, now: number, marker: string): ReadonlyA
   ]
 }
 
-export const eventTextTools = (events: ReadonlyArray<BatchedEvent>): ReadonlyArray<string> => [
-  ...new Set([
-    ...events.slice(0, SHOWN_EVENTS).flatMap((e) => describe(e).followUps.map((c) => c.tool)),
-    ...(events.length > SHOWN_EVENTS ? ["automation_run_events"] : [])
-  ])
-]
-
 export const renderEvent = (event: BatchedEvent, now: number): string =>
   renderEvents({ events: [event], overflow: [], omitted: 0 }, { now })
 

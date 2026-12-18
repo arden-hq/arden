@@ -91,7 +91,7 @@ const makeTodoTool = ({ store }: { readonly store: TodoStore["Service"] }): Serv
   defineServerTool({
     name: "todo_update",
     summary: "Keeps a checklist of steps while it works.",
-    discovery: "always_loaded",
+    discovery: { group: "todos" },
     description:
       "Replace the visible todo list for multi-step work. Keep at most one item in_progress and mark every item completed only after verification, or cancelled with a reason; only a list where every item is completed retires the sidebar state; a cancelled item keeps it shown.",
     parameters: Schema.toStandardSchemaV1(

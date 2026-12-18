@@ -168,7 +168,6 @@ async function main() {
     workspace,
     maxModelRequests: 90,
     tools: ["exec_command"],
-    toolSearch: false,
     memory: false,
     automations: false,
     idleCompactionAfterMs: 0,

@@ -595,7 +595,6 @@ const makeTextOnlyRequest = (
     { role: ROLE.user, content: user }
   ],
   tools: [],
-  deferredTools: [],
   toolChoice: ToolChoice.NONE,
   renderInteraction: () => {
     throw new Error(`${label} compaction only carries serialized text`)

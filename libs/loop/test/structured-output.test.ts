@@ -29,8 +29,6 @@ const response = (content: string) => ({
 
 const emptyToolset: Toolset = {
   entries: () => [],
-  loadedNames: () => new Set<string>(),
-  load: () => undefined,
   execute: () => {
     throw new Error("no tools in this suite")
   }

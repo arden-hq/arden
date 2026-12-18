@@ -30,7 +30,7 @@ const problems = (tools: ReadonlyArray<ReturnType<typeof tool>>) => {
     ? []
     : String(Exit.isFailure(exit) ? exit.cause : "")
         .split("\n")
-        .filter((line) => line.startsWith("made_up"))
+        .flatMap((line) => line.match(/^made_up[^)]*/u) ?? [])
 }
 
 it("a public tool needs its own non-empty summary; an internal one needs none", () => {

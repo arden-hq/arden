@@ -33,15 +33,11 @@ const response = (content: string, finishReason: "stop" | "length" = "stop") => 
 
 const emptyToolset = {
   entries: () => [],
-  loadedNames: () => new Set<string>(),
-  load: () => undefined,
   execute: () => ({ content: "", preview: "" })
 }
 
 const weatherToolset = {
   entries: () => [{ description: "weather", parameters: {}, meta: { name: "weather" } }],
-  loadedNames: () => new Set<string>(),
-  load: () => undefined,
   execute: () => ({ content: "ok", preview: "ok" })
 }
 

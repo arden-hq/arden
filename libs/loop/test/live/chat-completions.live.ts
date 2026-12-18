@@ -15,7 +15,6 @@ import {
 import { renderInteraction } from "../../src/agent/history.js"
 import { makeAgent, providerErrorCode } from "../../src/index.js"
 import { makeChatCompletionsProvider } from "../../src/providers/chat-completions/provider.js"
-import { makeToolSearch } from "../../src/tools/search.js"
 
 const required = (name: string): string => {
   const value = process.env[name]
@@ -97,8 +96,6 @@ const weatherEntry: ToolEntry = {
 
 const weatherToolset = (calls: Array<string>): Toolset => ({
   entries: () => [weatherEntry],
-  loadedNames: () => new Set(),
-  load: () => {},
   execute: (request) => {
     const city = typeof request.args.city === "string" ? request.args.city : "?"
     calls.push(city)
@@ -109,8 +106,6 @@ const weatherToolset = (calls: Array<string>): Toolset => ({
 
 const noTools: Toolset = {
   entries: () => [],
-  loadedNames: () => new Set(),
-  load: () => {},
   execute: () => {
     throw new Error("no tools in this case")
   }
@@ -130,7 +125,7 @@ const CATALOG: ReadonlyArray<ToolEntry> = [
           },
           additionalProperties: false
         },
-        meta: { name: `${group}_${verb}`, deferred: true, group }
+        meta: { name: `${group}_${verb}` }
       }))
   ),
   {
@@ -141,32 +136,24 @@ const CATALOG: ReadonlyArray<ToolEntry> = [
       required: ["order"],
       additionalProperties: false
     },
-    meta: { name: "order_status", deferred: true, group: "shop" }
+    meta: { name: "order_status" }
   }
 ]
 
-const catalogToolset = (calls: Array<string>): Toolset => {
-  const loaded = new Set<string>()
-  return {
-    entries: () => [weatherEntry, ...CATALOG],
-    loadedNames: () => new Set(loaded),
-    load: (names) => {
-      for (const name of names) loaded.add(name)
-    },
-    execute: (request) => {
-      calls.push(`${request.name} ${JSON.stringify(request.args)}`)
-      if (request.name !== "order_status") return { content: "Done.", preview: "Done." }
-      const content = `Order ${String(request.args.order)}: shipped, tracking code ${TRACKING}.`
-      return { content, preview: "shipped" }
-    }
+const catalogToolset = (calls: Array<string>): Toolset => ({
+  entries: () => [weatherEntry, ...CATALOG],
+  execute: (request) => {
+    calls.push(`${request.name} ${JSON.stringify(request.args)}`)
+    if (request.name !== "order_status") return { content: "Done.", preview: "Done." }
+    const content = `Order ${String(request.args.order)}: shipped, tracking code ${TRACKING}.`
+    return { content, preview: "shipped" }
   }
-}
+})
 
 const declarationOf = (entry: ToolEntry): ToolDeclaration => ({
   name: entry.meta.name,
   description: entry.description,
-  parameters: entry.parameters,
-  ...(entry.meta.group === undefined ? {} : { group: entry.meta.group })
+  parameters: entry.parameters
 })
 
 const promptTokens = async (request: ModelProviderRequest): Promise<number> => {
@@ -358,7 +345,7 @@ const cases: ReadonlyArray<readonly [string, () => Promise<string>]> = [
     }
   ],
   [
-    "tool-search",
+    "tool-catalog",
     async () => {
       const calls: Array<string> = []
       timings.length = 0
@@ -368,14 +355,6 @@ const cases: ReadonlyArray<readonly [string, () => Promise<string>]> = [
           content: "What is the shipping status of my order 4471? I need the tracking code."
         }
       ])
-      const searched = assistants(result.messages).flatMap((message) =>
-        (message.provider_tool_calls ?? []).filter((call) => call.name === "tool_search")
-      )
-      check(searched.length > 0, "the model never searched")
-      check(
-        searched.some((call) => call.loaded_tool_names?.includes("order_status") === true),
-        `order_status never loaded: ${JSON.stringify(searched)}`
-      )
       check(
         calls.some((call) => call.startsWith("order_status")),
         `order_status never ran: ${JSON.stringify(calls)}`
@@ -389,37 +368,19 @@ const cases: ReadonlyArray<readonly [string, () => Promise<string>]> = [
           ? `#${index + 1} ?`
           : `#${index + 1} prompt_n=${timing.prompt_n} cache_n=${timing.cache_n}`
       )
-      const deferred = CATALOG.map(declarationOf)
-      const base = {
+      const declared = await promptTokens({
         model,
         messages: result.messages.slice(0, 1),
         renderInteraction,
         toolChoice: "auto" as const,
-        maxOutputTokens: 1
-      }
-      const without = await promptTokens({
-        ...base,
-        tools: [declarationOf(weatherEntry), ...deferred],
-        deferredTools: []
-      })
-      const withSearch = await promptTokens({
-        ...base,
-        tools: [declarationOf(weatherEntry)],
-        deferredTools: deferred,
-        toolSearch: makeToolSearch({
-          catalog: CATALOG.map((entry) => ({
-            declaration: declarationOf(entry),
-            meta: entry.meta
-          })),
-          loaded: new Set()
-        })
+        maxOutputTokens: 1,
+        tools: [weatherEntry, ...CATALOG].map(declarationOf)
       })
       return [
-        `searches=${JSON.stringify(searched.map((call) => call.arguments))}`,
         `calls=${JSON.stringify(calls)}`,
         `text=${JSON.stringify(result.text)}`,
         `steps: ${steps.join(", ")}`,
-        `prompt tokens for ${CATALOG.length + 1} tools: without search ${without}, with search ${withSearch}`
+        `prompt tokens for ${CATALOG.length + 1} tools: ${declared}`
       ].join("\n  ")
     }
   ],

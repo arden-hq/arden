@@ -28,11 +28,7 @@ const command = promisify(execFile)
 const token = () => randomBytes(7).toString("hex")
 const shell = ["exec_command"]
 
-const trial = async (
-  name,
-  prompts,
-  { tools = shell, setup, page, memory = false, discovery = false } = {}
-) => {
+const trial = async (name, prompts, { tools = shell, setup, page, memory = false } = {}) => {
   const root = await mkdtemp("/tmp/arden-probe-")
   const output = resolve(destination, name)
   const workspace = join(root, "work")
@@ -53,7 +49,6 @@ const trial = async (
     blockedTools: undefined,
     mcpServers: undefined,
     memory: memory || Boolean(page),
-    toolSearch: discovery,
     commandSandbox: false,
     timeoutMs: Math.min(profile.timeoutMs, 240000),
     maxModelRequests: Math.min(profile.maxModelRequests, 12)
@@ -219,23 +214,19 @@ test("records gross first-request input with only the shell available", async (t
   t.diagnostic(`First-request input including cached tokens: ${gross}`)
 })
 
-test("discovers and invokes a deferred tool", async () => {
+test("reaches a tool outside its tool list through code_mode", async () => {
   const run = await trial(
-    "discovery",
+    "code-mode-sdk",
     [
       "Check the version history for projects/studio.md in Memory. Reply with just the number of saved versions."
     ],
     {
-      tools: ["wiki_read_page", "wiki_page_history"],
-      page: "# Studio\n\nPrint shop.",
-      discovery: true
+      tools: ["code_mode", "wiki_read_page", "wiki_page_history"],
+      page: "# Studio\n\nPrint shop."
     }
   )
   const names = run.receipts.map((receipt) => receipt.name)
-  assert.ok(
-    names.includes("tool_search") &&
-      names.indexOf("tool_search") < names.indexOf("wiki_page_history")
-  )
+  assert.ok(names.includes("code_mode"))
   assert.equal(run.text, "1")
 })
 

@@ -68,8 +68,6 @@ describe("cancellation mid-stream", () => {
         provider,
         toolset: {
           entries: () => [],
-          loadedNames: () => new Set<string>(),
-          load: () => undefined,
           execute: () => ({ content: "unused", preview: "unused" })
         },
         hooks: {
@@ -112,8 +110,6 @@ describe("cancellation mid-stream", () => {
         },
         toolset: {
           entries: () => [{ ...tool("write"), meta: { name: "write", changes_state: true } }],
-          loadedNames: () => new Set(),
-          load: () => {},
           execute: async (request) => {
             executed.push(request.toolCallId)
             activeSignal = request.signal
@@ -143,8 +139,6 @@ describe("cancellation mid-stream", () => {
     let startedCount = 0
     const toolset: Toolset = {
       entries: () => [tool("throws_on_abort"), tool("hangs")],
-      loadedNames: () => new Set<string>(),
-      load: () => undefined,
       execute: (request: ToolCallRequest) => {
         startedCount += 1
         if (startedCount === 2) started.resolve()
@@ -217,8 +211,6 @@ describe("stopping a streaming reply", () => {
     items: ReadonlyArray<ModelStreamItem>,
     toolset: Toolset = {
       entries: () => [],
-      loadedNames: () => new Set<string>(),
-      load: () => undefined,
       execute: () => ({ content: "unused", preview: "unused" })
     },
     ready: Promise<void> = Promise.resolve()
@@ -301,8 +293,6 @@ describe("stopping a streaming reply", () => {
       ],
       {
         entries: () => [tool("wait")],
-        loadedNames: () => new Set<string>(),
-        load: () => undefined,
         execute: () => {
           started.resolve()
           return new Promise(() => undefined)
@@ -348,8 +338,6 @@ describe("stopping a streaming reply", () => {
       [ready("call-slow", "wait"), ready("call-fast", "fast")],
       {
         entries: () => [tool("wait"), tool("fast")],
-        loadedNames: () => new Set<string>(),
-        load: () => undefined,
         execute: (request) => {
           if (request.name === "wait") return new Promise(() => undefined)
           fastDone.resolve()
@@ -376,8 +364,6 @@ const settlesWithin = <A>(promise: Promise<A>, ms: number): Promise<A | "still w
 
 const silentToolset: Toolset = {
   entries: () => [],
-  loadedNames: () => new Set<string>(),
-  load: () => undefined,
   execute: () => ({ content: "unused", preview: "unused" })
 }
 
@@ -458,7 +444,6 @@ describe("stopping a reply after its stream ended", () => {
         renderInteraction,
         model: "test-model",
         tools: [],
-        deferredTools: [],
         toolChoice: "auto",
         signal: controller.signal
       },

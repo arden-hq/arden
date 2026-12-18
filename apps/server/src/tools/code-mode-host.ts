@@ -18,7 +18,6 @@ import {
   type BrowserObservationCheckpoint
 } from "../browser/observation.js"
 import type { ServerToolRun } from "../chat/runner-contract.js"
-import { readsOnly } from "../execution/impact.js"
 import { TOOL_DISPLAY_TITLE } from "../execution/tool-call-presentation.js"
 import {
   APPROVAL_CONTINUATION,
@@ -37,32 +36,42 @@ import {
 } from "./code-mode-result.js"
 import { summaryOf, type ServerTool } from "./define.js"
 import type { BrowserObservationRegistry } from "./run-context.js"
-import { groupOf, inToolCatalog, type AgentToolCatalog } from "./tool-catalog.js"
+import { inToolCatalog, type AgentToolCatalog } from "./tool-catalog.js"
+import {
+  codeModeRefusal,
+  makeCodeModeSdk,
+  sdkCall,
+  sdkNamespace,
+  type CodeModeRefusal,
+  type CodeModeSdk,
+  type SdkIndex
+} from "./code-mode-sdk.js"
 import { toolOutcomeError, toolRefusal } from "./tool-failure.js"
 import { toolParametersJsonSchema } from "./tool-json-schema.js"
 import { TOOL_SOURCE } from "./tool-scopes.js"
 
-const refusalReason = (tool: ServerTool, inScope: boolean): string | undefined => {
+const refusalMessage = (tool: ServerTool, refusal: CodeModeRefusal): string => {
   const { name } = tool.definition
-  if (!inScope) return `${name} is not available in this chat`
-  if (!tool.meta.code_mode) {
-    return tool.meta.source === TOOL_SOURCE.agents
-      ? `${name} cannot be called from a script. Use agent() inside the script to start a child agent.`
-      : `${name} cannot be called from a script. Call it directly, outside code_mode.`
+  switch (refusal) {
+    case "scope":
+      return `${name} is not available in this chat`
+    case "direct_only":
+      return tool.meta.source === TOOL_SOURCE.agents
+        ? `${name} cannot be called from a script. Use agent() inside the script to start a child agent.`
+        : `${name} cannot be called from a script. Call it directly, outside code_mode.`
+    case "hosted":
+      return `${name} cannot be called from a script. It is a hosted tool; call it directly, outside code_mode.`
+    case "ends_turn":
+      return `${name} ends the turn, so a script cannot call it. Call it directly, by itself.`
   }
-  if (tool.meta.hosted === true) {
-    return `${name} cannot be called from a script. It is a hosted tool; call it directly, outside code_mode.`
-  }
-  if (tool.meta.ends_turn !== undefined && tool.meta.ends_turn !== false) {
-    return `${name} ends the turn, so a script cannot call it. Call it directly, by itself.`
-  }
-  return undefined
 }
 
 const unknownToolMessage = (requested: string, callable: ReadonlyArray<string>): string =>
   callable.length > 0 && callable.length <= 20
     ? `Unknown tool ${requested}. Available: ${callable.join(", ")}.`
     : `Unknown tool ${requested}.`
+
+const DIRECT_NAMESPACE = "direct"
 
 interface PendingCall {
   result: ToolResult | undefined
@@ -81,23 +90,36 @@ export const makeCodeModeHost = (options: {
   readonly deniedTools?: () => Promise<ReadonlySet<string>>
   readonly validateCall?: (request: CodeModeCallRequest) => Promise<void>
   readonly browserObservations?: BrowserObservationRegistry
+  readonly sdk?: CodeModeSdk
 }): CodeModeHost & {
   readonly describe: (name: string) => Promise<ScriptToolDescription | undefined>
   readonly search: (query: string, limit?: number) => Promise<ReadonlyArray<ScriptToolSearchEntry>>
   readonly list: (
-    group?: string
+    namespace?: string
   ) => Promise<ReadonlyArray<ScriptToolGroupSummary | ScriptToolListEntry>>
+  readonly sdk: () => Promise<SdkIndex>
   readonly captureResult: (request: ToolCallRequest, result: ToolResult) => void
 } => {
   const { run, tools } = options
   const pending = new Map<string, PendingCall>()
   const entries = new Map<string, ToolEntry>()
   const byName = new Map(tools.map((tool) => [tool.definition.name, tool] as const))
-  const refusalFor = (tool: ServerTool) =>
-    refusalReason(
-      tool,
-      options.scope.has(tool.definition.name) && (options.readOnly !== true || readsOnly(tool.meta))
-    )
+  const sdk = options.sdk ?? makeCodeModeSdk(tools)
+  const refusalFor = (tool: ServerTool): string | undefined => {
+    const refusal = codeModeRefusal(tool, {
+      inScope: options.scope.has(tool.definition.name),
+      readOnly: options.readOnly === true
+    })
+    return refusal === undefined ? undefined : refusalMessage(tool, refusal)
+  }
+  const callOf = (name: string): string => {
+    const path = sdk.pathOf(name)
+    return path === undefined ? `tools.${name}` : sdkCall(path)
+  }
+  const namespaceOf = (name: string): string => {
+    const path = sdk.pathOf(name)
+    return path === undefined ? DIRECT_NAMESPACE : sdkNamespace(path)
+  }
   const isDiscoverable = (tool: ServerTool): boolean =>
     inToolCatalog(tool) && refusalFor(tool) === undefined
   const discoverable = tools.filter(isDiscoverable)
@@ -143,6 +165,7 @@ export const makeCodeModeHost = (options: {
           : []
       return {
         name: tool.definition.name,
+        call: callOf(tool.definition.name),
         agent_modes: agentModes,
         signature: scriptSignature(tool.definition.name, entry.parameters, outputSchema),
         description: entry.description,
@@ -158,18 +181,17 @@ export const makeCodeModeHost = (options: {
       const records = new Map(
         available.map((tool) => {
           const entry = entryFor(tool)
-          const group = groupOf(tool)
+          const name = tool.definition.name
           return [
-            tool.definition.name,
+            name,
             {
               tool,
               entry,
-              group,
               catalog: {
-                name: tool.definition.name,
+                name,
                 description: entry.description,
                 parameters: entry.parameters,
-                ...(group === undefined ? {} : { group })
+                group: namespaceOf(name)
               }
             }
           ] as const
@@ -188,7 +210,7 @@ export const makeCodeModeHost = (options: {
         return [
           {
             name,
-            ...(record.group === undefined ? {} : { group: record.group }),
+            call: callOf(name),
             signature: scriptSignature(name, record.entry.parameters, outputSchema),
             summary: toolSummary(record.tool, record.entry.description),
             changes_state: record.tool.meta.changes_state,
@@ -197,39 +219,48 @@ export const makeCodeModeHost = (options: {
         ]
       })
     },
-    list: async (group): Promise<ReadonlyArray<ScriptToolGroupSummary | ScriptToolListEntry>> => {
+    list: async (
+      namespace
+    ): Promise<ReadonlyArray<ScriptToolGroupSummary | ScriptToolListEntry>> => {
       const available = await availableDiscoverable()
-      const requested = group?.trim().toLowerCase()
+      const requested = namespace
+        ?.trim()
+        .toLowerCase()
+        .replace(/^arden\./u, "")
       if (requested === undefined || requested === "") {
         const grouped = new Map<string, string[]>()
         for (const tool of available) {
-          const label = groupOf(tool) ?? "other"
-          const names = grouped.get(label) ?? []
-          names.push(tool.definition.name)
-          grouped.set(label, names)
+          const label = namespaceOf(tool.definition.name)
+          grouped.set(label, [...(grouped.get(label) ?? []), tool.definition.name])
         }
         return [...grouped.entries()]
           .sort(([a], [b]) => a.localeCompare(b))
-          .map(([label, names]) => {
-            const sorted = [...names].sort((a, b) => a.localeCompare(b))
-            return { group: label, count: sorted.length, tools: sorted }
-          })
+          .map(([label, names]) => ({
+            namespace: label,
+            count: names.length,
+            tools: [...names].sort((a, b) => a.localeCompare(b))
+          }))
       }
       return available
-        .filter((tool) => (groupOf(tool) ?? "other").toLowerCase() === requested)
+        .filter((tool) => {
+          const label = namespaceOf(tool.definition.name).toLowerCase()
+          return label === requested || label.startsWith(`${requested}.`)
+        })
         .sort((a, b) => a.definition.name.localeCompare(b.definition.name))
         .map((tool) => {
           const entry = entryFor(tool)
           const outputSchema = outputSchemaOf(tool)
           return {
             name: tool.definition.name,
-            group: groupOf(tool) ?? "other",
+            call: callOf(tool.definition.name),
             signature: scriptSignature(tool.definition.name, entry.parameters, outputSchema),
             summary: toolSummary(tool, entry.description),
             changes_state: tool.meta.changes_state
           }
         })
     },
+    sdk: async (): Promise<SdkIndex> =>
+      sdk.index((await availableDiscoverable()).map((tool) => tool.definition.name)),
     concurrencyGroup: (name) => {
       const tool = find(name)
       return tool !== undefined && refusalFor(tool) === undefined

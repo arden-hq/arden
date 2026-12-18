@@ -524,7 +524,6 @@ const askOnce = async (input: {
       maxOutputTokens: CHECK_OUTPUT_TOKENS,
       ...(model.reasoningEfforts.includes("none") ? { reasoningEffort: "none" } : {}),
       tools: input.declareTool ? [TOOL_A_CUSTOM_SERVER_MUST_ACCEPT] : [],
-      deferredTools: [],
       toolChoice: input.declareTool ? ToolChoice.AUTO : ToolChoice.NONE,
       renderInteraction: () => {
         throw new Error("The Check has no interactions")

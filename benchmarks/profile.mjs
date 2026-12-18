@@ -31,7 +31,6 @@ export const ProfileSchema = Schema.Struct({
   tools: Schema.optionalKey(names),
   blockedTools: Schema.optionalKey(Schema.Struct({ sources: names, tools: names })),
   memory: Schema.Boolean,
-  toolSearch: Schema.optionalKey(Schema.Boolean),
   commandSandbox: Schema.optionalKey(Schema.Boolean),
   mcpServers: Schema.optionalKey(
     Schema.Array(

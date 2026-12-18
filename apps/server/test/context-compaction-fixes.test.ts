@@ -89,7 +89,6 @@ const makeCachedRequest = (model: string): ModelProviderRequest => ({
     { role: ROLE.assistant, content: "Earlier assistant reply" }
   ],
   tools: [],
-  deferredTools: [],
   toolChoice: ToolChoice.AUTO,
   cacheScope: "tree-1",
   renderInteraction: () => ""

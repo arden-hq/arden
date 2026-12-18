@@ -13,8 +13,7 @@ import {
   type ModelProviderRequest,
   type ReasoningEffort,
   type ServiceTier,
-  type ToolDeclaration,
-  type ToolSearch
+  type ToolDeclaration
 } from "../../contracts/index.js"
 import { isAssistantTextPhase } from "../../contracts/helpers.js"
 import { PROVIDER_ERROR_CODE, type ProviderErrorCode } from "../../errors.js"
@@ -24,9 +23,9 @@ import {
   httpRejection,
   isAgentMail,
   isImageMediaType,
-  isToolSearchCall,
   MISSING_TOOL_OUTPUT,
   orderToolHistory,
+  projectLegacyToolSearch,
   projectToolHistory,
   ProviderError,
   rendersAsText,
@@ -135,16 +134,7 @@ interface FunctionCallOutputItem {
   readonly type: "function_call"
   readonly call_id: string
   readonly name: string
-  readonly namespace?: string
   readonly arguments: string
-  readonly status: ItemStatus
-}
-interface ToolSearchCallOutputItem {
-  readonly id: string
-  readonly type: "tool_search_call"
-  readonly call_id: string | null
-  readonly execution: string
-  readonly arguments: unknown
   readonly status: ItemStatus
 }
 export interface WebSearchOutputItem {
@@ -159,23 +149,6 @@ export type OutputItem =
   | ReasoningOutputItem
   | FunctionCallOutputItem
   | WebSearchOutputItem
-  | ToolSearchCallOutputItem
-interface ToolSearchCallInputItem {
-  readonly [key: string]: unknown
-  readonly type: "tool_search_call"
-  readonly call_id: string | null
-  readonly execution: string
-  readonly arguments: unknown
-}
-export interface ToolSearchOutputInputItem {
-  readonly [key: string]: unknown
-  readonly type: "tool_search_output"
-  readonly call_id: string | null
-  readonly status: string
-  readonly execution: string
-  readonly tools: ReadonlyArray<unknown>
-}
-type StoredResponseItem = OutputItem | ToolSearchCallInputItem | ToolSearchOutputInputItem
 export type InputItem = Readonly<Record<string, unknown>>
 export type RawResponseEvent = Readonly<Record<string, unknown>>
 export interface ResponseUsage {
@@ -281,24 +254,8 @@ export const normalizeOutputItem = (value: unknown, fallbackId: string): OutputI
       type: "function_call",
       call_id: raw.call_id,
       name: raw.name,
-      ...(typeof raw.namespace === "string" ? { namespace: raw.namespace } : {}),
       arguments: raw.arguments,
       ...(raw.async === true ? { async: true } : {}),
-      status: itemStatus(raw.status)
-    }
-  }
-  if (
-    raw !== null &&
-    type === "tool_search_call" &&
-    typeof raw.execution === "string" &&
-    (typeof raw.call_id === "string" || raw.call_id === null || raw.call_id === undefined)
-  ) {
-    return {
-      id: nonEmptyString(raw.id) ?? fallbackId,
-      type: "tool_search_call",
-      call_id: stringValue(raw.call_id),
-      execution: raw.execution,
-      arguments: raw.arguments ?? {},
       status: itemStatus(raw.status)
     }
   }
@@ -480,28 +437,10 @@ interface FunctionTool {
   readonly description: string
   readonly parameters: Readonly<Record<string, unknown>>
   readonly strict: false
-  readonly defer_loading?: true
-}
-interface NamespaceTool {
-  readonly type: "namespace"
-  readonly name: string
-  readonly description: string
-  readonly tools: ReadonlyArray<FunctionTool>
 }
 type ResponsesTool =
   | FunctionTool
   | { readonly type: "web_search"; readonly external_web_access: true }
-  | {
-      readonly type: "tool_search"
-      readonly execution: "client"
-      readonly description: string
-      readonly parameters: Readonly<Record<string, unknown>>
-    }
-
-const NAMESPACE_PREFIX = "arden_"
-
-export const providerNamespace = (group: string): string =>
-  group.startsWith(NAMESPACE_PREFIX) ? group : `${NAMESPACE_PREFIX}${group}`
 
 const functionTool = (tool: ToolDeclaration): FunctionTool => {
   if (tool.name.trim().length === 0 || asRecord(tool.parameters) === null)
@@ -518,50 +457,9 @@ const functionTool = (tool: ToolDeclaration): FunctionTool => {
   }
 }
 
-export const namespacedTools = (
-  declarations: ReadonlyArray<ToolDeclaration>
-): ReadonlyArray<NamespaceTool> => {
-  const groups = new Map<string, FunctionTool[]>()
-  for (const declaration of declarations) {
-    const name = providerNamespace(declaration.group ?? "tools")
-    const list = groups.get(name) ?? []
-    list.push({ ...functionTool(declaration), defer_loading: true })
-    groups.set(name, list)
-  }
-  return [...groups.entries()].map(([name, tools]) => ({
-    type: "namespace",
-    name,
-    description: `Tools in the ${name} namespace.`,
-    tools
-  }))
-}
-
-const decodeStoredItem = (value: unknown): StoredResponseItem => {
+const decodeStoredItem = (value: unknown): OutputItem => {
   const raw = asRecord(value)
   const type = raw === null ? null : stringValue(raw.type)
-  const validCallId = typeof raw?.call_id === "string" || raw?.call_id === null
-  if (type === "tool_search_call") {
-    if (
-      !validCallId ||
-      typeof raw?.execution !== "string" ||
-      !("arguments" in raw) ||
-      (raw.id !== undefined && typeof raw.id !== "string") ||
-      (raw.status !== undefined && typeof raw.status !== "string")
-    )
-      throw new SemanticResponseError("Stored tool search call is invalid")
-    return raw as ToolSearchCallInputItem
-  }
-  if (type === "tool_search_output") {
-    if (
-      !validCallId ||
-      typeof raw?.status !== "string" ||
-      typeof raw.execution !== "string" ||
-      !Array.isArray(raw.tools) ||
-      (raw.id !== undefined && typeof raw.id !== "string")
-    )
-      throw new SemanticResponseError("Stored tool search output is invalid")
-    return raw as ToolSearchOutputInputItem
-  }
   if (
     (type === "message" || type === "reasoning" || type === "web_search_call") &&
     typeof raw?.id !== "string"
@@ -570,30 +468,8 @@ const decodeStoredItem = (value: unknown): StoredResponseItem => {
   return normalizeOutputItem(value, "")
 }
 
-const replayedFoundTool = (tool: unknown, asyncTools: ReadonlySet<string>): unknown => {
-  const raw = asRecord(tool)
-  if (raw === null) return tool
-  if (raw.type === "namespace" && typeof raw.name === "string" && Array.isArray(raw.tools)) {
-    return {
-      ...raw,
-      name: providerNamespace(raw.name),
-      tools: raw.tools.map((inner) => replayedFoundTool(inner, asyncTools))
-    }
-  }
-  const params = asRecord(raw.parameters)
-  const projected =
-    raw.type === "function" && params !== null
-      ? { ...raw, parameters: projectFunctionParameters(params) }
-      : raw
-  if (raw.async !== true || (typeof raw.name === "string" && asyncTools.has(raw.name)))
-    return projected
-  const { async: _, ...portable } = projected
-  return portable
-}
-
 export const responseItems = (
   message: ChatMessage,
-  asyncTools: ReadonlySet<string>,
   route: MessageRoute,
   stripEncryptedReasoning = false
 ): ReadonlyArray<InputItem> | undefined => {
@@ -611,17 +487,9 @@ export const responseItems = (
     if (!Array.isArray(storedItems))
       throw new SemanticResponseError("Stored output items must be an array")
     return storedItems.map(decodeStoredItem).flatMap((item): ReadonlyArray<InputItem> => {
-      if (item.type === "tool_search_call") return [{ ...item }]
-      if (item.type === "tool_search_output")
-        return [{ ...item, tools: item.tools.map((tool) => replayedFoundTool(tool, asyncTools)) }]
       if (item.type === "function_call") {
         const { async: _, ...portable } = item
-        const kept: InputItem = nativeAsync.has(item.call_id) ? { ...item } : portable
-        return [
-          item.namespace === undefined
-            ? kept
-            : { ...kept, namespace: providerNamespace(item.namespace) }
-        ]
+        return [nativeAsync.has(item.call_id) ? { ...item } : portable]
       }
       if (item.type === "reasoning") {
         if (
@@ -759,28 +627,6 @@ const userContent = (message: ChatMessage): string | ReadonlyArray<InputItem> =>
   })
 }
 
-const clientSearchExchange = (
-  callId: string,
-  args: unknown,
-  names: ReadonlyArray<string>,
-  toolSearch: ToolSearch
-): ReadonlyArray<InputItem> => [
-  {
-    type: "tool_search_call",
-    call_id: callId,
-    execution: "client",
-    status: "completed",
-    arguments: args
-  },
-  {
-    type: "tool_search_output",
-    call_id: callId,
-    execution: "client",
-    status: "completed",
-    tools: namespacedTools(toolSearch.lookup(names))
-  }
-]
-
 const FUNCTION_CALL_HISTORY: ToolHistoryWire<InputItem> = {
   name: "OpenAI tool history",
   calls: (item) =>
@@ -807,9 +653,6 @@ const buildPayload = (
   defaultInstructions: string | undefined,
   route: ResponsesRoute
 ): ResponsesPayload => {
-  const asyncTools = new Set(
-    [...request.tools, ...request.deferredTools].flatMap((t) => (t.async === true ? [t.name] : []))
-  )
   const messageRoute: MessageRoute = {
     provider: route.providerId ?? DEFAULT_PROVIDER_ID,
     api: API,
@@ -822,7 +665,7 @@ const buildPayload = (
   const push = (items: ReadonlyArray<InputItem>, deferWhileCallsPending: boolean) =>
     batches.push({ items, deferWhileCallsPending })
   for (const message of projectToolHistory({
-    messages: request.messages,
+    messages: projectLegacyToolSearch(request.messages),
     nativeAgentMessages: route.agentMessages === DELIVERY_MODE.native,
     nativeAsync: route.asyncTools === DELIVERY_MODE.native
   })) {
@@ -833,20 +676,6 @@ const buildPayload = (
         if (instructionsInInput) push([developerItem(content)], true)
         else instructions.push(content)
       }
-    } else if (
-      message.role === ROLE.developer &&
-      request.toolSearch !== undefined &&
-      message.loaded_tools?.length
-    ) {
-      push(
-        clientSearchExchange(
-          `tool-load-${message.message_id ?? message.loaded_tools.join(",")}`,
-          { query: `select:${message.loaded_tools.join(",")}` },
-          message.loaded_tools,
-          request.toolSearch
-        ),
-        true
-      )
     } else if (message.role === ROLE.developer) {
       const content = textContent(message)
       if (content.length > 0) push([developerItem(content)], true)
@@ -897,12 +726,7 @@ const buildPayload = (
       const content = textContent(message)
       if (content.length > 0) push([{ role: ROLE.assistant, content }], false)
     } else {
-      const replay = responseItems(
-        message,
-        asyncTools,
-        messageRoute,
-        route.stripEncryptedReasoning === true
-      )
+      const replay = responseItems(message, messageRoute, route.stripEncryptedReasoning === true)
       const providerCalls = message.provider_tool_calls ?? []
       if (!Array.isArray(providerCalls))
         throw new OpenAiResponsesProviderError("Stored provider tool history is invalid")
@@ -918,17 +742,9 @@ const buildPayload = (
         push(replay, false)
       } else {
         const content = textContent(message)
-        const search = request.toolSearch
         push(
           [
             ...(content.length > 0 ? [{ role: ROLE.assistant, content }] : []),
-            ...(search === undefined
-              ? []
-              : providerCalls
-                  .filter(isToolSearchCall)
-                  .flatMap((c) =>
-                    clientSearchExchange(c.id, c.arguments ?? {}, c.loaded_tool_names ?? [], search)
-                  )),
             ...(message.tool_calls ?? []).map((call) => ({
               type: "function_call",
               call_id: call.id,
@@ -958,14 +774,6 @@ const buildPayload = (
       )
     hasWebSearch = true
     tools.push({ type: "web_search", external_web_access: true })
-  }
-  if (request.toolSearch !== undefined) {
-    tools.push({
-      type: "tool_search",
-      execution: "client",
-      description: request.toolSearch.description,
-      parameters: request.toolSearch.parameters
-    })
   }
   if (request.toolChoice === ToolChoice.REQUIRED && tools.length === 0)
     throw new OpenAiResponsesProviderError(

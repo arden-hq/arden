@@ -1,14 +1,17 @@
 import type { ToolExecutionError } from "@arden-hq/loop"
 import { SkillNameSchema, SkillVersionSchema } from "@arden-hq/protocol/effect/skills"
 import { skillVersionText } from "@arden-hq/protocol/skills"
+import { countOf } from "@arden-hq/std/count"
 import { sha256Hex } from "@arden-hq/std/hash"
 import { Effect, Schema } from "effect"
 
 import { STORE_REASON } from "../persistence/errors.js"
 import type { SkillError } from "../skills/errors.js"
+import { SKILL_GROUPS, isSkillGroup } from "../skills/groups.js"
 import { SKILL_CREATE_TOOL_NAME, SKILL_TOOL_NAME, SKILL_UPDATE_TOOL_NAME } from "../skills/guard.js"
 import { loadSkillInstructions } from "../skills/instructions.js"
 import { SkillCatalog } from "../skills/service.js"
+import { renderSkillBranch, searchSkills, skillGroupEntries } from "../skills/skill-index.js"
 import { appliedReceipt } from "./call-receipt.js"
 import { defineServerTool, type ServerTool } from "./define.js"
 import { observedKey } from "./run-context.js"
@@ -73,7 +76,7 @@ const FAILURE_PREVIEWS: Record<SkillError["reason"], string> = {
 }
 
 const NOT_FOUND_MESSAGE =
-  "No Skill has that name. Check the exact name in the Skills catalog. If the tool group has no listed Skill, call its tools directly."
+  "No Skill or Skill group has that name. Check the exact name in the Skills index. If the tool group has no listed Skill, call its tools directly."
 
 const failure = (error: SkillError): ToolExecutionError =>
   toolFailure(
@@ -102,17 +105,19 @@ export const skillTools = Effect.gen(function* () {
   return [
     defineServerTool({
       name: SKILL_TOOL_NAME,
-      summary: "Loads a Skill’s instructions.",
-      discovery: "always_loaded",
+      summary: "Loads a Skill’s instructions or lists a Skill group.",
+      discovery: "direct",
       description:
-        "Load one Skill by its exact name from the Skills list: a built-in Skill before the first call to the tool group it names, or a local Skill when its description matches the request. A tool group without a listed Skill needs none. Call this tool directly. Read a linked resource only when relevant; reload if instructions were lost through compaction.",
+        "Load one Skill by its exact name, or pass group to list its Skills with descriptions. Load a built-in Skill before the first call to the tool group it names, whether you call those tools directly or inside code_mode; load a local Skill when its description matches the request. A tool group without a Skill needs none. Call this tool directly. Read a linked resource only when relevant; reload if instructions were lost through compaction.",
       parameters: params({
-        name: SkillNameSchema.annotate({
-          description:
-            "Exact built-in or local Skill name, including a known name omitted from the catalog."
-        }),
+        name: optDesc(SkillNameSchema, "Exact built-in or local Skill name. Omit when browsing."),
+        group: optDesc(
+          Schema.Literals(SKILL_GROUPS),
+          "Group to browse. Omit when loading a Skill."
+        ),
+        offset: optInt("Zero-based offset for browsing a group. Reuse next_offset.", 0),
         resource: resourceField(
-          "Linked Markdown reference under references/. Omit to load SKILL.md. Read only relevant references."
+          "Linked Markdown reference under references/. Omit to load SKILL.md. Read only relevant references. Not used with a group name."
         )
       }),
       metadata: readToolMeta({
@@ -125,11 +130,52 @@ export const skillTools = Effect.gen(function* () {
         scopes: ["memory_capture"]
       }),
       execute: async (input, ctx) => {
-        const {
-          loaded: content,
-          sha256,
-          block
-        } = await runTool(loadSkillInstructions({ skills, ...input }), ctx.signal, failure)
+        const { group, name, resource, offset } = input
+        if (
+          (group === undefined) === (name === undefined) ||
+          (group !== undefined && resource !== undefined) ||
+          (name !== undefined && offset !== undefined)
+        )
+          throw toolRefusal(
+            "Provide name and optional resource, or group and optional offset.",
+            "Invalid Skill request"
+          )
+        const browse = async (branch: (typeof SKILL_GROUPS)[number]) => {
+          const indexed = await runTool(skills.index(), ctx.signal, failure)
+          const page = renderSkillBranch(
+            branch,
+            indexed.filter((skill) => ctx.run.omittedSkills?.has(skill.name) !== true),
+            offset ?? 0
+          )
+          return {
+            result: `Listed ${countOf(page.names.length, "Skill")} in ${branch}.`,
+            preview: branch,
+            data: { group: { name: branch, skills: page.names }, next_offset: page.nextOffset },
+            model_content: [{ type: "text" as const, text: page.text }]
+          }
+        }
+        if (group !== undefined) return browse(group)
+        if (name === undefined) throw toolRefusal("Provide a Skill name.", "Invalid Skill request")
+        const prepared = await runTool(
+          loadSkillInstructions({
+            skills,
+            name,
+            ...(resource === undefined ? {} : { resource })
+          }).pipe(
+            Effect.catchTag("SkillError", (error) =>
+              resource === undefined &&
+              isSkillGroup(name) &&
+              error.reason === STORE_REASON.not_found
+                ? Effect.succeed(undefined)
+                : Effect.fail(error)
+            )
+          ),
+          ctx.signal,
+          failure
+        )
+        if (prepared === undefined && isSkillGroup(name)) return browse(name)
+        if (prepared === undefined) throw toolRefusal(NOT_FOUND_MESSAGE, "Skill not found")
+        const { loaded: content, sha256, block } = prepared
         ctx.run.observations.observe(observedKey.skill(content.name, input.resource), sha256)
         return {
           result: `Loaded /${content.name}${input.resource === undefined ? "" : ` ${input.resource}`}.`,
@@ -149,18 +195,22 @@ export const skillTools = Effect.gen(function* () {
 
     defineServerTool({
       name: "skill_list",
-      summary: "Lists your Skills.",
-      discovery: { group: "arden_settings" },
+      summary: "Browses and searches Skills.",
+      discovery: { group: "skills" },
       description:
-        "List enabled Skills: built-in Skills and local Skills. Page by offset; optionally filter names and descriptions with literal text. Does not load instructions.",
+        "Browse enabled built-in and local Skills without loading them. With no group or query, returns the groups with counts and summaries. With group, lists that group's Skills; with query, ranks Skills across all groups by name, group and description. Page by offset.",
       parameters: params({
+        group: optDesc(
+          Schema.Literals(SKILL_GROUPS),
+          "Skill group to list. Omit for the group index."
+        ),
         query: optStr(
-          "Literal case-insensitive text in a name or description. Omit to list all enabled Skills.",
+          "Words to match in a Skill name, group or description. Omit to browse by group.",
           0,
           200
         ),
         offset: optInt(
-          "Zero-based offset; defaults to 0. Reuse next_offset with the same query.",
+          "Zero-based offset; defaults to 0. Reuse next_offset with the same group and query.",
           0
         ),
         limit: optInt("Maximum results, 1-20; defaults to 20.", 1, 20)
@@ -173,10 +223,22 @@ export const skillTools = Effect.gen(function* () {
         scopes: ["memory_capture"]
       }),
       execute: async (input, ctx) => {
-        const query = (input.query ?? "").toLowerCase()
-        const matches = (await runTool(skills.list(), ctx.signal, failure)).filter(
-          (skill) =>
-            skill.enabled && `${skill.name} ${skill.description}`.toLowerCase().includes(query)
+        const indexed = (await runTool(skills.index(), ctx.signal, failure)).filter(
+          (skill) => ctx.run.omittedSkills?.has(skill.name) !== true
+        )
+        const query = input.query?.trim() ?? ""
+        if (input.group === undefined && query === "") {
+          const data = { groups: skillGroupEntries(indexed) }
+          return {
+            result: JSON.stringify(data),
+            preview: countOf(data.groups.length, "Skill group"),
+            data
+          }
+        }
+        const group = input.group
+        const matches = searchSkills(
+          group === undefined ? indexed : indexed.filter((skill) => skill.group === group),
+          query
         )
         const offset = input.offset ?? 0
         const page = matches.slice(offset, offset + (input.limit ?? 20))
@@ -186,14 +248,14 @@ export const skillTools = Effect.gen(function* () {
           total: matches.length,
           next_offset: next < matches.length ? next : null
         }
-        return { result: JSON.stringify(data), preview: `${page.length} Skills`, data }
+        return { result: JSON.stringify(data), preview: countOf(page.length, "Skill"), data }
       }
     }),
 
     defineServerTool({
       name: SKILL_CREATE_TOOL_NAME,
       summary: "Creates a Skill.",
-      discovery: { group: "arden_settings" },
+      discovery: { group: "skills" },
       description:
         "Create one reusable local Skill after the user reviews its full instructions. Built-in Skill names are reserved. Include only guidance that changes decisions; add supporting files only when useful. The Skill is available as /<name> from the next model step.",
       parameters: Schema.toStandardSchemaV1(CreateParametersSchema),
@@ -259,7 +321,7 @@ export const skillTools = Effect.gen(function* () {
     defineServerTool({
       name: SKILL_UPDATE_TOOL_NAME,
       summary: "Changes a Skill.",
-      discovery: { group: "arden_settings" },
+      discovery: { group: "skills" },
       description:
         "Replace an existing local SKILL.md or linked Markdown reference after reading that file with skill in this Run; a file changed since that read is refused. Previews the full replacement. Other files and enabled state stay unchanged; built-ins are immutable.",
       parameters: params({

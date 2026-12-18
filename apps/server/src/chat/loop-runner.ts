@@ -73,6 +73,7 @@ import {
 } from "./loop-runner-options.js"
 import { makeModelRequestMeter, responseUsage } from "./model-request-meter.js"
 import { isSystemEpochRecord, makeSystemEpoch } from "./system-epoch.js"
+import { modelToolEntries } from "../tools/tool-catalog.js"
 import {
   makeContextVmStep,
   makeEpochSignal,
@@ -361,29 +362,22 @@ const makeStepLimitStep =
     const remaining = maxSteps - context.step
     const saveThreshold = Math.ceil(maxSteps * 0.05)
     const planThreshold = Math.ceil(maxSteps * 0.25)
-    let stage: "far" | "plan" | "save" | "final" = "far"
     let note = ""
     if (remaining <= 1) {
-      stage = "final"
       note = explicitMessaging
-        ? `This is the last step of this run's ${maxSteps}-step limit. Only \`${SEND_MESSAGE_TOOL_NAME}\` is available on this step. Call \`${SEND_MESSAGE_TOOL_NAME}\` with \`end_turn: true\` now: what is done, what is left, where your work is saved.`
+        ? `This is the last step of this run's ${maxSteps}-step limit. Call \`${SEND_MESSAGE_TOOL_NAME}\` with \`end_turn: true\` now, and no other tool: what is done, what is left, where your work is saved.`
         : `This is the last step of this run's ${maxSteps}-step limit. Tools are off for this step. Write your final reply now: what is done, what is left, where your work is saved.`
     } else if (remaining <= saveThreshold) {
-      stage = "save"
       note = `${saveThreshold} or fewer steps remain of this run's ${maxSteps}-step limit. Save your progress now (files, Task notes), then write your report.`
     } else if (remaining <= planThreshold) {
-      stage = "plan"
       note = `About ${planThreshold} steps remain of this run's ${maxSteps}-step limit. Continue the task: keep to the main goal, save progress as you go, and plan how to finish. Do not stop because of this note.`
     }
-    const update = developerContextUpdate({
+    return developerContextUpdate({
       messages: context.messages,
       input,
       source: DEVELOPER_CONTEXT_SOURCE.stepLimit,
       content: note
     })
-    return stage === "final" && !explicitMessaging
-      ? { ...update, toolChoice: ToolChoice.NONE }
-      : update
   }
 
 const makeTodoReminderStep =
@@ -701,6 +695,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
     }
     const toolset: Toolset = {
       ...sourceToolset,
+      entries: async () => modelToolEntries(await sourceToolset.entries()),
       settleRefusal: (request, result) => executeDurably(request, () => result),
       execute: (request) =>
         executeDurably(request, async (effectiveRequest) => {
@@ -731,11 +726,6 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
     const ownerWords = config.ownerWords
     const maxSteps = config.config?.maxIterations
     const tokenBudgetStep = makeTokenBudgetStep(input, initialBudget)
-    const preloadTools = await config.preloadTools?.({
-      sessionId: input.sessionId,
-      runId: input.runId,
-      automationId: input.automationId
-    })
     const meteredStream = (stream: ModelProvider["stream"]): ModelProvider["stream"] =>
       meter.stream(observe(stream))
     const resolvedOpenSession: ModelProvider["openSession"] =
@@ -846,19 +836,22 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
           (request) => ({ ...request, messages: hoistInitialStaticContext(request.messages) }),
           (request) => ({ ...request, messages: labelToolResults(request.messages) }),
           makeToolHistoryRepairProjection(config.onOrphanToolOutputs, input),
-          ...(explicitMessaging && maxSteps !== undefined
+          ...(config.config?.projectModelRequest ?? []),
+          ...(maxSteps !== undefined
             ? [
-                (request: ModelRequest) =>
-                  maxSteps - request.step <= 1
-                    ? {
-                        ...request,
-                        tools: request.tools.filter((tool) => tool.name === SEND_MESSAGE_TOOL_NAME),
-                        deferredTools: []
-                      }
-                    : request
+                (request: ModelRequest) => {
+                  if (maxSteps - request.step > 1) return request
+                  const tools = explicitMessaging
+                    ? request.tools.filter((tool) => tool.name === SEND_MESSAGE_TOOL_NAME)
+                    : []
+                  return {
+                    ...request,
+                    tools,
+                    toolChoice: tools.length === 0 ? ToolChoice.NONE : ToolChoice.REQUIRED
+                  }
+                }
               ]
             : []),
-          ...(config.config?.projectModelRequest ?? []),
           (request) => {
             meter.endPreparation(true)
             return request
@@ -875,7 +868,6 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
       },
       {
         persistHost: persistToolCallHost,
-        ...(preloadTools === undefined ? {} : { preloadTools }),
         ...config.agentOptions,
         provider: {
           ...provider,

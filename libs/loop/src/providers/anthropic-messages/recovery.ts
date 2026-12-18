@@ -1,23 +1,19 @@
 import { isRecord } from "@arden-hq/std/json"
 import type { ModelProviderRequest } from "../../contracts/index.js"
 import {
-  ADVANCED_TOOL_USE_BETA,
   FAST_MODE_BETA,
   isFastModeCapacityError,
   isInvalidThinkingSignatureError,
   isUnsupportedBlockBindingError,
   isUnsupportedCacheTtlError,
   isUnsupportedFastModeError,
-  isUnsupportedToolReferenceError,
   needsFastModeBeta,
-  supportsToolReference,
   THINKING_BINDING_BETA
 } from "./capabilities.js"
 
 export const MAX_RECOVERY_ATTEMPTS = 4
 
 export interface RequestProfile {
-  readonly toolLoading: "deferred" | "inline"
   readonly blockBinding: boolean
   readonly fastMode: boolean
   readonly longCacheTtl: boolean
@@ -26,7 +22,6 @@ export interface RequestProfile {
 }
 
 export interface ProviderMemory {
-  readonly rejectedToolRef: Set<string>
   readonly rejectedBlockBinding: Set<string>
   readonly rejectedFastMode: Set<string>
   readonly rejectedLongCacheTtl: Set<string>
@@ -34,7 +29,6 @@ export interface ProviderMemory {
 }
 
 export const DEFAULT_PROFILE: RequestProfile = {
-  toolLoading: "deferred",
   blockBinding: true,
   fastMode: true,
   longCacheTtl: true,
@@ -64,20 +58,13 @@ const usesLongCacheTtl = (payload: Readonly<Record<string, unknown>>): boolean =
 
 export const requestBetas = (
   request: ModelProviderRequest,
-  payload: Readonly<Record<string, unknown>>,
-  profile: RequestProfile
+  payload: Readonly<Record<string, unknown>>
 ): ReadonlyArray<string> => [
-  ...(profile.toolLoading === "deferred" &&
-  request.toolSearch !== undefined &&
-  supportsToolReference(request.model)
-    ? [ADVANCED_TOOL_USE_BETA]
-    : []),
   ...(usesBlockBinding(payload) ? [THINKING_BINDING_BETA] : []),
   ...(usesFastMode(payload) && needsFastModeBeta(request.model) ? [FAST_MODE_BETA] : [])
 ]
 
 export const removedBetas = (profile: RequestProfile): ReadonlyArray<string> => [
-  ...(profile.toolLoading === "inline" ? [ADVANCED_TOOL_USE_BETA] : []),
   ...(!profile.blockBinding ? [THINKING_BINDING_BETA] : []),
   ...(!profile.fastMode ? [FAST_MODE_BETA] : [])
 ]
@@ -101,13 +88,7 @@ export const nextRecovery = (input: {
   | {
       readonly profile: RequestProfile
       readonly reason: string
-      readonly remember:
-        | "toolRef"
-        | "blockBinding"
-        | "fastMode"
-        | "longCacheTtl"
-        | "signatures"
-        | "none"
+      readonly remember: "blockBinding" | "fastMode" | "longCacheTtl" | "signatures" | "none"
     }
   | undefined => {
   if (
@@ -141,17 +122,6 @@ export const nextRecovery = (input: {
       profile: { ...input.profile, longCacheTtl: false },
       reason: "unsupported cache ttl",
       remember: "longCacheTtl"
-    }
-  }
-  if (
-    input.profile.toolLoading === "deferred" &&
-    input.betas.includes(ADVANCED_TOOL_USE_BETA) &&
-    isUnsupportedToolReferenceError(input.error)
-  ) {
-    return {
-      profile: { ...input.profile, toolLoading: "inline" },
-      reason: "unsupported tool reference",
-      remember: "toolRef"
     }
   }
   if (

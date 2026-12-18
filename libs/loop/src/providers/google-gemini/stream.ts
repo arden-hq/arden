@@ -15,21 +15,17 @@ import {
   type ModelStreamItem,
   type ReadablePartType,
   type ToolCall,
-  type ToolSearch,
   type Usage
 } from "../../contracts/index.js"
 import { toolCallPart } from "../../contracts/helpers.js"
 import { PROVIDER_ERROR_CODE } from "../../errors.js"
 import {
-  answerToolSearch,
   classifyRejection,
   MAX_STATUS_DETAIL_CHARS,
-  pendingToolSearch,
   ProviderError,
   rejectionFields,
   RetryableProviderError,
   SemanticResponseError,
-  TOOL_SEARCH_TOOL_NAME,
   type OpenAiStreamMapper,
   type ProviderSseEvent
 } from "../kit/index.js"
@@ -100,7 +96,6 @@ export const makeGeminiStreamMapper = (options: {
   readonly providerId: string
   readonly label: string
   readonly generateId: () => string
-  readonly toolSearch: ToolSearch | undefined
   readonly callsAllowed: boolean
 }): OpenAiStreamMapper<ProviderSseEvent> => {
   let text = ""
@@ -119,7 +114,6 @@ export const makeGeminiStreamMapper = (options: {
     readonly id: string
     readonly name: string
     readonly arguments: string
-    readonly search: boolean
   }> = []
   const rawParts: Array<JsonObject> = []
 
@@ -145,19 +139,15 @@ export const makeGeminiStreamMapper = (options: {
         `${options.label} model called ${calls[0].name} although the request allowed no tool call`
       )
     }
-    const runtime = calls.filter((c) => !c.search)
-    const toolCalls: ToolCall[] = runtime.map((c) => ({
+    const toolCalls: ToolCall[] = calls.map((c) => ({
       id: c.id,
       type: "function",
       function: { name: c.name, arguments: c.arguments }
     }))
-    const searches = calls
-      .filter((c) => c.search)
-      .map((c) => answerToolSearch(c.id, c.arguments, options.toolSearch).call)
     const keptParts = new Map(
       calls.map((c): [number, AssistantOutputPart] => [
         c.slot,
-        toolCallPart(c.id, c.search ? TOOL_EXECUTION.provider : TOOL_EXECUTION.runtime)
+        toolCallPart(c.id, TOOL_EXECUTION.runtime)
       ])
     )
     const origin: MessageOrigin = {
@@ -190,19 +180,17 @@ export const makeGeminiStreamMapper = (options: {
           const k = keptParts.get(part)
           return k === undefined ? [] : [k]
         }),
-        ...(searches.length === 0 ? {} : { provider_tool_calls: searches }),
         ...(hasReplayMetadata && rawParts.length > 0
           ? { provider_state: { [API]: { parts: rawParts } } }
           : {}),
         origin
       },
-      ...(searches.length === 0 ? {} : { continuation: true }),
       finish_reason: finalReason,
       usage,
       model: options.requestedModel
     }
     return [
-      ...runtime.map((c): ModelStreamItem => ({
+      ...calls.map((c): ModelStreamItem => ({
         _tag: "ToolCallDelta",
         index: c.slot,
         arguments_delta: null,
@@ -261,21 +249,16 @@ export const makeGeminiStreamMapper = (options: {
           const id = typeof fn.id === "string" && fn.id.length > 0 ? fn.id : options.generateId()
           const args = JSON.stringify(isRecord(fn.args) ? fn.args : {})
           const slot = calls.length
-          const search = options.toolSearch !== undefined && name === TOOL_SEARCH_TOOL_NAME
-          calls.push({ slot, id, name, arguments: args, search })
+          calls.push({ slot, id, name, arguments: args })
           see(slot)
-          if (search) {
-            emitted.push({ _tag: "ProviderToolCall", call: pendingToolSearch(id, args) })
-          } else {
-            emitted.push({
-              _tag: "ToolCallDelta",
-              index: slot,
-              tool_id: id,
-              name,
-              arguments_delta: args,
-              done: false
-            })
-          }
+          emitted.push({
+            _tag: "ToolCallDelta",
+            index: slot,
+            tool_id: id,
+            name,
+            arguments_delta: args,
+            done: false
+          })
         }
       }
       return emitted

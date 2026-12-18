@@ -401,6 +401,7 @@ it(
       const regularToolNames = (firstRegular?.tools ?? []).map((tool) => tool.name)
       expect(regularToolNames).not.toContain("onboarding_finish")
       expect(regularToolNames).not.toContain("approval_mode_set")
+      expect(regularToolNames).not.toContain("agent_knowledge_scan")
       const regularMessagesText = JSON.stringify(firstRegular?.messages ?? [])
       expect(regularMessagesText).not.toContain("onboarding_finish")
       expect(regularMessagesText).not.toContain("approval_mode_set")
@@ -414,7 +415,9 @@ it(
       const onboardingRequest = requests.find((req) => req.cacheScope === onboardingChat.session_id)
       expect(onboardingRequest).toBeDefined()
       const onboardingNames = (onboardingRequest?.tools ?? []).map((tool) => tool.name)
-      expect(onboardingNames).toContain("onboarding_finish")
+      expect(onboardingNames).toContain("agent_knowledge_scan")
+      expect(onboardingNames).not.toContain("onboarding_finish")
+      expect(JSON.stringify(onboardingRequest?.messages ?? [])).toMatch(/onboarding \(\d+\)/u)
 
       const catalog = toolDecoders.catalog(await (await server.fetch(toolRoutes.catalog)).json())
       for (const name of [

@@ -35,7 +35,7 @@ const makeNoReplyTool = (store: MessageReactionStore["Service"]): ServerTool =>
   defineServerTool({
     name: NO_REPLY_TOOL_NAME,
     summary: "Ends Arden's turn without a message.",
-    discovery: "always_loaded",
+    discovery: "direct",
     description: DESCRIPTION,
     parameters: params({
       reaction: opt(

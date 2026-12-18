@@ -23,8 +23,7 @@ const route = (): ModelProvider => ({
   protocolVersion: MODEL_PROVIDER_PROTOCOL,
   capabilities: () => ({
     hostedTools: [],
-    structuredOutput: "native",
-    toolSearch: "client"
+    structuredOutput: "native"
   }),
   stream: () => [usageItem]
 })
@@ -34,7 +33,6 @@ const request: ModelProviderRequest = {
   renderInteraction: () => "",
   model: "m",
   tools: [],
-  deferredTools: [],
   toolChoice: "auto",
   signal: new AbortController().signal
 }
@@ -49,7 +47,7 @@ const limited = async (maxModelRequests: number, transport = route()) => {
   const file = join(root, "usage.json")
   const read = async (): Promise<unknown> => JSON.parse(await readFile(file, "utf8"))
   const start = () => {
-    const provider = meteredProvider(transport, { file, maxModelRequests, toolSearch: false })
+    const provider = meteredProvider(transport, { file, maxModelRequests })
     const budget = provider.requestBudget
     if (!budget) throw new Error("Missing request budget")
     return { provider, budget, parent: budget.forRun({ kind: "root" }) }
@@ -177,7 +175,7 @@ it("counts every model request into the usage file and refuses past the limit, a
   const file = join(root, "usage.json")
   const read = async (): Promise<unknown> => JSON.parse(await readFile(file, "utf8"))
   try {
-    const first = meteredProvider(route(), { file, maxModelRequests: 2, toolSearch: false })
+    const first = meteredProvider(route(), { file, maxModelRequests: 2 })
     expect(await read()).toMatchObject({ modelRequests: 0, budgetExhausted: false })
     await drain(first)
     expect(await read()).toEqual({
@@ -189,7 +187,7 @@ it("counts every model request into the usage file and refuses past the limit, a
       costUsd: null,
       budgetExhausted: false
     })
-    const second = meteredProvider(route(), { file, maxModelRequests: 2, toolSearch: undefined })
+    const second = meteredProvider(route(), { file, maxModelRequests: 2 })
     await drain(second)
     await expect(drain(second)).rejects.toThrow(REQUEST_LIMIT_REACHED)
     expect(await read()).toMatchObject({
@@ -197,8 +195,7 @@ it("counts every model request into the usage file and refuses past the limit, a
       promptTokens: 14,
       budgetExhausted: true
     })
-    expect((await first.capabilities?.("m"))?.toolSearch).toBe("none")
-    expect((await second.capabilities?.("m"))?.toolSearch).toBe("client")
+    expect(await first.capabilities?.("m")).toEqual(await second.capabilities?.("m"))
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -225,8 +222,7 @@ it("sums the cost providers report into the usage file, and says null once a req
   try {
     const priced = meteredProvider(costing([0.0004, 0.0001]), {
       file,
-      maxModelRequests: undefined,
-      toolSearch: undefined
+      maxModelRequests: undefined
     })
     expect(await read()).toMatchObject({ costUsd: 0 })
     await drain(priced)
@@ -234,8 +230,7 @@ it("sums the cost providers report into the usage file, and says null once a req
     expect(await read()).toMatchObject({ modelRequests: 2, costUsd: 0.0004 + 0.0001 })
     const mixed = meteredProvider(costing([0.0002, undefined, 0.0003]), {
       file,
-      maxModelRequests: undefined,
-      toolSearch: undefined
+      maxModelRequests: undefined
     })
     await drain(mixed)
     expect(await read()).toMatchObject({ modelRequests: 3, costUsd: 0.0004 + 0.0001 + 0.0002 })
@@ -244,8 +239,7 @@ it("sums the cost providers report into the usage file, and says null once a req
     expect(await read()).toMatchObject({ modelRequests: 5, costUsd: null })
     const restarted = meteredProvider(costing([0.0001]), {
       file,
-      maxModelRequests: undefined,
-      toolSearch: undefined
+      maxModelRequests: undefined
     })
     await drain(restarted)
     expect(await read()).toMatchObject({ modelRequests: 6, costUsd: null })

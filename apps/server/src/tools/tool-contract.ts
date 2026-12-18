@@ -2,7 +2,7 @@ import { TOOL_ACTION } from "@arden-hq/protocol/tools"
 import { Effect, Predicate } from "effect"
 
 import { summaryOf, type ServerTool } from "./define.js"
-import { catalogNameProblems } from "./tool-catalog.js"
+import { sdkNamespaceProblems } from "./code-mode-sdk.js"
 import {
   isSchemaOfType,
   JSON_SCHEMA_TYPE,
@@ -28,7 +28,7 @@ const toolContractProblems = (tools: ReadonlyArray<ServerTool>): ReadonlyArray<s
     ...tools.flatMap(groupProblems),
     ...hashInputProblems(tools),
     ...rawIdInputProblems(tools),
-    ...catalogNameProblems(tools)
+    ...sdkNamespaceProblems(tools)
   ]
 }
 

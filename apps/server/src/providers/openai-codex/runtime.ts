@@ -409,7 +409,6 @@ const makeCodexApprovalReview = (options: OpenAiResponsesProviderOptions): Appro
         reasoningEffort: "low",
         ...(cacheScope === undefined ? {} : { cacheScope }),
         tools: [],
-        deferredTools: [],
         toolChoice: ToolChoice.NONE,
         responseFormat,
         renderInteraction: () => {
@@ -733,7 +732,6 @@ export const makeOpenAiCodexRuntime = async (
           steering: "boundary",
           hostedTools: ["web_search"],
           structuredOutput: "native",
-          toolSearch: "client",
           imageInput: { limits: OPENAI_IMAGE_INPUT }
         }),
         omitMaxOutputTokens: true,

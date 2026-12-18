@@ -4,6 +4,7 @@ import { abortAfter, every } from "@arden-hq/std/timer"
 import {
   DELIVERY_MODE,
   STEERING_MODE,
+  ToolChoice,
   type CompletionResponse,
   type Metadata,
   type ModelProvider,
@@ -326,7 +327,6 @@ export const openResponsesSession = (options: {
     let refreshHeaders = forceRefresh
     const map = makeEventMapper({
       requestedModel: request.model,
-      toolSearch: request.toolSearch,
       providerId: options.providerId
     })
     let pollWork = Promise.resolve()
@@ -347,7 +347,7 @@ export const openResponsesSession = (options: {
         if (messages.length === 0 || signal.aborted || target === undefined) return
         pending = { kind: "submitted", target }
         const input = makePayload(
-          { ...request, messages, tools: [], deferredTools: [] },
+          { ...request, messages, tools: [], toolChoice: ToolChoice.NONE },
           options.modelPrefix,
           undefined,
           payloadRoute
@@ -453,7 +453,7 @@ export const openResponsesSession = (options: {
           input.length >= previous.input.length &&
           previous.input.every((item, i) => item === JSON.stringify(input[i]))
         )
-          delta = [...previous.pendingInput, ...input.slice(previous.input.length)]
+          delta = input.slice(previous.input.length)
       }
       if (next !== "automatic") {
         const clientMetadata = turnClientMetadata()
@@ -689,11 +689,6 @@ export const openResponsesSession = (options: {
                   ? {}
                   : { origin: terminal.message.origin })
               },
-              new Set(
-                [...request.tools, ...request.deferredTools].flatMap((t) =>
-                  t.async === true ? [t.name] : []
-                )
-              ),
               { provider: options.providerId, api: API, requested_model: request.model }
             )
             if (out !== undefined) {
@@ -701,10 +696,7 @@ export const openResponsesSession = (options: {
               previous = {
                 responseId: completedId,
                 properties: JSON.stringify(props),
-                input: [...payload.input, ...out].map((i) => JSON.stringify(i)),
-                pendingInput: out.filter(
-                  (i) => i.type === "tool_search_output" && i.execution === "client"
-                )
+                input: [...payload.input, ...out].map((i) => JSON.stringify(i))
               }
             }
           }

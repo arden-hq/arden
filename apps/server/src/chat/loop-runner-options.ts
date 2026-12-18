@@ -128,11 +128,6 @@ export interface LoopChatRunnerOptions {
   readonly recordLocalInstructions?: LocalInstructionRecorder
   readonly localInstructionDirectories?: ReadonlyArray<string>
   readonly output?: (input: ChatRunnerInput) => Promise<AgentOutputOptions | undefined>
-  readonly preloadTools?: (input: {
-    readonly sessionId: string
-    readonly runId: string
-    readonly automationId: AutomationId | null
-  }) => PromiseLike<ReadonlyArray<string>>
   readonly agentOptions?: LoopChatRunnerAgentOptions
   readonly modelContext?: (model: string) => ModelDefinition["context"] | undefined
   readonly onOrphanToolOutputs?: (input: {

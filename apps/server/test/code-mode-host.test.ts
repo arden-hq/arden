@@ -242,8 +242,6 @@ it("splits the display title off a script's call before the durable row and the 
   const toolset: Toolset = {
     displayTitle: TOOL_DISPLAY_TITLE,
     entries: () => [],
-    loadedNames: () => new Set(),
-    load: () => undefined,
     execute: (request) => {
       executed.push(request.args)
       return {
@@ -585,6 +583,7 @@ it("keeps invocation_only tools hidden from describe and unknown-tool suggestion
   expect(await host.describe("internal_checkpoint")).toBeUndefined()
   expect(await host.describe("public_lookup")).toEqual({
     name: "public_lookup",
+    call: "tools.public_lookup",
     agent_modes: [],
     signature:
       "public_lookup(args: { query: string }): Promise<{ content: string; preview: string; data: unknown }>",
@@ -679,6 +678,7 @@ it("hides user never-denied tools from describe and unknown-tool suggestions liv
   expect(await host.describe("mail_delete")).toBeUndefined()
   expect(await host.describe("mail_read")).toEqual({
     name: "mail_read",
+    call: "tools.mail_read",
     agent_modes: [],
     signature:
       "mail_read(args: { id: string }): Promise<{ content: string; preview: string; data: unknown }>",
@@ -717,7 +717,7 @@ const discoveryTool = (options: {
   readonly name: string
   readonly description: string
   readonly summary?: string
-  readonly discovery?: "always_loaded" | { readonly group: string }
+  readonly discovery?: "direct" | { readonly group: string }
   readonly parameters?: Schema.Top
   readonly source?: string
   readonly changes_state?: boolean
@@ -777,7 +777,7 @@ it("describes tools with signatures and output_shape while enforcing visibility"
     discoveryTool({
       name: "web_fetch",
       summary: "Reads a web page.",
-      discovery: "always_loaded",
+      discovery: "direct",
       description: "Fetch a web page.",
       parameters: Schema.Struct({ url: Schema.String }),
       source: "_web"
@@ -805,6 +805,7 @@ it("describes tools with signatures and output_shape while enforcing visibility"
 
   expect(await host.describe("email_read")).toEqual({
     name: "email_read",
+    call: "arden.mail.read",
     agent_modes: [],
     signature:
       "email_read(args: { message_ref: string }): Promise<{ content: string; preview: string; data: unknown }>",
@@ -821,6 +822,7 @@ it("describes tools with signatures and output_shape while enforcing visibility"
   })
   expect(await host.describe("mcp__linear__getIssue")).toEqual({
     name: "mcp__linear__getIssue",
+    call: "arden.mcp.linear.getIssue",
     agent_modes: [],
     signature:
       "mcp__linear__getIssue(args: { issueId: string }): Promise<{ content: string; preview: string; data: { text: string; json?: unknown; structured_content?: { id: string; title: string } } }>",
@@ -877,7 +879,7 @@ it("searches and lists discoverable tools while enforcing live denials and visib
     discoveryTool({
       name: "file_read",
       summary: "Reads a file.",
-      discovery: "always_loaded",
+      discovery: "direct",
       description: "Read a UTF-8 file.",
       parameters: Schema.Struct({ path: Schema.String }),
       source: "_filesystem"
@@ -922,7 +924,7 @@ it("searches and lists discoverable tools while enforcing live denials and visib
   expect(await host.search("email")).toEqual([
     {
       name: "email_search",
-      group: "email",
+      call: "arden.mail.search",
       signature:
         "email_search(args: { query: string }): Promise<{ content: string; preview: string; data: unknown }>",
       summary: "Searches your email.",
@@ -933,7 +935,7 @@ it("searches and lists discoverable tools while enforcing live denials and visib
   expect(await host.search("list pull requests")).toEqual([
     {
       name: "mcp__linear__listPullRequests",
-      group: "mcp_linear",
+      call: "arden.mcp.linear.listPullRequests",
       signature:
         "mcp__linear__listPullRequests(args: { repo: string }): Promise<{ content: string; preview: string; data: { text: string; json?: unknown; structured_content?: Record<string, unknown> } }>",
       output_shape:
@@ -945,7 +947,7 @@ it("searches and lists discoverable tools while enforcing live denials and visib
   expect(await host.search("+gmail query")).toEqual([
     {
       name: "email_search",
-      group: "email",
+      call: "arden.mail.search",
       signature:
         "email_search(args: { query: string }): Promise<{ content: string; preview: string; data: unknown }>",
       summary: "Searches your email.",
@@ -958,6 +960,7 @@ it("searches and lists discoverable tools while enforcing live denials and visib
   ).toEqual([
     {
       name: "file_read",
+      call: "tools.file_read",
       signature:
         "file_read(args: { path: string }): Promise<{ content: string; preview: string; data: unknown }>",
       summary: "Reads a file.",
@@ -967,26 +970,26 @@ it("searches and lists discoverable tools while enforcing live denials and visib
   ])
 
   const grouped = [
-    { group: "email", count: 1, tools: ["email_search"] },
-    { group: "mcp_linear", count: 1, tools: ["mcp__linear__listPullRequests"] },
-    { group: "other", count: 1, tools: ["file_read"] }
+    { namespace: "direct", count: 1, tools: ["file_read"] },
+    { namespace: "mail", count: 1, tools: ["email_search"] },
+    { namespace: "mcp.linear", count: 1, tools: ["mcp__linear__listPullRequests"] }
   ]
   expect(await host.list()).toEqual(grouped)
   expect(await host.list("   ")).toEqual(grouped)
-  expect(await host.list("EMAIL")).toEqual([
+  expect(await host.list("arden.MAIL")).toEqual([
     {
       name: "email_search",
-      group: "email",
+      call: "arden.mail.search",
       signature:
         "email_search(args: { query: string }): Promise<{ content: string; preview: string; data: unknown }>",
       summary: "Searches your email.",
       changes_state: false
     }
   ])
-  expect(await host.list("other")).toEqual([
+  expect(await host.list("direct")).toEqual([
     {
       name: "file_read",
-      group: "other",
+      call: "tools.file_read",
       signature:
         "file_read(args: { path: string }): Promise<{ content: string; preview: string; data: unknown }>",
       summary: "Reads a file.",
@@ -995,10 +998,10 @@ it("searches and lists discoverable tools while enforcing live denials and visib
   ])
 
   denied.delete("email_send")
-  expect(await host.list("email")).toEqual([
+  expect(await host.list("mail")).toEqual([
     {
       name: "email_search",
-      group: "email",
+      call: "arden.mail.search",
       signature:
         "email_search(args: { query: string }): Promise<{ content: string; preview: string; data: unknown }>",
       summary: "Searches your email.",
@@ -1006,7 +1009,7 @@ it("searches and lists discoverable tools while enforcing live denials and visib
     },
     {
       name: "email_send",
-      group: "email",
+      call: "arden.mail.send",
       signature:
         "email_send(args: { to: string }): Promise<{ content: string; preview: string; data: unknown }>",
       summary: "Sends an email.",

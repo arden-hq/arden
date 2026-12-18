@@ -25,7 +25,7 @@ import {
 } from "../tools/dispatch.js"
 import type { HistoryBuffer } from "./history.js"
 import type { Run, StepView } from "./run.js"
-import { admitToolCalls, hookCall, loadDeferredCalls } from "./support.js"
+import { admitToolCalls, hookCall } from "./support.js"
 
 type JobState =
   | { readonly kind: "pending"; readonly held: HeldToolCall | undefined }
@@ -318,7 +318,7 @@ export class StreamingTools {
     const { run, view } = this.options
     const meta = view.metas.get(raw.function.name)
     if (this.ids.has(raw.id)) return
-    const { calls, deferredNames } = admitToolCalls({
+    const calls = admitToolCalls({
       rawCalls: [raw],
       view,
       displayTitle: run.wiring.toolset.displayTitle
@@ -326,11 +326,6 @@ export class StreamingTools {
     const call = calls[0]
     if (call === undefined || callEndsTurn(meta, call.args) || !this.options.reserveToolCall())
       return
-    await loadDeferredCalls({
-      calls,
-      deferredNames,
-      load: (names) => run.wiring.toolset.load(names)
-    })
     await checkpoint()
     this.ids.add(raw.id)
     if (isBackgroundCall(call, meta, view.asyncMode)) {

@@ -12,7 +12,7 @@ import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import { spaceTools } from "../src/tools/spaces.js"
-import { catalogNameProblems } from "../src/tools/tool-catalog.js"
+import { sdkNamespaceProblems } from "../src/tools/code-mode-sdk.js"
 import { scopedToolNames } from "../src/tools/tool-scopes.js"
 import { wikiOperationTools } from "../src/tools/wiki-operations.js"
 import { wikiTools } from "../src/tools/wiki.js"
@@ -72,10 +72,7 @@ it("removes space_page_* wrappers while keeping wiki_* tools in space, all and w
         expect(scopes[scope].has("wiki_edit_page")).toBe(true)
       }
 
-      const problems = catalogNameProblems([...spaces, ...wiki, ...wikiOps]).filter((line) =>
-        line.includes("space_page_")
-      )
-      expect(problems).toEqual([])
+      expect(sdkNamespaceProblems([...spaces, ...wiki, ...wikiOps])).toEqual([])
     })
   )
 })

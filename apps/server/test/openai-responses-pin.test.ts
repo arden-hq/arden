@@ -62,7 +62,6 @@ const baseRequest: ModelProviderRequest = {
   messages: [{ role: ROLE.user, content: "Hi." }],
   renderInteraction: (interaction) => interaction.content,
   tools: [],
-  deferredTools: [],
   toolChoice: "auto"
 }
 
@@ -227,29 +226,6 @@ describe("OpenAI Responses provider pin (I-107 Risk #4)", () => {
     )
 
     expect(attempts).toBe(5)
-  })
-
-  it("never declares deferred tools; the model finds them through search", async () => {
-    const bodies: Array<unknown> = []
-    const baseUrl = await listen(async (request, response) => {
-      bodies.push(await readJson(request))
-      sseHead(response)
-      sse(response, { type: "response.completed", response: simpleCompleted })
-      response.end()
-    })
-    const provider = makeOpenAiResponsesProvider({ baseUrl, credentials: staticCredentials })
-
-    await collect(
-      await provider.stream({
-        ...baseRequest,
-        tools: [{ name: "now", description: "", parameters: {} }],
-        deferredTools: [{ name: "later", description: "", parameters: {} }]
-      })
-    )
-
-    expect(bodies).toMatchObject([
-      { tools: [{ type: "function", name: "now", description: "", parameters: {}, strict: false }] }
-    ])
   })
 
   it("aborts mid-stream via req.signal without retrying", async () => {
