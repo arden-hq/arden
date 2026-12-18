@@ -57,6 +57,7 @@ import type { SignalAvailabilityContext } from "../signals/adapter.js"
 import type { SignalsService } from "../signals/control.js"
 import type { WikiCommitSource } from "../wiki/origin.js"
 import { Wiki } from "../wiki/service.js"
+import { SCRIPT_EVENT_ACCESS } from "../persistence/scripts/event-access.js"
 import { calendarEndedEventProducer, calendarEventProducer } from "./producers/calendar.js"
 import { signalItemEventProducers } from "./producers/connection-item.js"
 
@@ -349,6 +350,9 @@ const taskChangedEvent = (row: TaskFeedRow): AutomationTriggerEvent | undefined 
     eventKey: String(row.eventId),
     producedBy: row.producedBy ?? null,
     chainDepth: row.chainDepth,
+    ...(row.spaceId === undefined
+      ? {}
+      : { access: { kind: SCRIPT_EVENT_ACCESS.space, space_id: row.spaceId } }),
     context: {
       task: {
         change,

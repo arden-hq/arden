@@ -4,7 +4,6 @@ import {
   callEndsTurn,
   renderToolSignature,
   searchToolCatalog,
-  splitToolArguments,
   type ToolCallRequest,
   type ToolEntry,
   type ToolResult,
@@ -18,7 +17,6 @@ import {
   type BrowserObservationCheckpoint
 } from "../browser/observation.js"
 import type { ServerToolRun } from "../chat/runner-contract.js"
-import { TOOL_DISPLAY_TITLE } from "../execution/tool-call-presentation.js"
 import {
   APPROVAL_CONTINUATION,
   type CodeModeCallRequest,
@@ -36,6 +34,7 @@ import {
 } from "./code-mode-result.js"
 import { summaryOf, type ServerTool } from "./define.js"
 import type { BrowserObservationRegistry } from "./run-context.js"
+import { runNestedCall } from "./nested-call.js"
 import { inToolCatalog, type AgentToolCatalog } from "./tool-catalog.js"
 import {
   codeModeRefusal,
@@ -288,72 +287,64 @@ export const makeCodeModeHost = (options: {
       const metadata = tool.meta
       const toolName = tool.definition.name
       const toolCallId = request.toolCallId
-      await options.validateCall?.({ ...request, name: toolName })
-      const { args } = splitToolArguments(request.args, undefined, TOOL_DISPLAY_TITLE)
-      if (callEndsTurn(metadata, args)) {
-        throw toolRefusal(
-          `This ${toolName} call ends the run; call it directly, by itself`,
-          "Call it directly"
-        )
-      }
-      const execute = request.detached ? run.executeDetachedTool : run.executeTool
       const captured: PendingCall = { result: undefined, offered: undefined, fields: undefined }
       const browserObservations =
         metadata.source === TOOL_SOURCE.browser ? options.browserObservations : undefined
-      const previousRef =
+      const previousRef = (args: Readonly<Record<string, unknown>>) =>
         typeof args["tab_ref"] === "string"
           ? browserObservations?.latest(args["tab_ref"])?.ref
           : undefined
       pending.set(toolCallId, captured)
-      let result: ToolResult | undefined
+      let settled:
+        | { readonly args: Readonly<Record<string, unknown>>; readonly result: ToolResult }
+        | undefined
       try {
-        result = await execute(
-          {
-            toolCallId,
-            name: toolName,
-            args,
-            changesState: metadata.changes_state,
-            source: metadata.source,
-            plan: { kind: "call", ...request.parent }
+        settled = await runNestedCall({
+          run,
+          tool: { name: toolName, changesState: metadata.changes_state, source: metadata.source },
+          toolCallId,
+          parent: request.parent,
+          args: request.args,
+          detached: request.detached,
+          signal: request.signal,
+          messages: request.messages,
+          beforeExecute: request.beforeExecute,
+          validate: async (args) => {
+            await options.validateCall?.({ ...request, name: toolName, args })
+            if (callEndsTurn(metadata, args))
+              throw toolRefusal(
+                `This ${toolName} call ends the run; call it directly, by itself`,
+                "Call it directly"
+              )
           },
-          (context) =>
-            Promise.resolve(
-              toolset.execute({
-                toolCallId,
-                name: toolName,
-                args,
-                signal: request.signal,
-                messages: request.messages,
-                beforeExecute: async () =>
-                  (await request.beforeExecute?.()) ?? (await context?.admit()),
-                ...(context?.approval === undefined ? {} : { approval: { ...context.approval } })
-              })
-            )
-              .then((settled) => {
-                if (settled.is_error === true) return settled
+          send: (call) => {
+            const before = previousRef(call.args)
+            return Promise.resolve(toolset.execute(call))
+              .then((done) => {
+                if (done.is_error === true) return done
                 captured.fields = captured.offered?.()
                 const checkpoint =
                   browserObservations === undefined
                     ? undefined
                     : checkpointBrowserObservation({
                         observations: browserObservations,
-                        args,
-                        result: captured.result ?? settled,
+                        args: call.args,
+                        result: captured.result ?? done,
                         fields: captured.fields,
-                        previousRef
+                        previousRef: before
                       })
                 const scriptFieldKeys =
                   captured.fields === undefined ? [] : Object.keys(captured.fields)
                 return {
-                  ...settled,
+                  ...done,
                   ...(captured.fields === undefined
                     ? {}
-                    : { data: { ...settled.data, ...captured.fields } }),
+                    : { data: { ...done.data, ...captured.fields } }),
                   ...(checkpoint === undefined && scriptFieldKeys.length === 0
                     ? {}
                     : {
                         host: {
-                          ...settled.host,
+                          ...done.host,
                           ...(checkpoint === undefined ? {} : { browser_observation: checkpoint }),
                           ...(scriptFieldKeys.length === 0
                             ? {}
@@ -375,20 +366,22 @@ export const makeCodeModeHost = (options: {
                 }
                 throw cause
               })
-        )
+          }
+        })
       } finally {
         pending.delete(toolCallId)
-        if (result !== undefined) {
-          const sources = result.data?.["source_refs"]
+        if (settled !== undefined) {
+          const sources = settled.result.data?.["source_refs"]
           const facts: NestedCallFacts = {
             ...(Array.isArray(sources) ? { source_refs: sources.slice(0, 50) } : {}),
-            ...(result.data?.["change_evidence"] === undefined
+            ...(settled.result.data?.["change_evidence"] === undefined
               ? {}
-              : { change_evidence: result.data["change_evidence"] })
+              : { change_evidence: settled.result.data["change_evidence"] })
           }
           request.onSettled?.(facts)
         }
       }
+      const { args, result } = settled
       if (result.is_error === true) {
         if (typeof args["tab_ref"] === "string")
           browserObservations?.forget(args["tab_ref"], toolCallId)

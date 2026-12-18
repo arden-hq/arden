@@ -11,7 +11,7 @@ import { makeAnthropicMessagesProvider } from "../src/providers/anthropic-messag
 import { makeChatCompletionsProvider } from "../src/providers/chat-completions/provider.js"
 import { makeGoogleGeminiProvider } from "../src/providers/google-gemini/provider.js"
 import { makeGoogleInteractionsProvider } from "../src/providers/google-interactions/provider.js"
-import { projectLegacyToolSearch } from "../src/providers/kit/index.js"
+import { projectToolHistory } from "../src/providers/kit/index.js"
 import { makeOpenAiResponsesProvider } from "../src/providers/openai-responses/provider.js"
 import { renderInteraction } from "../src/agent/history.js"
 import { llamaChunk, llamaUsage } from "./chat-completions-kit.js"
@@ -365,7 +365,7 @@ describe("pre-v3 tool_search history", () => {
     expect(sent).not.toMatch(/tool_search|tool_search_output|arden_mail/u)
   })
 
-  it("drops catalog and loaded-tools records and folds the search into the assistant text", () => {
+  it("drops catalog and loaded-tools records and folds the search into the assistant text at history ingress", () => {
     const route = { provider: "openai", api: "openai-responses", model: "gpt-5.4" }
     const origin = { ...route, requested_model: route.model }
     const searchState = { "openai-responses": [{ type: "tool_search_call" }] }
@@ -387,7 +387,9 @@ describe("pre-v3 tool_search history", () => {
       origin
     }
 
-    expect(projectLegacyToolSearch([...stored, decodeMessage(webSearch)])).toEqual([
+    expect(
+      projectToolHistory({ messages: [...stored, decodeMessage(webSearch)], nativeAsync: false })
+    ).toEqual([
       { role: ROLE.system, content: "Be concise." },
       { role: ROLE.user, content: "Email Alice." },
       {

@@ -1,4 +1,5 @@
 import { Context, Schema, type Effect } from "effect"
+import type { ScriptEventAccess, ScriptEventReach } from "./event-access.js"
 import type { ScriptOrigin } from "./journal.js"
 import type { SavedScriptStateSnapshot, ScriptStateBatchEntry } from "./saved-store.js"
 
@@ -45,6 +46,10 @@ export const SCRIPT_WAIT_STATE = { settled: "settled", waiting: "waiting" } as c
 export type ScriptWaitState =
   | { readonly kind: typeof SCRIPT_WAIT_STATE.settled; readonly result: ScriptWaitResult }
   | { readonly kind: typeof SCRIPT_WAIT_STATE.waiting }
+
+export type ScriptStepRecord =
+  | { readonly kind: "recorded"; readonly result: Schema.Json }
+  | { readonly kind: "absent" }
 
 export interface ScriptSegment {
   readonly segment: number
@@ -103,11 +108,29 @@ export class ScriptDurability extends Context.Service<
         readonly now: number
       }
     ) => Effect.Effect<number, ScriptDurabilityError>
+    readonly step: (
+      input: ScriptDurableOrigin & {
+        readonly segment: number
+        readonly seq: number
+        readonly op: string
+        readonly now: number
+      }
+    ) => Effect.Effect<ScriptStepRecord, ScriptDurabilityError>
+    readonly recordStep: (
+      input: ScriptDurableOrigin & {
+        readonly segment: number
+        readonly seq: number
+        readonly op: string
+        readonly result: Schema.Json
+        readonly now: number
+      }
+    ) => Effect.Effect<Schema.Json, ScriptDurabilityError>
     readonly wait: (
       input: ScriptDurableOrigin & {
         readonly segment: number
         readonly seq: number
         readonly spec: ScriptWaitSpec
+        readonly reach: ScriptEventReach
         readonly now: number
       }
     ) => Effect.Effect<ScriptWaitState, ScriptDurabilityError>
@@ -127,6 +150,7 @@ export class ScriptDurability extends Context.Service<
       readonly topic: string
       readonly payload: Readonly<Record<string, Schema.Json>>
       readonly now: number
+      readonly access: ScriptEventAccess
     }) => Effect.Effect<number | undefined, ScriptDurabilityError>
   }
 >()("@arden-hq/server/persistence/scripts/ScriptDurability") {}

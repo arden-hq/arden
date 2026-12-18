@@ -71,6 +71,8 @@ import { retireToolDiscoveryCompat } from "./0243_retire_tool_discovery_compat.j
 import { durableWaits } from "./0244_durable_waits.js"
 import { scriptReplayOwnership } from "./0245_script_replay_ownership.js"
 import { terminalNotices } from "./0246_terminal_notices.js"
+import { scriptAccessAndSteps } from "./0247_script_access_and_steps.js"
+import { terminalIdSequence } from "./0248_terminal_id_sequence.js"
 import { permissionRuleOrigins } from "./0235_permission_rule_origins.js"
 
 export const FOREIGN_KEY_CHECK = {
@@ -166,7 +168,9 @@ export const migrations: ReadonlyArray<Migration> = [
   retireToolDiscoveryCompat,
   durableWaits,
   scriptReplayOwnership,
-  terminalNotices
+  terminalNotices,
+  scriptAccessAndSteps,
+  terminalIdSequence
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

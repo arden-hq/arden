@@ -6,91 +6,24 @@ import {
   ScriptDurability,
   ScriptSessionKv
 } from "../src/persistence/scripts/durable.js"
+import {
+  NO_EVENT_REACH,
+  OWNER_EVENT_ACCESS,
+  type ScriptEventAccess,
+  type ScriptEventReach
+} from "../src/persistence/scripts/event-access.js"
 import { SavedScriptStore } from "../src/persistence/scripts/saved-store.js"
 
-import { SessionStore } from "../src/persistence/sessions/store.js"
-import type { WallClock } from "../src/runtime/clock.js"
-import { makeDurableHost } from "../src/workflows/durable-host.js"
-import { ScriptSuspended } from "../src/workflows/runtime/script-durable.js"
-import { executeScript } from "../src/workflows/runtime/script-runtime.js"
 import { createSessionScratchStore } from "../src/workflows/runtime/session-scratch.js"
+import {
+  attempt,
+  createSession,
+  manualClock,
+  origin,
+  personReach,
+  ref
+} from "./fixtures/durable-script.js"
 import { runTestDatabase, withTempDatabaseFile } from "./fixtures/temp-database.js"
-
-const origin = { originRunId: "run-wait", originToolCallId: "call-wait" }
-const ref = "wf-wait"
-
-const manualClock = (start: number): { readonly clock: WallClock; set: (at: number) => void } => {
-  let at = start
-  return {
-    clock: { now: () => at },
-    set: (next) => {
-      at = next
-    }
-  }
-}
-
-const createSession = (filename: string) =>
-  runTestDatabase(
-    filename,
-    Effect.gen(function* () {
-      const sessions = yield* SessionStore
-      const session = yield* sessions.create({ name: "Waits" })
-      return session.sessionId
-    })
-  )
-
-const attempt = (input: {
-  readonly code: string
-  readonly durability: ScriptDurability["Service"]
-  readonly kv?: ScriptSessionKv["Service"]
-  readonly sessionId: string
-  readonly clock: WallClock
-}) =>
-  Effect.gen(function* () {
-    const record = { ref, sessionId: input.sessionId }
-    const segment = yield* input.durability.segment(record)
-    const signal = new AbortController().signal
-    const kv = input.kv
-    const scratch =
-      kv === undefined
-        ? undefined
-        : createSessionScratchStore({
-            persistence: {
-              load: (sessionId) => Effect.runPromise(kv.load(sessionId)),
-              commit: (sessionId, ops) =>
-                Effect.runPromise(kv.commit({ sessionId, ops, now: input.clock.now() }))
-            }
-          }).forSession(input.sessionId)
-    return yield* Effect.promise(() =>
-      executeScript({
-        code: input.code,
-        args: segment.input ?? {},
-        parentToolCallId: origin.originToolCallId,
-        signal,
-        executionProfileHash: "profile",
-        agent: async () => null,
-        tool: async () => null,
-        scratch,
-        durable: makeDurableHost({
-          durability: input.durability,
-          journal: undefined,
-          origin,
-          record,
-          segment: segment.segment,
-          clock: input.clock,
-          signal,
-          beforeSuspend: async () => undefined
-        })
-      }).then(
-        (outcome) => ({ kind: "outcome", outcome }) as const,
-        (cause: unknown) => {
-          if (cause instanceof ScriptSuspended)
-            return { kind: "suspended", suspension: cause.suspension } as const
-          throw cause
-        }
-      )
-    )
-  })
 
 describe("durable script waits", () => {
   it("journals now(), parks on sleepUntil, wakes on the injected clock and replays the same values after a restart", async () => {
@@ -168,11 +101,13 @@ describe("durable script waits", () => {
           const durability = yield* ScriptDurability
           const parked = yield* attempt({ code, durability, sessionId, clock: time.clock })
           const before = yield* durability.publish({
+            access: OWNER_EVENT_ACCESS,
             topic: "email.received",
             payload: { event_key: "m-0", from: "bob@example.com" },
             now: 1_400
           })
           const matching = yield* durability.publish({
+            access: OWNER_EVENT_ACCESS,
             topic: "email.received",
             payload: { event_key: "m-1", from: "ana@example.com" },
             now: 1_500
@@ -222,6 +157,7 @@ describe("durable script waits", () => {
           const parked = yield* attempt({ code, durability, sessionId, clock: time.clock })
           const timedOut = yield* durability.sweep(6_000)
           const late = yield* durability.publish({
+            access: OWNER_EVENT_ACCESS,
             topic: "calendar.event_updated",
             payload: { event_key: "e-1" },
             now: 6_100
@@ -269,6 +205,7 @@ describe("durable script waits", () => {
           const parked = yield* durability.parking(ref)
           yield* durability.release(ref)
           const ignored = yield* durability.publish({
+            access: OWNER_EVENT_ACCESS,
             topic: "email.received",
             payload: { event_key: "m-1" },
             now: 2_000
@@ -399,26 +336,29 @@ it("checks the whole replayed filter and times out even if a late match arrives 
           filter: { topic: "email.received", match: { owner: "A", account: "B" } },
           timeoutAtMs: 2_000
         } as const
-        const waiting = yield* durability.wait({ ...at, spec, now: 1_000 })
+        const waiting = yield* durability.wait({ reach: personReach, ...at, spec, now: 1_000 })
         const equivalent = yield* durability.wait({
+          reach: personReach,
           ...at,
           spec: { ...spec, filter: { ...spec.filter, match: { account: "B", owner: "A" } } },
           now: 1_100
         })
         const changed = yield* Effect.exit(
           durability.wait({
+            reach: personReach,
             ...at,
             spec: { ...spec, filter: { ...spec.filter, match: { owner: "C", account: "B" } } },
             now: 1_200
           })
         )
         yield* durability.publish({
+          access: OWNER_EVENT_ACCESS,
           topic: "email.received",
           payload: spec.filter.match,
           now: 2_001
         })
         yield* durability.sweep(2_002)
-        const timed = yield* durability.wait({ ...at, spec, now: 2_003 })
+        const timed = yield* durability.wait({ reach: personReach, ...at, spec, now: 2_003 })
         return { waiting, equivalent, changed: Exit.isFailure(changed), timed }
       })
     )
@@ -477,6 +417,7 @@ it("enforces the scratch quota across competing commits and cascades durable rec
         const sql = yield* SqlClient.SqlClient
         yield* durability.readClock({ ref, sessionId, segment: 0, seq: 0, now: 1_000 })
         yield* durability.wait({
+          reach: personReach,
           ref,
           sessionId,
           segment: 0,
@@ -484,7 +425,12 @@ it("enforces the scratch quota across competing commits and cascades durable rec
           spec: { kind: "sleep", wakeAtMs: 3_000 },
           now: 1_000
         })
-        yield* durability.publish({ topic: "email.received", payload: {}, now: 1_001 })
+        yield* durability.publish({
+          access: OWNER_EVENT_ACCESS,
+          topic: "email.received",
+          payload: {},
+          now: 1_001
+        })
         yield* kv.commit({
           sessionId,
           ops: Array.from({ length: 63 }, (_, n) => ({
@@ -524,8 +470,25 @@ it("reaps abandoned inline segments while leaving tracked waits eligible", async
       Effect.gen(function* () {
         const durability = yield* ScriptDurability
         const spec = { kind: "sleep", wakeAtMs: 2_000 } as const
-        yield* durability.wait({ ref, sessionId, origin, segment: 0, seq: 0, spec, now: 1_000 })
-        yield* durability.wait({ ref: "owned", sessionId, segment: 0, seq: 0, spec, now: 1_000 })
+        yield* durability.wait({
+          reach: personReach,
+          ref,
+          sessionId,
+          origin,
+          segment: 0,
+          seq: 0,
+          spec,
+          now: 1_000
+        })
+        yield* durability.wait({
+          reach: personReach,
+          ref: "owned",
+          sessionId,
+          segment: 0,
+          seq: 0,
+          spec,
+          now: 1_000
+        })
         const sweep = yield* durability.sweep(2_000)
         return {
           sweep,
@@ -660,6 +623,246 @@ it("rejects overlapping durable waits before recording a second wake", async () 
       replay: {
         kind: "outcome",
         outcome: { status: "completed", value: "Await the current wait before starting another" }
+      }
+    })
+  })
+})
+
+it("settles a wait only with events the run may read and refuses a replay after its access narrows", async () => {
+  await withTempDatabaseFile(async (filename) => {
+    const sessionId = await createSession(filename)
+    const time = manualClock(1_000)
+    const gmailA: ScriptEventReach = {
+      person: false,
+      space_id: null,
+      google: [{ service: "gmail", account_id: "acct-a" }]
+    }
+    const code = [
+      "await now();",
+      'return await waitForEvent({ topic: "email.received" }, { until: 9000 });'
+    ].join("\n")
+    const result = await runTestDatabase(
+      filename,
+      Effect.gen(function* () {
+        const durability = yield* ScriptDurability
+        const parked = yield* attempt({
+          code,
+          durability,
+          sessionId,
+          clock: time.clock,
+          reach: gmailA
+        })
+        const email = (account: string, sender: string) =>
+          durability.publish({
+            topic: "email.received",
+            payload: { event_key: `m-${account}`, item: { sender, snippet: "private" } },
+            now: 1_100,
+            access: { kind: "google", service: "gmail", account_id: account }
+          })
+        yield* email("acct-b", "boss@b.example")
+        yield* durability.publish({
+          topic: "email.received",
+          payload: { event_key: "m-owner", item: { sender: "owner@example.com" } },
+          now: 1_150,
+          access: OWNER_EVENT_ACCESS
+        })
+        const unreadable = yield* durability.sweep(1_200)
+        yield* email("acct-a", "ana@a.example")
+        const readable = yield* durability.sweep(1_300)
+        time.set(1_400)
+        const resumed = yield* attempt({
+          code,
+          durability,
+          sessionId,
+          clock: time.clock,
+          reach: gmailA
+        })
+        const narrowed = yield* attempt({
+          code,
+          durability,
+          sessionId,
+          clock: time.clock,
+          reach: { ...gmailA, google: [] }
+        })
+        return { parked: parked.kind, unreadable, readable, resumed, narrowed }
+      })
+    )
+    expect(result).toEqual({
+      parked: "suspended",
+      unreadable: { woken: [], nextWakeAt: 9_000 },
+      readable: { woken: [ref], nextWakeAt: undefined },
+      resumed: {
+        kind: "outcome",
+        outcome: expect.objectContaining({
+          status: "completed",
+          value: {
+            kind: "event",
+            event: {
+              seq: 3,
+              topic: "email.received",
+              at: "1970-01-01T00:00:01.100Z",
+              payload: {
+                event_key: "m-acct-a",
+                item: { sender: "ana@a.example", snippet: "private" }
+              }
+            }
+          }
+        })
+      },
+      narrowed: {
+        kind: "outcome",
+        outcome: expect.objectContaining({
+          status: "failed",
+          error: expect.objectContaining({
+            message: expect.stringContaining(
+              "This script can no longer read the event that settled its wait"
+            )
+          })
+        })
+      }
+    })
+  })
+})
+
+it("keeps Space and owner events away from a script in another Space", async () => {
+  await withTempDatabaseFile(async (filename) => {
+    const sessionId = await createSession(filename)
+    const time = manualClock(1_000)
+    const spaceA: ScriptEventReach = { person: true, space_id: "space-a", google: null }
+    const code = [
+      "await now();",
+      'return await waitForEvent({ topic: "task.changed" }, { until: 9000 });'
+    ].join("\n")
+    const result = await runTestDatabase(
+      filename,
+      Effect.gen(function* () {
+        const durability = yield* ScriptDurability
+        yield* attempt({ code, durability, sessionId, clock: time.clock, reach: spaceA })
+        const task = (key: string, access: ScriptEventAccess) =>
+          durability.publish({
+            topic: "task.changed",
+            payload: { event_key: key },
+            now: 1_100,
+            access
+          })
+        yield* task("other-space", { kind: "space", space_id: "space-b" })
+        yield* task("owner", OWNER_EVENT_ACCESS)
+        yield* task("own-space", { kind: "space", space_id: "space-a" })
+        yield* durability.sweep(1_200)
+        return yield* attempt({ code, durability, sessionId, clock: time.clock, reach: spaceA })
+      })
+    )
+    expect(result).toEqual({
+      kind: "outcome",
+      outcome: expect.objectContaining({
+        status: "completed",
+        value: {
+          kind: "event",
+          event: {
+            seq: 3,
+            topic: "task.changed",
+            at: "1970-01-01T00:00:01.100Z",
+            payload: { event_key: "own-space" }
+          }
+        }
+      })
+    })
+  })
+})
+
+it("refuses a legacy settled event without verified access", async () => {
+  await withTempDatabaseFile(async (filename) => {
+    const sessionId = await createSession(filename)
+    const time = manualClock(1_000)
+    const code = 'return await waitForEvent({ topic: "email.received" });'
+    const result = await runTestDatabase(
+      filename,
+      Effect.gen(function* () {
+        const durability = yield* ScriptDurability
+        const sql = yield* SqlClient.SqlClient
+        const parked = yield* attempt({ code, durability, sessionId, clock: time.clock })
+        expect(parked.kind).toBe("suspended")
+        yield* durability.publish({
+          topic: "email.received",
+          payload: { item: { snippet: "private" } },
+          now: 1_100,
+          access: { kind: "google", service: "gmail", account_id: "acct-a" }
+        })
+        expect((yield* durability.sweep(1_200)).woken).toEqual([ref])
+        yield* sql`UPDATE script_waits SET event_access_json = NULL WHERE script_ref = ${ref}`
+        time.set(1_300)
+        return yield* attempt({
+          code,
+          durability,
+          sessionId,
+          clock: time.clock,
+          reach: NO_EVENT_REACH
+        })
+      })
+    )
+    expect(result).toMatchObject({
+      kind: "outcome",
+      outcome: {
+        status: "failed",
+        error: {
+          message: expect.stringContaining(
+            "This script can no longer read the event that settled its wait"
+          )
+        }
+      }
+    })
+  })
+})
+
+it("replays a legacy exact process.exited wait without moving the event cursor", async () => {
+  await withTempDatabaseFile(async (filename) => {
+    const sessionId = await createSession(filename)
+    const time = manualClock(1_000)
+    const code = [
+      "await now();",
+      'const exit = await waitForEvent({ topic: "process.exited", match: { terminal_id: 7 } });',
+      'const foo = await waitForEvent({ topic: "foo" });',
+      "return { exit: exit.event.payload, foo: foo.event.payload };"
+    ].join("\n")
+    const result = await runTestDatabase(
+      filename,
+      Effect.gen(function* () {
+        const durability = yield* ScriptDurability
+        const sql = yield* SqlClient.SqlClient
+        const parked = yield* attempt({ code, durability, sessionId, clock: time.clock })
+        yield* durability.publish({
+          topic: "foo",
+          payload: { event_key: "foo-1" },
+          now: 1_100,
+          access: OWNER_EVENT_ACCESS
+        })
+        yield* durability.publish({
+          topic: "process.exited",
+          payload: { terminal_id: 7, outcome: "completed" },
+          now: 1_200,
+          access: { kind: "session", session_id: sessionId }
+        })
+        yield* durability.sweep(1_300)
+        yield* sql`UPDATE script_waits SET event_access_json = NULL
+          WHERE script_ref = ${ref} AND event_topic = 'process.exited'`
+        time.set(1_400)
+        return {
+          parked: parked.kind,
+          resumed: yield* attempt({ code, durability, sessionId, clock: time.clock })
+        }
+      })
+    )
+    expect(result).toEqual({
+      parked: "suspended",
+      resumed: {
+        kind: "outcome",
+        outcome: expect.objectContaining({
+          status: "completed",
+          value: {
+            exit: { terminal_id: 7, outcome: "completed" },
+            foo: { event_key: "foo-1" }
+          }
+        })
       }
     })
   })

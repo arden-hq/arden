@@ -398,7 +398,7 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
               .pipe(
                 Effect.flatMap(
                   (result): Effect.Effect<LoopChatCompactionResult, StoredMessageDecodeError> =>
-                    result.mode === COMPACTION_MODE.idle
+                    result.mode === COMPACTION_MODE.none
                       ? Effect.succeed({ kind: LOOP_COMPACTION_RESULT.unchanged })
                       : toChatRunnerMessages(input.sessionId, result.messages).pipe(
                           Effect.map((replacement) => ({

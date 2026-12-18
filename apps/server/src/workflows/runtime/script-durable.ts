@@ -43,6 +43,7 @@ export interface ScriptDurableHost {
     nextInput: Readonly<Record<string, Schema.Json>>,
     stage: () => Promise<ReadonlyArray<ScriptKvOp>>
   ) => Promise<ScriptSegment>
+  readonly step: (seq: number, op: string, run: () => Promise<Schema.Json>) => Promise<Schema.Json>
 }
 
 const durableResult = (value: Schema.Json) =>
@@ -85,9 +86,16 @@ const waitSpec = (request: Readonly<Record<string, Schema.Json>>): ScriptWaitSpe
 }
 
 interface DurableRpc {
+  readonly isTransitionPending: () => boolean
   readonly now: () => Promise<Schema.Json>
-  readonly wait: (request: Readonly<Record<string, Schema.Json>>) => Promise<Schema.Json>
-  readonly continueAsNew: (request: Readonly<Record<string, Schema.Json>>) => Promise<Schema.Json>
+  readonly wait: (
+    request: Readonly<Record<string, Schema.Json>>,
+    busy: boolean
+  ) => Promise<Schema.Json>
+  readonly continueAsNew: (
+    request: Readonly<Record<string, Schema.Json>>,
+    busy: boolean
+  ) => Promise<Schema.Json>
 }
 
 export const makeDurableRpc = (input: {
@@ -113,10 +121,14 @@ export const makeDurableRpc = (input: {
       return durableFailure(errorMessage(cause, "The durable clock is unavailable"))
     }
   }
-  const wait = async (request: Readonly<Record<string, Schema.Json>>): Promise<Schema.Json> => {
+  const wait = async (
+    request: Readonly<Record<string, Schema.Json>>,
+    busy: boolean
+  ): Promise<Schema.Json> => {
     if (input.host === undefined)
       return unavailable(request["kind"] === SCRIPT_WAIT_KIND.sleep ? "sleepUntil" : "waitForEvent")
     if (transition) return durableFailure("Await the current wait before starting another")
+    if (busy) return durableFailure("Await active tools, agents and ctx calls before waiting")
     transition = true
     try {
       const spec = waitSpec(request)
@@ -131,12 +143,15 @@ export const makeDurableRpc = (input: {
     }
   }
   const continueAsNew = async (
-    request: Readonly<Record<string, Schema.Json>>
+    request: Readonly<Record<string, Schema.Json>>,
+    busy: boolean
   ): Promise<Schema.Json> => {
     if (input.host === undefined) return unavailable("continueAsNew")
     const next = request["input"] ?? {}
     if (!isJsonObject(next)) return durableFailure("continueAsNew input must be a JSON object")
     if (transition) return durableFailure("Await the current wait before continuing as new")
+    if (busy)
+      return durableFailure("Await active tools, agents and ctx calls before continuing as new")
     transition = true
     try {
       const segment = await input.host.continueAsNew(next, input.beforeContinue)
@@ -148,5 +163,5 @@ export const makeDurableRpc = (input: {
       transition = false
     }
   }
-  return { now, wait, continueAsNew }
+  return { isTransitionPending: () => transition, now, wait, continueAsNew }
 }

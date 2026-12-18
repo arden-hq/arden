@@ -2,10 +2,9 @@ import { ToolExecutionError } from "@arden-hq/loop"
 import { Effect, Schema } from "effect"
 
 import { RUN_ACTION_TOOL } from "../persistence/tools/tool-roles.js"
+import { ACTION_MODE } from "./action-host.js"
 import { defineServerTool, type ServerTool } from "./define.js"
 import { optDesc, params, readToolMeta } from "./tool-kit.js"
-
-const ACTION_MODE = { run: "run", describe: "describe" } as const
 
 const runActionTool: ServerTool = defineServerTool({
   name: RUN_ACTION_TOOL,
@@ -56,7 +55,7 @@ const runActionTool: ServerTool = defineServerTool({
         host: { ...host, action_data: result.data }
       })
     return {
-      result: result.content,
+      result: `${result.content}\n\nCite tool_call_id ${JSON.stringify(action.tool_call_id)} as Task evidence for this action.`,
       preview: result.preview,
       host,
       ...(result.data == null ? {} : { data: result.data }),

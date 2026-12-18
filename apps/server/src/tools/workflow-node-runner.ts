@@ -22,6 +22,7 @@ import {
   type ScriptHost
 } from "../workflows/runtime/contract.js"
 import type { ServerTool } from "./define.js"
+import { runNestedCall } from "./nested-call.js"
 import { spawnFailure } from "./spawn-agent.js"
 import { toolOutcomeError, toolRefusal } from "./tool-failure.js"
 import { runEffect } from "./tool-kit.js"
@@ -244,41 +245,32 @@ export const makeWorkflowNodeRunner = (
       try {
         if (request.signal.aborted)
           throw request.signal.reason ?? new DOMException("Workflow cancelled", "AbortError")
-        spawned = await options.run.executeDetachedTool(
-          {
-            toolCallId,
+        const { result } = await runNestedCall({
+          run: options.run,
+          tool: {
             name: SPAWN_AGENT_TOOL,
-            args,
             changesState: true,
             effect: "arden_db",
-            source: "_agents",
-            plan: {
-              kind: "call",
-              toolCallId: request.parentToolCallId,
-              nesting: {
-                kind: NESTING.workflow,
-                agentKey: callKey,
-                launch: request.launch + restart
-              }
-            }
+            source: "_agents"
           },
-          (context) => {
-            const call: ToolCallRequest = {
-              toolCallId,
-              name: SPAWN_AGENT_TOOL,
-              args,
-              signal: request.signal,
-              beforeExecute: async () =>
-                (await request.beforeExecute?.()) ?? (await context?.admit()),
-              ...(context?.approval === undefined ? {} : { approval: { ...context.approval } })
-            }
+          toolCallId,
+          parent: {
+            toolCallId: request.parentToolCallId,
+            nesting: { kind: NESTING.workflow, agentKey: callKey, launch: request.launch + restart }
+          },
+          args,
+          detached: true,
+          signal: request.signal,
+          beforeExecute: request.beforeExecute,
+          send: (call) => {
             const sources = request.context?.map((entry) => entry.source)
             if (sources === undefined || sources.length === 0) return toolset.execute(call)
             if (options.executeSharedSpawn === undefined)
               throw toolRefusal("Cannot share outputs in this run", "Shared outputs unavailable")
             return options.executeSharedSpawn(call, sources)
           }
-        )
+        })
+        spawned = result
         if (spawned.is_error === true)
           throw toolOutcomeError(spawned.content, spawned.preview, spawned.retryable === true)
       } catch (cause) {

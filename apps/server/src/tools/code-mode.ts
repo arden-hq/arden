@@ -13,7 +13,7 @@ import { CODE_MODE_TOOL, NESTING } from "../persistence/tools/tool-roles.js"
 import { scriptResultText } from "../persistence/workflows/script-identity.js"
 import { currentMillis, ServerClock, systemClock, type WallClock } from "../runtime/clock.js"
 import { ScriptDurability } from "../persistence/scripts/durable.js"
-import { makeDurableHost } from "../workflows/durable-host.js"
+import { makeDurableHost, scriptEventReach } from "../workflows/durable-host.js"
 import { scriptReference } from "../workflows/identity.js"
 import { validateQuickJsAsyncBody } from "../workflows/runtime/code-mode-runtime.js"
 import type { ScriptAgentObserver, ScriptAgentRequest } from "../workflows/runtime/contract.js"
@@ -187,13 +187,17 @@ export const nestedContext = (
   return { ...ctx, toolCallId }
 }
 
+export const CODE_MODE_REACH = { chat: "chat", browserTab: "browser_tab" } as const
+type CodeModeReach = (typeof CODE_MODE_REACH)[keyof typeof CODE_MODE_REACH]
+
 export const executeCodeMode = async (
   input: typeof ParametersSchema.Type,
   ctx: ToolContext<ServerRunContext>,
   services: CodeModeServices,
-  options: { readonly lifecycle?: "caller" } = {}
+  options: { readonly lifecycle?: "caller"; readonly reach?: CodeModeReach } = {}
 ): Promise<{ readonly result: string; readonly preview: string; readonly data: JsonObject }> => {
   const readOnly = ctx.run.codeMode.readOnly === true
+  const tabOnly = options.reach === CODE_MODE_REACH.browserTab
   if (readOnly && input.script !== undefined)
     throw toolRefusal("Research Code Mode runs inline scripts only", "Saved scripts unavailable")
   const hasCode = input.code !== undefined
@@ -306,7 +310,7 @@ export const executeCodeMode = async (
   const makeAgentCaller =
     () =>
     async (request: ScriptAgentRequest, observer: ScriptAgentObserver): Promise<Schema.Json> => {
-      if (readOnly || options.lifecycle === "caller")
+      if (readOnly || tabOnly || options.lifecycle === "caller")
         throw toolRefusal("This script cannot start agents", "Agent unavailable")
       await checkAgentTools(
         ctx.run,
@@ -352,13 +356,14 @@ export const executeCodeMode = async (
           ctx.signal
         ).catch(() => [])
   const decider = makeDeciderLedger({ settled: journaledDecisions(priorExecutions) })
-  const rlm = ctx.run.scriptHost.rlm
+  const rlm = tabOnly ? undefined : ctx.run.scriptHost.rlm
   const scratchStore = services.scratch
   const origin = { originRunId: ctx.run.runId, originToolCallId: ctx.toolCallId }
   const durableRecord = { ref: scriptReference(origin), sessionId: ctx.run.sessionId, origin }
   const durability = services.durability
   const clock = services.clock ?? systemClock
-  const canUseDurable = !readOnly && options.lifecycle !== "caller" && durability !== undefined
+  const canUseDurable =
+    !readOnly && !tabOnly && options.lifecycle !== "caller" && durability !== undefined
   const stateLedger =
     topSavedStore === undefined
       ? undefined
@@ -387,6 +392,7 @@ export const executeCodeMode = async (
         record: durableRecord,
         segment: 0,
         clock,
+        reach: scriptEventReach(ctx.run),
         signal: script.signal,
         ...(stateLedger === undefined ? {} : { savedWrites: stateLedger.pendingWrites }),
         beforeSuspend: async () => {
@@ -416,7 +422,7 @@ export const executeCodeMode = async (
     ...(ctx.run.codeMode.search === undefined ? {} : { search: ctx.run.codeMode.search }),
     ...(ctx.run.codeMode.list === undefined ? {} : { list: ctx.run.codeMode.list }),
     ...(ctx.run.codeMode.sdk === undefined ? {} : { sdk: ctx.run.codeMode.sdk }),
-    ...(!readOnly && loadedTopScript === undefined && scratchStore !== undefined
+    ...(!readOnly && !tabOnly && loadedTopScript === undefined && scratchStore !== undefined
       ? { scratch: scratchStore.forSession(ctx.run.sessionId) }
       : {}),
     concurrencyGroup: ctx.run.codeMode.concurrencyGroup,
@@ -428,7 +434,7 @@ export const executeCodeMode = async (
     ...(loadedTopScript !== undefined && stateLedger !== undefined
       ? { state: stateLedger.bridgeFor(loadedTopScript.slug) }
       : {}),
-    ...(readOnly || topSavedStore === undefined || stateLedger === undefined
+    ...(readOnly || tabOnly || topSavedStore === undefined || stateLedger === undefined
       ? {}
       : {
           subScript: makeSubScriptRunner({

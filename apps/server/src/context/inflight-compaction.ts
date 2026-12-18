@@ -10,7 +10,7 @@ const MAX_IN_FLIGHT = 64
 export const COMPACTION_MODE = {
   asyncInflight: "async_inflight",
   syncBlocking: "sync_blocking",
-  idle: "idle"
+  none: "none"
 } as const
 export type CompactionMode = (typeof COMPACTION_MODE)[keyof typeof COMPACTION_MODE]
 

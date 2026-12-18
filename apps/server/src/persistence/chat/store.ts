@@ -365,6 +365,10 @@ export class ChatWriteStore extends Context.Service<
       sampleId: string,
       plan?: PlanReading
     ) => Effect.Effect<ModelAdmission, ChatWriteFailure>
+    readonly admitScriptModelRequest: (
+      runId: string,
+      sampleId: string
+    ) => Effect.Effect<void, ChatWriteFailure>
     readonly recordModelUsage: (input: {
       readonly runId: string
       readonly sampleId: string

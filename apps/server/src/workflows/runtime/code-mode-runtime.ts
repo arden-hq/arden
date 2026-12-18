@@ -54,6 +54,7 @@ export type CodeModeOptions = CodeModeProgram & {
     readonly name: string
     readonly args: Readonly<Record<string, Schema.Json>>
     readonly signal: AbortSignal
+    readonly outstanding: number
   }) => Promise<Schema.Json>
   readonly isControlCall?: (name: string) => boolean
   readonly maxControlCalls?: number
@@ -417,6 +418,7 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
   const internalHalt = new AbortController()
   const effectiveSignal = AbortSignal.any([options.signal, internalHalt.signal])
   const callSemaphore = makeAbortableSemaphore(maxConcurrency)
+  let outstandingCalls = 0
   const interruptSignal = Promise.withResolvers<CodeModeInterrupt>()
   let interruptSignaled = false
   const signalInterrupt = (reason: CodeModeInterrupt): void => {
@@ -466,7 +468,8 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
           index: controlCallCount - 1,
           name,
           args,
-          signal: effectiveSignal
+          signal: effectiveSignal,
+          outstanding: outstandingCalls
         })
         return encodeResult(result)
       } catch (cause) {
@@ -483,14 +486,22 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
       return errEnv(message)
     }
     calls.push(name)
+    outstandingCalls += 1
     let releaseCallSlot: (() => void) | undefined
     try {
       releaseCallSlot = await callSemaphore.acquire(effectiveSignal)
-      const result = await options.call({ index, name, args, signal: effectiveSignal })
+      const result = await options.call({
+        index,
+        name,
+        args,
+        signal: effectiveSignal,
+        outstanding: outstandingCalls
+      })
       return encodeResult(result)
     } catch (cause) {
       return errEnv(errorMessage(cause, guestErrorMessage(cause)))
     } finally {
+      outstandingCalls -= 1
       releaseCallSlot?.()
     }
   }

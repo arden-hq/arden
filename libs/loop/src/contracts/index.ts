@@ -374,10 +374,18 @@ export interface ToolDisplayTitle {
   readonly argument: string
   readonly maxLength: number
 }
+export interface ToolLock {
+  readonly group: string
+  readonly changes_state: boolean
+}
 export interface Toolset {
   readonly displayTitle?: ToolDisplayTitle
   readonly entries: () => MaybePromise<ReadonlyArray<ToolEntry>>
   readonly metadata?: (name: string) => MaybePromise<ToolMeta | undefined>
+  readonly lockFor?: (call: {
+    readonly name: string
+    readonly args: Readonly<Record<string, unknown>>
+  }) => ToolLock | undefined
   readonly execute: (request: ToolCallRequest) => MaybePromise<ToolResult>
   readonly settleRefusal?: (
     request: ToolCallRequest,

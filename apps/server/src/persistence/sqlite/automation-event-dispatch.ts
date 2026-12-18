@@ -29,6 +29,7 @@ import { readerPosition } from "./recorded-history.js"
 import { iso, ServerClock } from "../../runtime/clock.js"
 import { eventCauseOf } from "../automations/event-cause.js"
 import { publishScriptEventInTransaction } from "./script-durable.js"
+import { OWNER_EVENT_ACCESS } from "../scripts/event-access.js"
 import { DELIVERY_OUTBOX, notifyDeliveryAfterCommit } from "../../runtime/delivery-scheduler.js"
 
 const storeError = (
@@ -103,7 +104,8 @@ export const makeAutomationEventDispatch = ({
     const published = yield* publishScriptEventInTransaction(sql, {
       topic: event.eventType,
       payload: { ...event.context, event_key: event.eventKey },
-      now: clock.now()
+      now: clock.now(),
+      access: event.access ?? OWNER_EVENT_ACCESS
     })
     if (published !== undefined) yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.scriptWaits)
     let queued = 0

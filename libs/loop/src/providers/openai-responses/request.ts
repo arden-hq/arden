@@ -25,7 +25,6 @@ import {
   isImageMediaType,
   MISSING_TOOL_OUTPUT,
   orderToolHistory,
-  projectLegacyToolSearch,
   projectToolHistory,
   ProviderError,
   rendersAsText,
@@ -665,7 +664,7 @@ const buildPayload = (
   const push = (items: ReadonlyArray<InputItem>, deferWhileCallsPending: boolean) =>
     batches.push({ items, deferWhileCallsPending })
   for (const message of projectToolHistory({
-    messages: projectLegacyToolSearch(request.messages),
+    messages: request.messages,
     nativeAgentMessages: route.agentMessages === DELIVERY_MODE.native,
     nativeAsync: route.asyncTools === DELIVERY_MODE.native
   })) {

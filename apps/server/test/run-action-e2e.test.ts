@@ -7,7 +7,7 @@ import { permissionRoutes } from "@arden-hq/protocol/permissions"
 import { runDecoders, runRoutes } from "@arden-hq/protocol/runs"
 import { spaceDecoders, spaceRequests, spaceRoutes } from "@arden-hq/protocol/spaces"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -15,11 +15,14 @@ import { DatabaseSync } from "node:sqlite"
 import { describe, expect, it } from "vitest"
 import { startServer, type ServerHandle } from "../src/index.js"
 import type { ModelHost } from "../src/models/host.js"
-import { RUN_ACTION_TOOL } from "../src/persistence/tools/tool-roles.js"
+import { CODE_MODE_TOOL, RUN_ACTION_TOOL } from "../src/persistence/tools/tool-roles.js"
 import { SEND_MESSAGE_TOOL_NAME } from "../src/persistence/transcript/delivered-messages.js"
+import { SpaceStore } from "../src/persistence/spaces/store.js"
+import { WorkStore } from "../src/persistence/work/store.js"
 import { startServerWithLocalAccess } from "../src/server.js"
 import { decisionBody, messageInput, receiptRunId } from "./fixtures/chat-requests.js"
 import { newChat } from "./fixtures/new-chat.js"
+import { runTestDatabase } from "./fixtures/temp-database.js"
 
 const headers = { "content-type": "application/json" }
 const decodeSession = Schema.decodeUnknownSync(Schema.Struct({ session_id: Schema.String }))
@@ -47,14 +50,18 @@ const modelHost: ModelHost = {
 const text = (message: ChatMessage): string =>
   typeof message.content === "string" ? message.content : JSON.stringify(message.content ?? "")
 
-const call = (id: string, args: Readonly<Record<string, unknown>>) => ({
+const call = (
+  id: string,
+  args: Readonly<Record<string, unknown>>,
+  name: string = RUN_ACTION_TOOL
+) => ({
   role: ROLE.assistant,
   content: null,
   tool_calls: [
     {
       id,
       type: "function" as const,
-      function: { name: RUN_ACTION_TOOL, arguments: JSON.stringify(args) }
+      function: { name, arguments: JSON.stringify(args) }
     }
   ],
   reasoning_content: null
@@ -67,7 +74,18 @@ const resultFor = (request: ModelProviderRequest, id: string): string | undefine
   return found === undefined ? undefined : text(found)
 }
 
-const scripted = (target: { ref: string }) => {
+const finishScript = (spaceRef: string, toolCallId: string): string =>
+  [
+    "const finish = (id) => tools.task_finish({",
+    `  space_ref: ${JSON.stringify(spaceRef)}, key: "tidy", status: "done",`,
+    '  completion_result: "Archived the Garden Space.",',
+    '  completion_evidence: [{ kind: "tool", tool_call_id: id, description: "Garden archived" }]',
+    "}).then((done) => done.preview, (error) => error.message)",
+    `await tools.task_get({ space_ref: ${JSON.stringify(spaceRef)}, key: "tidy" })`,
+    `return { gateway: await finish("call-cite"), receipt: await finish(${JSON.stringify(toolCallId)}) }`
+  ].join("\n")
+
+const scripted = (target: { ref: string; launch: string }) => {
   const requests: Array<ModelProviderRequest> = []
   const held = Promise.withResolvers<void>()
   const provider: ModelProvider = {
@@ -98,6 +116,7 @@ const scripted = (target: { ref: string }) => {
       if (asked.startsWith("denied")) await held.promise
       const plan: ReadonlyArray<[string, string, Readonly<Record<string, unknown>>]> = [
         ["archive", "call-archive", { action: "space_archive", input: { space_ref: target.ref } }],
+        ["cite", "call-cite", { action: "space_archive", input: { space_ref: target.ref } }],
         ["describe", "call-describe", { action: "space_archive", mode: "describe" }],
         ["bad", "call-bad", { action: "space_archive", input: {} }],
         [
@@ -121,7 +140,13 @@ const scripted = (target: { ref: string }) => {
       const step = plan.find(
         ([word, id]) => asked.startsWith(word) && resultFor(request, id) === undefined
       )
-      const message = step === undefined ? finish : call(step[1], step[2])
+      const receipt = asked.startsWith("cite") ? resultFor(request, "call-cite") : undefined
+      const cited = /Cite tool_call_id "([^"]+)"/u.exec(receipt ?? "")?.[1]
+      const finishTask =
+        cited === undefined || resultFor(request, "call-cite-finish") !== undefined
+          ? undefined
+          : call("call-cite-finish", { code: finishScript(target.launch, cited) }, CODE_MODE_TOOL)
+      const message = step === undefined ? (finishTask ?? finish) : call(step[1], step[2])
       yield {
         _tag: "Completed",
         message,
@@ -141,7 +166,7 @@ describe("run_action", () => {
     async () => {
       const directory = await mkdtemp(join(tmpdir(), "arden-run-action-"))
       const databasePath = join(directory, "arden.db")
-      const target = { ref: "" }
+      const target = { ref: "", launch: "" }
       const model = scripted(target)
       let server: ServerHandle | undefined
       try {
@@ -260,7 +285,7 @@ describe("run_action", () => {
           .map((request) => resultFor(request, "call-archive"))
           .find((content) => content !== undefined)
         expect(archivedResult).toBe(
-          "Archived “Garden”. Nothing is deleted: restore it any time from Settings → Archive."
+          'Archived “Garden”. Nothing is deleted: restore it any time from Settings → Archive.\n\nCite tool_call_id "call-archive:action:space_archive" as Task evidence for this action.'
         )
         const turnId = (await history(archive.sessionId)).transcript.rows.find(
           (row) => row.role === "user"
@@ -391,7 +416,7 @@ describe("run_action", () => {
       cliCapability: "d3-fixture-cli-0000000000000000000",
       phoneCapability: "d3-fixture-phone-00000000000000000"
     }
-    const model = scripted({ ref: "" })
+    const model = scripted({ ref: "", launch: "" })
     let server: ServerHandle | undefined
     try {
       const running = await startServerWithLocalAccess({
@@ -533,4 +558,122 @@ describe("run_action", () => {
       await rm(directory, { recursive: true, force: true })
     }
   })
+  it(
+    "lets a run cite a direct action's receipt to finish a Task",
+    { timeout: 120_000 },
+    async () => {
+      const directory = await mkdtemp(join(tmpdir(), "arden-run-action-cite-"))
+      const databasePath = join(directory, "arden.db")
+      const launch = await runTestDatabase(
+        databasePath,
+        Effect.gen(function* () {
+          const space = yield* (yield* SpaceStore).create({
+            name: "Launch",
+            instructions: { kind: "unwritten" }
+          })
+          const task = yield* (yield* WorkStore).create(
+            { kind: "space", spaceId: space.space_id },
+            { key: "tidy", text: "Archive the Garden Space" }
+          )
+          return { spaceRef: space.space_ref, itemId: task.item_id }
+        })
+      )
+      const target = { ref: "", launch: launch.spaceRef }
+      const model = scripted(target)
+      try {
+        const running = await startServer({
+          port: 0,
+          databasePath,
+          provider: model.provider,
+          modelHost,
+          sharedSkillRoots: [],
+          memory: false
+        })
+        const scriptResult = await (async () => {
+          try {
+            const json = async (path: string, init?: RequestInit): Promise<unknown> =>
+              (await running.fetch(path, init)).json()
+            target.ref = spaceDecoders.space(
+              await json(spaceRoutes.collection, {
+                method: "POST",
+                headers,
+                body: spaceRequests.create({ name: "Garden", instructions: { kind: "unwritten" } })
+              })
+            ).space_ref
+            const session = decodeSession(
+              await json("/sessions", { method: "POST", headers, body: JSON.stringify(newChat()) })
+            )
+            const runId = receiptRunId(
+              chatDecoders.receipt(
+                await json(chatRoutes.message, {
+                  method: "POST",
+                  headers,
+                  body: chatRequests.message(
+                    messageInput(session.session_id, "cite the archive receipt")
+                  ).body
+                })
+              )
+            )
+            const pending = async () =>
+              chatDecoders.history(
+                await json(
+                  chatRoutes.history({
+                    sessionId: session.session_id,
+                    limit: 100,
+                    window: { kind: "latest" }
+                  })
+                )
+              ).runtime.pending_approvals
+            await expect.poll(async () => (await pending()).length, { timeout: 60_000 }).toBe(1)
+            const approved = await running.fetch(chatRoutes.toolResult, {
+              method: "POST",
+              headers,
+              body: chatRequests.toolResult({
+                runId,
+                toolId: "call-cite:action:space_archive",
+                result: "",
+                ...decisionBody(true, { askedAt: undefined, commandId: undefined })
+              })
+            })
+            expect(approved.status).toBe(200)
+            await expect
+              .poll(async () => runDecoders.detail(await json(runRoutes.detail(runId))).status, {
+                timeout: 60_000
+              })
+              .toBe("completed")
+            return model.requests
+              .map((request) => resultFor(request, "call-cite-finish"))
+              .find((content) => content !== undefined)
+          } finally {
+            await running.stop()
+          }
+        })()
+        const status = await runTestDatabase(
+          databasePath,
+          Effect.gen(function* () {
+            const task = yield* (yield* WorkStore).get({ kind: "item", itemId: launch.itemId })
+            return task.status
+          })
+        )
+        expect({ scriptResult, status }).toEqual({
+          scriptResult: [
+            "[call id: call-cite-finish]",
+            JSON.stringify(
+              {
+                gateway:
+                  "Completion evidence must identify a confirmed write in this Run. A read or unfinished call does not prove delivery.",
+                receipt: "Task completed"
+              },
+              null,
+              2
+            )
+          ].join("\n"),
+          status: "done"
+        })
+      } finally {
+        model.release()
+        await rm(directory, { recursive: true, force: true })
+      }
+    }
+  )
 })

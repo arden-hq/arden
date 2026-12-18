@@ -1,5 +1,6 @@
 import { storeErrorFields } from "../errors.js"
 import type { JobPurpose } from "../job-classification.js"
+import type { EventOverflow } from "./event-batch.js"
 import type { HandlerItem } from "./handler-item.js"
 import type { AutomationJobPrompt } from "./job-prompt.js"
 import {
@@ -43,6 +44,7 @@ interface AutomationJobPayloadFields<Prompt> {
 export interface AutomationEventScreen {
   readonly skipped: ReadonlyArray<ScreenedSkip>
   readonly passed: ReadonlyArray<string>
+  readonly overflow: EventOverflow
 }
 
 interface ScreenedSkip {

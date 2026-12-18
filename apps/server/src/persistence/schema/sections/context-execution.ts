@@ -20,6 +20,11 @@ import {
   TERMINAL_NOTICES_DUE_INDEX_SQL,
   TERMINAL_NOTICES_TABLE_SQL
 } from "../../migrations/0246_terminal_notices.js"
+import {
+  TERMINAL_ID_SEQUENCE_SEED_SQL,
+  TERMINAL_ID_SEQUENCE_TABLE_SQL,
+  TERMINAL_ID_SEQUENCE_TRIGGER_SQL
+} from "../../migrations/0248_terminal_id_sequence.js"
 
 export const contextExecutionSchemaSection = {
   name: "context.execution",
@@ -42,7 +47,8 @@ export const contextExecutionSchemaSection = {
     "session_todos",
     "row_counts",
     "trace_trim_due",
-    "terminal_notices"
+    "terminal_notices",
+    "terminal_id_sequence"
   ],
   indexes: [
     "idx_chat_runs_session_status",
@@ -91,7 +97,8 @@ export const contextExecutionSchemaSection = {
     "row_counts_chat_runs_ad",
     "trace_trim_due_run_ai",
     "trace_trim_due_run_au",
-    "browser_procedure_candidates_call_ai"
+    "browser_procedure_candidates_call_ai",
+    "terminal_notices_id_sequence_ai"
   ],
   statements: [
     `CREATE TABLE chat_runs (
@@ -332,6 +339,9 @@ export const contextExecutionSchemaSection = {
           SELECT run_id FROM chat_runs WHERE run_id = new.run_id;
       END`,
     TERMINAL_NOTICES_TABLE_SQL,
-    TERMINAL_NOTICES_DUE_INDEX_SQL
+    TERMINAL_NOTICES_DUE_INDEX_SQL,
+    TERMINAL_ID_SEQUENCE_TABLE_SQL,
+    TERMINAL_ID_SEQUENCE_SEED_SQL,
+    TERMINAL_ID_SEQUENCE_TRIGGER_SQL
   ]
 } as const satisfies OperationalSchemaSection

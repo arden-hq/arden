@@ -28,6 +28,12 @@ import {
   SCRIPT_EVENTS_SESSION_COLUMN_SQL,
   SCRIPT_EVENTS_SESSION_INDEX_SQL
 } from "../../migrations/0246_terminal_notices.js"
+import {
+  SCRIPT_CONTEXT_OPS_TABLE_SQL,
+  SCRIPT_EVENTS_ACCESS_COLUMN_SQL,
+  SCRIPT_WAITS_EVENT_ACCESS_COLUMN_SQL,
+  SCRIPT_WAITS_REACH_COLUMN_SQL
+} from "../../migrations/0247_script_access_and_steps.js"
 
 const codeModeScriptsTableSql = `CREATE TABLE code_mode_scripts (
       script_ref TEXT PRIMARY KEY CHECK(length(script_ref) BETWEEN 1 AND 512),
@@ -66,6 +72,7 @@ export const scriptSchemaSection = {
     "saved_script_state",
     "script_segments",
     "script_clock_reads",
+    "script_context_ops",
     "script_waits",
     "script_events",
     "script_session_kv"
@@ -103,6 +110,10 @@ export const scriptSchemaSection = {
     SCRIPT_EVENTS_TOPIC_INDEX_SQL,
     SCRIPT_EVENTS_SESSION_COLUMN_SQL,
     SCRIPT_EVENTS_SESSION_INDEX_SQL,
+    SCRIPT_EVENTS_ACCESS_COLUMN_SQL,
+    SCRIPT_WAITS_REACH_COLUMN_SQL,
+    SCRIPT_WAITS_EVENT_ACCESS_COLUMN_SQL,
+    SCRIPT_CONTEXT_OPS_TABLE_SQL,
     SCRIPT_SESSION_KV_TABLE_SQL
   ]
 } as const satisfies OperationalSchemaSection

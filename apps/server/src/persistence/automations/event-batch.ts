@@ -6,6 +6,8 @@ import { isItemEventType } from "./model.js"
 export const KEPT_EVENTS = 50
 export const EVENTS_PER_SOURCE = 128
 export const RUN_EVENTS_SOURCE = { thisRun: "this_run", latestInChat: "latest_in_chat" } as const
+export const EVENT_OVERFLOW = { screened: "screened", unchecked: "unchecked" } as const
+export type EventOverflow = (typeof EVENT_OVERFLOW)[keyof typeof EVENT_OVERFLOW]
 
 export interface BatchedEvent {
   readonly event_type: string
@@ -100,8 +102,9 @@ export const screenedBatch = (
   batch: EventBatch,
   passed: ReadonlySet<string>,
   keyOf: (event: BatchedEvent) => string,
-  overflowIsScreened: boolean
+  overflow: EventOverflow
 ): ScreenedEventBatch | undefined => {
+  const overflowIsScreened = overflow === EVENT_OVERFLOW.screened
   const strip = ({ run_only_if: _asked, ...e }: BatchedEvent): BatchedEvent => e
   const candidates = overflowIsScreened ? [...batch.events, ...batch.overflow] : batch.events
   const kept = candidates.filter((e) => passed.has(keyOf(e)))

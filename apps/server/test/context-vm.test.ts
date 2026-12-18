@@ -585,6 +585,62 @@ describe("Context VM loop step", () => {
       })
     )
   })
+
+  it("rebuilds over stored messages and keeps unstored ones in place", async () => {
+    await withTempDatabase(
+      Effect.gen(function* () {
+        const store = yield* ContextVmStore
+        const sessionId = yield* seedChat({ runId: "run-1" })
+        yield* appendMessages(sessionId, conversation.slice(0, 5))
+        yield* store.unpin({ sessionId, target: "u2" })
+        yield* store.requestFlush(sessionId)
+        const step = makeContextVmStep({
+          port: {
+            state: (id) => Effect.runPromise(store.state({ sessionId: id, defaultMode: "epoch" })),
+            materialize: (input) =>
+              Effect.runPromise(
+                store
+                  .materialize(input)
+                  .pipe(
+                    Effect.flatMap((result) =>
+                      result.kind === "unchanged"
+                        ? Effect.succeed(undefined)
+                        : toChatRunnerMessages(input.sessionId, result.messages)
+                    )
+                  )
+              )
+          },
+          input: { sessionId, runId: "run-1", turnId: TURN },
+          epoch: makeEpochSignal(),
+          cacheTtlMs: 60 * 60_000
+        })
+        const view = yield* store.view({ sessionId, defaultMode: "epoch" })
+        const stored = yield* toChatRunnerMessages(sessionId, view.messages)
+        const unstored: ChatMessage = { role: ROLE.user, content: "steer: use the totals tab" }
+        const loop: ReadonlyArray<ChatMessage> = [
+          { role: ROLE.system, content: "system" },
+          ...stored.slice(0, 4),
+          unstored,
+          ...stored.slice(4)
+        ]
+        const result = yield* Effect.promise(async () =>
+          step({
+            step: 1,
+            messages: loop,
+            model: "test-model",
+            toolChoice: ToolChoice.AUTO,
+            previousResponse: null
+          })
+        )
+        expect(
+          result.kind === CANONICAL_HISTORY_RESULT.replace
+            ? result.messages.map((message) => message.message_id ?? message.content)
+            : result.kind
+        ).toEqual(["system", "u1", "a1", "t1", "steer: use the totals tab", "a2"])
+        expect((yield* store.state({ sessionId, defaultMode: "epoch" })).flushRequested).toBe(false)
+      })
+    )
+  })
 })
 
 it("removes a pin checkpointed after an earlier unpin with no active copy", async () => {

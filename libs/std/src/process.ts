@@ -1,3 +1,5 @@
+import { ERRNO, isErrnoCode } from "./errors.js"
+
 export const PLATFORM = {
   darwin: "darwin",
   linux: "linux",
@@ -8,6 +10,16 @@ export type Platform = (typeof PLATFORM)[keyof typeof PLATFORM]
 export const onWindows = process.platform === PLATFORM.windows
 
 export const canDetach = !onWindows
+
+export const isProcessGroupGone = (pid: number): boolean => {
+  if (!canDetach || !Number.isSafeInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(-pid, 0)
+    return false
+  } catch (cause) {
+    return isErrnoCode(cause, ERRNO.ESRCH)
+  }
+}
 
 export const signalProcessGroup = (
   pid: number | undefined,

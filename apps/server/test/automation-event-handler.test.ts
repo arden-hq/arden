@@ -1,3 +1,4 @@
+import { AUTOMATION_EVENT_TYPE } from "@arden-hq/protocol/automations"
 import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { describe, expect, it } from "vitest"
@@ -8,22 +9,27 @@ import { APPROVAL_SOURCE } from "../src/execution/approval-source.js"
 import { meetAuthority } from "../src/execution/delegation.js"
 import { RUN_CAPABILITY } from "../src/execution/policy.js"
 import { AutomationCatalog } from "../src/persistence/automations/catalog.js"
+import { KEPT_EVENTS } from "../src/persistence/automations/event-batch.js"
 import { eventCauseOf } from "../src/persistence/automations/event-cause.js"
 import {
   AutomationEventHandlers,
   type HandlerScreenInput
 } from "../src/persistence/automations/event-handlers.js"
 import { AutomationId } from "../src/persistence/automations/model.js"
+import { AutomationQueue } from "../src/persistence/automations/queue.js"
 import { AutomationStoreError } from "../src/persistence/automations/store.js"
-import { newAutomation, everyTrigger } from "./fixtures/automation-input.js"
+import { AutomationTriggers } from "../src/persistence/automations/triggers.js"
+import { eventTrigger, everyTrigger, newAutomation } from "./fixtures/automation-input.js"
 import {
   answering,
   failing,
   handlersFor,
   screenEvent,
   screenLease,
-  screenWith
+  screenWith,
+  storedScreen
 } from "./fixtures/event-screen.js"
+import { claimAll } from "./fixtures/job-runs.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 
 const bossOnly = `return event.from === "boss@example.com" ? { wake: true, brief: "The boss wrote" } : { wake: false }`
@@ -67,7 +73,8 @@ describe("Automation event handlers", () => {
         screenEvent("e1", { payload: { from: "news@example.com" }, conditions: ["Matters."] }),
         screenEvent("e2", { payload: { from: "boss@example.com" }, conditions: ["Matters."] })
       ],
-      passThrough: []
+      passThrough: [],
+      overflow: "screened"
     }
     expect(await screen(input, completion)).toEqual({
       screen: {
@@ -84,7 +91,8 @@ describe("Automation event handlers", () => {
             }
           }
         ],
-        passed: ["e2"]
+        passed: ["e2"],
+        overflow: "screened"
       },
       briefs: [{ key: "e2", text: "The boss wrote" }],
       screenedCount: 2,
@@ -112,7 +120,8 @@ describe("Automation event handlers", () => {
         screenEvent("e1", { payload: { subject: "urgent: server down" } }),
         screenEvent("e2", { payload: { subject: "urgent: server down" } })
       ],
-      passThrough: ["wiki.unknown:x"]
+      passThrough: ["wiki.unknown:x"],
+      overflow: "unchecked"
     }
     expect(await screen(input, completion)).toEqual({
       screen: undefined,
@@ -148,7 +157,8 @@ describe("Automation event handlers", () => {
           }),
           screenEvent("e-any", { prompt: "no condition" })
         ],
-        passThrough: ["wiki.unknown:x"]
+        passThrough: ["wiki.unknown:x"],
+        overflow: "unchecked"
       },
       completion,
       "events",
@@ -169,7 +179,8 @@ describe("Automation event handlers", () => {
             }
           }
         ],
-        passed: ["e-keep", "e-any", "wiki.unknown:x"]
+        passed: ["e-keep", "e-any", "wiki.unknown:x"],
+        overflow: "unchecked"
       },
       briefs: [],
       screenedCount: 3,
@@ -202,7 +213,8 @@ describe("Automation event handlers", () => {
           screenEvent("e-skip", { prompt: "skip this newsletter", conditions: ["Matters."] }),
           screenEvent("e-fb", { prompt: "fallback event", conditions: ["Matters."] })
         ],
-        passThrough: []
+        passThrough: [],
+        overflow: "unchecked"
       },
       completion
     )
@@ -216,7 +228,8 @@ describe("Automation event handlers", () => {
         handler: undefined,
         sessionId: null,
         events: [screenEvent("e1", { conditions: ["Matters."] })],
-        passThrough: []
+        passThrough: [],
+        overflow: "unchecked"
       },
       failing("Helper unavailable")
     )
@@ -247,7 +260,8 @@ describe("Automation event handlers", () => {
         handler: undefined,
         sessionId: null,
         events: [screenEvent("injected", { prompt, conditions })],
-        passThrough: []
+        passThrough: [],
+        overflow: "unchecked"
       },
       answering(() => ({ answer: false }), calls)
     )
@@ -273,7 +287,8 @@ describe("Automation event handlers", () => {
         handler: undefined,
         sessionId: null,
         events: [screenEvent("same", { conditions: ["This matters to me."] })],
-        passThrough: []
+        passThrough: [],
+        overflow: "unchecked"
       }),
       kv: undefined,
       completion: answering(({ user }) => ({ answer: user.includes("I handle payroll.") }), calls),
@@ -301,7 +316,8 @@ describe("Automation event handlers", () => {
         handler: undefined,
         sessionId: null,
         events: [screenEvent("same", { conditions: ["Matters."] })],
-        passThrough: []
+        passThrough: [],
+        overflow: "unchecked"
       }),
       {
         run: (input) => {
@@ -345,7 +361,8 @@ describe("Automation event handlers", () => {
         handler: { code, revision: 1 },
         sessionId: null,
         events: [screenEvent("failed")],
-        passThrough: []
+        passThrough: [],
+        overflow: "unchecked"
       },
       completion,
       "check_in"
@@ -420,7 +437,8 @@ describe("Automation event handlers", () => {
             conditions: undefined
           }
         ],
-        passThrough: []
+        passThrough: [],
+        overflow: "screened"
       },
       cleared: undefined,
       after: undefined
@@ -507,7 +525,8 @@ it("quotes decider evidence as one untrusted value and drops notes from rejected
           conditions: ["Matters."]
         })
       ],
-      passThrough: []
+      passThrough: [],
+      overflow: "unchecked"
     },
     completion
   )
@@ -524,7 +543,13 @@ it("keeps Check-in closed on a handler storage failure", async () => {
     message: "handler lookup failed"
   })
   const handlers = {
-    ...handlersFor({ handler: undefined, sessionId: null, events: [], passThrough: [] }),
+    ...handlersFor({
+      handler: undefined,
+      sessionId: null,
+      events: [],
+      passThrough: [],
+      overflow: "unchecked"
+    }),
     screenInput: () => Effect.fail(failure)
   }
   const run = (handler: "events" | "check_in") =>
@@ -532,4 +557,67 @@ it("keeps Check-in closed on a handler storage failure", async () => {
   await expect(run("check_in")).rejects.toThrow("handler lookup failed")
   await expect(run("events")).resolves.toBeUndefined()
   expect(calls).toEqual([])
+})
+
+it("screens every retained event when an ordinary Automation has its own handler", async () => {
+  const outcome = await withTempDatabase(
+    Effect.gen(function* () {
+      const catalog = yield* AutomationCatalog
+      const handlers = yield* AutomationEventHandlers
+      const triggers = yield* AutomationTriggers
+      const queue = yield* AutomationQueue
+      const automation = yield* catalog.create(
+        newAutomation({
+          history: "fresh",
+          name: "Capture watch",
+          prompt: "Tell me about new captures",
+          triggers: [eventTrigger(AUTOMATION_EVENT_TYPE.capture_arrived)],
+          idempotency_key: "8d2e4f6a-1b3c-4d5e-9f7a-2c4e6a8b0d13"
+        }),
+        "owner"
+      )
+      yield* handlers.set({
+        automationId: AutomationId.make(automation.task_id),
+        code: "return { wake: false }",
+        now: 1_000
+      })
+      yield* triggers.publishSourceEvents({
+        eventType: AUTOMATION_EVENT_TYPE.capture_arrived,
+        source: "capture-overflow",
+        cursor: "1",
+        events: Array.from({ length: KEPT_EVENTS + 1 }, (_, index) => ({
+          eventType: AUTOMATION_EVENT_TYPE.capture_arrived,
+          eventKey: `capture-${index}`,
+          producedBy: null,
+          chainDepth: 0,
+          context: { title: `Capture ${index}` }
+        }))
+      })
+      const lease = (yield* claimAll("capture-overflow")).find(
+        ({ payload }) => payload.occurrence === "event"
+      )
+      if (lease === undefined) return yield* Effect.die("Missing the event lease")
+      const result = yield* storedScreen(failing("Helper offline"), lease)
+      if (result?.screen === undefined) return yield* Effect.die("Missing the screen")
+      const recorded = yield* queue.recordEventScreen({
+        lease,
+        screen: result.screen,
+        now: lease.leasedAt + 1
+      })
+      return {
+        screened: result.screenedCount,
+        skipped: result.screen.skipped.length,
+        passed: result.screen.passed,
+        overflow: result.screen.overflow,
+        outcome: recorded.kind
+      }
+    })
+  )
+  expect(outcome).toEqual({
+    screened: KEPT_EVENTS + 1,
+    skipped: KEPT_EVENTS + 1,
+    passed: [],
+    overflow: "screened",
+    outcome: "skip"
+  })
 })

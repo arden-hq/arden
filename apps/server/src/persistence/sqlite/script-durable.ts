@@ -21,6 +21,16 @@ import {
   type ScriptWaitState
 } from "../scripts/durable.js"
 import { PROCESS_EXITED_TOPIC, PROCESS_EXIT_RETENTION_MS } from "../terminals/store.js"
+import {
+  mayReadScriptEvent,
+  NO_EVENT_REACH,
+  OWNER_EVENT_ACCESS,
+  SCRIPT_EVENT_ACCESS,
+  ScriptEventAccessSchema,
+  ScriptEventReachSchema,
+  type ScriptEventAccess,
+  type ScriptEventReach
+} from "../scripts/event-access.js"
 import type { PersistenceDeps } from "./deps.js"
 import { decodeJson } from "./json.js"
 import { liveToolStatusList } from "./status-sets.js"
@@ -46,6 +56,8 @@ interface WaitRow {
   readonly event_filter_json: string | null
   readonly status: string
   readonly result_json: string | null
+  readonly reach_json: string | null
+  readonly event_access_json: string | null
 }
 
 const durabilityError =
@@ -144,45 +156,67 @@ const requireSegment = Effect.fn("ScriptDurability.requireSegment")(function* (
 
 const settle = Effect.fn("ScriptDurability.settle")(function* (
   sql: SqlClient.SqlClient,
-  waitIdValue: string,
-  result: ScriptWaitResult,
-  now: number
+  input: {
+    readonly waitId: string
+    readonly result: ScriptWaitResult
+    readonly access: ScriptEventAccess | undefined
+    readonly now: number
+  }
 ) {
   const rows = yield* sql<{ readonly wait_id: string }>`UPDATE script_waits
-    SET status = 'settled', result_json = ${JSON.stringify(result)}, settled_at = ${iso(now)}
-    WHERE wait_id = ${waitIdValue} AND status = 'waiting'
+    SET status = 'settled', result_json = ${JSON.stringify(input.result)},
+      event_access_json = ${input.access === undefined ? null : JSON.stringify(input.access)},
+      settled_at = ${iso(input.now)}
+    WHERE wait_id = ${input.waitId} AND status = 'waiting'
     RETURNING wait_id`
   return rows.length > 0
 })
 
+const exitTerminalId = (
+  topic: string,
+  match: Readonly<Record<string, Schema.Json>>
+): number | undefined => {
+  const terminalId = match["terminal_id"]
+  return topic === PROCESS_EXITED_TOPIC && typeof terminalId === "number" ? terminalId : undefined
+}
+
 const firstMatchingEvent = Effect.fn("ScriptDurability.firstMatchingEvent")(function* (
   sql: SqlClient.SqlClient,
-  topic: string,
-  after: number,
-  through: string,
-  match: Readonly<Record<string, Schema.Json>>,
-  sessionId: string
+  wait: {
+    readonly topic: string
+    readonly after: number
+    readonly through: string
+    readonly match: Readonly<Record<string, Schema.Json>>
+    readonly sessionId: string
+    readonly reach: ScriptEventReach
+  }
 ) {
-  const terminalId = match["terminal_id"]
+  const { topic, match } = wait
   const scope =
-    topic === PROCESS_EXITED_TOPIC ? sql`session_id = ${sessionId}` : sql`session_id IS NULL`
-  const exactExit = topic === PROCESS_EXITED_TOPIC && typeof terminalId === "number"
-  const selector = exactExit
-    ? sql`AND json_extract(payload_json, '$.terminal_id') = ${terminalId}`
-    : sql``
-  let cursor = exactExit ? 0 : after
+    topic === PROCESS_EXITED_TOPIC ? sql`session_id = ${wait.sessionId}` : sql`session_id IS NULL`
+  const terminalId = exitTerminalId(topic, match)
+  const selector =
+    terminalId === undefined
+      ? sql``
+      : sql`AND json_extract(payload_json, '$.terminal_id') = ${terminalId}`
+  let cursor = terminalId === undefined ? wait.after : 0
   while (true) {
     const rows = yield* sql<{
       readonly seq: number
       readonly payload_json: string
       readonly created_at: string
-    }>`SELECT seq, payload_json, created_at FROM script_events
-      WHERE ${scope} AND topic = ${topic} AND seq > ${cursor} AND created_at <= ${through}
+      readonly session_id: string | null
+      readonly access_json: string | null
+    }>`SELECT seq, payload_json, created_at, session_id, access_json FROM script_events
+      WHERE ${scope} AND topic = ${topic} AND seq > ${cursor} AND created_at <= ${wait.through}
         ${selector}
       ORDER BY seq LIMIT ${EVENT_SCAN_LIMIT}`
     for (const row of rows) {
+      const access = yield* storedAccess(row)
+      if (!mayReadScriptEvent(wait.reach, wait.sessionId, access)) continue
       const payload = yield* decodeJson(JsonObject, row.payload_json)
-      if (matchesFilter(payload, match)) return { seq: row.seq, topic, at: row.created_at, payload }
+      if (matchesFilter(payload, match))
+        return { event: { seq: row.seq, topic, at: row.created_at, payload }, access }
     }
     const last = rows.at(-1)
     if (last === undefined || rows.length < EVENT_SCAN_LIMIT) return undefined
@@ -190,20 +224,29 @@ const firstMatchingEvent = Effect.fn("ScriptDurability.firstMatchingEvent")(func
   }
 })
 
+const storedAccess = (row: {
+  readonly session_id: string | null
+  readonly access_json: string | null
+}) => {
+  if (row.session_id !== null)
+    return Effect.succeed<ScriptEventAccess>({
+      kind: SCRIPT_EVENT_ACCESS.session,
+      session_id: row.session_id
+    })
+  return row.access_json === null
+    ? Effect.succeed(OWNER_EVENT_ACCESS)
+    : decodeJson(ScriptEventAccessSchema, row.access_json)
+}
+
 const resolveWait = Effect.fn("ScriptDurability.resolveWait")(function* (
   sql: SqlClient.SqlClient,
   row: WaitRow,
   now: number
 ) {
-  if (row.status === SCRIPT_WAIT_STATE.settled && row.result_json !== null)
-    return {
-      kind: "settled",
-      result: yield* decodeJson(ScriptWaitResultSchema, row.result_json)
-    } as const
   if (row.kind === SCRIPT_WAIT_KIND.sleep) {
     if (row.wake_at_ms === null || row.wake_at_ms > now) return { kind: "waiting" } as const
     const result: ScriptWaitResult = { kind: "woke", at: row.wake_at_ms }
-    return (yield* settle(sql, row.wait_id, result, now))
+    return (yield* settle(sql, { waitId: row.wait_id, result, access: undefined, now }))
       ? ({ kind: "settled", result } as const)
       : ({ kind: "waiting" } as const)
   }
@@ -214,24 +257,29 @@ const resolveWait = Effect.fn("ScriptDurability.resolveWait")(function* (
     SELECT event_cursor, session_id FROM script_segments
     WHERE script_ref = ${row.script_ref} AND segment = ${row.segment}`
   if (segment === undefined) return yield* refuse("The waiting script has no segment", "storage")
-  const event = yield* firstMatchingEvent(
-    sql,
-    row.event_topic,
-    segment.event_cursor,
-    iso(Math.min(now, row.wake_at_ms ?? now)),
-    filter.match,
-    segment.session_id
-  )
-  if (event !== undefined) {
-    const result: ScriptWaitResult = { kind: "event", event }
-    if (!(yield* settle(sql, row.wait_id, result, now))) return { kind: "waiting" } as const
-    yield* sql`UPDATE script_segments SET event_cursor = MAX(event_cursor, ${event.seq})
-      WHERE script_ref = ${row.script_ref} AND segment = ${row.segment}`
+  const found = yield* firstMatchingEvent(sql, {
+    topic: row.event_topic,
+    after: segment.event_cursor,
+    through: iso(Math.min(now, row.wake_at_ms ?? now)),
+    match: filter.match,
+    sessionId: segment.session_id,
+    reach:
+      row.reach_json === null
+        ? NO_EVENT_REACH
+        : yield* decodeJson(ScriptEventReachSchema, row.reach_json)
+  })
+  if (found !== undefined) {
+    const result: ScriptWaitResult = { kind: "event", event: found.event }
+    if (!(yield* settle(sql, { waitId: row.wait_id, result, access: found.access, now })))
+      return { kind: "waiting" } as const
+    if (exitTerminalId(row.event_topic, filter.match) === undefined)
+      yield* sql`UPDATE script_segments SET event_cursor = MAX(event_cursor, ${found.event.seq})
+        WHERE script_ref = ${row.script_ref} AND segment = ${row.segment}`
     return { kind: "settled", result } as const
   }
   if (row.wake_at_ms === null || row.wake_at_ms > now) return { kind: "waiting" } as const
   const result: ScriptWaitResult = { kind: "timeout", at: row.wake_at_ms }
-  return (yield* settle(sql, row.wait_id, result, now))
+  return (yield* settle(sql, { waitId: row.wait_id, result, access: undefined, now }))
     ? ({ kind: "settled", result } as const)
     : ({ kind: "waiting" } as const)
 })
@@ -247,7 +295,29 @@ const sameWait = (row: WaitRow, spec: ScriptWaitSpec): boolean =>
 const filterJson = (filter: ScriptEventFilter): string => canonicalJson({ match: filter.match })
 
 const waitColumns = (sql: SqlClient.SqlClient) =>
-  sql`wait_id, script_ref, segment, kind, wake_at_ms, event_topic, event_filter_json, status, result_json`
+  sql`wait_id, script_ref, segment, kind, wake_at_ms, event_topic, event_filter_json, status,
+    result_json, reach_json, event_access_json`
+
+const readableSettlement = Effect.fn("ScriptDurability.readableSettlement")(function* (
+  row: WaitRow,
+  input: { readonly sessionId: string; readonly reach: ScriptEventReach },
+  result: ScriptWaitResult
+) {
+  if (result.kind !== "event") return
+  const readable =
+    row.event_access_json === null
+      ? row.event_topic === PROCESS_EXITED_TOPIC && result.event.topic === PROCESS_EXITED_TOPIC
+      : mayReadScriptEvent(
+          input.reach,
+          input.sessionId,
+          yield* decodeJson(ScriptEventAccessSchema, row.event_access_json)
+        )
+  if (!readable)
+    return yield* refuse(
+      "This script can no longer read the event that settled its wait",
+      "conflict"
+    )
+})
 
 export const makeScriptDurability = ({
   writer
@@ -267,22 +337,29 @@ export const makeScriptDurability = ({
           return yield* refuse(
             `The script now waits for something else at step ${input.seq}, so it cannot resume from its record`
           )
-        if (existing === undefined) {
-          const spec = input.spec
+        const spec = input.spec
+        const reach = JSON.stringify(input.reach)
+        if (existing === undefined)
           yield* spec.kind === SCRIPT_WAIT_KIND.sleep
             ? sql`INSERT INTO script_waits (wait_id, script_ref, segment, wait_seq, kind,
                 wake_at_ms, status, created_at)
               VALUES (${id}, ${input.ref}, ${input.segment}, ${input.seq}, 'sleep',
                 ${spec.wakeAtMs}, 'waiting', ${iso(input.now)})`
             : sql`INSERT INTO script_waits (wait_id, script_ref, segment, wait_seq, kind,
-                wake_at_ms, event_topic, event_filter_json, status, created_at)
+                wake_at_ms, event_topic, event_filter_json, status, created_at, reach_json)
               VALUES (${id}, ${input.ref}, ${input.segment}, ${input.seq}, 'event',
                 ${spec.timeoutAtMs ?? null}, ${spec.filter.topic}, ${filterJson(spec.filter)},
-                'waiting', ${iso(input.now)})`
-        }
+                'waiting', ${iso(input.now)}, ${reach})`
+        else if (spec.kind === SCRIPT_WAIT_KIND.event)
+          yield* sql`UPDATE script_waits SET reach_json = ${reach} WHERE wait_id = ${id}`
         const [row] = yield* sql<WaitRow>`SELECT ${waitColumns(sql)}
           FROM script_waits WHERE wait_id = ${id}`
         if (row === undefined) return yield* refuse("The wait was not stored", "storage")
+        if (row.status === SCRIPT_WAIT_STATE.settled && row.result_json !== null) {
+          const result = yield* decodeJson(ScriptWaitResultSchema, row.result_json)
+          yield* readableSettlement(row, input, result)
+          return { kind: "settled", result } as const
+        }
         return yield* resolveWait(sql, row, input.now)
       }),
       "Could not record the script's wait"
@@ -386,6 +463,42 @@ export const makeScriptDurability = ({
         }),
         "Could not record the script's clock read"
       ),
+    step: (input) =>
+      transact(
+        Effect.gen(function* () {
+          yield* requireSegment(sql, input, input.segment, input.now)
+          const [row] = yield* sql<{ readonly op: string; readonly result_json: string }>`
+            SELECT op, result_json FROM script_context_ops
+            WHERE script_ref = ${input.ref} AND segment = ${input.segment} AND seq = ${input.seq}`
+          if (row === undefined) return { kind: "absent" } as const
+          if (row.op !== input.op)
+            return yield* refuse(
+              `The script now calls ${input.op} instead of ${row.op} at step ${input.seq}, so it cannot resume from its record`
+            )
+          return {
+            kind: "recorded",
+            result: yield* decodeJson(Schema.Json, row.result_json)
+          } as const
+        }),
+        "Could not read the script's recorded step"
+      ),
+    recordStep: (input) =>
+      transact(
+        Effect.gen(function* () {
+          yield* requireSegment(sql, input, input.segment, input.now)
+          yield* sql`INSERT INTO script_context_ops (script_ref, segment, seq, op, result_json, created_at)
+            VALUES (${input.ref}, ${input.segment}, ${input.seq}, ${input.op},
+              ${JSON.stringify(input.result)}, ${iso(input.now)})
+            ON CONFLICT(script_ref, segment, seq) DO NOTHING`
+          const [row] = yield* sql<{ readonly op: string; readonly result_json: string }>`
+            SELECT op, result_json FROM script_context_ops
+            WHERE script_ref = ${input.ref} AND segment = ${input.segment} AND seq = ${input.seq}`
+          if (row === undefined || row.op !== input.op)
+            return yield* refuse("The script's step was not stored", "storage")
+          return yield* decodeJson(Schema.Json, row.result_json)
+        }),
+        "Could not record the script's step"
+      ),
     wait,
     rollOver: (input) =>
       transact(
@@ -416,6 +529,8 @@ export const makeScriptDurability = ({
           yield* sql`DELETE FROM script_segments
             WHERE script_ref = ${input.ref} AND segment < ${input.segment}`
           yield* sql`DELETE FROM script_clock_reads
+            WHERE script_ref = ${input.ref} AND segment = ${input.segment}`
+          yield* sql`DELETE FROM script_context_ops
             WHERE script_ref = ${input.ref} AND segment = ${input.segment}`
           yield* sql`DELETE FROM script_waits
             WHERE script_ref = ${input.ref} AND segment = ${input.segment}`
@@ -468,17 +583,20 @@ export const publishScriptEventInTransaction = (
     readonly topic: string
     readonly payload: Readonly<Record<string, Schema.Json>>
     readonly now: number
-    readonly sessionId?: string
+    readonly access: ScriptEventAccess
   }
-): Effect.Effect<number | undefined, SqlError.SqlError> =>
-  sql<{
+): Effect.Effect<number | undefined, SqlError.SqlError> => {
+  const sessionId =
+    input.access.kind === SCRIPT_EVENT_ACCESS.session ? input.access.session_id : null
+  return sql<{
     readonly seq: number
-  }>`INSERT INTO script_events (topic, payload_json, created_at, session_id)
-    SELECT ${input.topic}, ${JSON.stringify(input.payload)}, ${iso(input.now)},
-      ${input.sessionId ?? null}
-    WHERE ${input.sessionId ?? null} IS NOT NULL
+  }>`INSERT INTO script_events (topic, payload_json, created_at, session_id, access_json)
+    SELECT ${input.topic}, ${JSON.stringify(input.payload)}, ${iso(input.now)}, ${sessionId},
+      ${sessionId === null ? JSON.stringify(input.access) : null}
+    WHERE ${sessionId} IS NOT NULL
       OR EXISTS (SELECT 1 FROM script_segments WHERE status = 'active')
     RETURNING seq`.pipe(Effect.map((rows) => rows[0]?.seq))
+}
 
 const commitScratchInTransaction = Effect.fn("ScriptDurability.commitScratch")(function* (
   sql: SqlClient.SqlClient,

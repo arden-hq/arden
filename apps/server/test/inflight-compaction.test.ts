@@ -233,10 +233,10 @@ describe("in-flight compaction", () => {
     await scenario(({ sessionId, gated, diagnostics, automatic }) =>
       Effect.gen(function* () {
         const before = yield* generationOf(sessionId)
-        expect(yield* automatic(SOFT)).toMatchObject({ mode: "idle" })
+        expect(yield* automatic(SOFT)).toMatchObject({ mode: "none" })
         yield* settle()
         expect(gated.requests).toHaveLength(1)
-        expect(yield* automatic(SOFT)).toMatchObject({ mode: "idle" })
+        expect(yield* automatic(SOFT)).toMatchObject({ mode: "none" })
         expect(gated.requests).toHaveLength(1)
 
         yield* appendMessages(sessionId, [
@@ -274,7 +274,7 @@ describe("in-flight compaction", () => {
         expect(
           diagnostics.map((event) => [event["code"], event["outcome"], event["mode"]])
         ).toEqual([
-          ["context.compaction", "launched", "idle"],
+          ["context.compaction", "launched", "none"],
           ["context.compaction", "swapped", "async_inflight"]
         ])
       })
@@ -291,7 +291,7 @@ describe("in-flight compaction", () => {
           WHERE session_id = ${sessionId}`
         gated.open()
         yield* settle()
-        expect(yield* automatic(SOFT)).toMatchObject({ mode: "idle" })
+        expect(yield* automatic(SOFT)).toMatchObject({ mode: "none" })
         expect(yield* transcriptIds(sessionId)).toEqual(
           history.map((message) => message.message_id)
         )
@@ -336,7 +336,7 @@ describe("in-flight compaction", () => {
           yield* settle()
           const result = yield* automatic(SOFT)
           expect(result).toMatchObject({ mode: "async_inflight" })
-          if (result.mode === "idle") throw new Error("expected the rebased commit")
+          if (result.mode === "none") throw new Error("expected the rebased commit")
           expect(result.messages.at(-1)?.message_id).toBe("commit-race")
           expect(gated.requests).toHaveLength(1)
         }),
@@ -352,7 +352,7 @@ describe("in-flight compaction", () => {
         yield* settle()
         controller.abort()
         expect(yield* automatic(HARD, { signal: controller.signal })).toMatchObject({
-          mode: "idle"
+          mode: "none"
         })
         expect(gated.requests[0]?.signal?.aborted).toBe(true)
         expect(yield* transcriptIds(sessionId)).toEqual(
@@ -372,7 +372,7 @@ describe("in-flight compaction", () => {
         const requiredMessageIds = ["runtime-arrival"]
         expect(
           yield* automatic(HARD, { signal: new AbortController().signal, requiredMessageIds })
-        ).toMatchObject({ mode: "idle" })
+        ).toMatchObject({ mode: "none" })
         expect(gated.requests).toHaveLength(0)
         yield* appendMessages(sessionId, [text("runtime-arrival", "user", "Do not lose me")])
         const cacheOptions = { cacheTtl: CACHE_TTL.long, cacheScope: sessionId }
@@ -389,7 +389,7 @@ describe("in-flight compaction", () => {
         expect(gated.requests).toMatchObject([cacheOptions])
         gated.open()
         const results = yield* Effect.promise(() => requests)
-        expect(results.map((result) => result.mode)).toEqual(["sync_blocking", "idle"])
+        expect(results.map((result) => result.mode)).toEqual(["sync_blocking", "none"])
       })
     )
   })
@@ -472,7 +472,7 @@ describe("in-flight compaction", () => {
         const serialized = JSON.stringify(gated.requests[1]?.messages)
         expect(serialized).not.toContain("EXCLUDE-TOMBSTONE")
         expect(serialized).not.toContain(String(original.content).slice(0, 120))
-        if (result.mode === "idle") throw new Error("expected compaction")
+        if (result.mode === "none") throw new Error("expected compaction")
         expect(result.messages.map((message) => message.message_id)).toContain(
           "context-vm:late-collapse"
         )
