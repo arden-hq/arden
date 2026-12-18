@@ -188,7 +188,7 @@ it("allows reading an interactive command's saved output in the same run", async
         { input: "closed" }
       )
     })
-    terminals.detach(id)
+    await terminals.detach(id)
     await terminals.wait(id, { ms: 5000, signal: new AbortController().signal })
     const read = terminals.read(id)
     expect(read?.exit).toEqual({ kind: "code", code: 0 })

@@ -50,7 +50,7 @@ export const TOOL_META: Record<string, ToolMeta> = {
   file_search_text: { verb: "Searched code", icon: "search" },
   bash: { verb: "Ran", icon: "terminal" },
   exec_command: { verb: "Ran", icon: "terminal" },
-  write_stdin: { verb: "Checked a running command", icon: "terminal" },
+  write_stdin: { verb: "Sent input to a running command", icon: "terminal" },
   code_mode: { verb: "Ran code", icon: "terminal" },
   script_save: { verb: "Saved a script", icon: "file-plus" },
   script_search: { verb: "Searched scripts", icon: "search" },

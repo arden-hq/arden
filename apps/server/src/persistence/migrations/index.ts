@@ -70,6 +70,7 @@ import { contextVm } from "./0242_context_vm.js"
 import { retireToolDiscoveryCompat } from "./0243_retire_tool_discovery_compat.js"
 import { durableWaits } from "./0244_durable_waits.js"
 import { scriptReplayOwnership } from "./0245_script_replay_ownership.js"
+import { terminalNotices } from "./0246_terminal_notices.js"
 import { permissionRuleOrigins } from "./0235_permission_rule_origins.js"
 
 export const FOREIGN_KEY_CHECK = {
@@ -164,7 +165,8 @@ export const migrations: ReadonlyArray<Migration> = [
   contextVm,
   retireToolDiscoveryCompat,
   durableWaits,
-  scriptReplayOwnership
+  scriptReplayOwnership,
+  terminalNotices
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

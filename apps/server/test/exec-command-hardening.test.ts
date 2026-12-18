@@ -18,8 +18,9 @@ import { RunQueries } from "../src/persistence/runs/queries.js"
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { dataRootLayer } from "../src/runtime/data-root.js"
+import { spawnLiveProcess } from "../src/terminals/live-process.js"
 import { TerminalSessions } from "../src/terminals/service.js"
-import type { TerminalInfo, TerminalStore } from "../src/terminals/store.js"
+import { makeTerminalStore, type TerminalInfo, type TerminalStore } from "../src/terminals/store.js"
 import { makeApprovalGate } from "../src/tools/approval-gate.js"
 import { projectCommandEntry } from "../src/tools/command-input.js"
 import { shellTools } from "../src/tools/exec-command.js"
@@ -119,6 +120,82 @@ it("projects command inputs by capability and rejects ambiguous read and execute
   expect((await validate({})).issues).toBeDefined()
   expect((await validate({ ...read, cmd: "true" })).issues).toBeDefined()
   expect((await validate({ ...read, tty: true })).issues).toBeDefined()
+})
+
+it("bounds every command wait at 240 seconds, under the 5-minute prompt-cache lifetime", async () => {
+  const { execCommand, writeStdin } = await buildShellTools({
+    dataDir: tmpdir(),
+    terminals: partialService<TerminalStore>("TerminalStore", { subscribe: () => () => undefined })
+  })
+  const exec = execCommand.definition.parameters["~standard"].validate
+  const stdin = writeStdin.definition.parameters["~standard"].validate
+  expect((await exec({ cmd: "true", yield_time_ms: 240_000 })).issues).toBeUndefined()
+  expect((await exec({ cmd: "true", yield_time_ms: 240_001 })).issues).toBeDefined()
+  expect((await stdin({ session_id: 1, chars: "y", yield_time_ms: 240_001 })).issues).toBeDefined()
+  expect((await stdin({ session_id: 1 })).issues).toBeDefined()
+  expect((await stdin({ session_id: 1, chars: "" })).issues).toBeDefined()
+  const entry = projectCommandEntry(
+    execCommand.entry(toolParametersJsonSchema),
+    new Set(["exec_command"])
+  )
+  expect(entry.description).toContain("waits for exit for up to 4 minutes")
+})
+
+describe("write_stdin types into a running command and never polls", () => {
+  it("types real input, stops the command with Ctrl-C, and refuses an empty poll", async () => {
+    const dataDir = await realpath(await mkdtemp(path.join(tmpdir(), "arden-stdin-live-")))
+    const terminals = makeTerminalStore()
+    try {
+      const { writeStdin } = await buildShellTools({ dataDir, terminals })
+      const toolset = createToolset([writeStdin], {
+        toJsonSchema: () => ({ type: "object" })
+      })(serverRunContext({ approvalMode: "allow" }))
+      const { id } = terminals.start({
+        sessionId: "session-fixture",
+        runId: "run-fixture",
+        toolCallId: "exec-cat",
+        command: "cat",
+        cwd: dataDir,
+        access: "sandbox",
+        approvalMode: "allow",
+        process: spawnLiveProcess(
+          { executable: "/bin/cat", args: [], cwd: dataDir, env: {} },
+          { input: "pipe" }
+        )
+      })
+      await terminals.detach(id)
+      const call = (toolCallId: string, args: Readonly<Record<string, unknown>>) =>
+        toolset.execute({ toolCallId, name: "write_stdin", args })
+
+      await expect(call("call-poll", { session_id: id, chars: "" })).resolves.toMatchObject({
+        is_error: true,
+        preview: "Invalid tool arguments"
+      })
+      const typed = await call("call-type", {
+        session_id: id,
+        chars: "hello from stdin\n",
+        yield_time_ms: 1_000
+      })
+      expect(typed.content).toMatch(
+        new RegExp(
+          `^Process running with session ID ${id}\\.\\nOutput:\\n(hello from stdin\\r?\\n)+$`
+        )
+      )
+      const blank = await call("call-blank", { session_id: id, chars: " \n", yield_time_ms: 250 })
+      expect(blank.is_error).toBe(false)
+      expect(blank.content).toContain("\nOutput:\n \n")
+      const stopped = await call("call-stop", {
+        session_id: id,
+        chars: "\u0003",
+        yield_time_ms: 5_000
+      })
+      expect(stopped.content).toMatch(new RegExp(`^Process ${id} (was stopped|exited with code)`))
+      expect(terminals.get(id)?.exit).toBeDefined()
+    } finally {
+      await terminals.dispose()
+      await rm(dataDir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe("exec_command approval-gate to execute rescan", () => {

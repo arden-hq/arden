@@ -2,15 +2,13 @@ import { RUN_LIST_FILTER, RUN_PAGE, runDecoders, runRoutes } from "@arden-hq/pro
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { DatabaseSync } from "node:sqlite"
+import { Schema } from "effect"
 import { afterEach, describe, expect, it } from "vitest"
 
-import { startServer } from "../src/index.js"
+import { startServer, type ServerHandle } from "../src/index.js"
 import type { ModelHost } from "../src/models/host.js"
-import {
-  acknowledgeTerminalNotice,
-  enqueueTerminalNotice,
-  terminalsFile
-} from "../src/terminals/restart-notices.js"
+import { newChat } from "./fixtures/new-chat.js"
 
 const MODEL = "fixture/gpt-test"
 const modelHost: ModelHost = {
@@ -39,19 +37,22 @@ afterEach(async () => {
 })
 
 describe("RunRoutes.list idle with background terminals", () => {
-  it("reports idle=false while a background terminal exit notice is pending delivery", async () => {
+  it("reports idle=false while a stored command exit notice is pending delivery", async () => {
     const folder = await mkdtemp(join(tmpdir(), "arden-run-idle-"))
     cleanups.push(() => rm(folder, { recursive: true, force: true }))
-    const server = await startServer({
-      port: 0,
-      databasePath: join(folder, "arden.db"),
-      sharedSkillRoots: [],
-      memory: false,
-      modelHost
-    })
-    cleanups.push(() => server.stop({ reason: "quit", budgetMs: 5_500 }))
-
-    const readIdle = async (): Promise<boolean> => {
+    const databasePath = join(folder, "arden.db")
+    const open = async () => {
+      const server = await startServer({
+        port: 0,
+        databasePath,
+        sharedSkillRoots: [],
+        memory: false,
+        modelHost
+      })
+      cleanups.push(() => server.stop({ reason: "quit", budgetMs: 5_500 }))
+      return server
+    }
+    const readIdle = async (server: ServerHandle): Promise<boolean> => {
       const response = await server.fetch(
         runRoutes.list({
           filter: { kind: RUN_LIST_FILTER.all },
@@ -64,22 +65,30 @@ describe("RunRoutes.list idle with background terminals", () => {
       return runDecoders.list(await response.json()).idle
     }
 
-    expect(await readIdle()).toBe(true)
-
-    const file = terminalsFile(folder)
-    enqueueTerminalNotice(file, {
-      sessionId: "session-1",
-      toolCallId: "call-1",
-      id: 1,
-      command: "npm test",
-      approvalMode: "allow",
-      clientId: "terminal-exit:call-1",
-      content: "The command you left running exited with code 0",
-      outcome: "completed"
+    const first = await open()
+    expect(await readIdle(first)).toBe(true)
+    const created = await first.fetch("/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(newChat())
     })
-    expect(await readIdle()).toBe(false)
+    const { session_id: sessionId } = Schema.decodeUnknownSync(
+      Schema.Struct({ session_id: Schema.String })
+    )(await created.json())
+    await first.stop({ reason: "quit", budgetMs: 5_500 })
 
-    acknowledgeTerminalNotice(file, "session-1", "terminal-exit:call-1")
-    expect(await readIdle()).toBe(true)
+    const at = new Date().toISOString()
+    {
+      using sql = new DatabaseSync(databasePath)
+      sql
+        .prepare(
+          `INSERT INTO terminal_notices (session_id, client_id, tool_call_id, terminal_id, command, approval_mode,
+            state, outcome, content, due_at_ms, started_at, updated_at)
+          VALUES (?, 'completion-1', 'call-1', 1, 'npm test', 'allow', 'pending', 'completed',
+            'The command you left running exited with code 0', ?, ?, ?)`
+        )
+        .run(sessionId, Date.now() + 3_600_000, at, at)
+    }
+    expect(await readIdle(await open())).toBe(false)
   })
 })

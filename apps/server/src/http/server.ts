@@ -76,17 +76,14 @@ import { Diagnostics } from "../runtime/diagnostics.js"
 import { BackfillStore } from "../persistence/backfills/store.js"
 import { EventLoopMonitor } from "../runtime/event-loop-monitor.js"
 import { DataRoot, dataRootLayer, type DataRootShape } from "../runtime/data-root.js"
-import { TerminalSessions } from "../terminals/service.js"
-import { TerminalNoticesRuntime } from "../terminals/notices.js"
+import {
+  TerminalExitDeliveryRuntime,
+  terminalSessionsWithExitRecording
+} from "../terminals/exit-delivery.js"
 import { ArchivePendingRuntime } from "../chat/archive-pending-runtime.js"
 import { QueueDispatchRuntime, QueueHold } from "../chat/queue-dispatch-runtime.js"
 import { SessionForkRecovery } from "../chat/session-fork.js"
 import { FencedScriptsRuntime } from "../workflows/fenced-scripts-runtime.js"
-import {
-  takeRestartNotices,
-  acknowledgeTerminalNotice,
-  terminalsFile
-} from "../terminals/restart-notices.js"
 import type { StorageStartupError } from "../persistence/service.js"
 import type { AutomationStoreError } from "../persistence/automations/store.js"
 import type { WikiError } from "../wiki/errors.js"
@@ -185,7 +182,7 @@ const composeServer = (
     databaseName: root.databaseName
   }).pipe(Layer.provide(storage), Layer.provide(artifacts), Layer.provide(cleanup))
   const workerStatus = WorkerStatus.layer
-  const terminals = TerminalSessions.layer
+  const terminals = terminalSessionsWithExitRecording.pipe(Layer.provide(storage))
   const tools = ServerToolRegistry.layer
     .pipe(
       Layer.provide(terminals),
@@ -254,11 +251,7 @@ const composeServer = (
   const services = Layer.merge(baseServices, memory)
   const message = Layer.unwrap(
     Effect.gen(function* () {
-      const root = yield* DataRoot
       const boot = {
-        arrivals: () => takeRestartNotices(root.dir),
-        acknowledgeArrival: (arrival: { readonly sessionId: string; readonly clientId: string }) =>
-          acknowledgeTerminalNotice(terminalsFile(root.dir), arrival.sessionId, arrival.clientId),
         userFacing: config.userFacing,
         explicitMessagingEnabled:
           config.toolProfile.kind === TOOL_PROFILE.all ||
@@ -307,7 +300,7 @@ const composeServer = (
     EventLoopMonitor,
     WorkArrivalsRuntime,
     ReactionWakesRuntime,
-    TerminalNoticesRuntime,
+    TerminalExitDeliveryRuntime,
     ArchivePendingRuntime,
     QueueDispatchRuntime,
     SessionForkRecovery,

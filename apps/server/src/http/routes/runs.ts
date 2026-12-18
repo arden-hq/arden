@@ -50,8 +50,7 @@ import {
 import { LimitSettingsStore } from "../../persistence/settings/store.js"
 import { UsageStore } from "../../persistence/usage/store.js"
 import { currentMillis } from "../../runtime/clock.js"
-import { DataRoot } from "../../runtime/data-root.js"
-import { pendingTerminalNotices, terminalsFile } from "../../terminals/restart-notices.js"
+import { TerminalNoticeStore } from "../../persistence/terminals/store.js"
 import { TerminalSessions } from "../../terminals/service.js"
 import { TERMINAL_PHASE } from "../../terminals/store.js"
 import { failInternal, forbidden, type HttpReplyError, notFound } from "../errors.js"
@@ -181,16 +180,18 @@ export const runRoutes = defineRoutes(
     const modelSettings = yield* ModelStore
     const limitSettings = yield* LimitSettingsStore
     const terminals = yield* TerminalSessions
-    const root = yield* DataRoot
+    const terminalNotices = yield* TerminalNoticeStore
 
-    const hasPendingTerminalWork = (): boolean =>
+    const hasPendingTerminalWork = (): Effect.Effect<boolean> =>
       terminals
         .all()
         .some(
           (terminal) =>
             terminal.phase === TERMINAL_PHASE.detached &&
             (terminal.exit === undefined || terminals.peekExitNotice(terminal.id) !== undefined)
-        ) || pendingTerminalNotices(terminalsFile(root.dir)).length > 0
+        )
+        ? Effect.succeed(true)
+        : terminalNotices.hasPending().pipe(Effect.orElseSucceed(() => true))
 
     const contextWindows = (modelIds: ReadonlyArray<string | null>) =>
       Effect.forEach([...new Set(modelIds.filter((id) => id !== null))], (modelId) =>
@@ -242,7 +243,7 @@ export const runRoutes = defineRoutes(
           snapshot.pendingDeliveries === 0 &&
           snapshot.runningScripts === 0 &&
           !snapshot.anyActive &&
-          !hasPendingTerminalWork()
+          !(yield* hasPendingTerminalWork())
       }
     })
 
