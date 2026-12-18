@@ -8,7 +8,7 @@ import { textSelectFields } from "./text-select.js"
 import { toolRefusal } from "./tool-failure.js"
 import { defaultInt, optBool, optDesc, optInt, optStr, strField } from "./tool-kit.js"
 
-export const MAX_YIELD_INPUT_MS = 300_000
+export const MAX_YIELD_INPUT_MS = 240_000
 const MAX_COMMAND_LENGTH = 128_000
 
 export const yieldTime = (description: string): Schema.optionalKey<Schema.Int> =>
@@ -74,8 +74,8 @@ export const projectCommandEntry = (entry: ToolEntry, tools: ReadonlySet<string>
   const description = [
     entry.description,
     interactive
-      ? "If the command is still running after yield_time_ms, use write_stdin with its session ID to poll, type or stop it."
-      : "Use noninteractive commands. Input is closed and this call waits for exit for up to 5 minutes. It stops the process on timeout.",
+      ? "If the command is still running after yield_time_ms, you are told automatically when it exits. Use write_stdin with its session ID only to type input or stop it."
+      : "Use noninteractive commands. Input is closed and this call waits for exit for up to 4 minutes. It stops the process on timeout.",
     readOutput &&
       "To inspect a saved result from this run, pass only read_output with its ref and either offset and limit or grep. This starts no process.",
     tools.has("file_write") &&

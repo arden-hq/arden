@@ -20,7 +20,12 @@ const DISPOSE_GRACE_MS = 500
 
 export const TERMINAL_PHASE = { foreground: "foreground", detached: "detached" } as const
 
-export const TERMINAL_EVENT = { output: "output", state: "state", removed: "removed" } as const
+export const TERMINAL_EVENT = {
+  output: "output",
+  state: "state",
+  readExit: "read_exit",
+  removed: "removed"
+} as const
 
 const EXIT_NOTICE = { pending: "pending", done: "done" } as const
 
@@ -57,7 +62,12 @@ type TerminalEvent =
       readonly cursor: number
     }
   | { readonly type: typeof TERMINAL_EVENT.state; readonly terminal: TerminalInfo }
-  | { readonly type: typeof TERMINAL_EVENT.removed; readonly terminal: TerminalInfo }
+  | { readonly type: typeof TERMINAL_EVENT.readExit; readonly terminal: TerminalInfo }
+  | {
+      readonly type: typeof TERMINAL_EVENT.removed
+      readonly terminal: TerminalInfo
+      readonly notify: boolean
+    }
 
 type TerminalWrite = "sent" | "stdin_closed" | "exited"
 
@@ -91,7 +101,7 @@ export interface TerminalStore {
     readonly process: LiveProcess
   }) => TerminalInfo
   readonly release: (id: number) => void
-  readonly detach: (id: number) => TerminalInfo | undefined
+  readonly detach: (id: number, after?: number) => Promise<TerminalInfo | undefined>
   readonly get: (id: number) => TerminalInfo | undefined
   readonly all: () => ReadonlyArray<TerminalInfo>
   readonly list: (sessionId: string) => ReadonlyArray<TerminalInfo>
@@ -111,10 +121,16 @@ export interface TerminalStore {
   readonly dispose: () => Promise<void>
 }
 
-export const makeTerminalStore = (): TerminalStore => {
+export const makeTerminalStore = ({
+  lastId = 0,
+  beforeDetach
+}: {
+  readonly lastId?: number
+  readonly beforeDetach?: (terminal: TerminalInfo) => Promise<void>
+} = {}): TerminalStore => {
   const entries = new Map<number, Entry>()
   const listeners = new Set<(event: TerminalEvent) => void>()
-  let nextId = 1
+  let nextId = lastId + 1
 
   const emit = (event: TerminalEvent): void => {
     for (const listener of [...listeners]) listener(event)
@@ -126,7 +142,11 @@ export const makeTerminalStore = (): TerminalStore => {
   const drop = (entry: Entry): void => {
     if (!entries.delete(entry.info.id)) return
     entry.detach()
-    emit({ type: "removed", terminal: entry.info })
+    emit({
+      type: TERMINAL_EVENT.removed,
+      terminal: entry.info,
+      notify: entry.exitNotice === EXIT_NOTICE.pending
+    })
   }
   const prune = (): void => {
     const detached = [...entries.values()].filter(
@@ -146,6 +166,8 @@ export const makeTerminalStore = (): TerminalStore => {
   return {
     start: (input) => {
       const id = nextId++
+      const startedAt = currentMillis()
+      const exit = input.process.exit()
       const decoders: Record<OutputStream, StringDecoder> = {
         stdout: new StringDecoder("utf8"),
         stderr: new StringDecoder("utf8")
@@ -161,10 +183,10 @@ export const makeTerminalStore = (): TerminalStore => {
         approvalMode: input.approvalMode,
         pid: input.process.pid,
         input: input.process.input,
-        startedAt: currentMillis(),
+        startedAt,
         phase: "foreground",
-        exit: undefined,
-        endedAt: undefined
+        exit,
+        endedAt: exit === undefined ? undefined : startedAt
       }
       const stopData = input.process.onData((stream, chunk) => {
         const current = entries.get(id)
@@ -202,10 +224,12 @@ export const makeTerminalStore = (): TerminalStore => {
       if (entry.info.exit !== undefined) drop(entry)
       else entry.process.onExit(() => drop(entry))
     },
-    detach: (id) => {
+    detach: async (id, after) => {
       const entry = entries.get(id)
       if (entry === undefined) return undefined
-      entry.readCursor = entry.cursor
+      if (entry.info.phase === TERMINAL_PHASE.detached) return entry.info
+      await beforeDetach?.(entry.info)
+      entry.readCursor = after ?? entry.cursor
       update(entry, { phase: TERMINAL_PHASE.detached })
       prune()
       return entries.get(id)?.info
@@ -231,7 +255,10 @@ export const makeTerminalStore = (): TerminalStore => {
       const dropped = from - previous
       if (readerId === undefined) {
         entry.readCursor = entry.cursor
-        if (entry.info.exit !== undefined) entry.exitNotice = EXIT_NOTICE.done
+        if (entry.info.exit !== undefined && entry.exitNotice === EXIT_NOTICE.pending) {
+          entry.exitNotice = EXIT_NOTICE.done
+          emit({ type: TERMINAL_EVENT.readExit, terminal: entry.info })
+        }
       } else {
         entry.readerCursors.delete(readerId)
         entry.readerCursors.set(readerId, entry.cursor)

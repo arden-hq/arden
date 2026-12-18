@@ -16,6 +16,10 @@ import {
   PENDING_APPROVALS_TABLE
 } from "../../migrations/0205_pending_approvals.js"
 import { CHAT_RUNS_SERVICE_TIER_COLUMN } from "../../migrations/0232_model_service_tier.js"
+import {
+  TERMINAL_NOTICES_DUE_INDEX_SQL,
+  TERMINAL_NOTICES_TABLE_SQL
+} from "../../migrations/0246_terminal_notices.js"
 
 export const contextExecutionSchemaSection = {
   name: "context.execution",
@@ -37,7 +41,8 @@ export const contextExecutionSchemaSection = {
     "approval_reviews",
     "session_todos",
     "row_counts",
-    "trace_trim_due"
+    "trace_trim_due",
+    "terminal_notices"
   ],
   indexes: [
     "idx_chat_runs_session_status",
@@ -72,7 +77,8 @@ export const contextExecutionSchemaSection = {
     "idx_chat_runs_started",
     "idx_chat_runs_worker_result",
     "idx_trace_trim_due_kind_ended",
-    "idx_tool_calls_parent"
+    "idx_tool_calls_parent",
+    "idx_terminal_notices_due"
   ],
   triggers: [
     "chat_runs_delete_budget",
@@ -324,6 +330,8 @@ export const contextExecutionSchemaSection = {
       AFTER INSERT ON tool_calls WHEN new.tool_name IN ('browser_open', 'browser_snapshot', 'browser_act') BEGIN
         INSERT OR IGNORE INTO browser_procedure_candidates(run_id)
           SELECT run_id FROM chat_runs WHERE run_id = new.run_id;
-      END`
+      END`,
+    TERMINAL_NOTICES_TABLE_SQL,
+    TERMINAL_NOTICES_DUE_INDEX_SQL
   ]
 } as const satisfies OperationalSchemaSection

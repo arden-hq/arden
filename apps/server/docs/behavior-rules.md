@@ -10,6 +10,14 @@ A detached child agent saves its result in a delivery outbox. The server adds it
 
 A Task with `runs_in: "chat"` takes its next step in its chat as a hidden turn. Every Task owns a shared `task:<item_id>` execution budget from creation so setting or changing `token_budget` later preserves tokens already spent. A spent budget stops the Task until the person raises it. Unattended Task execution runs under the `background` quota class (`backgroundLimit`). The person's own chats and their user Automations start Tasks via `task_start`; `Events` posts also create a Space Task on delivery when the Space's `inference.enabled` policy is enabled and no Task already owns that thread. Other background workers (Task workers, sub-agents, and other system automations) cannot call `task_start`.
 
+## Detached commands
+
+`exec_command` waits up to 240 seconds for a noninteractive command and stops it on timeout. With interactive sessions available, it waits up to 30 seconds before detaching. SQLite records a detached command before its ID is returned. The delivery scheduler tells the chat when it exits, with its last unread output, after a 1.5-second grace period for `write_stdin` to read the exit. A failed send stays pending. Retries use the same chat message key.
+
+The exit also publishes a `process.exited` event to the owning chat with `terminal_id`, `tool_call_id`, `outcome`, `exit_code` and `signal`. A Code Mode script can use `waitForEvent({ topic: "process.exited", match: { terminal_id } })` for up to 24 hours after the exit. At startup, commands still recorded as running get a restart notice and a cancelled event. Arden kills orphaned process groups whose recorded identity still matches.
+
+`write_stdin` requires at least one character. It accepts whitespace, newlines and Ctrl-C.
+
 ## Queued messages
 
 `PUT /sessions/:sessionId/queue` takes `{ "client_ids": [...] }`, the full wanted order. If the queue changed, the server rejects the request and the client must reload.

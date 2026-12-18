@@ -268,6 +268,9 @@ export const tableTells = {
   script_clock_reads: { silent: run },
   script_waits: { silent: run },
   script_events: { silent: "Wake inputs for waiting scripts; no screen shows them." },
+  terminal_notices: {
+    silent: "Exit notices of detached commands: each one reaches its chat as a message."
+  },
   script_session_kv: {
     silent: "Per-chat Code Mode scratch is read and committed by inline Code Mode runs."
   },

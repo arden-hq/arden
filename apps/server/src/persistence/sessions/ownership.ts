@@ -16,6 +16,8 @@ export const SESSION_OWNED_TABLES = [
   "pending_approvals",
   "script_segments",
   "script_session_kv",
+  "script_events",
+  "terminal_notices",
   "tool_calls",
   SESSION_RUN_TABLE
 ] as const

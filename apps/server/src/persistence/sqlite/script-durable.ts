@@ -20,6 +20,7 @@ import {
   type ScriptWaitSpec,
   type ScriptWaitState
 } from "../scripts/durable.js"
+import { PROCESS_EXITED_TOPIC, PROCESS_EXIT_RETENTION_MS } from "../terminals/store.js"
 import type { PersistenceDeps } from "./deps.js"
 import { decodeJson } from "./json.js"
 import { liveToolStatusList } from "./status-sets.js"
@@ -159,16 +160,25 @@ const firstMatchingEvent = Effect.fn("ScriptDurability.firstMatchingEvent")(func
   topic: string,
   after: number,
   through: string,
-  match: Readonly<Record<string, Schema.Json>>
+  match: Readonly<Record<string, Schema.Json>>,
+  sessionId: string
 ) {
-  let cursor = after
+  const terminalId = match["terminal_id"]
+  const scope =
+    topic === PROCESS_EXITED_TOPIC ? sql`session_id = ${sessionId}` : sql`session_id IS NULL`
+  const exactExit = topic === PROCESS_EXITED_TOPIC && typeof terminalId === "number"
+  const selector = exactExit
+    ? sql`AND json_extract(payload_json, '$.terminal_id') = ${terminalId}`
+    : sql``
+  let cursor = exactExit ? 0 : after
   while (true) {
     const rows = yield* sql<{
       readonly seq: number
       readonly payload_json: string
       readonly created_at: string
     }>`SELECT seq, payload_json, created_at FROM script_events
-      WHERE topic = ${topic} AND seq > ${cursor} AND created_at <= ${through}
+      WHERE ${scope} AND topic = ${topic} AND seq > ${cursor} AND created_at <= ${through}
+        ${selector}
       ORDER BY seq LIMIT ${EVENT_SCAN_LIMIT}`
     for (const row of rows) {
       const payload = yield* decodeJson(JsonObject, row.payload_json)
@@ -200,15 +210,17 @@ const resolveWait = Effect.fn("ScriptDurability.resolveWait")(function* (
   if (row.event_topic === null || row.event_filter_json === null)
     return yield* refuse("An event wait has no topic", "storage")
   const filter = yield* decodeJson(FilterSchema, row.event_filter_json)
-  const [segment] = yield* sql<{ readonly event_cursor: number }>`
-    SELECT event_cursor FROM script_segments
+  const [segment] = yield* sql<{ readonly event_cursor: number; readonly session_id: string }>`
+    SELECT event_cursor, session_id FROM script_segments
     WHERE script_ref = ${row.script_ref} AND segment = ${row.segment}`
+  if (segment === undefined) return yield* refuse("The waiting script has no segment", "storage")
   const event = yield* firstMatchingEvent(
     sql,
     row.event_topic,
-    segment?.event_cursor ?? 0,
+    segment.event_cursor,
     iso(Math.min(now, row.wake_at_ms ?? now)),
-    filter.match
+    filter.match,
+    segment.session_id
   )
   if (event !== undefined) {
     const result: ScriptWaitResult = { kind: "event", event }
@@ -294,9 +306,14 @@ export const makeScriptDurability = ({
           const state = yield* resolveWait(sql, row, now)
           if (state.kind === SCRIPT_WAIT_STATE.settled) woken.add(row.script_ref)
         }
-        yield* sql`DELETE FROM script_events WHERE seq <= COALESCE(
+        yield* sql`DELETE FROM script_events WHERE session_id IS NULL AND seq <= COALESCE(
           (SELECT MIN(event_cursor) FROM script_segments WHERE status = 'active'),
           ${eventCursorSql(sql)})`
+        yield* sql`DELETE FROM script_events AS event WHERE session_id IS NOT NULL
+          AND created_at < ${iso(now - PROCESS_EXIT_RETENTION_MS)}
+          AND NOT EXISTS (SELECT 1 FROM script_segments AS segment
+            WHERE segment.session_id = event.session_id AND segment.status = 'active'
+              AND segment.event_cursor < event.seq)`
         const pending = yield* sql<{ readonly script_ref: string }>`
           SELECT segment.script_ref FROM script_segments AS segment
           JOIN code_mode_scripts AS script ON script.script_ref = segment.script_ref
@@ -451,11 +468,16 @@ export const publishScriptEventInTransaction = (
     readonly topic: string
     readonly payload: Readonly<Record<string, Schema.Json>>
     readonly now: number
+    readonly sessionId?: string
   }
 ): Effect.Effect<number | undefined, SqlError.SqlError> =>
-  sql<{ readonly seq: number }>`INSERT INTO script_events (topic, payload_json, created_at)
-    SELECT ${input.topic}, ${JSON.stringify(input.payload)}, ${iso(input.now)}
-    WHERE EXISTS (SELECT 1 FROM script_segments WHERE status = 'active')
+  sql<{
+    readonly seq: number
+  }>`INSERT INTO script_events (topic, payload_json, created_at, session_id)
+    SELECT ${input.topic}, ${JSON.stringify(input.payload)}, ${iso(input.now)},
+      ${input.sessionId ?? null}
+    WHERE ${input.sessionId ?? null} IS NOT NULL
+      OR EXISTS (SELECT 1 FROM script_segments WHERE status = 'active')
     RETURNING seq`.pipe(Effect.map((rows) => rows[0]?.seq))
 
 const commitScratchInTransaction = Effect.fn("ScriptDurability.commitScratch")(function* (

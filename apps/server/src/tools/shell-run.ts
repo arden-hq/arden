@@ -164,6 +164,7 @@ export interface CommandRunning {
 
 interface CommandOptions extends ShellRuntimeOptions {
   readonly onOutput?: (frame: ToolOutputFrame) => Promise<void>
+  readonly onYield?: () => void
   readonly fullOutput?: "artifact" | "managed"
   readonly waitForExit?: boolean
   readonly input?: ProcessInput
@@ -235,6 +236,7 @@ export const runCommandUntil = async (
         )
         return
       }
+      options.onYield?.()
       finish(() => resolve({ state: COMMAND_STATE.running, output: captured() }))
     })
 

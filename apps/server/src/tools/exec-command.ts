@@ -49,6 +49,7 @@ import {
 import { PROCESS_EXIT, spawnLiveProcess, type ProcessExit } from "../terminals/live-process.js"
 import { TerminalSessions } from "../terminals/service.js"
 import { TERMINAL_EVENT, type TerminalInfo, type TerminalStore } from "../terminals/store.js"
+import { PROCESS_EXITED_TOPIC } from "../persistence/terminals/store.js"
 import { commandTarget } from "./action-targets.js"
 import type { HostCommandGrantPlan } from "./bash-permissions.js"
 import { changesNothing, commandReadsOnly, type FlagNamedFileCache } from "./bash-safe-commands.js"
@@ -82,7 +83,7 @@ import {
 } from "./shell-run.js"
 import { toolRefusal } from "./tool-failure.js"
 import { artifactHandle } from "../artifacts/artifact-handle.js"
-import { optStr, params, runEffect } from "./tool-kit.js"
+import { params, runEffect, strField } from "./tool-kit.js"
 import {
   EMPTY_LINE,
   INTERRUPT,
@@ -103,7 +104,6 @@ const outputHandle = (ref: string): string =>
 const DEFAULT_YIELD_MS = 10_000
 const MAX_EXEC_YIELD_MS = 30_000
 const DEFAULT_WRITE_YIELD_MS = 1_000
-const MIN_POLL_YIELD_MS = 5_000
 interface ShellToolServices extends LocalPathServices {
   readonly outputs: ManagedOutputWriter
   readonly rules: PermissionRules["Service"]
@@ -445,6 +445,7 @@ const makeExecCommandTool = (
           })
         )
       let terminalId: number | undefined
+      let yieldCursor: number | undefined
       const canExport =
         services.artifacts !== undefined && tools.has("file_read") && tools.has("artifact_export")
       let outcome: Awaited<ReturnType<typeof runCommandUntil>>
@@ -477,7 +478,11 @@ const makeExecCommandTool = (
               toolCallId: ctx.toolCallId,
               stream: frame.stream,
               delta: frame.delta
-            })
+            }),
+          onYield: () => {
+            if (terminalId !== undefined)
+              yieldCursor = services.terminals.replay(terminalId)?.cursor
+          }
         })
       } catch (cause) {
         if (terminalId !== undefined) services.terminals.release(terminalId)
@@ -499,11 +504,19 @@ const makeExecCommandTool = (
       }
       if (outcome.state === COMMAND_STATE.running) {
         if (terminalId === undefined) throw new Error("A running command has no terminal.")
-        services.terminals.detach(terminalId)
+        try {
+          ctx.signal.throwIfAborted()
+          if ((await services.terminals.detach(terminalId, yieldCursor)) === undefined)
+            throw new Error("The command terminal is no longer available.")
+        } catch (cause) {
+          services.terminals.kill(terminalId, { notify: false })
+          services.terminals.release(terminalId)
+          throw cause
+        }
         return {
           result: [
-            `Process running with session ID ${terminalId}.`,
-            `Use write_stdin with session_id ${terminalId} to read new output, type input, or send "\\u0003" to stop it.`,
+            `Process is still running (session_id ${terminalId}). You will be notified automatically when it exits.`,
+            `Use write_stdin with session_id ${terminalId} only to type input or send "\\u0003" (Ctrl-C), or await waitForEvent({ topic: "${PROCESS_EXITED_TOPIC}", match: { terminal_id: ${terminalId} } }) in code_mode.`,
             ...(outcome.output.length === 0 ? [] : ["Output so far:", outcome.output])
           ].join("\n"),
           preview: "Still running",
@@ -541,22 +554,23 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
     summary: "Types into a command that is already running.",
     discovery: "direct",
     description: [
-      "Type into, read, or stop a command that exec_command left running, by its session ID.",
+      "Type into or stop a command that exec_command left running, by its session ID.",
       "Returns the output since your last read and whether the process is still running.",
       'Send "\\u0003" to stop it with Ctrl-C. Typing needs the command to have been started with tty=true.',
+      "Do not call it to wait or check for output: you are told automatically when the command exits.",
       "Only commands started in this Chat or a granted shared Session are reachable."
     ].join(" "),
     parameters: params({
       session_id: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)).annotate({
         description: "The session ID exec_command returned for a command that was still running."
       }),
-      chars: optStr(
-        'Characters to type, such as "y\\n". "\\u0003" sends Ctrl-C. Empty or omitted only reads new output.',
-        0,
+      chars: strField(
+        'Characters to type, such as "y\\n" (1-8,000 characters). "\\u0003" sends Ctrl-C.',
+        1,
         8_000
       ),
       yield_time_ms: yieldTime(
-        "How long to wait for output. Defaults to 1,000 after typing and 5,000 for a read; waits at most 30,000, and a read at least 5,000. Returns early when the process ends."
+        "How long to wait for output after typing. Defaults to 1,000 and waits at most 30,000. Returns early when the process ends."
       )
     }),
     metadata: {
@@ -579,7 +593,7 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
     shellCommand: async (input, ctx) => {
       const terminal = reachableTerminal(services.terminals, input.session_id, ctx.run)
       if (terminal === undefined) return undefined
-      const { commands } = typed(terminal, input.chars ?? "")
+      const { commands } = typed(terminal, input.chars)
       return commands.kind === TYPED_COMMANDS.lines && commands.judged !== undefined
         ? { command: commands.judged, cwd: terminal.cwd }
         : undefined
@@ -594,7 +608,7 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
         mode: ctx.run.approvalMode
       })
       if (!judged) return undefined
-      const chars = input.chars ?? ""
+      const chars = input.chars
       const { commands } = typed(terminal, chars)
       if (commands.kind !== TYPED_COMMANDS.lines) return undefined
       const card = await commandCard(services, {
@@ -614,7 +628,7 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
     approvalPrompt: async (input, ctx) => {
       const terminal = reachableTerminal(services.terminals, input.session_id, ctx.run)
       if (terminal === undefined) return { preview: "Type into a running command." }
-      const chars = input.chars ?? ""
+      const chars = input.chars
       const { commands } = typed(terminal, chars)
       const resolved = await terminalShell(services, terminal, ctx)
       const judged = commands.kind === TYPED_COMMANDS.lines ? (commands.judged ?? "") : chars
@@ -634,7 +648,7 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
         )
       }
       const owned = terminal.sessionId === ctx.run.sessionId
-      const chars = input.chars ?? ""
+      const chars = input.chars
       const approved = ctx.approval?.data
       if (
         ctx.approval !== undefined &&
@@ -645,75 +659,65 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
           "Input changed"
         )
       }
-      if (
-        ctx.run.approvalMode === APPROVAL_MODE.readOnly &&
-        chars.length > 0 &&
-        chars !== INTERRUPT
-      ) {
+      if (ctx.run.approvalMode === APPROVAL_MODE.readOnly && chars !== INTERRUPT) {
         throw refusalError({
-          what: 'This run is read-only, so write_stdin can only read output or send "\\u0003" (Ctrl-C)',
+          what: 'This run is read-only, so write_stdin can only send "\\u0003" (Ctrl-C)',
           rule: "read_only",
           instead: refusalPath(ctx.run.authority.actor)
         })
       }
-      if (chars.length > 0) {
-        const { pending, commands } = typed(terminal, chars)
-        if (commands.kind === TYPED_COMMANDS.lines && commands.judged !== undefined) {
-          const globCache: FlagNamedFileCache = new Map()
-          const policy = await sessionPathPolicy(services, {
-            sessionId: ctx.run.sessionId,
-            runId: ctx.run.runId,
-            signal: ctx.signal
-          })
-          await refuseNeverPaths(commands.judged, terminal.cwd, policy, { cache: globCache })
-          if (
-            ctx.approval === undefined &&
-            typedInputJudged({
+      const { pending, commands } = typed(terminal, chars)
+      if (commands.kind === TYPED_COMMANDS.lines && commands.judged !== undefined) {
+        const globCache: FlagNamedFileCache = new Map()
+        const policy = await sessionPathPolicy(services, {
+          sessionId: ctx.run.sessionId,
+          runId: ctx.run.runId,
+          signal: ctx.signal
+        })
+        await refuseNeverPaths(commands.judged, terminal.cwd, policy, { cache: globCache })
+        if (
+          ctx.approval === undefined &&
+          typedInputJudged({
+            access: terminal.access,
+            launchMode: terminal.approvalMode,
+            mode: ctx.run.approvalMode
+          }) &&
+          !(await commandReadsOnly(commands.judged, terminal.cwd, { cache: globCache }))
+        ) {
+          const card = await commandCard(services, {
+            command: commands.judged,
+            resolved: {
+              cwd: terminal.cwd,
               access: terminal.access,
-              launchMode: terminal.approvalMode,
-              mode: ctx.run.approvalMode
-            }) &&
-            !(await commandReadsOnly(commands.judged, terminal.cwd, { cache: globCache }))
-          ) {
-            const card = await commandCard(services, {
-              command: commands.judged,
-              resolved: {
-                cwd: terminal.cwd,
-                access: terminal.access,
-                codeAgent: policy.sandbox === LOCAL_SANDBOX.codeAgent
-              },
-              mode: ctx.run.approvalMode,
-              authority: ctx.run.authority,
-              typedInto: typedCard(terminal, chars, commands),
-              globCache
-            })
-            if (card !== undefined) {
-              throw toolRefusal(
-                "The working directory changed before this input was typed, so it now needs approval. Request approval again.",
-                "Approval required"
-              )
-            }
+              codeAgent: policy.sandbox === LOCAL_SANDBOX.codeAgent
+            },
+            mode: ctx.run.approvalMode,
+            authority: ctx.run.authority,
+            typedInto: typedCard(terminal, chars, commands),
+            globCache
+          })
+          if (card !== undefined) {
+            throw toolRefusal(
+              "The working directory changed before this input was typed, so it now needs approval. Request approval again.",
+              "Approval required"
+            )
           }
         }
-        ctx.signal.throwIfAborted()
-        const written = services.terminals.write(input.session_id, chars)
-        if (written === TERMINAL_INPUT_STATUS.stdin_closed) {
-          throw toolRefusal(
-            `Session ${input.session_id} has closed input. Only "\\u0003" (Ctrl-C) reaches it. Interactive commands need tty=true at launch. Check for side effects before retrying.`,
-            "Input closed"
-          )
-        }
-        if (written === TERMINAL_INPUT_STATUS.sent)
-          pendingLines.set(terminal.id, { toolCallId: terminal.toolCallId, line: pending })
       }
-      const wait =
-        chars.length > 0
-          ? Math.min(input.yield_time_ms ?? DEFAULT_WRITE_YIELD_MS, MAX_EXEC_YIELD_MS)
-          : Math.min(
-              Math.max(input.yield_time_ms ?? MIN_POLL_YIELD_MS, MIN_POLL_YIELD_MS),
-              MAX_EXEC_YIELD_MS
-            )
-      await services.terminals.wait(input.session_id, { ms: wait, signal: ctx.signal })
+      ctx.signal.throwIfAborted()
+      const written = services.terminals.write(input.session_id, chars)
+      if (written === TERMINAL_INPUT_STATUS.stdin_closed) {
+        throw toolRefusal(
+          `Session ${input.session_id} has closed input. Only "\\u0003" (Ctrl-C) reaches it. Interactive commands need tty=true at launch. Check for side effects before retrying.`,
+          "Input closed"
+        )
+      }
+      if (written === TERMINAL_INPUT_STATUS.sent)
+        pendingLines.set(terminal.id, { toolCallId: terminal.toolCallId, line: pending })
+      await services.terminals.wait(input.session_id, {
+        ms: Math.min(input.yield_time_ms ?? DEFAULT_WRITE_YIELD_MS, MAX_EXEC_YIELD_MS),
+        signal: ctx.signal
+      })
       const read = services.terminals.read(input.session_id, owned ? undefined : ctx.run.sessionId)
       if (read === undefined) {
         throw toolRefusal(`Session ${input.session_id} is no longer available.`, "Unknown session")

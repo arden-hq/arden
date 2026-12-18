@@ -208,43 +208,6 @@ export const makePendingArrivals = (): PendingArrivals => {
   }
 }
 
-export const makeDeliverBootArrivals = ({
-  boot,
-  send
-}: {
-  readonly boot: {
-    readonly arrivals?: () => ReadonlyArray<ChatSendInput>
-    readonly acknowledgeArrival?: (arrival: ChatSendInput) => void
-  }
-  readonly send: (input: ChatSendInput) => Effect.Effect<ChatSendReceipt, ChatMessageFailure>
-}): Effect.Effect<void> => {
-  const pending = new Map(
-    (boot.arrivals?.() ?? []).map((arrival) => [
-      JSON.stringify([arrival.sessionId, arrival.clientId]),
-      arrival
-    ])
-  )
-  const deliver = Effect.fn("ChatMessage.deliverBootArrivals")(function* () {
-    for (const arrival of pending.values()) {
-      yield* send(arrival).pipe(
-        Effect.tap(() =>
-          Effect.sync(() => {
-            boot.acknowledgeArrival?.(arrival)
-            pending.delete(JSON.stringify([arrival.sessionId, arrival.clientId]))
-          })
-        ),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Could not deliver a message left by the last shutdown", {
-            sessionId: arrival.sessionId,
-            cause
-          })
-        )
-      )
-    }
-  })
-  return deliver()
-}
-
 type StopResult =
   | { readonly kind: "cancelled"; readonly runId: string }
   | { readonly kind: "no_active"; readonly notFound: ChatMessageError }
@@ -730,7 +693,6 @@ const resumeRun = Effect.fn("ChatMessage.resumeRun")(function* (
 })
 
 export const startRunRecovery = Effect.fn("ChatMessage.runRecovery")(function* (input: {
-  readonly beforeResume: Effect.Effect<void>
   readonly lifecycle: Semaphore.Semaphore
   readonly launch: (run: ChatWriteResume) => Effect.Effect<void>
   readonly continueTask: (input: TaskContinuationInput) => Effect.Effect<void>
@@ -743,30 +705,24 @@ export const startRunRecovery = Effect.fn("ChatMessage.runRecovery")(function* (
   const store = yield* ChatWriteStore
   const workStore = yield* WorkStore
   const serverScope = yield* Scope.Scope
-  const resumeReady = input.beforeResume.pipe(
-    Effect.andThen(
-      input.lifecycle
-        .withPermit(
-          Effect.gen(function* () {
-            const runIds = yield* store.listResumable().pipe(Effect.mapError(mapWriteError))
-            for (const runId of runIds) {
-              yield* resumeRun(runId, input.launch).pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logError("Could not resume Chat run", {
-                    runId,
-                    cause: Cause.pretty(cause)
-                  })
-                ),
-                Effect.ensuring(input.runsEnded([runId]))
-              )
-            }
-          })
-        )
-        .pipe(
-          Effect.catchCause((cause) => Effect.logError("Could not resume ready Chat runs", cause))
-        )
+  const resumeReady = input.lifecycle
+    .withPermit(
+      Effect.gen(function* () {
+        const runIds = yield* store.listResumable().pipe(Effect.mapError(mapWriteError))
+        for (const runId of runIds) {
+          yield* resumeRun(runId, input.launch).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logError("Could not resume Chat run", {
+                runId,
+                cause: Cause.pretty(cause)
+              })
+            ),
+            Effect.ensuring(input.runsEnded([runId]))
+          )
+        }
+      })
     )
-  )
+    .pipe(Effect.catchCause((cause) => Effect.logError("Could not resume ready Chat runs", cause)))
   const kickIdleTasks = (bootStamp: string) =>
     workStore.idleInChat().pipe(
       Effect.flatMap((steps) =>

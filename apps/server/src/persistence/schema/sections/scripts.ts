@@ -24,6 +24,10 @@ import {
   SCRIPT_SCRATCH_SNAPSHOT_COLUMN,
   SCRIPT_SAVED_STATE_SNAPSHOT_COLUMN
 } from "../../migrations/0245_script_replay_ownership.js"
+import {
+  SCRIPT_EVENTS_SESSION_COLUMN_SQL,
+  SCRIPT_EVENTS_SESSION_INDEX_SQL
+} from "../../migrations/0246_terminal_notices.js"
 
 const codeModeScriptsTableSql = `CREATE TABLE code_mode_scripts (
       script_ref TEXT PRIMARY KEY CHECK(length(script_ref) BETWEEN 1 AND 512),
@@ -73,7 +77,8 @@ export const scriptSchemaSection = {
     "idx_script_segments_session",
     "idx_script_waits_due",
     "idx_script_waits_topic",
-    "idx_script_events_topic"
+    "idx_script_events_topic",
+    "idx_script_events_session"
   ],
   triggers: [],
   statements: [
@@ -96,6 +101,8 @@ export const scriptSchemaSection = {
     SCRIPT_WAITS_TOPIC_INDEX_SQL,
     SCRIPT_EVENTS_TABLE_SQL,
     SCRIPT_EVENTS_TOPIC_INDEX_SQL,
+    SCRIPT_EVENTS_SESSION_COLUMN_SQL,
+    SCRIPT_EVENTS_SESSION_INDEX_SQL,
     SCRIPT_SESSION_KV_TABLE_SQL
   ]
 } as const satisfies OperationalSchemaSection

@@ -52,7 +52,6 @@ import {
   chatRunnerSource,
   makeAgentRunScheduler,
   makeCancellation,
-  makeDeliverBootArrivals,
   makeDetachedRun,
   makePendingArrivals,
   makePrepare,
@@ -78,8 +77,6 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
   static layer(
     options: ChatRunnerOptions,
     boot: {
-      readonly arrivals?: () => ReadonlyArray<ChatSendInput>
-      readonly acknowledgeArrival?: (arrival: ChatSendInput) => void
       readonly userFacing?: boolean
       readonly explicitMessagingEnabled?: boolean
     } = {}
@@ -478,12 +475,9 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
           heldBackground
         }
 
-        const deliverBootArrivals = makeDeliverBootArrivals({ boot, send })
         yield* serverLifecycle.background(
           Effect.gen(function* () {
-            yield* deliverBootArrivals
             yield* startRunRecovery({
-              beforeResume: deliverBootArrivals,
               lifecycle,
               launch,
               continueTask,

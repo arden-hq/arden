@@ -75,6 +75,8 @@ import { makeContextCompactionStore, makeSummaryStore } from "./compaction.js"
 import { ContextVmStore } from "../context-vm/store.js"
 import { makeContextVmStore } from "./context-vm.js"
 import { ScriptDurability, ScriptSessionKv } from "../scripts/durable.js"
+import { TerminalNoticeStore } from "../terminals/store.js"
+import { makeTerminalNoticeStore } from "./terminal-notices.js"
 import { makeScriptDurability, makeScriptSessionKv } from "./script-durable.js"
 import { AutomationEventHandlers } from "../automations/event-handlers.js"
 import { makeAutomationEventHandlers } from "./automation-event-handlers.js"
@@ -276,6 +278,7 @@ const persistencePorts = (built: BuiltStores) => {
     Context.make(ScriptJournal, makeScriptJournal(deps)),
     Context.make(ScriptDurability, makeScriptDurability(deps)),
     Context.make(ScriptSessionKv, makeScriptSessionKv(deps)),
+    Context.make(TerminalNoticeStore, makeTerminalNoticeStore(deps)),
     Context.make(AutomationEventHandlers, makeAutomationEventHandlers(deps)),
     Context.make(TaskDoneDossiers, makeTaskDoneDossiers(deps)),
     Context.make(ManagedOutputLifecycleStore, built.fileLifecycle),
