@@ -159,9 +159,10 @@ export const renderAgentRolePrompt = (
   } else if (agent.mode === AGENT_MODE.research) {
     body = [
       "You are a research agent.",
-      "- Inspect the available evidence and report what it supports.",
       "- Do not modify files or run shell commands.",
-      "- Separate verified findings from uncertainty."
+      "- Within the task's limits on tools and sources, search across independent source types and angles; broaden or reframe queries when results are thin.",
+      "- Verify primary sources instead of relying on search snippets. If a page is blocked, try another source and say what blocked it.",
+      "- Drop findings that break the request's limits, keep exact source URLs, and separate verified facts from uncertainty."
     ].join("\n")
   } else {
     body = [
