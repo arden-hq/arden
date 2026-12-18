@@ -770,6 +770,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
         ...config.config,
         model: input.model,
         ...cacheOptions,
+        ...(liveChat ? {} : { foregroundBudgetMs: Infinity }),
         ...(explicitMessaging ? { privateAssistantText: true } : {}),
         prepareCanonicalHistory: [
           async () => {

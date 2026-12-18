@@ -431,6 +431,7 @@ const callModel = async (run: Run, view: StepView): Promise<ModelTurnOutput> => 
   }
   const minter = wiring.config.mintMessageId
   const turnIndex = state.modelTurnCount++
+  const pauseSiblings = new Set<() => void>()
   const streaming = new StreamingTools({
     run,
     view,
@@ -439,7 +440,8 @@ const callModel = async (run: Run, view: StepView): Promise<ModelTurnOutput> => 
       runTools(run, [call], [call.toolCall], view.metas, {
         messages: isolated,
         appendMessages,
-        foreground: true
+        foreground: true,
+        pauseSiblings
       })
   })
   let turn: ModelTurnOutput
@@ -488,6 +490,7 @@ const runTools = async (
     readonly recoveredResults?: ReadonlyMap<string, Required<ToolResult>>
     readonly rejection?: ToolResult
     readonly foreground?: boolean
+    readonly pauseSiblings?: Set<() => void>
     readonly backgroundAdmission?: RunState["inputAdmission"]
   } = {}
 ): Promise<DispatchOutput> => {
@@ -535,6 +538,9 @@ const runTools = async (
           background: {
             afterMs: wiring.config.foregroundBudgetMs,
             signal: run.backgroundSignal,
+            ...(options.pauseSiblings === undefined
+              ? {}
+              : { pauseSiblings: options.pauseSiblings }),
             adopt: (backgrounded: BackgroundedCall): void => {
               run.background.adopt(backgrounded)
               void backgrounded.settled.then(
@@ -779,7 +785,7 @@ const runToolTurn = async (
     return true
   }
   const backgroundCalls = others.filter((c) =>
-    isBackgroundCall(c, view.metas.get(c.name), view.asyncMode)
+    isBackgroundCall(c, view.metas.get(c.name), view.asyncMode, wiring.config.foregroundBudgetMs)
   )
   await run.background.launch({ calls: backgroundCalls, metas: view.metas })
   const bgIds = new Set(backgroundCalls.map((c) => c.toolCall.id))

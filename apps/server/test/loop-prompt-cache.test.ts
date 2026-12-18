@@ -495,7 +495,6 @@ describe("loop prompt-cache stability", () => {
       )
     ).toEqual([
       ROLE.system,
-      ROLE.system,
       {
         tier: "shared",
         breakpoint: true,

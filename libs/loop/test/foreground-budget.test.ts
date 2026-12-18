@@ -587,13 +587,16 @@ it("a tool with foreground_budget_ms stays in the foreground past the agent defa
   expect(deliveries(result.messages)).toEqual([])
 })
 
-it("omits the background-tool system notice when foregroundBudgetMs is Infinity and no tool starts in the background", async () => {
+it("omits the background-tool system notice and runs background tools inline when foregroundBudgetMs is Infinity", async () => {
   const infiniteRequests: Array<ReadonlyArray<ChatMessage>> = []
-  await makeAgent(
-    { model: "test", foregroundBudgetMs: Infinity },
+  const result = await makeAgent(
+    { model: "test", foregroundBudgetMs: Infinity, backgroundGraceMs: 0 },
     {
-      provider: scripted([], infiniteRequests),
-      toolset: toolsetOf([{ name: "lookup" }], async () => ({ content: "ok", preview: "ok" }))
+      provider: scripted([callOf("lookup")], infiniteRequests),
+      toolset: toolsetOf([{ name: "lookup", background: true }], async () => {
+        await new Promise((resolve) => setTimeout(resolve, 15))
+        return { content: "inline result", preview: "ok" }
+      })
     }
   ).run([
     { role: ROLE.system, content: "Base instructions." },
@@ -602,6 +605,10 @@ it("omits the background-tool system notice when foregroundBudgetMs is Infinity 
   expect(infiniteRequests[0]?.filter((m) => m.role === ROLE.system)).toEqual([
     { role: ROLE.system, content: "Base instructions." }
   ])
+  expect(toolMessages(result.messages)).toEqual([
+    { id: "lookup", content: "inline result", launch: undefined }
+  ])
+  expect(deliveries(result.messages)).toEqual([])
 
   const finiteRequests: Array<ReadonlyArray<ChatMessage>> = []
   await makeAgent(
@@ -615,4 +622,65 @@ it("omits the background-tool system notice when foregroundBudgetMs is Infinity 
     { role: ROLE.user, content: "Go" }
   ])
   expect(finiteRequests[0]?.filter((m) => m.role === ROLE.system)).toHaveLength(2)
+})
+
+it("moves a running sibling to the background when another call pauses for approval under Infinity budget", async () => {
+  const finish = deferred()
+  const slowStarted = deferred()
+  const held = new Map<string, HeldToolCall>()
+  let slowRuns = 0
+  let asked = false
+  const tools = toolsetOf(
+    [
+      { name: "slow", background: true },
+      { name: "ask", changes_state: true }
+    ],
+    async (request) => {
+      if (request.name === "ask") {
+        if (asked) return { content: "asked", preview: "ok" }
+        asked = true
+        await slowStarted.promise
+        throw new PauseRequested("approval", "Allow?")
+      }
+      slowRuns += 1
+      slowStarted.resolve()
+      await finish.promise
+      return { content: "slow result", preview: "ok" }
+    }
+  )
+  const paused = await makeAgent(
+    { model: "test", foregroundBudgetMs: Infinity, maxToolConcurrency: 2 },
+    {
+      provider: scripted([callOf("slow"), callOf("ask")], []),
+      toolset: tools,
+      hooks: {
+        holdBackgroundCalls: (calls) => {
+          for (const call of calls) held.set(call.toolCallId, call)
+        }
+      }
+    }
+  ).run([{ role: ROLE.user, content: "Go" }])
+  expect(paused.stop_reason).toBe("paused")
+  expect([...held.keys()]).toEqual(["slow"])
+  const resumed = makeAgent(
+    { model: "test", foregroundBudgetMs: Infinity },
+    {
+      provider: { protocolVersion: MODEL_PROVIDER_PROTOCOL, stream: () => [response()] },
+      toolset: tools,
+      hooks: {
+        claimBackgroundCalls: (ids) =>
+          new Map(
+            ids.flatMap((id) => {
+              const call = held.get(id)
+              return call === undefined ? [] : [[id, call] as const]
+            })
+          )
+      }
+    }
+  ).run(paused.messages)
+  finish.resolve()
+  const result = await resumed
+  expect(slowRuns).toBe(1)
+  expect(deliveries(result.messages)).toEqual([{ id: "slow", content: "slow result" }])
+  expect(result.stop_reason).toBe("end_turn")
 })

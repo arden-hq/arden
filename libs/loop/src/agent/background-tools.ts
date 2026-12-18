@@ -48,8 +48,10 @@ interface BackgroundLaunch {
 export const isBackgroundCall = (
   call: PendingToolCall,
   meta: ToolMeta | undefined,
-  mode: DeliveryMode
+  mode: DeliveryMode,
+  foregroundBudgetMs: number
 ): boolean =>
+  Number.isFinite(foregroundBudgetMs) &&
   call.argumentError === undefined &&
   meta?.background === true &&
   canRunInBackground(meta) &&
@@ -328,7 +330,7 @@ export class StreamingTools {
       return
     await checkpoint()
     this.ids.add(raw.id)
-    if (isBackgroundCall(call, meta, view.asyncMode)) {
+    if (isBackgroundCall(call, meta, view.asyncMode, run.wiring.config.foregroundBudgetMs)) {
       await run.background.launch({ calls: [call], metas: view.metas })
       return
     }

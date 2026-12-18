@@ -82,16 +82,19 @@ export const prepareProviderRequest = async (options: {
   })
   const available = (tool: ToolDeclaration): boolean =>
     tool.hosted !== true || capabilities.hostedTools.includes(tool.name)
+  const backgroundEnabled = Number.isFinite(options.foregroundBudgetMs)
   const movable = new Set(
     options.entries
       .filter((entry) => canRunInBackground(entry.meta))
       .map((entry) => entry.meta.name)
   )
-  const background = new Set(
-    options.entries
-      .filter((entry) => entry.meta.background === true && movable.has(entry.meta.name))
-      .map((entry) => entry.meta.name)
-  )
+  const background = backgroundEnabled
+    ? new Set(
+        options.entries
+          .filter((entry) => entry.meta.background === true && movable.has(entry.meta.name))
+          .map((entry) => entry.meta.name)
+      )
+    : new Set<string>()
   const nativeAsync = (tool: ToolDeclaration): ToolDeclaration => {
     const { async: _, ...ordinary } = tool
     return capabilities.asyncTools === DELIVERY_MODE.native && background.has(tool.name)
@@ -103,7 +106,7 @@ export const prepareProviderRequest = async (options: {
     messages: projectReplies(request.messages),
     tools: request.tools.filter(available).map(nativeAsync)
   }
-  const needsAsyncNotice = Number.isFinite(options.foregroundBudgetMs)
+  const needsAsyncNotice = backgroundEnabled
   const asyncNotice: ChatMessage = {
     role: ROLE.system,
     content: [
