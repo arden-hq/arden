@@ -2,11 +2,13 @@ import { PauseRequested, createToolset, type ToolEntry, type Toolset } from "@ar
 import { Effect, Schema } from "effect"
 import { expect, it } from "vitest"
 
+import { renderSdkIndex } from "../src/context/sdk-index.js"
 import { makeCodeModeHost } from "../src/tools/code-mode-host.js"
 import { makeCodeModeSdk, sdkNamespaceProblems } from "../src/tools/code-mode-sdk.js"
 import { executeCodeMode, type CodeModeServices } from "../src/tools/code-mode.js"
 import { defineServerTool, type ToolDiscovery } from "../src/tools/define.js"
 import { modelToolEntries, reachToolEntries, TOOL_REACH } from "../src/tools/tool-catalog.js"
+import { runActionTools } from "../src/tools/run-action.js"
 import { NESTING } from "../src/persistence/tools/tool-roles.js"
 import { SavedScriptStore } from "../src/persistence/scripts/saved-store.js"
 import { ScriptStore } from "../src/persistence/scripts/store.js"
@@ -112,12 +114,12 @@ it("declares only direct tools and marks every other tool with its arden call", 
   ).toEqual([
     { name: "file_read", reach: TOOL_REACH.direct, sdk: undefined },
     { name: "email_search", reach: TOOL_REACH.codeMode, sdk: "arden.mail.search" },
-    { name: "email_send", reach: TOOL_REACH.direct, sdk: undefined },
+    { name: "email_send", reach: TOOL_REACH.action, sdk: undefined },
     { name: "email_label_list", reach: TOOL_REACH.codeMode, sdk: "arden.mail.label_list" },
     { name: "calendar_search", reach: TOOL_REACH.codeMode, sdk: "arden.calendar.search" },
     { name: "drive_upload", reach: TOOL_REACH.codeMode, sdk: "arden.drive.upload" },
     { name: "skill_list", reach: TOOL_REACH.codeMode, sdk: "arden.skills.list" },
-    { name: "vault_pay", reach: TOOL_REACH.direct, sdk: undefined },
+    { name: "vault_pay", reach: TOOL_REACH.action, sdk: undefined },
     {
       name: "mcp__github__list_issues",
       reach: TOOL_REACH.codeMode,
@@ -155,6 +157,12 @@ it("declares only direct tools and marks every other tool with its arden call", 
     "file_read",
     "email_send",
     "vault_pay"
+  ])
+  const gateway = { ...bus.entry(() => ({ type: "object" })), meta: { name: "run_action" } }
+  expect(names(modelToolEntries([gateway, ...withBus]))).toEqual([
+    "run_action",
+    "code_mode",
+    "file_read"
   ])
 })
 
@@ -263,6 +271,51 @@ it("keeps approval gates on a tool reached through arden.*", async () => {
     PauseRequested
   )
   expect(called).toEqual(["email_send"])
+})
+
+it("keeps run_action absent from QuickJS discovery and rejects its canonical call", async () => {
+  const catalog = [...Effect.runSync(runActionTools), ...tools]
+  const toolset = createToolset(catalog, { toJsonSchema: () => ({ type: "object" }) })(
+    serverRunContext()
+  )
+  const { execute } = scriptHost(toolset, new Set(["run_action"]), catalog)
+  await expect(
+    execute(`
+    let described = false
+    try { described = (await tools.describe("run_action")) != null } catch {}
+    const names = (await tools.list()).flatMap((group) => group.tools)
+    try {
+      await tools.call("run_action", { action: "vault_pay", mode: "describe" })
+      return { discovered: described || names.includes("run_action"), refusal: "ran" }
+    } catch (error) {
+      return { discovered: described || names.includes("run_action"), refusal: error.message }
+    }
+  `)
+  ).resolves.toMatchObject({
+    status: "completed",
+    value: {
+      discovered: false,
+      refusal: expect.stringContaining("run_action cannot be called from a script")
+    }
+  })
+})
+
+it("lists available direct actions independently of the script gateway", () => {
+  const catalog = [...Effect.runSync(runActionTools), ...tools]
+  const entries = reachToolEntries(
+    catalog.map((each) => each.entry(() => ({ type: "object" }))),
+    {
+      tools: new Map(catalog.map((each) => [each.definition.name, each])),
+      scope: "all",
+      bus: { sdk: makeCodeModeSdk(catalog), readOnly: false }
+    }
+  )
+  expect(
+    renderSdkIndex(
+      entries.map((entry) => entry.meta),
+      (name) => name !== "code_mode"
+    )
+  ).toContain("Direct actions (call with run_action, never from a script): vault_pay.")
 })
 
 it("keeps colliding MCP names distinct across catalog revisions and gates canonical calls", async () => {

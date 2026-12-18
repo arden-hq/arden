@@ -58,7 +58,7 @@ it("a malformed fact is refused where the tool is defined", () => {
   expect(() => tool("made_up_ok", { discovery: { group: "web_browser" } })).not.toThrow()
 })
 
-it("keeps a narrow run's own protocol tools direct and sends the rest through code_mode", () => {
+it("routes a narrow run's own protocol tools through run_action and the rest through code_mode", () => {
   const claim = tool("claim_record", {
     discovery: { group: "research" },
     internalCatalog: true,
@@ -73,7 +73,7 @@ it("keeps a narrow run's own protocol tools direct and sends the rest through co
       { tools: byName, scope, bus: { sdk: makeCodeModeSdk(tools), readOnly: true } }
     ).map((entry) => [entry.meta.name, entry.meta.host?.["reach"]])
   expect(reach("agent_research")).toEqual([
-    ["claim_record", "direct"],
+    ["claim_record", "action"],
     ["health_status", "code_mode"]
   ])
   expect(reach("all")).toEqual([

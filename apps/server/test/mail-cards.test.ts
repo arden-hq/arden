@@ -20,7 +20,7 @@ import { reachToolEntries } from "../src/tools/tool-catalog.js"
 import { present } from "./kit.js"
 import { account, text, layer, setup, approve, sendCard, saveCard } from "./fixtures/mail-cards.js"
 
-it("offers the email editor on the first turn in chats and Spaces without Gmail", async () => {
+it("offers the email editor as a direct action in chats and Spaces without Gmail", async () => {
   await Effect.runPromise(
     Effect.gen(function* () {
       const { drafts, disconnect } = yield* setup
@@ -34,7 +34,7 @@ it("offers the email editor on the first turn in chats and Spaces without Gmail"
           bus: { sdk: makeCodeModeSdk([tool]), readOnly: false }
         })
         expect(entries).toMatchObject([
-          { meta: { name: "email_compose", host: { reach: "direct" } } }
+          { meta: { name: "email_compose", host: { reach: "action" } } }
         ])
       }
     }).pipe(Effect.provide(layer()))

@@ -4,7 +4,12 @@ import { Effect, Option, Predicate, Schema } from "effect"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
 
 import type { PersistenceDeps } from "./deps.js"
-import { CODE_MODE_TOOL, nestedCallNesting, SPAWN_AGENT_TOOL } from "../tools/tool-roles.js"
+import {
+  CODE_MODE_TOOL,
+  nestedCallNesting,
+  projectActionData,
+  SPAWN_AGENT_TOOL
+} from "../tools/tool-roles.js"
 import { JsonObjectSchema } from "../json.js"
 import {
   PENDING_DECISION_OPERATION,
@@ -323,12 +328,12 @@ const makeToolHistory = ({
                 { content: "", preview: "", ...result }
               )
               const nesting = nestedCallNesting(row.tool_name)
-              let projectedData = refreshed.data
+              let projectedData = refreshed.data ?? undefined
               if (nesting !== undefined) {
                 const nested = yield* withNestedCallFacts(
                   historySql,
                   id,
-                  refreshed.data ?? {},
+                  projectedData ?? {},
                   nesting
                 )
                 projectedData =
@@ -336,6 +341,10 @@ const makeToolHistory = ({
                     ? yield* withScriptState(historySql, nested)
                     : nested
               }
+              projectedData = projectActionData(row.tool_name, row.tool_call_id, {
+                ...refreshed,
+                ...(projectedData === undefined ? {} : { data: projectedData })
+              })
               const ms =
                 row.ended_at === null
                   ? undefined

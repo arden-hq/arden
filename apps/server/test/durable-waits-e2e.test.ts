@@ -15,7 +15,11 @@ import { DatabaseSync } from "node:sqlite"
 import { expect, it } from "vitest"
 import { startServer, type ServerHandle } from "../src/index.js"
 import type { ModelHost } from "../src/models/host.js"
-import { CODE_MODE_TOOL, WORKFLOW_CANCEL_TOOL } from "../src/persistence/tools/tool-roles.js"
+import {
+  CODE_MODE_TOOL,
+  RUN_ACTION_TOOL,
+  WORKFLOW_CANCEL_TOOL
+} from "../src/persistence/tools/tool-roles.js"
 import { newAutomation, sentenceTrigger } from "./fixtures/automation-input.js"
 import { messageInput, receiptRunId } from "./fixtures/chat-requests.js"
 import { newChat } from "./fixtures/new-chat.js"
@@ -133,7 +137,10 @@ const scriptedProvider = (
           code: cancellable ? childScript : script
         })
       if (cancellable && !answered("cancel"))
-        return toolCall("cancel", WORKFLOW_CANCEL_TOOL, { workflow_ref: cancelRef() })
+        return toolCall("cancel", RUN_ACTION_TOOL, {
+          action: WORKFLOW_CANCEL_TOOL,
+          input: { workflow_ref: cancelRef() }
+        })
       return finish
     })()
     return [

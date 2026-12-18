@@ -13,7 +13,7 @@ import {
   type InteractionSender,
   type RunCause
 } from "@arden-hq/protocol/chat";
-import { isSenderArrival, parseCallArgs } from "@arden-hq/protocol/views";
+import { actionCallView, isSenderArrival, parseCallArgs } from "@arden-hq/protocol/views";
 import { isRecord } from "@arden-hq/std/json";
 import { INTERACTION_KIND, INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary";
 import { isActivityContinuationMessage } from "@/domain/chat/messageVisibility";
@@ -29,7 +29,7 @@ import {
 } from "@/stores/activity-types";
 import { UI_ROLE, type TodoListState, type UiMessage } from "@/stores/message-types";
 import { normalizeSourceRefs } from "@/stores/sourceRefs";
-import { toolResultOf } from "@/stores/tool-result-event";
+import { toolDataOf, toolResultOf } from "@/stores/tool-result-event";
 import { decodeToolResultExtensions } from "@/stores/tool-result-extensions";
 import { automationRow, turnMeta, userRow } from "@/stores/ui-message";
 
@@ -150,21 +150,47 @@ export function endTurnInMessages(
 }
 
 export function toolResultPatchFrom(
-  wire: Extract<FramedChatProjectionEvent, { readonly type: "TOOL_CALL_RESULT" }>
+  wire: Extract<FramedChatProjectionEvent, { readonly type: "TOOL_CALL_RESULT" }>,
+  item?: ActivityItem
 ): ActivityItemPatch {
   const event = toolResultOf(wire);
+  const action = actionCallView(event.name, event.tool_call_id, toolDataOf(event.data));
+  const name = action?.name ?? event.name;
+  const args =
+    action === undefined || item?.args == null || item.toolCallId === action.tool_call_id
+      ? undefined
+      : JSON.stringify(parseCallArgs(item.args)?.["input"] ?? {});
   const sourceRefs = normalizeSourceRefs(event.source_refs);
-  const semanticKind = semanticKindOf(event.kind, event.name);
-  const extensions = decodeToolResultExtensions(wire);
+  const semanticKind = semanticKindOf(event.kind, name);
+  const extensions = decodeToolResultExtensions(
+    action === undefined
+      ? wire
+      : {
+          ...wire,
+          name,
+          tool_call_id: action.tool_call_id
+        }
+  );
   const resolvedKind = extensions.semanticKind ?? semanticKind ?? undefined;
   return {
     result: event.content === "" ? event.preview : event.content,
     ...(event.preview === "" ? {} : { preview: event.preview }),
     status: "executed",
+    waiting: null,
     liveOutput: null,
     liveOutputTruncated: null,
     ...(sourceRefs.length > 0 ? { sourceRefs } : {}),
     ...(event.display_name && event.kind === "tool" ? { displayName: event.display_name } : {}),
+    ...(action === undefined
+      ? {}
+      : {
+          kind: name,
+          toolCallId: action.tool_call_id,
+          displayName: action.display_name,
+          ...(args === undefined
+            ? {}
+            : { args, target: formatCallTarget(name, args, action.display_name) })
+        }),
     ...(event.is_error ? { error: true } : {}),
     ...(event.retry !== TOOL_RETRY.unstated
       ? { retryable: event.retry === TOOL_RETRY.retryable }

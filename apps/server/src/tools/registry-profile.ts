@@ -21,6 +21,7 @@ import { Effect, Schema } from "effect"
 import { capabilityTools } from "./capability.js"
 import { computerTools } from "./computer.js"
 import { codeModeTools } from "./code-mode.js"
+import { runActionTools } from "./run-action.js"
 import { savedScriptTools } from "./saved-scripts.js"
 import { sessionSearchTools } from "./session-search.js"
 import { chatSummaryTools } from "./chat-summary.js"
@@ -78,6 +79,7 @@ export const builtinTools = Effect.all([
   chatSummaryTools,
   capabilityTools,
   codeModeTools,
+  runActionTools,
   savedScriptTools,
   computerTools,
   workflowTools,

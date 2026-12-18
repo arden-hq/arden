@@ -100,7 +100,15 @@ import {
 import { COMMAND_TOOL } from "../persistence/permissions/command-policy.js"
 import { projectCommandEntry } from "./command-input.js"
 import { namedCommandGrant } from "./shell-policy.js"
-import { makeAgentToolCatalog, reachToolEntries, refusalText } from "./tool-catalog.js"
+import { makeActionHost } from "./action-host.js"
+import {
+  inToolCatalog,
+  makeAgentToolCatalog,
+  reachToolEntries,
+  refusalText,
+  TOOL_REACH,
+  toolReach
+} from "./tool-catalog.js"
 import { makeCodeModeSdk } from "./code-mode-sdk.js"
 import { checkToolContract } from "./tool-contract.js"
 import { toolRefusal } from "./tool-failure.js"
@@ -484,6 +492,18 @@ export class ServerToolRegistry extends Context.Service<
           validateCall: (request) =>
             validateProcedureCall(procedureStore, run.runId, request, observed.browserObservations)
         })
+        const actions = makeActionHost({
+          run,
+          actions: current.filter(
+            (tool) =>
+              scopeNames.has(tool.definition.name) &&
+              inToolCatalog(tool) &&
+              toolReach(tool, { scope, readOnly: readOnlyCodeMode }) === TOOL_REACH.action
+          ),
+          deniedTools: visibility.deniedTools,
+          toolset: () => bound,
+          browserObservations: observed.browserObservations
+        })
         const sharedSpawns = new Map<string, StageAgentContext>()
         const nodes = makeWorkflowNodeRunner({
           executeSharedSpawn: async (request, refs) => {
@@ -598,6 +618,12 @@ export class ServerToolRegistry extends Context.Service<
             )
           },
           codeMode,
+          actions,
+          emitToolProgress: (request) =>
+            run.emitToolProgress({
+              ...request,
+              toolCallId: actions.activityId(request.toolCallId)
+            }),
           scriptHost,
           scriptHostFor: (other) =>
             bindTools(

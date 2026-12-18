@@ -1,4 +1,9 @@
-import { resolveModelCapabilities, type ModelProvider, type ToolEntry } from "@arden-hq/loop"
+import {
+  mayEndTurn,
+  resolveModelCapabilities,
+  type ModelProvider,
+  type ToolEntry
+} from "@arden-hq/loop"
 import { AGENT_MODE, type AgentMode } from "@arden-hq/protocol/chat"
 
 import { ACTOR, authorityScopes, type RunAuthority } from "../execution/authority.js"
@@ -9,7 +14,14 @@ import { renderRefusal } from "../execution/refusal.js"
 import { DIRECT_TOOL, discoveryOf, type ServerTool } from "./define.js"
 import { codeModeRefusal, sdkCall, type CodeModeSdk } from "./code-mode-sdk.js"
 import { toolAvailableInScopes } from "./tool-scopes.js"
-import { CODE_MODE_TOOL } from "../persistence/tools/tool-roles.js"
+import { COMMAND_TOOL } from "../persistence/permissions/command-policy.js"
+import {
+  AGENT_MESSAGE_TOOL,
+  CODE_MODE_TOOL,
+  RUN_ACTION_TOOL,
+  SPAWN_AGENT_TOOL
+} from "../persistence/tools/tool-roles.js"
+import { SEND_MESSAGE_TOOL_NAME } from "../persistence/transcript/delivered-messages.js"
 
 export type AgentToolModel = string | { readonly from: "parent" | "background" }
 
@@ -96,7 +108,7 @@ export const refusalText =
           instead: refusalPath(authority.actor)
         })
 
-export const TOOL_REACH = { direct: "direct", codeMode: "code_mode" } as const
+export const TOOL_REACH = { direct: "direct", codeMode: "code_mode", action: "action" } as const
 type ToolReach = (typeof TOOL_REACH)[keyof typeof TOOL_REACH]
 
 export interface CodeModeBus {
@@ -106,16 +118,52 @@ export interface CodeModeBus {
 
 const BROAD_SCOPES: ReadonlySet<ToolScopeKey> = new Set(["all", "space"])
 
+const STATIC_CORE: ReadonlySet<string> = new Set([
+  "ask_user",
+  SEND_MESSAGE_TOOL_NAME,
+  "no_reply",
+  "skill",
+  CODE_MODE_TOOL,
+  RUN_ACTION_TOOL,
+  SPAWN_AGENT_TOOL,
+  AGENT_MESSAGE_TOOL,
+  COMMAND_TOOL,
+  "write_stdin",
+  "file_read",
+  "file_write",
+  "file_edit"
+])
+
 const ownedByNarrowScope = (tool: ServerTool, scope: ToolScopeKey): boolean =>
   !BROAD_SCOPES.has(scope) && (tool.meta.private_scope === scope || tool.meta.outcome)
 
-const reachOf = (entry: ToolEntry): ToolReach =>
-  entry.meta.host?.["reach"] === TOOL_REACH.codeMode ? TOOL_REACH.codeMode : TOOL_REACH.direct
+export const toolReach = (
+  tool: ServerTool,
+  context: { readonly scope: ToolScopeKey; readonly readOnly: boolean }
+): ToolReach => {
+  if (STATIC_CORE.has(tool.definition.name) || mayEndTurn(tool.meta) || tool.meta.hosted === true)
+    return TOOL_REACH.direct
+  const action =
+    discoveryOf(tool.definition) === DIRECT_TOOL ||
+    ownedByNarrowScope(tool, context.scope) ||
+    codeModeRefusal(tool, { inScope: true, readOnly: context.readOnly }) !== undefined
+  return action ? TOOL_REACH.action : TOOL_REACH.codeMode
+}
 
-export const modelToolEntries = (entries: ReadonlyArray<ToolEntry>): ReadonlyArray<ToolEntry> =>
-  entries.some((entry) => entry.meta.name === CODE_MODE_TOOL)
-    ? entries.filter((entry) => reachOf(entry) === TOOL_REACH.direct)
-    : entries
+const reachOf = (entry: ToolEntry): ToolReach => {
+  const reach = entry.meta.host?.["reach"]
+  return reach === TOOL_REACH.codeMode || reach === TOOL_REACH.action ? reach : TOOL_REACH.direct
+}
+
+export const modelToolEntries = (entries: ReadonlyArray<ToolEntry>): ReadonlyArray<ToolEntry> => {
+  const declared = new Set(entries.map((entry) => entry.meta.name))
+  const routed: Record<ToolReach, boolean> = {
+    direct: false,
+    code_mode: declared.has(CODE_MODE_TOOL),
+    action: declared.has(RUN_ACTION_TOOL)
+  }
+  return entries.filter((entry) => !routed[reachOf(entry)])
+}
 
 export const reachToolEntries = (
   entries: ReadonlyArray<ToolEntry>,
@@ -129,10 +177,7 @@ export const reachToolEntries = (
     const tool = context.tools.get(entry.meta.name)
     if (tool === undefined || !inToolCatalog(tool)) return []
     const path = context.bus.sdk.pathOf(entry.meta.name)
-    const direct =
-      discoveryOf(tool.definition) === DIRECT_TOOL ||
-      ownedByNarrowScope(tool, context.scope) ||
-      codeModeRefusal(tool, { inScope: true, readOnly: context.bus.readOnly }) !== undefined
+    const reach = toolReach(tool, { scope: context.scope, readOnly: context.bus.readOnly })
     return [
       {
         ...entry,
@@ -140,8 +185,8 @@ export const reachToolEntries = (
           ...entry.meta,
           host: {
             ...entry.meta.host,
-            reach: direct ? TOOL_REACH.direct : TOOL_REACH.codeMode,
-            ...(direct || path === undefined ? {} : { sdk: sdkCall(path) })
+            reach,
+            ...(reach !== TOOL_REACH.codeMode || path === undefined ? {} : { sdk: sdkCall(path) })
           }
         }
       }

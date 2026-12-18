@@ -58,7 +58,7 @@ const refusalMessage = (tool: ServerTool, refusal: CodeModeRefusal): string => {
     case "direct_only":
       return tool.meta.source === TOOL_SOURCE.agents
         ? `${name} cannot be called from a script. Use agent() inside the script to start a child agent.`
-        : `${name} cannot be called from a script. Call it directly, outside code_mode.`
+        : `${name} cannot be called from a script. Call it outside code_mode, with run_action when it is not in your tool list.`
     case "hosted":
       return `${name} cannot be called from a script. It is a hosted tool; call it directly, outside code_mode.`
     case "ends_turn":

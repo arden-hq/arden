@@ -11,6 +11,7 @@ import {
   type MessageReaction
 } from "@arden-hq/protocol/chat";
 import { TODO_EXPLANATION } from "@arden-hq/protocol/sessions/todos";
+import { actionToolCallId, parseCallArgs } from "@arden-hq/protocol/views";
 import { continuesArdenWork } from "@/domain/chat/chatGroups";
 import { projectToolCallArguments } from "@/domain/activity/toolCallMetadata";
 import { appendLiveToolOutput } from "@/domain/activity/toolOutput";
@@ -708,7 +709,12 @@ export function beginLiveTranscriptBatch(
         const argsBuffer = event.type === "TOOL_CALL_ARGS" ? prevArgs + event.delta : prevArgs;
         if (event.type === "TOOL_CALL_ARGS") editPendingToolCalls().set(itemId, argsBuffer);
         else editPendingToolCalls().delete(itemId);
-        const projected = projectToolCallArguments(argsBuffer, loc.item.displayTitle);
+        const action = actionToolCallId(event.tool_call_id, loc.item.kind) === loc.item.toolCallId;
+        const args =
+          action && event.type === "TOOL_CALL_END"
+            ? JSON.stringify(parseCallArgs(argsBuffer)?.["input"] ?? {})
+            : argsBuffer;
+        const projected = projectToolCallArguments(args, loc.item.displayTitle);
         writeActivityItem(
           loc,
           patchActivityItemDelta(loc.item, {
@@ -757,7 +763,7 @@ export function beginLiveTranscriptBatch(
     } else if (event.type === "TOOL_CALL_RESULT") {
       if (toolDisplay(event.name).trail === undefined) {
         const itemId = activityToolId(event.tool_call_id, event.execution);
-        const patch = toolResultPatchFrom(event);
+        const patch = toolResultPatchFrom(event, itemById(itemId));
         if (!mergeItem(itemId, patch)) {
           const prev = pendingResultPatches.get(itemId);
           const sourceRefs = mergeSourceRefs(prev?.sourceRefs, patch.sourceRefs);

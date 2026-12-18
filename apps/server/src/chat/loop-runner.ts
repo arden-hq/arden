@@ -627,8 +627,8 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
           })
         : config.toolset
     const renderSystem = config.systemPrompt
-    const needsCatalog = typeof renderSystem === "function" || config.systemContext !== undefined
-    const entries = needsCatalog ? await sourceToolset.entries() : []
+    const entries = await sourceToolset.entries()
+    const declarations = modelToolEntries(entries)
     const availableTools = entries
       .map(({ meta }) => meta)
       .filter((meta) => meta.hosted !== true || capabilities.hostedTools.includes(meta.name))
@@ -695,7 +695,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
     }
     const toolset: Toolset = {
       ...sourceToolset,
-      entries: async () => modelToolEntries(await sourceToolset.entries()),
+      entries: () => declarations,
       settleRefusal: (request, result) => executeDurably(request, () => result),
       execute: (request) =>
         executeDurably(request, async (effectiveRequest) => {

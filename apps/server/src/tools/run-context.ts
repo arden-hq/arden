@@ -4,6 +4,7 @@ import { Schema } from "effect"
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat"
 import type { MailReply } from "../persistence/mail/store.js"
 import type { MailAccessLookup } from "./mail-access.js"
+import type { ActionHost } from "./action-host.js"
 import type { AgentToolCatalog } from "./tool-catalog.js"
 import type { SourcePassage } from "./text-select.js"
 import type { ServerToolRun } from "../chat/runner-contract.js"
@@ -320,6 +321,7 @@ export interface ServerRunContext extends ServerToolRun {
   readonly browserObservations: BrowserObservationRegistry
   readonly mayUseBrowserTab: (tabRef: string, toolCallId: string | undefined) => Promise<boolean>
   readonly codeMode: CodeModeHost
+  readonly actions: ActionHost
   readonly scriptHost: ScriptHost
   readonly scriptHostFor: (run: ServerToolRun) => ScriptHost
   readonly offerPermission: (input: {
