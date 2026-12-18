@@ -28,7 +28,6 @@ export type MaybePromise<A> = A | PromiseLike<A>
 export type JsonSchema = Readonly<Record<string, unknown>>
 export type ProviderState = Readonly<Record<string, JsonValue>>
 
-// Standard Schema v1 — vendored type-only interface (https://standardschema.dev).
 export interface StandardSchemaV1<Input = unknown, Output = Input> {
   readonly "~standard": StandardSchemaV1.Props<Input, Output>
 }
@@ -187,6 +186,8 @@ interface DeveloperMessage extends MessageFields {
   readonly removed_tools?: ReadonlyArray<string>
   readonly deferred_catalog?: true
   readonly deferred_catalog_names?: ReadonlyArray<string>
+  readonly background_tools?: ReadonlyArray<string>
+  readonly cache_breakpoint?: boolean
 }
 export interface UserMessage extends MessageFields {
   readonly role: typeof ROLE.user

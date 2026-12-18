@@ -422,7 +422,8 @@ export class ChatWriteStore extends Context.Service<
       ChatWriteFailure
     >
     readonly prepareSpawnAgent: (
-      input: ChatWriteSpawnAgentInput
+      input: ChatWriteSpawnAgentInput,
+      options?: { readonly childSessionId: string }
     ) => Effect.Effect<
       Effect.Effect<ChatWriteSpawnAgentResult, ChatWriteSpawnAgentFailure>,
       ChatWriteSpawnAgentFailure

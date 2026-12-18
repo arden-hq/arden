@@ -18,6 +18,7 @@ import {
   type BrowserObservationCheckpoint
 } from "../browser/observation.js"
 import type { ServerToolRun } from "../chat/runner-contract.js"
+import { readsOnly } from "../execution/impact.js"
 import { TOOL_DISPLAY_TITLE } from "../execution/tool-call-presentation.js"
 import {
   APPROVAL_CONTINUATION,
@@ -73,6 +74,7 @@ export const makeCodeModeHost = (options: {
   readonly run: ServerToolRun
   readonly tools: ReadonlyArray<ServerTool>
   readonly scope: ReadonlySet<string>
+  readonly readOnly?: boolean
   readonly agentModes?: AgentToolCatalog["agentModes"]
   readonly toolset: () => Toolset | undefined
   readonly hydrateResult?: (result: ToolResult) => Promise<ToolResult>
@@ -92,7 +94,10 @@ export const makeCodeModeHost = (options: {
   const entries = new Map<string, ToolEntry>()
   const byName = new Map(tools.map((tool) => [tool.definition.name, tool] as const))
   const refusalFor = (tool: ServerTool) =>
-    refusalReason(tool, options.scope.has(tool.definition.name))
+    refusalReason(
+      tool,
+      options.scope.has(tool.definition.name) && (options.readOnly !== true || readsOnly(tool.meta))
+    )
   const isDiscoverable = (tool: ServerTool): boolean =>
     inToolCatalog(tool) && refusalFor(tool) === undefined
   const discoverable = tools.filter(isDiscoverable)
@@ -111,6 +116,7 @@ export const makeCodeModeHost = (options: {
   }
   const find = (requested: string): ServerTool | undefined => byName.get(requested.trim())
   return {
+    readOnly: options.readOnly === true,
     captureResult: (request, result) => {
       const call = pending.get(request.toolCallId)
       if (call !== undefined) call.result = result

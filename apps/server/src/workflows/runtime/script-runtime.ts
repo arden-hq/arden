@@ -22,9 +22,11 @@ import {
 import {
   RequiredAgentTools,
   type NestedCallFacts,
+  type ScriptAgentContextRef,
   type ScriptAgentObserver,
   type ScriptAgentRequest,
-  type ScriptAgentSpecification
+  type ScriptAgentSpecification,
+  type ScriptRlmHost
 } from "./contract.js"
 import { createLogCollector } from "./log-collector.js"
 import {
@@ -39,7 +41,10 @@ import {
   CONTROL_RPCS,
   MAX_PARALLEL_ITEMS,
   SCRIPT_RPC_AGENT,
+  SCRIPT_RPC_BLOB,
   SCRIPT_RPC_BUDGET,
+  SCRIPT_RPC_DECIDE,
+  SCRIPT_RPC_DELIVER,
   SCRIPT_RPC_DESCRIBE,
   SCRIPT_RPC_LIST,
   SCRIPT_RPC_LOG,
@@ -61,6 +66,7 @@ import {
   type ScriptProgress,
   type ScriptProgressAgent
 } from "./script-outcome.js"
+import { makeDeciderLedger, makeScriptRlm, type DeciderLedger } from "./script-rlm.js"
 import type { ScriptScratchBridge } from "./session-scratch.js"
 
 const DEFAULT_MAX_AGENTS = 100
@@ -123,6 +129,8 @@ export interface ScriptOptions {
   readonly scratch?: ScriptScratchBridge | undefined
   readonly concurrencyGroup?: ((name: string) => string | null) | undefined
   readonly onProgress?: (progress: ScriptProgress) => void
+  readonly rlm?: ScriptRlmHost | undefined
+  readonly decider?: DeciderLedger | undefined
   readonly state?:
     | {
         readonly load: () => Promise<Readonly<Record<string, Schema.Json>>>
@@ -244,9 +252,17 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       phase_entries: [...phaseEntries.values()],
       phases: [...progressPhases],
       agents: [...progressAgents.values()],
-      tools
+      tools,
+      decisions: deciderLedger.decisions()
     })
   }
+  const deciderLedger = options.decider ?? makeDeciderLedger()
+  const rlm = makeScriptRlm({
+    host: options.rlm,
+    parentToolCallId: options.parentToolCallId,
+    ledger: deciderLedger,
+    onChange: () => emitProgress()
+  })
   const nestedCallId = nestedCallIds(
     options.parentToolCallId,
     `${NESTED_CALL_MARKERS[CODE_MODE_TOOL]}${options.callIdPrefix ?? ""}`
@@ -420,6 +436,18 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     index: number,
     args: Readonly<Record<string, Schema.Json>>,
     signal: AbortSignal
+  ): Promise<Schema.Json> =>
+    args["context"] === undefined || args["context"] === null
+      ? launchAgent(index, args, signal, undefined)
+      : rlm
+          .agentContext(args["context"], signal)
+          .then((context) => launchAgent(index, args, signal, context))
+
+  const launchAgent = (
+    index: number,
+    args: Readonly<Record<string, Schema.Json>>,
+    signal: AbortSignal,
+    context: ReadonlyArray<ScriptAgentContextRef> | undefined
   ): Promise<Schema.Json> => {
     const { prompt, mode, model, reasoningEffort, label, key, phase, schema } = args
     if (typeof prompt !== "string" || prompt.trim().length === 0)
@@ -461,7 +489,8 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       ...(normalizedLabel === undefined ? {} : { label: normalizedLabel }),
       ...(normalizedKey === undefined ? {} : { key: normalizedKey }),
       ...(normalizedPhase === undefined ? {} : { phase: normalizedPhase }),
-      ...(normalizedSchema === undefined ? {} : { schema: normalizedSchema })
+      ...(normalizedSchema === undefined ? {} : { schema: normalizedSchema }),
+      ...(context === undefined || context.length === 0 ? {} : { context })
     }
     const { logicalKey, specificationHash } = nodeIdentity(specification)
     const agentRequest: ScriptAgentRequest = {
@@ -701,6 +730,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       if (child.tools.length > 0) emitProgress()
       if (child.status === SCRIPT_OUTCOME_STATUS.failed)
         return { kind: "script_subscript_result", status: "failed", message: child.error.message }
+      rlm.includeDeliverables(child.deliverables)
       return { kind: "script_subscript_result", status: "succeeded", value: child.value }
     } catch (cause: unknown) {
       if (cause instanceof PauseRequested) {
@@ -837,6 +867,9 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       if (name === SCRIPT_RPC_STATE) return runStateOp(args)
       if (name === SCRIPT_RPC_SCRATCH) return runScratchOp(args)
       if (name === SCRIPT_RPC_SUBSCRIPT) return runSubScript(args, signal)
+      if (name === SCRIPT_RPC_BLOB) return rlm.blob(args, signal)
+      if (name === SCRIPT_RPC_DELIVER) return rlm.deliver(args, signal)
+      if (name === SCRIPT_RPC_DECIDE) return rlm.decide(args, signal)
       return Promise.reject(new Error(`${name} is not available in Code Mode`))
     }
   })
@@ -898,6 +931,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     calls,
     tools,
     logs,
-    phases: [...progressPhases]
+    phases: [...progressPhases],
+    deliverables: rlm.deliverables()
   }
 }

@@ -94,21 +94,33 @@ export const developerContextUpdate = ({
   ) {
     return { kind: CANONICAL_HISTORY_RESULT.unchanged }
   }
-  return {
-    kind: CANONICAL_HISTORY_RESULT.append,
-    messages: [
-      {
-        role: ROLE.developer,
-        message_id: `${input.runId}:context:${source}:${randomUUID()}`,
-        created_at: currentIso(),
-        turn_id: input.turnId,
-        ...metadata,
-        arden_context_source: source,
-        content: rendered
-      }
-    ]
-  }
+  return developerContextAppend({ input, source, content: rendered, metadata })
 }
+
+const developerContextAppend = ({
+  input,
+  source,
+  content,
+  metadata
+}: {
+  readonly input: Pick<ChatRunnerInput, "runId" | "turnId">
+  readonly source: DeveloperContextSource
+  readonly content: string
+  readonly metadata: JsonObject
+}): CanonicalHistoryStepResult => ({
+  kind: CANONICAL_HISTORY_RESULT.append,
+  messages: [
+    {
+      role: ROLE.developer,
+      message_id: `${input.runId}:context:${source}:${randomUUID()}`,
+      created_at: currentIso(),
+      turn_id: input.turnId,
+      ...metadata,
+      arden_context_source: source,
+      content
+    }
+  ]
+})
 
 export interface ToolHistoryRepair {
   readonly messages: ReadonlyArray<ChatMessage>
@@ -166,9 +178,51 @@ const evidenceSchema = Schema.Struct({
   directories: Schema.Array(Schema.String).check(Schema.isMaxLength(MAX_ACTIVE_DIRECTORIES))
 })
 
-type LocalInstructionEvidence = {
-  readonly sources: ReadonlyArray<LocalInstructionManifestEntry>
-  readonly directories: ReadonlyArray<string>
+const decodeEvidence = Schema.decodeUnknownOption(evidenceSchema)
+
+const LOCAL_INSTRUCTIONS_DELTA_HEADER =
+  "More Arden local instructions; these add to the earlier ones, and a file listed here replaces its earlier copy."
+
+interface PresentedLocalInstructions {
+  readonly sources: ReadonlyMap<string, LocalInstructionManifestEntry>
+  readonly complete: boolean
+  readonly windowStart: number
+  readonly directories: ReadonlyArray<string> | undefined
+}
+
+const presentedLocalInstructions = (
+  messages: ReadonlyArray<ChatMessage>
+): PresentedLocalInstructions => {
+  const sources = new Map<string, LocalInstructionManifestEntry>()
+  let complete = false
+  let windowStart = 0
+  let directories: ReadonlyArray<string> | undefined
+  for (const [index, message] of messages.entries()) {
+    if (message.role === ROLE.handoff) {
+      sources.clear()
+      complete = false
+      windowStart = index + 1
+      continue
+    }
+    if (
+      message.role !== ROLE.developer ||
+      message.arden_context_source !== DEVELOPER_CONTEXT_SOURCE.localInstructions
+    )
+      continue
+    const evidence = Option.getOrUndefined(decodeEvidence(message.arden_local_instruction_evidence))
+    directories = evidence?.directories
+    if (evidence === undefined) {
+      sources.clear()
+      complete = false
+      continue
+    }
+    if (message.arden_context_update !== "delta") {
+      sources.clear()
+      complete = true
+    }
+    for (const source of evidence.sources) sources.set(source.path, source)
+  }
+  return { sources, complete, windowStart, directories }
 }
 
 export const makeLocalInstructionRuntime = ({
@@ -209,20 +263,14 @@ export const makeLocalInstructionRuntime = ({
     activeDirectories.add(directory)
   }
 
-  const decodeEvidence = Schema.decodeUnknownOption(evidenceSchema)
   const initializeDirectories = (messages: ReadonlyArray<ChatMessage> | undefined): void => {
     if (directoriesInitialized || messages === undefined) return
     directoriesInitialized = true
-    const latest = messages.findLast(
-      (message) =>
-        message.role === ROLE.developer &&
-        message.arden_context_source === DEVELOPER_CONTEXT_SOURCE.localInstructions
-    )
-    const evidence = decodeEvidence(latest?.arden_local_instruction_evidence)
-    if (Option.isNone(evidence)) return
+    const restored = presentedLocalInstructions(messages).directories
+    if (restored === undefined) return
     const current = [...activeDirectories]
     activeDirectories.clear()
-    evidence.value.directories.forEach(activateDirectory)
+    restored.forEach(activateDirectory)
     for (const directory of current) {
       activeDirectories.delete(directory)
       activateDirectory(directory)
@@ -230,25 +278,18 @@ export const makeLocalInstructionRuntime = ({
   }
   initializeDirectories(input.messages)
 
-  const restorePresented = (request: ToolCallRequest): LocalInstructionEvidence | undefined => {
-    initializeDirectories(request.messages)
+  const restorePresented = (
+    request: ToolCallRequest
+  ): ReadonlyArray<LocalInstructionManifestEntry> => {
     const messages = request.messages ?? []
     const callIndex = messages.findLastIndex(
       (message) =>
         message.role === ROLE.assistant &&
         message.tool_calls?.some((call) => call.id === request.toolCallId)
     )
-    const previous = messages
-      .slice(0, Math.max(0, callIndex))
-      .findLast(
-        (message) =>
-          message.role === ROLE.developer &&
-          message.arden_context_source === DEVELOPER_CONTEXT_SOURCE.localInstructions
-      )
-    if (previous === undefined) return undefined
-    const evidence = decodeEvidence(previous.arden_local_instruction_evidence)
-    if (Option.isNone(evidence)) return undefined
-    return evidence.value
+    return [
+      ...presentedLocalInstructions(messages.slice(0, Math.max(0, callIndex))).sources.values()
+    ]
   }
 
   const canonicalStep: CanonicalHistoryStep = async (context) => {
@@ -269,20 +310,54 @@ export const makeLocalInstructionRuntime = ({
     })
     const sources = localInstructionManifest(deduplicated)
     onSources?.(sources)
-    const sections = deduplicated.flatMap((snapshot) => {
-      const rendered = renderLocalInstructions(snapshot)
-      return rendered === undefined ? [] : [rendered]
-    })
-    const evidence = {
-      sources: sources.map((source) => ({ ...source })),
-      directories: [...activeDirectories]
+    const presented = presentedLocalInstructions(context.messages)
+    const currentPaths = new Set(sources.map((source) => source.path))
+    const render = (included: ReadonlyArray<LocalInstructionManifestEntry>) => {
+      const paths = new Set(included.map((source) => source.path))
+      return {
+        content: deduplicated
+          .flatMap((snapshot) => {
+            const rendered = renderLocalInstructions({
+              ...snapshot,
+              sources: snapshot.sources.filter((source) => paths.has(source.path))
+            })
+            return rendered === undefined ? [] : [rendered]
+          })
+          .join("\n\n"),
+        evidence: {
+          sources: included.map((source) => ({ ...source })),
+          directories: [...activeDirectories]
+        }
+      }
     }
-    return developerContextUpdate({
-      messages: context.messages,
+    const dropped = [...presented.sources.keys()].some((path) => !currentPaths.has(path))
+    if (!presented.complete || dropped) {
+      const full = render(sources)
+      return developerContextUpdate({
+        messages: context.messages.slice(presented.windowStart),
+        input,
+        source: DEVELOPER_CONTEXT_SOURCE.localInstructions,
+        content: full.content,
+        metadata: {
+          arden_context_update: "full",
+          arden_local_instruction_evidence: full.evidence
+        }
+      })
+    }
+    const added = sources.filter((source) => {
+      const previous = presented.sources.get(source.path)
+      return previous === undefined || sourceKey(previous) !== sourceKey(source)
+    })
+    if (added.length === 0) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+    const delta = render(added)
+    return developerContextAppend({
       input,
       source: DEVELOPER_CONTEXT_SOURCE.localInstructions,
-      content: sections.join("\n\n"),
-      metadata: { arden_local_instruction_evidence: evidence }
+      content: [LOCAL_INSTRUCTIONS_DELTA_HEADER, delta.content].join("\n\n"),
+      metadata: {
+        arden_context_update: "delta",
+        arden_local_instruction_evidence: delta.evidence
+      }
     })
   }
 
@@ -292,13 +367,13 @@ export const makeLocalInstructionRuntime = ({
   ): Promise<ToolResult | undefined> => {
     const localTarget = localTargetOf(host)
     if (localTarget === undefined) return undefined
-    const evidence = restorePresented(request)
+    initializeDirectories(request.messages)
     const target = (request.approval?.edited?.arguments ?? request.args)[localTarget.arg]
     if (target !== undefined && typeof target !== "string") return undefined
     const snapshot = await snapshotFor(target, localTarget.kind)
     if (snapshot === undefined) return undefined
     const current = localInstructionManifest([snapshot])
-    const applicable = (evidence?.sources ?? []).filter(
+    const applicable = restorePresented(request).filter(
       (source) =>
         source.root === snapshot.root &&
         isWithin(snapshot.instructionRoot, source.scope) &&
@@ -306,7 +381,6 @@ export const makeLocalInstructionRuntime = ({
     )
     const presented = new Set(applicable.map(sourceKey))
     const unseen =
-      (evidence === undefined && current.length > 0) ||
       applicable.length !== current.length ||
       current.some((source) => !presented.has(sourceKey(source)))
     if (!unseen) return undefined

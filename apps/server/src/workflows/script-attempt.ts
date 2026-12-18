@@ -36,8 +36,10 @@ import {
 } from "./runtime/contract.js"
 import { AGENT_REUSE, NESTED_RETRY } from "../persistence/sqlite/script-store.js"
 import { executeScript, type ScriptOptions } from "./runtime/script-runtime.js"
+import { journaledDecisions, makeDeciderLedger } from "./runtime/script-rlm.js"
 import type { SessionScratchStore } from "./runtime/session-scratch.js"
 import {
+  renderScriptDeliverables,
   SCRIPT_OUTCOME_STATUS,
   scriptChangeNote,
   scriptRecoveryNote,
@@ -370,7 +372,7 @@ export const executeScriptAttempt = async (
     if (options.adopted !== undefined) {
       outcome = await options.adopted.adopt({ agent, signal: local.signal, onProgress })
     } else {
-      const savedStore = options.savedScripts
+      const savedStore = options.host.readOnly === true ? undefined : options.savedScripts
       const spaceScope = options.spaceScope ?? { spaceId: null }
       const refToLoad = options.savedScriptRef ?? options.definition?.script
       if (refToLoad !== undefined) {
@@ -389,6 +391,11 @@ export const executeScriptAttempt = async (
       const topCallStack: ReadonlyArray<string> =
         loadedSaved === undefined ? [] : [loadedSaved.slug]
       const maxAgents = options.definition?.maxAgents ?? 0
+      const decider = makeDeciderLedger({
+        settled: journaledDecisions(
+          await Effect.runPromise(journal.executions(origin)).catch(() => [])
+        )
+      })
       const sharedLaunchBudget = createSharedLaunchBudget(maxAgents)
       const stateLedger =
         savedStore === undefined ? undefined : createRunStateLedger(savedStore, local.signal)
@@ -411,10 +418,13 @@ export const executeScriptAttempt = async (
         ...(options.host.search === undefined ? {} : { search: options.host.search }),
         ...(options.host.list === undefined ? {} : { list: options.host.list }),
         concurrencyGroup: options.host.concurrencyGroup,
+        rlm: options.host.rlm,
+        decider,
         ...(loadedSaved !== undefined && stateLedger !== undefined
           ? { state: stateLedger.bridgeFor(loadedSaved.slug) }
           : {}),
-        ...(loadedSaved === undefined &&
+        ...(options.host.readOnly !== true &&
+        loadedSaved === undefined &&
         options.scratch !== undefined &&
         options.sessionId !== undefined
           ? { scratch: options.scratch.forSession(options.sessionId) }
@@ -441,6 +451,8 @@ export const executeScriptAttempt = async (
                 ...(options.host.search === undefined ? {} : { search: options.host.search }),
                 ...(options.host.list === undefined ? {} : { list: options.host.list }),
                 concurrencyGroup: options.host.concurrencyGroup,
+                ...(options.host.rlm === undefined ? {} : { rlm: options.host.rlm }),
+                decider,
                 makeTool,
                 agent
               })
@@ -501,13 +513,15 @@ export const executeScriptAttempt = async (
     }
   }
   if (outcome.status === SCRIPT_OUTCOME_STATUS.completed) {
-    const note = scriptChangeNote(outcome.tools)
+    const note = [scriptChangeNote(outcome.tools), renderScriptDeliverables(outcome.deliverables)]
+      .filter((part) => part !== undefined)
+      .join("\n\n")
     return {
       status: "succeeded",
       value: outcome.value,
       error: null,
       sourceRefs,
-      ...(note === undefined ? {} : { changeNote: note })
+      ...(note === "" ? {} : { changeNote: note })
     }
   }
   const error =

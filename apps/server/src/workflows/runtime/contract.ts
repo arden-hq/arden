@@ -28,6 +28,7 @@ export interface NestedCallFacts {
 export type ScriptFields = Readonly<Record<string, Schema.Json>>
 
 export interface CodeModeHost {
+  readonly readOnly?: boolean
   readonly call: (request: CodeModeCallRequest) => Promise<Schema.Json>
   readonly changesState: (name: string) => boolean
   readonly describe: (name: string) => Promise<Schema.Json | undefined> | Schema.Json | undefined
@@ -44,6 +45,49 @@ export interface CodeModeHost {
 
 export type ScriptAgentMode = AgentMode
 
+export const BLOB_TRUST = { untrusted: "untrusted" } as const
+export type BlobTrust = (typeof BLOB_TRUST)[keyof typeof BLOB_TRUST]
+
+export const BLOB_FORMAT = { text: "text", json: "json" } as const
+export type BlobFormat = (typeof BLOB_FORMAT)[keyof typeof BLOB_FORMAT]
+
+export interface ScriptBlob {
+  readonly ref: string
+  readonly source: string
+  readonly text: string
+  readonly format: BlobFormat
+  readonly trust: BlobTrust
+}
+
+export const DECIDER_ROLE = { helper: "helper", background: "background" } as const
+export type DeciderRole = (typeof DECIDER_ROLE)[keyof typeof DECIDER_ROLE]
+
+export interface ScriptDecisionRequest {
+  readonly role: DeciderRole
+  readonly system: string
+  readonly user: string
+  readonly schema: Readonly<Record<string, Schema.Json>>
+  readonly signal: AbortSignal
+}
+
+export interface ScriptRlmHost {
+  readonly blob: (ref: string) => Promise<ScriptBlob>
+  readonly deliver: (input: {
+    readonly text: string
+    readonly format: BlobFormat
+    readonly parentToolCallId: string
+  }) => Promise<{ readonly ref: string; readonly source: string; readonly bytes: number }>
+  readonly decide: (request: ScriptDecisionRequest) => Promise<Schema.Json>
+}
+
+export interface ScriptAgentContextRef {
+  readonly ref: string
+  readonly source: string
+  readonly bytes: number
+  readonly lines: number
+  readonly trust: BlobTrust
+}
+
 export const RequiredAgentTools = Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(64))
 
 export interface ScriptAgentSpecification {
@@ -57,6 +101,7 @@ export interface ScriptAgentSpecification {
   readonly key?: string
   readonly phase?: string
   readonly schema?: Readonly<Record<string, Schema.Json>>
+  readonly context?: ReadonlyArray<ScriptAgentContextRef>
 }
 
 export interface ScriptAgentRequest extends ScriptAgentSpecification {
@@ -138,6 +183,7 @@ interface ScriptAgentLaunch extends ScriptAgentRequest {
 }
 
 export interface ScriptHost {
+  readonly readOnly?: boolean
   readonly executionProfile: ScriptAgentExecutionProfile
   readonly agent: (
     request: ScriptAgentLaunch,
@@ -149,6 +195,7 @@ export interface ScriptHost {
   readonly search?: CodeModeHost["search"]
   readonly list?: CodeModeHost["list"]
   readonly concurrencyGroup?: CodeModeHost["concurrencyGroup"]
+  readonly rlm?: ScriptRlmHost
 }
 
 export class ScriptShutdown extends Error {

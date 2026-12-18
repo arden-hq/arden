@@ -1,4 +1,4 @@
-import { AGENT_MODE } from "@arden-hq/protocol/chat"
+import { AGENT_MODE, CHAT_RUN_ERROR_CODE } from "@arden-hq/protocol/chat"
 import { isTerminalRunStatus } from "@arden-hq/protocol/runs"
 import {
   failedToolResult,
@@ -23,6 +23,7 @@ import {
 } from "../persistence/chat/store.js"
 import type { CommittedEventBatch, EventDraft } from "../persistence/events/model.js"
 import { ChatEventStore } from "../persistence/events/store.js"
+import { nextId } from "../persistence/sqlite/deps.js"
 import { RUN_AUTHORITY_STATE } from "../persistence/sqlite/run-context.js"
 import { TOOL_STATUS } from "../persistence/sqlite/status-sets.js"
 import { CALL_PLAN } from "../persistence/sqlite/task-next-move.js"
@@ -53,7 +54,11 @@ import { toolOutputEvent, toolProgressEvent, toolWaitingEvent } from "./loop-eve
 export interface ToolHost {
   readonly lifecycle: Semaphore.Semaphore
   readonly reserveAgent?: SessionRequestBudget["reserveAgent"]
-  readonly launch: (run: ChatWriteResume, controller: AbortController) => Effect.Effect<void>
+  readonly launch: (
+    run: ChatWriteResume,
+    controller: AbortController,
+    onDeclined?: () => void
+  ) => Effect.Effect<void>
   readonly cancelAgent: (input: {
     readonly runId: string
   }) => Effect.Effect<void, ChatMessageFailure>
@@ -554,7 +559,9 @@ export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* 
 
   const spawnAgent = Effect.fn("ChatMessage.spawnAgent")(
     function* (request: ChatRunnerSpawnAgentRequest) {
-      const commit = yield* store.prepareSpawnAgent(spawnInput(run, request))
+      const stage = request.stageContext
+      const reservation = stage === undefined ? undefined : { childSessionId: yield* nextId }
+      const commit = yield* store.prepareSpawnAgent(spawnInput(run, request), reservation)
       return yield* Effect.uninterruptible(
         host.lifecycle.withPermit(
           Effect.gen(function* () {
@@ -567,17 +574,52 @@ export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* 
                 )
               )
             const abort = Effect.sync(() => controller.abort())
-            const spawned = yield* commit.pipe(Effect.onError(() => abort))
-            yield* Effect.suspend(() => host.launch(spawned.child, controller)).pipe(
-              Effect.catchCause((cause) =>
-                Effect.andThen(
-                  abort,
-                  Effect.logError("Could not launch spawned agent Session", {
+            const staged =
+              stage === undefined || reservation === undefined
+                ? undefined
+                : yield* Effect.tryPromise({
+                    try: () => stage(reservation.childSessionId),
+                    catch: (cause) =>
+                      toolRefusal(errorMessage(cause), "Could not share outputs with the agent")
+                  }).pipe(Effect.onError(() => abort))
+            const cleanup = staged === undefined ? Effect.void : Effect.promise(staged.discard)
+            const spawned = yield* commit.pipe(
+              Effect.onError(() => abort.pipe(Effect.ensuring(cleanup)))
+            )
+            const fresh = reservation?.childSessionId === spawned.child.sessionId
+            if (!fresh) yield* cleanup
+            const onDeclined = fresh
+              ? () => {
+                  throw new Error("Agent launch was declined")
+                }
+              : undefined
+            yield* Effect.suspend(() => {
+              if (fresh && staged?.signal?.aborted === true)
+                return Effect.die(new Error("The workflow stopped before launch"))
+              return host.launch(spawned.child, controller, onDeclined)
+            }).pipe(
+              Effect.catchCause(
+                Effect.fn("ChatMessage.spawnAgent.launchFailed")(function* (cause) {
+                  yield* abort
+                  yield* Effect.logError("Could not launch spawned agent Session", {
                     childSessionId: spawned.child.sessionId,
                     childRunId: spawned.child.runId,
                     cause
                   })
-                )
+                  if (fresh) {
+                    yield* cleanup.pipe(
+                      Effect.ensuring(
+                        store
+                          .fail({
+                            runId: spawned.child.runId,
+                            code: CHAT_RUN_ERROR_CODE.runnerError,
+                            message: "The agent could not start"
+                          })
+                          .pipe(Effect.orDie)
+                      )
+                    )
+                  }
+                })
               )
             )
             return spawned.result

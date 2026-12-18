@@ -20,7 +20,7 @@ import { SkillCatalog, skillCatalogLayer } from "../src/skills/service.js"
 import type { LiveRead, ToolApprovalPolicy } from "../src/tools/approval-policy.js"
 import { localRunAuthority } from "./fixtures/local-policy.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
-import { partialService, runAuthority } from "./kit.js"
+import { partialService, runAuthority, runtimeSections } from "./kit.js"
 
 const AT = "2026-12-02T10:00:00.000Z"
 
@@ -133,11 +133,11 @@ const runCase = (options: {
 it("omits blocked capability sections regardless of surface and preserves them when allowed", async () => {
   const blocked = await runCase({ userFacing: false, blockSkillTool: true })
   expect(blocked.endNote).toBeUndefined()
-  expect(blocked.sections.find((s) => s.key === "Skills")).toBeUndefined()
-  expect(blocked.sections.find((s) => s.key === "Communication")).toBeUndefined()
-  expect(blocked.sections.find((s) => s.key === "Agent family")).toBeUndefined()
+  expect(runtimeSections(blocked).find((s) => s.key === "Skills")).toBeUndefined()
+  expect(runtimeSections(blocked).find((s) => s.key === "Communication")).toBeUndefined()
+  expect(runtimeSections(blocked).find((s) => s.key === "Agent family")).toBeUndefined()
   const blockedAccess =
-    blocked.sections.find((s) => s.key === "Effective prerequisites")?.text ?? ""
+    runtimeSections(blocked).find((s) => s.key === "Effective prerequisites")?.text ?? ""
   expect(blockedAccess).toContain("Approval mode: Never ask")
   expect(blockedAccess).not.toContain("complete requested sends")
   expect(blockedAccess).not.toContain("task_save_result")
@@ -146,10 +146,15 @@ it("omits blocked capability sections regardless of surface and preserves them w
 
   const live = await runCase({ userFacing: true, blockSkillTool: false })
   expect(live.endNote).toBeUndefined()
-  expect(live.sections.find((s) => s.key === "Skills")?.text).toContain("inline-components")
-  expect(live.sections.find((s) => s.key === "Communication")?.text).toContain("Communication")
-  expect(live.sections.find((s) => s.key === "Agent family")?.text).toContain("Agent family")
-  const liveAccess = live.sections.find((s) => s.key === "Effective prerequisites")?.text ?? ""
+  expect(runtimeSections(live).find((s) => s.key === "Skills")?.text).toContain("inline-components")
+  expect(runtimeSections(live).find((s) => s.key === "Communication")?.text).toContain(
+    "Communication"
+  )
+  expect(runtimeSections(live).find((s) => s.key === "Agent family")?.text).toContain(
+    "Agent family"
+  )
+  const liveAccess =
+    runtimeSections(live).find((s) => s.key === "Effective prerequisites")?.text ?? ""
   expect(liveAccess).toContain("task_save_result")
   expect(liveAccess).toContain("browser_tabs")
   expect(liveAccess).toContain("permissions_read")
@@ -159,20 +164,20 @@ it("omits blocked capability sections regardless of surface and preserves them w
 it("advertises applicable built-ins when the skill loader is available on its own", async () => {
   const tools = ["exec_command", "skill"]
   const context = await runCase({ userFacing: false, blockSkillTool: false, tools })
-  const skills = context.sections.find((section) => section.key === "Skills")?.text
+  const skills = runtimeSections(context).find((section) => section.key === "Skills")?.text
   expect(skills).toContain("github")
   expect(skills).not.toMatch(
     /computer-use|inline-components|memory-dream|fan-out|gmail|skill-creator/u
   )
   const desktop = await runCase({ userFacing: true, blockSkillTool: false, tools })
-  expect(desktop.sections.find((section) => section.key === "Skills")?.text).toContain(
+  expect(runtimeSections(desktop).find((section) => section.key === "Skills")?.text).toContain(
     "computer-use"
   )
 })
 
 it("keeps permissions and real Space instructions with no phantom tools in a shell-only run", async () => {
   const run = await runCase({ userFacing: false, blockSkillTool: false, tools: ["exec_command"] })
-  const sections = Object.fromEntries(run.sections.map(({ key, text }) => [key, text]))
+  const sections = Object.fromEntries(runtimeSections(run).map(({ key, text }) => [key, text]))
   expect(sections).toMatchObject({
     "Effective prerequisites": expect.stringContaining("Approval mode: Never ask"),
     "Current Space": expect.stringContaining("Engineering instructions")
@@ -182,6 +187,9 @@ it("keeps permissions and real Space instructions with no phantom tools in a she
       ["Skills", "Communication", "Agent family", "Saved scripts", "Memory Index"].includes(key)
     )
   ).toEqual([])
+  expect(run.shared.map(({ key }) => key)).not.toContain("Current Space")
+  expect(run.sections.map(({ key }) => key)).toContain("Current Space")
+  expect(run.sections.map(({ key }) => key)).toContain("Effective prerequisites")
   expect(sections["Current Space"]).not.toMatch(/session_read|space_board_read|focus_target/u)
   expect(sections["Effective prerequisites"]).toContain("Commands start in the home folder")
   expect(sections["Effective prerequisites"]).not.toMatch(

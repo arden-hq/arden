@@ -82,3 +82,6 @@ export const writeAtomicSync = (
     rmSync(temporary, { force: true })
   }
 }
+
+export const publishAtomicDirectory = async (staged: string, target: string): Promise<void> =>
+  rename(staged, target)

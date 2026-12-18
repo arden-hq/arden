@@ -129,6 +129,9 @@ describe("read_only scope classification", () => {
     expect(scopes.browser.has("browser_procedure")).toBe(true)
     expect(scopes.browser.has("browser_ask_secret")).toBe(true)
     expect(scopes.agent_code.has("code_mode")).toBe(true)
+    expect(scopes.agent_research.has("code_mode")).toBe(true)
+    for (const name of ["vault_pay", "browser_task", "browser_procedure", "script_save"])
+      expect(scopes.agent_research.has(name), `${name} must stay out of research`).toBe(false)
 
     for (const name of ["code_mode", "browser_task", "browser_procedure"]) {
       const match = tools.find((entry) => entry.definition.name === name)

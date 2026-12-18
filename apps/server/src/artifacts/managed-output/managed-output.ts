@@ -79,6 +79,7 @@ type OutputReader = "file_read" | "exec_command" | null
 
 export interface ManagedOutputWriter {
   readonly read: ManagedObjectStore["read"]
+  readonly grantToNewSession: ManagedObjectStore["grantToNewSession"]
   readonly ownerDigests: ManagedObjectStore["ownerDigests"]
   readonly resolve: ManagedObjectStore["resolve"]
   readonly removeOwner: ManagedObjectStore["removeOwner"]
@@ -482,7 +483,19 @@ export const makeManagedOutputWriter = (
     localizeText,
     localizeToolResult,
     hydrateToolResult,
-    copyToSession
+    copyToSession,
+    grantToNewSession: async (input) => {
+      let granted = false
+      try {
+        await fence(input.parentSessionId, async () => {
+          await objects.grantToNewSession(input)
+          granted = true
+        })
+      } catch (cause) {
+        if (granted) await objects.removeOwner(input.childSessionId)
+        throw cause
+      }
+    }
   }
 }
 

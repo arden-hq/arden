@@ -386,8 +386,13 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
       )
     : undefined
   return {
+    shared: [...(memoryContext?.core ?? []), ...textSection("Skills", context.skills)],
     sections: [
-      ...(memoryContext?.core ?? []),
+      ...(memoryContext?.space ?? []),
+      ...textSection("Saved scripts", context.savedScripts),
+      ...textSection("Space context authority", space?.authority),
+      ...textSection("Space instructions", context.spaceInstructions),
+      ...textSection("Asked on this Space", context.spaceAsks),
       ...textSection("Fork origin", renderForkOriginContext(context.lineage[0]?.forkOrigin)),
       ...textSection("Communication", communication),
       ...textSection("Agent family", agentFamily),
@@ -436,14 +441,6 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
           : renderPromptSection("Run authority", authorityLine)
       ),
       ...textSection("Effective prerequisites", context.access),
-      ...textSection("Skills", context.skills),
-      ...textSection("Saved scripts", context.savedScripts),
-      ...preparedSkills,
-      ...textSection("Space context authority", space?.authority),
-      ...(memoryContext?.space ?? []),
-      ...textSection("Space instructions", context.spaceInstructions),
-      ...textSection("Asked on this Space", context.spaceAsks),
-      ...textSection("Answer block values", context.answerBlocks, "turn"),
       ...textSection(
         "Starting context",
         origin.source === SESSION_ORIGIN_SOURCE.personal ? origin.starting : undefined
@@ -452,7 +449,9 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
         "Special chat",
         origin.source === SESSION_ORIGIN_SOURCE.personal ? origin.special?.context : undefined
       ),
-      ...textSection("Connected readable sources", connectedReadableSources)
+      ...textSection("Connected readable sources", connectedReadableSources),
+      ...preparedSkills,
+      ...textSection("Answer block values", context.answerBlocks, "turn")
     ],
     endNote: undefined
   } satisfies RuntimeContext

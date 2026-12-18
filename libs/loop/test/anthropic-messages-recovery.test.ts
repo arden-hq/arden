@@ -577,6 +577,54 @@ describe("Anthropic Messages provider recovery", () => {
     })
   })
 
+  it("recovers and remembers a 1h cache ttl rejection when only message breakpoints carry it", async () => {
+    const transport = scriptedFetch([
+      () => badRequest("cache_control.ttl: Extra inputs are not permitted"),
+      () => okSse("Recovered."),
+      () => okSse("Second.")
+    ])
+    const provider = makeAnthropicMessagesProvider({
+      auth: { headers: async () => ({ "x-api-key": "sk-ant-test" }) },
+      fetch: transport.fetch,
+      maxAttempts: 1
+    })
+    const request = baseRequest({
+      tools: [],
+      cacheTtl: CACHE_TTL.long,
+      messages: [
+        { role: ROLE.developer, content: "Static rules" },
+        { role: ROLE.user, content: "Hi" }
+      ]
+    })
+    const messagesWith = (cacheControl: Readonly<Record<string, string>>) => [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Static rules", cache_control: cacheControl },
+          { type: "text", text: "Hi", cache_control: cacheControl }
+        ]
+      }
+    ]
+
+    const first = await collect(provider.stream(request))
+    expect(completionOf(first).message.content).toBe("Recovered.")
+    expect(transport.requests).toHaveLength(2)
+    const firstBody = recordOf(transport.requests[0]?.body)
+    expect(firstBody.system).toBeUndefined()
+    expect(firstBody.tools).toBeUndefined()
+    expect(firstBody.messages).toEqual(messagesWith({ type: "ephemeral", ttl: "1h" }))
+    expect(recordOf(transport.requests[1]?.body).messages).toEqual(
+      messagesWith({ type: "ephemeral" })
+    )
+
+    const second = await collect(provider.stream(request))
+    expect(completionOf(second).message.content).toBe("Second.")
+    expect(transport.requests).toHaveLength(3)
+    expect(recordOf(transport.requests[2]?.body).messages).toEqual(
+      messagesWith({ type: "ephemeral" })
+    )
+  })
+
   it("falls back to standard for a single request on 529 fast-mode overload without poisoning future turns", async () => {
     const overloaded = () =>
       new Response(

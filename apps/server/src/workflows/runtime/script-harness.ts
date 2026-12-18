@@ -1,5 +1,6 @@
 import { LOG_MAX_LINE_CHARS, LOG_MAX_LINES } from "./log-collector.js"
 import { SCRIPT_ENVELOPE_STATUS } from "./script-outcome.js"
+import { DEFAULT_MAX_DECIDER_CALLS, DEFAULT_MAX_DECIDER_CONCURRENCY } from "./script-rlm.js"
 
 export const MAX_PARALLEL_ITEMS = 4_096
 const MAX_BRANCH_NAME = 60
@@ -15,6 +16,9 @@ export const SCRIPT_RPC_SCRATCH = "__script_scratch"
 export const SCRIPT_RPC_SUBSCRIPT = "__script_subscript"
 export const SCRIPT_RPC_LOG = "__script_log"
 export const SCRIPT_RPC_BUDGET = "__script_budget"
+export const SCRIPT_RPC_BLOB = "__script_blob"
+export const SCRIPT_RPC_DELIVER = "__script_deliver"
+export const SCRIPT_RPC_DECIDE = "__script_decide"
 
 export const CONTROL_RPCS: ReadonlySet<string> = new Set([
   SCRIPT_RPC_PHASE,
@@ -24,7 +28,10 @@ export const CONTROL_RPCS: ReadonlySet<string> = new Set([
   SCRIPT_RPC_STATE,
   SCRIPT_RPC_SCRATCH,
   SCRIPT_RPC_LOG,
-  SCRIPT_RPC_BUDGET
+  SCRIPT_RPC_BUDGET,
+  SCRIPT_RPC_BLOB,
+  SCRIPT_RPC_DELIVER,
+  SCRIPT_RPC_DECIDE
 ])
 
 export const buildScript = (
@@ -139,7 +146,8 @@ export const buildScript = (
         key: options.key === undefined ? undefined : String(options.key),
         phase: options.phase === undefined ? __state.phase : String(options.phase),
         phase_id: options.phase === undefined ? __state.phaseId : "override:" + String(options.phase),
-        schema: options.schema
+        schema: options.schema,
+        context: options.context
       };
       const response = await __rpc("${SCRIPT_RPC_AGENT}", request);
       if (!response || response.kind !== "script_agent_result") throw new Error("the agent returned an invalid host envelope");
@@ -266,6 +274,60 @@ export const buildScript = (
       delete: (key) => __scratchCall("delete", { key: String(key) }),
       list: (prefix) => __scratchCall("list", prefix === undefined ? {} : { prefix: String(prefix) })
     });
+    const __freeze = (value) => {
+      if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+        for (const key of Object.keys(value)) __freeze(value[key]);
+        Object.freeze(value);
+      }
+      return value;
+    };
+    const __rlmCall = async (rpc, payload, api) => {
+      const response = await __rpc(rpc, payload);
+      if (response && response.kind === "script_rlm_result") {
+        if (response.status === "succeeded") return __freeze(response.value);
+        throw __hostError(response.message);
+      }
+      throw new Error(api + " returned an invalid host envelope");
+    };
+    const blob = Object.freeze({
+      info: (ref) => __rlmCall("${SCRIPT_RPC_BLOB}", { op: "info", ref: String(ref) }, "blob.info"),
+      read: (ref, options = {}) =>
+        __rlmCall("${SCRIPT_RPC_BLOB}", { op: "read", ref: String(ref), offset: options.offset, limit: options.limit }, "blob.read"),
+      lines: (ref, fromLine, count) =>
+        __rlmCall("${SCRIPT_RPC_BLOB}", { op: "lines", ref: String(ref), from: fromLine, count }, "blob.lines"),
+      grep: (ref, pattern, options = {}) =>
+        __rlmCall("${SCRIPT_RPC_BLOB}", { op: "grep", ref: String(ref), pattern: String(pattern), limit: options.limit, ignoreCase: options.ignoreCase === true }, "blob.grep")
+    });
+    const deliver = (input, options = {}) =>
+      __rlmCall("${SCRIPT_RPC_DELIVER}", {
+        value: input === undefined ? null : input,
+        title: options.title === undefined ? undefined : String(options.title),
+        mime: options.mime === undefined ? undefined : String(options.mime)
+      }, "deliver");
+    const decider = (question, options = {}) =>
+      __rlmCall("${SCRIPT_RPC_DECIDE}", {
+        question: String(question),
+        over: options.over,
+        schema: options.schema,
+        model: options.model === undefined ? undefined : String(options.model)
+      }, "decider");
+    const deciderBatch = async (items, options = {}) => {
+      if (!Array.isArray(items)) throw new TypeError("deciderBatch expects an array of { question, over, schema, model } items");
+      if (items.length > ${DEFAULT_MAX_DECIDER_CALLS}) throw new RangeError("deciderBatch accepts at most ${DEFAULT_MAX_DECIDER_CALLS} items");
+      const limit = Math.max(1, Math.min(${DEFAULT_MAX_DECIDER_CONCURRENCY}, Math.trunc(Number(options.concurrency ?? ${DEFAULT_MAX_DECIDER_CONCURRENCY})) || 1));
+      const results = new Array(items.length);
+      let next = 0;
+      const worker = async () => {
+        while (next < items.length) {
+          const index = next++;
+          const item = items[index] ?? {};
+          try { results[index] = { status: "${SCRIPT_ENVELOPE_STATUS.succeeded}", value: await decider(item.question, item) }; }
+          catch (error) { results[index] = { status: "${SCRIPT_ENVELOPE_STATUS.failed}", error: { message: __describe(error).slice(0, 2000) } }; }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+      return __freeze(results);
+    };
     const scripts = Object.freeze({
       run: async (ref, callArgs = {}) => {
         if (typeof ref !== "string" || !ref.trim()) throw new TypeError("scripts.run expects a saved script slug (like 'job-radar' or 'job-radar@v2')");
@@ -293,7 +355,11 @@ export const buildScript = (
       budget,
       state,
       scratch,
-      scripts
+      scripts,
+      blob,
+      deliver,
+      decider,
+      deciderBatch
     });
     try {
       const __userFn = new __AsyncFunction(${JSON.stringify('"use strict";\n')} + __userCode);

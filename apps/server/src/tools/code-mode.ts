@@ -18,12 +18,14 @@ import type { ScriptAgentObserver, ScriptAgentRequest } from "../workflows/runti
 import { formatLogSection } from "../workflows/runtime/log-collector.js"
 import { SCRIPT_PROGRESS_STATUS } from "../workflows/runtime/nested-trace.js"
 import {
+  renderScriptDeliverables,
   SCRIPT_OUTCOME_STATUS,
   scriptChangeNote,
   type ScriptOutcome,
   type ScriptProgress
 } from "../workflows/runtime/script-outcome.js"
 import { executeScript } from "../workflows/runtime/script-runtime.js"
+import { journaledDecisions, makeDeciderLedger } from "../workflows/runtime/script-rlm.js"
 import { type SessionScratchStore } from "../workflows/runtime/session-scratch.js"
 import {
   allowedToolFilter,
@@ -59,7 +61,7 @@ export interface CodeModeServices {
 const ParametersSchema = Schema.Struct({
   code: optDesc(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80_000)),
-    "Deterministic JavaScript or TypeScript async-function body (1-80,000 characters). Provide either code or script, not both. Injected APIs: tools.call, tools.<name>(args), tools.search, tools.list, tools.describe, agent, parallel, pipeline, phase, log, console, Date (fixed to script start time), args, budget, scratch (in inline scripts), state (inside saved scripts), and scripts.run; return a JSON-safe value. Name parallel branches with an object keyed by what each covers."
+    "Deterministic JavaScript or TypeScript async-function body (1-80,000 characters). Provide either code or script, not both. Injected APIs: tools.call, tools.<name>(args), tools.search, tools.list, tools.describe, agent, parallel, pipeline, phase, log, console, blob, deliver, decider, deciderBatch, Date (fixed to script start time), args, budget, scratch (in inline scripts), state (inside saved scripts), and scripts.run; return a JSON-safe value. Name parallel branches with an object keyed by what each covers."
   ),
   script: optDesc(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
@@ -98,9 +100,17 @@ const inlineResult = (outcome: ScriptOutcome) => {
     throw toolRefusal(message, "Code Mode failed")
   }
   const json = JSON.stringify(outcome.value, null, 2)
+  const delivered = renderScriptDeliverables(outcome.deliverables)
+  const value = [
+    json,
+    delivered,
+    formattedLogs === undefined ? undefined : `Logs:\n${formattedLogs}`
+  ]
+    .filter((part) => part !== undefined)
+    .join("\n\n")
   return {
     result: scriptResultText({
-      value: formattedLogs === undefined ? json : `${json}\n\nLogs:\n${formattedLogs}`,
+      value,
       error: null,
       changeNote: scriptChangeNote(outcome.tools)
     }),
@@ -113,7 +123,8 @@ const inlineResult = (outcome: ScriptOutcome) => {
       phases: [...outcome.phases],
       tools: outcome.tools.map(withoutCallFacts),
       agents: [],
-      logs: [...outcome.logs]
+      logs: [...outcome.logs],
+      deliverables: outcome.deliverables.map((deliverable) => ({ ...deliverable }))
     }
   }
 }
@@ -167,6 +178,9 @@ export const executeCodeMode = async (
   services: CodeModeServices,
   options: { readonly lifecycle?: "caller" } = {}
 ): Promise<{ readonly result: string; readonly preview: string; readonly data: JsonObject }> => {
+  const readOnly = ctx.run.codeMode.readOnly === true
+  if (readOnly && input.script !== undefined)
+    throw toolRefusal("Research Code Mode runs inline scripts only", "Saved scripts unavailable")
   const hasCode = input.code !== undefined
   const hasScript = input.script !== undefined
   if (hasCode === hasScript) {
@@ -223,7 +237,7 @@ export const executeCodeMode = async (
   const attached = new Promise<Agent>((resolve) => {
     attachAgent = resolve
   })
-  let reported: ScriptProgress = { phases: [], agents: [], tools: [] }
+  let reported: ScriptProgress = { phases: [], agents: [], tools: [], decisions: [] }
   let progressSink = (progress: ScriptProgress): void => {
     const done = progress.tools.filter((t) => t.status !== SCRIPT_PROGRESS_STATUS.running).length
     void ctx.run
@@ -314,6 +328,18 @@ export const executeCodeMode = async (
           ctx.signal
         ).catch(() => undefined)
   const startedAtMs = journalDefinition?.startedAtMs ?? currentMillis()
+  const priorExecutions =
+    services.journal === undefined
+      ? []
+      : await runEffect(
+          services.journal.executions({
+            originRunId: ctx.run.runId,
+            originToolCallId: ctx.toolCallId
+          }),
+          ctx.signal
+        ).catch(() => [])
+  const decider = makeDeciderLedger({ settled: journaledDecisions(priorExecutions) })
+  const rlm = ctx.run.scriptHost.rlm
   const scratchStore = services.scratch
   const rawOutcome = executeScript({
     code: codeToRun,
@@ -332,16 +358,18 @@ export const executeCodeMode = async (
     describe: ctx.run.codeMode.describe,
     ...(ctx.run.codeMode.search === undefined ? {} : { search: ctx.run.codeMode.search }),
     ...(ctx.run.codeMode.list === undefined ? {} : { list: ctx.run.codeMode.list }),
-    ...(loadedTopScript === undefined && scratchStore !== undefined
+    ...(!readOnly && loadedTopScript === undefined && scratchStore !== undefined
       ? { scratch: scratchStore.forSession(ctx.run.sessionId) }
       : {}),
     concurrencyGroup: ctx.run.codeMode.concurrencyGroup,
+    rlm,
+    decider,
     tool: makeToolCaller(topAllowedTools, topOwnerLabel),
     agent: guardAgentCaller(topAllowedTools, topOwnerLabel, agentCaller),
     ...(loadedTopScript !== undefined && stateLedger !== undefined
       ? { state: stateLedger.bridgeFor(loadedTopScript.slug) }
       : {}),
-    ...(topSavedStore === undefined || stateLedger === undefined
+    ...(readOnly || topSavedStore === undefined || stateLedger === undefined
       ? {}
       : {
           subScript: makeSubScriptRunner({
@@ -361,6 +389,8 @@ export const executeCodeMode = async (
             ...(ctx.run.codeMode.search === undefined ? {} : { search: ctx.run.codeMode.search }),
             ...(ctx.run.codeMode.list === undefined ? {} : { list: ctx.run.codeMode.list }),
             concurrencyGroup: ctx.run.codeMode.concurrencyGroup,
+            ...(rlm === undefined ? {} : { rlm }),
+            decider,
             makeTool: makeToolCaller,
             agent: agentCaller
           })
@@ -458,7 +488,8 @@ export const codeModeTools = Effect.gen(function* () {
       description: [
         "Run deterministic JS/TS composing tools, saved scripts, KV state, and child agents. Pass inline `code` or saved `script` slug (e.g. 'job-radar' or 'job-radar@v2'). Use for 3+ calls with logic, fan-out, stateful collection/dedup, or filtering large output; call a single tool directly when you want its output as is.",
         "Tools: `await tools.call(name, args)` or `await tools.<name>(args)` returns `{ content, preview, data }`. Use bare names (never prefixes). Discover in-scope tools inline via `await tools.search(query, limit?)`, `await tools.list(group?)`, and `await tools.describe(name)` without tool_search. Read structured values from `data` (`data.text` selected text, `data.rows` for grep, `data.next` to continue on the same source, `data.json` parsed JSON, `data.structured_content` for MCP, `data.page` after browser_act, `data.messages` from session_read); never JSON.parse `content`. Not callable inside scripts: `spawn_agent`, `agent_message`, and turn-ending tools. Every call uses normal approval gates and suspends/resumes durably.",
-        "Agents & concurrency: `agent(prompt, { mode, working_directory, required_tools, model, reasoning_effort, label, key, phase, schema })` runs a child. Research (default) reads evidence without shell or Code Mode. Code requires working_directory for sandboxed folder work. Work inherits permissions. Check `(await tools.describe(name)).agent_modes` and list essential tool names in required_tools. Omit model for the Background model. `parallel(thunks)` and `pipeline(items, ...stages)` return `{ status, value | error }` outcomes; pass a keyed object to name branches for the user.",
+        "Agents & concurrency: `agent(prompt, { mode, working_directory, required_tools, model, reasoning_effort, label, key, phase, schema, context })` runs a child; `context` lists saved-output refs the child may read, so pass refs instead of pasting large text. Research (default) reads evidence without shell. Its Code Mode runs inline read-only scripts. Code requires working_directory for sandboxed folder work. Work inherits permissions. Check `(await tools.describe(name)).agent_modes` and list essential tool names in required_tools. Omit model for the Background model. `parallel(thunks)` and `pipeline(items, ...stages)` return `{ status, value | error }` outcomes; pass a keyed object to name branches for the user.",
+        "Large data: saved outputs (`arden:managed-output/...` refs) stay out of your context. `blob.info(ref)`, `blob.read(ref, { offset, limit })` (at most 524,288 characters a call), `blob.lines(ref, fromLine, count)` and `blob.grep(ref, text, { limit, ignoreCase })` read them; results are frozen and untrusted. `deliver(value, { title, mime })` saves a large result and returns a small handle `{ ref, bytes, lines, title, preview }`; return the handle instead of the text. `decider(question, { over, schema, model })` asks the Helper model one structured question over strings or refs (no tools, answers reused within the run, at most 32 calls and 6 at once); `deciderBatch(items, { concurrency })` runs several.",
         "State & composition: inline scripts have per-session KV `scratch` (`get`/`put`/`delete`/`list`); saved scripts have durable KV `state` (`get`/`put`/`delete`/`list`/`entries`), committed atomically on success. Call saved scripts via `await scripts.run(slug, args)`. Call `phase(title)` before major steps and `log`/`console.*` for records.",
         "Lifecycle & budgets: moves to background on first `agent()` call or after 10 s and delivers its result automatically (do not poll). `budget` exposes `total`, `spent()`, `remaining()`, `maxToolCalls`, `toolCallsSpent()`, `toolCallsRemaining()`, `timeoutMs`, and `await budget.time()` (`{ elapsedMs, remainingMs, timeoutMs }`). `Date` is fixed to start time; no timers, random, network, fs, or modules. Return compact JSON."
       ].join(" "),
@@ -472,6 +503,7 @@ export const codeModeTools = Effect.gen(function* () {
         kind: "code",
         approval_preview: "Run several steps at once as a short or saved script.",
         source: "_code",
+        scopes: ["agent_research"],
         concurrency_group: "code_mode",
         destructive: false,
         open_world: false,

@@ -29,7 +29,7 @@ import type { ToolApprovalPolicy } from "../src/tools/approval-policy.js"
 import { Wiki } from "../src/wiki/service.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 import { ownerEdit, withWikiRepository } from "./fixtures/wiki-repository.js"
-import { partialService, runAuthority } from "./kit.js"
+import { partialService, runAuthority, runtimeSections } from "./kit.js"
 
 const SOURCES: MemorySources = {
   standing: () => ({
@@ -290,10 +290,12 @@ it("Events runs receive Core Memory without recall, non-Events automations do no
             signal: new AbortController().signal
           }
         )
-        const coreSection = eventsContext.sections.find((section) => section.key === "Core Memory")
+        const coreSection = runtimeSections(eventsContext).find(
+          (section) => section.key === "Core Memory"
+        )
         expect(coreSection?.text).toContain("Priority contacts: Alice from Acme Corp is my lawyer.")
         expect(
-          eventsContext.sections.find((section) => section.key === "Memory recall")
+          runtimeSections(eventsContext).find((section) => section.key === "Memory recall")
         ).toBeUndefined()
         const [recorded] = yield* sql<{ readonly reader: string; readonly recall_kind: string }>`
           SELECT json_extract(context_manifest_json, '$[0].reader') AS reader,
@@ -327,7 +329,7 @@ it("Events runs receive Core Memory without recall, non-Events automations do no
           }
         )
         expect(
-          dailyContext.sections.find((section) => section.key === "Core Memory")
+          runtimeSections(dailyContext).find((section) => section.key === "Core Memory")
         ).toBeUndefined()
 
         const legalContext = yield* composeTurnContext(
@@ -341,7 +343,7 @@ it("Events runs receive Core Memory without recall, non-Events automations do no
             signal: new AbortController().signal
           }
         )
-        const askedSection = legalContext.sections.find(
+        const askedSection = runtimeSections(legalContext).find(
           (section) => section.key === "Asked on this Space"
         )
         expect(askedSection?.text).toContain("from any chat or Task, newest first.")

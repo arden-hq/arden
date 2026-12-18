@@ -182,7 +182,13 @@ describe("a request the provider refuses as too long", () => {
     expect(result.stop_reason).toBe("end_turn")
     expect(result.text).toBe("done")
     expect(model.requests).toHaveLength(2)
+    const notice = model.requests[0]?.messages[0]
+    expect(notice).toMatchObject({
+      role: ROLE.system,
+      content: expect.stringContaining("A slow tool call moves to the background")
+    })
     expect(contents(model.requests[1])).toEqual([
+      notice?.content,
       "summary of the long chat",
       "ephemeral projection only"
     ])

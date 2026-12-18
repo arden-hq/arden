@@ -103,7 +103,13 @@ export interface ScriptProgressSnapshot extends ScriptProgress {
   readonly logs: ReadonlyArray<string>
 }
 
-const emptyProgress: ScriptProgressSnapshot = { phases: [], agents: [], tools: [], logs: [] }
+const emptyProgress: ScriptProgressSnapshot = {
+  phases: [],
+  agents: [],
+  tools: [],
+  decisions: [],
+  logs: []
+}
 
 export const detachedScriptData = (input: {
   readonly workflowRef: string
@@ -236,8 +242,14 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
         progress
       })
       const identity = { ref: record.ref, attempt: record.attempt }
+      const decisions = progress.decisions.map((decision) => ({ ...decision }))
       pendingProgress = pendingProgress.then(async () => {
-        await Effect.runPromise(store.progress({ ...identity, data }))
+        await Effect.runPromise(
+          store.progress({
+            ...identity,
+            data: { ...data, decisions }
+          })
+        )
         await binding.run
           .emitToolProgress({ toolCallId: record.originToolCallId, message, data })
           .catch(() => undefined)
@@ -279,6 +291,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
                         ? [...outcome.agents]
                         : progress.agents,
                     tools: progress.tools,
+                    decisions: progress.decisions,
                     logs: [...outcome.logs]
                   }
                 },

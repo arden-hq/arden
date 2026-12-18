@@ -55,7 +55,12 @@ const hasLongCacheTtlEntry = (value: unknown): boolean =>
   )
 
 const usesLongCacheTtl = (payload: Readonly<Record<string, unknown>>): boolean =>
-  hasLongCacheTtlEntry(payload["system"]) || hasLongCacheTtlEntry(payload["tools"])
+  hasLongCacheTtlEntry(payload["system"]) ||
+  hasLongCacheTtlEntry(payload["tools"]) ||
+  (Array.isArray(payload["messages"]) &&
+    payload["messages"].some(
+      (message) => isRecord(message) && hasLongCacheTtlEntry(message["content"])
+    ))
 
 export const requestBetas = (
   request: ModelProviderRequest,

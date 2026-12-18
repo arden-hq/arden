@@ -52,6 +52,9 @@ export const workflowNodeIds = (
       label: input.label ?? null,
       phase: input.phase ?? null,
       schema: input.schema ?? null,
+      ...(input.context === undefined
+        ? {}
+        : { context: input.context.map(({ source }) => source) }),
       execution_profile_hash: executionProfileHash
     })
     if (input.key !== undefined) return { logicalKey: prefix + input.key, specificationHash }

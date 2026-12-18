@@ -39,8 +39,10 @@ import {
   isRuntimeContextSource,
   presentedRuntimeState,
   producingTaskDirection,
+  RUNTIME_TIER,
   runtimeUpdate,
-  type RuntimeContext
+  type RuntimeContext,
+  type RuntimeTier
 } from "../context/runtime-update.js"
 import { TODO_REMINDER_SOURCE, todoReminderDue } from "../context/todo-reminder.js"
 import { persistToolCallHost } from "../execution/tool-call-presentation.js"
@@ -70,6 +72,7 @@ import {
   type LoopChatRunnerOptions
 } from "./loop-runner-options.js"
 import { makeModelRequestMeter, responseUsage } from "./model-request-meter.js"
+import { isSystemEpochRecord, makeSystemEpoch } from "./system-epoch.js"
 import { isInteractiveTurnTrigger } from "./run-driver-support.js"
 import type {
   ChatRunner,
@@ -92,6 +95,7 @@ const hoistInitialStaticContext = (
   }
   if (blockEnd === firstNonSystem + 1) return messages
   const hoisted: Array<ChatMessage> = []
+  const shared: Array<ChatMessage> = []
   const keptAfterUser: Array<ChatMessage> = []
   const seenSources = new Set<string>()
   for (let index = firstNonSystem + 1; index < blockEnd; index += 1) {
@@ -101,23 +105,27 @@ const hoistInitialStaticContext = (
       typeof message.arden_context_source === "string" ? message.arden_context_source : undefined
     const isStaticInstructions =
       source === DEVELOPER_CONTEXT_SOURCE.globalInstructions ||
-      source === DEVELOPER_CONTEXT_SOURCE.localInstructions
+      (source === DEVELOPER_CONTEXT_SOURCE.localInstructions &&
+        message.arden_context_update !== "delta")
     const isStaticRuntime =
       isRuntimeContextSource(source) && message.arden_context_update === "full"
+    const key = `${source}:${String(message.arden_context_tier)}`
     if (
       source !== undefined &&
       (isStaticInstructions || isStaticRuntime) &&
-      !seenSources.has(source)
+      !seenSources.has(key)
     ) {
-      seenSources.add(source)
-      hoisted.push(message)
+      seenSources.add(key)
+      if (message.arden_context_tier === RUNTIME_TIER.shared) shared.push(message)
+      else hoisted.push(message)
     } else {
       keptAfterUser.push(message)
     }
   }
-  if (hoisted.length === 0) return messages
+  if (shared.length === 0 && hoisted.length === 0) return messages
   return [
     ...messages.slice(0, firstNonSystem),
+    ...shared,
     ...hoisted,
     first,
     ...keptAfterUser,
@@ -243,7 +251,9 @@ export const makeCompactionStep = (
           typeof systemPrompt === "function"
             ? [
                 { role: ROLE.system, content: await systemPrompt() },
-                ...replacement.filter((message) => message.role !== ROLE.system)
+                ...replacement.filter(
+                  (message) => message.role !== ROLE.system && !isSystemEpochRecord(message)
+                )
               ]
             : withStableSystemPrefix(context.messages, replacement)
         return {
@@ -429,17 +439,19 @@ const makeOwnerInstructionsStep =
     }
   }
 
-const NO_RUNTIME_CONTEXT: RuntimeContext = { sections: [], endNote: undefined }
+const NO_RUNTIME_CONTEXT: RuntimeContext = { shared: [], sections: [], endNote: undefined }
 
 const runtimeContextUpdate = (
   messages: ReadonlyArray<ChatMessage>,
   input: ChatRunnerInput,
   context: RuntimeContext
 ): CanonicalHistoryStepResult => {
-  const records = messages.filter(
-    (message) =>
-      message.role === ROLE.developer && isRuntimeContextSource(message.arden_context_source)
-  )
+  const records = messages
+    .slice(messages.findLastIndex((message) => message.role === ROLE.handoff) + 1)
+    .filter(
+      (message) =>
+        message.role === ROLE.developer && isRuntimeContextSource(message.arden_context_source)
+    )
   const update = runtimeUpdate({
     presented: presentedRuntimeState(
       records.map((record) => ({
@@ -451,21 +463,39 @@ const runtimeContextUpdate = (
     endNoteDue: !records.some((record) => record.arden_context_run_id === input.runId)
   })
   if (update === undefined) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+  const record = (
+    text: string,
+    tier: RuntimeTier | undefined,
+    state: typeof update.state | undefined
+  ): ChatMessage => ({
+    role: ROLE.developer,
+    message_id: `${input.runId}:context:runtime:${randomUUID()}`,
+    created_at: currentIso(),
+    turn_id: input.turnId,
+    arden_context_source: "runtime",
+    arden_context_run_id: input.runId,
+    arden_context_update: update.kind,
+    ...(state === undefined ? {} : { arden_context_state: state }),
+    ...(tier === undefined
+      ? {}
+      : {
+          arden_context_tier: tier,
+          cache_breakpoint: tier === RUNTIME_TIER.shared
+        }),
+    content: text
+  })
   return {
     kind: CANONICAL_HISTORY_RESULT.append,
-    messages: [
-      {
-        role: ROLE.developer,
-        message_id: `${input.runId}:context:runtime:${randomUUID()}`,
-        created_at: currentIso(),
-        turn_id: input.turnId,
-        arden_context_source: "runtime",
-        arden_context_run_id: input.runId,
-        arden_context_update: update.kind,
-        arden_context_state: update.state,
-        content: update.text
-      }
-    ]
+    messages:
+      update.kind === "full"
+        ? update.parts.map((part, index) =>
+            record(
+              part.text,
+              part.tier,
+              index === update.parts.length - 1 ? update.state : undefined
+            )
+          )
+        : [record(update.text, undefined, update.state)]
   }
 }
 
@@ -608,8 +638,15 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
     const liveChat = input.interactiveChat === true
     const interactive =
       liveChat && input.automationId === null && input.outputSchema === null && output === undefined
-    const systemPrompt =
-      typeof renderSystem === "function" ? () => renderSystem(toolNames, interactive) : renderSystem
+    const epoch =
+      typeof renderSystem === "function"
+        ? makeSystemEpoch({
+            render: renderSystem,
+            current: { tools: [...toolNames].sort(), interactive },
+            input
+          })
+        : undefined
+    const systemPrompt = typeof renderSystem === "string" ? renderSystem : epoch?.systemPrompt
     const toolMetadata = (name: string) => sourceToolset.metadata?.(name)
     const durableRequest = async (request: {
       readonly toolCallId: string
@@ -724,9 +761,10 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
                 makeCompactionStep(
                   (request) => meter.measure("compaction", () => compact(request)),
                   input,
-                  systemPrompt
+                  epoch?.refreshPrompt ?? systemPrompt
                 )
               ]),
+          ...(epoch === undefined ? [] : [epoch.step]),
           ...(config.globalInstructions === undefined
             ? []
             : [
@@ -774,6 +812,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
           ...(config.config?.prepareCanonicalHistory ?? [])
         ],
         projectModelRequest: [
+          ...(epoch === undefined ? [] : [epoch.projection]),
           (request) => ({ ...request, messages: hoistInitialStaticContext(request.messages) }),
           (request) => ({ ...request, messages: labelToolResults(request.messages) }),
           makeToolHistoryRepairProjection(config.onOrphanToolOutputs, input),

@@ -365,6 +365,7 @@ it("provides deterministic Date pinned to startedAtMs across repeated runs", asy
       loadHistoryHeader: () => Effect.succeed(sessionHeader())
     }),
     journal: partialService<ScriptJournal["Service"]>("ScriptJournal", {
+      executions: () => Effect.succeed([]),
       definition: () =>
         Effect.succeed({
           code: "return Date.now();",
