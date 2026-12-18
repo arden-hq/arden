@@ -1,5 +1,4 @@
 import { cutText } from "@arden-hq/std/text"
-import { readFileSync } from "node:fs"
 import { TASK_STATUS } from "@arden-hq/protocol/spaces/work"
 
 import type { AutomationOriginPolicy } from "../persistence/automations/catalog.js"
@@ -12,7 +11,7 @@ import { machineTimeZone } from "@arden-hq/std/time"
 import type { AutomationId } from "../persistence/automations/model.js"
 import type { ChatTaskContext } from "../persistence/work/store.js"
 import type { SessionForkOrigin } from "../persistence/sessions/fork-origin.js"
-import { currentMillis } from "../runtime/clock.js"
+import { currentMillis, fileClock, systemClock } from "../runtime/clock.js"
 import { chatHref } from "../sessions/chat-href.js"
 
 const CHAT_TASK_DETAILS_LIMIT = 20_000
@@ -79,34 +78,10 @@ export const renderForkOriginContext = (
 
 const jsonText = (value: string, limit: number): string => JSON.stringify(cutText(value, limit))
 
-const CLOCK_STAMP = /^@?(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2}(?:\.\d+)?)(Z|[+-]\d{2}:?\d{2})?$/
-
-export const readClockFile = (file: string): Date | undefined => {
-  try {
-    const raw = readFileSync(file, "utf8").trim()
-    if (raw.length === 0) return undefined
-    const match = CLOCK_STAMP.exec(raw)
-    if (match === null) {
-      throw new Error(`Invalid clockFile timestamp in ${file}: ${JSON.stringify(raw)}`)
-    }
-    const iso = `${match[1]}T${match[2]}${match[3] ?? "Z"}`
-    const parsed = new Date(iso)
-    if (Number.isNaN(parsed.getTime())) {
-      throw new Error(`Invalid clockFile date in ${file}: ${JSON.stringify(raw)}`)
-    }
-    return parsed
-  } catch (cause) {
-    if (typeof cause === "object" && cause !== null && "code" in cause && cause.code === "ENOENT") {
-      return undefined
-    }
-    throw cause
-  }
+export const promptClock = (clockFile?: string): (() => Date) => {
+  const clock = clockFile === undefined ? systemClock : fileClock(clockFile)
+  return () => new Date(currentMillis(clock))
 }
-
-export const promptClock = (clockFile?: string): (() => Date) =>
-  clockFile === undefined
-    ? () => new Date(currentMillis())
-    : () => readClockFile(clockFile) ?? new Date(currentMillis())
 
 export const renderLocalTimeContext = ({
   now = () => new Date(currentMillis()),

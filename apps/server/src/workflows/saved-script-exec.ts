@@ -5,6 +5,7 @@ import {
   SAVED_SCRIPT_STATUS,
   parseSavedScriptRef,
   type SavedScriptDetail,
+  type SavedScriptStateSnapshot,
   type SavedScriptStore,
   type ScriptStateBatchEntry,
   type ScriptStateOp
@@ -55,11 +56,14 @@ export interface RunStateLedger {
   readonly bridgeFor: (slug: string) => NonNullable<ScriptOptions["state"]>
   readonly serializeInRun: <A>(slug: string, fn: () => Promise<A>) => Promise<A>
   readonly flush: () => Promise<void>
+  readonly pendingWrites: () => ReadonlyArray<ScriptStateBatchEntry>
 }
 
 export const createRunStateLedger = (
   savedScripts: SavedScriptStore["Service"],
-  signal: AbortSignal
+  signal: AbortSignal,
+  loadState: (slug: string) => Promise<SavedScriptStateSnapshot> = (slug) =>
+    Effect.runPromise(savedScripts.loadState(slug), { signal })
 ): RunStateLedger => {
   const snapshots = new Map<
     string,
@@ -83,7 +87,7 @@ export const createRunStateLedger = (
     load: async () => {
       let snap = snapshots.get(slug)
       if (snap === undefined) {
-        const loaded = await Effect.runPromise(savedScripts.loadState(slug), { signal })
+        const loaded = await loadState(slug)
         snap = { expectedVersion: loaded.version, values: { ...loaded.values } }
         snapshots.set(slug, snap)
       }
@@ -93,7 +97,7 @@ export const createRunStateLedger = (
       if (ops.length === 0) return
       let snap = snapshots.get(slug)
       if (snap === undefined) {
-        const loaded = await Effect.runPromise(savedScripts.loadState(slug), { signal })
+        const loaded = await loadState(slug)
         snap = { expectedVersion: loaded.version, values: { ...loaded.values } }
         snapshots.set(slug, snap)
       }
@@ -110,7 +114,7 @@ export const createRunStateLedger = (
     }
   })
 
-  const flush = async (): Promise<void> => {
+  const pendingWrites = (): ReadonlyArray<ScriptStateBatchEntry> => {
     const entries: Array<ScriptStateBatchEntry> = []
     for (const [slug, bucket] of staged.entries()) {
       const snap = snapshots.get(slug)
@@ -122,12 +126,17 @@ export const createRunStateLedger = (
         })
       }
     }
+    return entries
+  }
+
+  const flush = async (): Promise<void> => {
+    const entries = pendingWrites()
     if (entries.length === 0) return
     await Effect.runPromise(savedScripts.commitStateBatch(entries), { signal })
     staged.clear()
   }
 
-  return { bridgeFor, serializeInRun, flush }
+  return { bridgeFor, serializeInRun, flush, pendingWrites }
 }
 
 export const loadSavedScriptDetail = async (

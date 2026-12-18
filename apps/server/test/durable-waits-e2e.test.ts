@@ -1,0 +1,448 @@
+import {
+  MODEL_PROVIDER_PROTOCOL,
+  type ChatMessage,
+  type ModelProvider,
+  type ModelProviderRequest
+} from "@arden-hq/loop"
+import { chatDecoders, chatRequests, chatRoutes } from "@arden-hq/protocol/chat"
+import { runDecoders, runRoutes } from "@arden-hq/protocol/runs"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { Schema } from "effect"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { DatabaseSync } from "node:sqlite"
+import { expect, it } from "vitest"
+import { startServer, type ServerHandle } from "../src/index.js"
+import type { ModelHost } from "../src/models/host.js"
+import { CODE_MODE_TOOL, WORKFLOW_CANCEL_TOOL } from "../src/persistence/tools/tool-roles.js"
+import { newAutomation, sentenceTrigger } from "./fixtures/automation-input.js"
+import { messageInput, receiptRunId } from "./fixtures/chat-requests.js"
+import { newChat } from "./fixtures/new-chat.js"
+
+const headers = { "content-type": "application/json" }
+const decodeSession = Schema.decodeUnknownSync(Schema.Struct({ session_id: Schema.String }))
+const decodeText = Schema.decodeUnknownSync(Schema.String)
+const startTime = "2026-12-18T08:00:00.000Z"
+const wakeTime = "2026-12-18T08:01:00.000Z"
+
+const modelHost: ModelHost = {
+  models: [
+    {
+      id: "script-test",
+      name: "Script test",
+      provider: { id: "fake", name: "Fake" },
+      reasoningEfforts: [],
+      context: { hardLimit: 200_000, compactionTrigger: 160_000 }
+    }
+  ],
+  defaults: {
+    chatModelId: "script-test",
+    reasoningEfforts: {},
+    roles: {
+      background: { modelId: "script-test", reasoningEffort: null },
+      helper: { modelId: null, reasoningEffort: null }
+    }
+  }
+}
+
+const script = `
+  const start = await now();
+  const fixed = Date.now();
+  const read = await tools.current_time({});
+  if (!args.rolled) {
+    await scratch.put("checkpoint", { start, fixed, read });
+    await sleepUntil(start + 60_000);
+    await continueAsNew({ rolled: true });
+  }
+  return { next: start, fixed, checkpoint: await scratch.get("checkpoint") };
+`
+
+const childScript = `
+  await sleepUntil(await now() + 60_000);
+  await scratch.put("child-ran", true);
+  return "child finished";
+`
+
+const permissionScript = `
+  await sleepUntil(await now() + 60_000);
+  try {
+    await tools.session_create({ name: "Revoked workflow write" });
+    return "write allowed";
+  } catch {
+    return "write blocked";
+  }
+`
+
+const liveScript = `
+  const before = await now();
+  const wake = await sleepUntil(before + 2_000);
+  return { wake, before, after: await now() };
+`
+
+const messageText = (message: ChatMessage): string =>
+  typeof message.content === "string" ? message.content : JSON.stringify(message.content)
+
+const toolCall = (id: string, name: string, args: unknown) => ({
+  role: ROLE.assistant,
+  content: null,
+  tool_calls: [
+    { id, type: "function" as const, function: { name, arguments: JSON.stringify(args) } }
+  ],
+  reasoning_content: null
+})
+
+const finish = { role: ROLE.assistant, content: "Done.", tool_calls: null, reasoning_content: null }
+
+const scriptedProvider = (
+  cancelRef: () => string,
+  requests: Array<ModelProviderRequest>
+): ModelProvider => ({
+  protocolVersion: MODEL_PROVIDER_PROTOCOL,
+  capabilities: () => ({ hostedTools: [], structuredOutput: "native" }),
+  stream: (request) => {
+    requests.push(request)
+    const answered = (id: string) =>
+      request.messages.some((message) => message.role === ROLE.tool && message.tool_call_id === id)
+    const user = request.messages.findLast((message) => message.role === ROLE.user)
+    const words = user === undefined ? "" : messageText(user)
+    const child = request.messages.some(
+      (message) =>
+        message.role === ROLE.interaction && messageText(message).includes("Child wait test")
+    )
+    const cancellable = words === "Cancel wait test"
+    const message = (() => {
+      if (child && !answered("child-script"))
+        return toolCall("child-script", CODE_MODE_TOOL, { code: childScript })
+      if (words === "Spawn wait test" && !answered("spawn"))
+        return toolCall("spawn", "spawn_agent", {
+          mode: "work",
+          name: "Wait child",
+          task: "Child wait test"
+        })
+      if (words === "Permission wait test" && !answered("permission-script"))
+        return toolCall("permission-script", CODE_MODE_TOOL, { code: permissionScript })
+      if (words === "Event wait test" && !answered("event-wait"))
+        return toolCall("event-wait", CODE_MODE_TOOL, {
+          code: 'return await waitForEvent({ topic: "task.changed" });'
+        })
+      if (words === "Live wait test" && !answered("live"))
+        return toolCall("live", CODE_MODE_TOOL, { code: liveScript })
+      if ((words === "Restart wait test" || cancellable) && !answered("script"))
+        return toolCall("script", CODE_MODE_TOOL, {
+          code: cancellable ? childScript : script
+        })
+      if (cancellable && !answered("cancel"))
+        return toolCall("cancel", WORKFLOW_CANCEL_TOOL, { workflow_ref: cancelRef() })
+      return finish
+    })()
+    return [
+      {
+        _tag: "Completed",
+        message,
+        finish_reason: message.tool_calls === null ? "stop" : "tool_calls",
+        usage: { prompt_tokens: 10, completion_tokens: 5 },
+        model: request.model
+      }
+    ]
+  }
+})
+
+const withRuntime = async (
+  use: (input: {
+    readonly open: (frozen?: boolean, keep?: ReadonlySet<string>) => Promise<ServerHandle>
+    readonly db: () => DatabaseSync
+    readonly requests: ReadonlyArray<ModelProviderRequest>
+    readonly stop: () => Promise<void>
+    readonly setClock: (value: string) => Promise<void>
+  }) => Promise<void>
+): Promise<void> => {
+  const directory = await mkdtemp(join(tmpdir(), "arden-durable-e2e-"))
+  const databasePath = join(directory, "arden.db")
+  const clockFile = join(directory, "clock")
+  const setClock = (value: string) => writeFile(clockFile, value)
+  const db = () => {
+    const sql = new DatabaseSync(databasePath)
+    sql.exec("PRAGMA busy_timeout = 2000")
+    return sql
+  }
+  let server: ServerHandle | undefined
+  const requests: Array<ModelProviderRequest> = []
+  const provider = scriptedProvider(() => {
+    using sql = db()
+    return decodeText(
+      sql
+        .prepare(
+          "SELECT script_ref AS ref FROM code_mode_scripts WHERE origin_tool_call_id = 'script'"
+        )
+        .get()?.["ref"]
+    )
+  }, requests)
+  const stop = async () => {
+    await server?.stop()
+    server = undefined
+  }
+  const open = async (frozen = true, keep: ReadonlySet<string> = new Set()) => {
+    await stop()
+    server = await startServer({
+      port: 0,
+      databasePath,
+      ...(frozen ? { clockFile } : {}),
+      provider,
+      modelHost,
+      sharedSkillRoots: [],
+      memory: false,
+      idleCompactionAfterMs: 0,
+      keepAutomationsAtStartup: keep
+    })
+    return server
+  }
+  try {
+    await setClock(startTime)
+    await use({ open, db, requests, stop, setClock })
+  } finally {
+    await server?.stop()
+    await rm(directory, { recursive: true, force: true })
+  }
+}
+
+const startTurn = async (server: ServerHandle, words: string) => {
+  const created = await server.fetch("/sessions", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(newChat())
+  })
+  expect(created.ok).toBe(true)
+  const { session_id: sessionId } = decodeSession(await created.json())
+  const response = await server.fetch(chatRoutes.message, {
+    method: "POST",
+    headers,
+    body: chatRequests.message(messageInput(sessionId, words)).body
+  })
+  expect(response.ok).toBe(true)
+  const runId = receiptRunId(chatDecoders.receipt(await response.json()))
+  return { sessionId, runId }
+}
+
+const workflow = (db: DatabaseSync, callId: string) =>
+  db
+    .prepare(`
+    SELECT script.status, script.attempt, script.origin_run_id,
+      (SELECT COUNT(*) FROM script_waits WHERE script_ref = script.script_ref AND status = 'waiting') AS waits,
+      (SELECT status FROM automation_deliveries WHERE json_extract(payload, '$.workflowRef') = script.script_ref) AS delivery,
+      (SELECT body FROM automation_deliveries WHERE json_extract(payload, '$.workflowRef') = script.script_ref) AS body
+    FROM code_mode_scripts AS script WHERE script.origin_tool_call_id = ?
+  `)
+    .get(callId)
+
+it(
+  "detaches an inline timer and delivers the result through the running scheduler",
+  { timeout: 30_000 },
+  async () => {
+    await withRuntime(async ({ open, db }) => {
+      const server = await open(false)
+      using sql = db()
+      await startTurn(server, "Live wait test")
+      await expect
+        .poll(() => workflow(sql, "live"), { timeout: 10_000 })
+        .toMatchObject({ status: "running", attempt: 1, waits: 1 })
+      await expect
+        .poll(() => workflow(sql, "live"), { timeout: 12_000 })
+        .toMatchObject({ status: "succeeded", attempt: 2, waits: 0, delivery: "delivered" })
+      expect(workflow(sql, "live")?.["body"]).toContain('"kind": "woke"')
+    })
+  }
+)
+
+it(
+  "resumes a parked script after restart, replays a tool once, and rolls its KV into the next segment",
+  { timeout: 45_000 },
+  async () => {
+    await withRuntime(async ({ open, db, setClock }) => {
+      const server = await open()
+      using sql = db()
+      const { sessionId, runId } = await startTurn(server, "Restart wait test")
+      await expect
+        .poll(() => workflow(sql, "script"), { timeout: 12_000 })
+        .toMatchObject({ status: "running", attempt: 1, waits: 1 })
+      await expect
+        .poll(
+          async () =>
+            runDecoders.detail(await (await server.fetch(runRoutes.detail(runId))).json()).status
+        )
+        .toBe("completed")
+      await setClock(wakeTime)
+      await open()
+      await expect
+        .poll(() => workflow(sql, "script"), { timeout: 12_000 })
+        .toMatchObject({ status: "succeeded", attempt: 3, waits: 0, delivery: "delivered" })
+      const reads = sql
+        .prepare(
+          "SELECT tool_call_id FROM tool_calls WHERE run_id = ? AND tool_name = 'current_time'"
+        )
+        .all(runId)
+      expect(reads).toHaveLength(2)
+      const value = sql
+        .prepare(
+          "SELECT value_json FROM script_session_kv WHERE session_id = ? AND key = 'checkpoint'"
+        )
+        .get(sessionId)?.["value_json"]
+      expect(JSON.parse(decodeText(value))).toMatchObject({ start: Date.parse(startTime) })
+      expect(workflow(sql, "script")?.["body"]).toContain(String(Date.parse(wakeTime)))
+      expect(sql.prepare("SELECT COUNT(*) AS n FROM script_segments").get()?.["n"]).toBe(0)
+    })
+  }
+)
+
+it("cancels a parked workflow and never runs its continuation", { timeout: 30_000 }, async () => {
+  await withRuntime(async ({ open, db, setClock }) => {
+    const server = await open()
+    using sql = db()
+    await startTurn(server, "Cancel wait test")
+    await expect
+      .poll(() => workflow(sql, "script"), { timeout: 12_000 })
+      .toMatchObject({ status: "cancelled", waits: 0 })
+    await setClock(wakeTime)
+    await open()
+    expect(workflow(sql, "script")).toMatchObject({ status: "cancelled", attempt: 1, waits: 0 })
+    expect(sql.prepare("SELECT COUNT(*) AS n FROM script_session_kv").get()?.["n"]).toBe(0)
+  })
+})
+
+it(
+  "cancels a sub-agent's parked workflow when its parent's authority was revoked during the wait",
+  { timeout: 45_000 },
+  async () => {
+    await withRuntime(async ({ open, db, stop, setClock }) => {
+      const server = await open()
+      using sql = db()
+      const { sessionId, runId } = await startTurn(server, "Spawn wait test")
+      await expect
+        .poll(() => workflow(sql, "child-script"), { timeout: 12_000 })
+        .toMatchObject({ status: "running", attempt: 1, waits: 1 })
+      expect(workflow(sql, "child-script")?.["origin_run_id"]).not.toBe(runId)
+      await expect
+        .poll(
+          async () =>
+            runDecoders.detail(await (await server.fetch(runRoutes.detail(runId))).json()).status
+        )
+        .toBe("completed")
+      await stop()
+      sql
+        .prepare(
+          "UPDATE sessions SET metadata = json_set(COALESCE(metadata, '{}'), '$.policy_generation', 1 + COALESCE(json_extract(metadata, '$.policy_generation'), 0)) WHERE session_id = ?"
+        )
+        .run(sessionId)
+      await setClock(wakeTime)
+      await open()
+      await expect
+        .poll(() => workflow(sql, "child-script"), { timeout: 12_000 })
+        .toMatchObject({ status: "cancelled", attempt: 1, waits: 0 })
+      expect(sql.prepare("SELECT COUNT(*) AS n FROM script_session_kv").get()?.["n"]).toBe(0)
+    })
+  }
+)
+
+it("uses the updated chat permissions for a write after waking", { timeout: 45_000 }, async () => {
+  await withRuntime(async ({ open, db, setClock }) => {
+    const server = await open()
+    using sql = db()
+    const { sessionId, runId } = await startTurn(server, "Permission wait test")
+    await expect
+      .poll(() => workflow(sql, "permission-script"), { timeout: 12_000 })
+      .toMatchObject({ status: "running", waits: 1 })
+    await expect
+      .poll(
+        async () =>
+          runDecoders.detail(await (await server.fetch(runRoutes.detail(runId))).json()).status
+      )
+      .toBe("completed")
+    const response = await server.fetch(`/permissions/sessions/${sessionId}`, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ approval_mode: "read_only" })
+    })
+    expect(response.ok).toBe(true)
+    await setClock(wakeTime)
+    await open()
+    await expect
+      .poll(() => workflow(sql, "permission-script"), { timeout: 12_000 })
+      .toMatchObject({ status: "succeeded", attempt: 2, waits: 0 })
+    expect(workflow(sql, "permission-script")?.["body"]).toContain("write blocked")
+    expect(
+      sql
+        .prepare("SELECT COUNT(*) AS n FROM sessions WHERE name = 'Revoked workflow write'")
+        .get()?.["n"]
+    ).toBe(0)
+  })
+})
+
+it(
+  "dispatches a real event to a parked script and skips the Automation before any model call",
+  { timeout: 40_000 },
+  async () => {
+    await withRuntime(async ({ open, db, requests, stop }) => {
+      const server = await open()
+      using sql = db()
+      const automation = await server.fetch("/automations", {
+        method: "POST",
+        headers,
+        body: JSON.stringify(
+          newAutomation({
+            name: "Screen task events",
+            prompt: "MARKER_AUTOMATION_MUST_NOT_RUN",
+            history: "fresh",
+            triggers: [sentenceTrigger("task.changed", "MARKER_PREFILTER_MUST_NOT_RUN")],
+            idempotency_key: globalThis.crypto.randomUUID()
+          })
+        )
+      })
+      expect(automation.ok).toBe(true)
+      const { task_id: automationId } = Schema.decodeUnknownSync(
+        Schema.Struct({ task_id: Schema.String })
+      )(await automation.json())
+      await stop()
+      sql
+        .prepare(
+          "INSERT INTO automation_event_handlers (task_id, code, revision, updated_at) VALUES (?, ?, 1, ?)"
+        )
+        .run(automationId, "return { wake: false }", startTime)
+      const running = await open(true, new Set([automationId]))
+      await startTurn(running, "Event wait test")
+      await expect
+        .poll(() => workflow(sql, "event-wait"), { timeout: 12_000 })
+        .toMatchObject({ status: "running", waits: 1 })
+      const spaceId = decodeText(
+        sql.prepare("SELECT space_id FROM spaces WHERE kind = 'main'").get()?.["space_id"]
+      )
+      const created = await running.fetch(`/spaces/${spaceId}/work`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          text: "Observed task event",
+          body: { kind: "plain" },
+          owner: "user",
+          runs_in: "background",
+          token_budget: { kind: "uncapped" }
+        })
+      })
+      expect(created.ok).toBe(true)
+      await expect
+        .poll(() => workflow(sql, "event-wait"), { timeout: 12_000 })
+        .toMatchObject({ status: "succeeded", attempt: 2 })
+      expect(workflow(sql, "event-wait")?.["body"]).toContain("Observed task event")
+      const skips = () =>
+        sql
+          .prepare(
+            "SELECT status, chat_run_id, json_extract(skip_json, '$.backend') AS backend FROM automation_runs WHERE task_id = ? ORDER BY id DESC LIMIT 1"
+          )
+          .get(automationId)
+      await expect
+        .poll(skips, { timeout: 12_000 })
+        .toMatchObject({ status: "completed", chat_run_id: null, backend: "script" })
+      expect(
+        requests.filter((request) => JSON.stringify(request.messages).includes("MARKER_"))
+      ).toEqual([])
+    })
+  }
+)

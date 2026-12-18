@@ -74,6 +74,12 @@ import { ContextCompactionStore } from "../compaction/store.js"
 import { makeContextCompactionStore, makeSummaryStore } from "./compaction.js"
 import { ContextVmStore } from "../context-vm/store.js"
 import { makeContextVmStore } from "./context-vm.js"
+import { ScriptDurability, ScriptSessionKv } from "../scripts/durable.js"
+import { makeScriptDurability, makeScriptSessionKv } from "./script-durable.js"
+import { AutomationEventHandlers } from "../automations/event-handlers.js"
+import { makeAutomationEventHandlers } from "./automation-event-handlers.js"
+import { TaskDoneDossiers } from "../work/task-done.js"
+import { makeTaskDoneDossiers } from "./task-done-dossier.js"
 import type { ModelHost, ModelHostSource } from "../../models/host.js"
 import { ReaderPositions } from "../reader-position.js"
 import { makeReaderPositions } from "./recorded-history.js"
@@ -268,6 +274,10 @@ const persistencePorts = (built: BuiltStores) => {
     Context.make(DriveUploadStore, makeDriveUploadStore(deps)),
     Context.make(ScriptResults, makeScriptResults(deps)),
     Context.make(ScriptJournal, makeScriptJournal(deps)),
+    Context.make(ScriptDurability, makeScriptDurability(deps)),
+    Context.make(ScriptSessionKv, makeScriptSessionKv(deps)),
+    Context.make(AutomationEventHandlers, makeAutomationEventHandlers(deps)),
+    Context.make(TaskDoneDossiers, makeTaskDoneDossiers(deps)),
     Context.make(ManagedOutputLifecycleStore, built.fileLifecycle),
     Context.make(BackfillStore, makeBackfillRuntime(deps))
   )

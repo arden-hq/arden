@@ -127,12 +127,12 @@ const strictestSetting = (
   own: RunAuthority["approval"]
 ): RunAuthority["approval"] => ({ follows: stricterSource(child.follows, own.follows) })
 
-const applyChatLimit = (child: RunAuthority, own: RunAuthority): RunAuthority => ({
-  ...child,
-  reach: meetReach(child.reach, own.reach),
-  approval: strictestSetting(child.approval, own.approval),
-  memory: narrowerMemory(own.memory, child.memory),
-  unattended: child.unattended || own.unattended
+export const meetAuthority = (ceiling: RunAuthority, current: RunAuthority): RunAuthority => ({
+  ...ceiling,
+  reach: meetReach(ceiling.reach, current.reach),
+  approval: strictestSetting(ceiling.approval, current.approval),
+  memory: narrowerMemory(current.memory, ceiling.memory),
+  unattended: ceiling.unattended || current.unattended
 })
 
 export const handedAuthority = (
@@ -140,7 +140,7 @@ export const handedAuthority = (
   own: RunAuthority,
   request: AgentRequest
 ): RunAuthority => {
-  const handed = applyChatLimit(narrow(sender, request), own)
+  const handed = meetAuthority(narrow(sender, request), own)
   assertWithin("handedAuthority", handed, sender)
   return handed
 }

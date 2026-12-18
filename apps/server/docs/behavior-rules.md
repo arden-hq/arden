@@ -44,6 +44,18 @@ Every other tool in scope, built-in, Google or MCP, runs inside `code_mode` as `
 
 The Skills section lists groups with counts, summaries and Skill names within 4,096 bytes. Call `skill` with `group` to browse descriptions or with `name` to load a Skill. Code Mode can browse the index through `arden.skills.list(group?)` and `arden.skills.search(query)`. A `/name` in a user message loads that Skill before the answer.
 
+## Durable script waits
+
+A Code Mode script reads time with `now()`, which records each read so a resumed script sees the same time. `sleepUntil(at)` and `waitForEvent({ topic, match }, { until })` record a wait. An inline script moves to the background first. Then the script stops and holds no runtime. The server's clock (`clockFile` when set) decides when a wait is due. A wake replays the script from its record: finished tool calls, agents and Helper answers are reused, and its KV starts from the segment's recorded snapshots. Await each durable wait before starting another. The server checks the origin's current permissions, including its parents' authority. An Automation event is a wait's event: its topic is the event type and its fields are the event's fields. An event that arrives after the script's segment started still settles a later wait. One SQLite update settles a wait, so an event and a timeout cannot both win. `continueAsNew(input)` refuses while an earlier step may have changed something outside Arden. Otherwise it commits state and closes the segment in the same transaction, then starts the next one with `input` as its args and a fresh record. Settling or cancelling a script deletes its record. The scheduler releases records left by abandoned inline calls. Events older than every open segment are deleted. Inline scratch lives in SQLite per chat.
+
+## Automation event handlers
+
+An Automation may have one event handler: a read-only QuickJS function body that runs on each event before the Automation wakes. It gets the event, the Automation chat's scratch as `env`, `now()` and a memoized Helper `decider()`. It cannot call tools. `{ wake: false }` records the event as skipped (backend `script`) and starts no Automation run. A handler that skips without calling `decider()` uses no model tokens. A failing handler wakes the Automation, except Check-in, which skips. The handler only nominates a wake: leases, quota gating, the chain-depth cap, authority fencing and approvals still decide what the run may do. Its briefs reach the run as event handler notes.
+
+## Task done check
+
+`task_finish` with status done on a Task with done-when criteria asks an independent Helper critic first. It sees the criteria, the Task and the recorded evidence; saved files and drafts are marked as not proof of anything done outside Arden. `unmet` and `uncertain` keep the Task open and return the gap to the run. The finishing transaction checks the Task's direction and recorded evidence again. A change refuses the finish. When the critic cannot answer, Tasks with unverified criteria stay open. A Task without criteria never calls the critic.
+
 ## Detached trace
 
 A finished detached-agent Session keeps its full trace for 24 hours. Then the server keeps only its identity, lineage, state and final result.

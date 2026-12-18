@@ -1,11 +1,12 @@
 import { parseJsonText } from "@arden-hq/protocol/common"
 import { Schema } from "effect"
+import {
+  SCRIPT_SCRATCH_LIMITS,
+  type ScriptKvOp,
+  type ScriptScratchEntry
+} from "../../persistence/scripts/durable.js"
 
 const SCRATCH_MAX_SESSIONS = 256
-const SCRATCH_MAX_KEYS_PER_SESSION = 64
-const SCRATCH_MAX_KEY_LENGTH = 256
-const SCRATCH_MAX_VALUE_BYTES = 512 * 1024
-const SCRATCH_MAX_SESSION_BYTES = 8 * 1024 * 1024
 
 export interface SessionScratchStoreOptions {
   readonly maxSessions?: number
@@ -13,6 +14,12 @@ export interface SessionScratchStoreOptions {
   readonly maxKeyLength?: number
   readonly maxValueBytes?: number
   readonly maxSessionBytes?: number
+  readonly persistence?: ScratchPersistence | undefined
+}
+
+interface ScratchPersistence {
+  readonly load: (sessionId: string) => Promise<ReadonlyArray<ScriptScratchEntry>>
+  readonly commit: (sessionId: string, ops: ReadonlyArray<ScriptKvOp>) => Promise<void>
 }
 
 interface ScriptScratchRun {
@@ -20,7 +27,8 @@ interface ScriptScratchRun {
   readonly put: (key: string, value: Schema.Json) => boolean
   readonly delete: (key: string) => boolean
   readonly list: (prefix?: string) => ReadonlyArray<string>
-  readonly commit: () => void
+  readonly commit: () => Promise<void>
+  readonly pendingWrites: () => ReadonlyArray<ScriptKvOp>
 }
 
 export interface ScriptScratchBridge {
@@ -28,7 +36,9 @@ export interface ScriptScratchBridge {
   readonly put: (key: string, value: Schema.Json) => boolean
   readonly delete: (key: string) => boolean
   readonly list: (prefix?: string) => ReadonlyArray<string>
-  readonly beginRun: () => ScriptScratchRun
+  readonly beginRun: (
+    snapshot?: () => Promise<ReadonlyArray<ScriptScratchEntry>>
+  ) => Promise<ScriptScratchRun>
 }
 
 export interface SessionScratchStore {
@@ -51,13 +61,13 @@ const decodeJson = Schema.decodeUnknownSync(Schema.Json)
 
 export const createSessionScratchStore = ({
   maxSessions = SCRATCH_MAX_SESSIONS,
-  maxKeysPerSession = SCRATCH_MAX_KEYS_PER_SESSION,
-  maxKeyLength = SCRATCH_MAX_KEY_LENGTH,
-  maxValueBytes = SCRATCH_MAX_VALUE_BYTES,
-  maxSessionBytes = SCRATCH_MAX_SESSION_BYTES
+  maxKeysPerSession = SCRIPT_SCRATCH_LIMITS.keys,
+  maxKeyLength = SCRIPT_SCRATCH_LIMITS.keyLength,
+  maxValueBytes = SCRIPT_SCRATCH_LIMITS.valueBytes,
+  maxSessionBytes = SCRIPT_SCRATCH_LIMITS.sessionBytes,
+  persistence
 }: SessionScratchStoreOptions = {}): SessionScratchStore => {
   const sessions = new Map<string, SessionBucket>()
-
   const touchBucket = (sessionId: string): SessionBucket | undefined => {
     const bucket = sessions.get(sessionId)
     if (bucket === undefined) return undefined
@@ -156,14 +166,25 @@ export const createSessionScratchStore = ({
         if (bucket === undefined) return []
         return [...bucket.entries.keys()].filter((k) => k.startsWith(prefix)).sort()
       },
-      beginRun: () => {
+      beginRun: async (snapshot) => {
         const source = touchBucket(sessionId)
         const staged: SessionBucket = {
           entries: new Map(source?.entries ?? []),
           totalBytes: source?.totalBytes ?? 0
         }
+        if (persistence !== undefined) {
+          const rows = await (snapshot === undefined ? persistence.load(sessionId) : snapshot())
+          for (const { key, json } of rows)
+            putIntoBucket(staged, key, { json, bytes: Buffer.byteLength(json, "utf8") })
+        }
         const ops = new Map<string, StagedOp>()
         let committed = false
+        const pendingWrites = (): ReadonlyArray<ScriptKvOp> =>
+          [...ops.entries()].map(([key, op]) =>
+            op.kind === "delete"
+              ? { kind: "delete", key }
+              : { kind: "put", key, json: op.entry.json }
+          )
         return {
           get: (key) => {
             assertValidKey(key)
@@ -186,9 +207,14 @@ export const createSessionScratchStore = ({
           },
           list: (prefix = "") =>
             [...staged.entries.keys()].filter((k) => k.startsWith(prefix)).sort(),
-          commit: () => {
+          pendingWrites,
+          commit: async () => {
             if (committed || ops.size === 0) return
-            committed = true
+            if (persistence !== undefined) {
+              await persistence.commit(sessionId, pendingWrites())
+              committed = true
+              return
+            }
             const current = touchBucket(sessionId)
             const target: SessionBucket = {
               entries: new Map(current?.entries ?? []),
@@ -198,6 +224,7 @@ export const createSessionScratchStore = ({
               if (op.kind === "delete") deleteFromBucket(target, key)
               else putIntoBucket(target, key, op.entry)
             }
+            committed = true
             if (target.entries.size === 0) {
               sessions.delete(sessionId)
               return

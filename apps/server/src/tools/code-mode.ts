@@ -3,7 +3,7 @@ import { WORKFLOW_STATUS } from "@arden-hq/protocol/workflows"
 import { countOf } from "@arden-hq/std/count"
 import { errorMessage } from "@arden-hq/std/errors"
 import { after } from "@arden-hq/std/timer"
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 
 import { ScriptJournal } from "../persistence/scripts/journal.js"
 import { SavedScriptStore, type SavedScriptDetail } from "../persistence/scripts/saved-store.js"
@@ -11,7 +11,9 @@ import { ScriptStore, type ScriptRecord } from "../persistence/scripts/store.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { CODE_MODE_TOOL, NESTING } from "../persistence/tools/tool-roles.js"
 import { scriptResultText } from "../persistence/workflows/script-identity.js"
-import { currentMillis } from "../runtime/clock.js"
+import { currentMillis, ServerClock, systemClock, type WallClock } from "../runtime/clock.js"
+import { ScriptDurability } from "../persistence/scripts/durable.js"
+import { makeDurableHost } from "../workflows/durable-host.js"
 import { scriptReference } from "../workflows/identity.js"
 import { validateQuickJsAsyncBody } from "../workflows/runtime/code-mode-runtime.js"
 import type { ScriptAgentObserver, ScriptAgentRequest } from "../workflows/runtime/contract.js"
@@ -56,12 +58,14 @@ export interface CodeModeServices {
   readonly savedScripts?: SavedScriptStore["Service"]
   readonly journal?: ScriptJournal["Service"]
   readonly scratch?: SessionScratchStore
+  readonly durability?: ScriptDurability["Service"]
+  readonly clock?: WallClock
 }
 
 const ParametersSchema = Schema.Struct({
   code: optDesc(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80_000)),
-    "Deterministic JavaScript or TypeScript async-function body (1-80,000 characters). Provide either code or script, not both. Injected APIs: arden.<namespace>.<fn>(args), tools.call, tools.<name>(args), tools.search, tools.list, tools.describe, agent, parallel, pipeline, phase, log, console, blob, deliver, decider, deciderBatch, ctx, Date (fixed to script start time), args, budget, scratch (in inline scripts), state (inside saved scripts), and scripts.run; return a JSON-safe value. Name parallel branches with an object keyed by what each covers."
+    "Deterministic JavaScript or TypeScript async-function body (1-80,000 characters). Provide either code or script, not both. Injected APIs: arden.<namespace>.<fn>(args), tools.call, tools.<name>(args), tools.search, tools.list, tools.describe, agent, parallel, pipeline, phase, log, console, blob, deliver, decider, deciderBatch, ctx, Date (fixed to script start time), args, budget, now, sleepUntil, waitForEvent, continueAsNew, scratch (in inline scripts), state (inside saved scripts), and scripts.run; return a JSON-safe value. Name parallel branches with an object keyed by what each covers."
   ),
   script: optDesc(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
@@ -79,7 +83,7 @@ const ParametersSchema = Schema.Struct({
 })
 
 type Agent = (request: ScriptAgentRequest, observer: ScriptAgentObserver) => Promise<Schema.Json>
-type DetachReason = "agent" | "budget"
+type DetachReason = "agent" | "budget" | "wait"
 type Settled =
   | { readonly kind: "settled"; readonly outcome: ScriptOutcome }
   | { readonly kind: "detach"; readonly reason: DetachReason }
@@ -162,6 +166,17 @@ const startScript = async (
     })
   )
   return record
+}
+
+const detachWords = (reason: DetachReason): string => {
+  switch (reason) {
+    case "agent":
+      return "its first agent started"
+    case "budget":
+      return "it passed 10 seconds of work"
+    case "wait":
+      return "it is waiting and resumes on its own"
+  }
 }
 
 export const nestedContext = (
@@ -312,8 +327,6 @@ export const executeCodeMode = async (
   const topSavedStore = services.savedScripts
   const maxAgents = input.max_agents ?? 100
   const sharedLaunchBudget = createSharedLaunchBudget(maxAgents)
-  const stateLedger =
-    topSavedStore === undefined ? undefined : createRunStateLedger(topSavedStore, script.signal)
   const agentCaller = makeAgentCaller()
   const topOwnerLabel =
     loadedTopScript === undefined ? undefined : `script "${loadedTopScript.slug}"`
@@ -341,6 +354,50 @@ export const executeCodeMode = async (
   const decider = makeDeciderLedger({ settled: journaledDecisions(priorExecutions) })
   const rlm = ctx.run.scriptHost.rlm
   const scratchStore = services.scratch
+  const origin = { originRunId: ctx.run.runId, originToolCallId: ctx.toolCallId }
+  const durableRecord = { ref: scriptReference(origin), sessionId: ctx.run.sessionId, origin }
+  const durability = services.durability
+  const clock = services.clock ?? systemClock
+  const canUseDurable = !readOnly && options.lifecycle !== "caller" && durability !== undefined
+  const stateLedger =
+    topSavedStore === undefined
+      ? undefined
+      : createRunStateLedger(
+          topSavedStore,
+          script.signal,
+          canUseDurable
+            ? (slug) =>
+                runEffect(
+                  durability.savedStateSnapshot({
+                    ...durableRecord,
+                    segment: 0,
+                    now: clock.now(),
+                    slug
+                  }),
+                  script.signal
+                )
+            : undefined
+        )
+  const durable = !canUseDurable
+    ? undefined
+    : makeDurableHost({
+        durability,
+        journal: services.journal,
+        origin,
+        record: durableRecord,
+        segment: 0,
+        clock,
+        signal: script.signal,
+        ...(stateLedger === undefined ? {} : { savedWrites: stateLedger.pendingWrites }),
+        beforeSuspend: async () => {
+          requestDetach("wait")
+          await attached
+        }
+      })
+  const releaseDurable = (): Promise<void> =>
+    !canUseDurable
+      ? Promise.resolve()
+      : runEffect(durability.release(durableRecord.ref)).catch(() => undefined)
   const rawOutcome = executeScript({
     code: codeToRun,
     args: input.args ?? {},
@@ -365,6 +422,7 @@ export const executeCodeMode = async (
     concurrencyGroup: ctx.run.codeMode.concurrencyGroup,
     rlm,
     decider,
+    durable,
     tool: makeToolCaller(topAllowedTools, topOwnerLabel),
     agent: guardAgentCaller(topAllowedTools, topOwnerLabel, agentCaller),
     ...(loadedTopScript !== undefined && stateLedger !== undefined
@@ -412,6 +470,7 @@ export const executeCodeMode = async (
     try {
       return inlineResult(await outcome)
     } finally {
+      await releaseDurable()
       ctx.signal.removeEventListener("abort", stopWithTurn)
     }
   }
@@ -425,13 +484,17 @@ export const executeCodeMode = async (
     ])
   } catch (cause) {
     ctx.signal.removeEventListener("abort", stopWithTurn)
+    await releaseDurable()
     throw cause
   } finally {
     budget.cancel()
   }
 
   ctx.signal.removeEventListener("abort", stopWithTurn)
-  if (first.kind === "settled") return inlineResult(first.outcome)
+  if (first.kind === "settled") {
+    await releaseDurable()
+    return inlineResult(first.outcome)
+  }
 
   detached = true
   const adopted: AdoptedScript = {
@@ -452,10 +515,11 @@ export const executeCodeMode = async (
     record = await startScript(services, ctx, adopted, { ...reported, logs: [] }, pinnedScriptRef)
   } catch (cause) {
     script.abort(cause)
+    await outcome.catch(() => undefined)
+    await releaseDurable()
     throw cause
   }
-  const reason =
-    first.reason === "agent" ? "its first agent started" : "it passed 10 seconds of work"
+  const reason = detachWords(first.reason)
   return {
     result:
       record.status === WORKFLOW_STATUS.running
@@ -480,7 +544,12 @@ export const codeModeTools = Effect.gen(function* () {
     sessions: yield* SessionQueries,
     savedScripts: yield* SavedScriptStore,
     journal: yield* ScriptJournal,
-    ...(runner.scratch === undefined ? {} : { scratch: runner.scratch })
+    ...(runner.scratch === undefined ? {} : { scratch: runner.scratch }),
+    ...Option.match(yield* Effect.serviceOption(ScriptDurability), {
+      onNone: () => ({}),
+      onSome: (durability) => ({ durability })
+    }),
+    clock: yield* ServerClock
   }
   return [
     defineServerTool({
@@ -494,7 +563,7 @@ export const codeModeTools = Effect.gen(function* () {
         "Large data: saved outputs (`arden:managed-output/...` refs) stay out of your context. `blob.info(ref)`, `blob.read(ref, { offset, limit })` (at most 524,288 characters a call), `blob.lines(ref, fromLine, count)` and `blob.grep(ref, text, { limit, ignoreCase })` read them; results are frozen and untrusted. `deliver(value, { title, mime })` saves a large result and returns a small handle `{ ref, bytes, lines, title, preview }`; return the handle instead of the text. `decider(question, { over, schema, model })` asks the Helper model one structured question over strings or refs (no tools, answers reused within the run, at most 32 calls and 6 at once); `deciderBatch(items, { concurrency })` runs several.",
         'Your context: `ctx.list()` lists your active context blocks `{ blockId, role, kind, approxTokens, pinned, tombstoned, openToolCall, preview }`. `ctx.pin(ref, { offset, limit, label })` keeps a slice of a saved output in your context across compaction, within a shared pin budget of at most 32,000 tokens. `ctx.unpin(pinId | ref | blockId)` drops a pin or a finished block, and `ctx.collapse(blockIds, summary)` replaces finished blocks with your summary of at most 4,000 characters; neither touches an unfinished tool call. Drops and collapses apply at the next context rebuild (compaction, `ctx.flush()`, or a cold cache); after `ctx.setMode("immediate")` they apply at the next step. The transcript keeps every original message.',
         "State & composition: inline scripts have per-session KV `scratch` (`get`/`put`/`delete`/`list`); saved scripts have durable KV `state` (`get`/`put`/`delete`/`list`/`entries`), committed atomically on success. Call saved scripts via `await scripts.run(slug, args)`. Call `phase(title)` before major steps and `log`/`console.*` for records.",
-        "Lifecycle & budgets: moves to background on first `agent()` call or after 10 s and delivers its result automatically (do not poll). `budget` exposes `total`, `spent()`, `remaining()`, `maxToolCalls`, `toolCallsSpent()`, `toolCallsRemaining()`, `timeoutMs`, and `await budget.time()` (`{ elapsedMs, remainingMs, timeoutMs }`). `Date` is fixed to start time; no timers, random, network, fs, or modules. Return compact JSON."
+        'Lifecycle & budgets: moves to background on first `agent()` call or after 10 s and delivers its result automatically (do not poll). `budget` exposes `total`, `spent()`, `remaining()`, `maxToolCalls`, `toolCallsSpent()`, `toolCallsRemaining()`, `timeoutMs`, and `await budget.time()` (`{ elapsedMs, remainingMs, timeoutMs }`). `Date` is fixed to start time; `await now()` reads the current time and stays the same when the script resumes. `await sleepUntil(at)` and `await waitForEvent({ topic, match }, { until })` (topic is an Automation event type such as `email.received`; returns `{ kind: "event", event }` or `{ kind: "timeout" }`) move the script to the background and pause it with no cost until then; it resumes by replaying, so keep steps before a wait deterministic. `await continueAsNew(args)` starts the script again with `args` and a fresh history once nothing it changed is unconfirmed. No timers, random, network, fs, or modules. Return compact JSON.'
       ].join(" "),
       parameters: Schema.toStandardSchemaV1(ParametersSchema),
       metadata: readToolMeta({

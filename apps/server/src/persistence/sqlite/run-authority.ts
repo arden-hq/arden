@@ -49,6 +49,7 @@ import { assertRunTaskBinding } from "./run-context.js"
 import { buildApprovalActions } from "../tools/approval-actions.js"
 import { decodeJson, type JsonColumnError } from "./json.js"
 import {
+  ACTOR,
   deriveAuthority,
   type ExecutionOwner,
   type RunAuthority,
@@ -57,14 +58,23 @@ import {
 } from "../../execution/authority.js"
 import { executionBudgetExpired } from "./execution-budgets.js"
 import { grantFolderOf } from "../permissions/grant-folder.js"
-import { meetCapabilities, type RunPolicy, RunPolicySchema } from "../../execution/policy.js"
-import { readWorkOwner } from "./automation-rows.js"
-import { runMayActSql } from "./run-liveness.js"
+import {
+  meetCapabilities,
+  RunCapabilitySchema,
+  type RunPolicy,
+  RunPolicySchema
+} from "../../execution/policy.js"
+import { ownerPolicy, readWorkOwner } from "./automation-rows.js"
+import { readRunLiveness, runMayActSql } from "./run-liveness.js"
+import { RUN_LIVENESS } from "../runs/liveness.js"
+import { isUserAutomationPurpose } from "../job-classification.js"
 import { runPolicyRevoked } from "./run-policy.js"
+import { runCancellationRequested } from "./run-cause.js"
 import { storedApprovalPresentation } from "../tools/approval-draft.js"
 import {
   type AgentRequest,
   handedAuthority,
+  meetAuthority,
   narrow,
   orphanAgentAuthority
 } from "../../execution/delegation.js"
@@ -448,6 +458,69 @@ const executionOwner = Effect.fn("RunAuthority.executionOwner")(function* (
         handler: owner.authored.handler
       } satisfies ExecutionOwner)
     : ({ kind: owner.kind, key: owner.key, spaceId: owner.spaceId } satisfies ExecutionOwner)
+})
+
+export const wakeAuthority = Effect.fn("RunAuthority.wake")(function* (
+  sql: SqlClient.SqlClient,
+  runId: string
+) {
+  let ceiling: RunAuthority | undefined
+  let currentId = runId
+  const seen = new Set<string>()
+  while (!seen.has(currentId)) {
+    seen.add(currentId)
+    const [row] = yield* sql<{
+      readonly authority_json: string | null
+      readonly context_json: string | null
+      readonly policy_json: string | null
+      readonly fenced: number
+      readonly session_id: string
+      readonly chat_automation_id: string | null
+    }>`SELECT run.authority_json, run.session_id,
+        ${runCancellationRequested(sql, sql`run.metadata_json`)} AS fenced,
+        json_extract(run.metadata_json, '$.run_context') AS context_json,
+        json_extract(run.metadata_json, '$.run_policy') AS policy_json,
+        session.origin_automation_id AS chat_automation_id
+      FROM chat_runs AS run JOIN sessions AS session ON session.session_id = run.session_id
+      WHERE run.run_id = ${currentId}`
+    const stored = storedAuthority(row?.authority_json ?? null)
+    if (row === undefined || stored === undefined || row.fenced !== 0) return undefined
+    const liveness = yield* readRunLiveness(sql, currentId)
+    if (liveness === undefined || liveness === RUN_LIVENESS.revoked) return undefined
+    ceiling = ceiling === undefined ? stored : meetAuthority(ceiling, stored)
+    if (stored.actor.kind === ACTOR.agent) {
+      currentId = stored.actor.parent_run_id
+      continue
+    }
+    if (row.context_json === null || row.policy_json === null)
+      return meetAuthority(ceiling, unrecordedAuthority(row.session_id))
+    const context = yield* decodeJson(RunContextSchema, row.context_json)
+    const policy = yield* decodeJson(RunPolicySchema, row.policy_json)
+    const ownerKey =
+      context.origin.kind === RUN_ORIGIN.automation ? context.origin.automation_id : null
+    const owner = ownerKey === null ? undefined : yield* readWorkOwner(sql, ownerKey)
+    if (ownerKey !== null && owner === undefined) return undefined
+    const scope =
+      owner === undefined ||
+      (owner.kind === JOB_SUBJECT_KIND.automation && isUserAutomationPurpose(owner.purpose))
+        ? undefined
+        : yield* Schema.decodeUnknownEffect(RunCapabilitySchema)(ownerPolicy(owner).toolScope)
+    const current = deriveAuthority({
+      sessionId: row.session_id,
+      context,
+      policy:
+        scope === undefined
+          ? policy
+          : {
+              ...policy,
+              capabilities: meetCapabilities(policy.capabilities, [scope])
+            },
+      originOwner: yield* executionOwner(sql, ownerKey),
+      chatOwner: yield* executionOwner(sql, row.chat_automation_id)
+    })
+    return meetAuthority(ceiling, current)
+  }
+  return undefined
 })
 
 export const spawnerRun = (

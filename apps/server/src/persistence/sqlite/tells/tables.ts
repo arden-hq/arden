@@ -187,6 +187,9 @@ export const tableTells = {
   automation_count_state: { silent: automationRuntime },
   automation_idle_state: { silent: automationRuntime },
   automation_trigger_cursor: { silent: automationRuntime },
+  automation_event_handlers: {
+    silent: "An Automation's event handler is read when its event wake is screened."
+  },
   space_tasks: {
     tell: "task",
     id: "{row}.item_id",
@@ -260,6 +263,13 @@ export const tableTells = {
   },
   saved_script_state: {
     silent: "Per-script durable KV state is read and committed by saved Code Mode runs."
+  },
+  script_segments: { silent: run },
+  script_clock_reads: { silent: run },
+  script_waits: { silent: run },
+  script_events: { silent: "Wake inputs for waiting scripts; no screen shows them." },
+  script_session_kv: {
+    silent: "Per-chat Code Mode scratch is read and committed by inline Code Mode runs."
   },
   mcp_servers: {
     silent: "A connection: the MCP runtime's change feed (mcp/change-feed.ts) tells its state."

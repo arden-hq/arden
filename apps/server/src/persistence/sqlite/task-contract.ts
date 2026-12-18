@@ -33,7 +33,7 @@ const workStorage = (message: string) => (cause: unknown) => workError("storage"
 const preserveWorkError = (message: string) =>
   preserveOrMap((e): e is WorkStoreError => e instanceof WorkStoreError, workStorage(message))
 
-const TASK_RUNS_SQL = `SELECT run.run_id FROM chat_runs AS run
+export const TASK_RUNS_SQL = `SELECT run.run_id FROM chat_runs AS run
     WHERE json_extract(run.metadata_json, '$.run_context.task.item_id') = ?
   UNION
   SELECT run.run_id FROM chat_runs AS run

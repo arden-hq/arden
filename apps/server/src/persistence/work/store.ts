@@ -30,7 +30,7 @@ import type { CreateSpaceTaskAttachmentRequest } from "@arden-hq/protocol/effect
 import type { RunDelivery } from "../deliveries/model.js"
 import type { RunQuestionListOptions } from "@arden-hq/protocol/runs"
 import { Context, Effect, Schema } from "effect"
-import type { TaskDirectionChanged } from "./task-direction.js"
+import type { TaskDirectionChanged, TaskDirectionReceipt } from "./task-direction.js"
 import type { AutomationId } from "../automations/model.js"
 import { namedPublicRef } from "../public-ref.js"
 
@@ -253,7 +253,8 @@ export class WorkStore extends Context.Service<
       patch: TaskPatch,
       runId?: string,
       toolCallId?: string,
-      actor?: "user"
+      actor?: "user",
+      reviewedDirection?: TaskDirectionReceipt
     ) => Effect.Effect<TaskRecord, WorkStoreError | TaskDirectionChanged>
     readonly stop: (
       address: TaskAddress,
@@ -272,7 +273,8 @@ export class WorkStore extends Context.Service<
       patch: TaskPatch,
       spaceId?: string,
       runId?: string,
-      toolCallId?: string
+      toolCallId?: string,
+      reviewedDirection?: TaskDirectionReceipt
     ) => Effect.Effect<TaskRecord, WorkStoreError | TaskDirectionChanged>
     readonly commentFromJob: (
       originAutomationId: AutomationId,

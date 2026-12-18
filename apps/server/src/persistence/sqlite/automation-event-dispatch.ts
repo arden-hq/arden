@@ -26,8 +26,10 @@ import { touchCause } from "./effect-targets.js"
 import type { UnitOfWork } from "../unit-of-work.js"
 import { POSITION_ADVANCE } from "../reader-position.js"
 import { readerPosition } from "./recorded-history.js"
-import { iso } from "../../runtime/clock.js"
+import { iso, ServerClock } from "../../runtime/clock.js"
 import { eventCauseOf } from "../automations/event-cause.js"
+import { publishScriptEventInTransaction } from "./script-durable.js"
+import { DELIVERY_OUTBOX, notifyDeliveryAfterCommit } from "../../runtime/delivery-scheduler.js"
 
 const storeError = (
   operation: "dispatch_event",
@@ -97,6 +99,13 @@ export const makeAutomationEventDispatch = ({
         AND purpose IN ('user_automation', 'system')
       ORDER BY task_id
     `
+    const clock = yield* ServerClock
+    const published = yield* publishScriptEventInTransaction(sql, {
+      topic: event.eventType,
+      payload: { ...event.context, event_key: event.eventKey },
+      now: clock.now()
+    })
+    if (published !== undefined) yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.scriptWaits)
     let queued = 0
     for (const row of rows) {
       if (row.task_id === event.producedBy) continue

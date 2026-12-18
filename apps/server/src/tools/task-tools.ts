@@ -9,7 +9,7 @@ import {
   SPACE_TASK_WAITING_ON,
   TASK_STATUS
 } from "@arden-hq/protocol/spaces/work"
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { ACTOR, actsAsPerson, rootOf } from "../execution/authority.js"
 import { boundary, VERDICT, WORK_REACH } from "../execution/decide.js"
 import { recordApplied, type CallEffects } from "../execution/tool-effect.js"
@@ -26,7 +26,13 @@ import {
   type TaskExecutionReceipt,
   type TaskScope
 } from "../persistence/work/store.js"
-import { TaskDirectionChanged, taskDirectionReview } from "../persistence/work/task-direction.js"
+import {
+  TaskDirectionChanged,
+  taskDirectionReview,
+  type TaskDirectionReceipt
+} from "../persistence/work/task-direction.js"
+import { TaskDoneDossiers } from "../persistence/work/task-done.js"
+import { TASK_DONE_VERDICT, TaskDoneCritic } from "../critic/task-done.js"
 import { KeyedTaskDraftSchema } from "../persistence/work/task-input.js"
 import {
   ModelCompletionEvidenceSchema,
@@ -83,6 +89,8 @@ export interface TaskToolServices {
   readonly work: WorkStore["Service"]
   readonly sessions: SessionQueries["Service"]
   readonly spaces: SpaceStore["Service"]
+  readonly doneCritic?: TaskDoneCritic["Service"] | undefined
+  readonly doneDossiers?: TaskDoneDossiers["Service"] | undefined
 }
 
 export const workFailure = (error: WorkStoreError | TaskDirectionChanged): ToolExecutionError =>
@@ -396,6 +404,10 @@ const applyTaskChange = async (
     )
   const current = await readTarget(services, ctx, target, input.key)
   requireUnchangedSinceRead(ctx.run, current)
+  const reviewedDirection =
+    patch.status === TASK_STATUS.done && current.status !== TASK_STATUS.done
+      ? await checkTaskDone(services, current, patch, ctx)
+      : undefined
   const save = () => {
     if (target.kind === "job")
       return services.work.updateFromJob(
@@ -405,11 +417,20 @@ const applyTaskChange = async (
         patch,
         target.spaceId,
         ctx.run.runId,
-        ctx.toolCallId
+        ctx.toolCallId,
+        reviewedDirection
       )
     const address = { kind: "key", scope: scopeOf(target), key: input.key } as const
     if (cap === undefined)
-      return services.work.update(address, current.updated_at, patch, ctx.run.runId, ctx.toolCallId)
+      return services.work.update(
+        address,
+        current.updated_at,
+        patch,
+        ctx.run.runId,
+        ctx.toolCallId,
+        undefined,
+        reviewedDirection
+      )
     return services.work.update(
       address,
       current.updated_at,
@@ -470,6 +491,62 @@ export const taskWriteMetadata = (displayName: string, preview: string): ServerT
     concurrency_group: "space_work",
     destructive: false
   })
+
+const checkTaskDone = async (
+  services: TaskToolServices,
+  task: TaskRecord,
+  patch: TaskPatch,
+  ctx: ToolContext<ServerRunContext>
+): Promise<TaskDirectionReceipt | undefined> => {
+  const evidence = patch.completion_evidence
+  const result = patch.completion_result
+  if (services.doneDossiers === undefined || evidence === undefined || result === undefined)
+    return undefined
+  const dossier = await runWork(
+    services.doneDossiers.read({ itemId: task.item_id, runId: ctx.run.runId, evidence }),
+    ctx.signal
+  )
+  if (dossier === undefined) throw taskDirectionReview()
+  if (dossier.criteria.length === 0) return dossier.direction
+  const critic = services.doneCritic
+  const verdict =
+    critic === undefined
+      ? undefined
+      : await runEffect(
+          critic
+            .review({ dossier, result, sessionId: ctx.run.sessionId, signal: ctx.signal })
+            .pipe(Effect.timeout("20 seconds")),
+          ctx.signal
+        ).catch((cause: unknown) => {
+          if (ctx.signal.aborted) throw cause
+          return undefined
+        })
+  if (verdict === undefined)
+    throw toolFault(
+      "The completion check is unavailable. The Task stays open. Try again when the Helper is available, or ask the user to confirm the outcome.",
+      "Completion check unavailable"
+    )
+  const gap = verdict.gap ?? "a done-when criterion has no evidence that shows its outcome"
+  switch (verdict.verdict) {
+    case TASK_DONE_VERDICT.met:
+      if (!dossier.criteria.every(({ lineId }) => verdict.checkedCriteria.includes(`L${lineId}`)))
+        throw toolFault(
+          "The completion check did not cover every criterion. Try finishing again.",
+          "Needs proof"
+        )
+      return dossier.direction
+    case TASK_DONE_VERDICT.unmet:
+      throw toolFault(
+        `Not done: ${gap} The Task stays open. Do that and finish again, or wait on someone with task_wait, or ask the user with ask_user.`,
+        "Not done yet"
+      )
+    case TASK_DONE_VERDICT.uncertain:
+      throw toolFault(
+        `Not finished: the evidence does not prove it. ${gap} Cite a confirmed write that shows it, or ask the user to confirm it with ask_user. The Task stays open.`,
+        "Needs proof"
+      )
+  }
+}
 
 const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> => [
   defineServerTool({
@@ -818,9 +895,13 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
 ]
 
 export const taskTools = Effect.gen(function* () {
+  const critic = yield* Effect.serviceOption(TaskDoneCritic)
+  const dossiers = yield* Effect.serviceOption(TaskDoneDossiers)
   return makeTaskTools({
     work: yield* WorkStore,
     sessions: yield* SessionQueries,
-    spaces: yield* SpaceStore
+    spaces: yield* SpaceStore,
+    doneCritic: Option.getOrUndefined(critic),
+    doneDossiers: Option.getOrUndefined(dossiers)
   })
 })

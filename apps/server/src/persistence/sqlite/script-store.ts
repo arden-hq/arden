@@ -519,6 +519,7 @@ export const makeScriptStore = ({
       WHERE script_ref = ${ref} AND status = 'running' AND attempt = ${attempt}
       RETURNING script_ref`
     if (updated.length === 0) return undefined
+    yield* sql`DELETE FROM script_segments WHERE script_ref = ${ref}`
     const record = yield* load(ref)
     const payload: ScriptResultPayload = {
       kind: "script_result",
@@ -541,6 +542,7 @@ export const makeScriptStore = ({
         'Script result', ${body}, ${JSON.stringify(payload)}, 'pending', ${now}, '[]')
       ON CONFLICT(delivery_id) DO NOTHING`
     yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.scriptResults)
+    yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.scriptWaits)
     yield* announce(record)
     return record
   })

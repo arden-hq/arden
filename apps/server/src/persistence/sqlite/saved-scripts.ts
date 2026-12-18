@@ -16,6 +16,7 @@ import {
   type SavedScriptDependents,
   type SavedScriptStatus,
   type SavedScriptSummary,
+  type SavedScriptStateSnapshot,
   type ScriptStateBatchEntry
 } from "../scripts/saved-store.js"
 
@@ -142,6 +143,76 @@ const matchesTerms = (row: SavedScriptRow, terms: ReadonlyArray<string>): boolea
     `${row.slug} ${row.description} ${row.tags_json} ${row.inputs_json}`.toLowerCase()
   return terms.every((term) => haystack.includes(term))
 }
+
+export const readScriptState = Effect.fn("SavedScriptStore.readState")(function* (
+  reader: WriterDeps["writer"]["reader"],
+  slug: string
+) {
+  const [meta] = yield* reader<{ readonly state_version: number }>`
+    SELECT state_version FROM saved_scripts WHERE slug = ${slug}
+  `
+  const rows = yield* reader<SavedScriptStateRow>`
+    SELECT state_key, value_json FROM saved_script_state
+    WHERE slug = ${slug}
+    ORDER BY state_key ASC
+  `
+  const values: Record<string, Schema.Json> = {}
+  for (const row of rows) {
+    values[row.state_key] = parseJsonValue(row.value_json)
+  }
+  return { version: meta?.state_version ?? 0, values } satisfies SavedScriptStateSnapshot
+})
+
+export const commitScriptStateInTransaction = Effect.fn("SavedScriptStore.commitState")(function* (
+  sql: WriterDeps["writer"]["sql"],
+  entries: ReadonlyArray<ScriptStateBatchEntry>
+) {
+  if (entries.length === 0) return
+  const now = yield* nowIso()
+  for (const entry of entries) {
+    const bumped = yield* sql<{ readonly state_version: number }>`
+      UPDATE saved_scripts
+      SET state_version = state_version + 1
+      WHERE slug = ${entry.slug} AND state_version = ${entry.expectedVersion}
+      RETURNING state_version
+    `
+    if (bumped.length === 0) {
+      return yield* new SavedScriptStoreError({
+        reason: "conflict",
+        message: `Concurrent state update conflict on script "${entry.slug}". Retry the script.`
+      })
+    }
+    for (const op of entry.ops) {
+      if (op.kind === "delete") {
+        yield* sql`
+          DELETE FROM saved_script_state
+          WHERE slug = ${entry.slug} AND state_key = ${op.key}
+        `
+      } else {
+        const valueJson = JSON.stringify(op.value)
+        yield* sql`
+          INSERT INTO saved_script_state (slug, state_key, value_json, updated_at)
+          VALUES (${entry.slug}, ${op.key}, ${valueJson}, ${now})
+          ON CONFLICT(slug, state_key) DO UPDATE SET
+            value_json = excluded.value_json,
+            updated_at = excluded.updated_at
+        `
+      }
+    }
+    const [sizeRow] = yield* sql<{ readonly total_bytes: number | null }>`
+      SELECT SUM(LENGTH(CAST(value_json AS BLOB))) AS total_bytes
+      FROM saved_script_state
+      WHERE slug = ${entry.slug}
+    `
+    const totalBytes = sizeRow?.total_bytes ?? 0
+    if (totalBytes > MAX_TOTAL_STATE_BYTES) {
+      return yield* new SavedScriptStoreError({
+        reason: "invalid",
+        message: `Total state size for script "${entry.slug}" (${totalBytes} bytes) exceeds ${MAX_TOTAL_STATE_BYTES} byte limit`
+      })
+    }
+  }
+})
 
 export const makeSavedScriptStore = (deps: WriterDeps): SavedScriptStore["Service"] => {
   const { sql, reader, transact, snapshot } = deps.writer
@@ -483,78 +554,17 @@ export const makeSavedScriptStore = (deps: WriterDeps): SavedScriptStore["Servic
     ).pipe(Effect.mapError(storageError(`Could not record run for script "${input.slug}"`)))
 
   const loadState: SavedScriptStore["Service"]["loadState"] = (slug) =>
-    snapshot(
-      Effect.gen(function* () {
-        const [meta] = yield* reader<{ readonly state_version: number }>`
-          SELECT state_version FROM saved_scripts WHERE slug = ${slug}
-        `
-        const rows = yield* reader<SavedScriptStateRow>`
-          SELECT state_key, value_json FROM saved_script_state
-          WHERE slug = ${slug}
-          ORDER BY state_key ASC
-        `
-        const values: Record<string, Schema.Json> = {}
-        for (const row of rows) {
-          values[row.state_key] = parseJsonValue(row.value_json)
-        }
-        return { version: meta?.state_version ?? 0, values }
-      })
-    ).pipe(Effect.mapError(storageError(`Could not load state for script "${slug}"`)))
+    snapshot(readScriptState(reader, slug)).pipe(
+      Effect.mapError(storageError(`Could not load state for script "${slug}"`))
+    )
 
-  const commitStateBatch = (
-    entries: ReadonlyArray<ScriptStateBatchEntry>
-  ): Effect.Effect<void, SavedScriptStoreError> => {
-    const nonEmpty = entries.filter((e) => e.ops.length > 0)
-    if (nonEmpty.length === 0) return Effect.void
-    return transact(
-      Effect.gen(function* () {
-        const now = yield* nowIso()
-        for (const entry of nonEmpty) {
-          const bumped = yield* sql<{ readonly state_version: number }>`
-            UPDATE saved_scripts
-            SET state_version = state_version + 1
-            WHERE slug = ${entry.slug} AND state_version = ${entry.expectedVersion}
-            RETURNING state_version
-          `
-          if (bumped.length === 0) {
-            return yield* new SavedScriptStoreError({
-              reason: "conflict",
-              message: `Concurrent state update conflict on script "${entry.slug}". Retry the script.`
-            })
-          }
-          for (const op of entry.ops) {
-            if (op.kind === "delete") {
-              yield* sql`
-                DELETE FROM saved_script_state
-                WHERE slug = ${entry.slug} AND state_key = ${op.key}
-              `
-            } else {
-              const valueJson = JSON.stringify(op.value)
-              yield* sql`
-                INSERT INTO saved_script_state (slug, state_key, value_json, updated_at)
-                VALUES (${entry.slug}, ${op.key}, ${valueJson}, ${now})
-                ON CONFLICT(slug, state_key) DO UPDATE SET
-                  value_json = excluded.value_json,
-                  updated_at = excluded.updated_at
-              `
-            }
-          }
-          const [sizeRow] = yield* sql<{ readonly total_bytes: number | null }>`
-            SELECT SUM(LENGTH(CAST(value_json AS BLOB))) AS total_bytes
-            FROM saved_script_state
-            WHERE slug = ${entry.slug}
-          `
-          const totalBytes = sizeRow?.total_bytes ?? 0
-          if (totalBytes > MAX_TOTAL_STATE_BYTES) {
-            return yield* new SavedScriptStoreError({
-              reason: "invalid",
-              message: `Total state size for script "${entry.slug}" (${totalBytes} bytes) exceeds ${MAX_TOTAL_STATE_BYTES} byte limit`
-            })
-          }
-        }
-      })
+  const commitStateBatch: SavedScriptStore["Service"]["commitStateBatch"] = (entries) =>
+    transact(
+      commitScriptStateInTransaction(
+        sql,
+        entries.filter((entry) => entry.ops.length > 0)
+      )
     ).pipe(Effect.mapError(storageError("Could not commit script state")))
-  }
 
   const clearState = (slug: string): Effect.Effect<number, SavedScriptStoreError> =>
     transact(
