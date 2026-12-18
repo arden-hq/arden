@@ -431,7 +431,7 @@ const callModel = async (run: Run, view: StepView): Promise<ModelTurnOutput> => 
   }
   const minter = wiring.config.mintMessageId
   const turnIndex = state.modelTurnCount++
-  const pauseSiblings = new Set<() => void>()
+  const pauseState = { paused: false, listeners: new Set<() => void>() }
   const streaming = new StreamingTools({
     run,
     view,
@@ -441,7 +441,7 @@ const callModel = async (run: Run, view: StepView): Promise<ModelTurnOutput> => 
         messages: isolated,
         appendMessages,
         foreground: true,
-        pauseSiblings
+        pauseState
       })
   })
   let turn: ModelTurnOutput
@@ -490,7 +490,7 @@ const runTools = async (
     readonly recoveredResults?: ReadonlyMap<string, Required<ToolResult>>
     readonly rejection?: ToolResult
     readonly foreground?: boolean
-    readonly pauseSiblings?: Set<() => void>
+    readonly pauseState?: { paused: boolean; readonly listeners: Set<() => void> }
     readonly backgroundAdmission?: RunState["inputAdmission"]
   } = {}
 ): Promise<DispatchOutput> => {
@@ -538,9 +538,7 @@ const runTools = async (
           background: {
             afterMs: wiring.config.foregroundBudgetMs,
             signal: run.backgroundSignal,
-            ...(options.pauseSiblings === undefined
-              ? {}
-              : { pauseSiblings: options.pauseSiblings }),
+            ...(options.pauseState === undefined ? {} : { pauseState: options.pauseState }),
             adopt: (backgrounded: BackgroundedCall): void => {
               run.background.adopt(backgrounded)
               void backgrounded.settled.then(

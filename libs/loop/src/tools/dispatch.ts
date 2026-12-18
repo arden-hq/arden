@@ -243,7 +243,7 @@ export interface DispatchInput extends ToolConcurrency {
     readonly afterMs: number
     readonly signal: AbortSignal
     readonly adopt: (call: BackgroundedCall) => void
-    readonly pauseSiblings?: Set<() => void>
+    readonly pauseState?: { paused: boolean; readonly listeners: Set<() => void> }
   }
 }
 
@@ -483,7 +483,10 @@ const executeOne = async (resolved: ResolvedCall, input: DispatchInput): Promise
     const phase = (p: ToolPhase): void => {
       waiting = p === "waiting"
       timer?.cancel()
-      if (!stopped && !waiting && Number.isFinite(budgetMs)) timer = after(budgetMs, expire)
+      if (!stopped && !waiting) {
+        if (bg.pauseState?.paused === true) timer = after(0, expire)
+        else if (Number.isFinite(budgetMs)) timer = after(budgetMs, expire)
+      }
     }
     const onSiblingPause = (): void => {
       if (!stopped && !waiting) {
@@ -493,11 +496,11 @@ const executeOne = async (resolved: ResolvedCall, input: DispatchInput): Promise
     }
     let moved = (): void => {}
     const backgrounded = new Promise<void>((r) => (moved = r))
-    bg.pauseSiblings?.add(onSiblingPause)
+    bg.pauseState?.listeners.add(onSiblingPause)
     phase("executing")
     const execution = executeCall(resolved, input, startedAt, { phase, backgrounded })
     const first = await Promise.race([execution, expired])
-    bg.pauseSiblings?.delete(onSiblingPause)
+    bg.pauseState?.listeners.delete(onSiblingPause)
     stopped = true
     timer?.cancel()
     if (first !== "expired") return first
@@ -621,7 +624,7 @@ export const dispatchToolCalls = async (input: DispatchInput): Promise<DispatchO
       } else input.signal.addEventListener("abort", forwardAbort, { once: true })
       const following: Array<Promise<unknown>> = []
       const bg = input.background
-      const pauseSiblings = bg?.pauseSiblings ?? new Set<() => void>()
+      const pauseState = bg?.pauseState ?? { paused: false, listeners: new Set<() => void>() }
       const batchInput: DispatchInput = {
         ...input,
         signal: controller.signal,
@@ -630,7 +633,7 @@ export const dispatchToolCalls = async (input: DispatchInput): Promise<DispatchO
           : {
               background: {
                 ...bg,
-                pauseSiblings,
+                pauseState,
                 adopt: (call) => {
                   following.push(call.settled)
                   bg.adopt(call)
@@ -655,7 +658,8 @@ export const dispatchToolCalls = async (input: DispatchInput): Promise<DispatchO
           }
           record(next.value.event)
           if (isToolPaused(next.value.event)) {
-            for (const pause of pauseSiblings) pause()
+            pauseState.paused = true
+            for (const pause of pauseState.listeners) pause()
           }
           await input.emit(next.value.event)
         }

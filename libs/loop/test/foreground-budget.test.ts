@@ -624,16 +624,19 @@ it("omits the background-tool system notice and runs background tools inline whe
   expect(finiteRequests[0]?.filter((m) => m.role === ROLE.system)).toHaveLength(2)
 })
 
-it("moves a running sibling to the background when another call pauses for approval under Infinity budget", async () => {
+it("moves running and queued siblings to the background when another call pauses for approval under Infinity budget", async () => {
   const finish = deferred()
   const slowStarted = deferred()
+  const queuedFinish = deferred()
   const held = new Map<string, HeldToolCall>()
   let slowRuns = 0
+  let queuedRuns = 0
   let asked = false
   const tools = toolsetOf(
     [
       { name: "slow", background: true },
-      { name: "ask", changes_state: true }
+      { name: "ask", changes_state: true },
+      { name: "queued", changes_state: true }
     ],
     async (request) => {
       if (request.name === "ask") {
@@ -641,6 +644,11 @@ it("moves a running sibling to the background when another call pauses for appro
         asked = true
         await slowStarted.promise
         throw new PauseRequested("approval", "Allow?")
+      }
+      if (request.name === "queued") {
+        queuedRuns += 1
+        await queuedFinish.promise
+        return { content: "queued result", preview: "ok" }
       }
       slowRuns += 1
       slowStarted.resolve()
@@ -651,7 +659,7 @@ it("moves a running sibling to the background when another call pauses for appro
   const paused = await makeAgent(
     { model: "test", foregroundBudgetMs: Infinity, maxToolConcurrency: 2 },
     {
-      provider: scripted([callOf("slow"), callOf("ask")], []),
+      provider: scripted([callOf("slow"), callOf("ask"), callOf("queued")], []),
       toolset: tools,
       hooks: {
         holdBackgroundCalls: (calls) => {
@@ -661,7 +669,7 @@ it("moves a running sibling to the background when another call pauses for appro
     }
   ).run([{ role: ROLE.user, content: "Go" }])
   expect(paused.stop_reason).toBe("paused")
-  expect([...held.keys()]).toEqual(["slow"])
+  expect([...held.keys()].sort()).toEqual(["queued", "slow"])
   const resumed = makeAgent(
     { model: "test", foregroundBudgetMs: Infinity },
     {
@@ -679,8 +687,12 @@ it("moves a running sibling to the background when another call pauses for appro
     }
   ).run(paused.messages)
   finish.resolve()
+  queuedFinish.resolve()
   const result = await resumed
-  expect(slowRuns).toBe(1)
-  expect(deliveries(result.messages)).toEqual([{ id: "slow", content: "slow result" }])
+  expect({ slowRuns, queuedRuns }).toEqual({ slowRuns: 1, queuedRuns: 1 })
+  expect(deliveries(result.messages).sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+    { id: "queued", content: "queued result" },
+    { id: "slow", content: "slow result" }
+  ])
   expect(result.stop_reason).toBe("end_turn")
 })
