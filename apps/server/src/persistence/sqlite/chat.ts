@@ -24,6 +24,7 @@ import { admissionContext, type AdmissionDeps, admissionGate } from "./chat-admi
 import { admissionMessage, admissionStart } from "./chat-admission-message.js"
 import {
   admitModelRequest,
+  MODEL_ADMISSION_HOLDER,
   executionBudgetExpired,
   readExecutionBudget
 } from "./execution-budgets.js"
@@ -656,12 +657,25 @@ const makeChatWriteStore = (deps: ChatStoreDeps): ChatWriteStore["Service"] => {
                 return { kind: "paused", reason: decision.reason, until } as const
               }
             }
-            yield* admitModelRequest(sql, runId, sampleId)
+            yield* admitModelRequest(sql, { runId, sampleId, holder: MODEL_ADMISSION_HOLDER.turn })
             return { kind: "admitted" } as const
           })
         )
         .pipe(Effect.mapError(mapFailure("start", { runId })))
     }),
+    admitScriptModelRequest: (runId, sampleId) =>
+      writer
+        .transactInteractive(
+          Effect.gen(function* () {
+            yield* assertRunModelAuthority(sql, runId)
+            yield* admitModelRequest(sql, {
+              runId,
+              sampleId,
+              holder: MODEL_ADMISSION_HOLDER.script
+            })
+          })
+        )
+        .pipe(Effect.mapError(mapFailure("start", { runId }))),
     recordModelUsage,
     recordLocalInstructions,
     recordMemoryContext: (input) =>

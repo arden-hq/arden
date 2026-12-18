@@ -36,7 +36,7 @@ import {
   SnapshotParametersSchema,
   WaitParametersSchema
 } from "../../tools/browser-parameters.js"
-import { executeCodeMode, nestedContext } from "../../tools/code-mode.js"
+import { CODE_MODE_REACH, executeCodeMode, nestedContext } from "../../tools/code-mode.js"
 import type { ServerRunContext } from "../../tools/run-context.js"
 import { toolRefusal } from "../../tools/tool-failure.js"
 import { runEffect } from "../../tools/tool-kit.js"
@@ -511,6 +511,7 @@ export class BrowserProcedures extends Context.Service<
             },
             async () => {
               const value = await executeCodeMode(args, nestedContext(ctx, toolCallId), codeMode, {
+                reach: CODE_MODE_REACH.browserTab,
                 ...(input.lifecycle === undefined ? {} : { lifecycle: input.lifecycle })
               })
               return { content: value.result, preview: value.preview, data: value.data }

@@ -71,6 +71,10 @@ export class TerminalNoticeStore extends Context.Service<
       readonly exit: ProcessExited
       readonly notice: { readonly content: string; readonly dueAtMs: number } | undefined
     }) => Effect.Effect<void, TerminalNoticeStoreError>
+    readonly released: (input: {
+      readonly command: DetachedCommand
+      readonly notice: { readonly content: string; readonly dueAtMs: number }
+    }) => Effect.Effect<void, TerminalNoticeStoreError>
     readonly due: (nowMs: number) => Effect.Effect<DueTerminalNotices, TerminalNoticeStoreError>
     readonly settle: (command: DetachedCommand) => Effect.Effect<void, TerminalNoticeStoreError>
     readonly defer: (

@@ -280,7 +280,25 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     ledger: deciderLedger,
     onChange: () => emitProgress()
   })
-  const scriptContext = makeScriptContext(options.rlm, rlm.readBlob)
+  let contextSeq = 0
+  let contextCalls = 0
+  const durableHost = options.durable
+  const contextCall = makeScriptContext(
+    options.rlm,
+    rlm.readBlob,
+    durableHost === undefined ? undefined : (op, apply) => durableHost.step(contextSeq++, op, apply)
+  )
+  const scriptContext = async (
+    args: Readonly<Record<string, Schema.Json>>,
+    signal: AbortSignal
+  ): Promise<Schema.Json> => {
+    contextCalls += 1
+    try {
+      return await contextCall(args, signal)
+    } finally {
+      contextCalls -= 1
+    }
+  }
   const nestedCallId = nestedCallIds(
     options.parentToolCallId,
     `${NESTED_CALL_MARKERS[CODE_MODE_TOOL]}${callPrefix}`
@@ -848,6 +866,12 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     }
   }
 
+  const busy = (outstanding: number): boolean =>
+    outstanding > 0 ||
+    contextCalls > 0 ||
+    [...progressTools.values()].some(({ status }) => status === SCRIPT_PROGRESS_STATUS.running) ||
+    [...progressAgents.values()].some(({ status }) => status === "running")
+
   const durableRpc = makeDurableRpc({
     host: options.durable,
     suspend: (suspension) => {
@@ -855,13 +879,6 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       halt.abort(suspended)
     },
     beforeContinue: async () => {
-      if (
-        [...progressTools.values()].some(
-          ({ status }) => status === SCRIPT_PROGRESS_STATUS.running
-        ) ||
-        [...progressAgents.values()].some(({ status }) => status === "running")
-      )
-        throw new Error("Wait for active tools and agents before continuing as new")
       if (options.state !== undefined && pendingStateOps.size > 0) {
         await options.state.commit([...pendingStateOps.values()])
         pendingStateOps.clear()
@@ -889,7 +906,14 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     maxConcurrency: maxAgents + maxToolCalls + MAX_PARALLEL_ITEMS,
     maxOutputBytes: options.maxOutputBytes ?? SCRIPT_OUTPUT_BYTES,
     runtimeName: CODE_MODE_RUNTIME_NAME,
-    call: ({ name, args, signal }) => {
+    call: ({ name, args, signal, outstanding }) => {
+      if (suspended !== undefined) return Promise.reject(suspended)
+      if (name === SCRIPT_RPC_WAIT) return durableRpc.wait(args, busy(outstanding))
+      if (name === SCRIPT_RPC_CONTINUE) return durableRpc.continueAsNew(args, busy(outstanding))
+      if (durableRpc.isTransitionPending())
+        return Promise.reject(
+          new Error("Await the current wait or continueAsNew before other calls")
+        )
       if (name === SCRIPT_RPC_PHASE) {
         const { title, id } = args
         if (typeof title === "string" && typeof id === "string") {
@@ -925,8 +949,6 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       if (name === SCRIPT_RPC_DECIDE) return rlm.decide(args, signal)
       if (name === SCRIPT_RPC_CONTEXT) return scriptContext(args, signal)
       if (name === SCRIPT_RPC_NOW) return durableRpc.now()
-      if (name === SCRIPT_RPC_WAIT) return durableRpc.wait(args)
-      if (name === SCRIPT_RPC_CONTINUE) return durableRpc.continueAsNew(args)
       return Promise.reject(new Error(`${name} is not available in Code Mode`))
     }
   })

@@ -58,7 +58,6 @@ import { defaultTriggerInputs, systemSettable } from "../automations/system-sett
 import { encodeJson } from "./json.js"
 import { endAutomationRun } from "./automation-run-outcome.js"
 import { eventCauseOf } from "../automations/event-cause.js"
-import { SYSTEM_HANDLER } from "../automations/model.js"
 import { eventKeyOf, makeRunEvents, textOptions } from "./automation-event-batch.js"
 import { friendlySessionRef, namedPublicRef } from "../public-ref.js"
 import { hasPendingTaskQuestion } from "./task-next-move.js"
@@ -425,8 +424,7 @@ const makeEventScreens = (
                 fenced.queue.task_id
               )
             const passedSet = new Set(input.screen.passed)
-            const overflowIsScreened = fenced.bound.handler === SYSTEM_HANDLER.checkIn
-            const ran = screenedBatch(batch, passedSet, eventKeyOf, overflowIsScreened)
+            const ran = screenedBatch(batch, passedSet, eventKeyOf, input.screen.overflow)
             const rules = ran?.rules ?? []
             const [firstRule, ...moreRules] = rules
             const screenedRules =

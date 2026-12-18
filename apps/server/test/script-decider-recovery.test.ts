@@ -1,0 +1,214 @@
+import { errorMessage } from "@arden-hq/std/errors"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { Effect, Schema, Semaphore, Stream } from "effect"
+import { SqlClient } from "effect/unstable/sql"
+import { expect, it } from "vitest"
+import type { ManagedOutputWriter } from "../src/artifacts/managed-output/managed-output.js"
+import { makeDetachedRun } from "../src/chat/message-ops.js"
+import type { RunServices } from "../src/chat/run-driver-support.js"
+import {
+  STRUCTURED_COMPLETION_FAILURE,
+  StructuredCompletion,
+  StructuredCompletionError,
+  type StructuredCompletionInput
+} from "../src/models/structured-completion.js"
+import { ChatWriteStore } from "../src/persistence/chat/store.js"
+import type { ContextVmStore } from "../src/persistence/context-vm/store.js"
+import { RunQueries } from "../src/persistence/runs/queries.js"
+import { ScriptDurability } from "../src/persistence/scripts/durable.js"
+import { SessionStore } from "../src/persistence/sessions/store.js"
+import { makeScriptRlmHost } from "../src/tools/code-mode-rlm.js"
+import { makeDurableHost, scriptEventReach } from "../src/workflows/durable-host.js"
+import { ScriptSuspended } from "../src/workflows/runtime/script-durable.js"
+import { executeScript } from "../src/workflows/runtime/script-runtime.js"
+import { makeHeldBackground } from "../src/chat/durable-tools.js"
+import { runTestDatabase, withTempDatabaseFile } from "./fixtures/temp-database.js"
+import { partialService } from "./kit.js"
+
+const AT = "2026-12-18T10:00:00.000Z"
+
+const answered = partialService<StructuredCompletion["Service"]>("StructuredCompletion", {
+  run: <S extends Schema.ConstraintDecoder<unknown>>(
+    input: StructuredCompletionInput<S>
+  ): Effect.Effect<S["Type"], StructuredCompletionError> =>
+    Effect.gen(function* () {
+      if (input.usage.kind !== "run")
+        return yield* new StructuredCompletionError({
+          reason: STRUCTURED_COMPLETION_FAILURE.invalid_output,
+          message: "decider must charge its Run"
+        })
+      const port = input.usage.run
+      yield* Effect.promise(() => port.admit("decider-sample"))
+      yield* Effect.promise(() =>
+        port.record({
+          sampleId: "decider-sample",
+          usage: { prompt: 40, completion: 2, total: 42, cache_read: 0, cache_write: 0 }
+        })
+      )
+      return yield* Schema.decodeUnknownEffect(input.output)({ paid: true }).pipe(
+        Effect.mapError(
+          () =>
+            new StructuredCompletionError({
+              reason: STRUCTURED_COMPLETION_FAILURE.invalid_output,
+              message: "Invalid output"
+            })
+        )
+      )
+    }).pipe(
+      Effect.catchDefect((defect) =>
+        Effect.fail(
+          new StructuredCompletionError({
+            reason: STRUCTURED_COMPLETION_FAILURE.invalid_output,
+            message: errorMessage(defect)
+          })
+        )
+      )
+    )
+})
+
+const code = [
+  "await sleepUntil(2000);",
+  'return await decider("Is invoice 42 paid?", {',
+  '  over: "Invoice 42 was paid on Monday",',
+  '  schema: { type: "object", properties: { paid: { type: "boolean" } }, required: ["paid"] }',
+  "});"
+].join("\n")
+
+const resumeAfterWake = (input: { readonly sessionId: string; readonly runId: string }) =>
+  Effect.gen(function* () {
+    const runs = yield* RunQueries
+    const durability = yield* ScriptDurability
+    const runServices = yield* Effect.context<RunServices>()
+    const run = yield* makeDetachedRun({
+      runServices,
+      runs,
+      chatRunner: {
+        current: () =>
+          async function* () {
+            yield* []
+          },
+        availability: Stream.succeed(true)
+      },
+      toolHost: () => ({
+        lifecycle: Semaphore.makeUnsafe(1),
+        launch: () => Effect.void,
+        cancelAgent: () => Effect.void,
+        sendMessage: () => Effect.die("sendMessage is outside this test"),
+        detachedRun: () => Effect.die("detachedRun is outside this test"),
+        draining: () => false,
+        heldBackground: makeHeldBackground()
+      })
+    })(input)
+    const signal = new AbortController().signal
+    const origin = { originRunId: input.runId, originToolCallId: "call-decider" }
+    const record = { ref: "wf-decider", sessionId: input.sessionId, origin }
+    const segment = yield* durability.segment(record)
+    return yield* Effect.promise(() =>
+      executeScript({
+        code,
+        args: {},
+        parentToolCallId: origin.originToolCallId,
+        signal,
+        executionProfileHash: "profile",
+        agent: async () => null,
+        tool: async () => null,
+        rlm: makeScriptRlmHost({
+          run,
+          outputs: partialService<ManagedOutputWriter>("ManagedOutputWriter", {}),
+          structured: answered,
+          context: {
+            store: partialService<ContextVmStore["Service"]>("ContextVmStore", {}),
+            defaultMode: "epoch",
+            contextWindow: async () => undefined
+          }
+        }),
+        durable: makeDurableHost({
+          durability,
+          journal: undefined,
+          origin,
+          record,
+          segment: segment.segment,
+          clock: { now: () => 2_500 },
+          reach: scriptEventReach(run),
+          signal,
+          beforeSuspend: async () => undefined
+        })
+      }).then(
+        (outcome) => ({ kind: "outcome", outcome }) as const,
+        (cause: unknown) => {
+          if (cause instanceof ScriptSuspended) return { kind: "suspended" } as const
+          throw cause
+        }
+      )
+    )
+  })
+
+it("answers a fresh decider() after a durable wait and a restart, charged to the finished Run's budget", async () => {
+  await withTempDatabaseFile(async (filename) => {
+    const started = await runTestDatabase(
+      filename,
+      Effect.gen(function* () {
+        const sessions = yield* SessionStore
+        const chat = yield* ChatWriteStore
+        const sql = yield* SqlClient.SqlClient
+        const session = yield* sessions.create({ name: "Decider after wake" })
+        const run = yield* chat.start({
+          sessionId: session.sessionId,
+          clientId: "start-1",
+          requestHash: "hash-1",
+          assistantMessageId: "assistant-1",
+          message: {
+            message_id: "start-1",
+            client_id: "start-1",
+            role: ROLE.user,
+            content: "Check the invoice after lunch",
+            created_at: AT
+          }
+        })
+        const durability = yield* ScriptDurability
+        yield* durability.wait({
+          ref: "wf-decider",
+          sessionId: session.sessionId,
+          origin: { originRunId: run.runId, originToolCallId: "call-decider" },
+          segment: 0,
+          seq: 0,
+          spec: { kind: "sleep", wakeAtMs: 2_000 },
+          reach: { person: true, space_id: null, google: null },
+          now: 1_000
+        })
+        yield* sql`UPDATE chat_runs SET status = 'completed', ended_at = updated_at
+          WHERE run_id = ${run.runId}`
+        yield* durability.sweep(2_500)
+        return { sessionId: session.sessionId, runId: run.runId }
+      })
+    )
+    const resumed = await runTestDatabase(
+      filename,
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const outcome = yield* resumeAfterWake(started)
+        const charged = yield* sql<{ readonly sample_id: string; readonly usage_json: string }>`
+          SELECT sample_id, usage_json FROM run_model_usage WHERE run_id = ${started.runId}`
+        return { outcome, charged }
+      })
+    )
+    expect(resumed).toEqual({
+      outcome: {
+        kind: "outcome",
+        outcome: expect.objectContaining({ status: "completed", value: { paid: true } })
+      },
+      charged: [
+        {
+          sample_id: "decider-sample",
+          usage_json: JSON.stringify({
+            prompt: 40,
+            completion: 2,
+            total: 42,
+            cache_read: 0,
+            cache_write: 0
+          })
+        }
+      ]
+    })
+  })
+})

@@ -9,6 +9,7 @@ import {
   TRIGGER_TYPE
 } from "@arden-hq/protocol/automations"
 import { isSignalSource, SIGNAL_SOURCE, SIGNAL_SOURCES } from "@arden-hq/protocol/signals"
+import { GOOGLE_SERVICE_ID } from "@arden-hq/protocol/google"
 import { machineTimeZone, parseCalendarDay } from "@arden-hq/std/time"
 import { nextWallDay, wallInstant } from "../../google/zoned-time.js"
 
@@ -38,6 +39,11 @@ import { decodeJson } from "./json.js"
 import { iso } from "../../runtime/clock.js"
 import { effectiveSwitchEnabled } from "../connections/switches.js"
 import { itemDetailOf } from "./connection-items.js"
+import {
+  OWNER_EVENT_ACCESS,
+  SCRIPT_EVENT_ACCESS,
+  type ScriptEventAccess
+} from "../scripts/event-access.js"
 import {
   armChatQuiet,
   listenerTriggers,
@@ -369,7 +375,7 @@ const makeAutomationEventFeeds = ({
         const accountScope =
           row.source === SIGNAL_SOURCE.calendar ? row.account.split(":", 1)[0] : row.account
         if (!effectiveSwitchEnabled(switchesMap, spec.eventType, accountScope)) return undefined
-        return rules.connectionItemEvent({
+        const event = rules.connectionItemEvent({
           itemId: row.item_id,
           source: row.source,
           threadKey: row.thread_key,
@@ -379,6 +385,9 @@ const makeAutomationEventFeeds = ({
           snippet: row.snippet,
           detail: itemDetailOf(row.detail)
         })
+        return event === undefined
+          ? undefined
+          : { ...event, access: connectionItemAccess(row.source, accountScope ?? row.account) }
       }),
       JSON.stringify({ fetched_at: last.fetched_at, item_id: last.item_id })
     )
@@ -673,4 +682,20 @@ export const makeAutomationTriggerFeed = ({
     }),
     outbox: eventDispatch.outbox
   }
+}
+
+const connectionItemAccess = (source: string, account: string): ScriptEventAccess => {
+  if (source === SIGNAL_SOURCE.gmail)
+    return {
+      kind: SCRIPT_EVENT_ACCESS.google,
+      service: GOOGLE_SERVICE_ID.gmail,
+      account_id: account
+    }
+  if (source === SIGNAL_SOURCE.calendar)
+    return {
+      kind: SCRIPT_EVENT_ACCESS.google,
+      service: GOOGLE_SERVICE_ID.calendar,
+      account_id: account
+    }
+  return OWNER_EVENT_ACCESS
 }

@@ -136,16 +136,38 @@ const rebuild = async (
   input: Pick<ChatRunnerInput, "sessionId" | "turnId">,
   state: ContextVmState,
   messages: ReadonlyArray<ChatMessage>
-): Promise<ReadonlyArray<ChatRunnerMessage> | undefined> => {
-  const stored = messages.filter((message) => message.role !== ROLE.system)
-  const expectedIds = stored.flatMap((message) => message.message_id ?? [])
-  if (expectedIds.length !== stored.length) return undefined
-  return port.materialize({
+): Promise<ReadonlyArray<ChatMessage> | undefined> => {
+  const active = messages.filter((message) => message.role !== ROLE.system)
+  const rebuilt = await port.materialize({
     sessionId: input.sessionId,
     turnId: input.turnId,
     expectedGeneration: state.generation,
-    expectedIds
+    expectedIds: active.flatMap((message) => message.message_id ?? [])
   })
+  return rebuilt === undefined ? undefined : withUnstoredMessages(active, rebuilt)
+}
+
+const withUnstoredMessages = (
+  active: ReadonlyArray<ChatMessage>,
+  rebuilt: ReadonlyArray<ChatRunnerMessage>
+): ReadonlyArray<ChatMessage> => {
+  const kept = new Set(rebuilt.flatMap((message) => message.message_id ?? []))
+  const head: Array<ChatMessage> = []
+  const after = new Map<string, Array<ChatMessage>>()
+  let anchor: string | undefined
+  for (const message of active) {
+    if (message.message_id === undefined) {
+      if (anchor === undefined) head.push(message)
+      else after.set(anchor, [...(after.get(anchor) ?? []), message])
+    } else if (kept.has(message.message_id)) anchor = message.message_id
+  }
+  return [
+    ...head,
+    ...rebuilt.flatMap((message): ReadonlyArray<ChatMessage> => [
+      message,
+      ...(message.message_id === undefined ? [] : (after.get(message.message_id) ?? []))
+    ])
+  ]
 }
 
 const cacheLapsed = (

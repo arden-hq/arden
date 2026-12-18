@@ -650,11 +650,18 @@ export const makeDetachedRun = ({
       eventSequence: { value: undefined }
     }).pipe(Effect.provideContext(runServices))
     const authority = yield* boundAuthority(runs, input)
+    const store = Context.get(runServices, ChatWriteStore)
     return {
       sessionId: input.sessionId,
       runId: input.runId,
       policy,
       authority,
+      modelUsage: {
+        admit: (sampleId) =>
+          Effect.runPromise(store.admitScriptModelRequest(input.runId, sampleId)),
+        record: (sample) =>
+          Effect.runPromise(store.recordModelUsage({ runId: input.runId, ...sample }))
+      },
       approvalMode: runApprovalMode(policy),
       executeTool: tools.execute,
       executeDetachedTool: tools.executeDetached,

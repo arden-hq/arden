@@ -1,6 +1,7 @@
 import type { JsonValue } from "@arden-hq/protocol"
 import type { AutomationSkippedEvent } from "@arden-hq/protocol/automations"
 import { Context, type Effect } from "effect"
+import type { EventOverflow } from "./event-batch.js"
 import type { AutomationId } from "./model.js"
 import type { AutomationStoreError } from "./store.js"
 
@@ -23,6 +24,7 @@ export interface HandlerScreenInput {
   readonly sessionId: string | null
   readonly events: ReadonlyArray<HandlerScreenEvent>
   readonly passThrough: ReadonlyArray<string>
+  readonly overflow: EventOverflow
 }
 
 export class AutomationEventHandlers extends Context.Service<

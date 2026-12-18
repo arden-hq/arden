@@ -60,7 +60,7 @@ import {
   type ApprovalAlternativeInput,
   type ApprovalEditsInput
 } from "../persistence/tools/store.js"
-import { ROLE_TOOLS } from "../persistence/tools/tool-roles.js"
+import { ROLE_TOOLS, RUN_ACTION_TOOL } from "../persistence/tools/tool-roles.js"
 import { TranscriptQueries } from "../persistence/transcript/queries.js"
 import { UsageStore } from "../persistence/usage/store.js"
 import { WorkStore } from "../persistence/work/store.js"
@@ -658,6 +658,8 @@ export class ServerToolRegistry extends Context.Service<
         return {
           toolset: {
             ...guarded,
+            lockFor: (call) =>
+              call.name === RUN_ACTION_TOOL ? actions.lockFor(call.args) : undefined,
             entries: async () => {
               const { hiddenLocal, hiddenHosted, tools } = await visibility.catalog()
               const entries = await guarded.entries()
@@ -786,6 +788,7 @@ const liveToolset = (options: {
     ...(displayTitle === undefined ? {} : { displayTitle }),
     entries: () => current().entries(),
     metadata: (name) => current().metadata?.(name),
+    lockFor: (call) => current().lockFor?.(call),
     execute: (request: ToolCallRequest) => current().execute(request),
     decorateResult: (request: ToolCallRequest, result: ToolResult) =>
       built.toolset.decorateResult?.(request, result) ?? result

@@ -51,12 +51,18 @@ for (const mode of modes)
             workdir: join(directory, "workspace")
           }
         }
-      if (mode === "decline" && outputs.length === 0 && offered("space_create"))
-        call = { name: "space_create", input: { name: "Fixture" } }
-      if (mode === "decline" && outputs.length === 1 && offered("space_archive"))
+      if (mode === "decline" && outputs.length === 0 && offered("code_mode"))
         call = {
-          name: "space_archive",
-          input: { space_ref: /"space_ref":"([^"]+)"/.exec(outputs[0].output)?.[1] ?? "" }
+          name: "code_mode",
+          input: { code: 'return await tools.space_create({ name: "Fixture" })' }
+        }
+      if (mode === "decline" && outputs.length === 1 && offered("run_action"))
+        call = {
+          name: "run_action",
+          input: {
+            action: "space_archive",
+            input: { space_ref: /"space_ref":\s*"([^"]+)"/.exec(outputs[0].output)?.[1] ?? "" }
+          }
         }
       if (call) {
         res.writeHead(200, { "content-type": "text/event-stream" })
@@ -256,7 +262,8 @@ for (const mode of modes)
         assert.ok(research.length > 0)
         for (const names of research) {
           assert.ok(names.has("file_read"))
-          for (const hidden of ["file_write", "exec_command", "code_mode"]) {
+          assert.ok(names.has("code_mode"))
+          for (const hidden of ["file_write", "exec_command"]) {
             assert.ok(catalogs[0].has(hidden))
             assert.ok(!names.has(hidden), `${hidden} was offered to a read-only worker`)
           }

@@ -584,4 +584,49 @@ describe("loop prompt-cache stability", () => {
       )
     ).toHaveLength(1)
   })
+  it("keeps a mid-run instruction update when compaction replaces the context", async () => {
+    const requests: Array<ModelProviderRequest> = []
+    const compactions: Array<number> = []
+    let base = "Base rules."
+    const runner = makeLoopChatRunner({
+      provider: {
+        protocolVersion: MODEL_PROVIDER_PROTOCOL,
+        stream: (request) => {
+          requests.push(request)
+          return [
+            requests.length === 1 ? completedToolCall("call-1", "lookup") : completedText("Done.")
+          ]
+        }
+      },
+      toolset: {
+        ...lookupToolset,
+        execute: () => {
+          base = "Revised rules."
+          return { content: JSON.stringify({ ok: true }), preview: "ok" }
+        }
+      },
+      systemPrompt: () => `${base}\n\n## Style\n\nBe brief.`,
+      compact: async (input) => {
+        compactions.push(input.messages.length)
+        return compactions.length === 1
+          ? { kind: "unchanged" }
+          : { kind: "replacement", messages: input.messages }
+      }
+    })
+    await runToResult(
+      runner(makeRunnerInput({ messages: [{ role: ROLE.user, message_id: "u-1", content: "Hi" }] }))
+    )
+    expect(
+      requests.map((request) => ({
+        system: request.messages[0]?.content,
+        updates: request.messages.filter(
+          (message) => message.arden_context_source === "system_update"
+        ).length
+      }))
+    ).toEqual([
+      { system: "Base rules.\n\n## Style\n\nBe brief.", updates: 0 },
+      { system: "Revised rules.\n\n## Style\n\nBe brief.", updates: 0 }
+    ])
+    expect(compactions).toHaveLength(2)
+  })
 })

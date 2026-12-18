@@ -114,7 +114,8 @@ export const serverRunContext = (overrides: Partial<ServerRunContext> = {}): Ser
     actions: {
       describe: outside("run_action"),
       call: outside("run_action"),
-      activityId: (id) => id
+      activityId: (id) => id,
+      lockFor: () => undefined
     },
     scriptHost: fakeScriptHost(),
     scriptHostFor: () => {

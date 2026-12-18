@@ -1,8 +1,8 @@
 import {
-  makeFairReadWriteLock,
   renderJsonSchemaToTs,
   type ChatMessage,
   type ToolCallRequest,
+  type ToolLock,
   type ToolResult,
   type Toolset
 } from "@arden-hq/loop"
@@ -11,9 +11,12 @@ import { actionToolCallId, type ActionCallView } from "@arden-hq/protocol/views"
 import type { ServerToolRun } from "../chat/runner-contract.js"
 import { NESTING, RUN_ACTION_TOOL } from "../persistence/tools/tool-roles.js"
 import type { ServerTool } from "./define.js"
+import { runNestedCall } from "./nested-call.js"
 import type { BrowserObservationRegistry } from "./run-context.js"
 import { toolRefusal } from "./tool-failure.js"
 import { toolParametersJsonSchema } from "./tool-json-schema.js"
+
+export const ACTION_MODE = { run: "run", describe: "describe" } as const
 
 interface ActionCall {
   readonly parentToolCallId: string
@@ -30,6 +33,7 @@ export interface ActionHost {
     request: ActionCall
   ) => Promise<{ readonly action: ActionCallView; readonly result: ToolResult }>
   readonly activityId: (toolCallId: string) => string
+  readonly lockFor: (args: Readonly<Record<string, unknown>>) => ToolLock | undefined
 }
 
 export const makeActionHost = (options: {
@@ -41,12 +45,6 @@ export const makeActionHost = (options: {
 }): ActionHost => {
   const byName = new Map(options.actions.map((tool) => [tool.definition.name, tool] as const))
   const parentIds = new Map<string, string>()
-  const locks = new Map<string, ReturnType<typeof makeFairReadWriteLock>>()
-  const lockFor = (group: string) => {
-    const lock = locks.get(group) ?? makeFairReadWriteLock()
-    locks.set(group, lock)
-    return lock
-  }
   const resolve = async (action: string): Promise<ServerTool> => {
     const denied = await options.deniedTools()
     const available = [...byName.keys()].filter((name) => !denied.has(name)).sort()
@@ -62,62 +60,63 @@ export const makeActionHost = (options: {
   }
   return {
     activityId: (toolCallId) => parentIds.get(toolCallId) ?? toolCallId,
+    lockFor: (args) => {
+      const action = args["action"]
+      const tool =
+        args["mode"] === ACTION_MODE.describe || typeof action !== "string"
+          ? undefined
+          : byName.get(action.trim())
+      return tool === undefined
+        ? undefined
+        : {
+            group: tool.meta.concurrency_group ?? tool.definition.name,
+            changes_state: tool.meta.changes_state
+          }
+    },
     describe: async (action) => describeAction(await resolve(action)),
     call: async (request) => {
       const tool = await resolve(request.action)
       const name = tool.definition.name
-      const checked = await tool.definition.parameters["~standard"].validate(request.input)
-      if (checked.issues !== undefined)
-        throw toolRefusal(
-          [
-            `The ${name} input does not match its schema: ${checked.issues.map((issue) => issue.message).join("; ")}.`,
-            `Fix the input and call ${RUN_ACTION_TOOL} again. ${describeAction(tool)}`
-          ].join("\n"),
-          "Invalid action input"
-        )
       const toolset = options.toolset()
       if (toolset === undefined) throw toolRefusal("Actions are unavailable", "Action unavailable")
       const toolCallId = actionToolCallId(request.parentToolCallId, name)
       options.browserObservations.nest(toolCallId, request.parentToolCallId)
-      const release = await lockFor(tool.meta.concurrency_group ?? name).acquire(
-        tool.meta.changes_state
-      )
+      parentIds.set(toolCallId, request.parentToolCallId)
       try {
-        request.signal.throwIfAborted()
-        parentIds.set(toolCallId, request.parentToolCallId)
-        const result = await options.run.executeTool(
-          {
-            toolCallId,
+        const { result } = await runNestedCall({
+          run: options.run,
+          tool: {
             name,
-            args: request.input,
             changesState: tool.meta.changes_state,
             effect: tool.meta.effect,
-            source: tool.meta.source,
-            plan: {
-              kind: "call",
-              toolCallId: request.parentToolCallId,
-              nesting: { kind: NESTING.task }
-            }
+            source: tool.meta.source
           },
-          (context) =>
-            toolset.execute({
-              toolCallId,
-              name,
-              args: request.input,
-              signal: request.signal,
-              messages: request.messages,
-              beforeExecute: async () =>
-                (await request.beforeExecute?.()) ?? (await context?.admit()),
-              ...(context?.approval === undefined ? {} : { approval: { ...context.approval } })
-            })
-        )
+          toolCallId,
+          parent: { toolCallId: request.parentToolCallId, nesting: { kind: NESTING.task } },
+          args: request.input,
+          detached: false,
+          signal: request.signal,
+          messages: request.messages,
+          beforeExecute: request.beforeExecute,
+          validate: async (args) => {
+            const checked = await tool.definition.parameters["~standard"].validate(args)
+            if (checked.issues !== undefined)
+              throw toolRefusal(
+                [
+                  `The ${name} input does not match its schema: ${checked.issues.map((issue) => issue.message).join("; ")}.`,
+                  `Fix the input and call ${RUN_ACTION_TOOL} again. ${describeAction(tool)}`
+                ].join("\n"),
+                "Invalid action input"
+              )
+          },
+          send: (call) => toolset.execute(call)
+        })
         return {
           action: { tool_call_id: toolCallId, name, display_name: tool.meta.display_name },
           result
         }
       } finally {
         parentIds.delete(toolCallId)
-        release()
       }
     }
   }

@@ -31,7 +31,7 @@ import {
 } from "./planner.js"
 
 export type AutomaticCompactionResult =
-  | { readonly mode: typeof COMPACTION_MODE.idle; readonly blockingMs: number }
+  | { readonly mode: typeof COMPACTION_MODE.none; readonly blockingMs: number }
   | {
       readonly mode: typeof COMPACTION_MODE.asyncInflight | typeof COMPACTION_MODE.syncBlocking
       readonly blockingMs: number
@@ -192,7 +192,7 @@ export const makeAutomaticCompaction = ({
     if (job !== undefined)
       yield* reportCompaction({
         sessionId: input.sessionId,
-        mode: COMPACTION_MODE.idle,
+        mode: COMPACTION_MODE.none,
         blockingMs: 0,
         outcome: "launched"
       })
@@ -258,11 +258,11 @@ export const makeAutomaticCompaction = ({
 
   const run = Effect.fn("ContextCompaction.automatic")(function* (input: AutomaticCompactionInput) {
     const startedAt = yield* Clock.currentTimeMillis
-    const idle = Effect.map(Clock.currentTimeMillis, (now): AutomaticCompactionResult => ({
-      mode: COMPACTION_MODE.idle,
+    const uncompacted = Effect.map(Clock.currentTimeMillis, (now): AutomaticCompactionResult => ({
+      mode: COMPACTION_MODE.none,
       blockingMs: now - startedAt
     }))
-    if (input.signal.aborted) return yield* idle
+    if (input.signal.aborted) return yield* uncompacted
     const ready = inflight.current(input.sessionId)
     if (ready?.kind === "settled") {
       const swapped = yield* swapInFlight(
@@ -297,7 +297,7 @@ export const makeAutomaticCompaction = ({
     if (!input.overflow && inputTokens < budget.compaction_trigger) {
       if (running === undefined && inputTokens >= softCompactionTrigger(budget.compaction_trigger))
         yield* launch(input, loaded)
-      return yield* idle
+      return yield* uncompacted
     }
     const snapshot = loaded ?? (yield* snapshotFor(input))
     if (
@@ -320,7 +320,7 @@ export const makeAutomaticCompaction = ({
         if (swapped !== undefined) return swapped
       }
       inflight.discard(input.sessionId, running.job)
-      if (input.signal.aborted) return yield* idle
+      if (input.signal.aborted) return yield* uncompacted
     }
     const current = running === undefined ? snapshot : yield* snapshotFor(input)
     const plan = planCompaction(
@@ -330,7 +330,7 @@ export const makeAutomaticCompaction = ({
       input.pendingCallIds
     )
     if (plan === null || input.signal.aborted || !snapshotIncludesRunHistory(current, input))
-      return yield* idle
+      return yield* uncompacted
     const compactionId = randomUUID()
     const committed = yield* announced(
       input,
@@ -363,7 +363,7 @@ export const makeAutomaticCompaction = ({
         return true
       }),
       (acquired) =>
-        acquired ? run(input) : Effect.succeed({ mode: COMPACTION_MODE.idle, blockingMs: 0 }),
+        acquired ? run(input) : Effect.succeed({ mode: COMPACTION_MODE.none, blockingMs: 0 }),
       (acquired) =>
         Effect.sync(() => {
           if (acquired) blocking.delete(input.sessionId)

@@ -450,8 +450,9 @@ export const claimToolExecution = (limits: ToolConcurrency, held: HeldToolCall):
 }
 
 const executeOne = async (resolved: ResolvedCall, input: DispatchInput): Promise<Settlement> => {
-  const changesState = resolved.meta.changes_state === true
-  const group = resolved.meta.concurrency_group ?? resolved.call.name
+  const lock = input.toolset.lockFor?.(resolved.call)
+  const changesState = lock?.changes_state ?? resolved.meta.changes_state === true
+  const group = lock?.group ?? resolved.meta.concurrency_group ?? resolved.call.name
   const unorder = changesState ? await input.stateChanges.acquire() : undefined
   let unlock: (() => void) | undefined
   let release: (() => void) | undefined

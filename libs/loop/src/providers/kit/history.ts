@@ -7,6 +7,7 @@ import {
   type MessageOrigin,
   type ToolCall
 } from "../../contracts/index.js"
+import { projectLegacyToolSearch } from "./legacy-tool-search.js"
 
 export { isImageMediaType }
 
@@ -155,7 +156,7 @@ export const projectToolHistory = (options: {
   const calls = new Map<string, ToolCall>()
   const launched = new Set<string>()
   const output: ChatMessage[] = []
-  for (const message of options.messages) {
+  for (const message of projectLegacyToolSearch(options.messages)) {
     if (message.role === ROLE.assistant) {
       for (const call of message.tool_calls ?? []) calls.set(call.id, call)
       const toolCalls = message.tool_calls ?? []

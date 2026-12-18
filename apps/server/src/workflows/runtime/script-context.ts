@@ -1,3 +1,4 @@
+import { toError } from "@arden-hq/std/errors"
 import type { Schema } from "effect"
 import {
   isContextVmMode,
@@ -18,7 +19,25 @@ type ScriptContextCall = (
   signal: AbortSignal
 ) => Promise<Schema.Json>
 
-export const makeScriptContext =
+type ContextJournal = (op: string, apply: () => Promise<Schema.Json>) => Promise<Schema.Json>
+
+export const makeScriptContext = (
+  host: ScriptRlmHost | undefined,
+  readBlob: (ref: string, signal: AbortSignal) => Promise<ScriptBlob>,
+  journal: ContextJournal | undefined
+): ScriptContextCall => {
+  const apply = applyContextOp(host, readBlob)
+  return (args, signal) => {
+    const operation = CONTEXT_OPS.find((candidate) => candidate === args["op"])
+    if (journal === undefined || operation === undefined || operation === "list")
+      return apply(args, signal)
+    return journal(`ctx.${operation}`, () => apply(args, signal)).catch((cause: unknown) =>
+      settle(() => Promise.reject(toError(cause)))
+    )
+  }
+}
+
+const applyContextOp =
   (
     host: ScriptRlmHost | undefined,
     readBlob: (ref: string, signal: AbortSignal) => Promise<ScriptBlob>

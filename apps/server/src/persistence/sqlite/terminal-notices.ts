@@ -13,6 +13,7 @@ import {
 } from "../terminals/store.js"
 import type { PersistenceDeps } from "./deps.js"
 import { publishScriptEventInTransaction } from "./script-durable.js"
+import { SCRIPT_EVENT_ACCESS } from "../scripts/event-access.js"
 
 const DUE_LIMIT = 100
 
@@ -132,11 +133,8 @@ export const makeTerminalNoticeStore = ({
       .pipe(Effect.mapError(failure("track", "Could not import the previous terminal notices")))
 
   const lastTerminalId: TerminalNoticeStore["Service"]["lastTerminalId"] = () =>
-    reader<{ readonly id: number }>`SELECT MAX(
-        COALESCE((SELECT MAX(terminal_id) FROM terminal_notices), 0),
-        COALESCE((SELECT MAX(json_extract(payload_json, '$.terminal_id')) FROM script_events
-          WHERE topic = ${PROCESS_EXITED_TOPIC} AND session_id IS NOT NULL), 0)
-      ) AS id`.pipe(
+    reader<{ readonly id: number }>`SELECT COALESCE(
+        (SELECT last_id FROM terminal_id_sequence WHERE singleton = 1), 0) AS id`.pipe(
       Effect.map(([row]) => row?.id ?? 0),
       Effect.mapError(failure("read", "Could not read the last terminal ID"))
     )
@@ -167,7 +165,7 @@ export const makeTerminalNoticeStore = ({
             yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.terminalNotices)
           yield* publishScriptEventInTransaction(sql, {
             topic: PROCESS_EXITED_TOPIC,
-            sessionId: command.sessionId,
+            access: { kind: SCRIPT_EVENT_ACCESS.session, session_id: command.sessionId },
             payload: {
               terminal_id: command.terminalId,
               tool_call_id: command.toolCallId,
@@ -181,6 +179,22 @@ export const makeTerminalNoticeStore = ({
         })
       )
       .pipe(Effect.mapError(failure("exit", "Could not record the command's exit")))
+
+  const released: TerminalNoticeStore["Service"]["released"] = ({ command, notice }) =>
+    writer
+      .transact(
+        Effect.gen(function* () {
+          const clock = yield* ServerClock
+          const transitioned = yield* sql`UPDATE terminal_notices SET state = 'pending',
+              outcome = ${TERMINAL_NOTICE_OUTCOME.cancelled}, content = ${notice.content},
+              due_at_ms = ${notice.dueAtMs}, updated_at = ${iso(clock.now())}
+            WHERE session_id = ${command.sessionId} AND terminal_id = ${command.terminalId}
+              AND state = 'running' RETURNING terminal_id`
+          if (transitioned.length > 0)
+            yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.terminalNotices)
+        })
+      )
+      .pipe(Effect.mapError(failure("exit", "Could not release the command")))
 
   const due: TerminalNoticeStore["Service"]["due"] = (nowMs) =>
     Effect.gen(function* () {
@@ -233,6 +247,7 @@ export const makeTerminalNoticeStore = ({
     lastTerminalId,
     running,
     exited,
+    released,
     due,
     settle,
     defer,

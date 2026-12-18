@@ -116,7 +116,6 @@ const snapshot = (database: DatabaseSync) => ({
 
 const DROPPED_TABLE = /\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:"?(\w+)"?\.)?"?(\w+)"?/giu
 
-// https://www.sqlite.org/foreignkeys.html#fk_schemacommands
 const enforcedParentDrops = (list: ReadonlyArray<Migration>): ReadonlyArray<string> => {
   const database = new DatabaseSync(":memory:")
   const referenced = () =>
@@ -219,6 +218,35 @@ describe("schema migrations", () => {
       updated_at: "2026-12-18T00:00:00Z"
     })
   })
+  it.each([
+    { noticeId: 443, exitId: 328, lastId: 443 },
+    { noticeId: 328, exitId: 443, lastId: 443 }
+  ])(
+    "migration 248 seeds from terminal notice $noticeId and retained exit $exitId",
+    ({ noticeId, exitId, lastId }) => {
+      createBaseline()
+      const through247 = migrations.filter((migration) => migration.version < 248)
+      const seeded = withDatabase((database) => {
+        runMigrations(database, { kind: "pending", from: BASELINE_VERSION }, through247)
+        const at = "2026-12-18T00:00:00Z"
+        database
+          .prepare(`INSERT INTO terminal_notices (session_id, client_id, tool_call_id,
+        terminal_id, command, approval_mode, state, started_at, updated_at)
+        VALUES ('kept', 'client', 'exec', ?, 'true', 'allow', 'running', ?, ?)`)
+          .run(noticeId, at, at)
+        const publish =
+          database.prepare(`INSERT INTO script_events (topic, payload_json, created_at, session_id)
+        VALUES (?, ?, ?, 'kept')`)
+        publish.run("process.exited", JSON.stringify({ terminal_id: exitId }), at)
+        publish.run("process.exited", JSON.stringify({ terminal_id: "9999" }), at)
+        publish.run("task.changed", JSON.stringify({ terminal_id: 9999 }), at)
+        runMigrations(database, { kind: "pending", from: 247 })
+        return database.prepare("SELECT singleton, last_id FROM terminal_id_sequence").all()
+      })
+      expect(seeded).toEqual([{ singleton: 1, last_id: lastId }])
+    }
+  )
+
   it("every migration runs the SQL pinned for it", () => {
     expect(renderedMigrationSql()).toEqual(releasedMigrationSql)
   })

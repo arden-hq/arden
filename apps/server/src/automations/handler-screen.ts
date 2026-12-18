@@ -242,7 +242,8 @@ export const makeHandlerScreen = (input: {
               passed: [
                 ...outcomes.flatMap((outcome) => (outcome.wake ? [outcome.key] : [])),
                 ...screened.passThrough
-              ]
+              ],
+              overflow: screened.overflow
             },
       briefs: outcomes.flatMap((outcome) =>
         outcome.wake && outcome.brief !== undefined

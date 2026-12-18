@@ -51,7 +51,7 @@ import { deliverAttention } from "./owner-update.js"
 import { doorOf, purposeOf, workerNames } from "./run-ending.js"
 import { inArdenWords } from "../restart-notice.js"
 import { metCriteriaWords, unmetCriteria } from "./task-contract.js"
-import { confirmsTaskWrite } from "../work/completion-write.js"
+import { TASK_WRITE_PROOF, taskWriteProof } from "../work/completion-write.js"
 import { pendingDecisionCards } from "./run-question-read.js"
 import { planGaps } from "../todos/items.js"
 import { readRunPlan, readTaskIntent, resolveTaskItem } from "./task-next-move.js"
@@ -252,12 +252,20 @@ export const verifyTaskCompletion = Effect.fn("Work.verifyCompletion")(
             "invalid",
             "Completion evidence must identify a confirmed write in this Run. A read or unfinished call does not prove delivery."
           )
-        if (!confirmsTaskWrite(row.result_json, { runId, toolCallId: evidence.tool_call_id }))
-          return yield* workError(
-            "invalid",
-            "That write failed or its outcome is unconfirmed. Preserve the draft with task_save_result; keep the Task open if the requested publication is still missing."
-          )
-        return evidence.description
+        switch (taskWriteProof(row.result_json, { runId, toolCallId: evidence.tool_call_id })) {
+          case TASK_WRITE_PROOF.applied:
+            return evidence.description
+          case TASK_WRITE_PROOF.unchanged:
+            return yield* workError(
+              "invalid",
+              "That call changed nothing: it found its target already in that state, which is read evidence, not a write. Record it with task_criterion_met, or cite the write that made the change."
+            )
+          case TASK_WRITE_PROOF.unproven:
+            return yield* workError(
+              "invalid",
+              "That write failed or its outcome is unconfirmed. Preserve the draft with task_save_result; keep the Task open if the requested publication is still missing."
+            )
+        }
       })
     )
     if (runId !== undefined) {

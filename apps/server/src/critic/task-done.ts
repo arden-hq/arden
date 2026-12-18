@@ -3,6 +3,7 @@ import {
   StructuredCompletion,
   type StructuredCompletionError
 } from "../models/structured-completion.js"
+import type { TaskWriteProof } from "../persistence/work/completion-write.js"
 import {
   TASK_DONE_RECEIPT,
   type TaskDoneDossier,
@@ -28,6 +29,13 @@ const SYSTEM = `You check whether a Task is really done before it closes. You ge
 
 A saved file, a draft, or a report is never proof that something was sent, published, booked or changed outside Arden. A criterion that asks for that needs a confirmed write. A criterion that asks for a report or a file is met by that saved file. Do not ask for more than the criteria ask. List in checkedCriteria the criteria you checked, by their L number. gap is null when the verdict is met.`
 
+const PROOF_WORDS: Record<TaskWriteProof, string> = {
+  applied: "a confirmed write",
+  unchanged:
+    "read evidence, not a write: it found its target already in that state and changed nothing",
+  unproven: "not a confirmed write (a read, a failed or unconfirmed write, or an unfinished call)"
+}
+
 const receiptLine = (receipt: TaskDoneReceipt): string => {
   switch (receipt.kind) {
     case TASK_DONE_RECEIPT.savedFile:
@@ -36,9 +44,7 @@ const receiptLine = (receipt: TaskDoneReceipt): string => {
         ...(receipt.excerpt === undefined ? [] : [`  Start of the file:\n  ${receipt.excerpt}`])
       ].join("\n")
     case TASK_DONE_RECEIPT.call: {
-      const proof = receipt.confirmedWrite
-        ? "a confirmed write"
-        : "not a confirmed write (a read, a failed call or an unfinished call)"
+      const proof = PROOF_WORDS[receipt.proof]
       const draft = receipt.draft ? " It made a draft, which is not proof of publication." : ""
       return `- Tool call ${receipt.toolName} (${receipt.toolCallId}) for "${receipt.requirement}": ${proof}.${draft}\n  Arguments: ${receipt.args}\n  Result: ${receipt.result}`
     }

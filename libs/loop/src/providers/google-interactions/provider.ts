@@ -23,7 +23,6 @@ import {
   isImageMediaType,
   MISSING_TOOL_OUTPUT,
   orderToolHistory,
-  projectLegacyToolSearch,
   projectToolHistory,
   ProviderError,
   rendersAsText,
@@ -329,7 +328,7 @@ const buildPayload = (
     throw fail("needs at least one function tool for a required tool choice")
 
   const projected = projectToolHistory({
-    messages: projectLegacyToolSearch(request.messages),
+    messages: request.messages,
     nativeAsync: false
   })
   const leading = projected.findIndex((message) => message.role !== ROLE.system)

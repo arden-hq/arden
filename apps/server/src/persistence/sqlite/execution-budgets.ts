@@ -73,15 +73,31 @@ export const readExecutionBudget = Effect.fn("ExecutionBudget.read")(function* (
   return yield* readBudgetRemaining(sql, row.budget_id)
 })
 
+export const MODEL_ADMISSION_HOLDER = { turn: "turn", script: "script" } as const
+export type ModelAdmissionHolder =
+  (typeof MODEL_ADMISSION_HOLDER)[keyof typeof MODEL_ADMISSION_HOLDER]
+
 export const admitModelRequest = Effect.fn("ExecutionBudget.admitModel")(function* (
   sql: SqlClient.SqlClient,
-  runId: string,
-  sampleId: string
+  input: {
+    readonly runId: string
+    readonly sampleId: string
+    readonly holder: ModelAdmissionHolder
+  }
 ) {
+  const { runId, sampleId } = input
+  const executing =
+    input.holder === MODEL_ADMISSION_HOLDER.turn
+      ? sql`AND status IN ${modelTurnRunStatusList}`
+      : sql``
   const active = yield* sql`SELECT 1 FROM chat_runs WHERE run_id = ${runId}
-    AND status IN ${modelTurnRunStatusList} AND NOT ${executionBudgetExpired(sql, sql`metadata_json`)}`
+    ${executing} AND NOT ${executionBudgetExpired(sql, sql`metadata_json`)}`
   if (active.length === 0)
-    return yield* failure("This Run has stopped or its token allowance has been spent")
+    return yield* failure(
+      input.holder === MODEL_ADMISSION_HOLDER.turn
+        ? "This Run has stopped or its token allowance has been spent"
+        : "This script's Run was stopped or its token allowance has been spent"
+    )
   const existing =
     yield* sql`SELECT 1 FROM run_model_usage WHERE run_id = ${runId} AND sample_id = ${sampleId}`
   if (existing.length > 0) return

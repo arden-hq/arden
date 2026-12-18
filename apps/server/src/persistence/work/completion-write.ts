@@ -13,12 +13,29 @@ const ResultSchema = Schema.Struct({
 
 const decodeResult = Schema.decodeUnknownOption(Schema.fromJsonString(ResultSchema))
 
-export const confirmsTaskWrite = (
+export const TASK_WRITE_PROOF = {
+  applied: "applied",
+  unchanged: "unchanged",
+  unproven: "unproven"
+} as const
+export type TaskWriteProof = (typeof TASK_WRITE_PROOF)[keyof typeof TASK_WRITE_PROOF]
+
+export const taskWriteProof = (
   json: string | null,
   identity: MutationOperationIdentity
-): boolean => {
+): TaskWriteProof => {
   const result = Option.getOrUndefined(decodeResult(json))
-  if (result === undefined || result.is_error) return false
+  if (result === undefined || result.is_error === true) return TASK_WRITE_PROOF.unproven
   const receipt = readOperationReceipt(result.host, mutationOperationId(identity))
-  return receipt !== undefined && receipt.outcome !== CHANGE_ENTRY_OUTCOME.unknown
+  switch (receipt?.outcome) {
+    case CHANGE_ENTRY_OUTCOME.applied:
+      return TASK_WRITE_PROOF.applied
+    case CHANGE_ENTRY_OUTCOME.noOp:
+      return TASK_WRITE_PROOF.unchanged
+    case CHANGE_ENTRY_OUTCOME.failed:
+    case CHANGE_ENTRY_OUTCOME.unconfirmed:
+    case CHANGE_ENTRY_OUTCOME.unknown:
+    case undefined:
+      return TASK_WRITE_PROOF.unproven
+  }
 }

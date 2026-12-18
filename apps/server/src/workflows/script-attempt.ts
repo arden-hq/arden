@@ -40,6 +40,7 @@ import { journaledDecisions, makeDeciderLedger } from "./runtime/script-rlm.js"
 import type { SessionScratchStore } from "./runtime/session-scratch.js"
 import { ScriptSuspended, scriptSegmentPrefix } from "./runtime/script-durable.js"
 import type { ScriptDurability } from "../persistence/scripts/durable.js"
+import type { ScriptEventReach } from "../persistence/scripts/event-access.js"
 import type { WallClock } from "../runtime/clock.js"
 import { makeDurableHost } from "./durable-host.js"
 import { scriptReference } from "./identity.js"
@@ -91,7 +92,11 @@ export interface ScriptAttemptOptions {
   readonly sessionId?: string | undefined
   readonly scratch?: SessionScratchStore | undefined
   readonly durable?:
-    | { readonly durability: ScriptDurability["Service"]; readonly clock: WallClock }
+    | {
+        readonly durability: ScriptDurability["Service"]
+        readonly clock: WallClock
+        readonly reach: ScriptEventReach
+      }
     | undefined
   readonly spaceScope?: { readonly spaceId: string | null } | undefined
   readonly signal: AbortSignal

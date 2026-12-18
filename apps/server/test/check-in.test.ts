@@ -543,7 +543,8 @@ describe("Internal-trigger safety guards", () => {
             events: [
               screenEvent(key, { prompt, conditions: ["A concrete unaddressed follow-up."] })
             ],
-            passThrough: []
+            passThrough: [],
+            overflow: "unchecked"
           }),
           helperOffline
         )(screenLease(handler))

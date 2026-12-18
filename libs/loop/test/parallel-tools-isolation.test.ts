@@ -153,6 +153,61 @@ describe("parallel tools with per-tool isolation", () => {
     expect(executed.at(-1)).toBe("queued")
   })
 
+  it("takes the lock a toolset names for one call, so a gateway waits for a write in its target's group", async () => {
+    let active = 0
+    let mostActive = 0
+    const executed: string[] = []
+    const agent = makeAgent(
+      { model: "test-model", maxToolConcurrency: 4 },
+      {
+        provider: {
+          protocolVersion: MODEL_PROVIDER_PROTOCOL,
+          stream: ({ messages }) =>
+            messages.some((message) => message.role === ROLE.tool)
+              ? [response({ content: "done" })]
+              : [
+                  response({
+                    finishReason: "tool_calls",
+                    toolCalls: [
+                      { id: "direct", name: "write" },
+                      { id: "gateway", name: "gateway", arguments: '{"action":"write"}' },
+                      { id: "describe", name: "gateway", arguments: '{"action":"peek"}' }
+                    ]
+                  })
+                ]
+        },
+        toolset: {
+          entries: () => [
+            {
+              ...tool("write"),
+              meta: { name: "write", changes_state: true, concurrency_group: "shared" }
+            },
+            tool("gateway")
+          ],
+          lockFor: (call) =>
+            call.name === "gateway" && call.args["action"] === "write"
+              ? { group: "shared", changes_state: true }
+              : undefined,
+          execute: async (request) => {
+            executed.push(request.toolCallId)
+            active++
+            mostActive = Math.max(mostActive, active)
+            await tick()
+            await tick()
+            active--
+            return { content: "ok", preview: "ok" }
+          }
+        }
+      }
+    )
+    await agent.run([{ role: ROLE.user, content: "go" }])
+    expect({ first: executed.slice(0, 2).sort(), last: executed.slice(2), mostActive }).toEqual({
+      first: ["describe", "direct"],
+      last: ["gateway"],
+      mostActive: 2
+    })
+  })
+
   it("runs state-changing calls of different tools one at a time, in the model's order", async () => {
     let active = 0
     let mostActive = 0

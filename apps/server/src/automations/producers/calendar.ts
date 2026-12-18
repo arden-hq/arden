@@ -5,7 +5,7 @@ import {
   TRIGGER_STATE,
   type EventAutomationTrigger
 } from "@arden-hq/protocol/automations"
-import type { GoogleAccount } from "@arden-hq/protocol/google"
+import { GOOGLE_SERVICE_ID, type GoogleAccount } from "@arden-hq/protocol/google"
 import type { JsonValue } from "@arden-hq/protocol"
 import { machineTimeZone, parseCalendarDay } from "@arden-hq/std/time"
 import { DateTime, Effect, Option, Schema } from "effect"
@@ -22,6 +22,10 @@ import { GoogleConnections } from "../../google/service.js"
 import { allDayFireAt, nextWallDay, wallDayOf, wallInstant } from "../../google/zoned-time.js"
 import type { AutomationTriggerEvent } from "../../persistence/automations/model.js"
 import { AutomationTriggers } from "../../persistence/automations/triggers.js"
+import {
+  SCRIPT_EVENT_ACCESS,
+  type ScriptEventAccess
+} from "../../persistence/scripts/event-access.js"
 import { SignalSwitchStore } from "../../persistence/connections/switches.js"
 import { hasReadyCalendar, readWatchedCalendars } from "../../signals/adapters/calendar.js"
 import type { AutomationEventProducer } from "../event-producers.js"
@@ -95,6 +99,12 @@ const calendarEventContext = (
   }
 }
 
+const calendarAccess = (input: PolledCalendarEvent): ScriptEventAccess => ({
+  kind: SCRIPT_EVENT_ACCESS.google,
+  service: GOOGLE_SERVICE_ID.calendar,
+  account_id: input.account.id
+})
+
 const calendarEventId = (input: PolledCalendarEvent): string =>
   `${input.account.id}${calendarKeyPart(input.calendarId)}:${input.event.id}`
 
@@ -121,6 +131,7 @@ const approachingEvents = (
         eventKey: `${calendarEventId(input)}:${start}`,
         producedBy: null,
         chainDepth: 0,
+        access: calendarAccess(input),
         context: {
           event: calendarEventContext(input, {
             start,
@@ -141,6 +152,7 @@ const approachingEvents = (
       eventKey: `${calendarEventId(input)}:${event.start.date}`,
       producedBy: null,
       chainDepth: 0,
+      access: calendarAccess(input),
       context: {
         event: calendarEventContext(input, {
           start: event.start.date,
@@ -167,6 +179,7 @@ const endedEvents = (input: PolledCalendarEvent): ReadonlyArray<AutomationTrigge
       eventKey: `${calendarEventId(input)}:${end}`,
       producedBy: null,
       chainDepth: 0,
+      access: calendarAccess(input),
       context: {
         event: calendarEventContext(input, {
           ...(started === undefined ? {} : { start: DateTime.formatIso(started) }),

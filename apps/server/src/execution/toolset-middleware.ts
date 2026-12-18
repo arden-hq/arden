@@ -37,6 +37,8 @@ export const mergeToolsets = (
     ...(displayTitle === undefined ? {} : { displayTitle }),
     entries: async () => [...(await base.entries()), ...(await extra.entries())],
     metadata: async (name) => (await extra.metadata?.(name)) ?? (await base.metadata?.(name)),
+    lockFor: (call) =>
+      addition.names.has(call.name) ? extra.lockFor?.(call) : base.lockFor?.(call),
     execute: (request) => (owns(request) ? extra.execute(request) : base.execute(request)),
     decorateResult: (request, result): ToolResult =>
       owns(request) || base.decorateResult === undefined

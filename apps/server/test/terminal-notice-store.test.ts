@@ -1,8 +1,11 @@
 import { Effect, Layer } from "effect"
 import { SqlClient } from "effect/unstable/sql"
+import { spawn } from "node:child_process"
+import { once } from "node:events"
 import { dirname } from "node:path"
 import { expect, it } from "vitest"
 import { ScriptDurability, type ScriptWaitSpec } from "../src/persistence/scripts/durable.js"
+import { NO_EVENT_REACH } from "../src/persistence/scripts/event-access.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import {
   PROCESS_EXITED_TOPIC,
@@ -12,6 +15,7 @@ import {
 import { dataRootLayer } from "../src/runtime/data-root.js"
 import { terminalSessionsWithExitRecording } from "../src/terminals/exit-delivery.js"
 import { spawnLiveProcess } from "../src/terminals/live-process.js"
+import { processStart } from "../src/terminals/orphan.js"
 import { TerminalSessions } from "../src/terminals/service.js"
 import {
   runTestDatabase,
@@ -113,7 +117,15 @@ it("keeps a fast exit available for late waits in its chat and ignores duplicate
           filter: { topic: PROCESS_EXITED_TOPIC, match },
           timeoutAtMs: undefined
         } satisfies ScriptWaitSpec
-        return durability.wait({ ref, sessionId, segment: 0, seq: 0, now: Date.now(), spec })
+        return durability.wait({
+          reach: NO_EVENT_REACH,
+          ref,
+          sessionId,
+          segment: 0,
+          seq: 0,
+          now: Date.now(),
+          spec
+        })
       }
       expect(yield* wait(other.sessionId, "wf-other-exact", { terminal_id: 42 })).toEqual({
         kind: "waiting"
@@ -155,4 +167,97 @@ it("keeps a fast exit available for late waits in its chat and ignores duplicate
       expect(yield* sql`SELECT seq FROM script_events`).toEqual([])
     })
   )
+})
+
+it("publishes a restart exit only for orphans it confirmed stopped and keeps terminal IDs short", async () => {
+  await withTempDatabaseFile(async (filename) => {
+    const orphan = spawn("/bin/sleep", ["30"], { detached: true, stdio: "ignore" })
+    await once(orphan, "spawn")
+    const orphanExit = once(orphan, "exit")
+    try {
+      const pid = orphan.pid
+      if (pid === undefined) throw new Error("sleep did not start")
+      const started = await processStart(pid)
+      await runTestDatabase(
+        filename,
+        Effect.gen(function* () {
+          const sessions = yield* SessionStore
+          const { sessionId } = yield* sessions.create({ name: "Restart" })
+          const notices = yield* TerminalNoticeStore
+          const sql = yield* SqlClient.SqlClient
+          const command: DetachedCommand = {
+            sessionId,
+            clientId: "terminal-exit:run:exec-5",
+            toolCallId: "exec-5",
+            terminalId: 5,
+            pid,
+            processStart: started,
+            command: "sleep 30",
+            approvalMode: "allow",
+            startedAt: Date.now()
+          }
+          yield* notices.track(command)
+          yield* notices.track({
+            ...command,
+            clientId: "terminal-exit:run:exec-6",
+            toolCallId: "exec-6",
+            terminalId: 6,
+            pid: undefined,
+            processStart: undefined
+          })
+          const boot = Effect.gen(function* () {
+            const terminals = yield* TerminalSessions
+            const cwd = dirname(filename)
+            return terminals.start({
+              sessionId,
+              runId: "run-after",
+              toolCallId: "exec-after",
+              command: "echo",
+              cwd,
+              access: "host",
+              approvalMode: "allow",
+              process: spawnLiveProcess(
+                { executable: "/bin/echo", args: [], cwd, env: {} },
+                { input: "closed" }
+              )
+            }).id
+          }).pipe(
+            Effect.provide(
+              terminalSessionsWithExitRecording.pipe(
+                Layer.provide(dataRootLayer({ kind: "disk", databasePath: filename }))
+              )
+            )
+          )
+          expect(yield* boot).toBe(7)
+          expect(
+            yield* sql`SELECT topic, json_extract(payload_json, '$.terminal_id') AS terminal_id,
+              json_extract(payload_json, '$.outcome') AS outcome FROM script_events`
+          ).toEqual([{ topic: PROCESS_EXITED_TOPIC, terminal_id: 5, outcome: "cancelled" }])
+          const { due } = yield* notices.due(Date.now() + 60_000)
+          expect(
+            due.map(({ terminalId, outcome, content }) => ({ terminalId, outcome, content }))
+          ).toEqual([
+            {
+              terminalId: 5,
+              outcome: "cancelled",
+              content:
+                "Arden restarted while the command was detached: `sleep 30` (session 5). Its session ID no longer works. Check the command's effects before deciding whether to run it again."
+            },
+            {
+              terminalId: 6,
+              outcome: "cancelled",
+              content:
+                "Arden restarted while the command was detached: `sleep 30` (session 6). Its session ID no longer works. Arden could not confirm that it stopped, so it may still be running. Check for it and its effects before running it again."
+            }
+          ])
+          for (const notice of due) yield* notices.settle(notice)
+          expect(yield* sql`SELECT terminal_id FROM terminal_notices`).toEqual([])
+          expect(yield* boot).toBe(7)
+        })
+      )
+      expect(await orphanExit).toEqual([null, "SIGKILL"])
+    } finally {
+      orphan.kill("SIGKILL")
+    }
+  })
 })

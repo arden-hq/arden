@@ -34,6 +34,7 @@ import {
 import { createSessionScratchStore, type SessionScratchStore } from "./runtime/session-scratch.js"
 import { executeScriptAttempt, type AdoptedScript } from "./script-attempt.js"
 import { ScriptSuspended, type ScriptSuspension } from "./runtime/script-durable.js"
+import { scriptEventReach } from "./durable-host.js"
 import {
   SCRIPT_PARKING,
   ScriptDurability,
@@ -420,7 +421,10 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
       savedScriptRef: record.savedScriptRef,
       sessionId: record.originSessionId,
       scratch: sessionScratch,
-      durable: durability === undefined ? undefined : { durability, clock },
+      durable:
+        durability === undefined
+          ? undefined
+          : { durability, clock, reach: scriptEventReach(binding.run) },
       spaceScope: { spaceId: header?.spaceId ?? null },
       signal,
       adopted,

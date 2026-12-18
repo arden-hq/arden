@@ -1,7 +1,5 @@
-import { onWindows, signalProcessGroup } from "@arden-hq/std/process"
 import { formatDurationFine } from "@arden-hq/std/time"
 import { INTERACTION_KIND, INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary"
-import { execFileSync } from "node:child_process"
 import { Cause, Clock, Effect, Exit, Layer, Queue, Schedule } from "effect"
 
 import { ChatMessage } from "../chat/message.js"
@@ -20,6 +18,7 @@ import { serializeOperationalCause } from "../runtime/operational-events.js"
 import { outboxRetryDelayMs } from "../runtime/outbox.js"
 import { PROCESS_EXIT, type ProcessExit } from "./live-process.js"
 import { importLegacyTerminalNotices } from "./legacy-import.js"
+import { ORPHAN_STOP, processStart, stopOrphan, type OrphanStop } from "./orphan.js"
 import { TerminalSessions } from "./service.js"
 import {
   TERMINAL_EVENT,
@@ -62,22 +61,21 @@ export const terminalSessionsWithExitRecording: Layer.Layer<
     const runPromise = Effect.runPromiseWith(yield* Effect.context<never>())
     const interrupted = yield* notices.running().pipe(Effect.orDie)
     for (const command of interrupted) {
-      yield* Effect.sync(() => stopOrphan(command))
-      yield* notices
-        .exited({
-          command,
-          exit: cancelled,
-          notice: { content: restartText(command), dueAtMs: bootAt }
-        })
-        .pipe(Effect.orDie)
+      const stopped = yield* Effect.promise(() => stopOrphan(command))
+      const notice = { content: restartText(command, stopped), dueAtMs: bootAt }
+      yield* (
+        stopped === ORPHAN_STOP.confirmedDead
+          ? notices.exited({ command, exit: cancelled, notice })
+          : notices.released({ command, notice })
+      ).pipe(Effect.orDie)
     }
     const terminals = makeTerminalStore({
-      lastId: Math.max(lastId, bootAt),
-      beforeDetach: (terminal) =>
+      lastId,
+      beforeDetach: async (terminal) =>
         runPromise(
           notices.track({
             ...detachedCommand(terminal),
-            processStart: processStart(terminal.pid)
+            processStart: await processStart(terminal.pid)
           })
         )
     })
@@ -252,8 +250,13 @@ const exitPhrase = (exit: ProcessExit | undefined): string => {
     : `was stopped (${exit.signal})`
 }
 
-const restartText = (command: DetachedCommand): string =>
-  `Arden restarted while the command was detached: \`${command.command}\` (session ${command.terminalId}). Its session ID no longer works. Check the command's effects before deciding whether to run it again.`
+const restartText = (command: DetachedCommand, stopped: OrphanStop): string => {
+  const restarted = `Arden restarted while the command was detached: \`${command.command}\` (session ${command.terminalId}). Its session ID no longer works.`
+  if (stopped === ORPHAN_STOP.confirmedDead)
+    return `${restarted} Check the command's effects before deciding whether to run it again.`
+  const process = command.pid === undefined ? "" : ` as process ${command.pid}`
+  return `${restarted} Arden could not confirm that it stopped, so it may still be running${process}. Check for it and its effects before running it again.`
+}
 
 const noticeInput = (notice: TerminalNotice): ChatSendInput => ({
   sessionId: notice.sessionId,
@@ -271,38 +274,3 @@ const noticeInput = (notice: TerminalNotice): ChatSendInput => ({
     caused_by: { type: "tool_call", id: notice.toolCallId }
   }
 })
-
-const processStatus = (pid: number, fields: string): string | undefined => {
-  try {
-    return execFileSync("/bin/ps", ["-ww", "-o", fields, "-p", String(pid)], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 500
-    }).trim()
-  } catch {
-    return undefined
-  }
-}
-
-const processStart = (pid: number | undefined): string | undefined => {
-  if (pid === undefined || onWindows) return undefined
-  const status = processStatus(pid, "pgid=,lstart=")
-  const [group, ...started] = status?.split(/\s+/u) ?? []
-  return group === String(pid) && started.length > 0 ? started.join(" ") : undefined
-}
-
-const stopOrphan = (command: DetachedCommand): void => {
-  const pid = command.pid
-  if (pid === undefined) return
-  const started = processStart(pid)
-  if (started === undefined) return
-  if (command.processStart !== undefined) {
-    if (command.processStart === started) signalProcessGroup(pid, "SIGKILL")
-    return
-  }
-  if (
-    Math.abs(Date.parse(started) - command.startedAt) <= 2_000 &&
-    processStatus(pid, "command=")?.includes(command.command.slice(0, 80))
-  )
-    signalProcessGroup(pid, "SIGKILL")
-}

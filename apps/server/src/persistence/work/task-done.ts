@@ -1,4 +1,5 @@
 import { Context, type Effect } from "effect"
+import type { TaskWriteProof } from "./completion-write.js"
 import type { WorkStoreError } from "./store.js"
 import type { TaskDirectionReceipt } from "./task-direction.js"
 import type { TaskPatch } from "./task-patch.js"
@@ -21,7 +22,7 @@ export type TaskDoneReceipt =
       readonly toolCallId: string
       readonly toolName: string
       readonly requirement: string
-      readonly confirmedWrite: boolean
+      readonly proof: TaskWriteProof
       readonly draft: boolean
       readonly args: string
       readonly result: string

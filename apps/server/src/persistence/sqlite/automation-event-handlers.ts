@@ -1,6 +1,7 @@
 import { isAutomationEventType } from "@arden-hq/protocol/automations"
 import { Effect } from "effect"
 import { iso } from "../../runtime/clock.js"
+import { EVENT_OVERFLOW } from "../automations/event-batch.js"
 import { renderEvent } from "../automations/event-text.js"
 import { skippedEventOf } from "../automations/event-words.js"
 import {
@@ -81,7 +82,12 @@ export const makeAutomationEventHandlers = ({
           row.code === null || row.revision === null
             ? undefined
             : { code: row.code, revision: row.revision }
-        const candidates = lease.failClosed ? [...batch.events, ...batch.overflow] : batch.events
+        const overflow =
+          lease.failClosed || handler !== undefined
+            ? EVENT_OVERFLOW.screened
+            : EVENT_OVERFLOW.unchecked
+        const candidates =
+          overflow === EVENT_OVERFLOW.screened ? [...batch.events, ...batch.overflow] : batch.events
         const events = candidates.flatMap((event): ReadonlyArray<HandlerScreenEvent> =>
           isAutomationEventType(event.event_type)
             ? [
@@ -109,7 +115,8 @@ export const makeAutomationEventHandlers = ({
           handler,
           sessionId: lease.sessionId,
           events,
-          passThrough
+          passThrough,
+          overflow
         }
       }).pipe(Effect.mapError(handlerFailure("Could not read the event wake for its handler")))
   })

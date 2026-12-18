@@ -24,6 +24,7 @@ import type { InternalLifecycleEvent } from "../sessions/internal-events.js"
 import type { AutomationStoreError } from "./store.js"
 import type { EffectTarget } from "../../execution/tool-effect.js"
 import type { HandlerItemKind } from "./handler-item.js"
+import type { ScriptEventAccess } from "../scripts/event-access.js"
 
 export const SYSTEM_HANDLER = {
   memoryCapture: "memory_capture",
@@ -106,6 +107,7 @@ export interface AutomationTriggerEvent {
   readonly chainDepth: number
   readonly context: Readonly<Record<string, JsonValue>>
   readonly touches?: ObjectTouch
+  readonly access?: ScriptEventAccess
 }
 
 export interface ObjectTouch {

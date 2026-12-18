@@ -2,7 +2,7 @@ import { EVIDENCE_KIND } from "@arden-hq/protocol/spaces/work"
 import { cutText } from "@arden-hq/std/text"
 import { Effect } from "effect"
 import type { SqlClient, SqlError } from "effect/unstable/sql"
-import { confirmsTaskWrite } from "../work/completion-write.js"
+import { TASK_WRITE_PROOF, taskWriteProof } from "../work/completion-write.js"
 import { CONTRACT_LINE_KIND } from "../work/contract.js"
 import { WorkStoreError } from "../work/store.js"
 import { taskDirectionReceipt } from "../work/task-direction.js"
@@ -74,10 +74,10 @@ const callReceipt = Effect.fn("TaskDone.callReceipt")(function* (
     toolCallId,
     toolName: row.tool_name,
     requirement,
-    confirmedWrite:
-      row.status === TOOL_STATUS.completed &&
-      row.changes_state === 1 &&
-      confirmsTaskWrite(row.result_json, { runId: row.run_id, toolCallId }),
+    proof:
+      row.status === TOOL_STATUS.completed && row.changes_state === 1
+        ? taskWriteProof(row.result_json, { runId: row.run_id, toolCallId })
+        : TASK_WRITE_PROOF.unproven,
     draft: /draft/i.test(row.tool_name),
     args: cutText(row.arguments_json, ARGS_CHARS),
     result: cutText(row.result_json ?? "(no result recorded)", RESULT_CHARS)
