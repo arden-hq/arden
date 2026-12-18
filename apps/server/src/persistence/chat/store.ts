@@ -182,7 +182,7 @@ interface ChatWriteSpawnAgentInputBase {
   readonly outputSchema?: JsonObject
   readonly model?: string
   readonly reasoningEffort?: string
-  readonly defaultModel?: { readonly model: string; readonly reasoningEffort: string | null }
+  readonly defaultReasoningEffort?: string
   readonly forkHistory?: ReadonlyArray<Readonly<Record<string, unknown>>>
 }
 

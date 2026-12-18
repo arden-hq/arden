@@ -1,4 +1,9 @@
-import { ToolExecutionError, type ToolApprovalContext, type ToolResult } from "@arden-hq/loop"
+import {
+  REASONING_EFFORT,
+  ToolExecutionError,
+  type ToolApprovalContext,
+  type ToolResult
+} from "@arden-hq/loop"
 import { AGENT_MODE, type AgentMode, type ChatApprovalMode } from "@arden-hq/protocol/chat"
 import { AgentModeSchema, PersistedChildAgentMetadataSchema } from "@arden-hq/protocol/effect/chat"
 import { DECISION_WORD } from "@arden-hq/protocol/permissions"
@@ -13,7 +18,6 @@ import { ModelCatalog } from "../models/catalog.js"
 import { ModelProviderService } from "../models/provider.js"
 import { outputSchemaProblem } from "../models/structured-output.js"
 import { JsonObjectSchema } from "../persistence/json.js"
-import { ModelStore } from "../persistence/models/store.js"
 import { PermissionRules } from "../persistence/permissions/rules.js"
 import { RunQueries } from "../persistence/runs/queries.js"
 import { sessionLineage } from "../persistence/sessions/lineage.js"
@@ -77,7 +81,7 @@ const ParametersSchema = Schema.Struct({
     20_000
   ),
   model: optTrim(
-    "Optional exact model id from model_catalog for a fresh child. Omit it and a research child runs on the Background model, any other child on your model; a forked child always keeps your model.",
+    "Optional exact model id from model_catalog for a fresh child. Omit it to run on your model with reasoning effort raised to at least high when supported; a forked child always keeps your model and effort.",
     1,
     512
   ),
@@ -161,7 +165,7 @@ const validateRequestedModel = async (
   const catalog = await runEffect(models.catalog(), signal).catch((cause: unknown) => {
     if (signal.aborted) throw cause
     throw toolFault(
-      "Could not check available models. Omit model to use the default: the Background model for a research child, your model otherwise.",
+      "Could not check available models. Omit model to use the default: your model (with reasoning raised to at least high when supported).",
       "Model catalog unavailable"
     )
   })
@@ -285,6 +289,38 @@ const verifyApproval = (
   }
 }
 
+const EFFORT_RANK: ReadonlyArray<string> = Object.values(REASONING_EFFORT)
+
+const resolveChildReasoningEffort = async (
+  services: {
+    readonly runs: Pick<RunQueries["Service"], "get">
+    readonly models: Pick<ModelCatalog["Service"], "catalog">
+  },
+  runId: string,
+  signal: AbortSignal
+): Promise<string | undefined> => {
+  const parent = await runEffect(services.runs.get(runId), signal)
+  if (parent === null || parent.modelId === null) return undefined
+  const catalog = await runEffect(services.models.catalog(), signal).catch((cause: unknown) => {
+    if (signal.aborted) throw cause
+    return undefined
+  })
+  if (catalog === undefined) return undefined
+  const definition = catalog.providers
+    .flatMap((provider) => provider.models)
+    .find((model) => model.id === parent.modelId)
+  if (definition === undefined) return undefined
+  const target = [REASONING_EFFORT.high, REASONING_EFFORT.medium].find((effort) =>
+    definition.reasoningEfforts.includes(effort)
+  )
+  if (target === undefined) return undefined
+  if (parent.reasoningEffort !== null) {
+    const currentRank = EFFORT_RANK.indexOf(parent.reasoningEffort)
+    if (currentRank === -1 || currentRank >= EFFORT_RANK.indexOf(target)) return undefined
+  }
+  return target
+}
+
 export const spawnAgentTools = Effect.gen(function* () {
   const services = {
     sessions: yield* SessionQueries,
@@ -293,32 +329,21 @@ export const spawnAgentTools = Effect.gen(function* () {
     runs: yield* RunQueries,
     artifacts: yield* ConversationArtifacts,
     models: yield* ModelCatalog,
-    modelSettings: yield* ModelStore,
     provider: yield* ModelProviderService,
     rules: yield* PermissionRules,
     dataDir: (yield* DataRoot).dir
   }
-  const prepareModel = async (
+  const validateLaunch = async (
     input: SpawnAgentInput,
     ctx: { readonly run: ServerRunContext; readonly signal: AbortSignal }
-  ) => {
+  ): Promise<void> => {
     await validateRequestedModel(services.models, input, ctx.signal)
-    const background =
-      input.mode === AGENT_MODE.research && input.model === undefined && input.fork_context !== true
-        ? (await runEffect(services.modelSettings.snapshot(), ctx.signal)).effective.roles
-            .background
-        : undefined
-    const defaultModel =
-      background === undefined || background.modelId === null
-        ? undefined
-        : { model: background.modelId, reasoningEffort: background.reasoningEffort }
     await checkAgentTools(
       ctx.run,
       input.mode,
       input.required_tools,
-      input.model ?? defaultModel?.model ?? { from: "parent" }
+      input.model ?? { from: "parent" }
     )
-    return defaultModel
   }
   return [
     defineServerTool({
@@ -330,7 +355,7 @@ export const spawnAgentTools = Effect.gen(function* () {
       parameters: Schema.toStandardSchemaV1(ParametersSchema),
       metadata: SPAWN_METADATA,
       approvalRequirement: async (input, ctx) => {
-        await prepareModel(input, ctx)
+        await validateLaunch(input, ctx)
         const resolved = await resolveWorkspace(services, input, ctx)
         return resolved?.expandsAccess === true ? workspacePrompt(resolved) : undefined
       },
@@ -344,7 +369,11 @@ export const spawnAgentTools = Effect.gen(function* () {
           : workspacePrompt(resolved)
       },
       execute: async (input, ctx) => {
-        const defaultModel = await prepareModel(input, ctx)
+        await validateLaunch(input, ctx)
+        const defaultReasoningEffort =
+          input.model === undefined && input.fork_context !== true
+            ? await resolveChildReasoningEffort(services, ctx.run.runId, ctx.signal)
+            : undefined
         if (input.output_schema !== undefined) {
           const route = services.provider.current()
           const problem =
@@ -377,7 +406,7 @@ export const spawnAgentTools = Effect.gen(function* () {
           ...(input.reasoning_effort === undefined
             ? {}
             : { reasoningEffort: input.reasoning_effort }),
-          ...(defaultModel === undefined ? {} : { defaultModel }),
+          ...(defaultReasoningEffort === undefined ? {} : { defaultReasoningEffort }),
           ...(input.name === undefined ? {} : { name: input.name })
         }
         let raw: ToolResult

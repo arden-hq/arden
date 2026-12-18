@@ -220,7 +220,8 @@ afterEach(async () => {
 
 const started = async (
   provider: ReturnType<typeof rig>["provider"],
-  reopened?: { readonly folder: string; readonly sessionId: string }
+  reopened?: { readonly folder: string; readonly sessionId: string },
+  host: ModelHost = modelHost
 ) => {
   const folder = reopened?.folder ?? (await mkdtemp(join(tmpdir(), "arden-turn-runtime-")))
   if (reopened === undefined) cleanups.push(() => rm(folder, { recursive: true, force: true }))
@@ -231,7 +232,7 @@ const started = async (
     sharedSkillRoots: [],
     memory: false,
     provider,
-    modelHost
+    modelHost: host
   })
   cleanups.push(() => server.stop())
   const json = async (path: string, init?: RequestInit): Promise<unknown> => {
@@ -671,6 +672,105 @@ describe("a chat turn over the OpenAI SDK transport", () => {
       expect(
         seen.some((text) => text.includes("call-inspect") && text.includes("observed_at"))
       ).toBe(true)
+    }
+  )
+
+  it(
+    "runs fresh research children on the parent model at high effort instead of the background role",
+    { timeout: 60_000 },
+    async () => {
+      const staleBackground = "fixture/stale-background"
+      const hostWithRoles: ModelHost = {
+        models: [
+          {
+            id: MODEL,
+            name: "GPT test",
+            provider: { id: "openai", name: "OpenAI" },
+            reasoningEfforts: ["low", "medium", "high"],
+            serviceTiers: ["standard", "fast"],
+            context: { hardLimit: 128_000, compactionTrigger: 100_000 }
+          },
+          {
+            id: staleBackground,
+            name: "Stale BG",
+            provider: { id: "openai", name: "OpenAI" },
+            reasoningEfforts: ["low", "medium"],
+            context: { hardLimit: 128_000, compactionTrigger: 100_000 }
+          }
+        ],
+        defaults: {
+          chatModelId: MODEL,
+          reasoningEfforts: { [MODEL]: "low" },
+          serviceTiers: { [MODEL]: "fast" },
+          roles: {
+            background: { modelId: staleBackground, reasoningEffort: "medium" },
+            helper: { modelId: null, reasoningEffort: null }
+          }
+        }
+      }
+      const spawn: Script = (wire) => {
+        const item = {
+          type: "function_call",
+          id: "fc-spawn-research",
+          call_id: "call-spawn-research",
+          name: "spawn_agent",
+          arguments: JSON.stringify({
+            mode: "research",
+            task: `${TURN_MARK}research-effort-check`
+          }),
+          status: "completed"
+        }
+        wire.send({ type: "response.output_item.added", output_index: 0, item })
+        wire.send({ type: "response.output_item.done", output_index: 0, item })
+        wire.send({
+          type: "response.completed",
+          response: { id: "resp-spawn-research", output: [item], usage }
+        })
+        wire.end()
+      }
+      let childRequest: Record<string, unknown> | undefined
+      const model = rig((exchange) => {
+        const text = inputText(exchange)
+        if (text.includes("research-effort-check") && !text.includes("function_call")) {
+          childRequest = exchange.body
+          return (wire) => plainAnswer(wire, "Research complete.")
+        }
+        if (text.includes("function_call_output")) return (wire) => answer(wire, "Noted.")
+        return spawn
+      })
+      const chat = await started(model.provider, undefined, hostWithRoles)
+      const runId = receiptRunId(await chat.send("Research something deep"))
+      await chat.settled(runId, "completed")
+      await expect
+        .poll(
+          () => {
+            const db = new DatabaseSync(chat.databasePath, { readOnly: true })
+            const rows = db
+              .prepare(
+                "SELECT model_id, reasoning_effort, service_tier, status FROM chat_runs WHERE session_id <> ?"
+              )
+              .all(chat.sessionId) as Array<{
+              model_id: string | null
+              reasoning_effort: string | null
+              service_tier: string | null
+              status: string
+            }>
+            db.close()
+            return rows.find((row) => row.status === "completed")
+          },
+          { timeout: 20_000 }
+        )
+        .toEqual({
+          model_id: MODEL,
+          reasoning_effort: "high",
+          service_tier: "fast",
+          status: "completed"
+        })
+      expect(childRequest).toMatchObject({
+        model: MODEL,
+        reasoning: { effort: "high" },
+        service_tier: "priority"
+      })
     }
   )
 

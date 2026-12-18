@@ -189,12 +189,7 @@ const spawnAgentBaseFields = {
   task: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(20_000)),
   model: Schema.optionalKey(Schema.NonEmptyString),
   reasoningEffort: Schema.optionalKey(Schema.NonEmptyString),
-  defaultModel: Schema.optionalKey(
-    Schema.Struct({
-      model: Schema.NonEmptyString,
-      reasoningEffort: Schema.NullOr(Schema.NonEmptyString)
-    })
-  ),
+  defaultReasoningEffort: Schema.optionalKey(Schema.NonEmptyString),
   forkHistory: Schema.optionalKey(Schema.Array(Schema.Record(Schema.String, Schema.Unknown)))
 }
 
@@ -527,17 +522,13 @@ export const makeAgentSpawner = ({
               valid.parent
             )
           }
-          const childModel = valid.model ?? valid.defaultModel?.model ?? parent.model_id
-          const inheritedEffort =
-            valid.defaultModel === undefined
-              ? parent.reasoning_effort
-              : valid.defaultModel.reasoningEffort
+          const childModel = valid.model ?? parent.model_id
           const childEffort =
-            valid.reasoningEffort ?? (valid.model === undefined ? inheritedEffort : null)
-          const childServiceTier =
-            valid.model === undefined && valid.defaultModel === undefined
-              ? parent.service_tier
-              : null
+            valid.reasoningEffort ??
+            (valid.model === undefined
+              ? (valid.defaultReasoningEffort ?? parent.reasoning_effort)
+              : null)
+          const childServiceTier = valid.model === undefined ? parent.service_tier : null
           let agent: NewAgentSessionMetadata
           if (valid.mode === AGENT_MODE.research) {
             agent = {
