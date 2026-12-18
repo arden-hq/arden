@@ -1,6 +1,6 @@
 import type { SqlClient, Statement } from "effect/unstable/sql"
 import { AUTOMATION_RUN_STATUS } from "@arden-hq/protocol/automations"
-import { CHANGE_ENTRY_OUTCOME, UPDATE_WEIGHT } from "@arden-hq/protocol/chat"
+import { UPDATE_WEIGHT } from "@arden-hq/protocol/chat"
 import {
   CreateSpaceTaskAttachmentInputSchema,
   type CreateSpaceTaskAttachmentRequest
@@ -23,7 +23,6 @@ import { TOOL_STATUS } from "./status-sets.js"
 import { actsAsPersonSql } from "./authority-sql.js"
 import { addressOfRun } from "./run-context.js"
 import { countsAsRun } from "./automation-rows.js"
-import { decodeJson } from "./json.js"
 import { taskRefOf } from "./ref-mint.js"
 import { decodeOpaque, encodeOpaque } from "../../lib/opaque-ref.js"
 import {
@@ -52,7 +51,7 @@ import { deliverAttention } from "./owner-update.js"
 import { doorOf, purposeOf, workerNames } from "./run-ending.js"
 import { inArdenWords } from "../restart-notice.js"
 import { metCriteriaWords, unmetCriteria } from "./task-contract.js"
-import { mutationOperationId, readMutationReceipt } from "../tools/mutation-receipt.js"
+import { confirmsTaskWrite } from "../work/completion-write.js"
 import { pendingDecisionCards } from "./run-question-read.js"
 import { planGaps } from "../todos/items.js"
 import { readRunPlan, readTaskIntent, resolveTaskItem } from "./task-next-move.js"
@@ -185,11 +184,6 @@ const section = (heading: string, lines: ReadonlyArray<string>) =>
     ? []
     : [`${heading}:\n${lines.map((line) => `- ${line.replace(/\n/g, "\n  ")}`).join("\n")}`]
 
-const ResultSchema = Schema.Struct({
-  is_error: Schema.optionalKey(Schema.Boolean),
-  host: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json))
-})
-
 export const verifyTaskCompletion = Effect.fn("Work.verifyCompletion")(
   function* ({
     sql,
@@ -258,16 +252,7 @@ export const verifyTaskCompletion = Effect.fn("Work.verifyCompletion")(
             "invalid",
             "Completion evidence must identify a confirmed write in this Run. A read or unfinished call does not prove delivery."
           )
-        const result = yield* decodeJson(ResultSchema, row.result_json)
-        const receipt = readMutationReceipt(result.host)
-        const operationId = mutationOperationId({ runId, toolCallId: evidence.tool_call_id })
-        if (
-          result.is_error ||
-          !receipt ||
-          receipt.outcome === CHANGE_ENTRY_OUTCOME.unknown ||
-          receipt.operation_id !== operationId ||
-          receipt.receipt_ref !== operationId
-        )
+        if (!confirmsTaskWrite(row.result_json, { runId, toolCallId: evidence.tool_call_id }))
           return yield* workError(
             "invalid",
             "That write failed or its outcome is unconfirmed. Preserve the draft with task_save_result; keep the Task open if the requested publication is still missing."

@@ -17,7 +17,7 @@ import { decodeStoredChatEventOrUpgradeWhilePending } from "./backfills/stored-r
 import { journalRunIdSql } from "./journal-retention.js"
 import { parkedOnQuota, quotaPauseUntil } from "./run-wait.js"
 import { readCause } from "./run-cause.js"
-import { readMemoryContext, readRunAuthority } from "./run-authority.js"
+import { readMemoryContext, readRunAuthority, wakeAuthority } from "./run-authority.js"
 import { readRunLiveness, runMayActSql, runLivenessSql } from "./run-liveness.js"
 import { runAncestors, sessionDescendants } from "./tree-walk.js"
 import {
@@ -451,6 +451,10 @@ export const makeRunQueries = ({
     authority: (id) =>
       readRunAuthority(sql, id).pipe(
         Effect.mapError(mapQ("get", "Could not read the Run's authority"))
+      ),
+    wakeAuthority: (id) =>
+      wakeAuthority(sql, id).pipe(
+        Effect.mapError(mapQ("get", "Could not read the Run's current authority"))
       ),
     memoryContext: (id) =>
       readMemoryContext(sql, id).pipe(

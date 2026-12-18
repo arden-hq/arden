@@ -33,6 +33,14 @@ import {
 } from "./runtime/script-outcome.js"
 import { createSessionScratchStore, type SessionScratchStore } from "./runtime/session-scratch.js"
 import { executeScriptAttempt, type AdoptedScript } from "./script-attempt.js"
+import { ScriptSuspended, type ScriptSuspension } from "./runtime/script-durable.js"
+import {
+  SCRIPT_PARKING,
+  ScriptDurability,
+  ScriptSessionKv
+} from "../persistence/scripts/durable.js"
+import { iso, ServerClock } from "../runtime/clock.js"
+import { DELIVERY_OUTBOX, DeliveryScheduler } from "../runtime/delivery-scheduler.js"
 
 const MAX_AUTO_RETRIES = 3
 
@@ -157,6 +165,14 @@ type DriveStart =
       readonly progress: ScriptProgressSnapshot
     }
   | { readonly kind: "after"; readonly settlement: ScriptSettlement }
+  | { readonly kind: "wake" }
+
+const waitingLine = (suspension: Extract<ScriptSuspension, { readonly kind: "wait" }>): string => {
+  if (suspension.wait.kind === "sleep") return `Waiting until ${iso(suspension.wait.wakeAtMs)}`
+  return suspension.wait.timeoutAtMs === undefined
+    ? `Waiting for ${suspension.wait.filter.topic}`
+    : `Waiting for ${suspension.wait.filter.topic} until ${iso(suspension.wait.timeoutAtMs)}`
+}
 
 interface LiveScript {
   readonly controller: AbortController
@@ -209,10 +225,22 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
   const outputs = yield* ManagedOutputs
   const savedScripts = Option.getOrUndefined(yield* Effect.serviceOption(SavedScriptStore))
   const sessions = Option.getOrUndefined(yield* Effect.serviceOption(SessionQueries))
+  const durability = Option.getOrUndefined(yield* Effect.serviceOption(ScriptDurability))
+  const kv = Option.getOrUndefined(yield* Effect.serviceOption(ScriptSessionKv))
+  const clock = yield* ServerClock
+  const scheduler = yield* DeliveryScheduler
   const fibers = yield* FiberSet.make<void, never>()
   const live = new Map<string, LiveScript>()
-  const sessionScratch = createSessionScratchStore()
-
+  const sessionScratch = createSessionScratchStore({
+    persistence:
+      kv === undefined
+        ? undefined
+        : {
+            load: (sessionId) => Effect.runPromise(kv.load(sessionId)),
+            commit: (sessionId, ops) =>
+              Effect.runPromise(kv.commit({ sessionId, ops, now: clock.now() }))
+          }
+  })
   const origin = (record: ScriptRecord) => ({
     originRunId: record.originRunId,
     originToolCallId: record.originToolCallId
@@ -229,9 +257,15 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
     const stopForShutdown = (): void => controller.abort(new ScriptShutdown())
     if (shutdown.aborted) stopForShutdown()
     else shutdown.addEventListener("abort", stopForShutdown, { once: true })
-    let record = initial
-    let next = start
-    let progress = start.kind === "run" ? start.progress : emptyProgress
+    let record =
+      start.kind === "wake"
+        ? await Effect.runPromise(
+            store.nextAttempt({ ref: initial.ref, attempt: initial.attempt, auto: false })
+          )
+        : initial
+    let next: Exclude<DriveStart, { readonly kind: "wake" }> =
+      start.kind === "wake" ? { kind: "run", adopted: undefined, progress: emptyProgress } : start
+    let progress = next.kind === "run" ? next.progress : emptyProgress
     let pendingProgress = Promise.resolve()
     const emit = (status: WorkflowStatus, message: string): Promise<void> => {
       const data = detachedScriptData({
@@ -266,7 +300,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
     }
     try {
       while (!controller.signal.aborted) {
-        const settlement =
+        const attempted =
           next.kind === "after"
             ? next.settlement
             : await runAttempt(record, binding, next.adopted, controller.signal, {
@@ -296,8 +330,24 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
                   }
                 },
                 onStart: () => void emit("running", "Script started")
+              }).catch((cause: unknown) => {
+                if (cause instanceof ScriptSuspended) return cause.suspension
+                throw cause
               })
         if (controller.signal.aborted) return await stopped()
+        if ("kind" in attempted && attempted.kind === "wait") {
+          await emit("running", waitingLine(attempted))
+          return
+        }
+        if ("kind" in attempted && attempted.kind === "continued") {
+          record = await Effect.runPromise(
+            store.nextAttempt({ ref: record.ref, attempt: record.attempt, auto: false })
+          )
+          progress = emptyProgress
+          next = { kind: "run", adopted: undefined, progress }
+          continue
+        }
+        const settlement = attempted
         await emit("running", "Attempt finished")
         const step = await nextStep(
           record,
@@ -370,6 +420,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
       savedScriptRef: record.savedScriptRef,
       sessionId: record.originSessionId,
       scratch: sessionScratch,
+      durable: durability === undefined ? undefined : { durability, clock },
       spaceScope: { spaceId: header?.spaceId ?? null },
       signal,
       adopted,
@@ -416,7 +467,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
           Effect.ensuring(
             Effect.sync(() => {
               if (live.get(record.ref) === self) live.delete(record.ref)
-            })
+            }).pipe(Effect.andThen(scheduler.notify(DELIVERY_OUTBOX.scriptWaits)))
           )
         )
       ).pipe(Effect.asVoid)
@@ -435,12 +486,21 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
     if (live.has(input.record.ref)) return
     const record = yield* store.get(input.record.ref)
     if (record.status !== WORKFLOW_STATUS.running) return
+    const parking =
+      durability === undefined
+        ? SCRIPT_PARKING.none
+        : yield* durability.parking(record.ref).pipe(Effect.mapError(journalFailure(record.ref)))
+    if (parking === SCRIPT_PARKING.waiting) return
     if (
       yield* journal
         .awaitingDecision(origin(record))
         .pipe(Effect.mapError(journalFailure(record.ref)))
     )
       return
+    if (parking === SCRIPT_PARKING.woken) {
+      yield* fork(record, input.binding, { kind: "wake" })
+      return
+    }
     const children = yield* journal
       .activeChildRuns(origin(record))
       .pipe(Effect.mapError(journalFailure(record.ref)))

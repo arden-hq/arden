@@ -113,27 +113,33 @@ const blobOp = (value: Schema.Json | undefined): BlobOp => {
 
 export const makeDeciderLedger = ({
   settled = [],
+  namespace = "",
   maxCalls = DEFAULT_MAX_DECIDER_CALLS,
   maxConcurrency = DEFAULT_MAX_DECIDER_CONCURRENCY
 }: {
   readonly settled?: ReadonlyArray<ScriptDecision>
+  readonly namespace?: string
   readonly maxCalls?: number
   readonly maxConcurrency?: number
 } = {}): DeciderLedger => {
-  const memo = new Map<string, Promise<Schema.Json>>(
-    settled.map((decision) => [decision.key, Promise.resolve(decision.value)])
+  const recorded = settled.filter(({ key }) =>
+    namespace === "" ? !key.startsWith("~") : key.startsWith(namespace)
   )
-  const decisions = new Map(settled.map((decision) => [decision.key, decision.value]))
+  const memo = new Map<string, Promise<Schema.Json>>(
+    recorded.map((decision) => [decision.key, Promise.resolve(decision.value)])
+  )
+  const decisions = new Map(recorded.map((decision) => [decision.key, decision.value]))
   const slots = makeAbortableSemaphore(Math.max(1, maxConcurrency))
   let calls = decisions.size
   return {
     decide: async (
-      key: string,
+      hash: string,
       ask: () => Promise<Schema.Json>,
       signal: AbortSignal,
       onSettled: () => void
     ): Promise<Schema.Json> => {
       signal.throwIfAborted()
+      const key = namespace + hash
       const known = memo.get(key)
       if (known !== undefined) return known
       if (calls >= maxCalls)

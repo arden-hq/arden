@@ -20,6 +20,9 @@ export const SCRIPT_RPC_BLOB = "__script_blob"
 export const SCRIPT_RPC_DELIVER = "__script_deliver"
 export const SCRIPT_RPC_DECIDE = "__script_decide"
 export const SCRIPT_RPC_CONTEXT = "__script_context"
+export const SCRIPT_RPC_NOW = "__script_now"
+export const SCRIPT_RPC_WAIT = "__script_wait"
+export const SCRIPT_RPC_CONTINUE = "__script_continue"
 
 export const CONTROL_RPCS: ReadonlySet<string> = new Set([
   SCRIPT_RPC_PHASE,
@@ -33,7 +36,10 @@ export const CONTROL_RPCS: ReadonlySet<string> = new Set([
   SCRIPT_RPC_BLOB,
   SCRIPT_RPC_DELIVER,
   SCRIPT_RPC_DECIDE,
-  SCRIPT_RPC_CONTEXT
+  SCRIPT_RPC_CONTEXT,
+  SCRIPT_RPC_NOW,
+  SCRIPT_RPC_WAIT,
+  SCRIPT_RPC_CONTINUE
 ])
 
 export const buildScript = (
@@ -371,6 +377,24 @@ export const buildScript = (
       flush: () => __ctxCall("flush", {}),
       setMode: (mode) => __ctxCall("mode", { mode: String(mode) })
     });
+    const __durableCall = async (rpc, payload, api) => {
+      const response = await __rpc(rpc, payload);
+      if (response && response.kind === "script_durable_result") {
+        if (response.status === "succeeded") return __freeze(response.value);
+        throw __hostError(response.message);
+      }
+      throw new Error(api + " returned an invalid host envelope");
+    };
+    const __instant = (value) => value instanceof Date ? value.getTime() : value;
+    const now = () => __durableCall("${SCRIPT_RPC_NOW}", {}, "now");
+    const sleepUntil = (at) => __durableCall("${SCRIPT_RPC_WAIT}", { kind: "sleep", at: __instant(at) }, "sleepUntil");
+    const waitForEvent = (filter, options = {}) =>
+      __durableCall("${SCRIPT_RPC_WAIT}", {
+        kind: "event",
+        filter: filter === undefined ? null : filter,
+        until: options.until === undefined ? null : __instant(options.until)
+      }, "waitForEvent");
+    const continueAsNew = (input = {}) => __durableCall("${SCRIPT_RPC_CONTINUE}", { input }, "continueAsNew");
     const scripts = Object.freeze({
       run: async (ref, callArgs = {}) => {
         if (typeof ref !== "string" || !ref.trim()) throw new TypeError("scripts.run expects a saved script slug (like 'job-radar' or 'job-radar@v2')");
@@ -404,7 +428,11 @@ export const buildScript = (
       deliver,
       decider,
       deciderBatch,
-      ctx
+      ctx,
+      now,
+      sleepUntil,
+      waitForEvent,
+      continueAsNew
     });
     try {
       const __userFn = new __AsyncFunction(${JSON.stringify('"use strict";\n')} + __userCode);

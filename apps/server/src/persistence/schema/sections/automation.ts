@@ -17,6 +17,7 @@ import {
   POST_PREPS_SPACE_INDEX,
   POST_PREPS_TABLE
 } from "../../migrations/0237_post_preps.js"
+import { AUTOMATION_EVENT_HANDLERS_TABLE_SQL } from "../../migrations/0244_durable_waits.js"
 import type { OperationalSchemaSection } from "../section.js"
 
 export const automationSchemaSection = {
@@ -35,7 +36,8 @@ export const automationSchemaSection = {
     "automation_idle_state",
     "automation_trigger_cursor",
     "automation_delivery_runs",
-    "post_preps"
+    "post_preps",
+    "automation_event_handlers"
   ],
   indexes: [
     "idx_scheduled_tasks_next_run",
@@ -272,6 +274,7 @@ export const automationSchemaSection = {
     POST_PREPS_DELIVERY_INDEX,
     POST_PREPS_ATTEMPT_INDEX,
     POST_PREPS_RUN_INDEX,
-    POST_PREPS_ACTIVE_THREAD_INDEX
+    POST_PREPS_ACTIVE_THREAD_INDEX,
+    AUTOMATION_EVENT_HANDLERS_TABLE_SQL
   ]
 } as const satisfies OperationalSchemaSection

@@ -213,6 +213,16 @@ const storedApp =
       : undefined
   }
 
+const updateBody = (current: Automation, changes: UpdateChanges) => {
+  if (changes.event_handler != null) return { label: "Event handler", text: changes.event_handler }
+  if (changes.prompt === undefined) return undefined
+  return {
+    label: "Instructions",
+    text: changes.prompt,
+    ...(current.prompt === changes.prompt ? {} : { before: current.prompt })
+  }
+}
+
 export const updateCard = (
   current: Automation,
   changes: UpdateChanges
@@ -272,15 +282,9 @@ export const updateCard = (
       changes.max_tokens_per_run !== undefined && [
         "Tokens per run",
         changes.max_tokens_per_run === null ? "No limit" : groupedCount(changes.max_tokens_per_run)
-      ]
+      ],
+      changes.event_handler === null && ["Event handler", "Remove"]
     ],
-    body:
-      changes.prompt === undefined
-        ? undefined
-        : {
-            label: "Instructions",
-            text: changes.prompt,
-            ...(current.prompt === changes.prompt ? {} : { before: current.prompt })
-          },
+    body: updateBody(current, changes),
     approve_label: "Save"
   })

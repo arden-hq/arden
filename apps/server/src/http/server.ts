@@ -66,6 +66,8 @@ import { rulesMoveLayer } from "../context/global-instructions.js"
 import { BrowserProcedures } from "../browser/procedures/service.js"
 import { BrowserProcedureRuntime } from "../browser/procedures/runtime.js"
 import { ScriptRunner } from "../workflows/script-runner.js"
+import { fileClock, ServerClock, systemClock } from "../runtime/clock.js"
+import { TaskDoneCritic } from "../critic/task-done.js"
 import { ScriptBoot } from "../workflows/script-boot.js"
 import { DeferredCalls } from "../tools/deferred-calls.js"
 import { ResearchWorkspace } from "../research/workspace.js"
@@ -191,6 +193,7 @@ const composeServer = (
       Layer.provide(modelProvider),
       Layer.provide(workerStatus),
       Layer.provide(completion),
+      Layer.provide(TaskDoneCritic.layer.pipe(Layer.provide(completion))),
       Layer.provide(browser),
       Layer.provide(vaultKeys),
       Layer.provide(computer),
@@ -413,5 +416,11 @@ export const serverLayer = (
   ).pipe(
     Layer.provide(dataRootLayer(config.data)),
     Layer.provideMerge(serverLifecycleLayer),
-    Layer.provideMerge(deliverySchedulerLayer)
+    Layer.provideMerge(deliverySchedulerLayer),
+    Layer.provide(
+      Layer.succeed(
+        ServerClock,
+        config.clockFile === undefined ? systemClock : fileClock(config.clockFile)
+      )
+    )
   )

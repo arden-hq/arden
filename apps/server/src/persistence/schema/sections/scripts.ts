@@ -5,6 +5,25 @@ import {
   SAVED_SCRIPT_REVISIONS_TABLE_SQL,
   SAVED_SCRIPT_STATE_TABLE_SQL
 } from "../../migrations/0219_saved_scripts.js"
+import {
+  SCRIPT_CLOCK_READS_TABLE_SQL,
+  SCRIPT_EVENTS_TABLE_SQL,
+  SCRIPT_EVENTS_TOPIC_INDEX_SQL,
+  SCRIPT_SEGMENTS_ACTIVE_INDEX_SQL,
+  SCRIPT_SEGMENTS_SESSION_INDEX_SQL,
+  SCRIPT_SEGMENTS_TABLE_SQL,
+  SCRIPT_SESSION_KV_TABLE_SQL,
+  SCRIPT_WAITS_DUE_INDEX_SQL,
+  SCRIPT_WAITS_TABLE_SQL,
+  SCRIPT_WAITS_TOPIC_INDEX_SQL
+} from "../../migrations/0244_durable_waits.js"
+
+import {
+  SCRIPT_ORIGIN_RUN_COLUMN,
+  SCRIPT_ORIGIN_CALL_COLUMN,
+  SCRIPT_SCRATCH_SNAPSHOT_COLUMN,
+  SCRIPT_SAVED_STATE_SNAPSHOT_COLUMN
+} from "../../migrations/0245_script_replay_ownership.js"
 
 const codeModeScriptsTableSql = `CREATE TABLE code_mode_scripts (
       script_ref TEXT PRIMARY KEY CHECK(length(script_ref) BETWEEN 1 AND 512),
@@ -36,8 +55,26 @@ const codeModeScriptsIndexSql = `CREATE INDEX idx_code_mode_scripts_origin_sessi
 export const scriptSchemaSection = {
   name: "scripts",
   storageDomain: "workflow",
-  tables: ["code_mode_scripts", "saved_scripts", "saved_script_revisions", "saved_script_state"],
-  indexes: ["idx_code_mode_scripts_origin_session_status", "idx_saved_scripts_space_status"],
+  tables: [
+    "code_mode_scripts",
+    "saved_scripts",
+    "saved_script_revisions",
+    "saved_script_state",
+    "script_segments",
+    "script_clock_reads",
+    "script_waits",
+    "script_events",
+    "script_session_kv"
+  ],
+  indexes: [
+    "idx_code_mode_scripts_origin_session_status",
+    "idx_saved_scripts_space_status",
+    "idx_script_segments_active",
+    "idx_script_segments_session",
+    "idx_script_waits_due",
+    "idx_script_waits_topic",
+    "idx_script_events_topic"
+  ],
   triggers: [],
   statements: [
     codeModeScriptsTableSql,
@@ -45,6 +82,20 @@ export const scriptSchemaSection = {
     SAVED_SCRIPTS_TABLE_SQL,
     SAVED_SCRIPTS_INDEX_SQL,
     SAVED_SCRIPT_REVISIONS_TABLE_SQL,
-    SAVED_SCRIPT_STATE_TABLE_SQL
+    SAVED_SCRIPT_STATE_TABLE_SQL,
+    SCRIPT_SEGMENTS_TABLE_SQL,
+    SCRIPT_ORIGIN_RUN_COLUMN,
+    SCRIPT_ORIGIN_CALL_COLUMN,
+    SCRIPT_SCRATCH_SNAPSHOT_COLUMN,
+    SCRIPT_SAVED_STATE_SNAPSHOT_COLUMN,
+    SCRIPT_SEGMENTS_ACTIVE_INDEX_SQL,
+    SCRIPT_SEGMENTS_SESSION_INDEX_SQL,
+    SCRIPT_CLOCK_READS_TABLE_SQL,
+    SCRIPT_WAITS_TABLE_SQL,
+    SCRIPT_WAITS_DUE_INDEX_SQL,
+    SCRIPT_WAITS_TOPIC_INDEX_SQL,
+    SCRIPT_EVENTS_TABLE_SQL,
+    SCRIPT_EVENTS_TOPIC_INDEX_SQL,
+    SCRIPT_SESSION_KV_TABLE_SQL
   ]
 } as const satisfies OperationalSchemaSection

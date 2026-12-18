@@ -1,3 +1,4 @@
+import { CRITIC_ROLE, runCritic } from "../critic/service.js"
 import { ToolExecutionError, type ToolContext } from "@arden-hq/loop"
 import { AGENT_MODE } from "@arden-hq/protocol/chat"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
@@ -341,32 +342,31 @@ export const researchEvidenceTools = Effect.gen(function* () {
                   }
                 }
               })
-              return structured
-                .run({
-                  role: "helper",
-                  usage: {
-                    kind: "claim_check",
-                    owner: { type: "session", sessionId: ctx.run.sessionId }
-                  },
-                  system: VERIFIER_SYSTEM,
-                  user,
-                  output: VerifierOutputSchema,
-                  outputName: "claim_check",
-                  maxOutputTokens: 500,
-                  signal: ctx.signal
-                })
-                .pipe(
-                  Effect.map((verdict) => ({
-                    claimRef: item.claim.claimRef,
-                    snapshotRef: item.snapshot.snapshotRef,
-                    evidenceRefs: [item.evidence.evidenceRef],
-                    verdict: verdict.verdict,
-                    rationale: verdict.rationale,
-                    verifierInputHash: sha256Hex(
-                      JSON.stringify({ version: 1, system: VERIFIER_SYSTEM, user })
-                    )
-                  }))
-                )
+              return runCritic(structured, {
+                critic: CRITIC_ROLE.researchClaim,
+                role: "helper",
+                usage: {
+                  kind: "claim_check",
+                  owner: { type: "session", sessionId: ctx.run.sessionId }
+                },
+                system: VERIFIER_SYSTEM,
+                user,
+                output: VerifierOutputSchema,
+                outputName: "claim_check",
+                maxOutputTokens: 500,
+                signal: ctx.signal
+              }).pipe(
+                Effect.map((verdict) => ({
+                  claimRef: item.claim.claimRef,
+                  snapshotRef: item.snapshot.snapshotRef,
+                  evidenceRefs: [item.evidence.evidenceRef],
+                  verdict: verdict.verdict,
+                  rationale: verdict.rationale,
+                  verifierInputHash: sha256Hex(
+                    JSON.stringify({ version: 1, system: VERIFIER_SYSTEM, user })
+                  )
+                }))
+              )
             },
             { concurrency: CLAIM_CHECK_CONCURRENCY }
           ),

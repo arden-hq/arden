@@ -1,8 +1,9 @@
 import { timerSleep } from "../lib/timer-sleep.js"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Option } from "effect"
 
 import type { AutomationEventType } from "@arden-hq/protocol/automations"
 import { GLOBAL_EVENT_ACCOUNT, isConnectionEventType } from "@arden-hq/protocol/signals"
+import { ScriptDurability } from "../persistence/scripts/durable.js"
 import { AutomationTriggers } from "../persistence/automations/triggers.js"
 import { effectiveSwitchEnabled, SignalSwitchStore } from "../persistence/connections/switches.js"
 import {
@@ -34,13 +35,16 @@ const pollAutomationEventProducer = Effect.fn("AutomationEventProducers.poll")(f
         if (!anyEnabled) return
       }
       const triggers = yield* AutomationTriggers
-      const [first, ...rest] = (yield* triggers.listeningEventTriggers()).filter(
+      const listening = (yield* triggers.listeningEventTriggers()).filter(
         (trigger) => trigger.event_type === producer.eventType
       )
-      if (first === undefined) {
-        return yield* triggers.releaseSourceCursors(producer.eventType)
+      if (listening.length === 0) {
+        const durability = yield* Effect.serviceOption(ScriptDurability)
+        const waiting =
+          Option.isSome(durability) && (yield* durability.value.waitingOn(producer.eventType))
+        if (!waiting) return yield* triggers.releaseSourceCursors(producer.eventType)
       }
-      return yield* source.poll([first, ...rest])
+      return yield* source.poll(listening)
     }
     case "live": {
       const triggers = yield* AutomationTriggers

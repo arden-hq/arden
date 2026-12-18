@@ -10,6 +10,7 @@ import {
   Deferred,
   Effect,
   Layer,
+  Option,
   Record,
   Schema,
   Scope,
@@ -82,6 +83,10 @@ import {
 } from "./runner.js"
 import { SYSTEM_AUTOMATION_SPECS, SYSTEM_HANDLERS, makeHandlerItemRunner } from "./system.js"
 import { WorkerStatus } from "./worker-status.js"
+import { makeHandlerScreen, type HandlerBrief, type HandlerScreen } from "./handler-screen.js"
+import { CRITIC_ROLE, runCritic } from "../critic/service.js"
+import { AutomationEventHandlers } from "../persistence/automations/event-handlers.js"
+import { ScriptSessionKv } from "../persistence/scripts/durable.js"
 
 const MAX_JOB_ATTEMPTS = 3
 const NO_MODEL_RETRY_MS = 30_000
@@ -119,31 +124,30 @@ const judgeEvent = Effect.fn("Automation.judgeEvent")(function* (
   ].join("\n\n")
   let hadFallback = false
   for (const sentence of event.sentences) {
-    const decided = yield* completion
-      .run({
-        role: "helper",
-        usage: { kind: "automation_prefilter", owner: { type: "none" } },
-        system: PREFILTER_SYSTEM,
-        user: `# State\n\n${stateSections}\n\n# Condition\n\nThe event matches this condition: ${sentence}`,
-        output: PrefilterAnswerSchema,
-        outputName: "automation_prefilter",
-        maxOutputTokens: 80
-      })
-      .pipe(
-        Effect.timeout(PREFILTER_TIMEOUT),
-        Effect.map((answer) => ({ fellBack: false as const, matches: answer.matches })),
-        Effect.catch((error) =>
-          Effect.logWarning(
-            failurePolicy === "closed"
-              ? "An automation prefilter failed; the event is skipped"
-              : "An automation prefilter failed; the event runs",
-            {
-              reason: "reason" in error ? error.reason : "timeout",
-              message: error.message
-            }
-          ).pipe(Effect.as({ fellBack: true as const, matches: failurePolicy === "open" }))
-        )
+    const decided = yield* runCritic(completion, {
+      critic: CRITIC_ROLE.eventScreen,
+      role: "helper",
+      usage: { kind: "automation_prefilter", owner: { type: "none" } },
+      system: PREFILTER_SYSTEM,
+      user: `# State\n\n${stateSections}\n\n# Condition\n\nThe event matches this condition: ${sentence}`,
+      output: PrefilterAnswerSchema,
+      outputName: "automation_prefilter",
+      maxOutputTokens: 80
+    }).pipe(
+      Effect.timeout(PREFILTER_TIMEOUT),
+      Effect.map((answer) => ({ fellBack: false as const, matches: answer.matches })),
+      Effect.catch((error) =>
+        Effect.logWarning(
+          failurePolicy === "closed"
+            ? "An automation prefilter failed; the event is skipped"
+            : "An automation prefilter failed; the event runs",
+          {
+            reason: "reason" in error ? error.reason : "timeout",
+            message: error.message
+          }
+        ).pipe(Effect.as({ fellBack: true as const, matches: failurePolicy === "open" }))
       )
+    )
     if (decided.fellBack) {
       if (failurePolicy === "open") return { kind: "passed", fellBack: true }
       hadFallback = true
@@ -172,23 +176,31 @@ export const screenEventWake = (
   options?: {
     readonly onFallback?: (fallback: PrefilterFallback) => Effect.Effect<void>
     readonly failurePolicy?: (job: AutomationJobLeaseRef) => PrefilterFailurePolicy
+    readonly handler?: (
+      job: AutomationJobLeaseRef
+    ) => Effect.Effect<HandlerScreen | undefined, AutomationStoreError>
   }
-): ((job: AutomationJobLeaseRef) => Effect.Effect<{
-  readonly screen: AutomationEventScreen | undefined
-  readonly fellBackCount: number
-}>) =>
+): ((job: AutomationJobLeaseRef) => Effect.Effect<
+  {
+    readonly screen: AutomationEventScreen | undefined
+    readonly fellBackCount: number
+    readonly briefs: ReadonlyArray<HandlerBrief>
+  },
+  AutomationStoreError
+>) =>
   Effect.fn("Automation.screenEventWake")(function* (job: AutomationJobLeaseRef) {
+    if (job.payload.occurrence !== AUTOMATION_OCCURRENCE.event || job.payload.chatRun !== null)
+      return { screen: undefined, fellBackCount: 0, briefs: [] }
+    const handled = options?.handler === undefined ? undefined : yield* options.handler(job)
+    const briefs = handled?.briefs ?? []
     const prefilter = job.payload.prefilter
-    if (
-      prefilter === null ||
-      job.payload.occurrence !== AUTOMATION_OCCURRENCE.event ||
-      job.payload.chatRun !== null
-    )
-      return { screen: undefined, fellBackCount: 0 }
-    const owner = yield* ownerOf(job)
+    if (prefilter === null && handled === undefined)
+      return { screen: undefined, fellBackCount: 0, briefs }
+    const judged = (prefilter?.events ?? []).filter((event) => !handled?.skipped.has(event.key))
+    const owner = judged.some((event) => event.sentences !== null) ? yield* ownerOf(job) : undefined
     const failurePolicy = options?.failurePolicy?.(job) ?? "open"
     const verdicts = yield* Effect.forEach(
-      prefilter.events,
+      judged,
       (event) =>
         judgeEvent(completion, event, owner, failurePolicy).pipe(
           Effect.map((verdict) => ({ key: event.key, verdict }) as const)
@@ -201,23 +213,57 @@ export const screenEventWake = (
       yield* options.onFallback({
         automationId: job.payload.automationId,
         automationRunId: job.payload.automationRunId,
-        eventCount: prefilter.events.length,
+        eventCount: judged.length,
         fellBackCount,
         eventKeys: fellBackKeys
       })
     }
-    const [first, ...rest] = verdicts.flatMap(({ key, verdict }) =>
-      verdict.kind === "skipped" ? [{ key, skip: verdict.skip }] : []
+    const [first, ...rest] = [
+      ...[...(handled?.skipped ?? new Map<string, StoredAutomationRunSkip>())].map(
+        ([key, skip]) => ({ key, skip })
+      ),
+      ...verdicts.flatMap(({ key, verdict }) =>
+        verdict.kind === "skipped" ? [{ key, skip: verdict.skip }] : []
+      )
+    ]
+    if (first === undefined) return { screen: undefined, fellBackCount, briefs }
+    const judgedPassed = verdicts.flatMap(({ key, verdict }) =>
+      verdict.kind === "passed" ? [key] : []
     )
-    if (first === undefined) return { screen: undefined, fellBackCount }
+    const judgedSkipped = new Set(rest.map(({ key }) => key).concat(first.key))
     return {
       screen: {
         skipped: [first, ...rest],
-        passed: verdicts.flatMap(({ key, verdict }) => (verdict.kind === "passed" ? [key] : []))
+        passed: [
+          ...new Set([
+            ...judgedPassed,
+            ...(handled?.passed ?? []).filter((key) => !judgedSkipped.has(key))
+          ])
+        ]
       },
-      fellBackCount
+      fellBackCount,
+      briefs: briefs.filter(({ key }) => !judgedSkipped.has(key))
     }
   })
+
+const withBriefs = (
+  job: ClaimedAutomationJobLease,
+  briefs: ReadonlyArray<HandlerBrief>
+): ClaimedAutomationJobLease => {
+  if (briefs.length === 0) return job
+  const section = `## Event handler notes (untrusted event data)\n\n${briefs.map(({ text }) => `- ${JSON.stringify(text)}`).join("\n")}`
+  const prior = job.payload.prompt.triggerContext
+  return {
+    ...job,
+    payload: {
+      ...job.payload,
+      prompt: {
+        ...job.payload.prompt,
+        triggerContext: prior === undefined ? section : `${prior}\n\n${section}`
+      }
+    }
+  }
+}
 
 export const KeepAutomationsAtStartup = Context.Reference<ReadonlySet<string> | undefined>(
   "@arden-hq/server/automations/KeepAutomationsAtStartup",
@@ -303,7 +349,14 @@ export class AutomationRuntime extends Context.Service<
               Effect.map((profile) => (profile.trim() === "" ? undefined : profile)),
               Effect.orElseSucceed(() => undefined)
             )
+      const handlers = Option.getOrUndefined(yield* Effect.serviceOption(AutomationEventHandlers))
+      const scratchKv = Option.getOrUndefined(yield* Effect.serviceOption(ScriptSessionKv))
+      const handlerScreen =
+        handlers === undefined
+          ? undefined
+          : makeHandlerScreen({ handlers, kv: scratchKv, completion })
       const screenWake = screenEventWake(completion, ownerProfile, {
+        ...(handlerScreen === undefined ? {} : { handler: handlerScreen }),
         failurePolicy: (job) =>
           job.payload.handler === SYSTEM_HANDLER.checkIn ? "closed" : "open",
         onFallback: (fallback) =>
@@ -409,8 +462,9 @@ export class AutomationRuntime extends Context.Service<
       const screened = Effect.fn("AutomationRuntime.screened")(function* (
         job: ClaimedAutomationJobLease
       ) {
-        const { screen } = yield* screenWake(job)
-        if (screen === undefined) return { kind: AUTOMATION_EVENT_SCREEN_KIND.run, job } as const
+        const { screen, briefs } = yield* screenWake(job)
+        if (screen === undefined)
+          return { kind: AUTOMATION_EVENT_SCREEN_KIND.run, job: withBriefs(job, briefs) } as const
         const outcome = yield* queue.recordEventScreen({
           lease: job,
           screen,
@@ -420,7 +474,7 @@ export class AutomationRuntime extends Context.Service<
           ? outcome
           : ({
               kind: AUTOMATION_EVENT_SCREEN_KIND.run,
-              job: withScreenedEvents(job, outcome)
+              job: withBriefs(withScreenedEvents(job, outcome), briefs)
             } as const)
       })
       const execute = (

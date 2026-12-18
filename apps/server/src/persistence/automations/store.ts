@@ -185,7 +185,8 @@ export class AutomationStoreError extends Schema.TaggedError<AutomationStoreErro
         "dispatch_event",
         "event_triggers",
         "rearm_idle",
-        "record_skips"
+        "record_skips",
+        "event_handler"
       ],
       reasons: ["invalid", "not_found", "conflict", "corrupt", "storage"]
     }),

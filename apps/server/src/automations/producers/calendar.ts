@@ -288,7 +288,9 @@ const triggerLeadMinutes = (trigger: EventAutomationTrigger): number =>
     : DEFAULT_EVENT_LEAD_MINUTES
 
 const horizonMinutes = (triggers: ReadonlyArray<EventAutomationTrigger>): number =>
-  Math.max(1, ...triggers.map(triggerLeadMinutes))
+  triggers.length === 0
+    ? DEFAULT_EVENT_LEAD_MINUTES
+    : Math.max(1, ...triggers.map(triggerLeadMinutes))
 
 const pollApproaching = Effect.fn("AutomationTriggerProducers.pollCalendar")(function* (
   triggers: ReadonlyArray<EventAutomationTrigger>

@@ -68,6 +68,8 @@ import { detachCompiledRules } from "./0240_detach_compiled_rules.js"
 import { retireMessageAuthors } from "./0241_retire_message_authors.js"
 import { contextVm } from "./0242_context_vm.js"
 import { retireToolDiscoveryCompat } from "./0243_retire_tool_discovery_compat.js"
+import { durableWaits } from "./0244_durable_waits.js"
+import { scriptReplayOwnership } from "./0245_script_replay_ownership.js"
 import { permissionRuleOrigins } from "./0235_permission_rule_origins.js"
 
 export const FOREIGN_KEY_CHECK = {
@@ -160,7 +162,9 @@ export const migrations: ReadonlyArray<Migration> = [
   detachCompiledRules,
   retireMessageAuthors,
   contextVm,
-  retireToolDiscoveryCompat
+  retireToolDiscoveryCompat,
+  durableWaits,
+  scriptReplayOwnership
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

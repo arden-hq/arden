@@ -261,6 +261,10 @@ const UpdateChangesSchema = Schema.Struct({
   max_tokens_per_run: optDesc(
     Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 10_000, maximum: 100_000_000 }))),
     "Most tokens one run of this Automation may use; a run that reaches it stops. null removes it. Set only when the user asks."
+  ),
+  event_handler: optDesc(
+    Schema.NullOr(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(20_000))),
+    "A read-only JavaScript async function body that screens each event before the Automation wakes, without starting an Automation run when it says no. It gets `event` (its type and fields) and `{ env, now, decider }`: env is the chat's scratch, now() the time, and decider(question, text?) one cheap yes-or-no Helper question. Return { wake: false } to skip the event, or { wake: true, brief } (brief at most 500 characters) to wake. It cannot call tools or change anything. null removes it. Change it alone, in its own call."
   )
 }).check(
   Schema.makeFilter((request) =>

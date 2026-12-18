@@ -1,8 +1,8 @@
 import { SERVER_EVENT_TYPE } from "@arden-hq/protocol"
 import { JOURNAL_DELIVERY } from "@arden-hq/journal/effect"
 import { CHAT_MESSAGE_FAILURE } from "../chat/message-errors.js"
-import { MESSAGE_PREVIEW, recoverBy } from "@arden-hq/protocol/workflows"
-import { Cause, Effect, Layer, Stream } from "effect"
+import { MESSAGE_PREVIEW, WORKFLOW_STATUS, recoverBy } from "@arden-hq/protocol/workflows"
+import { Cause, Clock, Effect, Layer, Option, Stream } from "effect"
 
 import { ManagedOutputs } from "../artifacts/managed-output/managed-output.js"
 import { ChatMessage } from "../chat/message.js"
@@ -16,19 +16,45 @@ import { scheduleScriptResults } from "./delivery.js"
 import { WorkflowHost } from "./host.js"
 import { ScriptRunner } from "./script-runner.js"
 import { SessionLifecycleEvents } from "../persistence/sessions/events.js"
+import { ApprovalPolicyStore } from "../persistence/permissions/approval-policy.js"
+import { RunQueries } from "../persistence/runs/queries.js"
+import { ScriptDurability } from "../persistence/scripts/durable.js"
+import { DELIVERY_OUTBOX, DeliveryScheduler } from "../runtime/delivery-scheduler.js"
+import { ServerClock } from "../runtime/clock.js"
 
-const resumeScripts = Effect.fn("ScriptBoot.resume")(function* () {
+const makeResumeOne = Effect.fn("ScriptBoot.makeResumeOne")(function* () {
   const store = yield* ScriptStore
   const runner = yield* ScriptRunner
   const message = yield* ChatMessage
   const workflowHost = yield* WorkflowHost
-  const resumeOne = (record: ScriptRecord) =>
+  const runs = Option.getOrUndefined(yield* Effect.serviceOption(RunQueries))
+  const approvals = Option.getOrUndefined(yield* Effect.serviceOption(ApprovalPolicyStore))
+  return (record: ScriptRecord) =>
     Effect.gen(function* () {
       if (runner.owns(record.ref)) return
-      const run = yield* message.detachedRun({
+      const detached = yield* message.detachedRun({
         sessionId: record.originSessionId,
         runId: record.originRunId
       })
+      const current =
+        runs === undefined ? detached.authority : yield* runs.wakeAuthority(record.originRunId)
+      if (current === undefined) {
+        yield* runner.cancel({ ref: record.ref, cancelAgent: detached.cancelAgent })
+        return
+      }
+      const live =
+        approvals === undefined
+          ? undefined
+          : yield* approvals.live({ runId: record.originRunId, authority: current })
+      if (live !== undefined && live.state !== "active") {
+        yield* runner.cancel({ ref: record.ref, cancelAgent: detached.cancelAgent })
+        return
+      }
+      const run = {
+        ...detached,
+        authority: current,
+        approvalMode: live?.mode ?? detached.approvalMode
+      }
       yield* runner.resume({ record, binding: { run, host: workflowHost.forRun(run) } })
     }).pipe(
       Effect.catchTag("ChatMessageError", (error) =>
@@ -39,6 +65,12 @@ const resumeScripts = Effect.fn("ScriptBoot.resume")(function* () {
               reason: error.reason
             })
           : Effect.fail(error)
+      ),
+      Effect.catchTag(["RunQueryError", "ApprovalPolicyError"], (error) =>
+        Effect.logWarning("Script recovery is waiting for an authority check", {
+          ref: record.ref,
+          reason: error.reason
+        })
       ),
       Effect.catchTag("ScriptStoreError", (error) =>
         error.reason === SCRIPT_STORE_REASON.storage ||
@@ -78,7 +110,40 @@ const resumeScripts = Effect.fn("ScriptBoot.resume")(function* () {
             )
       )
     )
+})
+
+const resumeScripts = Effect.fn("ScriptBoot.resume")(function* () {
+  const store = yield* ScriptStore
+  const resumeOne = yield* makeResumeOne()
   yield* Effect.forEach(yield* store.running(), resumeOne, { discard: true })
+})
+
+const wakeScripts = Effect.fn("ScriptBoot.wake")(function* (
+  durability: ScriptDurability["Service"]
+) {
+  const store = yield* ScriptStore
+  const clock = yield* ServerClock
+  const resumeOne = yield* makeResumeOne()
+  const sweptAt = clock.now()
+  const sweep = yield* durability.sweep(sweptAt)
+  for (const ref of sweep.woken) {
+    const record = yield* store
+      .get(ref)
+      .pipe(
+        Effect.catchTag("ScriptStoreError", (error) =>
+          error.reason === SCRIPT_STORE_REASON.not_found
+            ? Effect.succeed(undefined)
+            : Effect.fail(error)
+        )
+      )
+    if (record === undefined || record.status !== WORKFLOW_STATUS.running) {
+      yield* durability.release(ref)
+      continue
+    }
+    yield* resumeOne(record)
+  }
+  if (sweep.nextWakeAt === undefined) return undefined
+  return (yield* Clock.currentTimeMillis) + Math.max(0, sweep.nextWakeAt - sweptAt)
 })
 
 const scheduleResults = Effect.fn("ScriptBoot.results")(function* () {
@@ -128,5 +193,14 @@ export const ScriptBoot = Layer.effectDiscard(
       )
     )
     yield* scheduleResults()
+    const durability = yield* Effect.serviceOption(ScriptDurability)
+    if (Option.isSome(durability)) {
+      const scheduler = yield* DeliveryScheduler
+      yield* scheduler.registerTask(
+        DELIVERY_OUTBOX.scriptWaits,
+        "script_waits",
+        wakeScripts(durability.value)
+      )
+    }
   })
 )

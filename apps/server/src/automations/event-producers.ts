@@ -73,9 +73,7 @@ type AutomationEventSource<R> =
   | { readonly kind: "always"; readonly poll: ProducerPoll<R> }
   | {
       readonly kind: "on_demand"
-      readonly poll: (
-        triggers: readonly [EventAutomationTrigger, ...Array<EventAutomationTrigger>]
-      ) => ProducerPoll<R>
+      readonly poll: (triggers: ReadonlyArray<EventAutomationTrigger>) => ProducerPoll<R>
     }
   | {
       readonly kind: "live"

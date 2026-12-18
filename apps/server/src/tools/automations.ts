@@ -92,6 +92,9 @@ import type { ToolTrigger } from "./automation-tool-schema.js"
 import { CONVERSION, toolTriggerInputs, toolTriggerSpecs } from "./automation-tool-triggers.js"
 import { appliedReceipt } from "./call-receipt.js"
 import { defineServerTool, type ServerTool, type ServerToolMetadataInput } from "./define.js"
+import { AutomationEventHandlers } from "../persistence/automations/event-handlers.js"
+import { checkEventHandler } from "../automations/event-handler.js"
+import { currentMillis } from "../runtime/clock.js"
 import { requireResult, toolFailure, toolRefusal } from "./tool-failure.js"
 import {
   applyTool,
@@ -112,6 +115,7 @@ interface AutomationToolServices {
   readonly limits: LimitSettingsStore["Service"]
   readonly apps: McpConnections["Service"]["snapshot"]
   readonly signals: SignalsService["Service"] | undefined
+  readonly handlers: AutomationEventHandlers["Service"] | undefined
 }
 
 const automationGuards = AutomationSchema.guards
@@ -343,6 +347,48 @@ const readSignalsOverview = (
     ? Promise.resolve(undefined)
     : runEffect(signals.overview().pipe(Effect.orElseSucceed(() => undefined)), signal)
 
+const setEventHandler = async (
+  services: AutomationToolServices,
+  current: Automation,
+  code: string | null,
+  call: {
+    readonly keys: ReadonlyArray<string>
+    readonly effects: CallEffects
+    readonly signal: AbortSignal
+  }
+) => {
+  if (call.keys.some((field) => field !== "event_handler"))
+    throw toolRefusal(
+      "Change the event handler in a separate automation_update call",
+      "Separate handler change"
+    )
+  if (services.handlers === undefined)
+    throw toolRefusal("Event handlers are not available here", "Handlers unavailable")
+  const problem = code === null ? undefined : await checkEventHandler(code)
+  if (problem !== undefined)
+    throw toolRefusal(`The event handler does not parse: ${problem}`, "Handler invalid")
+  const saved = await applyStore(
+    call.effects,
+    services.handlers.set({
+      automationId: AutomationId.make(current.task_id),
+      code,
+      now: currentMillis()
+    }),
+    call.signal
+  )
+  return {
+    result:
+      saved === undefined
+        ? `Removed the event handler of ${current.name}. Each event wakes it again.`
+        : `Saved the event handler of ${current.name} (revision ${saved.revision}). It screens each event before the Automation wakes; a skipped event starts no Automation run.`,
+    preview: saved === undefined ? "Handler removed" : `Handler saved (r${saved.revision})`,
+    data: {
+      automation_ref: current.automation_ref,
+      event_handler: saved === undefined ? null : { revision: saved.revision }
+    }
+  }
+}
+
 const makeAutomationTools = (services: AutomationToolServices): ReadonlyArray<ServerTool> => [
   defineServerTool({
     name: AUTOMATION_WRITE_TOOL.create,
@@ -508,7 +554,7 @@ const makeAutomationTools = (services: AutomationToolServices): ReadonlyArray<Se
     name: AUTOMATION_WRITE_TOOL.update,
     summary: "Changes an automation’s instructions or schedule.",
     discovery: { group: "automations" },
-    description: `Load the automation-design Skill before revising an Automation's instructions or schedule. Update one Automation by exact automation_ref. Use chat=current, chat=own or chat_ref to move future runs to another chat; history chooses whether each run starts fresh or reads that chat. Runs act with the action mode of their chat, or of their own chat when they start fresh in one of the user's. Four changes each go in a call of their own: action_mode, the plan limits (pause_at_percent and max_tokens_per_run together), reset_to_default, and a model change when the runs read one of the user's chats. Other changes edit instructions, model, triggers or schedule. Sending triggers replaces the list: send each trigger to keep with its id (t1, t2) from the Automation's text; a field you leave out keeps its stored value, such as an old field condition, and null clears it. ${SYSTEM_ACCEPTS} Use reset_to_default to undo one of its changed settings. To add an installed tool to a built-in Automation: look the tool up if unsure what it is, check its command exists, offer that command with permission_offer (permission.command) (its card has Arden's own jobs; a built-in runs only commands that list allows), then change its prompt here to use it, and tell the person reset_to_default prompt restores the shipped one.`,
+    description: `Load the automation-design Skill before revising an Automation's instructions or schedule. Update one Automation by exact automation_ref. Use chat=current, chat=own or chat_ref to move future runs to another chat; history chooses whether each run starts fresh or reads that chat. Runs act with the action mode of their chat, or of their own chat when they start fresh in one of the user's. Five changes each go in a call of their own: action_mode, the plan limits (pause_at_percent and max_tokens_per_run together), reset_to_default, event_handler, and a model change when the runs read one of the user's chats. Other changes edit instructions, model, triggers or schedule. Sending triggers replaces the list: send each trigger to keep with its id (t1, t2) from the Automation's text; a field you leave out keeps its stored value, such as an old field condition, and null clears it. ${SYSTEM_ACCEPTS} Use reset_to_default to undo one of its changed settings. To add an installed tool to a built-in Automation: look the tool up if unsure what it is, check its command exists, offer that command with permission_offer (permission.command) (its card has Arden's own jobs; a built-in runs only commands that list allows), then change its prompt here to use it, and tell the person reset_to_default prompt restores the shipped one.`,
     parameters: Schema.toStandardSchemaV1(UpdateParametersSchema, {
       parseOptions: { onExcessProperty: "error" }
     }),
@@ -536,6 +582,7 @@ const makeAutomationTools = (services: AutomationToolServices): ReadonlyArray<Se
         pause_at_percent,
         max_tokens_per_run,
         reset_to_default,
+        event_handler,
         ...changes
       } = input.changes
       await assertAppEvents(changes.triggers, services.apps, false)
@@ -587,6 +634,12 @@ const makeAutomationTools = (services: AutomationToolServices): ReadonlyArray<Se
           data: automationData(reset, modelInfo)
         }
       }
+      if (event_handler !== undefined)
+        return setEventHandler(services, current, event_handler, {
+          keys,
+          effects,
+          signal: ctx.signal
+        })
       if (pause_at_percent !== undefined || max_tokens_per_run !== undefined) {
         requireAlone(
           ["pause_at_percent", "max_tokens_per_run"],
@@ -864,6 +917,7 @@ export const automationTools = Effect.gen(function* () {
     policy: yield* ApprovalPolicyStore,
     limits: yield* LimitSettingsStore,
     apps: (yield* McpConnections).snapshot,
-    signals: Option.getOrUndefined(yield* Effect.serviceOption(SignalsService))
+    signals: Option.getOrUndefined(yield* Effect.serviceOption(SignalsService)),
+    handlers: Option.getOrUndefined(yield* Effect.serviceOption(AutomationEventHandlers))
   })
 })

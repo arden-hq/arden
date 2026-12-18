@@ -19,7 +19,10 @@ export const TaskDirectionReceiptSchema = Schema.Struct({
 })
 export type TaskDirectionReceipt = typeof TaskDirectionReceiptSchema.Type
 
-export const taskDirectionReceipt = (direction: TaskDirection): TaskDirectionReceipt => ({
+export const taskDirectionReceipt = (
+  direction: TaskDirection,
+  options: { readonly includeEvidence?: boolean } = {}
+): TaskDirectionReceipt => ({
   item_id: direction.itemId,
   digest: sha256Hex(
     canonicalJson({
@@ -30,7 +33,10 @@ export const taskDirectionReceipt = (direction: TaskDirection): TaskDirectionRec
         line_id: line.lineId,
         kind: line.kind,
         text: line.text,
-        rejected: line.kind === CONTRACT_LINE_KIND.decision ? (line.rejected ?? null) : null
+        rejected: line.kind === CONTRACT_LINE_KIND.decision ? (line.rejected ?? null) : null,
+        ...(options.includeEvidence && line.kind === CONTRACT_LINE_KIND.criterion
+          ? { evidence: line.evidence }
+          : {})
       }))
     })
   )

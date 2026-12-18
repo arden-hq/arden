@@ -27,6 +27,7 @@ import {
 } from "../execution/review.js"
 import type { WordsRule } from "../execution/rules.js"
 import type { ApprovalReviewSource } from "../models/provider.js"
+import { CRITIC_ROLE, runCritic } from "../critic/service.js"
 import type { StructuredCompletion } from "../models/structured-completion.js"
 import { STRUCTURED_OUTPUT_DIALECTS } from "../models/structured-output.js"
 import { PROMPT_WRITER } from "../persistence/automations/catalog.js"
@@ -513,33 +514,32 @@ export const makeApprovalReview = ({
       const helperReview = (): Promise<ReviewAssessment> => {
         const { system, user } = reviewRequest({ guardian: false, authority: trusted, call: input })
         return Effect.runPromise(
-          structured
-            .run({
-              role: "helper",
-              usage: {
-                kind: "helper_review",
-                owner: { type: "session", sessionId: input.run.sessionId }
-              },
-              system,
-              user,
-              output: VerdictSchema,
-              outputName: "approval_review",
-              maxOutputTokens: 600,
-              cacheScope,
-              onResponse: (response) => {
-                model = response.model
-              },
-              signal: controller.signal
-            })
-            .pipe(
-              Effect.map(({ reason, authorization_source, rule, ...rest }) => ({
-                ...rest,
-                ...ruleOf(rule),
-                authorization_source: sourceOf(authorization_source, shown),
-                rationale: reason,
-                abbreviated: false
-              }))
-            ),
+          runCritic(structured, {
+            critic: CRITIC_ROLE.outwardAction,
+            role: "helper",
+            usage: {
+              kind: "helper_review",
+              owner: { type: "session", sessionId: input.run.sessionId }
+            },
+            system,
+            user,
+            output: VerdictSchema,
+            outputName: "approval_review",
+            maxOutputTokens: 600,
+            cacheScope,
+            onResponse: (response) => {
+              model = response.model
+            },
+            signal: controller.signal
+          }).pipe(
+            Effect.map(({ reason, authorization_source, rule, ...rest }) => ({
+              ...rest,
+              ...ruleOf(rule),
+              authorization_source: sourceOf(authorization_source, shown),
+              rationale: reason,
+              abbreviated: false
+            }))
+          ),
           { signal: controller.signal }
         )
       }

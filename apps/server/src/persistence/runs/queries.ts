@@ -156,6 +156,9 @@ export class RunQueries extends Context.Service<
     readonly cause: (runId: string) => Effect.Effect<RunCause, RunQueryError>
     readonly liveness: (runId: string) => Effect.Effect<RunLiveness | undefined, RunQueryError>
     readonly authority: (runId: string) => Effect.Effect<RunAuthority | undefined, RunQueryError>
+    readonly wakeAuthority: (
+      runId: string
+    ) => Effect.Effect<RunAuthority | undefined, RunQueryError>
     readonly memoryContext: (
       runId: string
     ) => Effect.Effect<ReadonlyArray<RunMemoryContext>, RunQueryError>

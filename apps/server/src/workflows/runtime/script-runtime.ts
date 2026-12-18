@@ -31,6 +31,7 @@ import {
 import { createLogCollector } from "./log-collector.js"
 import {
   PREVIEW_CHARS,
+  SCRIPT_PROGRESS_STATUS,
   isJsonObject,
   nestedCallIds,
   resultPreview,
@@ -45,16 +46,19 @@ import {
   SCRIPT_RPC_BUDGET,
   SCRIPT_RPC_DECIDE,
   SCRIPT_RPC_CONTEXT,
+  SCRIPT_RPC_CONTINUE,
   SCRIPT_RPC_DELIVER,
   SCRIPT_RPC_DESCRIBE,
   SCRIPT_RPC_LIST,
   SCRIPT_RPC_LOG,
+  SCRIPT_RPC_NOW,
   SCRIPT_RPC_PHASE,
   SCRIPT_RPC_SCRATCH,
   SCRIPT_RPC_SEARCH,
   SCRIPT_RPC_STATE,
   SCRIPT_RPC_SUBSCRIPT,
   SCRIPT_RPC_TOOL,
+  SCRIPT_RPC_WAIT,
   buildScript
 } from "./script-harness.js"
 import {
@@ -70,6 +74,12 @@ import {
 import { makeDeciderLedger, makeScriptRlm, type DeciderLedger } from "./script-rlm.js"
 import { makeScriptContext } from "./script-context.js"
 import type { ScriptScratchBridge } from "./session-scratch.js"
+import {
+  makeDurableRpc,
+  ScriptSuspended,
+  scriptSegmentPrefix,
+  type ScriptDurableHost
+} from "./script-durable.js"
 
 const DEFAULT_MAX_AGENTS = 100
 const MAX_TOOL_CALLS = 1_000
@@ -130,6 +140,7 @@ export interface ScriptOptions {
   ) => Promise<ReadonlyArray<Schema.Json>> | ReadonlyArray<Schema.Json>
   readonly sdk?: () => Promise<Schema.Json> | Schema.Json
   readonly scratch?: ScriptScratchBridge | undefined
+  readonly durable?: ScriptDurableHost | undefined
   readonly concurrencyGroup?: ((name: string) => string | null) | undefined
   readonly onProgress?: (progress: ScriptProgress) => void
   readonly rlm?: ScriptRlmHost | undefined
@@ -208,7 +219,8 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       agents: []
     }
   }
-  const scratchRun = options.scratch?.beginRun()
+  const scratch = options.scratch
+  let stagedScratch: ReturnType<ScriptScratchBridge["beginRun"]> | undefined
   const maxAgents = options.maxAgents ?? DEFAULT_MAX_AGENTS
   const maxToolCalls = options.maxToolCalls ?? MAX_TOOL_CALLS
   const configuredTimeoutMs = options.timeoutMs ?? SCRIPT_TIMEOUT_MS
@@ -222,7 +234,9 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
   const logCollector = createLogCollector()
   let localLaunches = 0
   let agentCount = 0
-  const nodeIdentity = workflowNodeIds(options.executionProfileHash, options.callIdPrefix)
+  const segment = options.durable?.segment ?? 0
+  const callPrefix = `${scriptSegmentPrefix(segment)}${options.callIdPrefix ?? ""}`
+  const nodeIdentity = workflowNodeIds(options.executionProfileHash, callPrefix)
   const spentLaunches = (): number =>
     options.sharedLaunchBudget === undefined ? localLaunches : options.sharedLaunchBudget.spent()
   const reserveLaunch = (): number => {
@@ -269,7 +283,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
   const scriptContext = makeScriptContext(options.rlm, rlm.readBlob)
   const nestedCallId = nestedCallIds(
     options.parentToolCallId,
-    `${NESTED_CALL_MARKERS[CODE_MODE_TOOL]}${options.callIdPrefix ?? ""}`
+    `${NESTED_CALL_MARKERS[CODE_MODE_TOOL]}${callPrefix}`
   )
   let toolCalls = 0
   const locks = new Map<string, AbortableReadWriteLock>()
@@ -304,6 +318,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
   }
   const halt = new AbortController()
   let halted: PauseRequested | undefined
+  let suspended: ScriptSuspended | undefined
   let stickyLimitError: string | undefined
   const tripStickyLimit = (message: string): void => {
     if (stickyLimitError !== undefined) return
@@ -751,8 +766,10 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     }
   }
 
-  const runScratchOp = (request: Readonly<Record<string, Schema.Json>>): Promise<Schema.Json> => {
-    if (scratchRun === undefined) {
+  const runScratchOp = async (
+    request: Readonly<Record<string, Schema.Json>>
+  ): Promise<Schema.Json> => {
+    if (scratch === undefined) {
       return Promise.resolve({
         kind: "script_scratch_result",
         status: "failed",
@@ -760,6 +777,9 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       })
     }
     try {
+      const scratchRun = await (stagedScratch ??= scratch.beginRun(
+        options.durable?.scratchSnapshot
+      ))
       const op = request["op"]
       if (op === "get") {
         const key = request["key"]
@@ -828,6 +848,28 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     }
   }
 
+  const durableRpc = makeDurableRpc({
+    host: options.durable,
+    suspend: (suspension) => {
+      suspended ??= new ScriptSuspended(suspension)
+      halt.abort(suspended)
+    },
+    beforeContinue: async () => {
+      if (
+        [...progressTools.values()].some(
+          ({ status }) => status === SCRIPT_PROGRESS_STATUS.running
+        ) ||
+        [...progressAgents.values()].some(({ status }) => status === "running")
+      )
+        throw new Error("Wait for active tools and agents before continuing as new")
+      if (options.state !== undefined && pendingStateOps.size > 0) {
+        await options.state.commit([...pendingStateOps.values()])
+        pendingStateOps.clear()
+      }
+      return (await stagedScratch)?.pendingWrites() ?? []
+    }
+  })
+
   const sdk = options.sdk === undefined ? {} : await options.sdk()
   const harness = buildScript(prepared.code, {
     limits: { maxAgents, maxToolCalls, timeoutMs },
@@ -882,11 +924,15 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       if (name === SCRIPT_RPC_DELIVER) return rlm.deliver(args, signal)
       if (name === SCRIPT_RPC_DECIDE) return rlm.decide(args, signal)
       if (name === SCRIPT_RPC_CONTEXT) return scriptContext(args, signal)
+      if (name === SCRIPT_RPC_NOW) return durableRpc.now()
+      if (name === SCRIPT_RPC_WAIT) return durableRpc.wait(args)
+      if (name === SCRIPT_RPC_CONTINUE) return durableRpc.continueAsNew(args)
       return Promise.reject(new Error(`${name} is not available in Code Mode`))
     }
   })
 
   if (halted !== undefined) throw halted
+  if (suspended !== undefined) throw suspended
   const logs = logCollector.snapshot()
   const tools = [...progressTools.values()]
   const calls = tools.map((tool) => tool.name)
@@ -925,9 +971,9 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       })
     }
   }
-  if (scratchRun !== undefined) {
+  if (stagedScratch !== undefined) {
     try {
-      scratchRun.commit()
+      await (await stagedScratch).commit()
     } catch (cause: unknown) {
       return failed({
         code: "internal",

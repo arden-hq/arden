@@ -38,6 +38,11 @@ import { AGENT_REUSE, NESTED_RETRY } from "../persistence/sqlite/script-store.js
 import { executeScript, type ScriptOptions } from "./runtime/script-runtime.js"
 import { journaledDecisions, makeDeciderLedger } from "./runtime/script-rlm.js"
 import type { SessionScratchStore } from "./runtime/session-scratch.js"
+import { ScriptSuspended, scriptSegmentPrefix } from "./runtime/script-durable.js"
+import type { ScriptDurability } from "../persistence/scripts/durable.js"
+import type { WallClock } from "../runtime/clock.js"
+import { makeDurableHost } from "./durable-host.js"
+import { scriptReference } from "./identity.js"
 import {
   renderScriptDeliverables,
   SCRIPT_OUTCOME_STATUS,
@@ -85,6 +90,9 @@ export interface ScriptAttemptOptions {
   readonly savedScriptRef?: string | undefined
   readonly sessionId?: string | undefined
   readonly scratch?: SessionScratchStore | undefined
+  readonly durable?:
+    | { readonly durability: ScriptDurability["Service"]; readonly clock: WallClock }
+    | undefined
   readonly spaceScope?: { readonly spaceId: string | null } | undefined
   readonly signal: AbortSignal
   readonly adopted: AdoptedScript | undefined
@@ -391,18 +399,63 @@ export const executeScriptAttempt = async (
       const topCallStack: ReadonlyArray<string> =
         loadedSaved === undefined ? [] : [loadedSaved.slug]
       const maxAgents = options.definition?.maxAgents ?? 0
+      const sharedLaunchBudget = createSharedLaunchBudget(maxAgents)
+      const topOwnerLabel = loadedSaved === undefined ? undefined : `script "${loadedSaved.slug}"`
+      const durableRecord =
+        options.durable === undefined ||
+        options.sessionId === undefined ||
+        options.host.readOnly === true
+          ? undefined
+          : { ref: scriptReference(origin), sessionId: options.sessionId, origin }
+      const segment =
+        options.durable === undefined || durableRecord === undefined
+          ? undefined
+          : await Effect.runPromise(options.durable.durability.segment(durableRecord))
+      const segmentPrefix = scriptSegmentPrefix(segment?.segment ?? 0)
       const decider = makeDeciderLedger({
+        namespace: segmentPrefix,
         settled: journaledDecisions(
           await Effect.runPromise(journal.executions(origin)).catch(() => [])
         )
       })
-      const sharedLaunchBudget = createSharedLaunchBudget(maxAgents)
+      const durableConfig =
+        options.durable === undefined || durableRecord === undefined || segment === undefined
+          ? undefined
+          : { ...options.durable, record: durableRecord, segment: segment.segment }
       const stateLedger =
-        savedStore === undefined ? undefined : createRunStateLedger(savedStore, local.signal)
-      const topOwnerLabel = loadedSaved === undefined ? undefined : `script "${loadedSaved.slug}"`
+        savedStore === undefined
+          ? undefined
+          : createRunStateLedger(
+              savedStore,
+              local.signal,
+              durableConfig === undefined
+                ? undefined
+                : (slug) =>
+                    Effect.runPromise(
+                      durableConfig.durability.savedStateSnapshot({
+                        ...durableConfig.record,
+                        segment: durableConfig.segment,
+                        now: durableConfig.clock.now(),
+                        slug
+                      }),
+                      { signal: local.signal }
+                    )
+            )
+      const durableHost =
+        durableConfig === undefined
+          ? undefined
+          : makeDurableHost({
+              ...durableConfig,
+              journal,
+              origin,
+              signal: local.signal,
+              ...(stateLedger === undefined ? {} : { savedWrites: stateLedger.pendingWrites }),
+              beforeSuspend: () => Promise.resolve()
+            })
       const rawOutcome = await executeScript({
         code: loadedSaved !== undefined ? loadedSaved.code : (options.definition?.code ?? ""),
-        args: options.definition?.args ?? {},
+        args: segment?.input ?? options.definition?.args ?? {},
+        durable: durableHost,
         parentToolCallId: origin.originToolCallId,
         signal: local.signal,
         maxAgents,
@@ -439,6 +492,7 @@ export const executeScriptAttempt = async (
                 parentAllowed: topAllowed,
                 depth: 0,
                 parentToolCallId: origin.originToolCallId,
+                callIdPrefix: segmentPrefix,
                 spaceScope,
                 stateLedger,
                 sharedLaunchBudget,
@@ -470,7 +524,7 @@ export const executeScriptAttempt = async (
       }
     }
   } catch (cause) {
-    if (cause instanceof RecordedToolPause) throw cause
+    if (cause instanceof RecordedToolPause || cause instanceof ScriptSuspended) throw cause
     const cancelled = options.signal.aborted
     outcome = {
       status: "failed",

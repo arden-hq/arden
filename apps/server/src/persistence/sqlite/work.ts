@@ -18,7 +18,12 @@ import type { PersistenceDeps } from "./deps.js"
 import { JOB_PURPOSE } from "../job-classification.js"
 import { JOB_SUBJECT_KIND, taskJobId } from "../space-job-id.js"
 import { STORE_REASON } from "../errors.js"
-import { TaskDirectionChanged } from "../work/task-direction.js"
+import {
+  sameDirection,
+  taskDirectionReceipt,
+  TaskDirectionChanged,
+  type TaskDirectionReceipt
+} from "../work/task-direction.js"
 import { assertRunTaskAuthority } from "./run-authority.js"
 import { captureMutationVersions } from "./mutation-links.js"
 import {
@@ -59,6 +64,7 @@ import {
   assertCallPlan,
   makeWorkEvents,
   readTask,
+  readTaskDirection,
   resolveTaskItem,
   spentBudgetStop,
   taskSpaceActiveSql
@@ -356,7 +362,8 @@ export const makeWorkStore = ({
     actor: SpaceTaskActor,
     runId?: string,
     fromJob = false,
-    toolCallId?: string
+    toolCallId?: string,
+    reviewedDirection?: TaskDirectionReceipt
   ) {
     const validPatch = yield* decodeUpdateSpaceTaskPatchEffect(patch).pipe(
       Effect.mapError((cause) => workError("invalid", "Invalid Space task update", cause))
@@ -375,6 +382,19 @@ export const makeWorkStore = ({
       .transact(
         Effect.gen(function* () {
           const itemId = yield* resolveTaskItem(sql, address)
+          if (reviewedDirection !== undefined) {
+            const direction = yield* readTaskDirection(sql, itemId)
+            if (
+              direction === undefined ||
+              !sameDirection(
+                reviewedDirection,
+                taskDirectionReceipt(direction, { includeEvidence: true })
+              )
+            )
+              return yield* new TaskDirectionChanged({
+                message: "The Task's goal, details or contract changed"
+              })
+          }
           const recordVersions = yield* captureMutationVersions(sql, {
             domain: "task",
             id: itemId,
@@ -626,7 +646,7 @@ export const makeWorkStore = ({
     get,
     getFromJob: (originAutomationId, key, requestedSpaceId) =>
       jobTarget(originAutomationId, key, requestedSpaceId).pipe(Effect.flatMap(get)),
-    update: (address, expectedUpdatedAt, patch, runId, toolCallId, actor) =>
+    update: (address, expectedUpdatedAt, patch, runId, toolCallId, actor, reviewedDirection) =>
       updateFor(
         address,
         expectedUpdatedAt,
@@ -634,7 +654,8 @@ export const makeWorkStore = ({
         actor ?? (runId ? SPACE_TASK_CREATED_BY.worker : SPACE_TASK_CREATED_BY.user),
         runId,
         false,
-        toolCallId
+        toolCallId,
+        reviewedDirection
       ),
     ...makeInChatTaskStore({ writer, sessionEvents }),
     stop,
@@ -646,7 +667,8 @@ export const makeWorkStore = ({
       patch: TaskPatch,
       requestedSpaceId?: string,
       runId?: string,
-      toolCallId?: string
+      toolCallId?: string,
+      reviewedDirection?: TaskDirectionReceipt
     ) {
       const target = yield* jobTarget(originAutomationId, key, requestedSpaceId)
       return yield* updateFor(
@@ -656,7 +678,8 @@ export const makeWorkStore = ({
         SPACE_TASK_CREATED_BY.worker,
         runId,
         true,
-        toolCallId
+        toolCallId,
+        reviewedDirection
       )
     }),
     commentFromJob: comments.commentFromJob,
