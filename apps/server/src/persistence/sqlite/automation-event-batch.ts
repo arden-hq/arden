@@ -1,5 +1,5 @@
 import { SYSTEM_HANDLER } from "../automations/model.js"
-import { AUTOMATION_OCCURRENCE, isAutomationEventType } from "@arden-hq/protocol/automations"
+import { AUTOMATION_OCCURRENCE } from "@arden-hq/protocol/automations"
 import { AutomationTriggerContextSchema } from "@arden-hq/protocol/effect/automations"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
@@ -10,9 +10,8 @@ import {
   type EventBatch,
   type RunEvents
 } from "../automations/event-batch.js"
-import { renderEvent, renderEvents } from "../automations/event-text.js"
-import { skippedEventOf } from "../automations/event-words.js"
-import type { AutomationJobPayload, AutomationQueueSource } from "../automations/store.js"
+import { renderEvents } from "../automations/event-text.js"
+import type { AutomationQueueSource } from "../automations/store.js"
 import type { AutomationQueue } from "../automations/queue.js"
 import { freshRow } from "./automation-enqueue.js"
 import { decodeJson } from "./json.js"
@@ -202,30 +201,6 @@ export const eventRulesOf = (context: QueueContext): ReadonlyArray<string> =>
   context.screened_rules ?? [
     ...new Set(eventBatchOf(context)?.events.flatMap((event) => event.run_only_if ?? []) ?? [])
   ]
-
-export const jobPrefilter = (
-  context: QueueContext,
-  now: number
-): AutomationJobPayload["prefilter"] => {
-  const batch = eventBatchOf(context)
-  if (batch === undefined) return null
-  const [first, ...rest] = batch.events.map((event) => prefilterEvent(event, now))
-  if (first === undefined || ![first, ...rest].some((event) => event.sentences !== null))
-    return null
-  return { events: [first, ...rest] }
-}
-
-const prefilterEvent = (event: BatchedEvent, now: number) => {
-  const key = eventKeyOf(event)
-  if (event.run_only_if === undefined || !isAutomationEventType(event.event_type))
-    return { key, sentences: null }
-  return {
-    key,
-    sentences: event.run_only_if,
-    prompt: renderEvent(event, now),
-    event: skippedEventOf(event.event_type, event.context)
-  }
-}
 
 export const eventKeyOf = (event: BatchedEvent): string => `${event.event_type}:${event.event_key}`
 

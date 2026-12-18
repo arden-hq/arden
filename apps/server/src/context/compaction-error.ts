@@ -13,12 +13,12 @@ export const CONTEXT_COMPACTION_FAILURE = {
   storage: "storage"
 } as const
 
-export type CompactionOperation = "manual" | "automatic" | "idle"
+export type CompactionOperation = "manual" | "automatic"
 
 export class ContextCompactionError extends Schema.TaggedError<ContextCompactionError>()(
   "ContextCompactionError",
   {
-    operation: Schema.Literals(["manual", "automatic", "idle"]),
+    operation: Schema.Literals(["manual", "automatic"]),
     reason: Schema.Literals(Object.values(CONTEXT_COMPACTION_FAILURE)),
     message: Schema.String,
     sessionId: Schema.optionalKey(Schema.NonEmptyString),

@@ -264,7 +264,7 @@ const UpdateChangesSchema = Schema.Struct({
   ),
   event_handler: optDesc(
     Schema.NullOr(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(20_000))),
-    "A read-only JavaScript async function body that screens each event before the Automation wakes, without starting an Automation run when it says no. It gets `event` (its type and fields) and `{ env, now, decider }`: env is the chat's scratch, now() the time, and decider(question, text?) one cheap yes-or-no Helper question. Return { wake: false } to skip the event, or { wake: true, brief } (brief at most 500 characters) to wake. It cannot call tools or change anything. null removes it. Change it alone, in its own call."
+    "A read-only JavaScript async function body that screens each event before the Automation wakes, without starting an Automation run when it says no. It gets `event` (its type and fields) and `{ env, now, decider }`: env is the chat's scratch, now() the time, and decider(question, text?) one cheap yes-or-no Helper question about text, or about the event when text is left out. Return { wake: false } to skip the event, or { wake: true, brief } (brief at most 500 characters) to wake. A trigger's run_only_if is checked after the handler wakes an event. It cannot call tools or change anything. null removes it. Change it alone, in its own call."
   )
 }).check(
   Schema.makeFilter((request) =>

@@ -82,7 +82,6 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
       readonly acknowledgeArrival?: (arrival: ChatSendInput) => void
       readonly userFacing?: boolean
       readonly explicitMessagingEnabled?: boolean
-      readonly onInteractiveReplyComplete?: (sessionId: string) => void
     } = {}
   ): Layer.Layer<
     ChatMessage,
@@ -180,10 +179,7 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
             planReading: (model) => planReadingFor(modelProvider.current(), model),
             continueTask,
             scheduleRunPurpose,
-            waitForPendingMessages: pendingArrivals.wait,
-            ...(boot.onInteractiveReplyComplete === undefined
-              ? {}
-              : { onInteractiveReplyComplete: boot.onInteractiveReplyComplete })
+            waitForPendingMessages: pendingArrivals.wait
           }
           const entry = { controller, sessionId: run.sessionId, stop: makeRunStop() }
           const release = Effect.sync(() => {

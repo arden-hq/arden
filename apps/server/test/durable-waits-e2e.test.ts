@@ -192,7 +192,6 @@ const withRuntime = async (
       modelHost,
       sharedSkillRoots: [],
       memory: false,
-      idleCompactionAfterMs: 0,
       keepAutomationsAtStartup: keep
     })
     return server

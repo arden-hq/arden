@@ -559,9 +559,6 @@ export const startConfigured = async <Server extends StartedServer>(
     ...(settings.commandSandbox === undefined ? {} : { commandSandbox: settings.commandSandbox }),
     ...(settings.shell === undefined ? {} : { shell: settings.shell }),
     ...(settings.clockFile === undefined ? {} : { clockFile: settings.clockFile }),
-    ...(settings.idleCompactionAfterMs === undefined
-      ? {}
-      : { idleCompactionAfterMs: settings.idleCompactionAfterMs }),
     ...(settings.reactionWakeDelayMs === undefined
       ? {}
       : { reactionWakeDelayMs: settings.reactionWakeDelayMs }),

@@ -17,7 +17,6 @@ import { ChatStop } from "../chat/chat-stop.js"
 import { ChatMessage } from "../chat/message.js"
 import { ChatHistory } from "../chat/history.js"
 import { makeBuiltInChatRunners } from "../chat/runner/built-in.js"
-import { idleCompactionRuntime } from "../context/idle-runtime.js"
 import { ContextCompaction } from "../context/service.js"
 import { EMPTY_MODEL_HOST_SOURCE, type ModelHostSource } from "../models/host.js"
 import type { HostedServerOptions } from "../config/options.js"
@@ -256,7 +255,6 @@ const composeServer = (
   const message = Layer.unwrap(
     Effect.gen(function* () {
       const root = yield* DataRoot
-      const compaction = yield* ContextCompaction
       const boot = {
         arrivals: () => takeRestartNotices(root.dir),
         acknowledgeArrival: (arrival: { readonly sessionId: string; readonly clientId: string }) =>
@@ -268,10 +266,7 @@ const composeServer = (
             name: SEND_MESSAGE_TOOL_NAME,
             source: "_chat",
             internalCatalog: false
-          }),
-        onInteractiveReplyComplete: (sessionId: string) => {
-          compaction.idle.queue.promoteAfterReply(sessionId)
-        }
+          })
       }
       if (options.runner !== undefined) {
         return ChatMessage.layer(
@@ -309,7 +304,6 @@ const composeServer = (
     Layer.provide(services)
   )
   const loopLayers = Layer.mergeAll(
-    idleCompactionRuntime({ enabled: config.idleCompactionAfterMs > 0 }),
     EventLoopMonitor,
     WorkArrivalsRuntime,
     ReactionWakesRuntime,

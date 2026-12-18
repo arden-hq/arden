@@ -86,7 +86,7 @@ const recording = (outputLimit: ModelCapabilities["outputLimit"] = undefined) =>
   return { requests, provider }
 }
 
-const chatTurn = async (provider: ModelProvider, modelHost: ModelHost): Promise<void> => {
+const chatTurn = async (provider: ModelProvider, modelHost: ModelHost): Promise<string> => {
   const directory = await mkdtemp(join(tmpdir(), "arden-step-limit-"))
   let server: ServerHandle | undefined
   try {
@@ -96,8 +96,7 @@ const chatTurn = async (provider: ModelProvider, modelHost: ModelHost): Promise<
       provider,
       modelHost,
       sharedSkillRoots: [],
-      memory: false,
-      idleCompactionAfterMs: 0
+      memory: false
     })
     const running = server
     const session = (await (
@@ -120,15 +119,16 @@ const chatTurn = async (provider: ModelProvider, modelHost: ModelHost): Promise<
         { timeout: 15_000 }
       )
       .toBe("completed")
+    return session.session_id
   } finally {
     await server?.stop().catch(() => undefined)
     await rm(directory, { recursive: true, force: true })
   }
 }
 
-const chatSteps = (requests: ReadonlyArray<ModelProviderRequest>) =>
+const chatSteps = (requests: ReadonlyArray<ModelProviderRequest>, sessionId: string) =>
   requests
-    .filter((request) => request.cacheScope !== undefined)
+    .filter((request) => request.cacheScope === sessionId)
     .map((request) => request.maxOutputTokens)
 
 describe("a chat step's output limit", () => {
@@ -137,20 +137,20 @@ describe("a chat step's output limit", () => {
     { timeout: 30_000 },
     async () => {
       const model = recording()
-      await chatTurn(model.provider, host())
-      expect(chatSteps(model.requests)).toEqual([32_768 - 26_214])
+      const sessionId = await chatTurn(model.provider, host())
+      expect(chatSteps(model.requests, sessionId)).toEqual([32_768 - 26_214])
     }
   )
 
   it("is never more than the model's own output cap", { timeout: 30_000 }, async () => {
     const model = recording()
-    await chatTurn(model.provider, host(1_024))
-    expect(chatSteps(model.requests)).toEqual([1_024])
+    const sessionId = await chatTurn(model.provider, host(1_024))
+    expect(chatSteps(model.requests, sessionId)).toEqual([1_024])
   })
 
   it("is not set on a route that sends no output limit", { timeout: 30_000 }, async () => {
     const model = recording("omitted")
-    await chatTurn(model.provider, host())
-    expect(chatSteps(model.requests)).toEqual([undefined])
+    const sessionId = await chatTurn(model.provider, host())
+    expect(chatSteps(model.requests, sessionId)).toEqual([undefined])
   })
 })

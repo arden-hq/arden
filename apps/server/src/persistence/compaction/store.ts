@@ -5,10 +5,7 @@ import type { StoredMessageEnvelope, TranscriptMessageDraft } from "../transcrip
 
 export type ContextCompactionOperation = "measure" | "snapshot" | "commit"
 
-export const CONTEXT_COMPACTION_PURPOSE = { idle: "idle" } as const
-
 export interface ContextCompactionSnapshotInput {
-  readonly purpose?: typeof CONTEXT_COMPACTION_PURPOSE.idle
   readonly sessionId: string
   readonly runId?: string
 }
@@ -40,7 +37,6 @@ export interface ContextCompactionSnapshot {
 }
 
 export interface ContextCompactionCommitInput {
-  readonly purpose?: typeof CONTEXT_COMPACTION_PURPOSE.idle
   readonly sessionId: string
   readonly runId?: string
   readonly expectedContextGeneration: number

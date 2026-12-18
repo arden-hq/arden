@@ -18,7 +18,6 @@ export interface ServerOptions {
   readonly hostname?: string
   readonly port?: number
   readonly version?: string
-  readonly idleCompactionAfterMs?: number
   readonly contextVmMode?: ContextVmMode
   readonly reactionWakeDelayMs?: number
   readonly databasePath?: string

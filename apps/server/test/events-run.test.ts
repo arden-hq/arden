@@ -7,7 +7,6 @@ import { expect, it } from "vitest"
 import type { ChatMessage } from "../src/chat/message.js"
 import { eventsHandler, makeEventsRunner } from "../src/automations/handlers/system-handlers.js"
 import { renderAutomationJob, withScreenedEvents } from "../src/automations/runner.js"
-import { screenEventWake } from "../src/automations/runtime.js"
 import type { PostMessageInput } from "../src/automations/handlers/system-handlers.js"
 import type { AwaitAutomationRun, SystemHandlerToolServices } from "../src/automations/runner.js"
 import { AutomationCatalog } from "../src/persistence/automations/catalog.js"
@@ -24,7 +23,9 @@ import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { connectionItemRef } from "../src/persistence/connections/item-ref.js"
 import { PostStore } from "../src/persistence/posts/store.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
+import { PROMPTS } from "../src/prompts/catalog.js"
 import { changes, newTriggers, sentenceTrigger } from "./fixtures/automation-input.js"
+import { answering, storedScreen } from "./fixtures/event-screen.js"
 import { claimAll, startChat } from "./fixtures/job-runs.js"
 import {
   runTestDatabase,
@@ -407,11 +408,11 @@ it("Events gets the item ids of the screened batch only, so a skipped mail is ne
         "kept",
         "skipped"
       ])
-      const completion = {
-        run: (request: { readonly user: string }) =>
-          Effect.succeed({ matches: request.user.includes("Mail kept") })
-      } as unknown as Parameters<typeof screenEventWake>[0]
-      const { screen: verdict } = yield* screenEventWake(completion)(lease)
+      const completion = answering(
+        (request) => ({ answer: request.user.includes("Mail kept") }),
+        []
+      )
+      const verdict = (yield* storedScreen(completion, lease))?.screen
       if (verdict === undefined) return yield* Effect.die("the wake was not screened")
       const screen = yield* queue.recordEventScreen({
         lease,
@@ -653,13 +654,12 @@ it("withScreenedEvents filters prefilter rules to kept events and reclaimed runs
         })
         const [lease] = yield* claimAll("mixed-rules", Date.now() + 60 * 60_000)
         if (lease === undefined) return yield* Effect.die("Events was not claimed")
-        const completion: Parameters<typeof screenEventWake>[0] = {
-          run: (request) =>
-            Schema.decodeUnknownEffect(request.output)({
-              matches: request.user.includes("Mail mail-keep")
-            }).pipe(Effect.orDie)
-        }
-        const { screen: verdict } = yield* screenEventWake(completion)(lease)
+        const asked: Array<string> = []
+        const completion = answering(
+          (request) => ({ answer: request.user.includes("Mail mail-keep") }),
+          asked
+        )
+        const verdict = (yield* storedScreen(completion, lease))?.screen
         if (verdict === undefined) return yield* Effect.die("the wake was not screened")
         const outcome = yield* queue.recordEventScreen({
           lease,
@@ -668,7 +668,8 @@ it("withScreenedEvents filters prefilter rules to kept events and reclaimed runs
         })
         if (outcome.kind !== "run") return yield* Effect.die("the batch was skipped")
         const screened = withScreenedEvents(lease, outcome)
-        expect(screened.payload.prefilter).toBeNull()
+        expect(yield* storedScreen(completion, lease)).toBeUndefined()
+        expect(asked).toHaveLength(2)
         expect(screened.payload.handler === "events" ? screened.payload.rules : []).toEqual([
           emailRule
         ])
@@ -690,7 +691,14 @@ it("withScreenedEvents filters prefilter rules to kept events and reclaimed runs
           })
         )
         if (reclaimed === undefined) return yield* Effect.die("reclaimed job missing")
-        expect(reclaimed.payload.prefilter).toBeNull()
+        const asked: Array<string> = []
+        expect(
+          yield* storedScreen(
+            answering(() => ({ answer: false }), asked),
+            reclaimed
+          )
+        ).toBeUndefined()
+        expect(asked).toEqual([])
         expect(reclaimed.payload.handler === "events" ? reclaimed.payload.rules : []).toEqual([
           emailRule
         ])
@@ -965,4 +973,10 @@ it("multi-post fails instead of posting with empty provenance when item_refs is 
       expect(yield* sql`SELECT delivery_id FROM automation_deliveries`).toEqual([])
     })
   )
+})
+
+it("coalesces bursty events with a 2-minute cooldown and guides PR CI check noise handling", () => {
+  expect(eventsHandler.spec.cooldownMinutes).toBe(2)
+  expect(PROMPTS.events).toContain("pull request")
+  expect(PROMPTS.events).toContain("no_change")
 })

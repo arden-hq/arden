@@ -7,11 +7,7 @@ import {
   type ModelProvider,
   type ModelProviderRequest
 } from "@arden-hq/loop"
-import { DEFAULT_LIMIT_SETTINGS } from "@arden-hq/protocol/settings"
-import { Effect, Layer } from "effect"
 import { describe, expect, it } from "vitest"
-import { DATA_LOCATION, ServerConfig, type ServerConfigShape } from "../src/config/service.js"
-import { ALL_TOOLS_PROFILE } from "../src/tools/tool-profile.js"
 import { makeCompactionStep } from "../src/chat/loop-runner.js"
 import {
   LOOP_COMPACTION_RESULT,
@@ -23,24 +19,7 @@ import {
   handoffContent,
   summarizeContext
 } from "../src/context/planner.js"
-import {
-  ContextCompaction,
-  IdleCompactionQueue,
-  type IdleCompactionDecision,
-  type IdleCompactionRequest
-} from "../src/context/service.js"
-import { ModelCatalog } from "../src/models/catalog.js"
-import type { ModelHost } from "../src/models/host.js"
-import type { PlanLimitsSource } from "../src/models/plan-limits.js"
-import { ModelProviderService } from "../src/models/provider.js"
-import { ContextCompactionStore } from "../src/persistence/compaction/store.js"
-import { ChatEventStore } from "../src/persistence/events/store.js"
-import { makeSettingsRuntime } from "../src/persistence/models/settings.js"
-import { ModelStore } from "../src/persistence/models/store.js"
-import { LimitSettingsStore } from "../src/persistence/settings/store.js"
-import { UsageStore } from "../src/persistence/usage/store.js"
 import { PROMPTS } from "../src/prompts/catalog.js"
-import { Diagnostics } from "../src/runtime/diagnostics.js"
 import { partialService } from "./kit.js"
 
 type ScriptedReply =
@@ -94,141 +73,6 @@ const makeCachedRequest = (model: string): ModelProviderRequest => ({
   renderInteraction: () => ""
 })
 
-const makeIdleRequest = (
-  provider: ModelProvider,
-  model: string,
-  sessionId = "session-1",
-  tokens: { readonly prompt?: number; readonly cacheRead?: number } = {}
-): IdleCompactionRequest => ({
-  sessionId,
-  provider,
-  startedAt: Date.now(),
-  request: makeCachedRequest(model),
-  response: {
-    _tag: "Completed",
-    message: {
-      role: ROLE.assistant,
-      content: "Final reply",
-      tool_calls: null,
-      reasoning_content: null
-    },
-    finish_reason: "stop",
-    usage: {
-      prompt_tokens: tokens.prompt ?? 10_000,
-      cache_read_tokens: tokens.cacheRead ?? 60_000,
-      completion_tokens: 200
-    },
-    model
-  }
-})
-
-const testHost = (modelId: string, hardLimit = 128_000): ModelHost => ({
-  models: [
-    {
-      id: modelId,
-      name: modelId,
-      provider: { id: "p", name: "P" },
-      reasoningEfforts: ["low", "medium", "high"],
-      context: { hardLimit, compactionTrigger: Math.floor(hardLimit * 0.78) }
-    }
-  ],
-  defaults: {
-    chatModelId: modelId,
-    reasoningEfforts: {},
-    roles: {
-      background: { modelId: null, reasoningEffort: null },
-      helper: { modelId: null, reasoningEffort: null }
-    }
-  }
-})
-
-const testConfig: ServerConfigShape = {
-  hostname: "127.0.0.1",
-  port: 0,
-  version: "test",
-  idleCompactionAfterMs: 60_000,
-  contextVmMode: "epoch",
-  data: { kind: DATA_LOCATION.ephemeral, managedOutputRoot: "/tmp" },
-  sharedSkillRoots: [],
-  commandSandbox: true,
-  maxRunSteps: 20,
-  memory: false,
-  userFacing: true,
-  toolProfile: ALL_TOOLS_PROFILE
-}
-
-const dummyPlanLimits: PlanLimitsSource = {
-  latest: () => ({
-    observedAt: Date.now(),
-    windows: [{ id: "5h", label: "5h", usedPercent: 10, resetsAt: Date.now() + 3_600_000 }]
-  }),
-  refresh: async () => ({
-    observedAt: Date.now(),
-    windows: [{ id: "5h", label: "5h", usedPercent: 10, resetsAt: Date.now() + 3_600_000 }]
-  })
-}
-
-const makeIdleLayer = (options: {
-  readonly provider: ModelProvider
-  readonly modelId: string
-  readonly hardLimit?: number | undefined
-  readonly planLimits?: PlanLimitsSource | undefined
-  readonly planMeters: (modelId: string) => boolean
-  readonly onDiagnostic: (event: unknown) => void
-}) =>
-  ContextCompaction.layer.pipe(
-    Layer.provide(Layer.succeed(ServerConfig, testConfig)),
-    Layer.provide(
-      Layer.succeed(
-        Diagnostics,
-        partialService<Diagnostics["Service"]>("Diagnostics", {
-          operational: (event) =>
-            Effect.sync(() => {
-              options.onDiagnostic(event)
-            })
-        })
-      )
-    ),
-    Layer.provide(
-      ModelProviderService.layer({
-        provider: options.provider,
-        ...(options.planLimits === undefined ? {} : { planLimits: options.planLimits }),
-        planMeters: options.planMeters
-      })
-    ),
-    Layer.provide(
-      Layer.succeed(
-        ContextCompactionStore,
-        partialService<ContextCompactionStore["Service"]>("ContextCompactionStore", {})
-      )
-    ),
-    Layer.provide(
-      Layer.succeed(ModelStore, partialService<ModelStore["Service"]>("ModelStore", {}))
-    ),
-    Layer.provide(
-      Layer.succeed(
-        ModelCatalog,
-        partialService<ModelCatalog["Service"]>("ModelCatalog", {
-          installed: () => makeSettingsRuntime(testHost(options.modelId, options.hardLimit))
-        })
-      )
-    ),
-    Layer.provide(
-      Layer.succeed(
-        LimitSettingsStore,
-        partialService<LimitSettingsStore["Service"]>("LimitSettingsStore", {
-          settings: () => Effect.succeed(DEFAULT_LIMIT_SETTINGS)
-        })
-      )
-    ),
-    Layer.provide(
-      Layer.succeed(ChatEventStore, partialService<ChatEventStore["Service"]>("ChatEventStore", {}))
-    ),
-    Layer.provide(
-      Layer.succeed(UsageStore, partialService<UsageStore["Service"]>("UsageStore", {}))
-    )
-  )
-
 const dummyRunnerInput = (signal = new AbortController().signal): ChatRunnerInput =>
   partialService<ChatRunnerInput>("ChatRunnerInput", {
     sessionId: "s-1",
@@ -253,7 +97,7 @@ const dummyCanonicalContext = (
   ...(options.contextOverflow === true ? { contextOverflow: true as const } : {})
 })
 
-describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable middleware", () => {
+describe("I-06 compaction fixes: summarizer and retryable middleware", () => {
   it("fits ASCII and multibyte UTF-8 source text within the byte budget", async () => {
     const ascii = recordingProvider(["Concise handoff."])
     await summarizeContext({
@@ -446,100 +290,6 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
       })
     ).toBe("Complete low-effort fallback.")
     expect(highModel.requests.map((r) => r.reasoningEffort)).toEqual(["high", "low"])
-  })
-
-  it("allows any model by default in IdleCompactionQueue and respects isModelEligible", () => {
-    const decisions: Array<IdleCompactionDecision> = []
-    const { provider } = recordingProvider(["ok"])
-    const defaultQueue = new IdleCompactionQueue({
-      delayMs: 60_000,
-      report: (decision) => decisions.push(decision)
-    })
-    defaultQueue.remember(makeIdleRequest(provider, "anthropic/claude-opus-4-6", "s-any"))
-    expect(decisions.at(-1)).toMatchObject({ sessionId: "s-any", decision: "queued" })
-
-    const filteredQueue = new IdleCompactionQueue({
-      delayMs: 60_000,
-      isModelEligible: (modelId) => modelId === "anthropic/claude-sonnet-4-6",
-      report: (decision) => decisions.push(decision)
-    })
-    filteredQueue.remember(makeIdleRequest(provider, "openai/gpt-5", "s-rejected"))
-    expect(decisions.at(-1)).toMatchObject({
-      sessionId: "s-rejected",
-      decision: "skipped",
-      reason: "model is not idle-capable"
-    })
-    filteredQueue.remember(makeIdleRequest(provider, "anthropic/claude-sonnet-4-6", "s-ok"))
-    expect(decisions.at(-1)).toMatchObject({ sessionId: "s-ok", decision: "queued" })
-  })
-
-  it("allows installed models with or without planLimits and enforces the 40% window guard", async () => {
-    const { provider } = recordingProvider(["ok"])
-    const decisions: Array<Record<string, unknown>> = []
-    const record = (event: unknown) => {
-      if (typeof event === "object" && event !== null)
-        decisions.push(event as Record<string, unknown>)
-    }
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const service = yield* ContextCompaction
-        service.rememberRequest(makeIdleRequest(provider, "anthropic/claude-sonnet-4-6", "s-plan"))
-        service.rememberRequest(makeIdleRequest(provider, "uninstalled-model", "s-unknown"))
-        yield* Effect.yieldNow
-      }).pipe(
-        Effect.provide(
-          makeIdleLayer({
-            provider,
-            modelId: "anthropic/claude-sonnet-4-6",
-            hardLimit: 128_000,
-            planLimits: dummyPlanLimits,
-            planMeters: (m) => m === "anthropic/claude-sonnet-4-6",
-            onDiagnostic: record
-          })
-        )
-      )
-    )
-    expect(decisions.find((d) => d.sessionId === "s-plan")).toMatchObject({ decision: "queued" })
-    expect(decisions.find((d) => d.sessionId === "s-unknown")).toMatchObject({
-      decision: "skipped",
-      reason: "model is not idle-capable"
-    })
-
-    decisions.length = 0
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const service = yield* ContextCompaction
-        service.rememberRequest(
-          makeIdleRequest(provider, "gemini-4-neon", "s-under", {
-            prompt: 20_000,
-            cacheRead: 160_000
-          })
-        )
-        service.rememberRequest(
-          makeIdleRequest(provider, "gemini-4-neon", "s-over", {
-            prompt: 20_000,
-            cacheRead: 200_000
-          })
-        )
-        yield* Effect.yieldNow
-      }).pipe(
-        Effect.provide(
-          makeIdleLayer({
-            provider,
-            modelId: "gemini-4-neon",
-            hardLimit: 1_000_000,
-            planLimits: undefined,
-            planMeters: () => false,
-            onDiagnostic: record
-          })
-        )
-      )
-    )
-    expect(decisions.find((d) => d.sessionId === "s-under")).toMatchObject({
-      decision: "skipped",
-      reason: "below idle compaction threshold"
-    })
-    expect(decisions.find((d) => d.sessionId === "s-over")).toMatchObject({ decision: "queued" })
   })
 
   const makeStepHarness = (nextReply: () => LoopChatCompactionResult) => {

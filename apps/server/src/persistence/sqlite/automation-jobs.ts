@@ -23,12 +23,7 @@ import { AUTOMATION_JOB_PROMPT, type AutomationJobPrompt } from "../automations/
 import type { AutomationQueue } from "../automations/queue.js"
 import { JOB_SUBJECT_KIND } from "../space-job-id.js"
 import { activeRunStatusList } from "./status-sets.js"
-import {
-  batchAtClaim,
-  heldBehindProducer,
-  jobPrefilter,
-  withEventText
-} from "./automation-event-batch.js"
+import { batchAtClaim, heldBehindProducer, withEventText } from "./automation-event-batch.js"
 import {
   automationStorage,
   boundAttemptJson,
@@ -538,7 +533,6 @@ const makeAutomationJobClaim = ({
                 occurrence: candidate.source,
                 ...(context.scheduled_for === null ? {} : { scheduledFor: context.scheduled_for }),
                 triggeringChange: context.triggering_change ?? null,
-                prefilter: jobPrefilter(context, input.now),
                 ...jobHandler(handler, context)
               },
               leasedAt: Date.parse(stamp),
@@ -686,7 +680,6 @@ export const makeAutomationJobs = (deps: SettlementDeps): AutomationQueue["Servi
               occurrence: row.source,
               ...(context.scheduled_for === null ? {} : { scheduledFor: context.scheduled_for }),
               triggeringChange: context.triggering_change ?? null,
-              prefilter: jobPrefilter(context, Date.parse(row.claimed_at)),
               ...(yield* readJobHandler(work.handler, context, "renew", row.task_id))
             },
             leasedAt: Date.parse(row.claimed_at),

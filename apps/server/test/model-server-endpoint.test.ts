@@ -132,7 +132,6 @@ const started = async (options: Partial<ServerOptions>, directory?: string) => {
     databasePath: join(folder, "arden.db"),
     sharedSkillRoots: [],
     memory: false,
-    idleCompactionAfterMs: 0,
     onModelListChange: () => {
       changes += 1
     },

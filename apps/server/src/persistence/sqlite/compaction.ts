@@ -14,7 +14,6 @@ import {
 import { restoreCollapseAnchors } from "../context-vm/model.js"
 import { ActiveContextError, loadActiveContext, replaceActiveContext } from "./session-rows.js"
 import {
-  CONTEXT_COMPACTION_PURPOSE,
   type ContextCompactionCommitInput,
   type ContextCompactionOperation,
   type ContextCompactionSnapshotInput,
@@ -22,9 +21,8 @@ import {
   ContextCompactionStoreError
 } from "../compaction/store.js"
 import { STORE_REASON } from "../errors.js"
-import { activeRunStatusList, openPendingApprovalSql } from "./status-sets.js"
+import { activeRunStatusList } from "./status-sets.js"
 import { appendSessionTurn, currentSessionTurnId, makeOwnerWordsIn } from "./turns.js"
-import { chatArrivalWaitingSql } from "./chat-queue.js"
 import { decodeJson, decodeWith, encodeJson } from "./json.js"
 import {
   messageAuthor,
@@ -33,11 +31,8 @@ import {
   type TranscriptMessageDraft,
   TranscriptMessageDraftSchema
 } from "../transcript/model.js"
-import { sessionBlockingWorkPredicate } from "./session-archive.js"
-import { taskUnfinishedSql } from "./task-status-sql.js"
 import { type ChatSummary, SummaryStore, SummaryStoreError } from "../summaries/store.js"
 import { JsonObjectSchema } from "../json.js"
-import { userChatSql } from "./chat-ownership.js"
 
 interface ChatSummaryRow {
   readonly session_id: string
@@ -198,32 +193,6 @@ const load = Effect.fn("SqliteContextCompactionStore.load")(function* (
   input: ContextCompactionSnapshotInput,
   operation: ContextCompactionOperation
 ) {
-  if (input.purpose === CONTEXT_COMPACTION_PURPOSE.idle) {
-    if (input.runId !== undefined)
-      return yield* error(operation, "invalid", "Idle compaction cannot own a run", input)
-    const eligible = yield* sql<{ readonly eligible: number }>`
-      SELECT 1 AS eligible FROM sessions AS s
-      WHERE s.session_id = ${input.sessionId} AND s.archived_at IS NULL
-        AND ${userChatSql("s")}
-        AND NOT (${sessionBlockingWorkPredicate(sql)})
-        AND NOT EXISTS (SELECT 1 FROM session_queued_messages WHERE session_id = s.session_id)
-        AND NOT EXISTS (SELECT 1 FROM pending_approvals WHERE session_id = s.session_id AND ${openPendingApprovalSql()})
-        AND NOT EXISTS (SELECT 1 FROM space_tasks WHERE home_session_id = s.session_id AND runs_in = 'chat' AND ${taskUnfinishedSql()})
-        AND NOT ${chatArrivalWaitingSql(sql, sql`s.session_id`)}
-        AND NOT EXISTS (SELECT 1 FROM sessions AS child JOIN chat_runs AS run ON run.session_id = child.session_id
-          WHERE child.parent_session_id = s.session_id AND run.status IN ${activeRunStatusList})
-      LIMIT 1`.pipe(
-      Effect.mapError(mapStorage(operation, "Could not inspect idle compaction admission", input))
-    )
-    if (eligible.length === 0) {
-      return yield* error(
-        operation,
-        "conflict",
-        "Idle compaction requires a personal chat without pending work",
-        input
-      )
-    }
-  }
   const rows = yield* sql<SessionRow>`
     SELECT session_id, public_ref, metadata, chat_model,
            (SELECT public_ref FROM sessions AS source
@@ -344,13 +313,11 @@ const selectTail = Effect.fn("SqliteContextCompactionStore.selectTail")(function
 })
 
 const snapshotInputSchema = Schema.Struct({
-  purpose: Schema.optionalKey(Schema.Literal(CONTEXT_COMPACTION_PURPOSE.idle)),
   sessionId: Schema.NonEmptyString,
   runId: Schema.optionalKey(Schema.NonEmptyString)
 })
 
 const commitInputSchema = Schema.Struct({
-  purpose: Schema.optionalKey(Schema.Literal(CONTEXT_COMPACTION_PURPOSE.idle)),
   sessionId: Schema.NonEmptyString,
   runId: Schema.optionalKey(Schema.NonEmptyString),
   expectedContextGeneration: Schema.Natural,
@@ -360,13 +327,8 @@ const commitInputSchema = Schema.Struct({
 
 export const makeContextCompactionStore = ({
   writer,
-  reader,
-  sessionEvents,
-  chatEvents
-}: Pick<
-  PersistenceDeps,
-  "writer" | "reader" | "sessionEvents" | "chatEvents"
->): ContextCompactionStore["Service"] => {
+  reader
+}: Pick<PersistenceDeps, "writer" | "reader">): ContextCompactionStore["Service"] => {
   const sql = writer.sql
   return ContextCompactionStore.of({
     snapshot: Effect.fn("SqliteContextCompactionStore.snapshot")(function* (
@@ -557,8 +519,7 @@ export const makeContextCompactionStore = ({
               UPDATE sessions
               SET metadata = ${metadataJson},
                   context_generation = context_generation + 1,
-                  last_activity = CASE WHEN ${valid.purpose === CONTEXT_COMPACTION_PURPOSE.idle ? 1 : 0} = 1
-                    THEN last_activity ELSE ${timestamp} END
+                  last_activity = ${timestamp}
               WHERE session_id = ${valid.sessionId} AND archived_at IS NULL
                 AND context_generation = ${valid.expectedContextGeneration}
               RETURNING context_generation`
@@ -577,13 +538,6 @@ export const makeContextCompactionStore = ({
               firstSequence: sequence,
               messages: [handoffEnvelope]
             })
-            if (valid.purpose === CONTEXT_COMPACTION_PURPOSE.idle) {
-              yield* sessionEvents.appendInTransaction("session_activity", valid.sessionId)
-              yield* chatEvents.appendInTransaction({
-                sessionId: valid.sessionId,
-                events: [{ event: { type: "transcript_changed" } }]
-              })
-            }
             return {
               sessionId: valid.sessionId,
               contextGeneration: nextGeneration,

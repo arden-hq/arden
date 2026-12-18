@@ -244,7 +244,6 @@ it(
         provider,
         sharedSkillRoots: [],
         memory: false,
-        idleCompactionAfterMs: 0,
         modelHost: {
           ...modelHost,
           models: [

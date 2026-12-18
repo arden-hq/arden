@@ -170,7 +170,6 @@ async function main() {
     tools: ["exec_command"],
     memory: false,
     automations: false,
-    idleCompactionAfterMs: 0,
     skillRoots: [],
     commandSandbox: false,
     ...(shell ? { shell } : {}),

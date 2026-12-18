@@ -53,16 +53,36 @@ export const makeAutomationEventHandlers = ({
         const [row] = yield* writer.reader<{
           readonly task_id: string
           readonly context: string
-          readonly code: string
-          readonly revision: number
+          readonly code: string | null
+          readonly revision: number | null
         }>`SELECT queue.task_id, queue.context, handler.code, handler.revision
           FROM automation_event_queue AS queue
-          JOIN automation_event_handlers AS handler ON handler.task_id = queue.task_id
+          LEFT JOIN automation_event_handlers AS handler ON handler.task_id = queue.task_id
           WHERE queue.id = ${Number(lease.id)}`
-        if (row === undefined) return undefined
-        const batch = eventBatchOf(yield* decodeQueueContext(row, "event_handler"))
-        if (batch === undefined) return undefined
-        const events = batch.events.flatMap((event): ReadonlyArray<HandlerScreenEvent> =>
+        const batch =
+          row === undefined
+            ? undefined
+            : eventBatchOf(yield* decodeQueueContext(row, "event_handler"))
+        if (row === undefined || batch === undefined)
+          return yield* storeError(
+            "event_handler",
+            "invalid",
+            "Could not find the queued event batch",
+            row?.task_id
+          )
+        if (lease.failClosed && batch.unchecked !== undefined)
+          return yield* storeError(
+            "event_handler",
+            "invalid",
+            "Check-in cannot recover the conditions for an unchecked event batch",
+            row.task_id
+          )
+        const handler =
+          row.code === null || row.revision === null
+            ? undefined
+            : { code: row.code, revision: row.revision }
+        const candidates = lease.failClosed ? [...batch.events, ...batch.overflow] : batch.events
+        const events = candidates.flatMap((event): ReadonlyArray<HandlerScreenEvent> =>
           isAutomationEventType(event.event_type)
             ? [
                 {
@@ -70,18 +90,26 @@ export const makeAutomationEventHandlers = ({
                   eventType: event.event_type,
                   payload: { ...event.context, event_key: event.event_key },
                   prompt: renderEvent(event, lease.now),
-                  event: skippedEventOf(event.event_type, event.context)
+                  event: skippedEventOf(event.event_type, event.context),
+                  conditions: event.run_only_if
                 }
               ]
             : []
         )
+        const passThrough = candidates.flatMap((event) =>
+          isAutomationEventType(event.event_type) ? [] : [eventKeyOf(event)]
+        )
+        if (
+          handler === undefined &&
+          events.every((event) => event.conditions === undefined) &&
+          (!lease.failClosed || passThrough.length === 0)
+        )
+          return undefined
         return {
-          handler: { code: row.code, revision: row.revision },
+          handler,
           sessionId: lease.sessionId,
           events,
-          passThrough: batch.events.flatMap((event) =>
-            isAutomationEventType(event.event_type) ? [] : [eventKeyOf(event)]
-          )
+          passThrough
         }
       }).pipe(Effect.mapError(handlerFailure("Could not read the event wake for its handler")))
   })

@@ -62,7 +62,6 @@ export const makeAutomaticCompaction = ({
   events,
   diagnostics,
   inflight,
-  cancelIdle,
   summarize,
   commit
 }: {
@@ -71,7 +70,6 @@ export const makeAutomaticCompaction = ({
   readonly events: ChatEventStore["Service"]
   readonly diagnostics: DiagnosticsService
   readonly inflight: InFlightCompactions
-  readonly cancelIdle: (sessionId: string) => void
   readonly summarize: (
     snapshot: ContextCompactionSnapshot,
     plan: CompactionPlan,
@@ -265,7 +263,6 @@ export const makeAutomaticCompaction = ({
       blockingMs: now - startedAt
     }))
     if (input.signal.aborted) return yield* idle
-    cancelIdle(input.sessionId)
     const ready = inflight.current(input.sessionId)
     if (ready?.kind === "settled") {
       const swapped = yield* swapInFlight(

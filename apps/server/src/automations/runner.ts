@@ -588,7 +588,6 @@ export const withScreenedEvents = (
 ): ClaimedAutomationJobLease => {
   const payload = {
     ...job.payload,
-    prefilter: null,
     prompt: { ...job.payload.prompt, triggerContext: screened.triggerContext }
   }
   return {
