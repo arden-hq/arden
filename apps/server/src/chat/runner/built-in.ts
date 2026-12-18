@@ -1,5 +1,6 @@
 import { StopReason } from "@arden-hq/loop"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { Effect, Option } from "effect"
 import { join } from "node:path"
 
@@ -8,9 +9,9 @@ import { globalInstructionSnapshot, loadForRun } from "../../context/global-inst
 import { loadLocalInstructions } from "../../context/local-instructions.js"
 import {
   CONTEXT_COMPACTION_FAILURE,
-  ContextCompaction,
   type ContextCompactionError
-} from "../../context/service.js"
+} from "../../context/compaction-error.js"
+import { ContextCompaction } from "../../context/service.js"
 import {
   omittedSkills,
   SESSION_ORIGIN_SOURCE,
@@ -40,6 +41,8 @@ import { eventTextTools } from "../../persistence/automations/event-text.js"
 import type { AutomationId } from "../../persistence/automations/model.js"
 import { AutomationQueue } from "../../persistence/automations/queue.js"
 import { ChatWriteStore } from "../../persistence/chat/store.js"
+import { ContextVmStore } from "../../persistence/context-vm/store.js"
+import type { ContextVmMode } from "../../persistence/context-vm/model.js"
 import { ApprovalPolicyStore } from "../../persistence/permissions/approval-policy.js"
 import { PermissionRules } from "../../persistence/permissions/rules.js"
 import { MailStore } from "../../persistence/mail/store.js"
@@ -67,6 +70,7 @@ import { ServerToolRegistry } from "../../tools/registry.js"
 import { SPACE_CHAT_PRELOAD, SPECIAL_CHAT_PRELOAD } from "../../tools/tool-catalog.js"
 import { RULES_PAGE_PATH } from "../../wiki/code-owned-pages.js"
 import { Wiki } from "../../wiki/service.js"
+import { COMPACTION_MODE } from "../../context/inflight-compaction.js"
 import { makeLoopChatRunner } from "../loop-runner.js"
 import { LOOP_COMPACTION_RESULT, type LoopChatCompactionResult } from "../loop-runner-options.js"
 import type { StoredMessageDecodeError } from "../message-errors.js"
@@ -107,8 +111,10 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
   memoryEnabled = true,
   userFacing,
   workFolder,
-  clockFile
+  clockFile,
+  contextVmMode
 }: {
+  readonly contextVmMode: ContextVmMode
   readonly maxRunSteps: number
   readonly memoryEnabled?: boolean
   readonly userFacing: boolean
@@ -141,6 +147,7 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
   const rulesFile = join(dataRoot.wiki.workingRoot, RULES_PAGE_PATH)
   const registry = yield* ServerToolRegistry
   const compaction = yield* ContextCompaction
+  const contextVm = yield* ContextVmStore
   const catalog = yield* ModelCatalog
   const mail = Option.getOrUndefined(yield* Effect.serviceOption(MailStore))
   const automations = yield* AutomationCatalog
@@ -381,6 +388,29 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
               orphans
             })
           ),
+        contextVm: {
+          state: (sessionId) =>
+            runEffect(contextVm.state({ sessionId, defaultMode: contextVmMode })),
+          materialize: (input) =>
+            runEffect(
+              contextVm.materialize(input).pipe(
+                Effect.flatMap((result) =>
+                  result.kind === "unchanged"
+                    ? Effect.succeed(undefined)
+                    : toChatRunnerMessages(input.sessionId, result.messages)
+                ),
+                Effect.catchTag("ContextVmStoreError", (cause) =>
+                  cause.reason === "conflict"
+                    ? Effect.logDebug("Context VM rebuild deferred", cause).pipe(
+                        Effect.as(undefined)
+                      )
+                    : Effect.logWarning("Context VM rebuild failed", cause).pipe(
+                        Effect.as(undefined)
+                      )
+                )
+              )
+            )
+        },
         compact: (input) =>
           runEffect(
             compaction
@@ -390,14 +420,20 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
                 inputTokens: input.inputTokens,
                 overflow: input.overflow,
                 pendingCallIds: input.pendingCallIds,
+                requiredMessageIds: input.messages.flatMap((message) =>
+                  message.role !== ROLE.system && message.role !== ROLE.developer
+                    ? (message.message_id ?? [])
+                    : []
+                ),
+                cacheOptions: input.cacheOptions,
                 signal: input.signal
               })
               .pipe(
                 Effect.flatMap(
-                  (messages): Effect.Effect<LoopChatCompactionResult, StoredMessageDecodeError> =>
-                    messages === null
+                  (result): Effect.Effect<LoopChatCompactionResult, StoredMessageDecodeError> =>
+                    result.mode === COMPACTION_MODE.idle
                       ? Effect.succeed({ kind: LOOP_COMPACTION_RESULT.unchanged })
-                      : toChatRunnerMessages(input.sessionId, messages).pipe(
+                      : toChatRunnerMessages(input.sessionId, result.messages).pipe(
                           Effect.map((replacement) => ({
                             kind: LOOP_COMPACTION_RESULT.replacement,
                             messages: replacement
@@ -410,7 +446,8 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
                     if (input.signal.aborted) return Effect.fail(cause)
                     if (
                       cause.reason === CONTEXT_COMPACTION_FAILURE.conflict ||
-                      cause.reason === CONTEXT_COMPACTION_FAILURE.notFound
+                      cause.reason === CONTEXT_COMPACTION_FAILURE.notFound ||
+                      cause.reason === CONTEXT_COMPACTION_FAILURE.invalid
                     )
                       return Effect.succeed({ kind: LOOP_COMPACTION_RESULT.unchanged })
                     if (cause.reason === CONTEXT_COMPACTION_FAILURE.unavailable) {
@@ -427,7 +464,8 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
                     return Effect.fail(cause)
                   }
                 )
-              )
+              ),
+            input.signal
           )
       })
     )

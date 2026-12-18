@@ -36,7 +36,7 @@ import { STRUCTURED_OUTPUT_DIALECTS } from "./structured-output.js"
 const RUN_MODEL_USAGE = { run: "run" } as const
 const STRUCTURED_ROLE = { helper: "helper", background: "background" } as const
 
-export interface RunModelUsage {
+interface RunModelUsage {
   readonly kind: typeof RUN_MODEL_USAGE.run
   readonly run: NonNullable<ServerToolRun["modelUsage"]>
 }

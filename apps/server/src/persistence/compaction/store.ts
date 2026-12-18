@@ -32,6 +32,8 @@ export interface ContextCompactionSnapshot {
   } | null
   readonly messages: ReadonlyArray<StoredMessageEnvelope>
   readonly ownerWords: ReadonlySet<string>
+  readonly activeMessageIds: ReadonlyArray<string>
+  readonly contextVmVersion: string
   readonly contextVersion: string
   readonly metadata: JsonObject
   readonly contextGeneration: number

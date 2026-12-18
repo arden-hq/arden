@@ -21,9 +21,9 @@ import {
   messagesTextBytes,
   planCompaction
 } from "../src/context/planner.js"
+import { CONTEXT_COMPACTION_FAILURE } from "../src/context/compaction-error.js"
 import {
   ContextCompaction,
-  CONTEXT_COMPACTION_FAILURE,
   makeIdleCompactor,
   type IdleCompactionCandidate,
   type IdleCompactionDecision
@@ -104,6 +104,7 @@ const testConfig: ServerConfigShape = {
   port: 0,
   version: "test",
   idleCompactionAfterMs: 60_000,
+  contextVmMode: "epoch",
   data: { kind: DATA_LOCATION.ephemeral, managedOutputRoot: "/tmp" },
   sharedSkillRoots: [],
   commandSandbox: true,
@@ -136,6 +137,8 @@ const makeSnapshot = (
   runId: runAssignment === null ? null : "run-1",
   runAssignment,
   contextGeneration: 1,
+  activeMessageIds: messages.map((message) => message.message_id),
+  contextVmVersion: "",
   contextVersion: "1:1:1:1",
   messages,
   ownerWords: new Set(ownerIds),

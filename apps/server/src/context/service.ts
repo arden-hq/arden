@@ -10,7 +10,7 @@ import {
 } from "@arden-hq/loop"
 import { CONTEXT_COMPACTION_STATUS } from "@arden-hq/protocol/context"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { Clock, Context, DateTime, Effect, Exit, Layer, Schema } from "effect"
+import { Clock, Context, DateTime, Effect, Exit, Layer } from "effect"
 import { randomUUID } from "node:crypto"
 import { ServerConfig } from "../config/service.js"
 import { meteredModelCall } from "../models/call-usage.js"
@@ -25,12 +25,11 @@ import { ModelProviderService } from "../models/provider.js"
 import { compactionMinimumWarmOutput } from "../models/side-call.js"
 import {
   ContextCompactionStore,
-  type ContextCompactionSnapshot,
-  type ContextCompactionStoreError
+  type ContextCompactionSnapshot
 } from "../persistence/compaction/store.js"
 import { STORE_REASON } from "../persistence/errors.js"
-import { ChatEventStore, type ChatEventStoreError } from "../persistence/events/store.js"
-import { ModelStore, type ModelStoreError } from "../persistence/models/store.js"
+import { ChatEventStore } from "../persistence/events/store.js"
+import { ModelStore } from "../persistence/models/store.js"
 import { LimitSettingsStore } from "../persistence/settings/store.js"
 import {
   COMPACTION_KIND,
@@ -41,12 +40,23 @@ import { UsageStore } from "../persistence/usage/store.js"
 import { currentMillis } from "../runtime/clock.js"
 import { Diagnostics } from "../runtime/diagnostics.js"
 import { operationalCauseText } from "../runtime/operational-events.js"
+import { InFlightCompactions } from "./inflight-compaction.js"
+import {
+  makeAutomaticCompaction,
+  type AutomaticCompactionInput,
+  type AutomaticCompactionResult
+} from "./automatic-compaction.js"
+import {
+  compactionError,
+  mapCompactionError,
+  type CompactionOperation,
+  type ContextCompactionError
+} from "./compaction-error.js"
 import {
   COMPACTION_KEEP_RATIO,
   compactionPromptHeadroom,
   compactionTargetTokens,
   defaultCompactionSummaryTargetTokens,
-  estimateHistoryTokens,
   handoffContent,
   messagesTextBytes,
   messageTextBytes,
@@ -54,73 +64,6 @@ import {
   summarizeContext,
   type CompactionPlan
 } from "./planner.js"
-
-export const CONTEXT_COMPACTION_FAILURE = {
-  invalid: "invalid",
-  notFound: "not_found",
-  conflict: "conflict",
-  unavailable: "unavailable",
-  provider: "provider",
-  storage: "storage"
-} as const
-
-type CompactionOperation = "manual" | "automatic" | "idle"
-
-export class ContextCompactionError extends Schema.TaggedError<ContextCompactionError>()(
-  "ContextCompactionError",
-  {
-    operation: Schema.Literals(["manual", "automatic", "idle"]),
-    reason: Schema.Literals(Object.values(CONTEXT_COMPACTION_FAILURE)),
-    message: Schema.String,
-    sessionId: Schema.optionalKey(Schema.NonEmptyString),
-    runId: Schema.optionalKey(Schema.NonEmptyString),
-    cause: Schema.optionalKey(Schema.Defect())
-  }
-) {}
-
-const compactionError = (
-  operation: CompactionOperation,
-  reason: ContextCompactionError["reason"],
-  message: string,
-  input?: { readonly sessionId?: string; readonly runId?: string; readonly cause?: unknown }
-): ContextCompactionError =>
-  new ContextCompactionError({
-    operation,
-    reason,
-    message,
-    ...(input?.sessionId === undefined ? {} : { sessionId: input.sessionId }),
-    ...(input?.runId === undefined ? {} : { runId: input.runId }),
-    ...(input?.cause === undefined ? {} : { cause: input.cause })
-  })
-
-const mapCompactionError = (
-  operation: CompactionOperation,
-  sessionId: string | undefined,
-  runId: string | undefined,
-  cause: ContextCompactionStoreError | ModelStoreError | ChatEventStoreError
-): ContextCompactionError => {
-  let reason: ContextCompactionError["reason"] = "storage"
-  if (cause._tag === "ContextCompactionStoreError") {
-    reason = cause.reason === STORE_REASON.corrupt ? STORE_REASON.storage : cause.reason
-  } else if (cause._tag === "ModelStoreError") {
-    reason =
-      cause.reason === STORE_REASON.unavailable || cause.reason === STORE_REASON.storage
-        ? cause.reason
-        : STORE_REASON.invalid
-  }
-  return compactionError(operation, reason, cause.message, {
-    ...(cause._tag === "ContextCompactionStoreError"
-      ? {
-          ...(cause.sessionId === undefined ? {} : { sessionId: cause.sessionId }),
-          ...(cause.runId === undefined ? {} : { runId: cause.runId })
-        }
-      : {
-          ...(sessionId === undefined ? {} : { sessionId }),
-          ...(runId === undefined ? {} : { runId })
-        }),
-    cause
-  })
-}
 
 interface SummaryRequest {
   readonly sessionId: string
@@ -166,6 +109,7 @@ export type IdleCompactionDecision =
       readonly cause: string
     }
 
+const MAX_SUMMARY_REQUESTS = 8
 const MIN_IDLE_INPUT_TOKENS = 64_000
 const MAX_IDLE_INPUT_TOKENS = 200_000
 const MIN_IDLE_WINDOW_SHARE = 0.4
@@ -245,7 +189,7 @@ class SummaryRequests {
       ...(inputTokens > 0 ? { inputTokens } : {})
     }
     this.requests.set(sessionId, saved)
-    if (this.requests.size > 8) {
+    if (this.requests.size > MAX_SUMMARY_REQUESTS) {
       const oldest = this.requests.keys().next()
       if (!oldest.done) this.requests.delete(oldest.value)
     }
@@ -259,6 +203,23 @@ class SummaryRequests {
     return {
       request,
       ...(saved?.inputTokens === undefined ? {} : { inputTokens: saved.inputTokens })
+    }
+  }
+
+  cacheOptions({
+    sessionId,
+    provider,
+    model
+  }: Pick<PrefixInput, "sessionId" | "provider" | "model">): Pick<
+    ModelProviderRequest,
+    "cacheTtl" | "cacheScope"
+  > {
+    const saved = this.requests.get(sessionId)
+    if (saved?.provider !== provider || saved.request.model !== model) return {}
+    const { cacheTtl, cacheScope } = saved.request
+    return {
+      ...(cacheTtl === undefined ? {} : { cacheTtl }),
+      ...(cacheScope === undefined ? {} : { cacheScope })
     }
   }
 
@@ -629,22 +590,6 @@ export type ManualCompactionResult =
       readonly messagesCompressed: number
     }
 
-export interface AutomaticCompactionInput {
-  readonly sessionId: string
-  readonly runId: string
-  readonly inputTokens: number | null
-  readonly overflow: boolean
-  readonly pendingCallIds?: ReadonlySet<string>
-  readonly signal: AbortSignal
-}
-
-const storedInputTokens = (snapshot: {
-  readonly metadata: ContextCompactionSnapshot["metadata"]
-}): number | null => {
-  const value = snapshot.metadata.last_input_tokens
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null
-}
-
 const makeHandoff = Effect.fn("ContextCompaction.makeHandoff")(function* (
   snapshot: ContextCompactionSnapshot,
   plan: CompactionPlan,
@@ -663,7 +608,7 @@ const makeHandoff = Effect.fn("ContextCompaction.makeHandoff")(function* (
       ? {}
       : { parentCompactionId: plan.parentCompactionId }),
     reason,
-    messagesBefore: snapshot.messages.length,
+    messagesBefore: snapshot.activeMessageIds.length,
     messagesAfter: 1 + preservedTailIds.length,
     preservedTailIds
   }
@@ -713,13 +658,15 @@ export class ContextCompaction extends Context.Service<
     ) => Effect.Effect<ManualCompactionResult, ContextCompactionError>
     readonly automatic: (
       input: AutomaticCompactionInput
-    ) => Effect.Effect<ReadonlyArray<StoredMessageEnvelope> | null, ContextCompactionError>
+    ) => Effect.Effect<AutomaticCompactionResult, ContextCompactionError>
   }
 >()("@arden-hq/server/context/ContextCompaction") {
   static readonly layer = Layer.effect(
     ContextCompaction,
     Effect.gen(function* () {
       const requests = new SummaryRequests()
+      const inflight = new InFlightCompactions()
+      yield* Effect.addFinalizer(() => Effect.sync(() => inflight.close()))
       const config = yield* ServerConfig
       const diagnostics = yield* Diagnostics
       const context = yield* Effect.context<never>()
@@ -754,7 +701,8 @@ export class ContextCompaction extends Context.Service<
         operation: CompactionOperation,
         snapshot: ContextCompactionSnapshot,
         plan: CompactionPlan,
-        signal?: AbortSignal
+        signal?: AbortSignal,
+        cacheOptions?: AutomaticCompactionInput["cacheOptions"]
       ) {
         const route = modelProvider.current()
         if (route === undefined) {
@@ -813,7 +761,7 @@ export class ContextCompaction extends Context.Service<
           },
           (onResponse) =>
             Effect.tryPromise({
-              try: () =>
+              try: (fiberSignal) =>
                 summarizeContext({
                   provider: route.provider,
                   model: modelId,
@@ -827,8 +775,17 @@ export class ContextCompaction extends Context.Service<
                   summaryTargetTokens: defaultCompactionSummaryTargetTokens(budget.hard_limit),
                   outputCap: modelDefinition?.context.outputCap,
                   replacedBytes: messagesTextBytes(plan.source),
-                  ...(signal === undefined ? {} : { signal }),
+                  signal:
+                    signal === undefined ? fiberSignal : AbortSignal.any([signal, fiberSignal]),
                   onResponse,
+                  cacheOptions: {
+                    ...requests.cacheOptions({
+                      sessionId: snapshot.sessionId,
+                      provider: route.provider,
+                      model: modelId
+                    }),
+                    ...cacheOptions
+                  },
                   cachedRequest: cached?.request,
                   cachedInputTokens: cached?.inputTokens
                 }),
@@ -870,6 +827,7 @@ export class ContextCompaction extends Context.Service<
             Effect.mapError((cause) => mapCompactionError(operation, undefined, undefined, cause))
           )
         requests.forget(snapshot.sessionId)
+        inflight.discard(snapshot.sessionId)
         idleQueue.cancel(snapshot.sessionId, "context was compacted")
         return committed
       })
@@ -904,117 +862,16 @@ export class ContextCompaction extends Context.Service<
         } as const
       })
 
-      const automatic = Effect.fn("ContextCompaction.automatic")(function* (
-        input: AutomaticCompactionInput
-      ) {
-        idleQueue.cancel(input.sessionId, "run is compacting itself")
-        const measured = yield* store
-          .measure({ sessionId: input.sessionId, runId: input.runId })
-          .pipe(
-            Effect.mapError((cause) => mapCompactionError("automatic", undefined, undefined, cause))
-          )
-        const reported = input.inputTokens ?? storedInputTokens(measured)
-        const loaded =
-          reported === null
-            ? yield* store
-                .snapshot({ sessionId: input.sessionId, runId: input.runId })
-                .pipe(
-                  Effect.mapError((cause) =>
-                    mapCompactionError("automatic", undefined, undefined, cause)
-                  )
-                )
-            : null
-        const inputTokens =
-          reported ?? (loaded === null ? 0 : estimateHistoryTokens(loaded.messages))
-        const budget = yield* models
-          .contextBudget({
-            modelId: measured.modelId,
-            inputTokens,
-            messageCount: measured.messageCount
-          })
-          .pipe(
-            Effect.mapError((cause) =>
-              mapCompactionError("automatic", input.sessionId, undefined, cause)
-            )
-          )
-        if (!input.overflow && inputTokens < budget.compaction_trigger) return null
-        const snapshot =
-          loaded ??
-          (yield* store
-            .snapshot({ sessionId: input.sessionId, runId: input.runId })
-            .pipe(
-              Effect.mapError((cause) =>
-                mapCompactionError("automatic", undefined, undefined, cause)
-              )
-            ))
-        const plan = planCompaction(
-          snapshot.messages,
-          snapshot.ownerWords,
-          COMPACTION_KEEP_RATIO,
-          input.pendingCallIds
-        )
-        if (plan === null) return null
-        const compactionId = randomUUID()
-        const messagesBefore = snapshot.messages.length
-        yield* events
-          .append({
-            sessionId: input.sessionId,
-            events: [
-              {
-                event: {
-                  type: "compaction_started",
-                  run_id: input.runId,
-                  compaction_id: compactionId,
-                  messages_before: messagesBefore
-                },
-                runId: input.runId
-              }
-            ]
-          })
-          .pipe(
-            Effect.mapError((cause) =>
-              mapCompactionError("automatic", input.sessionId, input.runId, cause)
-            )
-          )
-
-        const compact = Effect.gen(function* () {
-          const summary = yield* summarize("automatic", snapshot, plan, input.signal)
-          return yield* commit("automatic", snapshot, plan, summary, compactionId)
-        })
-        const committed = yield* compact.pipe(
-          Effect.onExit((exit) => {
-            const succeeded = Exit.isSuccess(exit)
-            let outcome: "succeeded" | "failed" | "cancelled"
-            if (succeeded) outcome = "succeeded"
-            else if (input.signal.aborted) outcome = "cancelled"
-            else outcome = "failed"
-            return events
-              .append({
-                sessionId: input.sessionId,
-                events: [
-                  {
-                    event: {
-                      type: "compaction_finished",
-                      run_id: input.runId,
-                      compaction_id: compactionId,
-                      outcome,
-                      messages_before: messagesBefore,
-                      messages_after: succeeded ? exit.value.messagesAfter : messagesBefore
-                    },
-                    runId: input.runId,
-                    admission: "detached" as const
-                  }
-                ]
-              })
-              .pipe(
-                Effect.mapError((cause) =>
-                  mapCompactionError("automatic", input.sessionId, input.runId, cause)
-                ),
-                Effect.asVoid
-              )
-          })
-        )
-        return committed.messages
+      const automatic = makeAutomaticCompaction({
+        store,
+        models,
+        events,
+        diagnostics,
+        inflight,
+        cancelIdle: (sessionId) => idleQueue.cancel(sessionId, "run is compacting itself"),
+        summarize: (snapshot, plan, signal, cacheOptions) =>
+          summarize("automatic", snapshot, plan, signal, cacheOptions),
+        commit: (snapshot, plan, summary, id) => commit("automatic", snapshot, plan, summary, id)
       })
 
       const compactIdle = yield* makeIdleCompactor({

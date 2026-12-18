@@ -14,7 +14,7 @@ import {
 } from "./contract.js"
 import { isJsonObject } from "./nested-trace.js"
 
-export const MAX_BLOB_READ_CHARS = 512 * 1024
+const MAX_BLOB_READ_CHARS = 512 * 1024
 export const MAX_SCRIPT_BLOB_BYTES = 4 * 1024 * 1024
 const MAX_LOADED_BLOB_BYTES = 8 * 1024 * 1024
 const MAX_BLOB_LOADS = 64
@@ -73,7 +73,7 @@ const MIME: Record<BlobFormat, string> = {
   json: "application/json"
 }
 
-export const isBlobRef = (value: unknown): value is string =>
+const isBlobRef = (value: unknown): value is string =>
   typeof value === "string" && value.startsWith(MANAGED_PREFIX)
 
 export interface DeciderLedger {
@@ -87,6 +87,7 @@ export interface DeciderLedger {
 }
 
 export interface ScriptRlm {
+  readonly readBlob: (ref: string, signal: AbortSignal) => Promise<ScriptBlob>
   readonly blob: ScriptRlm["decide"]
   readonly deliver: ScriptRlm["decide"]
   readonly decide: (
@@ -395,6 +396,7 @@ export const makeScriptRlm = (options: {
   }
 
   return {
+    readBlob: async (ref, signal) => (await load(ref, signal)).blob,
     blob,
     deliver,
     decide,
@@ -409,7 +411,7 @@ export const makeScriptRlm = (options: {
   }
 }
 
-const settle = async (run: () => Promise<Schema.Json>): Promise<Schema.Json> => {
+export const settle = async (run: () => Promise<Schema.Json>): Promise<Schema.Json> => {
   try {
     return { kind: "script_rlm_result", status: "succeeded", value: await run() }
   } catch (cause) {
@@ -454,7 +456,11 @@ const lineSlice = (text: string, from: number, count: number): ReadonlyArray<str
   return lines
 }
 
-const wholeNumber = (value: Schema.Json | undefined, label: string, fallback: number): number => {
+export const wholeNumber = (
+  value: Schema.Json | undefined,
+  label: string,
+  fallback: number
+): number => {
   if (value === undefined || value === null) return fallback
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
     throw new TypeError(`${label} must be a whole number of 0 or more`)
@@ -501,13 +507,17 @@ const grepLines = (text: string, args: Readonly<Record<string, Schema.Json>>): S
   return matches
 }
 
-const requiredText = (value: Schema.Json | undefined, label: string, max: number): string => {
+export const requiredText = (
+  value: Schema.Json | undefined,
+  label: string,
+  max: number
+): string => {
   const text = optionalText(value, label, max)
   if (text === undefined) throw new TypeError(`${label} must not be empty`)
   return text
 }
 
-const optionalText = (
+export const optionalText = (
   value: Schema.Json | undefined,
   label: string,
   max: number

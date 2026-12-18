@@ -66,6 +66,7 @@ import { retireFocusChoices } from "./0238_retire_focus_choices.js"
 import { retireNov132026Backfills } from "./0239_retire_nov13_2026_backfills.js"
 import { detachCompiledRules } from "./0240_detach_compiled_rules.js"
 import { retireMessageAuthors } from "./0241_retire_message_authors.js"
+import { contextVm } from "./0242_context_vm.js"
 import { permissionRuleOrigins } from "./0235_permission_rule_origins.js"
 
 export const FOREIGN_KEY_CHECK = {
@@ -156,7 +157,8 @@ export const migrations: ReadonlyArray<Migration> = [
   retireFocusChoices,
   retireNov132026Backfills,
   detachCompiledRules,
-  retireMessageAuthors
+  retireMessageAuthors,
+  contextVm
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

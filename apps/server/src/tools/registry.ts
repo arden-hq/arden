@@ -76,6 +76,7 @@ import { canonicalSiteRuleTool } from "../execution/rules.js"
 import { approvalReviewAuthority } from "./approval-review-authority.js"
 import { makeApprovalReview } from "./approval-review.js"
 import { makeCodeModeHost } from "./code-mode-host.js"
+import { ContextVmStore } from "../persistence/context-vm/store.js"
 import { makeScriptRlmHost, stageSharedOutputs } from "./code-mode-rlm.js"
 import { draftToolOf, summaryOf, type ServerTool } from "./define.js"
 import { makePermissionOffers } from "./permission-offer.js"
@@ -171,6 +172,7 @@ export class ServerToolRegistry extends Context.Service<
       const outputs = yield* ManagedOutputs
       const procedureStore = yield* BrowserProcedureStore
       const config = yield* ServerConfig
+      const contextVm = yield* ContextVmStore
       const approvalPolicy = makeToolApprovalPolicy({ policy, rules })
       const scrub = yield* vaultResultScrub
       const builtins = yield* builtinTools
@@ -535,7 +537,22 @@ export class ServerToolRegistry extends Context.Service<
           },
           tool: codeMode.call,
           readOnly: readOnlyCodeMode,
-          rlm: makeScriptRlmHost({ run, outputs, structured, readOnly: readOnlyCodeMode }),
+          rlm: makeScriptRlmHost({
+            run,
+            outputs,
+            structured,
+            context: {
+              store: contextVm,
+              defaultMode: config.contextVmMode,
+              contextWindow: async () => {
+                const modelId = (await runEffect(runs.get(run.runId)))?.modelId
+                return modelId === undefined || modelId === null
+                  ? undefined
+                  : modelCatalog.installed().models.get(modelId)?.context.hardLimit
+              }
+            },
+            readOnly: readOnlyCodeMode
+          }),
           changesState: codeMode.changesState,
           describe: codeMode.describe,
           search: codeMode.search,

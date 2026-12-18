@@ -283,7 +283,8 @@ const composeServer = (
             memoryEnabled: config.memory,
             userFacing: config.userFacing,
             workFolder: config.workFolder,
-            clockFile: config.clockFile
+            clockFile: config.clockFile,
+            contextVmMode: config.contextVmMode
           })
         },
         boot

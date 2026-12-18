@@ -5,6 +5,13 @@ import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { SqlClient } from "effect/unstable/sql"
 
 import type { PersistenceDeps } from "./deps.js"
+import {
+  loadContextVmProjectionOps,
+  projectContextVm,
+  writeContextVmAnchors,
+  writeContextVmProjection
+} from "./context-vm.js"
+import { restoreCollapseAnchors } from "../context-vm/model.js"
 import { ActiveContextError, loadActiveContext, replaceActiveContext } from "./session-rows.js"
 import {
   CONTEXT_COMPACTION_PURPOSE,
@@ -130,12 +137,13 @@ interface ActiveRunRow {
   readonly context_mode: string | null
 }
 
-const contextVersion = (row: SessionRow): string =>
+const contextVersion = (row: SessionRow, contextVmVersion: string): string =>
   [
     row.context_generation,
     row.context_from_seq ?? "array",
     row.context_head_seq ?? "",
-    row.active_message_count
+    row.active_message_count,
+    contextVmVersion
   ].join(":")
 
 const error = (
@@ -299,6 +307,7 @@ const load = Effect.fn("SqliteContextCompactionStore.load")(function* (
 
 const selectTail = Effect.fn("SqliteContextCompactionStore.selectTail")(function* (
   current: ReadonlyArray<StoredMessageEnvelope>,
+  messagesBefore: number,
   handoff: TranscriptMessageDraft,
   operation: ContextCompactionOperation,
   sessionId: string,
@@ -316,7 +325,7 @@ const selectTail = Effect.fn("SqliteContextCompactionStore.selectTail")(function
   if (tail.length !== ids.length || tail.some((m, i) => m.message_id !== ids[i]))
     return yield* bad("Preserved compaction ids must be an exact active suffix")
   if (boundary === 0) return yield* bad("Compaction must replace a non-empty active prefix")
-  if (receipt.messagesBefore !== current.length || receipt.messagesAfter !== tail.length + 1)
+  if (receipt.messagesBefore !== messagesBefore || receipt.messagesAfter !== tail.length + 1)
     return yield* bad("Compaction receipt counts do not match its projection")
   if (receipt.messagesAfter >= receipt.messagesBefore)
     return yield* bad("Compaction must reduce the active message count")
@@ -368,7 +377,20 @@ export const makeContextCompactionStore = ({
         .snapshot(
           Effect.gen(function* () {
             const loaded = yield* load(reader, valid, "snapshot")
-            const messages = yield* loadMessages(reader, valid, "snapshot")
+            const active = yield* loadMessages(reader, valid, "snapshot")
+            const ops = yield* loadContextVmProjectionOps(
+              reader,
+              valid.sessionId,
+              loaded.row.context_generation,
+              active
+            )
+            const contextVmVersion = JSON.stringify(ops)
+            const messages = projectContextVm({
+              messages: active,
+              ops,
+              turnId: loaded.run?.turn_id ?? "",
+              createdAt: DateTime.formatIso(yield* DateTime.now)
+            }).messages
             const ownerWords = yield* makeOwnerWordsIn(reader)(
               valid.sessionId,
               messages.flatMap((m) => (m.role === ROLE.user ? [m.message_id] : []))
@@ -387,7 +409,9 @@ export const makeContextCompactionStore = ({
                   : null,
               messages,
               ownerWords,
-              contextVersion: contextVersion(loaded.row),
+              activeMessageIds: active.map((message) => message.message_id),
+              contextVmVersion,
+              contextVersion: contextVersion(loaded.row, contextVmVersion),
               metadata: loaded.metadata,
               contextGeneration: loaded.row.context_generation
             }
@@ -426,9 +450,16 @@ export const makeContextCompactionStore = ({
         .transact(
           Effect.gen(function* () {
             const loaded = yield* load(sql, valid, "commit")
+            const current = yield* loadMessages(sql, valid, "commit")
+            const ops = yield* loadContextVmProjectionOps(
+              sql,
+              valid.sessionId,
+              loaded.row.context_generation,
+              current
+            )
             if (
               loaded.row.context_generation !== valid.expectedContextGeneration ||
-              contextVersion(loaded.row) !== valid.expectedContextVersion
+              contextVersion(loaded.row, JSON.stringify(ops)) !== valid.expectedContextVersion
             ) {
               return yield* error(
                 "commit",
@@ -437,9 +468,24 @@ export const makeContextCompactionStore = ({
                 valid
               )
             }
-            const current = yield* loadMessages(sql, valid, "commit")
+            const handoffTurnId =
+              loaded.run?.turn_id ?? (yield* currentSessionTurnId(sql, valid.sessionId))
+            if (handoffTurnId === null || handoffTurnId.length === 0)
+              return yield* error(
+                "commit",
+                "corrupt",
+                "Compaction has no durable turn owner",
+                valid
+              )
+            const projection = projectContextVm({
+              messages: current,
+              ops,
+              turnId: handoffTurnId,
+              createdAt: valid.handoff.envelope.created_at
+            })
             const tail = yield* selectTail(
-              current,
+              projection.messages,
+              current.length,
               valid.handoff,
               "commit",
               valid.sessionId,
@@ -457,15 +503,9 @@ export const makeContextCompactionStore = ({
               WHERE session_id = ${valid.sessionId} AND message_id = ${valid.handoff.messageId} LIMIT 1`
             if (existing.length > 0)
               return yield* error("commit", "conflict", "Session handoff id already exists", valid)
-            const handoffTurnId =
-              loaded.run?.turn_id ?? (yield* currentSessionTurnId(sql, valid.sessionId))
-            if (handoffTurnId === null || handoffTurnId.length === 0)
-              return yield* error(
-                "commit",
-                "corrupt",
-                "Compaction has no durable turn owner",
-                valid
-              )
+            yield* writeContextVmProjection(sql, valid.sessionId, projection, handoffTurnId)
+            const { kept, reanchored } = restoreCollapseAnchors(projection.messages, tail)
+            yield* writeContextVmAnchors(sql, valid.sessionId, reanchored)
             const handoffEnvelope = { ...valid.handoff.envelope, turn_id: handoffTurnId }
             const messageJson = yield* encodeJson(
               StoredMessageEnvelopeSchema,
@@ -500,7 +540,7 @@ export const makeContextCompactionStore = ({
                 ${receipt.compactionId}, ${valid.sessionId}, ${sequence}, ${receipt.messagesBefore},
                 ${receipt.messagesAfter}, ${valid.handoff.envelope.created_at}
               )`
-            const messages = [valid.handoff.envelope, ...tail]
+            const messages = [handoffEnvelope, ...kept]
             yield* replaceActiveContext(sql, valid.sessionId, messages)
             const nextMetadata = { ...loaded.metadata }
             delete nextMetadata.last_input_tokens

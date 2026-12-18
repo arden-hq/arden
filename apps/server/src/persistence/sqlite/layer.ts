@@ -72,6 +72,8 @@ import { ModelCatalog, makeModelCatalog } from "../../models/catalog.js"
 import { ChatRules } from "../chat/rules.js"
 import { ContextCompactionStore } from "../compaction/store.js"
 import { makeContextCompactionStore, makeSummaryStore } from "./compaction.js"
+import { ContextVmStore } from "../context-vm/store.js"
+import { makeContextVmStore } from "./context-vm.js"
 import type { ModelHost, ModelHostSource } from "../../models/host.js"
 import { ReaderPositions } from "../reader-position.js"
 import { makeReaderPositions } from "./recorded-history.js"
@@ -246,6 +248,7 @@ const persistencePorts = (built: BuiltStores) => {
     Context.make(ModelStore, built.models),
     Context.make(ModelCatalog, catalog),
     Context.make(ContextCompactionStore, makeContextCompactionStore(deps)),
+    Context.make(ContextVmStore, makeContextVmStore(deps)),
     Context.make(ReaderPositions, makeReaderPositions(deps)),
     Context.make(MemoryCaptureStore, makeMemoryCaptureStore(deps)),
     Context.make(WikiReadStore, makeWikiReadStore(deps)),

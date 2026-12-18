@@ -148,6 +148,7 @@ const testConfig: ServerConfigShape = {
   port: 0,
   version: "test",
   idleCompactionAfterMs: 60_000,
+  contextVmMode: "epoch",
   data: { kind: DATA_LOCATION.ephemeral, managedOutputRoot: "/tmp" },
   sharedSkillRoots: [],
   commandSandbox: true,

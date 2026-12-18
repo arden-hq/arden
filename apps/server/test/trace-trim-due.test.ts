@@ -40,6 +40,15 @@ it("the hourly trim shrinks agent logs past the cutoff, archived too, and leaves
             metadata_json, assistant_message_id)
           VALUES (${`r-${id}`}, ${id}, 'running', ${at}, ${at},
             ${JSON.stringify({ turn_id: `t-${id}` })}, ${`am-${id}`})`
+        yield* sql`INSERT INTO session_context_vm (session_id, mode, updated_at)
+          VALUES (${id}, 'epoch', ${at})`
+        yield* sql`INSERT INTO session_context_pins (
+          session_id, pin_id, ref, offset_chars, limit_chars, content, approx_tokens, pinned_at_generation, created_at
+        ) VALUES (${id}, 'pin', 'ref', 0, 5, 'trace', 2, 0, ${at})`
+        yield* sql`INSERT INTO session_context_tombstones (session_id, block_id, created_at_generation, created_at)
+          VALUES (${id}, 'block', 0, ${at})`
+        yield* sql`INSERT INTO session_context_collapses (session_id, collapse_id, block_ids_json, summary, created_at_generation, created_at)
+          VALUES (${id}, 'collapse', '["block"]', 'summary', 0, ${at})`
         yield* sql`UPDATE chat_runs SET status = 'cancelled', ended_at = ${at}
           WHERE run_id = ${`r-${id}`}`
         yield* sql`INSERT INTO tool_calls (run_id, session_id, tool_call_id, tool_name, arguments_json,
@@ -53,9 +62,20 @@ it("the hourly trim shrinks agent logs past the cutoff, archived too, and leaves
         SELECT session_id FROM session_messages ORDER BY session_id`
       const calls = yield* sql<{ readonly session_id: string }>`
         SELECT session_id FROM tool_calls WHERE session_id <> 'chat' ORDER BY session_id`
-      return { messages, calls }
+      const vm = yield* sql<{ readonly kind: string; readonly session_id: string }>`
+        SELECT 'mode' AS kind, session_id FROM session_context_vm
+        UNION ALL SELECT 'pin', session_id FROM session_context_pins
+        UNION ALL SELECT 'tombstone', session_id FROM session_context_tombstones
+        UNION ALL SELECT 'collapse', session_id FROM session_context_collapses
+        ORDER BY kind, session_id`
+      return { messages, calls, vm }
     })
   )
   expect(outcome.messages).toEqual([{ session_id: "mid" }, { session_id: "new" }])
   expect(outcome.calls).toEqual([{ session_id: "mid" }, { session_id: "new" }])
+  expect(outcome.vm).toEqual(
+    ["collapse", "mode", "pin", "tombstone"].flatMap((kind) =>
+      ["mid", "new"].map((session_id) => ({ kind, session_id }))
+    )
+  )
 })

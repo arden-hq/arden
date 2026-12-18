@@ -2,6 +2,7 @@ import type { ChatMessage, ToolCallRequest, ToolResult } from "@arden-hq/loop"
 import { Schema } from "effect"
 
 import type { AgentMode } from "../../sessions/agent-mode.js"
+import type { ContextVmMode } from "../../persistence/context-vm/model.js"
 import type { CallParent } from "../../persistence/tools/tool-roles.js"
 
 export const APPROVAL_CONTINUATION = { caller: "caller" } as const
@@ -46,7 +47,7 @@ export interface CodeModeHost {
 export type ScriptAgentMode = AgentMode
 
 export const BLOB_TRUST = { untrusted: "untrusted" } as const
-export type BlobTrust = (typeof BLOB_TRUST)[keyof typeof BLOB_TRUST]
+type BlobTrust = (typeof BLOB_TRUST)[keyof typeof BLOB_TRUST]
 
 export const BLOB_FORMAT = { text: "text", json: "json" } as const
 export type BlobFormat = (typeof BLOB_FORMAT)[keyof typeof BLOB_FORMAT]
@@ -70,7 +71,31 @@ export interface ScriptDecisionRequest {
   readonly signal: AbortSignal
 }
 
+export interface ScriptContextHost {
+  readonly list: (signal: AbortSignal) => Promise<Schema.Json>
+  readonly pin: (
+    request: {
+      readonly blob: ScriptBlob
+      readonly offset: number
+      readonly limit: number | undefined
+      readonly label: string | undefined
+    },
+    signal: AbortSignal
+  ) => Promise<Schema.Json>
+  readonly unpin: (target: string, signal: AbortSignal) => Promise<Schema.Json>
+  readonly collapse: (
+    request: {
+      readonly blockIds: ReadonlyArray<string>
+      readonly summary: string
+    },
+    signal: AbortSignal
+  ) => Promise<Schema.Json>
+  readonly flush: (signal: AbortSignal) => Promise<Schema.Json>
+  readonly setMode: (mode: ContextVmMode, signal: AbortSignal) => Promise<Schema.Json>
+}
+
 export interface ScriptRlmHost {
+  readonly context: ScriptContextHost
   readonly blob: (ref: string) => Promise<ScriptBlob>
   readonly deliver: (input: {
     readonly text: string

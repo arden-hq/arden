@@ -5,6 +5,11 @@ import { join, resolve } from "node:path"
 import { Config, Context, Effect, Layer, Schema } from "effect"
 import { Option } from "effect"
 import { ALL_TOOLS_PROFILE, ToolProfileSchema, type ToolProfile } from "../tools/tool-profile.js"
+import {
+  CONTEXT_VM_MODE,
+  CONTEXT_VM_MODES,
+  type ContextVmMode
+} from "../persistence/context-vm/model.js"
 import type { ServerOptions } from "./options.js"
 
 const DEFAULT_HOSTNAME = "127.0.0.1"
@@ -32,6 +37,7 @@ export interface ServerConfigShape {
   readonly port: number
   readonly version: string
   readonly idleCompactionAfterMs: number
+  readonly contextVmMode: ContextVmMode
   readonly reactionWakeDelayMs: number
   readonly data: DataLocation
   readonly sharedSkillRoots: ReadonlyArray<string>
@@ -55,6 +61,7 @@ const ServerOptionsSchema = Schema.Struct({
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(65535))
   ),
   idleCompactionAfterMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  contextVmMode: Schema.optionalKey(Schema.Literals(CONTEXT_VM_MODES)),
   reactionWakeDelayMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   version: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
   databasePath: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
@@ -101,6 +108,7 @@ type ServerConfigInput = Pick<
   | "managedOutputRoot"
   | "sharedSkillRoots"
   | "idleCompactionAfterMs"
+  | "contextVmMode"
   | "reactionWakeDelayMs"
   | "commandSandbox"
   | "shell"
@@ -123,6 +131,7 @@ const fromOptions = Effect.fn("ServerConfig.fromOptions")(function* (
     port: parsed.port ?? DEFAULT_PORT,
     version: parsed.version ?? DEFAULT_VERSION,
     idleCompactionAfterMs: parsed.idleCompactionAfterMs ?? DEFAULT_IDLE_COMPACTION_AFTER_MS,
+    contextVmMode: parsed.contextVmMode ?? CONTEXT_VM_MODE.epoch,
     reactionWakeDelayMs: parsed.reactionWakeDelayMs ?? DEFAULT_REACTION_WAKE_DELAY_MS,
     data,
     sharedSkillRoots: (parsed.sharedSkillRoots ?? defaultSharedSkillRoots(data)).map((root) =>
@@ -148,6 +157,9 @@ const environmentConfig = Config.all({
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
     "ARDEN_IDLE_COMPACTION_AFTER_MS"
   ).pipe(Config.withDefault(DEFAULT_IDLE_COMPACTION_AFTER_MS)),
+  contextVmMode: Config.schema(Schema.Literals(CONTEXT_VM_MODES), "ARDEN_CONTEXT_VM_MODE").pipe(
+    Config.withDefault(CONTEXT_VM_MODE.epoch)
+  ),
   reactionWakeDelayMs: Config.schema(
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
     "ARDEN_REACTION_WAKE_DELAY_MS"

@@ -73,6 +73,13 @@ import {
 } from "./loop-runner-options.js"
 import { makeModelRequestMeter, responseUsage } from "./model-request-meter.js"
 import { isSystemEpochRecord, makeSystemEpoch } from "./system-epoch.js"
+import {
+  makeContextVmStep,
+  makeEpochSignal,
+  projectContextVmMessages,
+  withStableSystemPrefix
+} from "./context-vm-step.js"
+import { pinBudgetTokens } from "../context/context-vm.js"
 import { isInteractiveTurnTrigger } from "./run-driver-support.js"
 import type {
   ChatRunner,
@@ -191,22 +198,18 @@ const previousInputTokens = (context: CanonicalHistoryContext): number | null =>
   return tokenCount(usageInputTokens(usage))
 }
 
-const withStableSystemPrefix = (
-  current: ReadonlyArray<ChatMessage>,
-  replacement: ReadonlyArray<ChatMessage>
-): ReadonlyArray<ChatMessage> => {
-  const firstNonSystem = current.findIndex((message) => message.role !== ROLE.system)
-  const prefix = firstNonSystem < 0 ? current : current.slice(0, firstNonSystem)
-  return [...prefix, ...replacement.filter((message) => message.role !== ROLE.system)]
-}
-
+const CACHE_TTL_MS = {
+  [CACHE_TTL.short]: 5 * 60_000,
+  [CACHE_TTL.long]: 60 * 60_000
+} as const
 const PROACTIVE_BACKOFF_STEPS = [1, 2, 4] as const
 const MAX_CONSECUTIVE_OVERFLOW_FAILURES = 3
 
 export const makeCompactionStep = (
   compact: NonNullable<LoopChatRunnerOptions["compact"]>,
   input: ChatRunnerInput,
-  systemPrompt?: BoundSystemPrompt
+  systemPrompt?: BoundSystemPrompt,
+  onReplaced?: () => void
 ): CanonicalHistoryStep => {
   let consecutiveFailures = 0
   let skipProactiveSteps = 0
@@ -246,6 +249,7 @@ export const makeCompactionStep = (
         consecutiveFailures = 0
         skipProactiveSteps = 0
         consecutiveOverflowFailures = 0
+        onReplaced?.()
         const replacement = toLoopMessages(result.messages)
         const compacted =
           typeof systemPrompt === "function"
@@ -636,6 +640,11 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
       .filter((meta) => meta.hosted !== true || capabilities.hostedTools.includes(meta.name))
     const toolNames = new Set(availableTools.map((meta) => meta.name))
     const liveChat = input.interactiveChat === true
+    const cacheTtl = liveChat ? CACHE_TTL.long : config.config?.cacheTtl
+    const cacheOptions = {
+      cacheScope: input.treeRootSessionId,
+      ...(cacheTtl === undefined ? {} : { cacheTtl })
+    }
     const interactive =
       liveChat && input.automationId === null && input.outputSchema === null && output === undefined
     const epoch =
@@ -713,6 +722,10 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
     const observe = observeModelRequests(input.sessionId, config.onRequestComplete)
     const openSession = provider.openSession
     const compact = config.compact
+    const compactionLifetime = new AbortController()
+    const compactionSignal = AbortSignal.any([input.signal, compactionLifetime.signal])
+    const contextVm = config.contextVm
+    const vmEpoch = makeEpochSignal()
     const localTime = config.localTime
     const todoReminder = config.todoReminder
     const ownerWords = config.ownerWords
@@ -746,8 +759,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
         ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
         ...config.config,
         model: input.model,
-        cacheScope: input.treeRootSessionId,
-        ...(liveChat ? { cacheTtl: CACHE_TTL.long } : {}),
+        ...cacheOptions,
         ...(explicitMessaging ? { privateAssistantText: true } : {}),
         prepareCanonicalHistory: [
           async () => {
@@ -759,10 +771,24 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
             ? []
             : [
                 makeCompactionStep(
-                  (request) => meter.measure("compaction", () => compact(request)),
+                  (request) =>
+                    meter.measure("compaction", () =>
+                      compact({ ...request, signal: compactionSignal, cacheOptions })
+                    ),
                   input,
-                  epoch?.refreshPrompt ?? systemPrompt
+                  epoch?.refreshPrompt ?? systemPrompt,
+                  vmEpoch.mark
                 )
+              ]),
+          ...(contextVm === undefined
+            ? []
+            : [
+                makeContextVmStep({
+                  port: contextVm,
+                  input,
+                  epoch: vmEpoch,
+                  cacheTtlMs: CACHE_TTL_MS[cacheTtl ?? CACHE_TTL.short]
+                })
               ]),
           ...(epoch === undefined ? [] : [epoch.step]),
           ...(config.globalInstructions === undefined
@@ -812,6 +838,10 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
           ...(config.config?.prepareCanonicalHistory ?? [])
         ],
         projectModelRequest: [
+          (request) => ({
+            ...request,
+            messages: projectContextVmMessages(request.messages, pinBudgetTokens(window?.hardLimit))
+          }),
           ...(epoch === undefined ? [] : [epoch.projection]),
           (request) => ({ ...request, messages: hoistInitialStaticContext(request.messages) }),
           (request) => ({ ...request, messages: labelToolResults(request.messages) }),
@@ -981,6 +1011,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
         yield event
       }
     } finally {
+      compactionLifetime.abort()
       meter.endPreparation(false)
     }
   }

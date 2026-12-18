@@ -6,6 +6,7 @@ import { baseUrlIssue, SERVER_URL_ISSUE, WEB_PROTOCOL, type BaseUrlIssue } from 
 import { Schema } from "effect"
 import { readFile } from "node:fs/promises"
 import { isAbsolute } from "node:path"
+import { CONTEXT_VM_MODES } from "../persistence/context-vm/model.js"
 import {
   CHAT_COMPLETIONS_SERVER,
   CHAT_COMPLETIONS_SERVERS,
@@ -115,6 +116,7 @@ const SettingsSchema = Schema.Struct({
   shell: Schema.optionalKey(absolute),
   clockFile: Schema.optionalKey(absolute),
   idleCompactionAfterMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  contextVmMode: Schema.optionalKey(Schema.Literals(CONTEXT_VM_MODES)),
   reactionWakeDelayMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)))
 })
 

@@ -574,6 +574,7 @@ export const startConfigured = async <Server extends StartedServer>(
     ...(settings.reactionWakeDelayMs === undefined
       ? {}
       : { reactionWakeDelayMs: settings.reactionWakeDelayMs }),
+    ...(settings.contextVmMode === undefined ? {} : { contextVmMode: settings.contextVmMode }),
     ...models,
     localAccess: {
       host: LOCAL_ACCESS_HOST.configured,

@@ -19,6 +19,7 @@ export const SCRIPT_RPC_BUDGET = "__script_budget"
 export const SCRIPT_RPC_BLOB = "__script_blob"
 export const SCRIPT_RPC_DELIVER = "__script_deliver"
 export const SCRIPT_RPC_DECIDE = "__script_decide"
+export const SCRIPT_RPC_CONTEXT = "__script_context"
 
 export const CONTROL_RPCS: ReadonlySet<string> = new Set([
   SCRIPT_RPC_PHASE,
@@ -31,7 +32,8 @@ export const CONTROL_RPCS: ReadonlySet<string> = new Set([
   SCRIPT_RPC_BUDGET,
   SCRIPT_RPC_BLOB,
   SCRIPT_RPC_DELIVER,
-  SCRIPT_RPC_DECIDE
+  SCRIPT_RPC_DECIDE,
+  SCRIPT_RPC_CONTEXT
 ])
 
 export const buildScript = (
@@ -328,6 +330,17 @@ export const buildScript = (
       await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
       return __freeze(results);
     };
+    const __ctxCall = (op, payload) => __rlmCall("${SCRIPT_RPC_CONTEXT}", { op, ...payload }, "ctx." + op);
+    const ctx = Object.freeze({
+      list: () => __ctxCall("list", {}),
+      pin: (ref, options = {}) =>
+        __ctxCall("pin", { ref: String(ref), offset: options.offset, limit: options.limit, label: options.label === undefined ? undefined : String(options.label) }),
+      unpin: (target) => __ctxCall("unpin", { target: String(target) }),
+      collapse: (blockIds, summary) =>
+        __ctxCall("collapse", { blockIds: Array.isArray(blockIds) ? blockIds.map(String) : blockIds, summary: summary === undefined ? undefined : String(summary) }),
+      flush: () => __ctxCall("flush", {}),
+      setMode: (mode) => __ctxCall("mode", { mode: String(mode) })
+    });
     const scripts = Object.freeze({
       run: async (ref, callArgs = {}) => {
         if (typeof ref !== "string" || !ref.trim()) throw new TypeError("scripts.run expects a saved script slug (like 'job-radar' or 'job-radar@v2')");
@@ -359,7 +372,8 @@ export const buildScript = (
       blob,
       deliver,
       decider,
-      deciderBatch
+      deciderBatch,
+      ctx
     });
     try {
       const __userFn = new __AsyncFunction(${JSON.stringify('"use strict";\n')} + __userCode);
