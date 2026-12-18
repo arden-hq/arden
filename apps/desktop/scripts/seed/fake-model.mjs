@@ -67,10 +67,13 @@ function nextStep(origin, messages) {
   if (ask === SCENES[CURSOR_SCENE].message && results.length >= 3) return undefined;
   if (ask === SCENES.mail.message) {
     if (results.length === 0)
-      return toolCall("email_compose", {
-        to: "mira@example.org",
-        subject: "Agenda for Friday",
-        body: "Hi Mira,\n\nCould you take a look at the agenda on Friday? I’d love your thoughts before we share it with the team.\n\nThanks,\nSam"
+      return toolCall("run_action", {
+        action: "email_compose",
+        input: {
+          to: "mira@example.org",
+          subject: "Agenda for Friday",
+          body: "Hi Mira,\n\nCould you take a look at the agenda on Friday? I’d love your thoughts before we share it with the team.\n\nThanks,\nSam"
+        }
       });
     return undefined;
   }

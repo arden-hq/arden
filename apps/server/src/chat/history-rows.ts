@@ -61,7 +61,7 @@ import {
   QuestionAnswerSchema
 } from "@arden-hq/protocol/effect/chat"
 import { isActiveRunStatus } from "@arden-hq/protocol/runs"
-import { isAgentInstruction } from "@arden-hq/protocol/views"
+import { actionCallView, isAgentInstruction } from "@arden-hq/protocol/views"
 import { INTERACTION_KIND, INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary"
 import { cutText } from "@arden-hq/std/text"
 import { DateTime, Effect, Option, Predicate, Schema } from "effect"
@@ -273,7 +273,10 @@ export const withResultMetadata = (
               ? { kind: TOOL_DURATION.untimed }
               : { kind: TOOL_DURATION.timed, ms: metadata.durationMs }
         },
-        gmail_send: gmailSend(call.name, metadata)
+        gmail_send: gmailSend(
+          actionCallView(call.name, call.id, metadata.data)?.name ?? call.name,
+          metadata
+        )
       }
 
 export const withConversationResult = (

@@ -414,8 +414,12 @@ it(
       const onboardingRequest = requests.find((req) => req.cacheScope === onboardingChat.session_id)
       expect(onboardingRequest).toBeDefined()
       const onboardingNames = (onboardingRequest?.tools ?? []).map((tool) => tool.name)
-      expect(onboardingNames).toContain("agent_knowledge_scan")
+      expect(onboardingNames).toContain("run_action")
+      expect(onboardingNames).not.toContain("agent_knowledge_scan")
       expect(onboardingNames).not.toContain("onboarding_finish")
+      expect(JSON.stringify(onboardingRequest?.messages ?? [])).toMatch(
+        /Direct actions \(call with run_action[^\n]*agent_knowledge_scan/u
+      )
       expect(JSON.stringify(onboardingRequest?.messages ?? [])).toMatch(/onboarding \(\d+\)/u)
 
       const catalog = toolDecoders.catalog(await (await server.fetch(toolRoutes.catalog)).json())

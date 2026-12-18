@@ -111,6 +111,11 @@ export const serverRunContext = (overrides: Partial<ServerRunContext> = {}): Ser
       new Set(["exec_command", "write_stdin", "artifact_export", "file_read", "file_write"]),
     mayUseBrowserTab: async () => true,
     codeMode: codeModeHost(),
+    actions: {
+      describe: outside("run_action"),
+      call: outside("run_action"),
+      activityId: (id) => id
+    },
     scriptHost: fakeScriptHost(),
     scriptHostFor: () => {
       throw new Error("script_host_for is outside this test")

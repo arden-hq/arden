@@ -149,7 +149,6 @@ export const savedScriptTools = Effect.gen(function* () {
       description: [
         "Save a reusable, versioned Code Mode script (a deterministic lever) with its own durable KV `state` namespace.",
         "Default to inline `code_mode` for one-off work. Save a script when the user asks, when setting up a recurring/stateful Automation, or when the same logic is reused across turns. Search first (`script_search`) to avoid duplicates, parameterize inputs, and test via `code_mode({ script: '<slug>' })`.",
-        "Note: `parallel(...)` and `pipeline(...)` return `{ status: 'succeeded', value } | { status: 'failed', error }` envelopes (check `r.status === 'succeeded'` and unwrap `r.value`). TypeScript type annotations are stripped automatically, `tools.<name>(args)` is shorthand for `tools.call('<name>', args)`, `tools.search(query, limit?)` and `tools.list(group?)` discover callable tools, `console.log` routes to script logs, and `Date` is deterministic (fixed to script start time). There is no `fetch` in Code Mode; use `tools.web_fetch({ url })` or `tools.call('web_fetch', { url })`.",
         "Each update creates an immutable revision (`v1`, `v2`, ...) with per-revision `allowed_tools`, preserves omitted fields (`tags`, `inputs`, `allowed_tools`, `scope`), keeps `state` intact, and protects pinned revisions from pruning. Unattended runs cannot create or overwrite saved scripts."
       ].join(" "),
       parameters: Schema.toStandardSchemaV1(SaveParametersSchema),

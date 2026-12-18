@@ -24,6 +24,8 @@ import {
   type ToolPresentation
 } from "@arden-hq/protocol/chat"
 import { isRecord } from "@arden-hq/std/json"
+import { actionCallView } from "@arden-hq/protocol/views"
+import { projectActionData, RUN_ACTION_TOOL } from "../persistence/tools/tool-roles.js"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import {
   deliveredCallIdsForAssistantAt,
@@ -127,25 +129,28 @@ const toolStartEvents = (event: ToolStarted): ReadonlyArray<ChatEventBatch> => {
   ]
 }
 
-const toolResultEvent = (event: ToolCompleted): ToolEvent<"TOOL_CALL_RESULT"> => ({
-  type: "TOOL_CALL_RESULT",
-  tool_call_id: event.tool_id,
-  name: event.name,
-  content: event.result,
-  preview: event.preview,
-  display_name: stringField(event.host.display_name) ?? event.name,
-  kind: toolKindOf(event.host.kind),
-  is_error: event.is_error,
-  retry: toolRetry(event.retryable),
-  duration_ms: event.duration_ms,
-  data: toolData(event.data),
-  source_refs: Array.isArray(event.host.source_refs) ? event.host.source_refs : [],
-  gmail_send:
-    event.is_error || !GMAIL_SEND_TOOLS.has(event.name)
-      ? { kind: GMAIL_SEND.unconfirmed }
-      : gmailSend(event.data),
-  execution: executionOf(event)
-})
+const toolResultEvent = (event: ToolCompleted): ToolEvent<"TOOL_CALL_RESULT"> => {
+  const action = actionCallView(event.name, event.tool_id, event.host)
+  return {
+    type: "TOOL_CALL_RESULT",
+    tool_call_id: event.tool_id,
+    name: event.name,
+    content: event.result,
+    preview: event.preview,
+    display_name: stringField(event.host.display_name) ?? event.name,
+    kind: toolKindOf(event.host.kind),
+    is_error: event.is_error,
+    retry: toolRetry(event.retryable),
+    duration_ms: event.duration_ms,
+    data: toolData(projectActionData(event.name, event.tool_id, event)),
+    source_refs: Array.isArray(event.host.source_refs) ? event.host.source_refs : [],
+    gmail_send:
+      event.is_error || !GMAIL_SEND_TOOLS.has(action?.name ?? event.name)
+        ? { kind: GMAIL_SEND.unconfirmed }
+        : gmailSend(event.data),
+    execution: executionOf(event)
+  }
+}
 
 export const toolProgressEvent = (request: {
   readonly toolCallId: string
@@ -678,7 +683,7 @@ export const makeLoopEventMapper = (
       case AGENT_EVENT_TAG.toolCompleted:
         return [[toolResultEvent(event)], ...deliveredTextBatches(event)]
       case AGENT_EVENT_TAG.toolPaused:
-        return []
+        return event.name === RUN_ACTION_TOOL ? [[toolWaitingEvent(event.tool_id)]] : []
       case AGENT_EVENT_TAG.toolProgress:
         return [
           [

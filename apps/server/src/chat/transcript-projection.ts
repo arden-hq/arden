@@ -42,6 +42,7 @@ import { TOOL_DISPLAY_TRAIL } from "@arden-hq/protocol/tools"
 import {
   CHAT_ORIGIN,
   WORK_MESSAGE_SENDER,
+  actionCallView,
   isAgentInstruction,
   isInternalWorkMessage,
   parseCallArgs
@@ -336,26 +337,43 @@ function buildActivityItem(
   historyAddress: { readonly sessionId: string; readonly turnId: string } | null
 ): TranscriptActivityItem {
   const itemId = call.execution === TOOL_EXECUTION.provider ? `provider:${call.id}` : call.id
+  const runtimeResult = call.execution === TOOL_EXECUTION.provider ? null : result
+  const data = runtimeResult?.data ?? call.data ?? { kind: TOOL_DATA.none }
+  const action = actionCallView(
+    call.name,
+    call.id,
+    data.kind === TOOL_DATA.attached ? data.value : undefined
+  )
+  const displayed =
+    action === undefined
+      ? call
+      : {
+          ...call,
+          id: action.tool_call_id,
+          name: action.name,
+          display_name: action.display_name,
+          arguments: JSON.stringify(parseCallArgs(call.arguments)?.["input"] ?? {})
+        }
   const projected = projectToolCallArguments(
-    call.arguments,
+    displayed.arguments,
     call.title.kind === TOOL_TITLE.titled ? call.title.text : null
   )
   let startedAt: number | null = stampedAt
   if (call.started.kind === TOOL_CALL_STARTED.at) startedAt = call.started.at
   else if (call.started.kind === TOOL_CALL_STARTED.unrecorded) startedAt = null
-  const runtimeResult = call.execution === TOOL_EXECUTION.provider ? null : result
   const resultText =
     runtimeResult?.content ??
     (call.result.kind === TOOL_CALL_RESULT.shown ? call.result.text : undefined)
-  const data = runtimeResult?.data ?? call.data ?? { kind: TOOL_DATA.none }
   const hasResult = resultText !== undefined || data.kind !== TOOL_DATA.none
   const callStatus = call.status.kind === TOOL_CALL_STATUS.settled ? call.status : undefined
   const settled =
     runtimeResult?.status.kind === TOOL_CALL_STATUS.settled ? runtimeResult.status : callStatus
   const duration =
     callStatus?.duration.kind === TOOL_DURATION.timed ? callStatus.duration : settled?.duration
-  const ext = hasResult ? decodeHistoryResultFields({ call, result: runtimeResult }) : undefined
-  const semanticKind = ext?.semanticKind ?? semanticKindOf(call.kind, call.name)
+  const ext = hasResult
+    ? decodeHistoryResultFields({ call: displayed, result: runtimeResult })
+    : undefined
+  const semanticKind = ext?.semanticKind ?? semanticKindOf(displayed.kind, displayed.name)
   const retry = settled?.retry ?? TOOL_RETRY.unstated
   const rawRefs =
     hasResult && data.kind === TOOL_DATA.attached
@@ -371,15 +389,19 @@ function buildActivityItem(
       call.presentation === TOOL_PRESENTATION.status
         ? call.presentation
         : null,
-    toolCallId: call.id,
+    toolCallId: displayed.id,
     toolExecution: call.execution,
-    kind: call.name,
-    displayName: call.display_name,
+    kind: displayed.name,
+    displayName: displayed.display_name,
     displayTitle: projected.displayTitle,
     icon: call.icon.kind === TOOL_ICON.icon ? call.icon.name : null,
     noun: call.noun.kind === TOOL_NOUN.noun ? call.noun.text : null,
     source: call.source.kind === TOOL_SOURCE.source ? call.source.name : null,
-    target: formatCallTarget(call.name, projected.args || "{}", call.display_name || undefined),
+    target: formatCallTarget(
+      displayed.name,
+      projected.args || "{}",
+      displayed.display_name || undefined
+    ),
     args: projected.args,
     result: hasResult ? (resultText ?? "") : null,
     preview: null,

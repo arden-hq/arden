@@ -31,6 +31,33 @@ export const STEP_ICON = {
 export type StepIconKey = (typeof STEP_ICON)[keyof typeof STEP_ICON]
 
 export const SAVED_DRAFT_WORDS = "email_draft"
+export const RUN_ACTION_TOOL = "run_action"
+
+export const actionToolCallId = (parent: string, name: string): string => `${parent}:action:${name}`
+
+export interface ActionCallView {
+  readonly tool_call_id: string
+  readonly name: string
+  readonly display_name: string
+}
+
+export const actionCallView = (
+  name: string,
+  id: string,
+  value: unknown
+): ActionCallView | undefined => {
+  if (name !== RUN_ACTION_TOOL || !isRecord(value)) return undefined
+  const action = value["action_call"]
+  if (!isRecord(action)) return undefined
+  const { tool_call_id, name: canonical, display_name } = action
+  if (
+    typeof canonical !== "string" ||
+    typeof display_name !== "string" ||
+    tool_call_id !== actionToolCallId(id, canonical)
+  )
+    return undefined
+  return { tool_call_id, name: canonical, display_name }
+}
 
 type PastVerb =
   | "Added"

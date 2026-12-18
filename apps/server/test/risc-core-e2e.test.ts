@@ -86,7 +86,10 @@ const scripted = () => {
       const first = request.messages.find((message) => message.role === ROLE.user)
       const asked = first === undefined ? "" : text(first)
       const message = (() => {
-        if (research && !asked.startsWith("spawn")) return finish
+        if (research)
+          return answered(request, "research-action")
+            ? finish
+            : call("research-action", "run_action", { action: "space_archive", mode: "describe" })
         if (asked.startsWith("sdk") && !answered(request, "call-sdk"))
           return call("call-sdk", CODE_MODE_TOOL, { code: SDK_SCRIPT })
         if (asked.startsWith("sdk") && !answered(request, "call-sdk-2"))
@@ -113,14 +116,9 @@ const scripted = () => {
   return { requests, provider }
 }
 
-const DOMAIN_PREFIXES =
-  /^(email_(?!compose)|calendar_|drive_|wiki_|task_|space_list|automation_|session_|mcp__|health_|browser_(open|act|snapshot|tabs))/u
-
-const READ_DOMAIN_PREFIXES = /^(email_|calendar_|drive_|wiki_|session_|mcp__|health_|browser_)/u
-
 describe("the RISC core", () => {
   it(
-    "keeps one static tool list and reaches built-in, Google and MCP tools through code_mode",
+    "keeps one static core and reaches every other tool through code_mode or run_action",
     { timeout: 120_000 },
     async () => {
       const directory = await mkdtemp(join(tmpdir(), "arden-risc-"))
@@ -197,15 +195,16 @@ describe("the RISC core", () => {
         const declared = steps.map((request) => JSON.stringify(request.tools))
         expect(new Set(declared).size).toBe(1)
         const names = (steps[0]?.tools ?? []).map((tool) => tool.name).sort()
-        expect(names.filter((name) => DOMAIN_PREFIXES.test(name))).toEqual([])
-        expect(names).toEqual(expect.arrayContaining(RISC_CORE))
-        expect(names.length).toBeLessThanOrEqual(31)
+        expect(names).toEqual(RISC_CORE)
         const runtime = (steps[0]?.messages ?? [])
           .filter((message) => message.role === ROLE.developer)
           .map(text)
           .join("\n")
         expect(runtime).toMatch(/## Code Mode SDK[\s\S]*mail \(\d+\)[\s\S]*mcp\.fixture \(2\)/u)
         expect(runtime).not.toContain("tool_search")
+        expect(runtime).toMatch(
+          /Direct actions \(call with run_action, never from a script\): [^\n]*space_archive[^\n]*vault_pay/u
+        )
         const result = (steps[1]?.messages ?? []).find(
           (message) => message.role === ROLE.tool && message.tool_call_id === "call-sdk"
         )
@@ -238,10 +237,27 @@ describe("the RISC core", () => {
         )
         expect(child.length).toBeGreaterThan(0)
         const childNames = (child[0]?.tools ?? []).map((tool) => tool.name).sort()
-        expect(childNames).toContain(CODE_MODE_TOOL)
-        expect(childNames.filter((name) => READ_DOMAIN_PREFIXES.test(name))).toEqual([])
-        expect(childNames).not.toContain("exec_command")
-        expect(childNames.length).toBeLessThanOrEqual(24)
+        expect(childNames).toEqual([
+          "agent_message",
+          "ask_user",
+          CODE_MODE_TOOL,
+          "file_read",
+          "report",
+          "run_action",
+          "skill",
+          "spawn_agent"
+        ])
+        await expect
+          .poll(() =>
+            model.requests
+              .filter((request) => request.cacheScope === spawnSession)
+              .flatMap((request) => request.messages)
+              .find(
+                (message) =>
+                  message.role === ROLE.tool && message.tool_call_id === "research-action"
+              )
+          )
+          .toMatchObject({ content: expect.stringContaining("is not an action in this run") })
       } finally {
         await server?.stop().catch(() => undefined)
         await rm(directory, { recursive: true, force: true })
@@ -251,6 +267,7 @@ describe("the RISC core", () => {
 })
 
 const RISC_CORE = [
+  "agent_message",
   "ask_user",
   "code_mode",
   "exec_command",
@@ -258,6 +275,8 @@ const RISC_CORE = [
   "file_read",
   "file_write",
   "no_reply",
+  "report",
+  "run_action",
   "send_message",
   "skill",
   "spawn_agent",
