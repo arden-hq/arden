@@ -439,7 +439,8 @@ export const makeAgentSpawner = ({
 }): Pick<ChatWriteStore["Service"], "spawnAgent" | "prepareSpawnAgent"> => {
   const sql = writer.sql
   const prepareSpawnAgent = Effect.fn("SqliteChatWriteStore.prepareSpawnAgent")(function* (
-    input: ChatWriteSpawnAgentInput
+    input: ChatWriteSpawnAgentInput,
+    options?: { readonly childSessionId: string }
   ) {
     const valid = yield* validateInput(spawnAgentInputSchema, input, "spawn_agent")
 
@@ -487,7 +488,7 @@ export const makeAgentSpawner = ({
             )
           }
 
-          const childSessionId = yield* nextId
+          const childSessionId = options?.childSessionId ?? (yield* nextId)
           const childRunId = yield* nextId
           const childAssistantMessageId = yield* nextId
           const childClientId = spawnClientId(valid.parent.runId, valid.parent.toolCallId)

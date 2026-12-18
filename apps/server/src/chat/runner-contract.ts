@@ -32,7 +32,15 @@ export interface ChatRunnerToolRequest {
   readonly plan?: ToolCallPlan
 }
 
+export interface StagedAgentContext {
+  readonly discard: () => Promise<void>
+  readonly signal: AbortSignal | undefined
+}
+
+export type StageAgentContext = (sessionId: string) => Promise<StagedAgentContext>
+
 interface ChatRunnerSpawnAgentRequestBase {
+  readonly stageContext?: StageAgentContext
   readonly toolCallId: string
   readonly arguments: Readonly<Record<string, unknown>>
   readonly task: string

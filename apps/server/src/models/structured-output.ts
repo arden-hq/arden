@@ -27,7 +27,7 @@ export const STRUCTURED_OUTPUT_DIALECTS: Record<StructuredOutputDialect, OutputC
   openai: openAiOutput
 }
 
-const importJsonSchema = (raw: JsonObject): Schema.Codec<unknown, unknown> =>
+export const importJsonSchema = (raw: JsonObject): Schema.Codec<unknown, unknown> =>
   SchemaRepresentation.fromJsonSchemaDocument(
     JsonSchema.fromSchemaDraft2020_12({ ...raw })
   ) as Schema.Codec<unknown, unknown>

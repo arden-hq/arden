@@ -5,6 +5,7 @@ import { Schema } from "effect"
 import { UNCONFIRMED_CHANGE_GUIDANCE } from "../../execution/tool-effect.js"
 import type { ScriptAgentChildAttemptEvent, ScriptAgentMode } from "./contract.js"
 import type { ScriptProgressStatus, ScriptProgressTool } from "./nested-trace.js"
+import type { ScriptDecision, ScriptDeliverable } from "./script-rlm.js"
 
 export const SCRIPT_ENVELOPE_STATUS = {
   succeeded: "succeeded",
@@ -57,6 +58,7 @@ export interface ScriptProgress {
   readonly phases: ReadonlyArray<string>
   readonly agents: ReadonlyArray<ScriptProgressAgent>
   readonly tools: ReadonlyArray<ScriptProgressTool>
+  readonly decisions: ReadonlyArray<ScriptDecision>
 }
 
 export const SCRIPT_OUTCOME_STATUS = { completed: "completed", failed: "failed" } as const
@@ -70,6 +72,7 @@ export type ScriptOutcome =
       readonly tools: ReadonlyArray<ScriptProgressTool>
       readonly logs: ReadonlyArray<string>
       readonly phases: ReadonlyArray<string>
+      readonly deliverables: ReadonlyArray<ScriptDeliverable>
     }
   | {
       readonly status: typeof SCRIPT_OUTCOME_STATUS.failed
@@ -171,3 +174,16 @@ export const withScriptEffects = (
     ? error
     : { ...error, message: `${error.message}\n${note}`, retryable: false }
 }
+
+export const renderScriptDeliverables = (
+  deliverables: ReadonlyArray<ScriptDeliverable>
+): string | undefined =>
+  deliverables.length === 0
+    ? undefined
+    : [
+        "Delivered outputs (saved in full; read slices with file_read or blob.* instead of repeating them):",
+        ...deliverables.map(
+          (deliverable) =>
+            `- ${deliverable.ref}: ${JSON.stringify(deliverable.title)}, ${deliverable.bytes} bytes, ${deliverable.lines} lines`
+        )
+      ].join("\n")

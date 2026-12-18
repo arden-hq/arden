@@ -60,6 +60,7 @@ import {
   makeHistoryBuffer,
   partitionToolEntries,
   renderInteraction,
+  syncBackgroundToolHistory,
   syncDeferredToolHistory,
   type HistoryBuffer
 } from "./history.js"
@@ -377,6 +378,13 @@ const prepare = async (run: Run, contextOverflow = false): Promise<StepView> => 
     contextOverflow,
     loaded,
     activeDeferred
+  })
+  syncBackgroundToolHistory({
+    history: run.history,
+    entries,
+    offered: [...visible, ...deferred],
+    hostedTools: capabilities.hostedTools,
+    foregroundBudgetMs: config.foregroundBudgetMs
   })
   const projected = await applyModelRequestProjections(
     {

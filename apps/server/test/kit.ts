@@ -1,3 +1,4 @@
+import type { RuntimeContext, RuntimeSection } from "../src/context/runtime-update.js"
 import { DateTime, Effect, Predicate, Schema } from "effect"
 import {
   ruleOfSetting,
@@ -251,3 +252,8 @@ export const decodeRow = <S extends Schema.ConstraintDecoder<unknown>>(
   schema: S,
   row: unknown
 ): S["Type"] => Schema.decodeUnknownSync(schema)(row)
+
+export const runtimeSections = (context: RuntimeContext): ReadonlyArray<RuntimeSection> => [
+  ...context.shared,
+  ...context.sections
+]

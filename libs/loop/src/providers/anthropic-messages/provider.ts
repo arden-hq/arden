@@ -452,6 +452,57 @@ const markCacheBlock = (
   return blocks
 }
 
+export const enforceCacheTtlOrder = (
+  payload: AnthropicMessagesPayload
+): AnthropicMessagesPayload => {
+  let sawShort = false
+  const settle = (control: CacheControl): CacheControl => {
+    if (control.ttl === undefined) sawShort = true
+    return sawShort ? EPHEMERAL : control
+  }
+  const tools = payload.tools?.map((tool) =>
+    tool.cache_control === undefined ? tool : { ...tool, cache_control: settle(tool.cache_control) }
+  )
+  const system = payload.system?.map((block) =>
+    block.cache_control === undefined
+      ? block
+      : { ...block, cache_control: settle(block.cache_control) }
+  )
+  const messages = payload.messages.map((message): AnthropicMessage => ({
+    role: message.role,
+    content: message.content.map((block): AnthropicContentBlock => {
+      if (block.type === "thinking" || block.type === "redacted_thinking") return block
+      if (block.cache_control === undefined) return block
+      return { ...block, cache_control: settle(block.cache_control) }
+    })
+  }))
+  return {
+    ...payload,
+    ...(tools === undefined ? {} : { tools }),
+    ...(system === undefined ? {} : { system }),
+    messages
+  }
+}
+
+const staticPrefixEnd = (
+  body: ReadonlyArray<ChatMessage>,
+  label: string
+): ChatMessage | undefined => {
+  const end = body.findIndex(
+    (message) => message.role !== ROLE.developer || message.cache_breakpoint === false
+  )
+  const run = end < 0 ? body : body.slice(0, end)
+  const markedEnd = run.reduce<number | undefined>(
+    (found, message, index) =>
+      message.role === ROLE.developer && message.cache_breakpoint === true ? index + 1 : found,
+    undefined
+  )
+  return run
+    .slice(0, markedEnd)
+    .filter((message) => textContent(message, label).length > 0)
+    .at(-1)
+}
+
 const reasoningConfig = (input: {
   readonly effort: string | undefined
   readonly mode: AnthropicThinkingMode
@@ -556,100 +607,109 @@ const buildPayload = (
     api: API,
     requested_model: request.model
   }
-  const batches = (leading < 0 ? [] : projected.slice(leading)).flatMap(
-    (message): ReadonlyArray<ToolHistoryBatch<AnthropicMessage>> => {
-      switch (message.role) {
-        case ROLE.system:
-        case ROLE.developer: {
-          const text = textContent(message, label)
-          return text.length === 0
-            ? []
-            : [
-                {
-                  items: [{ role: ROLE.user, content: [{ type: "text", text }] }],
-                  deferWhileCallsPending: true
-                }
-              ]
-        }
-        case ROLE.interaction: {
-          const content = rendersAsText(message)
-            ? [{ type: "text" as const, text: request.renderInteraction(message, "text") }]
-            : userBlocks(message.content, context.imageInput, label)
-          return content.length === 0
-            ? []
-            : [
-                {
-                  items: [{ role: ROLE.user, content }],
-                  deferWhileCallsPending: !rendersAsText(message)
-                }
-              ]
-        }
-        case ROLE.user: {
-          const content = userBlocks(message.content, context.imageInput, label)
-          return content.length === 0
-            ? []
-            : [{ items: [{ role: ROLE.user, content }], deferWhileCallsPending: true }]
-        }
-        case ROLE.tool:
-          return [
-            {
-              items: [
-                {
-                  role: ROLE.user,
-                  content: [
-                    {
-                      type: "tool_result",
-                      tool_use_id: message.tool_call_id,
-                      content: textContent(message, label)
-                    }
-                  ]
-                }
-              ],
-              deferWhileCallsPending: false
-            }
-          ]
-        case ROLE.handoff: {
-          const text = textContent(message, label)
-          return text.length === 0
-            ? []
-            : [
-                {
-                  items: [{ role: ROLE.assistant, content: [{ type: "text", text }] }],
-                  deferWhileCallsPending: false
-                }
-              ]
-        }
-        case ROLE.assistant: {
-          const item = assistantMessage(message, route, label, {
-            stripThinking: profile.stripThinking,
-            scopeKey,
-            ...(profile.rejectedSignatures === undefined
-              ? {}
-              : { rejectedSignatures: profile.rejectedSignatures })
-          })
-          if (item === undefined) return []
-          return [
-            {
-              items: [
-                item,
-                ...searchesOf(message).map((call): AnthropicMessage => ({
-                  role: ROLE.user,
-                  content: [
-                    {
-                      type: "tool_result",
-                      tool_use_id: call.id,
-                      content: searchResultContent(call, deferredDeclaredNames)
-                    }
-                  ]
-                }))
-              ],
-              deferWhileCallsPending: false
-            }
-          ]
-        }
+  const body = leading < 0 ? [] : projected.slice(leading)
+  const prefixEnd = staticPrefixEnd(body, label)
+  const batches = body.flatMap((message): ReadonlyArray<ToolHistoryBatch<AnthropicMessage>> => {
+    switch (message.role) {
+      case ROLE.system:
+      case ROLE.developer: {
+        const text = textContent(message, label)
+        return text.length === 0
+          ? []
+          : [
+              {
+                items: [
+                  {
+                    role: ROLE.user,
+                    content: [
+                      message === prefixEnd
+                        ? { type: "text", text, cache_control: cacheControl }
+                        : { type: "text", text }
+                    ]
+                  }
+                ],
+                deferWhileCallsPending: true
+              }
+            ]
+      }
+      case ROLE.interaction: {
+        const content = rendersAsText(message)
+          ? [{ type: "text" as const, text: request.renderInteraction(message, "text") }]
+          : userBlocks(message.content, context.imageInput, label)
+        return content.length === 0
+          ? []
+          : [
+              {
+                items: [{ role: ROLE.user, content }],
+                deferWhileCallsPending: !rendersAsText(message)
+              }
+            ]
+      }
+      case ROLE.user: {
+        const content = userBlocks(message.content, context.imageInput, label)
+        return content.length === 0
+          ? []
+          : [{ items: [{ role: ROLE.user, content }], deferWhileCallsPending: true }]
+      }
+      case ROLE.tool:
+        return [
+          {
+            items: [
+              {
+                role: ROLE.user,
+                content: [
+                  {
+                    type: "tool_result",
+                    tool_use_id: message.tool_call_id,
+                    content: textContent(message, label)
+                  }
+                ]
+              }
+            ],
+            deferWhileCallsPending: false
+          }
+        ]
+      case ROLE.handoff: {
+        const text = textContent(message, label)
+        return text.length === 0
+          ? []
+          : [
+              {
+                items: [{ role: ROLE.assistant, content: [{ type: "text", text }] }],
+                deferWhileCallsPending: false
+              }
+            ]
+      }
+      case ROLE.assistant: {
+        const item = assistantMessage(message, route, label, {
+          stripThinking: profile.stripThinking,
+          scopeKey,
+          ...(profile.rejectedSignatures === undefined
+            ? {}
+            : { rejectedSignatures: profile.rejectedSignatures })
+        })
+        if (item === undefined) return []
+        return [
+          {
+            items: [
+              item,
+              ...searchesOf(message).map((call): AnthropicMessage => ({
+                role: ROLE.user,
+                content: [
+                  {
+                    type: "tool_result",
+                    tool_use_id: call.id,
+                    content: searchResultContent(call, deferredDeclaredNames)
+                  }
+                ]
+              }))
+            ],
+            deferWhileCallsPending: false
+          }
+        ]
       }
     }
-  )
+  })
 
   const wire: ToolHistoryWire<AnthropicMessage> = {
     name: "tool history",
@@ -673,7 +733,9 @@ const buildPayload = (
 
   const ordered = mergeAdjacent(orderToolHistory(batches, wire))
   const messages = ordered.map((msg, idx) =>
-    idx === ordered.length - 1 ? { ...msg, content: markCacheBlock(msg.content, EPHEMERAL) } : msg
+    idx === ordered.length - 1
+      ? { ...msg, content: markCacheBlock(msg.content, cacheControl) }
+      : msg
   )
   const maxTokens = request.maxOutputTokens ?? context.defaultMaxTokens
   const omitThinking = activeToolLoopMissingThinking(ordered)
@@ -727,7 +789,7 @@ const buildPayload = (
   const sendFastMode =
     request.serviceTier === SERVICE_TIER.fast && profile.fastMode && supportsFastMode(request.model)
 
-  return {
+  return enforceCacheTtlOrder({
     model: request.model,
     max_tokens: maxTokens,
     stream: true,
@@ -740,7 +802,7 @@ const buildPayload = (
     ...(thinking === undefined ? {} : { thinking }),
     ...(Object.keys(outputConfig).length === 0 ? {} : { output_config: outputConfig }),
     ...(sendFastMode ? { speed: "fast" } : {})
-  }
+  })
 }
 
 export const makePayload = (

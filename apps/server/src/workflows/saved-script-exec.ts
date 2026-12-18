@@ -251,6 +251,8 @@ export const makeSubScriptRunner = (input: {
   readonly search?: ScriptOptions["search"]
   readonly list?: ScriptOptions["list"]
   readonly concurrencyGroup?: ScriptOptions["concurrencyGroup"]
+  readonly rlm?: ScriptOptions["rlm"]
+  readonly decider?: ScriptOptions["decider"]
   readonly makeTool: (
     allowed: ReadonlySet<string> | undefined,
     ownerLabel: string
@@ -298,6 +300,8 @@ export const makeSubScriptRunner = (input: {
         ...(input.concurrencyGroup === undefined
           ? {}
           : { concurrencyGroup: input.concurrencyGroup }),
+        ...(input.rlm === undefined ? {} : { rlm: input.rlm }),
+        ...(input.decider === undefined ? {} : { decider: input.decider }),
         tool: input.makeTool(childAllowed, `script "${child.slug}"`),
         agent: guardAgentCaller(childAllowed, `script "${child.slug}"`, input.agent),
         state: input.stateLedger.bridgeFor(child.slug),

@@ -12,7 +12,12 @@ import {
   type ToolEntry,
   type UserMessage
 } from "../contracts/index.js"
-import { isAgentMail, loadedToolNames, messageId } from "../contracts/helpers.js"
+import {
+  canRunInBackground,
+  isAgentMail,
+  loadedToolNames,
+  messageId
+} from "../contracts/helpers.js"
 import { decodeMessage, decodeMessages } from "../internal/validate.js"
 import { formatDeferredCatalog } from "../tools/search.js"
 
@@ -393,6 +398,52 @@ export const syncDeferredToolHistory = (input: {
     }
   }
   return new Set(input.activeDeferred.map((tool) => tool.name))
+}
+
+export const syncBackgroundToolHistory = (input: {
+  readonly history: HistoryBuffer
+  readonly entries: ReadonlyArray<ToolEntry>
+  readonly offered: ReadonlyArray<ToolDeclaration>
+  readonly hostedTools: ReadonlyArray<string>
+  readonly foregroundBudgetMs: number
+}): void => {
+  const metas = new Map(input.entries.map((entry) => [entry.meta.name, entry.meta]))
+  const movable = input.offered.flatMap((tool) => {
+    const meta = metas.get(tool.name)
+    return meta !== undefined &&
+      canRunInBackground(meta) &&
+      (tool.hosted !== true || input.hostedTools.includes(tool.name))
+      ? [meta]
+      : []
+  })
+  const names = [
+    ...new Set(movable.filter((meta) => meta.background === true).map(({ name }) => name))
+  ].sort()
+  const announced = input.history.messages.reduce<string | undefined>(
+    (latest, message) =>
+      message.role === ROLE.developer &&
+      message.background_tools !== undefined &&
+      typeof message.content === "string"
+        ? message.content
+        : latest,
+    undefined
+  )
+  if (announced === undefined && names.length === 0) return
+  const namesText =
+    names.length === 0
+      ? "No tools start in the background immediately now."
+      : `Tools that start in the background immediately: ${names.join(", ")}.`
+  const text =
+    Number.isFinite(input.foregroundBudgetMs) || names.length === 0
+      ? namesText
+      : `${namesText} A running receipt is not a result. Treat async_tool_result messages as tool output. The runtime delivers results automatically.`
+  if (announced === text) return
+  input.history.append({
+    message_id: messageId("background-tools"),
+    role: ROLE.developer,
+    content: text,
+    background_tools: names
+  })
 }
 
 export const carryLoadedTools = (

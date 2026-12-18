@@ -7,8 +7,10 @@ import {
   ANTHROPIC_THINKING_MODE,
   anthropicThinkingMode,
   API,
+  enforceCacheTtlOrder,
   hasMandatoryThinking,
   makeAnthropicMessagesProvider,
+  makePayload,
   supportsThinkingBlockBinding,
   supportsToolReference,
   type AnthropicThinkingDrop
@@ -33,6 +35,18 @@ const baseRequest = (overrides: Partial<ModelProviderRequest> = {}): ModelProvid
   toolChoice: ToolChoice.AUTO,
   ...overrides
 })
+
+const okResponse = () =>
+  sseResponse([
+    {
+      type: "message_start",
+      message: { model: "claude-sonnet-4-6", usage: { input_tokens: 10 } }
+    },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "Ok." } },
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 2 } },
+    { type: "message_stop" }
+  ])
 
 describe("Anthropic Messages provider", () => {
   it("streams thinking with signature, text, tool_use, and cached usage, then replays thinking only on same route", async () => {
@@ -689,7 +703,7 @@ describe("Anthropic Messages provider", () => {
     expect(drops).toEqual([[{ path: "messages.108.content.0", reason: "prefix_binding_mismatch" }]])
   })
 
-  it("gates fast mode by Opus version, omits beta on Opus 5+, and puts 1h ttl only on static prefix", async () => {
+  it("gates fast mode by Opus version, omits beta on Opus 5+, and applies the requested 1h ttl to every breakpoint", async () => {
     const ok = () =>
       sseResponse([
         {
@@ -751,7 +765,10 @@ describe("Anthropic Messages provider", () => {
       ttl: "1h"
     })
     const opus46Tail = recordsOf(opus46Body.messages).at(-1)
-    expect(recordsOf(opus46Tail?.content).at(-1)?.cache_control).toEqual({ type: "ephemeral" })
+    expect(recordsOf(opus46Tail?.content).at(-1)?.cache_control).toEqual({
+      type: "ephemeral",
+      ttl: "1h"
+    })
 
     const opus55Body = recordOf(transport.requests[1]?.body)
     expect(opus55Body.speed).toBe("fast")
@@ -765,5 +782,226 @@ describe("Anthropic Messages provider", () => {
     const sonnetBody = recordOf(transport.requests[3]?.body)
     expect(sonnetBody.speed).toBeUndefined()
     expect(recordsOf(sonnetBody.system)[0]?.cache_control).toEqual({ type: "ephemeral" })
+    const sonnetTail = recordsOf(sonnetBody.messages).at(-1)
+    expect(recordsOf(sonnetTail?.content).at(-1)?.cache_control).toEqual({ type: "ephemeral" })
+  })
+
+  it("puts the fourth breakpoint at the end of the leading static developer prefix", async () => {
+    const transport = scriptedFetch([okResponse, okResponse, okResponse])
+    const provider = makeAnthropicMessagesProvider({
+      auth: { headers: async () => ({ "x-api-key": "sk-ant-test" }) },
+      fetch: transport.fetch,
+      maxAttempts: 1
+    })
+    const longCache = { type: "ephemeral", ttl: "1h" }
+    const shortCache = { type: "ephemeral" }
+
+    await collect(
+      provider.stream(
+        baseRequest({
+          cacheTtl: CACHE_TTL.long,
+          messages: [
+            { role: ROLE.system, content: "Be concise." },
+            { role: ROLE.developer, content: "Static rules", cache_breakpoint: true },
+            { role: ROLE.developer, content: "Today is Friday" },
+            { role: ROLE.user, content: "Hi" },
+            { role: ROLE.developer, content: "Reminder", cache_breakpoint: true },
+            { role: ROLE.assistant, content: "Hello", tool_calls: null },
+            { role: ROLE.user, content: "Weather?" }
+          ]
+        })
+      )
+    )
+    const marked = recordOf(transport.requests[0]?.body)
+    expect(marked.system).toEqual([{ type: "text", text: "Be concise.", cache_control: longCache }])
+    expect(recordsOf(marked.tools).map((tool) => tool.cache_control)).toEqual([longCache])
+    expect(marked.messages).toEqual([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Static rules", cache_control: longCache },
+          { type: "text", text: "Today is Friday" },
+          { type: "text", text: "Hi" },
+          { type: "text", text: "Reminder" }
+        ]
+      },
+      { role: "assistant", content: [{ type: "text", text: "Hello" }] },
+      { role: "user", content: [{ type: "text", text: "Weather?", cache_control: longCache }] }
+    ])
+
+    await collect(
+      provider.stream(
+        baseRequest({
+          messages: [
+            { role: ROLE.system, content: "Be concise." },
+            { role: ROLE.developer, content: "Static rules" },
+            { role: ROLE.developer, content: "Today is Friday" },
+            { role: ROLE.user, content: "Hi" }
+          ]
+        })
+      )
+    )
+    expect(recordOf(transport.requests[1]?.body).messages).toEqual([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Static rules" },
+          { type: "text", text: "Today is Friday", cache_control: shortCache },
+          { type: "text", text: "Hi", cache_control: shortCache }
+        ]
+      }
+    ])
+
+    await collect(
+      provider.stream(
+        baseRequest({
+          messages: [
+            { role: ROLE.system, content: "Be concise." },
+            { role: ROLE.developer, content: "Static rules" },
+            { role: ROLE.developer, content: "", cache_breakpoint: true },
+            { role: ROLE.developer, content: "Today is Friday" },
+            { role: ROLE.user, content: "Hi" }
+          ]
+        })
+      )
+    )
+    expect(recordOf(transport.requests[2]?.body).messages).toEqual([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Static rules", cache_control: shortCache },
+          { type: "text", text: "Today is Friday" },
+          { type: "text", text: "Hi", cache_control: shortCache }
+        ]
+      }
+    ])
+  })
+
+  it("keeps session and Space context beyond the shared static breakpoint", () => {
+    const payload = makePayload(
+      baseRequest({
+        cacheTtl: CACHE_TTL.long,
+        messages: [
+          { role: ROLE.system, content: "System" },
+          { role: ROLE.developer, content: "Space-private context", cache_breakpoint: false },
+          {
+            role: ROLE.developer,
+            content: "Late marker cannot cross the boundary",
+            cache_breakpoint: true
+          },
+          { role: ROLE.user, content: "Go" }
+        ]
+      }),
+      {
+        providerId: "anthropic",
+        label: "anthropic",
+        thinkingMode: ANTHROPIC_THINKING_MODE.adaptive,
+        structuredOutput: true,
+        imageInput: true,
+        defaultMaxTokens: 1_024
+      }
+    )
+    expect(payload.messages).toEqual([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Space-private context" },
+          { type: "text", text: "Late marker cannot cross the boundary" },
+          { type: "text", text: "Go", cache_control: { type: "ephemeral", ttl: "1h" } }
+        ]
+      }
+    ])
+  })
+
+  it("sends every breakpoint at 5m when the long ttl is off for the model", () => {
+    const payload = makePayload(
+      baseRequest({
+        cacheTtl: CACHE_TTL.long,
+        messages: [
+          { role: ROLE.system, content: "Be concise." },
+          { role: ROLE.developer, content: "Static rules" },
+          { role: ROLE.user, content: "Hi" }
+        ]
+      }),
+      {
+        providerId: "anthropic",
+        label: "anthropic",
+        thinkingMode: ANTHROPIC_THINKING_MODE.adaptive,
+        structuredOutput: true,
+        imageInput: true,
+        defaultMaxTokens: 1_024
+      },
+      { longCacheTtl: false }
+    )
+    const shortCache = { type: "ephemeral" }
+    expect(payload.system).toEqual([
+      { type: "text", text: "Be concise.", cache_control: shortCache }
+    ])
+    expect(payload.tools?.map((tool) => tool.cache_control)).toEqual([shortCache])
+    expect(payload.messages).toEqual([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Static rules", cache_control: shortCache },
+          { type: "text", text: "Hi", cache_control: shortCache }
+        ]
+      }
+    ])
+  })
+
+  it("never lets a 1h breakpoint follow a 5m breakpoint", () => {
+    const longCache: { readonly type: "ephemeral"; readonly ttl: "1h" } = {
+      type: "ephemeral",
+      ttl: "1h"
+    }
+    const shortCache: { readonly type: "ephemeral" } = { type: "ephemeral" }
+    const tool = { name: "weather", description: "Get weather", input_schema: {} }
+    expect(
+      enforceCacheTtlOrder({
+        model: "claude-sonnet-4-6",
+        max_tokens: 1_024,
+        stream: true,
+        tools: [{ ...tool, cache_control: longCache }],
+        system: [{ type: "text", text: "Be concise.", cache_control: shortCache }],
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "Static rules", cache_control: longCache },
+              { type: "text", text: "Hi" }
+            ]
+          },
+          {
+            role: "assistant",
+            content: [
+              { type: "thinking", thinking: "Hm", signature: "sig" },
+              { type: "text", text: "Hello", cache_control: longCache }
+            ]
+          }
+        ]
+      })
+    ).toEqual({
+      model: "claude-sonnet-4-6",
+      max_tokens: 1_024,
+      stream: true,
+      tools: [{ ...tool, cache_control: longCache }],
+      system: [{ type: "text", text: "Be concise.", cache_control: shortCache }],
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Static rules", cache_control: shortCache },
+            { type: "text", text: "Hi" }
+          ]
+        },
+        {
+          role: "assistant",
+          content: [
+            { type: "thinking", thinking: "Hm", signature: "sig" },
+            { type: "text", text: "Hello", cache_control: shortCache }
+          ]
+        }
+      ]
+    })
   })
 })

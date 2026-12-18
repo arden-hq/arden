@@ -511,3 +511,69 @@ it("waits for a pending result instead of spinning on empty provider continuatio
     stop: "end_turn"
   })
 })
+
+it("keeps the system notice fixed and records background tool changes in history", async () => {
+  const requests: Array<ReadonlyArray<ChatMessage>> = []
+  const run = async (names: ReadonlyArray<string>, history: ReadonlyArray<ChatMessage>) => {
+    const agent = makeAgent(
+      { model: "test", maxIterations: 2 },
+      {
+        provider: {
+          protocolVersion: MODEL_PROVIDER_PROTOCOL,
+          stream: (request) => {
+            requests.push(request.messages)
+            return [response()]
+          }
+        },
+        toolset: {
+          entries: () =>
+            names.map((name) => ({
+              description: "",
+              parameters: {},
+              meta: { name, background: true }
+            })),
+          loadedNames: () => new Set(),
+          load: () => undefined,
+          execute: () => ({ content: "", preview: "" })
+        }
+      }
+    )
+    return (await agent.run(history)).messages
+  }
+  const first = await run(
+    ["lookup"],
+    [
+      { role: ROLE.system, content: "Base." },
+      { role: ROLE.user, content: "Hi" }
+    ]
+  )
+  const second = await run(["lookup", "search"], [...first, { role: ROLE.user, content: "Again" }])
+  await run([], [...second, { role: ROLE.user, content: "Last" }])
+  const [initial, later, removed] = requests
+  expect(initial?.filter(({ role }) => role === ROLE.system)).toEqual(
+    removed?.filter(({ role }) => role === ROLE.system)
+  )
+  expect(
+    removed?.findLast(
+      (message) => message.role === ROLE.developer && message.background_tools !== undefined
+    )
+  ).toMatchObject({ background_tools: [], content: expect.stringContaining("No tools start") })
+  expect(
+    (later ?? []).flatMap((message) =>
+      message.role === ROLE.developer && message.background_tools !== undefined
+        ? [{ tools: message.background_tools, content: message.content }]
+        : []
+    )
+  ).toEqual([
+    {
+      tools: ["lookup"],
+      content: expect.stringContaining("Tools that start in the background immediately: lookup.")
+    },
+    {
+      tools: ["lookup", "search"],
+      content: expect.stringContaining(
+        "Tools that start in the background immediately: lookup, search."
+      )
+    }
+  ])
+})

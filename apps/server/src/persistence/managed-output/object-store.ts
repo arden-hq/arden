@@ -1,8 +1,9 @@
+import { publishAtomicDirectory } from "@arden-hq/std/atomic-file"
 import { parseJsonText } from "@arden-hq/protocol/common"
 import { sha256Hex } from "@arden-hq/std/hash"
 import { isPublishTemporary, publishNoReplace } from "@arden-hq/std/publish"
 import { realpathSync } from "node:fs"
-import { chmod, lstat, readFile, readdir, rm, unlink } from "node:fs/promises"
+import { chmod, lstat, mkdtemp, readFile, readdir, rm, unlink } from "node:fs/promises"
 import path from "node:path"
 
 import { ensurePrivateDir, isErrnoCode, PrivateFileError, syncDir } from "../../fs/private-store.js"
@@ -38,6 +39,11 @@ export interface ManagedObjectStore {
     readonly sessionId: string
     readonly source?: ManagedObjectSource
   }) => Promise<ManagedObjectDescriptor>
+  readonly grantToNewSession: (input: {
+    readonly parentSessionId: string
+    readonly childSessionId: string
+    readonly refs: ReadonlyArray<string>
+  }) => Promise<void>
   readonly ownerDigests: (sessionId: string) => Promise<ReadonlyArray<string>>
   readonly resolve: (input: {
     readonly sessionId: string
@@ -161,6 +167,49 @@ export const makeManagedObjectStore = (root: string): ManagedObjectStore => {
     return parsed
   }
 
+  const ownerRecord = (owner: string, digest: string, format: ManagedObjectFormat, bytes: number) =>
+    Buffer.from(
+      JSON.stringify({
+        ref: managedObjectRef({ owner, digest, format }),
+        sha256: digest,
+        bytes,
+        format,
+        owner_session_hash: owner
+      }),
+      "utf8"
+    )
+
+  const grantToNewSession: ManagedObjectStore["grantToNewSession"] = async (input) => {
+    const owner = sha256Hex(input.childSessionId)
+    const refs = [...new Set(input.refs)].map((ref) => ownedParts(input.parentSessionId, ref))
+    if (refs.length === 0) return
+    const destination = path.join(refsDir, owner)
+    const existing = await lstat(destination).catch((cause: unknown) => {
+      if (isErrnoCode(cause, "ENOENT")) return undefined
+      throw cause
+    })
+    if (existing !== undefined)
+      throw new Error("Managed-output child already has an owner directory")
+    const stage = await mkdtemp(path.join(dir, ".grant-"))
+    let published = false
+    try {
+      for (const { owner: parent, digest, format } of refs) {
+        const text = await readVerified(parent, digest, format)
+        await publishImmutable(
+          path.join(stage, `${digest}.${format}.json`),
+          ownerRecord(owner, digest, format, Buffer.byteLength(text, "utf8"))
+        )
+      }
+      await publishAtomicDirectory(stage, destination)
+      published = true
+      await syncDir(refsDir)
+    } catch (cause) {
+      await rm(published ? destination : stage, { recursive: true, force: true })
+      if (published) await syncDir(refsDir)
+      throw cause
+    }
+  }
+
   const publish: ManagedObjectStore["publish"] = async (input) => {
     if (input.sessionId.length === 0 || !isManagedObjectSource(input.source))
       throw new Error("Invalid managed-output owner or source")
@@ -182,16 +231,7 @@ export const makeManagedObjectStore = (root: string): ManagedObjectStore => {
     await publishImmutable(objectFile(digest), bytes)
     await publishImmutable(
       refFile(owner, digest, input.format),
-      Buffer.from(
-        JSON.stringify({
-          ref: descriptor.ref,
-          sha256: digest,
-          bytes: descriptor.bytes,
-          format: descriptor.format,
-          owner_session_hash: owner
-        }),
-        "utf8"
-      )
+      ownerRecord(owner, digest, input.format, descriptor.bytes)
     )
     return descriptor
   }
@@ -298,6 +338,7 @@ export const makeManagedObjectStore = (root: string): ManagedObjectStore => {
         if (!isErrnoCode(cause, "ENOENT")) throw cause
       }
     },
+    grantToNewSession,
     ownerDigests,
     resolve,
     collectDigest: async (digest) => {

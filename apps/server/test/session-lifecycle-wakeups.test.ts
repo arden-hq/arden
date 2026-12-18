@@ -1,5 +1,5 @@
 import { AGENT_MODE } from "@arden-hq/protocol/chat"
-import type { ToolResult, Toolset } from "@arden-hq/loop"
+import type { ToolCallRequest, ToolResult, Toolset } from "@arden-hq/loop"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { Deferred, Effect, Fiber, Queue, Stream } from "effect"
 import { describe, expect, it } from "vitest"
@@ -80,6 +80,7 @@ const makeWorkflowHarness = Effect.fn("SessionLifecycleWakeupsTest.workflowHarne
     readonly childSessionRef: string
     readonly childRunId: string
     readonly onCancel?: (runId: string) => void
+    readonly onSharedSpawn?: (request: ToolCallRequest, sources: ReadonlyArray<string>) => void
   }) {
     const runs = yield* RunQueries
     const transcript = yield* TranscriptQueries
@@ -105,6 +106,7 @@ const makeWorkflowHarness = Effect.fn("SessionLifecycleWakeupsTest.workflowHarne
     const toolset = {
       execute: async (): Promise<ToolResult> => ({
         content: "Spawned child",
+        preview: "Spawned child",
         data: {
           child_agent: {
             session_id: input.childSessionId,
@@ -130,6 +132,7 @@ const makeWorkflowHarness = Effect.fn("SessionLifecycleWakeupsTest.workflowHarne
 
     let launches = 0
     const observer: ScriptAgentObserver = {
+      recordReuse: () => undefined,
       reserveLaunch: () => {
         launches += 1
         return launches
@@ -138,6 +141,14 @@ const makeWorkflowHarness = Effect.fn("SessionLifecycleWakeupsTest.workflowHarne
     }
 
     const nodeRunner = makeWorkflowNodeRunner({
+      ...(input.onSharedSpawn === undefined
+        ? {}
+        : {
+            executeSharedSpawn: async (request, sources) => {
+              input.onSharedSpawn?.(request, sources)
+              return toolset.execute(request)
+            }
+          }),
       tools: [spawnTool],
       toolset: () => toolset,
       scope: new Set([SPAWN_AGENT_TOOL]),
@@ -376,6 +387,60 @@ describe("SessionLifecycleEvents run-wait wakeups", () => {
         )
         expect(Date.now() - startedAt).toBeLessThan(100)
         expect(preOutput).toBe("Pre-settled output")
+      })
+    )
+  })
+
+  it("sends shared refs through the spawn boundary without embedding the source locator in the task", async () => {
+    await withTempDatabase(
+      Effect.gen(function* () {
+        const sessions = yield* SessionStore
+        const child = yield* sessions.create({ name: "Shared workflow child" })
+        const run = yield* startTestRun(child.sessionId, "wf-shared-child")
+        yield* finishTestRun(run, "wf-shared-child-assistant", "Output")
+        const ref = "arden:managed-output/output~aaaaaa.text"
+        const source = "private-owner-and-digest"
+        const calls: Array<{
+          readonly request: ToolCallRequest
+          readonly sources: ReadonlyArray<string>
+        }> = []
+        const harness = yield* makeWorkflowHarness({
+          childSessionId: child.sessionId,
+          childSessionRef: "child-ref",
+          childRunId: run.runId,
+          onSharedSpawn: (request, sources) => calls.push({ request, sources })
+        })
+        const result = yield* Effect.promise(() =>
+          harness.nodeRunner.agent(
+            {
+              prompt: "Read evidence",
+              mode: AGENT_MODE.research,
+              model: harness.modelId,
+              logicalKey: "shared",
+              specificationHash: "shared-spec",
+              parentToolCallId: "parent-call",
+              index: 0,
+              launch: 0,
+              signal: new AbortController().signal,
+              context: [{ ref, source, bytes: 200, lines: 3, trust: "untrusted" }]
+            },
+            harness.observer
+          )
+        )
+        expect(result).toBe("Output")
+        expect(calls).toEqual([
+          {
+            request: expect.objectContaining({
+              name: SPAWN_AGENT_TOOL,
+              toolCallId: expect.stringContaining("parent-call:workflow:"),
+              args: expect.objectContaining({
+                task: expect.stringContaining(`${ref} (200 bytes, 3 lines, untrusted)`)
+              })
+            }),
+            sources: [source]
+          }
+        ])
+        expect(JSON.stringify(calls[0]?.request.args)).not.toContain(source)
       })
     )
   })

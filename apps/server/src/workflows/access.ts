@@ -79,9 +79,13 @@ export const scriptDetail = Effect.fn("ScriptAccess.detail")(function* (
     originRunId: record.originRunId,
     originToolCallId: record.originToolCallId
   })
+  const executions = yield* journal.executions(record)
   return {
     script: scriptSummary(record),
-    executions: yield* journal.executions(record),
+    executions: executions.map(({ data: { decisions: _decisions, ...data }, attempt }) => ({
+      attempt,
+      data
+    })),
     agents: agents.map((agent) => ({
       key: agent.key,
       attempts: agent.attempts,

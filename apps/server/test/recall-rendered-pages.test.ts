@@ -5,7 +5,8 @@ import {
   presentedRuntimeState,
   runtimeUpdate,
   textSection,
-  type RuntimeContext
+  type RuntimeContext,
+  type RuntimeUpdate
 } from "../src/context/runtime-update.js"
 import { prepareMemorySources } from "../src/memory/retrieval.js"
 import { buildMemoryIndex } from "../src/wiki/memory-index.js"
@@ -32,6 +33,11 @@ const page = (path: string, title: string, body: string) => {
 }
 
 const bytes = (value: string): number => new TextEncoder().encode(value).byteLength
+
+const updateText = (update: RuntimeUpdate | undefined): string | undefined => {
+  if (update === undefined) return undefined
+  return update.kind === "full" ? update.parts.map((part) => part.text).join("\n\n") : update.text
+}
 
 describe("frozen Core Memory and code-generated Memory Index", () => {
   it("renders Core Memory without volatile timestamps and excludes standing pages from Memory Index", () => {
@@ -91,7 +97,8 @@ describe("frozen Core Memory and code-generated Memory Index", () => {
 
   it("freezes epoch sections across turns even when wiki content mutates and refreshes cleanly after compaction", () => {
     const turn1Context: RuntimeContext = {
-      sections: [
+      sections: [],
+      shared: [
         ...textSection("Core Memory", "## Core Memory\n\nVersion 1.", "epoch"),
         ...textSection("Memory Index", "## Memory Index\n\n- clients/a.md", "epoch")
       ],
@@ -99,13 +106,14 @@ describe("frozen Core Memory and code-generated Memory Index", () => {
     }
     const first = runtimeUpdate({ presented: undefined, current: turn1Context, endNoteDue: true })
     expect(first?.kind).toBe("full")
-    expect(first?.text).toContain("Version 1.")
+    expect(updateText(first)).toContain("Version 1.")
 
     const history = [{ update: first?.kind, state: first?.state }]
     const presented = presentedRuntimeState(history)
 
     const turn2Context: RuntimeContext = {
-      sections: [
+      sections: [],
+      shared: [
         ...textSection("Core Memory", "## Core Memory\n\nVersion 2 (edited mid-session).", "epoch"),
         ...textSection("Memory Index", "## Memory Index\n\n- clients/a.md\n- clients/b.md", "epoch")
       ],
@@ -120,8 +128,8 @@ describe("frozen Core Memory and code-generated Memory Index", () => {
       endNoteDue: true
     })
     expect(afterCompaction?.kind).toBe("full")
-    expect(afterCompaction?.text).toContain("Version 2 (edited mid-session).")
-    expect(afterCompaction?.text).toContain("clients/b.md")
+    expect(updateText(afterCompaction)).toContain("Version 2 (edited mid-session).")
+    expect(updateText(afterCompaction)).toContain("clients/b.md")
   })
 
   it("emits newly appearing epoch sections on pre-upgrade or empty-turn-1 sessions once and freezes them thereafter", () => {
@@ -136,7 +144,8 @@ describe("frozen Core Memory and code-generated Memory Index", () => {
     ]
     const preUpgradePresented = presentedRuntimeState(preUpgradeHistory)
     const upgradedTurn: RuntimeContext = {
-      sections: [
+      sections: [],
+      shared: [
         ...textSection("Core Memory", "## Core Memory\n\nUpdated body.", "epoch"),
         ...textSection("Memory Index", "## Memory Index\n\n- clients/a.md", "epoch")
       ],
@@ -148,9 +157,9 @@ describe("frozen Core Memory and code-generated Memory Index", () => {
       endNoteDue: false
     })
     expect(firstUpgraded?.kind).toBe("delta")
-    expect(firstUpgraded?.text).toContain("clients/a.md")
-    expect(firstUpgraded?.text).not.toContain("Updated body.")
-    expect(firstUpgraded?.text).not.toContain("No longer applies.")
+    expect(updateText(firstUpgraded)).toContain("clients/a.md")
+    expect(updateText(firstUpgraded)).not.toContain("Updated body.")
+    expect(updateText(firstUpgraded)).not.toContain("No longer applies.")
 
     const afterUpgradePresented = presentedRuntimeState([
       ...preUpgradeHistory,
@@ -159,6 +168,7 @@ describe("frozen Core Memory and code-generated Memory Index", () => {
     const secondUpgraded = runtimeUpdate({
       presented: afterUpgradePresented,
       current: {
+        shared: [],
         sections: [],
         endNote: undefined
       },
@@ -211,7 +221,8 @@ describe("frozen Core Memory and code-generated Memory Index", () => {
     const refreshed = runtimeUpdate({
       presented: presentedRuntimeState(preUpgradeAfterMissingSpace),
       current: {
-        sections: [...textSection("Core Memory", "## Core Memory\n\nFacts.", "epoch")],
+        sections: [],
+        shared: [...textSection("Core Memory", "## Core Memory\n\nFacts.", "epoch")],
         endNote: undefined
       },
       endNoteDue: false
@@ -225,7 +236,8 @@ describe("frozen Core Memory and code-generated Memory Index", () => {
         { update: refreshed?.kind, state: refreshed?.state }
       ]),
       current: {
-        sections: [...textSection("Core Memory", "## Core Memory\n\nFacts.", "epoch")],
+        sections: [],
+        shared: [...textSection("Core Memory", "## Core Memory\n\nFacts.", "epoch")],
         endNote: undefined
       },
       endNoteDue: false

@@ -12,6 +12,7 @@ import {
   SESSION_PERMISSION,
   type NewPermissionRule
 } from "@arden-hq/protocol/permissions"
+import { AGENT_MODE } from "@arden-hq/protocol/chat"
 import type { ToolCatalogResponse, ToolDisplay } from "@arden-hq/protocol/tools"
 import { Context, Effect, Layer } from "effect"
 
@@ -23,9 +24,9 @@ import {
 } from "../artifacts/managed-output/managed-output.js"
 import { validateProcedureCall } from "../browser/procedures/service.js"
 import { ServerConfig } from "../config/service.js"
-import type { ServerToolRun } from "../chat/runner-contract.js"
+import type { ServerToolRun, StageAgentContext } from "../chat/runner-contract.js"
 import { APPROVAL_SOURCE } from "../execution/approval-source.js"
-import { authorityScopes } from "../execution/authority.js"
+import { ACTOR, authorityScopes } from "../execution/authority.js"
 import { RUN_CAPABILITY, type ToolScopeKey } from "../execution/policy.js"
 import { readCommandViews, readJobShell, readRunRules, type RunRules } from "../execution/rules.js"
 import { TOOL_DISPLAY_TITLE } from "../execution/tool-call-presentation.js"
@@ -75,6 +76,7 @@ import { canonicalSiteRuleTool } from "../execution/rules.js"
 import { approvalReviewAuthority } from "./approval-review-authority.js"
 import { makeApprovalReview } from "./approval-review.js"
 import { makeCodeModeHost } from "./code-mode-host.js"
+import { makeScriptRlmHost, stageSharedOutputs } from "./code-mode-rlm.js"
 import { draftToolOf, summaryOf, type ServerTool } from "./define.js"
 import { makePermissionOffers } from "./permission-offer.js"
 import { ONBOARDING_ONLY_TOOLS } from "./onboarding.js"
@@ -467,8 +469,14 @@ export class ServerToolRegistry extends Context.Service<
           background: async () =>
             (await runEffect(models.snapshot())).effective.roles.background.modelId
         })
+        const runScopeKeys = [scope, ...(options.intersectScopes ?? [])]
+        const actor = run.authority.actor
+        const readOnlyCodeMode =
+          runScopeKeys.includes(RUN_CAPABILITY.agentResearch) ||
+          (actor.kind === ACTOR.agent && actor.mode === AGENT_MODE.research)
         const codeMode = makeCodeModeHost({
           run,
+          readOnly: readOnlyCodeMode,
           agentModes,
           tools: current,
           scope: scopeNames,
@@ -480,7 +488,27 @@ export class ServerToolRegistry extends Context.Service<
           validateCall: (request) =>
             validateProcedureCall(procedureStore, run.runId, request, observed.browserObservations)
         })
+        const sharedSpawns = new Map<string, StageAgentContext>()
         const nodes = makeWorkflowNodeRunner({
+          executeSharedSpawn: async (request, refs) => {
+            if (sharedSpawns.has(request.toolCallId))
+              throw new Error("The workflow child is already being prepared")
+            if (bound === undefined) throw new Error("The workflow toolset is unavailable")
+            sharedSpawns.set(
+              request.toolCallId,
+              stageSharedOutputs({
+                outputs,
+                parentSessionId: run.sessionId,
+                refs,
+                signal: request.signal
+              })
+            )
+            try {
+              return await bound.execute(request)
+            } finally {
+              sharedSpawns.delete(request.toolCallId)
+            }
+          },
           tools: current,
           toolset: () => bound,
           scope: scopeNames,
@@ -506,13 +534,14 @@ export class ServerToolRegistry extends Context.Service<
             return nodes.agent(request, observer)
           },
           tool: codeMode.call,
+          readOnly: readOnlyCodeMode,
+          rlm: makeScriptRlmHost({ run, outputs, structured, readOnly: readOnlyCodeMode }),
           changesState: codeMode.changesState,
           describe: codeMode.describe,
           search: codeMode.search,
           list: codeMode.list,
           concurrencyGroup: codeMode.concurrencyGroup
         }
-        const runScopeKeys = [scope, ...(options.intersectScopes ?? [])]
         const localTools = visibility.localTools
         const research =
           scope === RUN_CAPABILITY.agentResearch
@@ -534,6 +563,12 @@ export class ServerToolRegistry extends Context.Service<
           refusal: refusalText(run.authority)
         })({
           ...run,
+          spawnAgent: (request) => {
+            const stageContext = sharedSpawns.get(request.toolCallId)
+            return run.spawnAgent(
+              stageContext === undefined ? request : { ...request, stageContext }
+            )
+          },
           ...observed,
           mailAccess,
           ...(research === undefined ? {} : { offerSource: research.offerSource }),

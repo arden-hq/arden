@@ -165,11 +165,15 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
 
         const launch = (
           run: ChatWriteResume,
-          controller = new AbortController()
+          controller = new AbortController(),
+          onDeclined?: () => void
         ): Effect.Effect<void> => {
           const runner = chatRunner.current()
           if (runner === undefined || draining || !serverLifecycle.isAccepting())
-            return Effect.sync(() => controller.abort())
+            return Effect.sync(() => {
+              controller.abort()
+              onDeclined?.()
+            })
           const host: RunHost = {
             ...toolHost,
             runner,

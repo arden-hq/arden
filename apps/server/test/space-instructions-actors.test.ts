@@ -27,7 +27,7 @@ import { renderSpaceJobPrompt } from "../src/prompts/space-jobs.js"
 import { SkillCatalog } from "../src/skills/service.js"
 import { makeToolApprovalPolicy } from "../src/tools/approval-policy.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
-import { partialService, runAuthority } from "./kit.js"
+import { partialService, runAuthority, runtimeSections } from "./kit.js"
 
 const AT = "2026-11-20T08:00:00.000Z"
 const SECRET_CORE_FACT = "SECRET_OWNER_CORE_MEMORY_NEVER_LEAK"
@@ -161,9 +161,12 @@ it("delivers Space.instructions to a Space-scoped user Automation without leakin
       const composed = yield* composeFor(services, "session-auto", "run-auto", (header) =>
         automationOrigin(header, JOB_PURPOSE.userAutomation)
       )
-      const keys = composed.sections.map((section) => section.key)
-      const fullText = composed.sections.map((section) => section.text).join("\n\n")
+      const keys = runtimeSections(composed).map((section) => section.key)
+      const fullText = runtimeSections(composed)
+        .map((section) => section.text)
+        .join("\n\n")
       expect(keys).toContain("Space instructions")
+      expect(composed.shared.map(({ text }) => text).join("\n")).not.toContain(INSTRUCTIONS_V1)
       expect(keys).not.toContain("Core Memory")
       expect(keys).not.toContain("Current Space")
       expect(keys).not.toContain("Memory recall")
@@ -215,10 +218,10 @@ it("delivers Space.instructions to Task workers and Space subagents, and updates
           authority: spaceAuthority(sessionId, testCase.actor)
         })
         const turn1 = yield* composeFor(services, sessionId, runId, testCase.originOf)
-        expect(turn1.sections.find((s) => s.key === "Space instructions")?.text).toContain(
+        expect(runtimeSections(turn1).find((s) => s.key === "Space instructions")?.text).toContain(
           INSTRUCTIONS_V1
         )
-        expect(turn1.sections.some((s) => s.key === "Core Memory")).toBe(false)
+        expect(runtimeSections(turn1).some((s) => s.key === "Core Memory")).toBe(false)
         const update1 = runtimeUpdate({ presented: undefined, current: turn1, endNoteDue: false })
         if (update1 === undefined) throw new Error("Expected initial runtime update")
 
@@ -267,7 +270,9 @@ it("truncates Space.instructions to the 4,000-byte budget", async () => {
       const composed = yield* composeFor(services, "session-budget", "run-budget", (header) =>
         automationOrigin(header, JOB_PURPOSE.userAutomation)
       )
-      const section = composed.sections.find((candidate) => candidate.key === "Space instructions")
+      const section = runtimeSections(composed).find(
+        (candidate) => candidate.key === "Space instructions"
+      )
       expect(section?.text).toContain(
         "[Cut to fit: the rest of the Space instructions is left out.]"
       )
@@ -319,10 +324,12 @@ it("never delivers Space.instructions to system automations or unrecorded runs",
         const composed = yield* composeFor(services, sessionId, runId, (header) =>
           automationOrigin(header, JOB_PURPOSE.system)
         )
-        const text = composed.sections.map((section) => section.text).join("\n\n")
-        expect(composed.sections.some((section) => section.key === "Space instructions")).toBe(
-          false
-        )
+        const text = runtimeSections(composed)
+          .map((section) => section.text)
+          .join("\n\n")
+        expect(
+          runtimeSections(composed).some((section) => section.key === "Space instructions")
+        ).toBe(false)
         expect(text).not.toContain(INSTRUCTIONS_V1)
       }
     })
@@ -351,10 +358,12 @@ it("person runs keep Space.instructions inside Current Space without a duplicate
         starting: undefined,
         special: undefined
       }))
-      expect(composed.sections.find((section) => section.key === "Current Space")?.text).toContain(
-        INSTRUCTIONS_V1
-      )
-      expect(composed.sections.some((section) => section.key === "Space instructions")).toBe(false)
+      expect(
+        runtimeSections(composed).find((section) => section.key === "Current Space")?.text
+      ).toContain(INSTRUCTIONS_V1)
+      expect(
+        runtimeSections(composed).some((section) => section.key === "Space instructions")
+      ).toBe(false)
       expect(memoryCalls).toEqual(["withTurn"])
     })
   )

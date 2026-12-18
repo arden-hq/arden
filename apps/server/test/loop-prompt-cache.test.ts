@@ -13,7 +13,7 @@ import { DEVELOPER_CONTEXT_SOURCE } from "../src/chat/local-instruction-runtime.
 import { makeLoopChatRunner } from "../src/chat/loop-runner.js"
 import type { ChatRunnerInput, ChatRunnerMessage } from "../src/chat/runner-contract.js"
 import { baseSystemPrompt } from "../src/models/instructions.js"
-import { RUNTIME_SECTION, SECTION_LIFETIME } from "../src/context/runtime-update.js"
+import { RUNTIME_SECTION, SECTION_LIFETIME, textSection } from "../src/context/runtime-update.js"
 import { wikiReadMeta } from "../src/tools/wiki-access.js"
 
 const emptyToolset: Toolset = {
@@ -227,7 +227,7 @@ describe("loop prompt-cache stability", () => {
         }),
       systemContext: async ({ availableTools }) => {
         snapshots.push(new Set(availableTools.map((tool) => tool.name)))
-        return { sections: [], endNote: undefined }
+        return { shared: [], sections: [], endNote: undefined }
       }
     })
     await runToResult(
@@ -416,6 +416,7 @@ describe("loop prompt-cache stability", () => {
         ]
       }),
       systemContext: async () => ({
+        shared: [],
         sections: [
           {
             kind: RUNTIME_SECTION.text,
@@ -445,7 +446,11 @@ describe("loop prompt-cache stability", () => {
     const step1 = requests[1]?.messages ?? []
     expect(
       step0
-        .filter((m) => m.role !== ROLE.system)
+        .filter(
+          (m) =>
+            m.role !== ROLE.system &&
+            !(m.role === ROLE.developer && m.background_tools !== undefined)
+        )
         .map((m) => (m.role === ROLE.developer ? `dev:${m.arden_context_source}` : m.role))
     ).toEqual([
       `dev:${DEVELOPER_CONTEXT_SOURCE.globalInstructions}`,
@@ -458,5 +463,129 @@ describe("loop prompt-cache stability", () => {
     expect(result.messages[0]?.role).toBe(ROLE.system)
     expect(result.messages[1]?.role).toBe(ROLE.user)
     expect(checkpoints[0]?.[1]?.role).toBe(ROLE.user)
+  })
+
+  it("splits the full runtime context into a cached shared part and a session part before the first user message", async () => {
+    const requests: Array<ModelProviderRequest> = []
+    const runner = makeLoopChatRunner({
+      provider: {
+        protocolVersion: MODEL_PROVIDER_PROTOCOL,
+        stream: (request) => {
+          requests.push(request)
+          return [completedText("Done.")]
+        }
+      },
+      toolset: emptyToolset,
+      systemPrompt: "System prompt.",
+      systemContext: async () => ({
+        shared: textSection("Skills", "## Skills\n\nOne skill."),
+        sections: textSection("Run authority", "## Run authority\n\nOwner chat."),
+        endNote: undefined
+      })
+    })
+    await runToResult(
+      runner(makeRunnerInput({ messages: [{ role: ROLE.user, message_id: "u-1", content: "Hi" }] }))
+    )
+    expect(
+      (requests[0]?.messages ?? []).map((message) =>
+        message.role === ROLE.developer
+          ? {
+              tier: message.arden_context_tier,
+              breakpoint: message.cache_breakpoint,
+              tracksSessionState: message.arden_context_state !== undefined,
+              content: message.content
+            }
+          : message.role
+      )
+    ).toEqual([
+      ROLE.system,
+      ROLE.system,
+      {
+        tier: "shared",
+        breakpoint: true,
+        tracksSessionState: false,
+        content:
+          "Current Arden runtime context. It replaces any earlier Arden runtime context; later updates name only what changed.\n\n## Skills\n\nOne skill."
+      },
+      {
+        tier: "session",
+        breakpoint: false,
+        tracksSessionState: true,
+        content: "## Run authority\n\nOwner chat."
+      },
+      ROLE.user
+    ])
+  })
+
+  it("pins the system prompt for the session and appends a developer update when tools change", async () => {
+    const requests: Array<ModelProviderRequest> = []
+    let base = "Base rules."
+    const run = async (
+      tools: ReadonlyArray<string>,
+      messages: ReadonlyArray<ChatRunnerMessage>
+    ): Promise<ReadonlyArray<ChatRunnerMessage>> => {
+      let saved: ReadonlyArray<ChatRunnerMessage> = []
+      const runner = makeLoopChatRunner({
+        provider: {
+          protocolVersion: MODEL_PROVIDER_PROTOCOL,
+          stream: (request) => {
+            requests.push(request)
+            return [completedText("Done.")]
+          }
+        },
+        toolset: {
+          ...emptyToolset,
+          entries: () =>
+            tools.map((name) => ({ description: name, parameters: {}, meta: { name } }))
+        },
+        systemPrompt: (names) =>
+          `${base}\n\n## Tools\n\n${[...names].sort().join(", ")}\n\n## Style\n\nBe brief.`
+      })
+      await runToResult(
+        runner(
+          makeRunnerInput({
+            messages,
+            onCheckpoint: (checkpoint) => {
+              saved = checkpoint
+            }
+          })
+        )
+      )
+      return saved.filter((message) => message.role !== ROLE.system)
+    }
+    const first = await run(["lookup"], [{ role: ROLE.user, message_id: "u-1", content: "Hi" }])
+    base = "Revised rules."
+    const second = await run(
+      ["lookup", "search"],
+      [...first, { role: ROLE.user, message_id: "u-2", content: "Again" }]
+    )
+    await run(
+      ["lookup", "search"],
+      [...second, { role: ROLE.user, message_id: "u-3", content: "Again" }]
+    )
+    const [initial, later, third] = requests
+    expect(later?.messages[0]).toEqual(initial?.messages[0])
+    expect(third?.messages[0]).toEqual(initial?.messages[0])
+    expect(
+      third?.messages.filter((message) => message.arden_context_source === "system_update")
+    ).toHaveLength(1)
+    expect(
+      (later?.messages ?? []).flatMap((message) =>
+        message.role === ROLE.developer && message.arden_context_source === "system_update"
+          ? [[message.arden_context_source, message.content]]
+          : []
+      )
+    ).toEqual([
+      [
+        "system_update",
+        "Arden's system instructions changed since this conversation started. A section here replaces the system section of the same name; everything else still applies.\n\nRevised rules.\n\n## Tools\n\nlookup, search"
+      ]
+    ])
+    expect(
+      first.filter(
+        (message) =>
+          message.role === ROLE.developer && message.arden_context_source === "system_epoch"
+      )
+    ).toHaveLength(1)
   })
 })

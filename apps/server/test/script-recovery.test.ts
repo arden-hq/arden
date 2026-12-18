@@ -37,6 +37,7 @@ it.each(["refused", "permanent", "transient"])(
         }
       },
       journal: partialService<ScriptJournal["Service"]>("journal", {
+        executions: () => Effect.succeed([]),
         nestedCall: ({ toolCallId }) => Effect.succeed({ kind: "run", toolCallId }),
         agentDecision: () =>
           reason === "refused"

@@ -36,7 +36,7 @@ import { STRUCTURED_OUTPUT_DIALECTS } from "./structured-output.js"
 const RUN_MODEL_USAGE = { run: "run" } as const
 const STRUCTURED_ROLE = { helper: "helper", background: "background" } as const
 
-interface RunModelUsage {
+export interface RunModelUsage {
   readonly kind: typeof RUN_MODEL_USAGE.run
   readonly run: NonNullable<ServerToolRun["modelUsage"]>
 }
@@ -73,7 +73,7 @@ export interface CompletionHistoryMessage {
 
 export interface StructuredCompletionInput<S extends Schema.ConstraintDecoder<unknown>> {
   readonly role: StructuredCompletionRole
-  readonly usage: ModelCallUsage
+  readonly usage: ModelCallUsage | RunModelUsage
   readonly system: string
   readonly user: string
   readonly history?: ReadonlyArray<CompletionHistoryMessage>
@@ -268,6 +268,35 @@ export class StructuredCompletion extends Context.Service<
         call: (onResponse: (response: CompletionResponse) => void) => Effect.Effect<A, E>
       ): Effect.Effect<A, E> => meteredModelCall(usageStore, { ...usage, modelId: model }, call)
 
+      const billed = <A, E>(
+        resolved: ResolvedAssignment,
+        usage: ModelCallUsage | RunModelUsage,
+        signal: AbortSignal | undefined,
+        call: (onResponse: (response: CompletionResponse) => void) => Effect.Effect<A, E>
+      ): Effect.Effect<A, E | StructuredCompletionError> => {
+        if (usage.kind !== RUN_MODEL_USAGE.run) return metered(resolved, usage, call)
+        const meter = makeModelRequestMeter({
+          admit: usage.run.admit,
+          signal: signal ?? new AbortController().signal,
+          report: () => undefined
+        })
+        const records: Array<Promise<void>> = []
+        return Effect.tryPromise({
+          try: () => meter.admit(),
+          catch: (cause) =>
+            completionError("provider", "The model request could not be admitted", cause)
+        }).pipe(
+          Effect.flatMap(() =>
+            call((response) => {
+              records.push(
+                usage.run.record({ sampleId: meter.sampleId(), usage: responseUsage(response) })
+              )
+            })
+          ),
+          Effect.ensuring(Effect.promise(() => Promise.allSettled(records)))
+        )
+      }
+
       const resolveAssignment = Effect.fn("StructuredCompletion.resolveAssignment")(function* (
         role: StructuredCompletionRole
       ): Effect.fn.Return<ResolvedAssignment, StructuredCompletionError> {
@@ -324,7 +353,7 @@ export class StructuredCompletion extends Context.Service<
           schema: converted.jsonSchema
         }
         const history = buildMessages(input.system, input.user, input.images, input.history)
-        return yield* metered(resolved, input.usage, (onResponse) =>
+        return yield* billed(resolved, input.usage, input.signal, (onResponse) =>
           Effect.tryPromise({
             try: (interrupted) =>
               streamOnce(resolved, {

@@ -201,6 +201,7 @@ describe("2-phase loop pipeline", () => {
         ]
       }),
       systemContext: async () => ({
+        shared: [],
         sections: [
           {
             kind: RUNTIME_SECTION.text,
@@ -465,8 +466,12 @@ describe("2-phase loop pipeline", () => {
     expect(result.stop_reason).toBe(StopReason.END_TURN)
     expect(result.text).toBe("Steered answer.")
     expect(requests).toHaveLength(3)
-    expect(requests[1]?.messages.map((m) => m.content)).toEqual(["Shortened chat"])
-    expect(requests[2]?.messages.map((m) => m.content)).toEqual([
+    const contents = (request: ModelProviderRequest | undefined) =>
+      request?.messages
+        .filter((message) => message.role !== ROLE.system)
+        .map(({ content }) => content)
+    expect(contents(requests[1])).toEqual(["Shortened chat"])
+    expect(contents(requests[2])).toEqual([
       "Shortened chat",
       "First answer.",
       "Also include details"
@@ -566,12 +571,15 @@ describe("2-phase loop pipeline", () => {
     )
     expect(requests[1]?.messages).toContainEqual({
       role: ROLE.system,
-      content: 'Your name is "Atlas".'
-    })
-    expect(requests[1]?.messages).not.toContainEqual({
-      role: ROLE.system,
       content: 'Your name is "Arden".'
     })
+    expect(requests[1]?.messages).toContainEqual(
+      expect.objectContaining({
+        role: ROLE.developer,
+        arden_context_source: "system_update",
+        content: expect.stringContaining('Your name is "Atlas".')
+      })
+    )
     const step1Global = (requests[1]?.messages ?? []).filter(
       (m) =>
         m.role === ROLE.developer &&
@@ -587,10 +595,9 @@ describe("2-phase loop pipeline", () => {
       role: ROLE.system,
       content: 'Your name is "Nova".'
     })
-    expect(requests[2]?.messages).not.toContainEqual({
-      role: ROLE.system,
-      content: 'Your name is "Atlas".'
-    })
+    expect(
+      requests[2]?.messages.some((message) => message.arden_context_source === "system_update")
+    ).toBe(false)
     const postCompactGlobal = turn2.messages.filter(
       (m) =>
         m.role === ROLE.developer &&

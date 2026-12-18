@@ -51,9 +51,13 @@ export const textSection = (
 }
 
 export interface RuntimeContext {
+  readonly shared: ReadonlyArray<RuntimeSection>
   readonly sections: ReadonlyArray<RuntimeSection>
   readonly endNote: string | undefined
 }
+
+export const RUNTIME_TIER = { shared: "shared", session: "session" } as const
+export type RuntimeTier = (typeof RUNTIME_TIER)[keyof typeof RUNTIME_TIER]
 
 const RuntimeStateSchema = Schema.Struct({
   sections: Schema.Record(Schema.String, Schema.String),
@@ -65,11 +69,18 @@ const RuntimeStateSchema = Schema.Struct({
 })
 export type RuntimeState = typeof RuntimeStateSchema.Type
 
-export interface RuntimeUpdate {
-  readonly kind: "full" | "delta"
+export interface RuntimeUpdatePart {
+  readonly tier: RuntimeTier
   readonly text: string
-  readonly state: RuntimeState
 }
+
+export type RuntimeUpdate =
+  | {
+      readonly kind: "full"
+      readonly parts: ReadonlyArray<RuntimeUpdatePart>
+      readonly state: RuntimeState
+    }
+  | { readonly kind: "delta"; readonly text: string; readonly state: RuntimeState }
 
 const FULL_HEADER =
   "Current Arden runtime context. It replaces any earlier Arden runtime context; later updates name only what changed."
@@ -85,20 +96,21 @@ export const runtimeUpdate = ({
   readonly current: RuntimeContext
   readonly endNoteDue: boolean
 }): RuntimeUpdate | undefined => {
-  const state = runtimeState(current, presented)
+  const sections = [...current.shared, ...current.sections]
+  const state = runtimeState(sections, current.endNote, presented)
   if (presented === undefined) {
-    if (current.sections.length === 0 && current.endNote === undefined) return undefined
-    return {
-      kind: "full",
-      text: joinParts([
-        FULL_HEADER,
-        ...current.sections.map((section) => section.text),
-        current.endNote
-      ]),
-      state
-    }
+    if (sections.length === 0 && current.endNote === undefined) return undefined
+    const shared = joinParts(current.shared.map((section) => section.text))
+    const session = joinParts([...current.sections.map((section) => section.text), current.endNote])
+    const parts = [
+      ...(shared === "" ? [] : [{ tier: RUNTIME_TIER.shared, text: shared }]),
+      ...(session === "" ? [] : [{ tier: RUNTIME_TIER.session, text: session }])
+    ].map((part, index) =>
+      index === 0 ? { ...part, text: joinParts([FULL_HEADER, part.text]) } : part
+    )
+    return { kind: "full", parts, state }
   }
-  const changes = sectionChanges(presented, current)
+  const changes = sectionChanges(presented, sections)
   if (changes.length === 0 && !(endNoteDue && current.endNote !== undefined)) return undefined
   return {
     kind: "delta",
@@ -152,11 +164,11 @@ export const producingTaskDirection = (
 
 const sectionChanges = (
   presented: RuntimeState,
-  current: RuntimeContext
+  sections: ReadonlyArray<RuntimeSection>
 ): ReadonlyArray<string> => {
   const frozenKeys = new Set(presented.epoch ?? [])
-  const present = new Set(current.sections.map((section) => section.key))
-  const changed = current.sections.flatMap((section) => {
+  const present = new Set(sections.map((section) => section.key))
+  const changed = sections.flatMap((section) => {
     if (section.kind === RUNTIME_SECTION.direction)
       return presented.sections[section.key] === digest(section.text) ? [] : [section.text]
     if (section.kind === RUNTIME_SECTION.space) {
@@ -187,13 +199,14 @@ const sectionChanges = (
 }
 
 const runtimeState = (
-  context: RuntimeContext,
+  sections: ReadonlyArray<RuntimeSection>,
+  endNote: string | undefined,
   presented: RuntimeState | undefined
 ): RuntimeState => {
-  const space = context.sections.find((section) => section.kind === RUNTIME_SECTION.space)
-  const direction = context.sections.find((section) => section.kind === RUNTIME_SECTION.direction)
+  const space = sections.find((section) => section.kind === RUNTIME_SECTION.space)
+  const direction = sections.find((section) => section.kind === RUNTIME_SECTION.direction)
   const epochSet = new Set<string>(presented?.epoch ?? [])
-  for (const section of context.sections) {
+  for (const section of sections) {
     if (section.kind === RUNTIME_SECTION.text && section.lifetime === SECTION_LIFETIME.epoch)
       epochSet.add(section.key)
   }
@@ -205,7 +218,7 @@ const runtimeState = (
       if (prior !== undefined) sectionEntries.set(key, prior)
     }
   }
-  for (const section of context.sections) {
+  for (const section of sections) {
     if (section.kind === RUNTIME_SECTION.direction) {
       sectionEntries.set(section.key, digest(section.text))
     } else if (section.kind === RUNTIME_SECTION.text) {
@@ -218,7 +231,7 @@ const runtimeState = (
   return {
     sections: Object.fromEntries(sectionEntries),
     turn: Object.fromEntries(
-      context.sections.flatMap((section) =>
+      sections.flatMap((section) =>
         section.kind === RUNTIME_SECTION.text && section.lifetime === SECTION_LIFETIME.turn
           ? [[section.key, digest(section.text)]]
           : []
@@ -227,7 +240,7 @@ const runtimeState = (
     ...(epochKeys.length === 0 ? {} : { epoch: epochKeys }),
     ...(space === undefined ? {} : { space: { key: space.key, facts: spaceFacts(space.space) } }),
     ...(direction === undefined ? {} : { direction: direction.receipt }),
-    endNote: context.endNote === undefined ? null : digest(context.endNote)
+    endNote: endNote === undefined ? null : digest(endNote)
   }
 }
 
