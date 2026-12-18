@@ -763,14 +763,14 @@ describe("a chat turn over the OpenAI SDK transport", () => {
         .toEqual({
           model_id: MODEL,
           reasoning_effort: "high",
-          service_tier: "fast",
+          service_tier: null,
           status: "completed"
         })
       expect(childRequest).toMatchObject({
         model: MODEL,
-        reasoning: { effort: "high" },
-        service_tier: "priority"
+        reasoning: { effort: "high" }
       })
+      expect(childRequest?.["service_tier"]).toBeUndefined()
     }
   )
 

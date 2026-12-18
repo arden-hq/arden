@@ -2,6 +2,7 @@ import path from "node:path"
 import type { ChatProjectionEvent } from "@arden-hq/protocol"
 import type { ToolResult } from "@arden-hq/loop"
 import { AGENT_MODE, type PersistedChildAgentMetadata } from "@arden-hq/protocol/chat"
+import { SERVICE_TIER } from "@arden-hq/protocol/models"
 import { DateTime, Effect, Schema } from "effect"
 import { INTERACTION_KIND, INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
@@ -528,7 +529,7 @@ export const makeAgentSpawner = ({
             (valid.model === undefined
               ? (valid.defaultReasoningEffort ?? parent.reasoning_effort)
               : null)
-          const childServiceTier = valid.model === undefined ? parent.service_tier : null
+          const childServiceTier = valid.forkHistory !== undefined ? parent.service_tier : null
           let agent: NewAgentSessionMetadata
           if (valid.mode === AGENT_MODE.research) {
             agent = {
@@ -668,6 +669,7 @@ export const makeAgentSpawner = ({
               metadata: metadataJson,
               spaceId: parent.space_id,
               chatModel: childModel,
+              serviceTier: childServiceTier ?? SERVICE_TIER.standard,
               originAutomationId: parentAutomation?.automationId ?? parent.origin_automation_id,
               parent: {
                 sessionId: parent.session_id,

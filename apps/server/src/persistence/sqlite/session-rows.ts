@@ -1,5 +1,6 @@
 import type { Row } from "effect/unstable/sql/SqlConnection"
 import type { SessionOwner, SessionPresentation } from "@arden-hq/protocol"
+import type { ServiceTier } from "@arden-hq/protocol/models"
 import type { Statement } from "effect/unstable/sql/Statement"
 import { DateTime, Effect, Schema } from "effect"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
@@ -533,6 +534,7 @@ interface SessionInsertBase {
   readonly metadata: string
   readonly spaceId: string | null
   readonly chatModel: string | null
+  readonly serviceTier?: ServiceTier | null
   readonly originAutomationId: string | null
 }
 
@@ -601,13 +603,13 @@ export function insertSession<A, E, R>({
     session_id, public_ref, started_at, last_activity, metadata,
     name, session_type, origin_automation_id, parent_session_id,
     parent_run_id, parent_tool_call_id, parent_message_id, space_id,
-    chat_model, context_generation, active_message_count, visible_message_count,
+    chat_model, service_tier, context_generation, active_message_count, visible_message_count,
     context_from_seq
   ) VALUES (
     ${session.sessionId}, ${session.publicRef}, ${session.startedAt}, ${session.startedAt},
     ${session.metadata}, ${session.name}, ${session.type},
     ${session.originAutomationId}, ${parent.sessionId}, ${parent.runId}, ${parent.toolCallId},
-    ${parent.messageId}, ${session.spaceId}, ${session.chatModel}, 0, 0, 0, 0
+    ${parent.messageId}, ${session.spaceId}, ${session.chatModel}, ${session.serviceTier ?? null}, 0, 0, 0, 0
   )`
   if (lifecycle.kind === "silent") return Effect.asVoid(insert)
   return insert.pipe(
