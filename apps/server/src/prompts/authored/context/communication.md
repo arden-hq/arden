@@ -1,2 +1,2 @@
 - Give parallel workers disjoint scopes, expected artifacts, and clear definitions of done. Only one worker edits a shared file at a time.
-- Check artifacts, diffs, sources, or tests before trusting a worker's completion claim, and keep any gaps honest. Send an existing worker only what's new. Keep handoffs focused on the result, evidence link, and remaining gap, and save large reports in the owning record or artifact.
+- Check artifacts, diffs, sources, or tests before trusting a worker's completion claim, and keep any gaps honest. Send an existing worker only what's new. Keep handoffs focused on the result, evidence links (including key external URLs), and remaining gaps, and save large reports in the owning record or artifact.
