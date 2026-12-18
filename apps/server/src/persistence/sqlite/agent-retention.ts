@@ -12,6 +12,7 @@ import { JsonObjectSchema } from "../json.js"
 import { rebuildSessionTurns } from "./turns.js"
 import { sessionActiveWorkSql } from "./work-retention.js"
 import { latestSessionRunQuery, replaceActiveContext } from "./session-rows.js"
+import { clearContextVm } from "./context-vm.js"
 import { deleteRunSidecarsBySessionInTransaction } from "./run-authority.js"
 import type { PersistenceDeps } from "./deps.js"
 import { isTerminalRunStatus } from "@arden-hq/protocol/runs"
@@ -177,6 +178,7 @@ export const compactExpiredAgentSessions = Effect.fn(
           yield* sql`DELETE FROM chat_idempotency_keys WHERE session_id = ${row.session_id}`
           yield* deleteRunSidecarsBySessionInTransaction(sql, row.session_id)
           yield* sql`DELETE FROM chat_compactions WHERE session_id = ${row.session_id}`
+          yield* clearContextVm(sql, row.session_id)
           yield* sql`DELETE FROM session_todos WHERE session_id = ${row.session_id}`
           yield* sql`DELETE FROM session_turns WHERE session_id = ${row.session_id}`
           yield* sql`DELETE FROM session_messages WHERE session_id = ${row.session_id}`

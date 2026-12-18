@@ -44,6 +44,7 @@ import {
   SCRIPT_RPC_BLOB,
   SCRIPT_RPC_BUDGET,
   SCRIPT_RPC_DECIDE,
+  SCRIPT_RPC_CONTEXT,
   SCRIPT_RPC_DELIVER,
   SCRIPT_RPC_DESCRIBE,
   SCRIPT_RPC_LIST,
@@ -67,6 +68,7 @@ import {
   type ScriptProgressAgent
 } from "./script-outcome.js"
 import { makeDeciderLedger, makeScriptRlm, type DeciderLedger } from "./script-rlm.js"
+import { makeScriptContext } from "./script-context.js"
 import type { ScriptScratchBridge } from "./session-scratch.js"
 
 const DEFAULT_MAX_AGENTS = 100
@@ -263,6 +265,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     ledger: deciderLedger,
     onChange: () => emitProgress()
   })
+  const scriptContext = makeScriptContext(options.rlm, rlm.readBlob)
   const nestedCallId = nestedCallIds(
     options.parentToolCallId,
     `${NESTED_CALL_MARKERS[CODE_MODE_TOOL]}${options.callIdPrefix ?? ""}`
@@ -870,6 +873,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       if (name === SCRIPT_RPC_BLOB) return rlm.blob(args, signal)
       if (name === SCRIPT_RPC_DELIVER) return rlm.deliver(args, signal)
       if (name === SCRIPT_RPC_DECIDE) return rlm.decide(args, signal)
+      if (name === SCRIPT_RPC_CONTEXT) return scriptContext(args, signal)
       return Promise.reject(new Error(`${name} is not available in Code Mode`))
     }
   })

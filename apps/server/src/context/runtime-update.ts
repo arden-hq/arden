@@ -69,7 +69,7 @@ const RuntimeStateSchema = Schema.Struct({
 })
 export type RuntimeState = typeof RuntimeStateSchema.Type
 
-export interface RuntimeUpdatePart {
+interface RuntimeUpdatePart {
   readonly tier: RuntimeTier
   readonly text: string
 }

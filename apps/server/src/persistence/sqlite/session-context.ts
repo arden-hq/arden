@@ -26,6 +26,7 @@ import { decodeJson, decodeWith, encodeJson } from "./json.js"
 import { nextId, type PersistenceDeps } from "./deps.js"
 import { messageTurnIdSql, rebuildSessionTurns } from "./turns.js"
 import { restoreKeyMessageCopies } from "./chat-transcript.js"
+import { clearContextVm } from "./context-vm.js"
 import { activePostPrepStatusList } from "./status-sets.js"
 
 type ContextMutation = "clear" | "reset" | "revert"
@@ -197,6 +198,7 @@ export const makeSessionContext = ({
           yield* sql`DELETE FROM session_messages WHERE session_id = ${row.session_id}`
           yield* sql`DELETE FROM session_turns WHERE session_id = ${row.session_id}`
           yield* sql`DELETE FROM chat_compactions WHERE session_id = ${row.session_id}`
+          yield* clearContextVm(sql, row.session_id)
           yield* deleteGoneTurnRecordsInTransaction({
             sql,
             sessionEvents,
@@ -267,6 +269,7 @@ export const makeSessionContext = ({
           }
           yield* sql`DELETE FROM chat_event_deliveries
             WHERE session_id = ${row.session_id} AND event_key LIKE 'waiting:%'`
+          yield* clearContextVm(sql, row.session_id)
           if (hadActiveState) {
             yield* replaceActiveContext(sql, row.session_id, [], { preserveVisibleCount: true })
             yield* sessionEvents.appendInTransaction("session_activity", row.session_id)

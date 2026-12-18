@@ -34,6 +34,11 @@ import {
 import { ownerText } from "../persistence/transcript/owner-words.js"
 import { PROMPTS } from "../prompts/catalog.js"
 import { TIME_SINCE_LAST_MESSAGE_CONTEXT } from "./idle-gap.js"
+import {
+  isCollapseBlock,
+  openCallIds,
+  placeCollapsedBlocks
+} from "../persistence/context-vm/model.js"
 
 const HANDOFF_BYTES_PER_TOKEN = 3
 
@@ -132,6 +137,7 @@ export interface SummarizeContextInput {
   readonly rewriteOversized?: boolean | undefined
   readonly signal?: AbortSignal
   readonly onResponse: (response: CompletionResponse) => void
+  readonly cacheOptions?: Pick<ModelProviderRequest, "cacheTtl" | "cacheScope"> | undefined
   readonly cachedRequest?: ModelProviderRequest | undefined
   readonly cachedInputTokens?: number | undefined
   readonly fallback?: "standalone" | "none"
@@ -353,7 +359,7 @@ const assistantBody = (message: StoredMessageEnvelope): ReadonlyArray<string> =>
 }
 
 const isRuntimeContext = (message: StoredMessageEnvelope): boolean =>
-  message.role === ROLE.developer
+  message.role === ROLE.developer && !isCollapseBlock(message)
 
 const serializeMessage = (message: StoredMessageEnvelope, owned: ReadonlySet<string>): string => {
   if (isRuntimeContext(message)) return ""
@@ -385,27 +391,6 @@ const isToolContinuation = (message: StoredMessageEnvelope): boolean =>
   message.role === ROLE.tool ||
   message.role === ROLE.interaction ||
   (message.role === ROLE.user && !isWrittenByPerson(message))
-
-const openLaunches = (messages: ReadonlyArray<StoredMessageEnvelope>): ReadonlySet<string> => {
-  const settled = new Set(
-    messages.flatMap((message) =>
-      message.role === ROLE.tool &&
-      message.async_tool_launch === undefined &&
-      typeof message.tool_call_id === "string"
-        ? [message.tool_call_id]
-        : []
-    )
-  )
-  return new Set(
-    messages.flatMap((message) =>
-      Predicate.isObject(message.async_tool_launch) &&
-      typeof message.async_tool_launch.call_id === "string" &&
-      !settled.has(message.async_tool_launch.call_id)
-        ? [message.async_tool_launch.call_id]
-        : []
-    )
-  )
-}
 
 const closeToolUnits = (
   messages: ReadonlyArray<StoredMessageEnvelope>,
@@ -479,12 +464,15 @@ export const planCompaction = (
     tailBytes -= sizes.slice(tailStart, boundary).reduce((total, size) => total + size, 0)
     tailStart = boundary
   }
-  const activeLaunches = new Set([...keepCallIds, ...openLaunches(messages)])
+  const activeLaunches = new Set([...keepCallIds, ...openCallIds(messages)])
   if (activeLaunches.size > 0) {
     const launch = messages.findIndex(
       (message) =>
-        message.role === ROLE.assistant &&
-        toolCalls(message).some((call) => activeLaunches.has(call.id))
+        (message.role === ROLE.assistant &&
+          toolCalls(message).some((call) => activeLaunches.has(call.id))) ||
+        (message.role === ROLE.tool &&
+          typeof message.tool_call_id === "string" &&
+          activeLaunches.has(message.tool_call_id))
     )
     if (launch >= 0) tailStart = Math.min(tailStart, launch)
   }
@@ -497,8 +485,7 @@ export const planCompaction = (
   const prior = source[priorIndex]
   const handoff = prior === undefined ? undefined : readHandoff(textContent(prior.content))
   const priorSummary = handoff ? handoff : undefined
-  const sourceText = source
-    .filter((_, index) => index !== priorIndex)
+  const sourceText = placeCollapsedBlocks(source.filter((_, index) => index !== priorIndex))
     .map((message) => serializeMessage(message, ownerWords))
     .filter(Boolean)
     .join("\n\n")
@@ -627,12 +614,13 @@ const completeSummary = async (
   const session = await input.provider.openSession?.()
   const provider = session ?? input.provider
   try {
+    input.signal?.throwIfAborted()
     let response: CompletionResponse | undefined
     const messages: ReadonlyArray<ChatMessage> = [
       ...request.messages,
       { role: ROLE.user, content: instruction }
     ]
-    const { serviceTier: _serviceTier, cacheTtl: _cacheTtl, ...baseRequest } = request
+    const { serviceTier: _serviceTier, ...baseRequest } = request
     for await (const item of await provider.stream({
       ...baseRequest,
       messages,
@@ -697,13 +685,22 @@ export const summarizeContext = async (input: SummarizeContextInput): Promise<st
   const compactionSystem = withUntrustedDataRule(PROMPTS.compaction)
   const targetWords = Math.max(1, Math.floor(summaryTargetBytes / HANDOFF_BYTES_PER_WORD))
   const taskSuffix = `Return only the handoff, targeting at most ${targetWords} words. The full transcript is recoverable through session_search_transcripts and session_read using session_ref ${JSON.stringify(input.sessionRef)}. Include short, distinctive lookup hints for omitted details. Recent messages will also be retained verbatim, so keep their detail concise. Do not call tools.`
-  const standalone = makeTextOnlyRequest(
-    input.model,
-    compactionSystem,
-    fitSource(input.sourceText, input.priorSummary, input.contextWindow, tokensActuallySent),
-    coldEffort,
-    "Standalone"
-  )
+  const cacheTtl = input.cacheOptions?.cacheTtl ?? input.cachedRequest?.cacheTtl
+  const cacheScope = input.cacheOptions?.cacheScope ?? input.cachedRequest?.cacheScope
+  const cacheOptions = {
+    ...(cacheTtl === undefined ? {} : { cacheTtl }),
+    ...(cacheScope === undefined ? {} : { cacheScope })
+  }
+  const standalone = {
+    ...cacheOptions,
+    ...makeTextOnlyRequest(
+      input.model,
+      compactionSystem,
+      fitSource(input.sourceText, input.priorSummary, input.contextWindow, tokensActuallySent),
+      coldEffort,
+      "Standalone"
+    )
+  }
   const warmAvailableWindow =
     input.cachedInputTokens === undefined
       ? undefined
@@ -778,13 +775,16 @@ export const summarizeContext = async (input: SummarizeContextInput): Promise<st
       ? ""
       : ` and source chat ${JSON.stringify(input.sourceSessionRef)}`
   const rewriteInstruction = `The previous draft handoff was ${wrappedBytes} UTF-8 bytes, above the target budget. Rewrite only the draft above more concisely, targeting at most ${rewriteTargetWords} words. Keep active objective, constraints, user corrections, accepted decisions, open loops, and distinctive lookup hints for session_ref ${JSON.stringify(input.sessionRef)}${sourceLineage}. Return only the tightened handoff. Do not call tools.`
-  const draftRequest = makeTextOnlyRequest(
-    input.model,
-    compactionSystem,
-    `[DRAFT HANDOFF TO TIGHTEN]\n${summary}`,
-    coldEffort,
-    "Draft rewrite"
-  )
+  const draftRequest = {
+    ...cacheOptions,
+    ...makeTextOnlyRequest(
+      input.model,
+      compactionSystem,
+      `[DRAFT HANDOFF TO TIGHTEN]\n${summary}`,
+      coldEffort,
+      "Draft rewrite"
+    )
+  }
   try {
     const rewritten = await completeSummary(
       input,

@@ -43,10 +43,9 @@ import { ComputerService } from "../../computer/service.js"
 import { ServerConfig } from "../../config/service.js"
 import {
   CONTEXT_COMPACTION_FAILURE,
-  ContextCompaction,
-  type ContextCompactionError,
-  type ManualCompactionResult
-} from "../../context/service.js"
+  type ContextCompactionError
+} from "../../context/compaction-error.js"
+import { ContextCompaction, type ManualCompactionResult } from "../../context/service.js"
 import { GoogleConnections } from "../../google/service.js"
 import { ModelCatalog } from "../../models/catalog.js"
 import { ModelProviderService } from "../../models/provider.js"

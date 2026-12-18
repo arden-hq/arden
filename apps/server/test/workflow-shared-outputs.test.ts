@@ -15,7 +15,7 @@ import { ToolExecutionStore } from "../src/persistence/tools/store.js"
 import { CODE_MODE_TOOL, SPAWN_AGENT_TOOL } from "../src/persistence/tools/tool-roles.js"
 import { makeScriptRlmHost, stageSharedOutputs } from "../src/tools/code-mode-rlm.js"
 import { runTestDatabase, withTempDatabaseFile } from "./fixtures/temp-database.js"
-import { partialService } from "./kit.js"
+import { partialService, unusedScriptContext } from "./kit.js"
 
 const task = "Read the shared evidence"
 const structured = partialService<StructuredCompletion["Service"]>("StructuredCompletion", {})
@@ -64,7 +64,7 @@ const scenario = (filename: string, launch: ToolHost["launch"]) =>
       lifecycle
     )
     const hostFor = (sessionId: string) =>
-      makeScriptRlmHost({ run: { sessionId }, outputs, structured })
+      makeScriptRlmHost({ run: { sessionId }, outputs, structured, context: unusedScriptContext })
     const parentHost = hostFor(parent.sessionId)
     const saved = yield* Effect.promise(() =>
       Promise.all(

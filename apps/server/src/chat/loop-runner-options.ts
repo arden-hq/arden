@@ -20,6 +20,7 @@ import type { ModelDefinition } from "../models/host.js"
 import type { SessionModelProvider } from "../models/provider.js"
 import type { AutomationId } from "../persistence/automations/model.js"
 import type { ChatRunnerInput, ChatRunnerMessage, ServerToolRun } from "./runner-contract.js"
+import type { ContextVmLoopPort } from "./context-vm-step.js"
 
 export interface CompletedModelRequest {
   readonly sessionId: string
@@ -139,6 +140,7 @@ export interface LoopChatRunnerOptions {
     readonly runId: string
     readonly orphans: ReadonlyArray<OrphanToolOutput>
   }) => void
+  readonly contextVm?: ContextVmLoopPort
   readonly compact?: (input: {
     readonly sessionId: string
     readonly runId: string
@@ -148,6 +150,7 @@ export interface LoopChatRunnerOptions {
     readonly inputTokens: number | null
     readonly overflow: boolean
     readonly pendingCallIds: ReadonlySet<string>
+    readonly cacheOptions?: Pick<ModelProviderRequest, "cacheTtl" | "cacheScope">
     readonly signal: AbortSignal
   }) => PromiseLike<LoopChatCompactionResult>
 }

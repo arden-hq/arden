@@ -12,12 +12,14 @@ import type { PlanLimitsSource } from "../models/plan-limits.js"
 import type { StructuredOutputDialect } from "../models/structured-output.js"
 import type { DiagnosticsReporter } from "../runtime/diagnostics.js"
 import type { ToolProfile } from "../tools/tool-profile.js"
+import type { ContextVmMode } from "../persistence/context-vm/model.js"
 
 export interface ServerOptions {
   readonly hostname?: string
   readonly port?: number
   readonly version?: string
   readonly idleCompactionAfterMs?: number
+  readonly contextVmMode?: ContextVmMode
   readonly reactionWakeDelayMs?: number
   readonly databasePath?: string
   readonly managedOutputRoot?: string

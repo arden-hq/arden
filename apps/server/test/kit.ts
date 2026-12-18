@@ -1,3 +1,5 @@
+import type { ScriptContextDeps } from "../src/tools/code-mode-context.js"
+import type { ContextVmStore } from "../src/persistence/context-vm/store.js"
 import type { RuntimeContext, RuntimeSection } from "../src/context/runtime-update.js"
 import { DateTime, Effect, Predicate, Schema } from "effect"
 import {
@@ -144,6 +146,12 @@ export const partialService = <S extends Methods<S>>(port: string, given: Partia
         : unplanned(key)
   })
   return fake as S
+}
+
+export const unusedScriptContext: ScriptContextDeps = {
+  store: partialService<ContextVmStore["Service"]>("ContextVmStore", {}),
+  defaultMode: "epoch",
+  contextWindow: async () => undefined
 }
 
 export const present = <A>(value: A | null | undefined, what: string): A => {

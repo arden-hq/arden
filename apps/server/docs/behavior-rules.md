@@ -26,6 +26,14 @@ A Wiki commit is the source of `wiki.changed` events. A queue failure leaves the
 
 A job with an unknown handler fails at claim. Removing an ID from `SYSTEM_HANDLER_IDS` must ship a numbered migration in the same change. The migration moves its rows off the ID.
 
+## Automatic compaction
+
+At 70% of a model's compaction trigger, a run starts one background summary of its active context. The run never waits for it. At the next step boundary, a finished summary is committed only if the context generation is unchanged and the summarized messages are still the active prefix. Messages added after the snapshot stay verbatim, including open tool calls and background launch receipts. Otherwise it is discarded. At the hard trigger, the run waits for the running summary instead of starting a second one. Each result reports `mode` (`async_inflight`, `sync_blocking` or `idle`) and `blockingMs`.
+
+## Context VM
+
+Code Mode's `ctx` changes only the calling run's own active context. Pins append to the context and come back after compaction within the current model’s pin budget. Providers receive pins and collapse summaries as user-role evidence. Tombstones and collapses wait for the next epoch rebuild in `epoch` mode (the default): compaction, an overflow rebuild, `ctx.flush()`, or a lapsed prompt cache. In `immediate` mode they apply at the next step. A rebuild swaps the active context in one transaction and bumps `context_generation`. It never deletes `session_messages` rows. A collapse summary is stored after the newest message and placed back where its blocks were when the model request is built. Unfinished tool calls, background launches and runtime instruction blocks are protected. Compaction excludes tombstoned blocks from the summary request and applies pending edits in the same transaction as the handoff. Research Code Mode can only list, pin and unpin.
+
 ## Detached trace
 
 A finished detached-agent Session keeps its full trace for 24 hours. Then the server keeps only its identity, lineage, state and final result.
