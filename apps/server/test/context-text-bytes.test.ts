@@ -8,11 +8,8 @@ import {
   type ModelProviderRequest
 } from "@arden-hq/loop"
 import { CONTEXT_COMPACTION_STATUS } from "@arden-hq/protocol/context"
-import { DEFAULT_LIMIT_SETTINGS } from "@arden-hq/protocol/settings"
 import { Effect, Layer } from "effect"
 import { describe, expect, it } from "vitest"
-import { DATA_LOCATION, ServerConfig, type ServerConfigShape } from "../src/config/service.js"
-import { ALL_TOOLS_PROFILE } from "../src/tools/tool-profile.js"
 import { TIME_SINCE_LAST_MESSAGE_CONTEXT } from "../src/context/idle-gap.js"
 import {
   defaultCompactionSummaryTargetTokens,
@@ -22,15 +19,9 @@ import {
   planCompaction
 } from "../src/context/planner.js"
 import { CONTEXT_COMPACTION_FAILURE } from "../src/context/compaction-error.js"
-import {
-  ContextCompaction,
-  makeIdleCompactor,
-  type IdleCompactionCandidate,
-  type IdleCompactionDecision
-} from "../src/context/service.js"
+import { ContextCompaction } from "../src/context/service.js"
 import { ModelCatalog } from "../src/models/catalog.js"
 import type { ModelHost } from "../src/models/host.js"
-import type { PlanLimitsSource } from "../src/models/plan-limits.js"
 import { ModelProviderService } from "../src/models/provider.js"
 import {
   ContextCompactionStore,
@@ -39,7 +30,6 @@ import {
 import { ChatEventStore } from "../src/persistence/events/store.js"
 import { makeSettingsRuntime } from "../src/persistence/models/settings.js"
 import { ModelStore } from "../src/persistence/models/store.js"
-import { LimitSettingsStore } from "../src/persistence/settings/store.js"
 import type { StoredMessageEnvelope } from "../src/persistence/transcript/model.js"
 import { UsageStore } from "../src/persistence/usage/store.js"
 import { Diagnostics } from "../src/runtime/diagnostics.js"
@@ -99,32 +89,6 @@ const testHost = (modelId: string): ModelHost => ({
   }
 })
 
-const testConfig: ServerConfigShape = {
-  hostname: "127.0.0.1",
-  port: 0,
-  version: "test",
-  idleCompactionAfterMs: 60_000,
-  contextVmMode: "epoch",
-  data: { kind: DATA_LOCATION.ephemeral, managedOutputRoot: "/tmp" },
-  sharedSkillRoots: [],
-  commandSandbox: true,
-  maxRunSteps: 20,
-  memory: false,
-  userFacing: true,
-  toolProfile: ALL_TOOLS_PROFILE
-}
-
-const dummyPlanLimits: PlanLimitsSource = {
-  latest: () => ({
-    observedAt: Date.now(),
-    windows: [{ id: "5h", label: "5h", usedPercent: 10, resetsAt: Date.now() + 3_600_000 }]
-  }),
-  refresh: async () => ({
-    observedAt: Date.now(),
-    windows: [{ id: "5h", label: "5h", usedPercent: 10, resetsAt: Date.now() + 3_600_000 }]
-  })
-}
-
 const makeSnapshot = (
   sessionId: string,
   messages: ReadonlyArray<StoredMessageEnvelope>,
@@ -150,20 +114,14 @@ const makeDepsLayer = (options: {
   readonly modelId: string
   readonly reasoningEffort?: string | null
   readonly hardLimit?: number
-  readonly planLimits?: PlanLimitsSource
   readonly store: Partial<ContextCompactionStore["Service"]>
 }) =>
   Layer.mergeAll(
-    Layer.succeed(ServerConfig, testConfig),
     Layer.succeed(
       Diagnostics,
       partialService<Diagnostics["Service"]>("Diagnostics", { operational: () => Effect.void })
     ),
-    ModelProviderService.layer({
-      provider: options.provider,
-      ...(options.planLimits === undefined ? {} : { planLimits: options.planLimits }),
-      planMeters: () => true
-    }),
+    ModelProviderService.layer({ provider: options.provider, planMeters: () => true }),
     Layer.succeed(
       ContextCompactionStore,
       partialService<ContextCompactionStore["Service"]>("ContextCompactionStore", options.store)
@@ -192,12 +150,6 @@ const makeDepsLayer = (options: {
       ModelCatalog,
       partialService<ModelCatalog["Service"]>("ModelCatalog", {
         installed: () => makeSettingsRuntime(testHost(options.modelId))
-      })
-    ),
-    Layer.succeed(
-      LimitSettingsStore,
-      partialService<LimitSettingsStore["Service"]>("LimitSettingsStore", {
-        settings: () => Effect.succeed(DEFAULT_LIMIT_SETTINGS)
       })
     ),
     Layer.succeed(ChatEventStore, partialService<ChatEventStore["Service"]>("ChatEventStore", {})),
@@ -390,87 +342,6 @@ describe("I-06 Fix 4: messageTextBytes excludes opaque blobs across planning and
     expect(result.status).toBe(CONTEXT_COMPACTION_STATUS.compacted)
   })
 
-  it("idle compactor measures text bytes so tail provider_state does not falsely reject valid savings", async () => {
-    const modelId = "anthropic/claude-sonnet-4-6"
-    const messages: ReadonlyArray<StoredMessageEnvelope> = [
-      storedMessage("u-1", ROLE.user, "U1 ".repeat(1_000)),
-      storedMessage("a-1", ROLE.assistant, "A1 ".repeat(1_000)),
-      storedMessage("u-2", ROLE.user, "U2 ".repeat(1_000)),
-      storedMessage("a-2", ROLE.assistant, "A2 ".repeat(1_000)),
-      storedMessage("u-3", ROLE.user, "U3 ".repeat(1_000)),
-      storedMessage("a-3", ROLE.assistant, "A3 ".repeat(1_000)),
-      storedMessage("u-4", ROLE.user, "Short tail question"),
-      storedMessage("a-4", ROLE.assistant, "Short tail answer", {
-        provider_state: { encrypted_content: "X".repeat(200_000) }
-      })
-    ]
-    const provider = staticProvider("Compact idle summary.")
-    const now = Date.now()
-    const replayMessages: ReadonlyArray<ChatMessage> = messages
-      .slice(0, -1)
-      .map((m) =>
-        m.role === ROLE.user
-          ? { role: ROLE.user, message_id: m.message_id, content: String(m.content) }
-          : { role: ROLE.assistant, message_id: m.message_id, content: String(m.content) }
-      )
-    const candidate: IdleCompactionCandidate = {
-      sessionId: "s-idle",
-      provider,
-      startedAt: now - 5_000,
-      dueAt: now,
-      inputTokens: 70_000,
-      request: {
-        model: modelId,
-        reasoningEffort: "none",
-        messages: [{ role: ROLE.system, content: "system" }, ...replayMessages],
-        tools: [],
-        toolChoice: ToolChoice.AUTO,
-        cacheScope: "tree-1",
-        renderInteraction: () => ""
-      },
-      response: {
-        _tag: "Completed",
-        message: {
-          role: ROLE.assistant,
-          content: "Short tail answer",
-          tool_calls: null,
-          reasoning_content: null
-        },
-        finish_reason: "stop",
-        usage: { prompt_tokens: 10_000, cache_read_tokens: 60_000, completion_tokens: 200 },
-        model: modelId
-      }
-    }
-    const decisions: Array<IdleCompactionDecision> = []
-    let committed = false
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const compactIdle = yield* makeIdleCompactor({
-          report: (decision) => decisions.push(decision),
-          commit: () =>
-            Effect.sync(() => {
-              committed = true
-            })
-        })
-        yield* compactIdle(candidate, new AbortController().signal)
-      }).pipe(
-        Effect.provide(
-          makeDepsLayer({
-            provider,
-            modelId,
-            planLimits: dummyPlanLimits,
-            store: {
-              snapshot: () =>
-                Effect.succeed(makeSnapshot("s-idle", messages, ["u-1", "u-2", "u-3", "u-4"]))
-            }
-          })
-        )
-      )
-    )
-    expect(committed).toBe(true)
-    expect(decisions.at(-1)?.decision).toBe("ran")
-  })
-
   it("manual compaction resolves chat reasoningEffort for warm cache replay", async () => {
     const modelId = "gemini-4-neon"
     const messages: ReadonlyArray<StoredMessageEnvelope> = [
@@ -514,7 +385,6 @@ describe("I-06 Fix 4: messageTextBytes excludes opaque blobs across planning and
         service.rememberRequest({
           sessionId: "s-warm",
           provider,
-          startedAt: Date.now() - 5_000,
           request: {
             model: modelId,
             reasoningEffort: "medium",

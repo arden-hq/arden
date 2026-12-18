@@ -99,22 +99,25 @@ export interface ScreenedEventBatch {
 export const screenedBatch = (
   batch: EventBatch,
   passed: ReadonlySet<string>,
-  keyOf: (event: BatchedEvent) => string
+  keyOf: (event: BatchedEvent) => string,
+  overflowIsScreened: boolean
 ): ScreenedEventBatch | undefined => {
   const strip = ({ run_only_if: _asked, ...e }: BatchedEvent): BatchedEvent => e
-  const kept = batch.events.filter((e) => passed.has(keyOf(e)))
-  const [head, ...tail] = kept.map(strip)
+  const candidates = overflowIsScreened ? [...batch.events, ...batch.overflow] : batch.events
+  const kept = candidates.filter((e) => passed.has(keyOf(e)))
+  const [head, ...tail] = (overflowIsScreened ? kept.slice(0, KEPT_EVENTS) : kept).map(strip)
   const { events: _judged, overflow: _stored, unchecked: _count, ...reason } = batch
   if (head !== undefined)
     return {
       batch: {
         ...reason,
         events: [head, ...tail],
-        overflow: batch.overflow,
+        overflow: overflowIsScreened ? kept.slice(KEPT_EVENTS).map(strip) : batch.overflow,
         omitted: batch.omitted
       },
       rules: [...new Set(kept.flatMap((e) => e.run_only_if ?? []))]
     }
+  if (overflowIsScreened) return undefined
   const [oldest, ...older] = batch.overflow.map(strip)
   return oldest === undefined
     ? undefined

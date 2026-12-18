@@ -288,8 +288,7 @@ it("a configured server's owner keeps its routes and ordinary grants, but grants
         contextLimit: 100_000,
         memory: false,
         automations: false,
-        skillRoots: [],
-        idleCompactionAfterMs: 0
+        skillRoots: []
       }),
       startServerWithLocalAccess,
       { SERVE_TEST_KEY: "not-a-real-key" }

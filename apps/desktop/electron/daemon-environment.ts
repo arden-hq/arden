@@ -78,8 +78,7 @@ const DAEMON_ENV_ALLOWLIST: ReadonlySet<string> = new Set([
   "ARDEN_TIMERS_AT_ONCE",
   "ARDEN_SQL_SCAN_LOG",
   "ARDEN_SQL_SLOW_LOG",
-  "ARDEN_SQL_SLOW_MS",
-  "ARDEN_IDLE_COMPACTION_AFTER_MS"
+  "ARDEN_SQL_SLOW_MS"
 ]);
 
 function pickAllowedEnv(sourceEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv {

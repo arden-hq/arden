@@ -50,7 +50,6 @@ describe("data backfills at server start", () => {
           databasePath,
           sharedSkillRoots: [],
           memory: false,
-          idleCompactionAfterMs: 0,
           modelHost
         })
       const first = await open()

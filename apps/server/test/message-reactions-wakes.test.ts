@@ -644,8 +644,7 @@ describe("reactionWakePass (D5)", () => {
           modelHost,
           reactionWakeDelayMs: 50,
           sharedSkillRoots: [],
-          memory: false,
-          idleCompactionAfterMs: 0
+          memory: false
         })
         const running = server
         const created = sessionDecoders.createResponse(

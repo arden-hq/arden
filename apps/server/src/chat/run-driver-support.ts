@@ -385,7 +385,6 @@ export interface RunHost extends ToolHost {
   readonly planReading: (model: string) => PlanReading | undefined
   readonly continueTask: (input: TaskContinuationInput) => Effect.Effect<void>
   readonly waitForPendingMessages: (runId: string, signal: AbortSignal) => Promise<void>
-  readonly onInteractiveReplyComplete?: (sessionId: string) => void
 }
 
 export interface RunTotals {

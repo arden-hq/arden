@@ -345,8 +345,7 @@ it(
       provider: recordingProvider,
       modelHost,
       sharedSkillRoots: [],
-      memory: false,
-      idleCompactionAfterMs: 0
+      memory: false
     })
     const headers = { "content-type": "application/json" }
     const post = async (path: string, body: unknown) =>

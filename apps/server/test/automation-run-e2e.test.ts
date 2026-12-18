@@ -9,10 +9,13 @@ import {
   type ModelProviderRequest
 } from "@arden-hq/loop"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { startServer, type ServerHandle } from "../src/index.js"
+import type { HostedServerOptions } from "../src/config/options.js"
 import type { ModelHost } from "../src/models/host.js"
-import { everyTrigger, newAutomation } from "./fixtures/automation-input.js"
+import type { PlanReading } from "../src/models/plan-limits.js"
+import { everyTrigger, newAutomation, sentenceTrigger } from "./fixtures/automation-input.js"
 import { newChat } from "./fixtures/new-chat.js"
 import { messageInput, receiptRunId } from "./fixtures/chat-requests.js"
 import { chatDecoders, chatRequests, chatRoutes } from "@arden-hq/protocol/chat"
@@ -94,7 +97,13 @@ interface RunRow {
 }
 
 let databasePath = ""
-const withServer = async (body: (server: ServerHandle) => Promise<void>) => {
+const withServer = async (
+  body: (server: ServerHandle) => Promise<void>,
+  options: Pick<
+    HostedServerOptions,
+    "provider" | "modelHost" | "planLimits" | "keepAutomationsAtStartup"
+  > = {}
+) => {
   const directory = await mkdtemp(join(tmpdir(), "arden-automation-e2e-"))
   let server: ServerHandle | undefined
   try {
@@ -105,7 +114,7 @@ const withServer = async (body: (server: ServerHandle) => Promise<void>) => {
       modelHost: host,
       sharedSkillRoots: [],
       memory: false,
-      idleCompactionAfterMs: 0
+      ...options
     })
     await body(server)
   } finally {
@@ -180,6 +189,110 @@ const deliveriesInto = (sessionId: string) => {
 }
 
 describe("a user Automation run end to end", () => {
+  it("defers a passing event wake when the plan reaches its limit during screening", async () => {
+    const resetsAt = Date.now() + 5 * 60_000
+    let usedPercent = 0
+    const latest = (): PlanReading => ({
+      provider: "p",
+      plan: undefined,
+      credits: undefined,
+      observedAt: Date.now(),
+      windows: [{ usedPercent, resetsAt, windowSeconds: 3_600 }]
+    })
+    const requests: Array<string> = []
+    await withServer(
+      async (server) => {
+        const created = await json(
+          server,
+          "POST",
+          "/automations",
+          newAutomation({
+            name: "Quota while screening",
+            prompt: "MARKER_QUOTA_WAKE_MUST_NOT_RUN",
+            history: "fresh",
+            triggers: [sentenceTrigger("task.changed", "MARKER_QUOTA_SCREEN_CONDITION")],
+            idempotency_key: randomUUID()
+          })
+        )
+        expect(created.status).toBe(200)
+        const { task_id: automationId } = Schema.decodeUnknownSync(
+          Schema.Struct({ task_id: Schema.String })
+        )(created.body)
+        using sql = new DatabaseSync(databasePath, { readOnly: true })
+        const spaceId = sql.prepare("SELECT space_id FROM spaces WHERE kind = 'main'").get()?.[
+          "space_id"
+        ]
+        if (typeof spaceId !== "string") throw new Error("Expected the Main Space")
+        const task = await json(server, "POST", `/spaces/${spaceId}/work`, {
+          text: "Quota test task",
+          body: { kind: "plain" },
+          owner: "user",
+          runs_in: "background",
+          token_budget: { kind: "uncapped" }
+        })
+        expect(task.status).toBeLessThan(300)
+        await expect
+          .poll(
+            () =>
+              sql
+                .prepare(`SELECT q.claimed_at, q.next_attempt_at, r.chat_run_id
+        FROM automation_event_queue q JOIN automation_runs r ON r.id = json_extract(q.context, '$.automation_run_id')
+        WHERE q.task_id = ?`)
+                .get(automationId),
+            { timeout: 12_000 }
+          )
+          .toMatchObject({
+            claimed_at: null,
+            next_attempt_at: new Date(resetsAt).toISOString(),
+            chat_run_id: null
+          })
+        expect(
+          requests.filter((request) => request.includes("MARKER_QUOTA_SCREEN_CONDITION"))
+        ).toHaveLength(1)
+        expect(requests.some((request) => request.includes("MARKER_QUOTA_WAKE_MUST_NOT_RUN"))).toBe(
+          false
+        )
+      },
+      {
+        provider: {
+          ...provider,
+          stream: async function* (request) {
+            const seen = text(request)
+            requests.push(seen)
+            const screening = seen.includes("MARKER_QUOTA_SCREEN_CONDITION")
+            if (screening) usedPercent = 100
+            yield {
+              _tag: "Completed",
+              message: {
+                role: ROLE.assistant,
+                content: screening ? '{"answer":true}' : "Unexpected run",
+                tool_calls: null,
+                reasoning_content: null
+              },
+              finish_reason: "stop",
+              usage: { prompt_tokens: 2, completion_tokens: 1 },
+              model: request.model
+            }
+          }
+        },
+        modelHost: {
+          ...host,
+          defaults: {
+            ...host.defaults,
+            roles: { ...host.defaults.roles, helper: { modelId: "m", reasoningEffort: null } }
+          }
+        },
+        planLimits: {
+          latest,
+          history: () => [],
+          refresh: async () => latest(),
+          onReading: () => () => {}
+        },
+        keepAutomationsAtStartup: new Set()
+      }
+    )
+  })
+
   it("runs now, settles promptly and pauses and resumes", { timeout: 90_000 }, async () => {
     await withServer(async (server) => {
       const finished = await runOnce(server, "Tell me the weather.", "completed")

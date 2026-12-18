@@ -58,6 +58,7 @@ import { defaultTriggerInputs, systemSettable } from "../automations/system-sett
 import { encodeJson } from "./json.js"
 import { endAutomationRun } from "./automation-run-outcome.js"
 import { eventCauseOf } from "../automations/event-cause.js"
+import { SYSTEM_HANDLER } from "../automations/model.js"
 import { eventKeyOf, makeRunEvents, textOptions } from "./automation-event-batch.js"
 import { friendlySessionRef, namedPublicRef } from "../public-ref.js"
 import { hasPendingTaskQuestion } from "./task-next-move.js"
@@ -416,7 +417,7 @@ const makeEventScreens = (
             const fenced = yield* loadFenced(input.lease, "record_skips", input.now)
             const batch = eventBatchOf(fenced.context)
             const [first, ...later] = input.screen.skipped
-            if (batch === undefined || first === undefined)
+            if (batch === undefined)
               return yield* storeError(
                 "record_skips",
                 "invalid",
@@ -424,14 +425,16 @@ const makeEventScreens = (
                 fenced.queue.task_id
               )
             const passedSet = new Set(input.screen.passed)
-            const ran = screenedBatch(batch, passedSet, eventKeyOf)
+            const overflowIsScreened = fenced.bound.handler === SYSTEM_HANDLER.checkIn
+            const ran = screenedBatch(batch, passedSet, eventKeyOf, overflowIsScreened)
             const rules = ran?.rules ?? []
             const [firstRule, ...moreRules] = rules
             const screenedRules =
               firstRule === undefined ? undefined : ([firstRule, ...moreRules] as const)
-            const allSkipped = ran === undefined
-            const byKey = new Map(batch.events.map((event) => [eventKeyOf(event), event]))
-            for (const skipped of allSkipped ? later : input.screen.skipped) {
+            const byKey = new Map(
+              [...batch.events, ...batch.overflow].map((event) => [eventKeyOf(event), event])
+            )
+            for (const skipped of ran === undefined ? later : input.screen.skipped) {
               const event = byKey.get(skipped.key)
               if (event !== undefined)
                 yield* insertSkip(
@@ -443,7 +446,7 @@ const makeEventScreens = (
                   input.now
                 )
             }
-            const settled = batch.events.find((event) => eventKeyOf(event) === first.key)
+            const settled = first === undefined ? undefined : byKey.get(first.key)
             const screened =
               ran?.batch ??
               (settled === undefined
@@ -480,7 +483,7 @@ const makeEventScreens = (
               fenced.queue.task_id
             )
             yield* sql`UPDATE automation_event_queue SET context = ${encoded} WHERE id = ${fenced.parsed.queueId}`
-            return allSkipped
+            return ran === undefined && first !== undefined
               ? ({ kind: AUTOMATION_EVENT_SCREEN_KIND.skip, skip: first.skip } as const)
               : ({
                   kind: AUTOMATION_EVENT_SCREEN_KIND.run,

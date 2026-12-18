@@ -18,23 +18,17 @@ import { describe, expect, it } from "vitest"
 import { postPrepHandler } from "../src/automations/handlers/post-prep.js"
 import { checkInHandler, makeCheckInRunner } from "../src/automations/handlers/system-handlers.js"
 import { renderAutomationJob } from "../src/automations/runner.js"
-import { screenEventWake, type PrefilterFallback } from "../src/automations/runtime.js"
 import type { ChatMessage } from "../src/chat/message.js"
 import { boundary, CHAT_BROWSE_SCOPE, VERDICT } from "../src/execution/decide.js"
-import { StructuredCompletionError } from "../src/models/structured-completion.js"
 import { AutomationCatalog } from "../src/persistence/automations/catalog.js"
 import { chainMayWake } from "../src/persistence/automations/chain-depth.js"
+import { KEPT_EVENTS } from "../src/persistence/automations/event-batch.js"
 import {
-  AutomationId,
   CHECK_IN_AUTOMATION_ID,
   EVENTS_AUTOMATION_ID,
   SYSTEM_HANDLER
 } from "../src/persistence/automations/model.js"
 import { AutomationQueue } from "../src/persistence/automations/queue.js"
-import type {
-  AutomationJobLeaseRef,
-  AutomationJobPrefilterEvent
-} from "../src/persistence/automations/store.js"
 import { AutomationTriggers, TRIGGER_FEED_KIND } from "../src/persistence/automations/triggers.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { PostStore } from "../src/persistence/posts/store.js"
@@ -43,50 +37,18 @@ import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { appendMessagesInTransaction } from "../src/persistence/sqlite/chat-transcript.js"
 import { iso } from "../src/runtime/clock.js"
 import { admitted, policy } from "./authority-decide-kit.js"
+import {
+  failing,
+  handlersFor,
+  screenEvent,
+  screenLease,
+  screenWith,
+  storedScreen
+} from "./fixtures/event-screen.js"
 import { claimAll, startChat } from "./fixtures/job-runs.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 
 const TEN_MINUTES_MS = 10 * 60_000
-
-const prefilterEvent = (key: string, prompt: string): AutomationJobPrefilterEvent => ({
-  key,
-  sentences: ["A concrete unaddressed follow-up."],
-  prompt,
-  event: {
-    event_type: "chat.quiet",
-    title: prompt,
-    link: { kind: "none" }
-  }
-})
-
-const prefilterLease = (
-  handler: "events" | "check_in",
-  events: readonly [AutomationJobPrefilterEvent, ...Array<AutomationJobPrefilterEvent>]
-): AutomationJobLeaseRef => ({
-  id: "1",
-  token: "lease-1",
-  attempt: 1,
-  leasedAt: Date.now(),
-  expiresAt: Date.now() + 30_000,
-  payload: {
-    purpose: "system",
-    automationId: AutomationId.make(
-      handler === "check_in" ? CHECK_IN_AUTOMATION_ID : EVENTS_AUTOMATION_ID
-    ),
-    taskItemId: null,
-    name: handler === "check_in" ? "Check-in" : "Events",
-    automationRunId: 77,
-    sessionId: null,
-    model: null,
-    chatKind: "own",
-    contextMode: "fresh",
-    chatRun: null,
-    occurrence: "event",
-    triggeringChange: null,
-    prefilter: { events },
-    handler
-  }
-})
 
 describe("Check-in built-in Automation", () => {
   it("seeds daily 09:00 and owner-only internal triggers and delivers through Space proactivity", async () => {
@@ -518,39 +480,83 @@ describe("Check-in built-in Automation", () => {
 })
 
 describe("Internal-trigger safety guards", () => {
-  it("fails closed for Check-in prefilter errors while keeping Events fail-open", async () => {
-    const failingCompletion = {
-      run: () =>
-        Effect.fail(
-          new StructuredCompletionError({ reason: "unavailable", message: "Helper offline" })
-        )
-    } as unknown as Parameters<typeof screenEventWake>[0]
-
-    const checkInFallbacks: Array<PrefilterFallback> = []
-    const checkInResult = await Effect.runPromise(
-      screenEventWake(failingCompletion, undefined, {
-        failurePolicy: (job) =>
-          job.payload.handler === SYSTEM_HANDLER.checkIn ? "closed" : "open",
-        onFallback: (fallback) =>
-          Effect.sync(() => {
-            checkInFallbacks.push(fallback)
+  it("records a skipped Check-in when every event fails screening, including the overflow", async () => {
+    await withTempDatabase(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const catalog = yield* AutomationCatalog
+        const queue = yield* AutomationQueue
+        const triggers = yield* AutomationTriggers
+        yield* catalog.seedSystemAutomations([checkInHandler.spec])
+        yield* triggers.publishSourceEvents({
+          eventType: AUTOMATION_EVENT_TYPE.capture_arrived,
+          source: "check-in-overflow",
+          cursor: "1",
+          events: Array.from({ length: KEPT_EVENTS + 1 }, (_, index) => ({
+            eventType: AUTOMATION_EVENT_TYPE.capture_arrived,
+            eventKey: `capture-${index}`,
+            producedBy: null,
+            chainDepth: 0,
+            context: { title: `Capture ${index}` }
+          }))
+        })
+        const leases = yield* claimAll("check-in-overflow")
+        const lease = leases.find(({ payload }) => payload.occurrence === "event")
+        if (lease === undefined) return yield* Effect.die("Missing the Check-in event lease")
+        yield* sql`UPDATE automation_event_queue
+          SET context = json_set(context, '$.event_batch.unchecked', 1) WHERE id = ${Number(lease.id)}`
+        const unchecked = yield* storedScreen(failing("Helper offline"), lease).pipe(Effect.result)
+        expect(unchecked).toMatchObject({ _tag: "Failure", failure: { reason: "invalid" } })
+        yield* sql`UPDATE automation_event_queue
+          SET context = json_remove(context, '$.event_batch.unchecked') WHERE id = ${Number(lease.id)}`
+        const result = yield* storedScreen(failing("Helper offline"), lease)
+        if (result?.screen === undefined) return yield* Effect.die("Missing the Check-in verdict")
+        expect(result.failed).toHaveLength(KEPT_EVENTS + 1)
+        expect(result.screen.passed).toEqual([])
+        expect(result.screen.skipped).toHaveLength(KEPT_EVENTS + 1)
+        const expired = yield* queue
+          .recordEventScreen({
+            lease,
+            screen: result.screen,
+            now: lease.expiresAt
           })
-      })(prefilterLease("check_in", [prefilterEvent("c1", "Quick hello chat")]))
+          .pipe(Effect.exit)
+        expect(expired._tag).toBe("Failure")
+        const outcome = yield* queue.recordEventScreen({
+          lease,
+          screen: result.screen,
+          now: lease.leasedAt + 1
+        })
+        expect(outcome.kind).toBe("skip")
+      })
     )
+  })
 
-    expect(checkInResult.fellBackCount).toBe(1)
-    expect(checkInResult.screen?.passed).toEqual([])
-    expect(checkInResult.screen?.skipped.map((entry) => entry.key)).toEqual(["c1"])
-    expect(checkInFallbacks).toHaveLength(1)
+  it("fails closed for Check-in condition errors while keeping Events fail-open", async () => {
+    const helperOffline = failing("Helper offline")
+    const screenFor = (handler: "events" | "check_in", key: string, prompt: string) =>
+      Effect.runPromise(
+        screenWith(
+          handlersFor({
+            handler: undefined,
+            sessionId: null,
+            events: [
+              screenEvent(key, { prompt, conditions: ["A concrete unaddressed follow-up."] })
+            ],
+            passThrough: []
+          }),
+          helperOffline
+        )(screenLease(handler))
+      )
 
-    const eventsResult = await Effect.runPromise(
-      screenEventWake(failingCompletion, undefined, {
-        failurePolicy: (job) => (job.payload.handler === SYSTEM_HANDLER.checkIn ? "closed" : "open")
-      })(prefilterLease("events", [prefilterEvent("e1", "Urgent email")]))
-    )
+    const checkIn = await screenFor("check_in", "c1", "Quick hello chat")
+    expect(checkIn?.failed).toEqual(["c1"])
+    expect(checkIn?.screen?.passed).toEqual([])
+    expect(checkIn?.screen?.skipped.map((entry) => entry.key)).toEqual(["c1"])
 
-    expect(eventsResult.fellBackCount).toBe(1)
-    expect(eventsResult.screen).toBeUndefined()
+    const events = await screenFor("events", "e1", "Urgent email")
+    expect(events?.failed).toEqual(["e1"])
+    expect(events?.screen).toBeUndefined()
   })
 
   it("excludes Space post messages from chat.quiet while arming on real user replies", async () => {

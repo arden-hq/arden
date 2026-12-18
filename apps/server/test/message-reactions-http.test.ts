@@ -181,8 +181,7 @@ describe("Message reaction HTTP routes and history (D3, D4)", () => {
           modelHost,
           reactionWakeDelayMs: 60_000,
           sharedSkillRoots: [],
-          memory: false,
-          idleCompactionAfterMs: 0
+          memory: false
         })
         const running = server
         const created = sessionDecoders.createResponse(

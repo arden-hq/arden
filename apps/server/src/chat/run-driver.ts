@@ -927,9 +927,6 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
         approvalMode: input.approvalMode
       })
     }
-    if (input.interactiveChat === true && result.stop_reason === StopReason.END_TURN) {
-      host.onInteractiveReplyComplete?.(input.sessionId)
-    }
   }).pipe(
     Effect.catchCause(
       Effect.fn("ChatMessage.handleRunFailure")(function* (cause) {

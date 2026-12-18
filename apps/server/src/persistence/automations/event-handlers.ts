@@ -15,10 +15,11 @@ export interface HandlerScreenEvent {
   readonly payload: Readonly<Record<string, JsonValue>>
   readonly prompt: string
   readonly event: AutomationSkippedEvent
+  readonly conditions: readonly [string, ...Array<string>] | undefined
 }
 
 export interface HandlerScreenInput {
-  readonly handler: AutomationEventHandler
+  readonly handler: AutomationEventHandler | undefined
   readonly sessionId: string | null
   readonly events: ReadonlyArray<HandlerScreenEvent>
   readonly passThrough: ReadonlyArray<string>
@@ -39,6 +40,7 @@ export class AutomationEventHandlers extends Context.Service<
       readonly id: string
       readonly sessionId: string | null
       readonly now: number
+      readonly failClosed: boolean
     }) => Effect.Effect<HandlerScreenInput | undefined, AutomationStoreError>
   }
 >()("@arden-hq/server/persistence/automations/AutomationEventHandlers") {}

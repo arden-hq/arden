@@ -12,13 +12,12 @@ import { CHAT_SENT_FROM, splitMarkdownBubbles } from "@arden-hq/protocol/chat"
 import { APPROVAL_MODE } from "@arden-hq/protocol/permissions"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { Effect, Layer } from "effect"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { makeLoopEventMapper } from "../src/chat/loop-events.js"
 import { makeLoopChatRunner } from "../src/chat/loop-runner.js"
 import { isInteractiveTurnTrigger } from "../src/chat/run-driver-support.js"
 import type { ChatRunnerInput } from "../src/chat/runner-contract.js"
 import { makeTextBubbleBuffer } from "../src/chat/text-bubbles.js"
-import { IdleCompactionQueue } from "../src/context/service.js"
 import { ModelCatalog } from "../src/models/catalog.js"
 import { MODEL_HOST_SOURCE, type ModelHost } from "../src/models/host.js"
 import { makeSettingsRuntime } from "../src/persistence/models/settings.js"
@@ -455,70 +454,5 @@ describe("server bubble buffering", () => {
       delta: "Second bubble.\n\n-"
     })
     expect(mapper.flushPending()).toEqual([])
-  })
-})
-
-describe("post-reply proactive compaction", () => {
-  it("promotes both warm-read and cold-write interactive chats near compactionTrigger", () => {
-    const queue = new IdleCompactionQueue({
-      delayMs: 4 * 60_000,
-      postReplyDelayMs: 1_000,
-      minInputTokens: () => 64_000,
-      proactiveMinInputTokens: () => 144_000
-    })
-    const wake = vi.fn()
-    queue.onWake(wake)
-
-    const request: ModelProviderRequest = {
-      messages: [{ role: ROLE.user, content: "hi" }],
-      model: "claude-sonnet-5-5",
-      tools: [],
-      toolChoice: ToolChoice.AUTO,
-      cacheScope: "chat-1"
-    }
-    const provider: ModelProvider = {
-      stream: async function* () {
-        yield {
-          _tag: MODEL_STREAM_ITEM_TAG.completed,
-          message: {
-            role: ROLE.assistant,
-            content: "ok",
-            reasoning_content: null,
-            tool_calls: null
-          },
-          finish_reason: "stop",
-          usage: { prompt_tokens: 100, completion_tokens: 10 }
-        }
-      }
-    }
-
-    queue.remember({
-      sessionId: "below-threshold",
-      provider,
-      request,
-      startedAt: Date.now(),
-      response: {
-        _tag: MODEL_STREAM_ITEM_TAG.completed,
-        message: { role: ROLE.assistant, content: "ok", reasoning_content: null, tool_calls: null },
-        finish_reason: "stop",
-        usage: { prompt_tokens: 10_000, completion_tokens: 500, cache_read_tokens: 70_000 }
-      }
-    })
-    expect(queue.promoteAfterReply("below-threshold")).toBe(false)
-
-    queue.remember({
-      sessionId: "cold-near-threshold",
-      provider,
-      request,
-      startedAt: Date.now(),
-      response: {
-        _tag: MODEL_STREAM_ITEM_TAG.completed,
-        message: { role: ROLE.assistant, content: "ok", reasoning_content: null, tool_calls: null },
-        finish_reason: "stop",
-        usage: { prompt_tokens: 5_000, completion_tokens: 1_000, cache_write_tokens: 140_000 }
-      }
-    })
-    expect(queue.promoteAfterReply("cold-near-threshold")).toBe(true)
-    expect(wake).toHaveBeenCalledTimes(1)
   })
 })

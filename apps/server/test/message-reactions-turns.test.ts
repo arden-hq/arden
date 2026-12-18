@@ -165,7 +165,6 @@ const withServer = async (
       modelHost,
       sharedSkillRoots: [],
       memory: false,
-      idleCompactionAfterMs: 0,
       reactionWakeDelayMs: 50
     })
     await body({ server, databasePath })
@@ -581,12 +580,11 @@ describe("message reaction turns", () => {
   )
 
   it(
-    "does not invoke onInteractiveReplyComplete for a reaction wake turn (D7)",
+    "does not run a reaction wake as an interactive chat turn (D7)",
     { timeout: 30_000 },
     async () => {
       const directory = await mkdtemp(join(tmpdir(), "arden-reaction-interactive-hook-"))
       const filename = join(directory, "arden.db")
-      const completedSessions: Array<string> = []
       const interactiveFlags: Array<boolean | undefined> = []
       const runner: ChatRunner = async function* (input) {
         interactiveFlags.push(input.interactiveChat)
@@ -610,16 +608,6 @@ describe("message reaction turns", () => {
               throw new Error(`run ${runId} did not complete`)
             })
 
-            const waitCallbacks = Effect.fn("test.waitCallbacks")(function* (expected: number) {
-              for (let attempt = 0; attempt < 200; attempt += 1) {
-                if (completedSessions.length >= expected) return
-                yield* Effect.sleep("10 millis")
-              }
-              throw new Error(
-                `expected ${expected} onInteractiveReplyComplete calls, got ${completedSessions.length}`
-              )
-            })
-
             const userReceipt = yield* chat.send({
               sessionId: created.sessionId,
               clientId: "user-msg-1",
@@ -627,8 +615,6 @@ describe("message reaction turns", () => {
             })
             expect(userReceipt.status).toBe("running")
             yield* waitRun(present(userReceipt.runId, "user run id"))
-            yield* waitCallbacks(1)
-            expect(completedSessions).toEqual([created.sessionId])
 
             const wakeReceipt = yield* chat.send({
               sessionId: created.sessionId,
@@ -651,19 +637,10 @@ describe("message reaction turns", () => {
             })
             expect(followUpReceipt.status).toBe("running")
             yield* waitRun(present(followUpReceipt.runId, "follow-up run id"))
-            yield* waitCallbacks(2)
             expect(interactiveFlags).toEqual([true, false, true])
-            expect(completedSessions).toEqual([created.sessionId, created.sessionId])
           }).pipe(
             Effect.provide(
-              ChatMessage.layer(
-                { runner },
-                {
-                  onInteractiveReplyComplete: (sessionId) => {
-                    completedSessions.push(sessionId)
-                  }
-                }
-              ).pipe(
+              ChatMessage.layer({ runner }).pipe(
                 Layer.provide(noModelProvider),
                 Layer.provide(TerminalSessions.layer),
                 Layer.provideMerge(

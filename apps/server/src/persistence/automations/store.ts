@@ -7,8 +7,7 @@ import {
   AUTOMATION_RUN_OUTCOME,
   type AutomationContextMode,
   type AutomationOccurrence,
-  type AutomationRunSkip,
-  type AutomationSkippedEvent
+  type AutomationRunSkip
 } from "@arden-hq/protocol/automations"
 import type { JobLease } from "@arden-hq/jobs"
 import { Schema } from "effect"
@@ -39,24 +38,10 @@ interface AutomationJobPayloadFields<Prompt> {
   readonly occurrence: AutomationQueueSource
   readonly scheduledFor?: string
   readonly triggeringChange: string | null
-  readonly prefilter: AutomationJobPrefilter | null
 }
-
-interface AutomationJobPrefilter {
-  readonly events: readonly [AutomationJobPrefilterEvent, ...Array<AutomationJobPrefilterEvent>]
-}
-
-export type AutomationJobPrefilterEvent =
-  | { readonly key: string; readonly sentences: null }
-  | {
-      readonly key: string
-      readonly sentences: readonly [string, ...Array<string>]
-      readonly prompt: string
-      readonly event: AutomationSkippedEvent
-    }
 
 export interface AutomationEventScreen {
-  readonly skipped: readonly [ScreenedSkip, ...Array<ScreenedSkip>]
+  readonly skipped: ReadonlyArray<ScreenedSkip>
   readonly passed: ReadonlyArray<string>
 }
 

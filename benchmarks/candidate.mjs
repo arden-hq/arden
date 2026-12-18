@@ -171,7 +171,6 @@ async function main() {
     ...(imported.length ? { keepAutomations: [MEMORY_CAPTURE] } : {}),
     ...(resolvedMcpServers.length ? { mcpServers: resolvedMcpServers } : {}),
     skillRoots: job.skills === undefined ? [] : [job.skills],
-    idleCompactionAfterMs: 0,
     ...(profile.commandSandbox === false ? { commandSandbox: false } : {}),
     approvalMode: "allow"
   }

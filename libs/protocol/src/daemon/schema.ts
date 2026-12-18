@@ -83,14 +83,6 @@ const SchemaDriftFields = {
   objectName: IdentifierSchema
 }
 
-const IdleCompactionFields = {
-  ...OperationalEventBaseFields,
-  code: Schema.Literal("context.idle_compaction"),
-  severity: Schema.Literal("info"),
-  sessionId: IdentifierSchema,
-  reason: Schema.String
-}
-
 const StorageWriteWaitOperationalEventSchema = Schema.Struct({
   ...OperationalEventBaseFields,
   code: Schema.Literal("storage.write_wait"),
@@ -188,15 +180,6 @@ export const OperationalEventSchema = Schema.Union([
     automationRunId: PositiveIntSchema,
     eventCount: PositiveIntSchema,
     fellBackCount: PositiveIntSchema
-  }),
-  Schema.Struct({
-    ...IdleCompactionFields,
-    decision: Schema.Literals(["queued", "skipped", "ran"] as const)
-  }),
-  Schema.Struct({
-    ...IdleCompactionFields,
-    decision: Schema.Literal("failed"),
-    cause: CauseSchema
   }),
   StorageWriteWaitOperationalEventSchema,
   Schema.Struct({

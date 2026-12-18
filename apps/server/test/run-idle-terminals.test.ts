@@ -47,7 +47,6 @@ describe("RunRoutes.list idle with background terminals", () => {
       databasePath: join(folder, "arden.db"),
       sharedSkillRoots: [],
       memory: false,
-      idleCompactionAfterMs: 0,
       modelHost
     })
     cleanups.push(() => server.stop({ reason: "quit", budgetMs: 5_500 }))

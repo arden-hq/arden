@@ -142,7 +142,6 @@ const withServer = async (
       modelHost,
       sharedSkillRoots: [],
       memory: false,
-      idleCompactionAfterMs: 0,
       reactionWakeDelayMs: 50
     })
     await body({ server, databasePath })

@@ -94,13 +94,13 @@ class CompactionSummaryError extends Error {
   }
 }
 
-export const compactionPromptHeadroom = (contextWindow: number): number =>
+const compactionPromptHeadroom = (contextWindow: number): number =>
   Math.min(
     MAX_PROMPT_HEADROOM_TOKENS,
     Math.max(1, Math.floor(contextWindow / COMPACTION_WINDOW_DIVISOR))
   )
 
-export const compactionTargetTokens = (
+const compactionTargetTokens = (
   summaryTargetTokens: number,
   contextWindow: number,
   outputCap: number | undefined
@@ -134,13 +134,11 @@ export interface SummarizeContextInput {
   readonly summaryTargetTokens: number
   readonly outputCap: number | undefined
   readonly replacedBytes?: number | undefined
-  readonly rewriteOversized?: boolean | undefined
   readonly signal?: AbortSignal
   readonly onResponse: (response: CompletionResponse) => void
   readonly cacheOptions?: Pick<ModelProviderRequest, "cacheTtl" | "cacheScope"> | undefined
   readonly cachedRequest?: ModelProviderRequest | undefined
   readonly cachedInputTokens?: number | undefined
-  readonly fallback?: "standalone" | "none"
 }
 
 const contentBlockParts = (
@@ -715,11 +713,9 @@ export const summarizeContext = async (input: SummarizeContextInput): Promise<st
   const warmFits =
     input.cachedRequest !== undefined &&
     (warmAvailableWindow === undefined || warmAvailableWindow >= minWarmOutput)
-  if (!warmFits && input.fallback === "none")
-    throw new Error("No reusable request fits the context window for idle compaction")
 
   const canFallbackToStandalone = (cause: unknown): boolean => {
-    if (input.signal?.aborted === true || input.fallback === "none") return false
+    if (input.signal?.aborted === true) return false
     if (
       cause instanceof CompactionSummaryError &&
       cause.reason === COMPACTION_SUMMARY_FAILURE.length
@@ -760,9 +756,7 @@ export const summarizeContext = async (input: SummarizeContextInput): Promise<st
     HANDOFF_BYTES_PER_TOKEN
   const softRewriteThreshold = Math.min(maxNextContextBytes, targetBytes * 2)
   const failsShrink = input.replacedBytes !== undefined && wrappedBytes >= input.replacedBytes
-  const needsTighten =
-    input.rewriteOversized !== false && (wrappedBytes > softRewriteThreshold || failsShrink)
-  if (!needsTighten) return summary
+  if (wrappedBytes <= softRewriteThreshold && !failsShrink) return summary
 
   const rewriteTargetBytes =
     input.replacedBytes !== undefined && input.replacedBytes <= softRewriteThreshold

@@ -115,7 +115,6 @@ const SettingsSchema = Schema.Struct({
   commandSandbox: Schema.optionalKey(Schema.Boolean),
   shell: Schema.optionalKey(absolute),
   clockFile: Schema.optionalKey(absolute),
-  idleCompactionAfterMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   contextVmMode: Schema.optionalKey(Schema.Literals(CONTEXT_VM_MODES)),
   reactionWakeDelayMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)))
 })
@@ -137,12 +136,13 @@ const BASE_URL_ISSUES: Record<Exclude<BaseUrlIssue, "insecure">, string> = {
 }
 
 const decode = Schema.decodeUnknownSync(SettingsSchema)
+const RETIRED_SETTINGS: ReadonlySet<string> = new Set(["toolSearch", "idleCompactionAfterMs"])
 
 export const parseSettings = (value: unknown): Settings => {
   let settings: Settings
   try {
     const current = isRecord(value)
-      ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== "toolSearch"))
+      ? Object.fromEntries(Object.entries(value).filter(([key]) => !RETIRED_SETTINGS.has(key)))
       : value
     settings = decode(current, { onExcessProperty: "error" })
   } catch (cause) {

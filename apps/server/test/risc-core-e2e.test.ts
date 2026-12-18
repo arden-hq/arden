@@ -133,8 +133,7 @@ describe("the RISC core", () => {
           provider: model.provider,
           modelHost,
           sharedSkillRoots: [],
-          memory: false,
-          idleCompactionAfterMs: 0
+          memory: false
         })
         const running = server
         const created = await running.fetch(mcpRoutes.collection, {

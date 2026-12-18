@@ -44,7 +44,6 @@ const testConfig: ServerConfigShape = {
   hostname: "127.0.0.1",
   port: 0,
   version: "test",
-  idleCompactionAfterMs: 0,
   contextVmMode: "epoch",
   reactionWakeDelayMs: 0,
   data: { kind: DATA_LOCATION.ephemeral, managedOutputRoot: "/tmp" },
@@ -431,7 +430,6 @@ describe("in-flight compaction", () => {
           sessionId,
           provider: gated.provider,
           request: cached,
-          startedAt: 0,
           response: {
             _tag: "Completed",
             message: {

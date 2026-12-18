@@ -104,8 +104,7 @@ describe("Context VM in a real chat run", () => {
           provider: model.provider,
           modelHost,
           sharedSkillRoots: [],
-          memory: false,
-          idleCompactionAfterMs: 0
+          memory: false
         })
         const running = server
         const session = (await (

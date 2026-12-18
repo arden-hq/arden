@@ -14,7 +14,6 @@ import type { ServerOptions } from "./options.js"
 
 const DEFAULT_HOSTNAME = "127.0.0.1"
 const DEFAULT_PORT = 6877
-const DEFAULT_IDLE_COMPACTION_AFTER_MS = 4 * 60_000
 const DEFAULT_REACTION_WAKE_DELAY_MS = 2_000
 const DEFAULT_VERSION = "0.0.0-dev"
 const DEFAULT_MAX_RUN_STEPS = 200
@@ -36,7 +35,6 @@ export interface ServerConfigShape {
   readonly hostname: string
   readonly port: number
   readonly version: string
-  readonly idleCompactionAfterMs: number
   readonly contextVmMode: ContextVmMode
   readonly reactionWakeDelayMs: number
   readonly data: DataLocation
@@ -60,7 +58,6 @@ const ServerOptionsSchema = Schema.Struct({
   port: Schema.optionalKey(
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(65535))
   ),
-  idleCompactionAfterMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   contextVmMode: Schema.optionalKey(Schema.Literals(CONTEXT_VM_MODES)),
   reactionWakeDelayMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   version: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
@@ -107,7 +104,6 @@ type ServerConfigInput = Pick<
   | "databasePath"
   | "managedOutputRoot"
   | "sharedSkillRoots"
-  | "idleCompactionAfterMs"
   | "contextVmMode"
   | "reactionWakeDelayMs"
   | "commandSandbox"
@@ -130,7 +126,6 @@ const fromOptions = Effect.fn("ServerConfig.fromOptions")(function* (
     hostname: parsed.hostname ?? DEFAULT_HOSTNAME,
     port: parsed.port ?? DEFAULT_PORT,
     version: parsed.version ?? DEFAULT_VERSION,
-    idleCompactionAfterMs: parsed.idleCompactionAfterMs ?? DEFAULT_IDLE_COMPACTION_AFTER_MS,
     contextVmMode: parsed.contextVmMode ?? CONTEXT_VM_MODE.epoch,
     reactionWakeDelayMs: parsed.reactionWakeDelayMs ?? DEFAULT_REACTION_WAKE_DELAY_MS,
     data,
@@ -153,10 +148,6 @@ export const layer = (options?: ServerConfigInput): Layer.Layer<ServerConfig, Sc
   Layer.effect(ServerConfig, fromOptions(options))
 
 const environmentConfig = Config.all({
-  idleCompactionAfterMs: Config.schema(
-    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-    "ARDEN_IDLE_COMPACTION_AFTER_MS"
-  ).pipe(Config.withDefault(DEFAULT_IDLE_COMPACTION_AFTER_MS)),
   contextVmMode: Config.schema(Schema.Literals(CONTEXT_VM_MODES), "ARDEN_CONTEXT_VM_MODE").pipe(
     Config.withDefault(CONTEXT_VM_MODE.epoch)
   ),

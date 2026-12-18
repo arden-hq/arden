@@ -203,7 +203,6 @@ const started = async (
     databasePath,
     sharedSkillRoots: [],
     memory: false,
-    idleCompactionAfterMs: 0,
     provider,
     modelHost
   })

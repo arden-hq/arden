@@ -3,19 +3,20 @@ import { daemonDecoders, LOCAL_CAPABILITY_HEADER } from "@arden-hq/protocol/daem
 import { permissionDecoders } from "@arden-hq/protocol/permissions"
 import { toolDecoders } from "@arden-hq/protocol/tools"
 import { Schema } from "effect"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, it } from "vitest"
 import { readyLine, startConfigured, toolProfileFromSettings } from "../src/serve/serve.js"
-import { parseSettings, SettingsError } from "../src/serve/settings.js"
+import { parseSettings, readSettings, SettingsError } from "../src/serve/settings.js"
 import { startServerWithLocalAccess } from "../src/server.js"
 import { ALL_TOOLS_PROFILE, TOOL_PROFILE } from "../src/tools/tool-profile.js"
 
-it("accepts the retired toolSearch setting while keeping strict validation for other fields", () => {
+it("accepts retired settings while keeping strict validation for other fields", () => {
   const current = { dataDirectory: "/tmp/arden-settings", maxSteps: 3 }
   expect(parseSettings({ ...current, toolSearch: false })).toEqual(current)
   expect(parseSettings({ ...current, toolSearch: true })).toEqual(current)
+  expect(parseSettings({ ...current, idleCompactionAfterMs: 240_000 })).toEqual(current)
   expect(() => parseSettings({ ...current, toolsSearch: false })).toThrow(SettingsError)
 })
 
@@ -145,8 +146,10 @@ it("a configured server starts with its settings in place and publishes its acce
   const root = await mkdtemp(join(tmpdir(), "arden-serve-"))
   const dataDirectory = join(root, "data")
   const workspace = join(root, "work")
-  const configured = await startConfigured(
-    parseSettings({
+  const settingsFile = join(root, "settings.json")
+  await writeFile(
+    settingsFile,
+    JSON.stringify({
       dataDirectory,
       provider: { kind: "responses", baseUrl: "http://127.0.0.1:9", apiKeyEnv: "SERVE_TEST_KEY" },
       model: "test-model",
@@ -158,10 +161,13 @@ it("a configured server starts with its settings in place and publishes its acce
       memory: false,
       automations: false,
       skillRoots: [],
-      idleCompactionAfterMs: 0,
       helperModel: "small-model",
-      approvalMode: "allow"
-    }),
+      approvalMode: "allow",
+      idleCompactionAfterMs: 0
+    })
+  )
+  const configured = await startConfigured(
+    await readSettings(settingsFile),
     startServerWithLocalAccess,
     { SERVE_TEST_KEY: "not-a-real-key" }
   )
