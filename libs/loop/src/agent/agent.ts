@@ -79,7 +79,6 @@ export interface AgentOptions {
   readonly hooks?: AgentHooks
   readonly clock?: () => number
   readonly persistHost?: (host: Metadata) => JsonObject
-  readonly preloadTools?: ReadonlyArray<string>
 }
 
 export interface AgentInvocationOptions {
@@ -173,8 +172,7 @@ export const makeAgent = (input: AgentConfigInput, options: AgentOptions): Agent
     toolset: options.toolset,
     hooks: options.hooks ?? {},
     clock: options.clock ?? (() => performance.now()),
-    ...(options.persistHost === undefined ? {} : { persistHost: options.persistHost }),
-    ...(options.preloadTools === undefined ? {} : { preloadTools: options.preloadTools })
+    ...(options.persistHost === undefined ? {} : { persistHost: options.persistHost })
   }
 
   const stream: Agent["stream"] = (messages, invocationOptions) => {

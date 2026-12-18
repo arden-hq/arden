@@ -140,12 +140,7 @@ describe("Aside session lifecycle and async-only toolset", () => {
     const names = ["read_file", "spawn_agent", "session_send_message", "bash"]
     const base: Toolset = {
       entries: async () =>
-        names.map((name) => ({
-          meta: { name, description: name, input_schema: { type: "object", properties: {} } },
-          loaded: true
-        })),
-      loadedNames: async () => new Set(names),
-      load: async () => {},
+        names.map((name) => ({ description: name, parameters: {}, meta: { name } })),
       execute: async (call) => ({
         content: call.name,
         preview: call.name,
@@ -157,7 +152,6 @@ describe("Aside session lifecycle and async-only toolset", () => {
       "spawn_agent",
       "session_send_message"
     ])
-    expect([...(await restricted.loadedNames())]).toEqual(["spawn_agent", "session_send_message"])
     const denied = await restricted.execute({ id: "1", name: "bash", arguments: {} })
     expect(denied.is_error).toBe(true)
     const allowed = await restricted.execute({ id: "2", name: "spawn_agent", arguments: {} })

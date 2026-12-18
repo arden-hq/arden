@@ -126,8 +126,9 @@ export interface ScriptOptions {
     limit?: number
   ) => Promise<ReadonlyArray<Schema.Json>> | ReadonlyArray<Schema.Json>
   readonly list?: (
-    group?: string
+    namespace?: string
   ) => Promise<ReadonlyArray<Schema.Json>> | ReadonlyArray<Schema.Json>
+  readonly sdk?: () => Promise<Schema.Json> | Schema.Json
   readonly scratch?: ScriptScratchBridge | undefined
   readonly concurrencyGroup?: ((name: string) => string | null) | undefined
   readonly onProgress?: (progress: ScriptProgress) => void
@@ -333,9 +334,10 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
 
   const runList = async (args: Readonly<Record<string, Schema.Json>>): Promise<Schema.Json> => {
     if (options.list === undefined) return []
-    const rawGroup = args["group"]
-    const group = typeof rawGroup === "string" && rawGroup.length > 0 ? rawGroup : undefined
-    const results = await options.list(group)
+    const rawNamespace = args["namespace"]
+    const namespace =
+      typeof rawNamespace === "string" && rawNamespace.length > 0 ? rawNamespace : undefined
+    const results = await options.list(namespace)
     return [...results]
   }
 
@@ -343,8 +345,9 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     request: Readonly<Record<string, Schema.Json>>,
     signal: AbortSignal
   ): Promise<Schema.Json> => {
-    const { name, args, phase } = request
-    if (typeof name !== "string" || name.length === 0)
+    const { name: requested, args, phase } = request
+    const name = typeof requested === "string" ? requested.trim() : ""
+    if (name.length === 0)
       return Promise.resolve(toolFailure("Tool name must not be empty", undefined, toolCalls))
     if (!isJsonObject(args))
       return Promise.resolve(
@@ -825,7 +828,12 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     }
   }
 
-  const harness = buildScript(prepared.code, { maxAgents, maxToolCalls, timeoutMs }, argsJson)
+  const sdk = options.sdk === undefined ? {} : await options.sdk()
+  const harness = buildScript(prepared.code, {
+    limits: { maxAgents, maxToolCalls, timeoutMs },
+    argsJson,
+    sdkJson: JSON.stringify(sdk)
+  })
   const outcome = await executeCodeMode({
     harness,
     nowMs: options.startedAtMs ?? currentMillis(),

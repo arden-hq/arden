@@ -1,7 +1,7 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
 
-import type { ModelProviderRequest, ToolDeclaration, ToolSearch } from "../src/contracts/index.js"
+import type { ModelProviderRequest } from "../src/contracts/index.js"
 import { ToolChoice } from "../src/contracts/index.js"
 import {
   API,
@@ -27,7 +27,6 @@ const baseRequest = (overrides: Partial<ModelProviderRequest> = {}): ModelProvid
       parameters: { type: "object", properties: { city: { type: "string" } }, required: ["city"] }
     }
   ],
-  deferredTools: [],
   toolChoice: ToolChoice.AUTO,
   ...overrides
 })
@@ -54,7 +53,7 @@ const completedTextSse = (model: string, text = "Ok.") =>
   ])
 
 describe("Google Interactions provider", () => {
-  it("models version capabilities and normalizes thinking levels per Gemini generation", async () => {
+  it("models version capabilities and normalizes thinking levels per Gemini generation", () => {
     expect(usesInteractionsApi("gemini-4-hydrogen")).toBe(true)
     expect(usesInteractionsApi("models/gemini-4-argon")).toBe(true)
     expect(usesInteractionsApi("gemini-3.8-flash")).toBe(true)
@@ -64,37 +63,30 @@ describe("Google Interactions provider", () => {
     expect(usesInteractionsApi("custom-model")).toBe(false)
 
     expect(interactionsCapabilities("gemini-4-hydrogen")).toEqual({
-      supportsToolSearch: true,
       supportsSystemInput: true,
       thinkingLevels: ["low", "medium", "high", "xhigh"]
     })
     expect(interactionsCapabilities("gemini-4-argon")).toEqual({
-      supportsToolSearch: true,
       supportsSystemInput: false,
       thinkingLevels: ["low", "medium", "high"]
     })
     expect(interactionsCapabilities("gemini-4-carbon")).toEqual({
-      supportsToolSearch: true,
       supportsSystemInput: true,
       thinkingLevels: ["low", "medium", "high"]
     })
     expect(interactionsCapabilities("gemini-3.8-flash")).toEqual({
-      supportsToolSearch: true,
       supportsSystemInput: false,
       thinkingLevels: ["low", "medium", "high"]
     })
     expect(interactionsCapabilities("gemini-3.6-flash")).toEqual({
-      supportsToolSearch: true,
       supportsSystemInput: false,
       thinkingLevels: ["minimal", "low", "medium", "high"]
     })
     expect(interactionsCapabilities("gemini-3.5-flash")).toEqual({
-      supportsToolSearch: false,
       supportsSystemInput: false,
       thinkingLevels: ["minimal", "low", "medium", "high"]
     })
     expect(interactionsCapabilities("gemini-3.5-flash-lite")).toEqual({
-      supportsToolSearch: false,
       supportsSystemInput: false,
       thinkingLevels: ["minimal", "low", "medium", "high"]
     })
@@ -106,17 +98,6 @@ describe("Google Interactions provider", () => {
     expect(normalizeThinkingLevel("gemini-4-argon", "none")).toBeUndefined()
     expect(normalizeThinkingLevel("gemini-3.6-flash", "minimal")).toBe("minimal")
     expect(normalizeThinkingLevel("gemini-3-pro", "medium")).toBe("high")
-
-    const provider = makeGoogleInteractionsProvider({
-      auth: { headers: async () => ({ "x-goog-api-key": "AIza-test" }) },
-      maxAttempts: 1
-    })
-    expect(await provider.capabilities?.("gemini-4-argon")).toMatchObject({
-      toolSearch: "client"
-    })
-    expect(await provider.capabilities?.("gemini-3.5-flash-lite")).toMatchObject({
-      toolSearch: "none"
-    })
   })
 
   it("streams thought summaries, signatures, text, function calls, cached usage, and replays steps on same route", async () => {
@@ -254,255 +235,6 @@ describe("Google Interactions provider", () => {
         call_id: "call_1",
         name: "weather",
         result: [{ type: "text", text: "18C" }]
-      }
-    ])
-  })
-
-  it("keeps top-level tools static on client tool_search, returns schemas inline in function_result, and respects preloads and removals", async () => {
-    const convertTool: ToolDeclaration = {
-      name: "convert_currency",
-      description: "Convert currency",
-      parameters: {
-        type: "object",
-        properties: { amount: { type: "number" } },
-        required: ["amount"]
-      }
-    }
-    const summaryTool: ToolDeclaration = {
-      name: "set_chat_summary",
-      description: "Save chat summary",
-      parameters: { type: "object", properties: { title: { type: "string" } }, required: ["title"] }
-    }
-    const byName = new Map<string, ToolDeclaration>([
-      [convertTool.name, convertTool],
-      [summaryTool.name, summaryTool]
-    ])
-    const toolSearch: ToolSearch = {
-      description: "Search deferred tools",
-      catalogListing: "- other: convert_currency, set_chat_summary",
-      parameters: {
-        type: "object",
-        properties: { query: { type: "string" } },
-        required: ["query"]
-      },
-      search: () => ({
-        tools: [convertTool],
-        matched: ["convert_currency"],
-        alreadyLoaded: []
-      }),
-      lookup: (names) => names.flatMap((name) => byName.get(name) ?? [])
-    }
-
-    const transport = scriptedFetch([
-      () => completedTextSse("gemini-4-argon"),
-      () => completedTextSse("gemini-4-argon"),
-      () => completedTextSse("gemini-4-argon")
-    ])
-    const provider = makeGoogleInteractionsProvider({
-      auth: { headers: async () => ({ "x-goog-api-key": "AIza-test" }) },
-      fetch: transport.fetch,
-      maxAttempts: 1
-    })
-
-    await collect(
-      provider.stream(
-        baseRequest({
-          model: "gemini-4-argon",
-          deferredTools: [convertTool, summaryTool],
-          toolSearch
-        })
-      )
-    )
-    const turn1Tools = recordsOf(recordOf(transport.requests[0]?.body).tools)
-    expect(turn1Tools).toEqual([
-      {
-        type: "function",
-        name: "weather",
-        description: "Get weather",
-        parameters: {
-          type: "object",
-          properties: { city: { type: "string" } },
-          required: ["city"]
-        }
-      },
-      {
-        type: "tool_search",
-        execution: "client",
-        name: "tool_search",
-        description: "Search deferred tools",
-        parameters: {
-          type: "object",
-          properties: { query: { type: "string" } },
-          required: ["query"]
-        }
-      }
-    ])
-
-    await collect(
-      provider.stream(
-        baseRequest({
-          model: "gemini-4-argon",
-          deferredTools: [convertTool, summaryTool],
-          toolSearch,
-          messages: [
-            { role: ROLE.system, content: "Be concise." },
-            { role: ROLE.user, content: "Convert 100 USD" },
-            {
-              role: ROLE.assistant,
-              content: null,
-              tool_calls: null,
-              provider_tool_calls: [
-                {
-                  id: "call_search_1",
-                  name: "tool_search",
-                  arguments: { query: "currency" },
-                  result: "Loaded convert_currency",
-                  loaded_tool_names: ["convert_currency"]
-                }
-              ],
-              provider_state: {
-                [API]: {
-                  steps: [
-                    { type: "thought", signature: "sig_s1" },
-                    {
-                      type: "function_call",
-                      id: "call_search_1",
-                      name: "tool_search",
-                      arguments: { query: "currency" }
-                    }
-                  ]
-                }
-              },
-              origin: {
-                provider: "gemini",
-                api: API,
-                model: "gemini-4-argon",
-                requested_model: "gemini-4-argon"
-              }
-            }
-          ]
-        })
-      )
-    )
-
-    const turn2Body = recordOf(transport.requests[1]?.body)
-    expect(recordsOf(turn2Body.tools)).toEqual(turn1Tools)
-    expect(recordsOf(turn2Body.input)[3]).toEqual({
-      type: "function_result",
-      call_id: "call_search_1",
-      name: "tool_search",
-      result: [
-        { type: "text", text: "Loaded convert_currency" },
-        {
-          type: "function",
-          name: "convert_currency",
-          description: "Convert currency",
-          parameters: {
-            type: "object",
-            properties: { amount: { type: "number" } },
-            required: ["amount"]
-          }
-        }
-      ]
-    })
-
-    await collect(
-      provider.stream(
-        baseRequest({
-          model: "gemini-4-argon",
-          deferredTools: [convertTool, summaryTool],
-          toolSearch,
-          messages: [
-            { role: ROLE.system, content: "Be concise." },
-            { role: ROLE.user, content: "Summarize" },
-            {
-              role: ROLE.developer,
-              content: "",
-              loaded_tools: ["set_chat_summary", "convert_currency"]
-            },
-            { role: ROLE.developer, content: "", removed_tools: ["convert_currency"] },
-            {
-              role: ROLE.assistant,
-              content: null,
-              tool_calls: null,
-              provider_tool_calls: [
-                {
-                  id: "call_search_2",
-                  name: "tool_search",
-                  arguments: { query: "currency" },
-                  result: "Loaded convert_currency",
-                  loaded_tool_names: ["convert_currency"]
-                }
-              ]
-            }
-          ]
-        })
-      )
-    )
-
-    const turn3Body = recordOf(transport.requests[2]?.body)
-    expect(recordsOf(turn3Body.tools)).toEqual(turn1Tools)
-    const turn3Input = recordsOf(turn3Body.input)
-    expect(turn3Input).toEqual([
-      { type: "user_input", content: [{ type: "text", text: "Summarize" }] },
-      { type: "thought", signature: SKIP_THOUGHT_SIGNATURE_VALIDATOR },
-      {
-        type: "function_call",
-        id: "tool-load-1-set_chat_summary,convert_currency",
-        name: "tool_search",
-        arguments: { query: "select:set_chat_summary,convert_currency" }
-      },
-      {
-        type: "function_result",
-        call_id: "tool-load-1-set_chat_summary,convert_currency",
-        name: "tool_search",
-        result: [
-          {
-            type: "function",
-            name: "set_chat_summary",
-            description: "Save chat summary",
-            parameters: {
-              type: "object",
-              properties: { title: { type: "string" } },
-              required: ["title"]
-            }
-          },
-          {
-            type: "function",
-            name: "convert_currency",
-            description: "Convert currency",
-            parameters: {
-              type: "object",
-              properties: { amount: { type: "number" } },
-              required: ["amount"]
-            }
-          }
-        ]
-      },
-      { type: "thought", signature: SKIP_THOUGHT_SIGNATURE_VALIDATOR },
-      {
-        type: "function_call",
-        id: "call_search_2",
-        name: "tool_search",
-        arguments: { query: "currency" }
-      },
-      {
-        type: "function_result",
-        call_id: "call_search_2",
-        name: "tool_search",
-        result: [
-          { type: "text", text: "Loaded convert_currency" },
-          {
-            type: "function",
-            name: "convert_currency",
-            description: "Convert currency",
-            parameters: {
-              type: "object",
-              properties: { amount: { type: "number" } },
-              required: ["amount"]
-            }
-          }
-        ]
       }
     ])
   })

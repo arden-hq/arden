@@ -61,7 +61,6 @@ const request = (messages: ReadonlyArray<ChatMessage>): ModelProviderRequest => 
   messages,
   renderInteraction,
   tools: [],
-  deferredTools: [],
   toolChoice: "auto"
 })
 

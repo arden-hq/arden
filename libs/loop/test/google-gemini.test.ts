@@ -20,7 +20,6 @@ const baseRequest = (overrides: Partial<ModelProviderRequest> = {}): ModelProvid
       parameters: { type: "object", properties: { city: { type: "string" } }, required: ["city"] }
     }
   ],
-  deferredTools: [],
   toolChoice: ToolChoice.AUTO,
   ...overrides
 })
@@ -143,7 +142,7 @@ describe("Google Gemini provider", () => {
     })
   })
 
-  it("reports toolSearch none, skips thinkingBudget 0 in level mode, and adds skip_thought_signature_validator on cross-route tool calls", async () => {
+  it("skips thinkingBudget 0 in level mode, and adds skip_thought_signature_validator on cross-route tool calls", async () => {
     const okSse = () =>
       sseResponse([
         {
@@ -160,10 +159,6 @@ describe("Google Gemini provider", () => {
       thinkingMode: "level",
       fetch: transport.fetch,
       maxAttempts: 1
-    })
-
-    expect(await provider.capabilities?.("gemini-3.1-pro-preview")).toMatchObject({
-      toolSearch: "none"
     })
 
     await collect(
@@ -216,20 +211,7 @@ describe("Google Gemini provider", () => {
           reasoningEffort: "xhigh",
           messages: [
             { role: ROLE.user, content: "Find tools" },
-            {
-              role: ROLE.assistant,
-              content: "Done.",
-              tool_calls: null,
-              provider_tool_calls: [
-                {
-                  id: "old_search",
-                  name: "tool_search",
-                  arguments: { query: "weather" },
-                  result: "Loaded weather",
-                  loaded_tool_names: ["weather"]
-                }
-              ]
-            },
+            { role: ROLE.assistant, content: "Done." },
             { role: ROLE.user, content: "Next" }
           ]
         })

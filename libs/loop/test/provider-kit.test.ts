@@ -365,7 +365,6 @@ describe("rejection classification", () => {
           renderInteraction: () => "",
           model: "gemini-4-neon",
           tools: [],
-          deferredTools: [],
           toolChoice: "auto"
         })
       )
@@ -430,7 +429,6 @@ describe("a connection that fails", () => {
     renderInteraction: () => "",
     model: "m",
     tools: [],
-    deferredTools: [],
     toolChoice: "auto"
   } satisfies ModelProviderRequest
   const failure = async (provider: ModelProvider): Promise<unknown> => {

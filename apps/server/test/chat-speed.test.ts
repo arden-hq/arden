@@ -27,8 +27,6 @@ import { ModelProviderSwitch } from "../src/models/provider-switch.js"
 
 const emptyToolset: Toolset = {
   entries: () => [],
-  loadedNames: () => new Set(),
-  load: () => undefined,
   execute: () => ({ content: "", preview: "" })
 }
 
@@ -176,7 +174,6 @@ describe("mixed host dispatch", () => {
       messages: [{ role: ROLE.user, content: "hi" }],
       model: "openai/gpt-5.4",
       tools: [],
-      deferredTools: [],
       toolChoice: ToolChoice.AUTO
     })) {
     }
@@ -476,7 +473,6 @@ describe("post-reply proactive compaction", () => {
       messages: [{ role: ROLE.user, content: "hi" }],
       model: "claude-sonnet-5-5",
       tools: [],
-      deferredTools: [],
       toolChoice: ToolChoice.AUTO,
       cacheScope: "chat-1"
     }

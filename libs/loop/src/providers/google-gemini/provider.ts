@@ -11,26 +11,23 @@ import {
   type JsonObject,
   type ModelCapabilities,
   type ModelProvider,
-  type ModelProviderRequest,
-  type ProviderToolCall,
-  type ToolDeclaration
+  type ModelProviderRequest
 } from "../../contracts/index.js"
-import { isToolCallPart, loadedToolNames } from "../../contracts/helpers.js"
+import { isToolCallPart } from "../../contracts/helpers.js"
 import { PROVIDER_ERROR_CODE, type ProviderErrorCode } from "../../errors.js"
 import {
   checkTransportOptions,
   contextBlockText,
   DEFAULT_MAX_ATTEMPTS,
   isImageMediaType,
-  isToolSearchCall,
   MISSING_TOOL_OUTPUT,
   orderToolHistory,
+  projectLegacyToolSearch,
   projectToolHistory,
   ProviderError,
   rendersAsText,
   sameRoute,
   streamSse,
-  TOOL_SEARCH_TOOL_NAME,
   type MessageRoute,
   type ProviderAuth,
   type ToolHistoryBatch,
@@ -172,9 +169,6 @@ const userParts = (
   })
 }
 
-const searchesOf = (message: AssistantMessage): ReadonlyArray<ProviderToolCall> =>
-  (message.provider_tool_calls ?? []).filter(isToolSearchCall)
-
 const isJsonObject = (value: unknown): value is JsonObject => isRecord(value)
 
 const replayParts = (
@@ -193,47 +187,19 @@ const assistantItem = (
   message: AssistantMessage,
   route: MessageRoute,
   label: string,
-  callNames: Map<string, string>,
-  includeSearchCalls: boolean
+  callNames: Map<string, string>
 ): OrderedItem | undefined => {
-  const searches = includeSearchCalls ? searchesOf(message) : []
   const runtimeCalls = message.tool_calls ?? []
-  for (const call of searches) callNames.set(call.id, call.name)
   for (const call of runtimeCalls) callNames.set(call.id, call.function.name)
-  const callIds = [...searches.map((c) => c.id), ...runtimeCalls.map((c) => c.id)]
+  const callIds = runtimeCalls.map((c) => c.id)
 
   const replayed = replayParts(message, route)
-  if (replayed !== undefined) {
-    const filtered = includeSearchCalls
-      ? replayed
-      : replayed.filter(
-          (part) =>
-            !(isRecord(part.functionCall) && part.functionCall.name === TOOL_SEARCH_TOOL_NAME)
-        )
-    if (filtered.length > 0) {
-      return {
-        content: { role: "model", parts: filtered },
-        callIds,
-        answerId: undefined
-      }
-    }
-    return undefined
-  }
+  if (replayed !== undefined)
+    return { content: { role: "model", parts: replayed }, callIds, answerId: undefined }
 
   const text = textContent(message, label)
-  const written = new Map<string, GeminiPart>([
-    ...searches.map((call): [string, GeminiPart] => [
-      call.id,
-      {
-        functionCall: {
-          id: call.id,
-          name: call.name,
-          args: isRecord(call.arguments) ? call.arguments : {}
-        },
-        thoughtSignature: SKIP_THOUGHT_SIGNATURE_VALIDATOR
-      }
-    ]),
-    ...runtimeCalls.map((call): [string, GeminiPart] => [
+  const written = new Map<string, GeminiPart>(
+    runtimeCalls.map((call): [string, GeminiPart] => [
       call.id,
       {
         functionCall: {
@@ -244,7 +210,7 @@ const assistantItem = (
         thoughtSignature: SKIP_THOUGHT_SIGNATURE_VALIDATOR
       }
     ])
-  ])
+  )
   const ordered = (message.output_parts ?? [])
     .filter(isToolCallPart)
     .map((part) => part.tool_call_id)
@@ -305,22 +271,7 @@ const buildPayload = (
   if (request.responseFormat !== undefined && !context.structuredOutput)
     throw fail("route does not constrain output to a JSON schema")
 
-  const search = request.toolSearch
-  let declared: ReadonlyArray<ToolDeclaration> = request.tools
-  if (search !== undefined) {
-    const core = new Set(request.tools.map((tool) => tool.name))
-    const loaded = [...loadedToolNames(request.messages)].filter((name) => !core.has(name))
-    declared = [
-      ...request.tools,
-      {
-        name: TOOL_SEARCH_TOOL_NAME,
-        description: search.description,
-        parameters: search.parameters
-      },
-      ...search.lookup(loaded)
-    ]
-  }
-  const declarations = declared.map((tool) => {
+  const declarations = request.tools.map((tool) => {
     if (tool.hosted === true) throw fail(`has no hosted tool ${tool.name}`)
     return {
       name: tool.name,
@@ -334,7 +285,10 @@ const buildPayload = (
   if (request.toolChoice === ToolChoice.REQUIRED && declarations.length === 0)
     throw fail("needs at least one function tool for a required tool choice")
 
-  const projected = projectToolHistory({ messages: request.messages, nativeAsync: false })
+  const projected = projectToolHistory({
+    messages: projectLegacyToolSearch(request.messages),
+    nativeAsync: false
+  })
   const leading = projected.findIndex((message) => message.role !== ROLE.system)
   const systemText = (leading < 0 ? projected : projected.slice(0, leading))
     .map((message) => textContent(message, label))
@@ -440,38 +394,8 @@ const buildPayload = (
               ]
         }
         case ROLE.assistant: {
-          const includeSearchCalls = search !== undefined
-          const item = assistantItem(message, route, label, callNames, includeSearchCalls)
-          if (item === undefined) return []
-          return [
-            {
-              items: [
-                item,
-                ...(includeSearchCalls ? searchesOf(message) : []).map((call): OrderedItem => ({
-                  content: {
-                    role: ROLE.user,
-                    parts: [
-                      {
-                        functionResponse: {
-                          id: call.id,
-                          name: call.name,
-                          response: {
-                            output:
-                              call.result === undefined || call.result.length === 0
-                                ? MISSING_TOOL_OUTPUT
-                                : call.result
-                          }
-                        }
-                      }
-                    ]
-                  },
-                  callIds: [],
-                  answerId: call.id
-                }))
-              ],
-              deferWhileCallsPending: false
-            }
-          ]
+          const item = assistantItem(message, route, label, callNames)
+          return item === undefined ? [] : [{ items: [item], deferWhileCallsPending: false }]
         }
       }
     }
@@ -596,7 +520,6 @@ export const makeGoogleGeminiProvider = (
       : STRUCTURED_OUTPUT_SUPPORT.none,
     asyncTools: "message",
     steering: "boundary",
-    toolSearch: "none",
     ...(imageInput ? { imageInput: { limits: undefined } } : {})
   })
   const fetch = options.fetch ?? globalThis.fetch
@@ -625,7 +548,6 @@ export const makeGoogleGeminiProvider = (
             providerId,
             label,
             generateId,
-            toolSearch: request.toolSearch,
             callsAllowed: request.toolChoice !== ToolChoice.NONE
           })
       })

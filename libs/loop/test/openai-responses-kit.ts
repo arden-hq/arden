@@ -72,7 +72,6 @@ export const baseRequest: ModelProviderRequest = {
   messages: [{ role: ROLE.user, content: "Hi." }],
   renderInteraction,
   tools: [],
-  deferredTools: [],
   toolChoice: "auto"
 }
 

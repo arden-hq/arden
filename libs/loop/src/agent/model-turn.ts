@@ -38,6 +38,7 @@ import {
 import { InvalidModelResponseError, ModelProviderError } from "../errors.js"
 import { sanitizeToolDisplayTitle, splitToolArguments } from "../tools/dispatch.js"
 import type { HistoryBuffer } from "./history.js"
+import { admittedToolNames } from "./support.js"
 
 export interface ModelTurnInput {
   readonly provider: ModelProvider
@@ -199,7 +200,8 @@ export const assistantMessage = (
   outputParts: ReadonlyArray<AssistantOutputPart>,
   starts: ReadonlyMap<string, ToolStartSnapshot>,
   displayTitle: ToolDisplayTitle | undefined,
-  privateAssistantText?: boolean
+  privateAssistantText?: boolean,
+  offered?: ReadonlySet<string>
 ): AssistantMessage => {
   const { message } = response
   return {
@@ -210,9 +212,16 @@ export const assistantMessage = (
     ...(message.tool_calls === null || message.tool_calls.length === 0
       ? {}
       : {
-          tool_calls: message.tool_calls.map((c) =>
-            persistedToolCall(c, starts.get(startKey(TOOL_EXECUTION.runtime, c.id)), displayTitle)
-          )
+          tool_calls: message.tool_calls.map((call) => {
+            const persisted = persistedToolCall(
+              call,
+              starts.get(startKey(TOOL_EXECUTION.runtime, call.id)),
+              displayTitle
+            )
+            return offered?.has(call.function.name) === false
+              ? { ...persisted, unavailable: true }
+              : persisted
+          })
         }),
     ...(message.reasoning_content === null ? {} : { reasoning_content: message.reasoning_content }),
     ...(message.provider_tool_calls === undefined ||
@@ -226,14 +235,6 @@ export const assistantMessage = (
             arguments: { ...(c.arguments ?? {}) },
             ...(c.result === undefined ? {} : { result: c.result }),
             ...(c.done === undefined ? {} : { done: c.done }),
-            loaded_tool_names: [...(c.loaded_tool_names ?? [])],
-            ...(c.loaded_tool_declarations === undefined || c.loaded_tool_declarations.length === 0
-              ? {}
-              : {
-                  loaded_tool_declarations: c.loaded_tool_declarations.map((tool) =>
-                    structuredClone(tool)
-                  )
-                }),
             ...(c.source_refs === undefined
               ? {}
               : { source_refs: c.source_refs.map((s) => ({ ...s })) }),
@@ -284,6 +285,7 @@ const openProviderStream = async (
 }
 
 export const runModelTurn = async (input: ModelTurnInput): Promise<ModelTurnOutput> => {
+  const offered = admittedToolNames(input.request)
   const readyCalls = new Map<string, ToolCall>()
   const persistedIds = new Set<string>()
   const persistedProviderCalls = new Map<string, ProviderToolCall>()
@@ -673,7 +675,8 @@ export const runModelTurn = async (input: ModelTurnInput): Promise<ModelTurnOutp
             canonical,
             toolStarts,
             input.displayTitle,
-            input.privateAssistantText
+            input.privateAssistantText,
+            offered
           )
           input.history.append(persisted)
           persistedTexts.push(typeof persisted.content === "string" ? persisted.content : "")
@@ -792,7 +795,8 @@ export const runModelTurn = async (input: ModelTurnInput): Promise<ModelTurnOutp
         written,
         toolStarts,
         input.displayTitle,
-        input.privateAssistantText
+        input.privateAssistantText,
+        offered
       ),
       stopped: true
     })
@@ -884,7 +888,8 @@ export const runModelTurn = async (input: ModelTurnInput): Promise<ModelTurnOutp
           canonicalParts,
           toolStarts,
           input.displayTitle,
-          input.privateAssistantText
+          input.privateAssistantText,
+          offered
         )
       )
     }

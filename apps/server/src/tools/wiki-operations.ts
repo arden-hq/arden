@@ -228,7 +228,7 @@ const makeWikiOperationTools = ({
   defineServerTool({
     name: "wiki_search",
     summary: "Searches memory.",
-    discovery: "always_loaded",
+    discovery: { group: "wiki_upkeep" },
     description:
       "Search Memory pages by keywords, quoted phrases, paths, or simple regex (such as `foo|bar`). Optional `directory` scopes the search to one folder. Best matches come first with line-numbered snippets (`L42: ...`) and relative page age. Read a result before changing it.",
     parameters: params({

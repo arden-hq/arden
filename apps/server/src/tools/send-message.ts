@@ -19,7 +19,7 @@ const makeSendMessageTool = (): ServerTool =>
   defineServerTool({
     name: SEND_MESSAGE_TOOL_NAME,
     summary: "Sends a message to the user in this chat.",
-    discovery: "always_loaded",
+    discovery: "direct",
     description: DESCRIPTION,
     parameters: params({
       text: trimField("Markdown for this chat bubble.", 1, MAX_MESSAGE_CHARS),

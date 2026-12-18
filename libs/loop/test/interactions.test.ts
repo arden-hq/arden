@@ -36,7 +36,6 @@ const request = (messages: ReadonlyArray<ChatMessage>) => ({
   model: "m",
   messages: [{ role: ROLE.user, content: "Go" }, ...messages],
   tools: [],
-  deferredTools: [],
   toolChoice: "auto" as const,
   renderInteraction
 })
@@ -149,7 +148,6 @@ it("handoff messages decode and cross both provider wires as assistant text", ()
     model: "m",
     messages: [handoff, { role: ROLE.user, content: "Continue" }],
     tools: [],
-    deferredTools: [],
     toolChoice: "auto" as const,
     renderInteraction
   }

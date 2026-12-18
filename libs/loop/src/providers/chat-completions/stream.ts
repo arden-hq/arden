@@ -14,23 +14,19 @@ import {
   type ModelStreamItem,
   type ReadablePartType,
   type ToolCall,
-  type ToolSearch,
   type Usage
 } from "../../contracts/index.js"
 import { toolCallPart } from "../../contracts/helpers.js"
 import { PROVIDER_ERROR_CODE, type ProviderErrorCode } from "../../errors.js"
 import {
-  answerToolSearch,
   classifyRejection,
   httpRejection,
   MAX_STATUS_DETAIL_CHARS,
-  pendingToolSearch,
   ProviderError,
   rejectionFields,
   reportedCost,
   RetryableProviderError,
   SemanticResponseError,
-  TOOL_SEARCH_TOOL_NAME,
   type OpenAiStreamMapper
 } from "../kit/index.js"
 
@@ -75,7 +71,6 @@ interface StreamedCall {
   name: string | undefined
   arguments: string
   announced: boolean
-  search: boolean
 }
 
 const tokens = (v: unknown): number =>
@@ -103,10 +98,7 @@ export const makeChunkMapper = (options: {
   readonly providerId: string
   readonly label: string
   readonly generateId: () => string
-  readonly toolSearch: ToolSearch | undefined
   readonly callsAllowed: boolean
-  readonly toolDiscovery?: "mutate_tools" | "conversation"
-  readonly toolDiscoveryRunner?: string
 }): OpenAiStreamMapper<unknown> => {
   let text = ""
   let reasoning = ""
@@ -149,8 +141,7 @@ export const makeChunkMapper = (options: {
       serverId: id !== undefined,
       name: undefined,
       arguments: "",
-      announced: false,
-      search: false
+      announced: false
     }
     if (!calls.has(index)) {
       calls.set(index, call)
@@ -159,14 +150,9 @@ export const makeChunkMapper = (options: {
     call.name ??= name
     call.arguments += argsDelta
     if (call.announced)
-      return call.search
-        ? []
-        : [{ _tag: "ToolCallDelta", index, arguments_delta: argsDelta, done: false }]
+      return [{ _tag: "ToolCallDelta", index, arguments_delta: argsDelta, done: false }]
     if (call.name === undefined) return []
     call.announced = true
-    call.search = options.toolSearch !== undefined && call.name === TOOL_SEARCH_TOOL_NAME
-    if (call.search)
-      return [{ _tag: "ProviderToolCall", call: pendingToolSearch(call.id, call.arguments) }]
     return [
       {
         _tag: "ToolCallDelta",
@@ -224,37 +210,22 @@ export const makeChunkMapper = (options: {
         return []
       if (call.name === undefined)
         throw new SemanticResponseError(`${options.label} returned a tool call without a name`)
-      return [
-        { index, id: call.id, name: call.name, arguments: call.arguments, search: call.search }
-      ]
+      return [{ index, id: call.id, name: call.name, arguments: call.arguments }]
     })
     if (!options.callsAllowed && kept[0] !== undefined) {
       throw new SemanticResponseError(
         `${options.label} model called ${kept[0].name} although the request allowed no tool call`
       )
     }
-    const runtime = kept.filter((c) => !c.search)
-    const toolCalls: ToolCall[] = runtime.map((c) => ({
+    const toolCalls: ToolCall[] = kept.map((c) => ({
       id: c.id,
       type: "function",
       function: { name: c.name, arguments: c.arguments }
     }))
-    const searchOptions =
-      options.toolDiscovery === "conversation"
-        ? {
-            format: "typescript" as const,
-            ...(options.toolDiscoveryRunner === undefined
-              ? {}
-              : { runner: options.toolDiscoveryRunner })
-          }
-        : {}
-    const searches = kept
-      .filter((c) => c.search)
-      .map((c) => answerToolSearch(c.id, c.arguments, options.toolSearch, searchOptions).call)
     const keptParts = new Map(
       kept.map((c): [number, AssistantOutputPart] => [
         c.index,
-        toolCallPart(c.id, c.search ? TOOL_EXECUTION.provider : TOOL_EXECUTION.runtime)
+        toolCallPart(c.id, TOOL_EXECUTION.runtime)
       ])
     )
     const origin: MessageOrigin = {
@@ -283,13 +254,11 @@ export const makeChunkMapper = (options: {
           const k = keptParts.get(part)
           return k === undefined ? [] : [k]
         }),
-        ...(searches.length === 0 ? {} : { provider_tool_calls: searches }),
         ...(replay.length === 0
           ? {}
           : { provider_state: { [API]: { reasoning_details: replay } } }),
         origin
       },
-      ...(searches.length === 0 ? {} : { continuation: true }),
       finish_reason: finalReason,
       usage: usage ?? {
         prompt_tokens: 0,
@@ -301,7 +270,7 @@ export const makeChunkMapper = (options: {
       model: options.requestedModel
     }
     return [
-      ...runtime.map((c): ModelStreamItem => ({
+      ...kept.map((c): ModelStreamItem => ({
         _tag: "ToolCallDelta",
         index: c.index,
         arguments_delta: null,

@@ -33,15 +33,11 @@ import { COMPACTION_KIND } from "../src/persistence/transcript/model.js"
 
 const emptyToolset: Toolset = {
   entries: () => [],
-  loadedNames: () => new Set(),
-  load: () => undefined,
   execute: () => ({ content: "", preview: "" })
 }
 
 const lookupToolset: Toolset = {
   entries: () => [{ description: "lookup", parameters: {}, meta: { name: "lookup" } }],
-  loadedNames: () => new Set(),
-  load: () => undefined,
   execute: () => ({ content: JSON.stringify({ ok: true }), preview: "ok" })
 }
 

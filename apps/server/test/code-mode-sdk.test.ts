@@ -1,0 +1,423 @@
+import { PauseRequested, createToolset, type ToolEntry, type Toolset } from "@arden-hq/loop"
+import { Effect, Schema } from "effect"
+import { expect, it } from "vitest"
+
+import { makeCodeModeHost } from "../src/tools/code-mode-host.js"
+import { makeCodeModeSdk, sdkNamespaceProblems } from "../src/tools/code-mode-sdk.js"
+import { executeCodeMode, type CodeModeServices } from "../src/tools/code-mode.js"
+import { defineServerTool, type ToolDiscovery } from "../src/tools/define.js"
+import { modelToolEntries, reachToolEntries, TOOL_REACH } from "../src/tools/tool-catalog.js"
+import { NESTING } from "../src/persistence/tools/tool-roles.js"
+import { SavedScriptStore } from "../src/persistence/scripts/saved-store.js"
+import { ScriptStore } from "../src/persistence/scripts/store.js"
+import { SessionQueries } from "../src/persistence/sessions/queries.js"
+import { executeScript } from "../src/workflows/runtime/script-runtime.js"
+import { withTempDatabase } from "./fixtures/temp-database.js"
+import { partialService, serverRunContext } from "./kit.js"
+
+const tool = (
+  name: string,
+  facts: {
+    readonly discovery?: ToolDiscovery
+    readonly source?: string
+    readonly write?: true
+    readonly codeMode?: false
+  } = {}
+) =>
+  defineServerTool({
+    name,
+    summary: `Does ${name}.`,
+    ...(facts.discovery === undefined ? {} : { discovery: facts.discovery }),
+    description: `Does ${name}.`,
+    parameters: Schema.toStandardSchemaV1(Schema.Struct({ text: Schema.optional(Schema.String) })),
+    metadata:
+      facts.write === undefined
+        ? {
+            effect: "none",
+            display_name: name,
+            kind: "tool",
+            action: "read",
+            source: facts.source ?? "_test",
+            changes_state: false,
+            concurrency_group: null,
+            destructive: null,
+            ...(facts.codeMode === undefined ? {} : { code_mode: false })
+          }
+        : {
+            effect: "external",
+            display_name: name,
+            kind: "tool",
+            action: "write",
+            source: facts.source ?? "_test",
+            changes_state: true,
+            target: "reported",
+            concurrency_group: null,
+            destructive: false
+          },
+    execute: async (input) => `${name}:${input.text ?? ""}`
+  })
+
+const tools = [
+  tool("file_read", { discovery: "direct" }),
+  tool("email_search", { discovery: { group: "email" } }),
+  tool("email_send", { discovery: { group: "email" }, write: true }),
+  tool("email_label_list", { discovery: { group: "email_organize" } }),
+  tool("calendar_search", { discovery: { group: "calendar" } }),
+  tool("drive_upload", { discovery: { group: "drive_files" } }),
+  tool("skill_list", { discovery: { group: "skills" } }),
+  tool("vault_pay", { discovery: { group: "vault" }, codeMode: false }),
+  tool("mcp__github__list_issues", { source: "mcp:github" }),
+  tool("mcp__my.server__lookup", { source: "mcp:my.server" })
+]
+
+it("maps built-in, Google and MCP tools to arden namespaces keyed to their canonical names", () => {
+  const sdk = makeCodeModeSdk(tools)
+  expect(sdk.index(tools.map((each) => each.definition.name))).toEqual({
+    calendar: { search: "calendar_search" },
+    drive: { upload: "drive_upload" },
+    mail: { label_list: "email_label_list", search: "email_search", send: "email_send" },
+    mcp: {
+      github: { list_issues: "mcp__github__list_issues" },
+      my$2e$server: { lookup: "mcp__my.server__lookup" }
+    },
+    skills: { list: "skill_list" },
+    vault: { pay: "vault_pay" }
+  })
+  expect(sdkNamespaceProblems(tools)).toEqual([])
+  expect(
+    sdkNamespaceProblems([
+      tool("made_up_one", { discovery: { group: "made_up" } }),
+      tool("email_send", { discovery: { group: "email" } }),
+      tool("send", { discovery: { group: "email_organize" } })
+    ])
+  ).toEqual([
+    "made_up_one has group made_up, which maps to no Code Mode namespace",
+    "email_send takes the same Code Mode name as another tool in arden.mail",
+    "send takes the same Code Mode name as another tool in arden.mail"
+  ])
+})
+
+it("declares only direct tools and marks every other tool with its arden call", () => {
+  const byName = new Map(tools.map((each) => [each.definition.name, each]))
+  const entries = reachToolEntries(
+    tools.map((each) => each.entry(() => ({ type: "object" }))),
+    { tools: byName, scope: "all", bus: { sdk: makeCodeModeSdk(tools), readOnly: true } }
+  )
+  expect(
+    entries.map((entry) => ({
+      name: entry.meta.name,
+      reach: entry.meta.host?.["reach"],
+      sdk: entry.meta.host?.["sdk"]
+    }))
+  ).toEqual([
+    { name: "file_read", reach: TOOL_REACH.direct, sdk: undefined },
+    { name: "email_search", reach: TOOL_REACH.codeMode, sdk: "arden.mail.search" },
+    { name: "email_send", reach: TOOL_REACH.direct, sdk: undefined },
+    { name: "email_label_list", reach: TOOL_REACH.codeMode, sdk: "arden.mail.label_list" },
+    { name: "calendar_search", reach: TOOL_REACH.codeMode, sdk: "arden.calendar.search" },
+    { name: "drive_upload", reach: TOOL_REACH.codeMode, sdk: "arden.drive.upload" },
+    { name: "skill_list", reach: TOOL_REACH.codeMode, sdk: "arden.skills.list" },
+    { name: "vault_pay", reach: TOOL_REACH.direct, sdk: undefined },
+    {
+      name: "mcp__github__list_issues",
+      reach: TOOL_REACH.codeMode,
+      sdk: "arden.mcp.github.list_issues"
+    },
+    {
+      name: "mcp__my.server__lookup",
+      reach: TOOL_REACH.codeMode,
+      sdk: "arden.mcp.my$2e$server.lookup"
+    }
+  ])
+  const names = (list: ReadonlyArray<ToolEntry>) => list.map((entry) => entry.meta.name)
+  expect(names(modelToolEntries(entries))).toEqual(names(entries))
+  const bus = defineServerTool({
+    name: "code_mode",
+    summary: "Runs scripts.",
+    description: "Runs scripts.",
+    parameters: Schema.toStandardSchemaV1(Schema.Struct({})),
+    metadata: {
+      effect: "none",
+      display_name: "Code Mode",
+      kind: "code",
+      action: "execute",
+      source: "_code",
+      changes_state: false,
+      concurrency_group: null,
+      destructive: false,
+      code_mode: false
+    },
+    execute: async () => "ran"
+  })
+  const withBus = [bus.entry(() => ({ type: "object" })), ...entries]
+  expect(names(modelToolEntries(withBus))).toEqual([
+    "code_mode",
+    "file_read",
+    "email_send",
+    "vault_pay"
+  ])
+})
+
+const scriptHost = (
+  toolset: Toolset,
+  allowed: ReadonlySet<string>,
+  catalog: ReadonlyArray<ReturnType<typeof tool>> = tools,
+  readOnly = false
+) => {
+  const run = serverRunContext()
+  const host = makeCodeModeHost({
+    run,
+    tools: catalog,
+    scope: new Set(catalog.map((each) => each.definition.name)),
+    readOnly,
+    toolset: () => toolset
+  })
+  const called: Array<string> = []
+  const execute = (code: string) =>
+    executeScript({
+      code,
+      args: {},
+      parentToolCallId: "script",
+      signal: new AbortController().signal,
+      executionProfileHash: "profile",
+      agent: async () => null,
+      sdk: host.sdk,
+      list: host.list,
+      describe: host.describe,
+      tool: async (request) => {
+        called.push(request.name)
+        if (!allowed.has(request.name))
+          throw new Error(`Tool "${request.name}" is not allowed by this script's allowed_tools`)
+        return host.call({
+          toolCallId: request.toolCallId,
+          parent: { toolCallId: request.parentToolCallId, nesting: { kind: NESTING.code } },
+          name: request.name,
+          args: request.args,
+          signal: request.signal,
+          detached: false,
+          messages: []
+        })
+      }
+    })
+  return { execute, called }
+}
+
+it("calls through arden.* and tools.* by canonical name under the same allowlist", async () => {
+  const toolset = createToolset(tools, { toJsonSchema: () => ({ type: "object" }) })(
+    serverRunContext()
+  )
+  const { execute, called } = scriptHost(
+    toolset,
+    new Set(["email_search", "mcp__github__list_issues"])
+  )
+  const outcome = await execute(`
+    const viaSdk = await arden.mail.search({ text: "a" })
+    const viaTools = await tools.email_search({ text: "b" })
+    const viaMcp = await arden.mcp.github.list_issues({ text: "c" })
+    const refused = await arden.calendar.search({}).then(() => "ran", (error) => error.message)
+    const missing = (() => { try { return arden.nowhere } catch (error) { return error.message } })()
+    const listed = await tools.list()
+    const described = await tools.describe("email_label_list")
+    return {
+      contents: [viaSdk.content, viaTools.content, viaMcp.content],
+      refused,
+      missing,
+      namespaces: listed.map((entry) => entry.namespace),
+      call: described.call
+    }
+  `)
+  expect(outcome).toMatchObject({
+    status: "completed",
+    value: {
+      contents: ["email_search:a", "email_search:b", "mcp__github__list_issues:c"],
+      refused: 'Tool "calendar_search" is not allowed by this script\'s allowed_tools',
+      missing: "arden.nowhere is not available in this run; see await tools.list()",
+      namespaces: [
+        "calendar",
+        "direct",
+        "drive",
+        "mail",
+        "mcp.github",
+        "mcp.my$2e$server",
+        "skills"
+      ],
+      call: "arden.mail.label_list"
+    }
+  })
+  expect(called).toEqual([
+    "email_search",
+    "email_search",
+    "mcp__github__list_issues",
+    "calendar_search"
+  ])
+})
+
+it("keeps approval gates on a tool reached through arden.*", async () => {
+  const toolset = createToolset(tools, {
+    toJsonSchema: () => ({ type: "object" }),
+    approvals: async (_run, names) =>
+      Object.fromEntries(names.map((name) => [name, name === "email_send" ? "ask" : "approve"]))
+  })(serverRunContext())
+  const { execute, called } = scriptHost(toolset, new Set(["email_send"]))
+  await expect(execute(`return await arden.mail.send({ text: "hi" })`)).rejects.toBeInstanceOf(
+    PauseRequested
+  )
+  expect(called).toEqual(["email_send"])
+})
+
+it("keeps colliding MCP names distinct across catalog revisions and gates canonical calls", async () => {
+  const catalog = [
+    tool("mcp__my_server__lookup", { source: "mcp:my_server" }),
+    tool("mcp__my-server__lookup", { source: "mcp:my-server" }),
+    tool("mcp__my-server__look-up", { source: "mcp:my-server" }),
+    tool("mcp__my-server__then", { source: "mcp:my-server" }),
+    tool("mcp__my-server__123", { source: "mcp:my-server" })
+  ]
+  const key = "mcp__my-server__lookup"
+  expect(makeCodeModeSdk(catalog).pathOf(key)).toEqual(
+    makeCodeModeSdk(catalog.slice(1)).pathOf(key)
+  )
+  const toolset = createToolset(catalog, { toJsonSchema: () => ({ type: "object" }) })(
+    serverRunContext()
+  )
+  const { execute, called } = scriptHost(toolset, new Set([key]), catalog)
+  await expect(
+    execute(`
+      const value = await arden.mcp.my$2d$server.lookup({ text: "ok" })
+      const denied = await arden.mcp.my_server.lookup({}).then(() => "ran", error => error.message)
+      const names = (await tools.list("mcp.my$2d$server")).map(entry => entry.call).sort()
+      return { value: value.content, denied, names }
+    `)
+  ).resolves.toMatchObject({
+    status: "completed",
+    value: {
+      value: "mcp__my-server__lookup:ok",
+      denied: 'Tool "mcp__my_server__lookup" is not allowed by this script\'s allowed_tools',
+      names: [
+        "arden.mcp.my$2d$server.$31$23",
+        "arden.mcp.my$2d$server.$then",
+        "arden.mcp.my$2d$server.look$2d$up",
+        "arden.mcp.my$2d$server.lookup"
+      ]
+    }
+  })
+  expect(called).toEqual([key, "mcp__my_server__lookup"])
+})
+
+it("refuses research writes through both forms even with a permissive allowlist", async () => {
+  const toolset = createToolset(tools, { toJsonSchema: () => ({ type: "object" }) })(
+    serverRunContext()
+  )
+  const { execute, called } = scriptHost(
+    toolset,
+    new Set(["email_search", "email_send"]),
+    tools,
+    true
+  )
+  await expect(
+    execute(`
+      const read = await arden.mail.search({})
+      const flat = await tools.email_send({}).then(() => "ran", error => error.message)
+      let alias
+      try { await arden.mail.send({}) } catch (error) { alias = error.message }
+      return { read: read.content, flat, alias }
+    `)
+  ).resolves.toMatchObject({
+    status: "completed",
+    value: {
+      read: "email_search:",
+      flat: "email_send is not available in this chat",
+      alias: "arden.mail.send is not available in this run; see await tools.list()"
+    }
+  })
+  expect(called).toEqual(["email_search", "email_send"])
+})
+
+it("refuses agent() before a research script can detach", async () => {
+  const run = serverRunContext()
+  const host = makeCodeModeHost({
+    run,
+    tools,
+    scope: new Set(["email_search"]),
+    readOnly: true,
+    toolset: () => undefined
+  })
+  const result = await executeCodeMode(
+    { code: 'return await agent("Read the note").catch(error => error.message)' },
+    {
+      run: { ...run, codeMode: host },
+      toolCallId: "research",
+      signal: new AbortController().signal
+    },
+    {
+      sessions: partialService("SessionQueries", { loadHistoryHeader: () => Effect.succeed(null) }),
+      store: partialService("ScriptStore", {}),
+      runner: partialService("ScriptRunner", {})
+    }
+  )
+  expect(result.data["value"]).toBe("This script cannot start agents")
+})
+
+it("intersects saved-script tool authority before dispatching canonical SDK calls", async () => {
+  const seen: string[] = []
+  const toolset = createToolset(tools, { toJsonSchema: () => ({ type: "object" }) })(
+    serverRunContext()
+  )
+  const host = makeCodeModeHost({
+    run: serverRunContext(),
+    tools,
+    scope: new Set(tools.map((each) => each.definition.name)),
+    toolset: () => toolset,
+    validateCall: async (request) => {
+      seen.push(request.name)
+    }
+  })
+  const value = await withTempDatabase(
+    Effect.gen(function* () {
+      const savedScripts = yield* SavedScriptStore
+      yield* savedScripts.save({
+        slug: "child-calendar",
+        description: "Reads one calendar.",
+        code: 'return (await arden.calendar.search({ text: "child" })).content',
+        allowedTools: ["calendar_search"]
+      })
+      yield* savedScripts.save({
+        slug: "parent-mail",
+        description: "Reads mail and checks its scope.",
+        code: `
+          const mail = await arden.mail.search({ text: "parent" });
+          const child = await scripts.run("child-calendar").catch(error => error.message);
+          const flat = await tools.calendar_search({}).catch(error => error.message);
+          return { mail: mail.content, child, flat };
+        `,
+        allowedTools: ["email_search"]
+      })
+      const services: CodeModeServices = {
+        savedScripts,
+        store: yield* ScriptStore,
+        sessions: yield* SessionQueries,
+        runner: partialService("ScriptRunner", {})
+      }
+      const result = yield* Effect.promise(() =>
+        executeCodeMode(
+          { script: "parent-mail" },
+          {
+            run: serverRunContext({ codeMode: host }),
+            toolCallId: "script-root",
+            signal: new AbortController().signal
+          },
+          services
+        )
+      )
+      return result.data["value"]
+    })
+  )
+  expect(value).toEqual({
+    mail: "email_search:parent",
+    child: expect.stringContaining(
+      'Tool "calendar_search" is not allowed by script "child-calendar"'
+    ),
+    flat: 'Tool "calendar_search" is not allowed by script "parent-mail"\'s declared allowed_tools'
+  })
+  expect(seen).toEqual(["email_search"])
+})

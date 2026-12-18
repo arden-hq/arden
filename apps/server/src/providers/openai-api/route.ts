@@ -166,7 +166,6 @@ export const openAiApiProvider = (input: {
       structuredOutput: STRUCTURED_OUTPUT_SUPPORT.native,
       asyncTools: "message",
       steering: "boundary",
-      toolSearch: "client",
       imageInput: { limits: undefined }
     })
   })

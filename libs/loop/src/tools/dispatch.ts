@@ -140,17 +140,21 @@ export const parseToolCalls = (
     }
   })
 
+const LISTED_TOOL_NAMES = 24
+
 export const gateUnavailableCalls = (
   calls: ReadonlyArray<PendingToolCall>,
-  advertisedNames: ReadonlySet<string>,
-  visibleNames: ReadonlyArray<string>
+  declaredNames: ReadonlyArray<string>
 ): ReadonlyArray<PendingToolCall> => {
-  let visible = "none"
-  if (visibleNames.length > 0 && visibleNames.length <= 10) visible = visibleNames.join(", ")
-  else if (visibleNames.length > 10)
-    visible = `${visibleNames.slice(0, 10).join(", ")}, ... (${visibleNames.length} tools total)`
+  const declared = new Set(declaredNames)
+  const names = [...declared].sort()
+  const listed =
+    names.length <= LISTED_TOOL_NAMES
+      ? names.join(", ")
+      : `${names.slice(0, LISTED_TOOL_NAMES).join(", ")}, ... (${names.length} tools total)`
+  const visible = names.length === 0 ? "none" : listed
   return calls.map((call) =>
-    call.argumentError !== undefined || advertisedNames.has(call.name)
+    declared.has(call.name)
       ? call
       : {
           ...call,

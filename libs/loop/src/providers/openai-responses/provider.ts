@@ -142,7 +142,6 @@ const streamResponse = (
     mapper: (): OpenAiStreamMapper<unknown> => {
       const map = makeEventMapper({
         requestedModel: request.model,
-        toolSearch: request.toolSearch,
         providerId: options.providerId,
         label: options.label
       })

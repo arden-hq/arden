@@ -100,14 +100,8 @@ import {
 import { COMMAND_TOOL } from "../persistence/permissions/command-policy.js"
 import { projectCommandEntry } from "./command-input.js"
 import { namedCommandGrant } from "./shell-policy.js"
-import {
-  applyToolCatalog,
-  makeAgentToolCatalog,
-  ownedToolNames,
-  preloadToolNames,
-  refusalText,
-  type ChatPreload
-} from "./tool-catalog.js"
+import { makeAgentToolCatalog, reachToolEntries, refusalText } from "./tool-catalog.js"
+import { makeCodeModeSdk } from "./code-mode-sdk.js"
 import { checkToolContract } from "./tool-contract.js"
 import { toolRefusal } from "./tool-failure.js"
 import { toolParametersJsonSchema } from "./tool-json-schema.js"
@@ -141,8 +135,6 @@ export class ServerToolRegistry extends Context.Service<
       options?: Pick<ScopedToolsetOptions, "omitSkills" | "omitTools">
     ) => Effect.Effect<Toolset>
     readonly workflowHost: (scope: ToolScopeKey, run: ServerToolRun) => ScriptHost
-    readonly ownedTools: (scopes: ReadonlyArray<ToolScopeKey>) => ReadonlyArray<string>
-    readonly preloadTools: (preload: ChatPreload) => ReadonlyArray<string>
     readonly applyApprovalEdits: ApprovalEditsInput["apply"]
     readonly offersApprovalDraft: ApprovalAlternativeInput["offeredBy"]
   }
@@ -476,8 +468,10 @@ export class ServerToolRegistry extends Context.Service<
         const readOnlyCodeMode =
           runScopeKeys.includes(RUN_CAPABILITY.agentResearch) ||
           (actor.kind === ACTOR.agent && actor.mode === AGENT_MODE.research)
+        const sdk = makeCodeModeSdk(current)
         const codeMode = makeCodeModeHost({
           run,
+          sdk,
           readOnly: readOnlyCodeMode,
           agentModes,
           tools: current,
@@ -557,6 +551,7 @@ export class ServerToolRegistry extends Context.Service<
           describe: codeMode.describe,
           search: codeMode.search,
           list: codeMode.list,
+          sdk: codeMode.sdk,
           concurrencyGroup: codeMode.concurrencyGroup
         }
         const localTools = visibility.localTools
@@ -587,6 +582,9 @@ export class ServerToolRegistry extends Context.Service<
             )
           },
           ...observed,
+          ...(options.omitSkills === undefined
+            ? {}
+            : { omittedSkills: new Set(options.omitSkills) }),
           mailAccess,
           ...(research === undefined ? {} : { offerSource: research.offerSource }),
           localTools,
@@ -601,7 +599,19 @@ export class ServerToolRegistry extends Context.Service<
           },
           codeMode,
           scriptHost,
-          scriptHostFor: (other) => bindTools(scope, options, other, observedState()).workflowHost,
+          scriptHostFor: (other) =>
+            bindTools(
+              scope,
+              {
+                ...options,
+                intersectScopes: [
+                  ...(options.intersectScopes ?? []),
+                  ...authorityScopes(other.authority)
+                ]
+              },
+              other,
+              observedState()
+            ).workflowHost,
           offerPermission: ({ toolCallId, request }) =>
             offers.offer({ run, toolCallId, request, tools: current, source: { kind: "message" } }),
           readPermissions: () => offers.read(run, current)
@@ -628,9 +638,9 @@ export class ServerToolRegistry extends Context.Service<
               const allowed = entries.filter(
                 (entry) => !hiddenLocal.has(entry.meta.name) && !hiddenHosted.has(entry.meta.name)
               )
-              return applyToolCatalog(allowed, { scopes: runScopeKeys, tools: byName }).map(
-                (entry) =>
-                  entry.meta.name === COMMAND_TOOL ? projectCommandEntry(entry, tools) : entry
+              const bus = { sdk, readOnly: readOnlyCodeMode }
+              return reachToolEntries(allowed, { tools: byName, scope, bus }).map((entry) =>
+                entry.meta.name === COMMAND_TOOL ? projectCommandEntry(entry, tools) : entry
               )
             }
           },
@@ -677,10 +687,12 @@ export class ServerToolRegistry extends Context.Service<
             return bindRun(scope, { ...options, intersectScopes, shellByRules })(run)
           }),
           workflowHost: (scope, run) =>
-            bindTools(scope, { omitTools: ONBOARDING_ONLY_TOOLS }, run, observedState())
-              .workflowHost,
-          ownedTools: (scopes) => ownedToolNames(visibleBuiltins, scopes),
-          preloadTools: (preload) => preloadToolNames(visibleBuiltins, preload),
+            bindTools(
+              scope,
+              { omitTools: ONBOARDING_ONLY_TOOLS, intersectScopes: authorityScopes(run.authority) },
+              run,
+              observedState()
+            ).workflowHost,
           applyApprovalEdits: ({ toolName, requested, patch }) => {
             const editor = cardTool(toolName)?.approvalEditor
             return editor === undefined
@@ -731,42 +743,24 @@ const liveToolset = (options: {
   readonly onBuildFailure?: (cause: unknown) => void
 }): Toolset => {
   let built = options.initial
-  let rebuilding: Promise<Toolset> | undefined
   let failedRevision: string | undefined
-  const seed = (toolset: Toolset, names: ReadonlySet<string>) =>
-    toolset.seedLoadedNames === undefined ? toolset.load(names) : toolset.seedLoadedNames(names)
-  const rebuild = async (revision: string): Promise<Toolset> => {
-    let toolset: Toolset
+  const current = (): Toolset => {
+    const revision = options.revision()
+    if (revision === built.revision || revision === failedRevision) return built.toolset
     try {
-      toolset = options.build()
+      built = { revision, toolset: options.build() }
     } catch (cause) {
       failedRevision = revision
       options.onBuildFailure?.(cause)
-      return built.toolset
     }
-    const loaded = await built.toolset.loadedNames()
-    if (loaded.size > 0) await seed(toolset, loaded)
-    built = { revision, toolset }
-    return toolset
-  }
-  const current = (): Toolset | Promise<Toolset> => {
-    if (rebuilding !== undefined) return rebuilding
-    const revision = options.revision()
-    if (revision === built.revision || revision === failedRevision) return built.toolset
-    rebuilding = rebuild(revision).finally(() => {
-      rebuilding = undefined
-    })
-    return rebuilding
+    return built.toolset
   }
   const { displayTitle } = built.toolset
   return {
     ...(displayTitle === undefined ? {} : { displayTitle }),
-    entries: async () => (await current()).entries(),
-    metadata: async (name) => (await current()).metadata?.(name),
-    loadedNames: async () => (await current()).loadedNames(),
-    load: async (names) => (await current()).load(names),
-    seedLoadedNames: async (names) => void (await seed(await current(), names)),
-    execute: async (request: ToolCallRequest) => (await current()).execute(request),
+    entries: () => current().entries(),
+    metadata: (name) => current().metadata?.(name),
+    execute: (request: ToolCallRequest) => current().execute(request),
     decorateResult: (request: ToolCallRequest, result: ToolResult) =>
       built.toolset.decorateResult?.(request, result) ?? result
   }

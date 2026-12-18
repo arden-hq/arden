@@ -2,6 +2,7 @@ import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
 import { ELEVATED_SERVICE_TIER } from "@arden-hq/protocol/models"
 import { APPROVAL_MODES } from "@arden-hq/protocol/permissions"
 import { errorMessage } from "@arden-hq/std/errors"
+import { isRecord } from "@arden-hq/std/json"
 import { baseUrlIssue, SERVER_URL_ISSUE, WEB_PROTOCOL, type BaseUrlIssue } from "@arden-hq/std/url"
 import { Schema } from "effect"
 import { readFile } from "node:fs/promises"
@@ -74,7 +75,6 @@ const SettingsSchema = Schema.Struct({
   backgroundModel: Schema.optionalKey(text),
   maxSteps: Schema.optionalKey(positive),
   maxModelRequests: Schema.optionalKey(positive),
-  toolSearch: Schema.optionalKey(Schema.Boolean),
   tools: Schema.optionalKey(names),
   blockedTools: Schema.optionalKey(Schema.Struct({ sources: names, tools: names })),
   subAgents: Schema.optionalKey(
@@ -141,7 +141,10 @@ const decode = Schema.decodeUnknownSync(SettingsSchema)
 export const parseSettings = (value: unknown): Settings => {
   let settings: Settings
   try {
-    settings = decode(value, { onExcessProperty: "error" })
+    const current = isRecord(value)
+      ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== "toolSearch"))
+      : value
+    settings = decode(current, { onExcessProperty: "error" })
   } catch (cause) {
     throw new SettingsError(`Invalid settings: ${errorMessage(cause).replaceAll(/\n\s*/g, " ")}`)
   }

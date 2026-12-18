@@ -85,7 +85,11 @@ interface OnboardingToolServices {
 
 export const ONBOARDING_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "onboarding_finish",
-  "approval_mode_set"
+  "approval_mode_set",
+  "agent_knowledge_scan",
+  "agent_knowledge_import",
+  "agent_knowledge_digest",
+  "browser_history_summary"
 ])
 
 const requireOnboardingSession = async (

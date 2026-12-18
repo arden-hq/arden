@@ -72,6 +72,7 @@ export const outputShapeOf = (toolName: string, outputSchema?: unknown): string 
 
 export type ScriptToolDescription = {
   readonly name: string
+  readonly call: string
   readonly agent_modes: ReadonlyArray<string>
   readonly signature: string
   readonly description: string
@@ -83,7 +84,7 @@ export type ScriptToolDescription = {
 
 export type ScriptToolSearchEntry = {
   readonly name: string
-  readonly group?: string
+  readonly call: string
   readonly signature: string
   readonly summary: string
   readonly changes_state: boolean
@@ -91,14 +92,14 @@ export type ScriptToolSearchEntry = {
 }
 
 export type ScriptToolGroupSummary = {
-  readonly group: string
+  readonly namespace: string
   readonly count: number
   readonly tools: ReadonlyArray<string>
 }
 
 export type ScriptToolListEntry = {
   readonly name: string
-  readonly group: string
+  readonly call: string
   readonly signature: string
   readonly summary: string
   readonly changes_state: boolean

@@ -379,15 +379,12 @@ describe("unified providers", () => {
         }
       ]
     })
-    expect(await routed.capabilities?.("gemini-4-neon")).toMatchObject({ toolSearch: "client" })
-    expect(await routed.capabilities?.("gemini-2.5-pro")).toMatchObject({ toolSearch: "none" })
     const legacyChunks: Array<unknown> = []
     for await (const item of await routed.stream({
       model: "gemini-2.5-pro",
       messages: [{ role: "user", content: "Hi" }],
       renderInteraction: () => "",
       tools: [],
-      deferredTools: [],
       toolChoice: "auto"
     })) {
       legacyChunks.push(item)
@@ -426,7 +423,6 @@ describe("unified providers", () => {
       messages: [{ role: "user", content: "Hi" }],
       renderInteraction: () => "",
       tools: [],
-      deferredTools: [],
       toolChoice: "auto"
     })) {
       void _item
@@ -540,7 +536,6 @@ describe("unified providers", () => {
         renderInteraction: () => "",
         model: "gemini-4-neon",
         tools: [],
-        deferredTools: [],
         toolChoice: "auto",
         signal: AbortSignal.timeout(10_000)
       }))

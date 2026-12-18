@@ -50,8 +50,6 @@ const toolset = (execute: Toolset["execute"]): Toolset => ({
       meta: { name: "lookup", background: true }
     }
   ],
-  loadedNames: () => new Set(),
-  load: () => undefined,
   execute
 })
 
@@ -532,8 +530,6 @@ it("keeps the system notice fixed and records background tool changes in history
               parameters: {},
               meta: { name, background: true }
             })),
-          loadedNames: () => new Set(),
-          load: () => undefined,
           execute: () => ({ content: "", preview: "" })
         }
       }

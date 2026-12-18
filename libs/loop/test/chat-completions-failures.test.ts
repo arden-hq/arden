@@ -183,8 +183,6 @@ it("persists the origin through a makeAgent run and decodes it back", async () =
       provider: cc,
       toolset: {
         entries: () => [],
-        loadedNames: () => new Set(),
-        load: () => {},
         execute: () => ({ content: "", preview: "" })
       }
     }

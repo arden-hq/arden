@@ -2,7 +2,6 @@ import { PROVIDER_ERROR_CODE } from "../../errors.js"
 import { HttpStatusError, ProviderError } from "../kit/index.js"
 
 export const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01"
-export const ADVANCED_TOOL_USE_BETA = "advanced-tool-use-2025-11-20"
 export const FAST_MODE_BETA = "fast-mode-2026-02-01"
 
 const CLAUDE_VERSION_RE =
@@ -29,13 +28,6 @@ export const supportsThinkingBlockBinding = (model: string): boolean => {
   if (version === undefined) return false
   if (version.major === 5 && version.minor === 1 && version.family === "mythos") return false
   return version.major > 5 || (version.major === 5 && version.minor >= 1)
-}
-
-export const supportsToolReference = (model: string): boolean => {
-  if (/haiku/iu.test(model)) return false
-  const version = claudeVersion(model)
-  if (version === undefined) return false
-  return version.major >= 4
 }
 
 export const supportsFastMode = (model: string): boolean => {
@@ -70,8 +62,6 @@ const INVALID_THINKING_PROSE =
   /invalid\s+[`'"]?signature[`'"]?\s+in\s+[`'"]?(?:redacted_)?thinking[`'"]?\s+block|[`'"]?(?:redacted_)?thinking[`'"]?\s+block\b.{0,120}\b(?:invalid|signature|different conversation|cannot be modified|corrupt)/i
 const UNSUPPORTED_BLOCK_BINDING_PROSE =
   /\bblock_binding\b|\bprefix_mismatch_behavior\b|\bthinking-binding-controls-2026-08-01\b/i
-const UNSUPPORTED_TOOL_REFERENCE_PROSE =
-  /\btool_reference\b|\bdefer_loading\b|\badvanced-tool-use-2025-11-20\b/i
 const UNSUPPORTED_FAST_MODE_PROSE =
   /\bfast-mode-2026-02-01\b|\bfast mode\b|\bspeed\b.{0,80}\b(?:fast|extra inputs|not permitted|unexpected|unsupported|invalid)\b|\b(?:extra inputs|not permitted|unexpected|unsupported|invalid)\b.{0,80}\bspeed\b/i
 const UNSUPPORTED_CACHE_TTL_PROSE = /\bcache_control\b.{0,80}\bttl\b|\bttl\b.{0,40}\b1h\b/i
@@ -86,12 +76,6 @@ export const isUnsupportedBlockBindingError = (error: unknown): boolean =>
   error.code === PROVIDER_ERROR_CODE.requestInvalid &&
   !INVALID_THINKING_PROSE.test(error.message) &&
   UNSUPPORTED_BLOCK_BINDING_PROSE.test(error.message)
-
-export const isUnsupportedToolReferenceError = (error: unknown): boolean =>
-  error instanceof ProviderError &&
-  error.code === PROVIDER_ERROR_CODE.requestInvalid &&
-  !INVALID_THINKING_PROSE.test(error.message) &&
-  UNSUPPORTED_TOOL_REFERENCE_PROSE.test(error.message)
 
 export const isUnsupportedFastModeError = (error: unknown): boolean =>
   error instanceof ProviderError &&

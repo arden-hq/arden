@@ -289,7 +289,6 @@ describe("makeOpenAiCodexRuntime startup retries", () => {
       serviceTier: "fast",
       cacheScope: "session-a",
       tools: [],
-      deferredTools: [],
       toolChoice: ToolChoice.NONE,
       renderInteraction: () => "",
       signal: new AbortController().signal

@@ -151,7 +151,6 @@ it("projects collapse evidence after a pending tool reply on both provider wires
           cacheTtl: CACHE_TTL.long,
           cacheScope: "ctx-wire",
           tools: [],
-          deferredTools: [],
           toolChoice: ToolChoice.NONE,
           renderInteraction: () => ""
         })) {

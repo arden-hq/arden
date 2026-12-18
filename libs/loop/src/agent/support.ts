@@ -6,7 +6,6 @@ import {
   DELIVERY_MODE,
   ENDS_TURN_TEXT,
   STRUCTURED_OUTPUT_SUPPORT,
-  TOOL_SEARCH_MODE,
   callEndsTurn,
   type AgentEvent,
   type CanonicalHistoryStep,
@@ -18,7 +17,6 @@ import {
   type ModelRequest,
   type ModelRequestProjection,
   type PendingToolCall,
-  type ProviderToolCall,
   type ServiceTier,
   type StandardSchemaV1,
   type StopReason,
@@ -29,8 +27,7 @@ import {
   type ToolEntry,
   type ToolMeta,
   type ToolResult,
-  type ToolChoice,
-  type Toolset
+  ToolChoice
 } from "../contracts/index.js"
 import { canRunInBackground, messageId } from "../contracts/helpers.js"
 import {
@@ -39,10 +36,10 @@ import {
   ModelRequestMiddlewareError,
   UnsupportedStructuredOutputError
 } from "../errors.js"
-import { decodeMessages, normalizeToolResult } from "../internal/validate.js"
+import { normalizeToolResult } from "../internal/validate.js"
 import { CANCELLED_TOOL_RESULT, gateUnavailableCalls, parseToolCalls } from "../tools/dispatch.js"
 import type { JsonSchemaConverter } from "../tools/tool.js"
-import { carryLoadedTools, harnessNotice, projectReplies, type HistoryBuffer } from "./history.js"
+import { harnessNotice, projectReplies, type HistoryBuffer } from "./history.js"
 import type { StepView } from "./run.js"
 
 export const invoke = <A>(operation: string, body: () => A): A => {
@@ -101,14 +98,10 @@ export const prepareProviderRequest = async (options: {
       ? { ...ordinary, async: true }
       : ordinary
   }
-  const hasSearch = capabilities.toolSearch === TOOL_SEARCH_MODE.client
   const prepared: ModelRequest = {
     ...request,
     messages: projectReplies(request.messages),
-    tools: (hasSearch ? request.tools : [...request.tools, ...request.deferredTools])
-      .filter(available)
-      .map(nativeAsync),
-    deferredTools: hasSearch ? request.deferredTools.filter(available).map(nativeAsync) : []
+    tools: request.tools.filter(available).map(nativeAsync)
   }
   const needsAsyncNotice = Number.isFinite(options.foregroundBudgetMs)
   const asyncNotice: ChatMessage = {
@@ -151,8 +144,6 @@ export const applyCanonicalHistorySteps = async (input: {
   readonly serviceTier?: ServiceTier
   readonly previousResponse: CompletionResponse | null
   readonly contextOverflow: boolean
-  readonly loaded: ReadonlySet<string>
-  readonly activeDeferred: ReadonlyArray<ToolDeclaration>
 }): Promise<{ readonly toolChoice: ToolChoice; readonly overflowAnswered: boolean }> => {
   let toolChoice = input.toolChoice
   let pendingOverflow = input.contextOverflow
@@ -180,9 +171,7 @@ export const applyCanonicalHistorySteps = async (input: {
     if (result.kind === CANONICAL_HISTORY_RESULT.append && result.messages.length > 0) {
       input.history.append(...result.messages)
     } else if (result.kind === CANONICAL_HISTORY_RESULT.replace) {
-      input.history.replace(
-        carryLoadedTools(decodeMessages(result.messages), input.loaded, input.activeDeferred)
-      )
+      input.history.replace(result.messages)
       if (result.overflowAnswered === true) {
         overflowAnswered = true
         pendingOverflow = false
@@ -238,15 +227,19 @@ export const turnEndingToolRejection = (
   metas: ReadonlyMap<string, ToolMeta>,
   context: TurnEndingContext
 ): ToolResult | null => {
-  const ending = calls.filter((call) => callEndsTurn(metas.get(call.name), call.args))
+  const eligible = calls.filter((call) => call.argumentError?.code !== "unavailable_tool")
+  const ending = eligible.filter((call) => callEndsTurn(metas.get(call.name), call.args))
   if (ending.length === 0) return null
+  const batch = ending.some((call) => metas.get(call.name)?.batch_ends_turn === true)
+    ? eligible
+    : calls
   const allSameToolEndingLast =
     ending.length === 1 &&
-    calls[calls.length - 1] === ending[0] &&
+    batch[batch.length - 1] === ending[0] &&
     ending[0] !== undefined &&
     metas.get(ending[0].name)?.batch_ends_turn === true &&
-    calls.every((call) => call.name === ending[0]?.name)
-  if (calls.length > 1 && !allSameToolEndingLast)
+    batch.every((call) => call.name === ending[0]?.name)
+  if (batch.length > 1 && !allSameToolEndingLast)
     return turnEndingRefusal(
       "Not run: a turn-ending tool must be the only call in its step. " +
         "Call it again by itself once the other work is done and its results are in.",
@@ -281,7 +274,11 @@ export const turnEndingBatchRefusal = (
 } | null => {
   const rejection = turnEndingToolRejection(calls, metas, context)
   if (rejection === null) return null
-  const refused = calls.filter((call) => callEndsTurn(metas.get(call.name), call.args))
+  const refused = calls.filter(
+    (call) =>
+      call.argumentError?.code !== "unavailable_tool" &&
+      callEndsTurn(metas.get(call.name), call.args)
+  )
   const refusedIds = new Set(refused.map((call) => call.toolCall.id))
   return { rejection, refused, refusedRaw: rawCalls.filter((call) => refusedIds.has(call.id)) }
 }
@@ -297,12 +294,22 @@ export const nextNoProgressCount = (
 
 export const terminalCompletionText = (
   completions: ReadonlyArray<ToolCompleted>,
-  metas: ReadonlyMap<string, ToolMeta>
+  metas: ReadonlyMap<string, ToolMeta>,
+  calls: ReadonlyArray<PendingToolCall>
 ): string | undefined => {
-  if (completions.some((event) => event.is_error)) return undefined
   const terminal = completions.find((event) => event.ends_turn && !event.is_error)
   if (terminal === undefined) return undefined
-  if (metas.get(terminal.name)?.ends_turn_text === ENDS_TURN_TEXT.none) return ""
+  const meta = metas.get(terminal.name)
+  const unavailable = new Set(
+    meta?.batch_ends_turn === true
+      ? calls.flatMap((call) =>
+          call.argumentError?.code === "unavailable_tool" ? [call.toolCall.id] : []
+        )
+      : []
+  )
+  if (completions.some((event) => event.is_error && !unavailable.has(event.tool_id)))
+    return undefined
+  if (meta?.ends_turn_text === ENDS_TURN_TEXT.none) return ""
   return terminal.result.trim() || terminal.preview.trim() || undefined
 }
 
@@ -418,9 +425,19 @@ export const incompleteToolStep = (
       for (const call of message.tool_calls ?? []) texts.set(call.id, text)
     }
   }
-  const pendingCalls = parseToolCalls(rawToolCalls, displayTitle).filter(
-    (call) => !completedIds.has(call.toolCall.id)
-  )
+  const pendingCalls = parseToolCalls(rawToolCalls, displayTitle)
+    .filter((call) => !completedIds.has(call.toolCall.id))
+    .map((call): PendingToolCall =>
+      call.toolCall.unavailable !== true
+        ? call
+        : {
+            ...call,
+            argumentError: {
+              code: "unavailable_tool",
+              message: `Tool '${call.name}' was not available in the step that requested it.`
+            }
+          }
+    )
   return pendingCalls.length === 0
     ? null
     : {
@@ -436,46 +453,19 @@ export const admitToolCalls = ({
   displayTitle
 }: {
   readonly rawCalls: ReadonlyArray<ToolCall>
-  readonly view: Pick<StepView, "tools" | "deferredTools">
+  readonly view: Pick<StepView, "tools" | "toolChoice">
   readonly displayTitle: ToolDisplayTitle | undefined
-}): {
-  readonly calls: ReadonlyArray<PendingToolCall>
-  readonly deferredNames: ReadonlySet<string>
-} => {
-  const visible = view.tools.map((tool) => tool.name).sort()
-  const deferredNames = new Set(view.deferredTools.map((tool) => tool.name))
-  return {
-    calls: gateUnavailableCalls(
-      parseToolCalls(rawCalls, displayTitle),
-      new Set([...visible, ...deferredNames]),
-      visible
-    ),
-    deferredNames
-  }
-}
+}): ReadonlyArray<PendingToolCall> =>
+  gateUnavailableCalls(parseToolCalls(rawCalls, displayTitle), [...admittedToolNames(view)])
 
-export const loadDeferredCalls = async ({
-  calls,
-  deferredNames,
-  load,
-  providerCalls = []
-}: {
-  readonly calls: ReadonlyArray<PendingToolCall>
-  readonly deferredNames: ReadonlySet<string>
-  readonly load: Toolset["load"]
-  readonly providerCalls?: ReadonlyArray<ProviderToolCall>
-}): Promise<ReadonlySet<string>> => {
-  const loaded = new Set(
-    calls.filter((call) => deferredNames.has(call.name)).map((call) => call.name)
+export const admittedToolNames = (
+  request: Pick<ModelRequest, "tools" | "toolChoice">
+): ReadonlySet<string> =>
+  new Set(
+    request.toolChoice === ToolChoice.NONE
+      ? []
+      : request.tools.filter((tool) => tool.hosted !== true).map((tool) => tool.name)
   )
-  for (const call of providerCalls) {
-    for (const name of call.loaded_tool_names ?? []) {
-      if (deferredNames.has(name)) loaded.add(name)
-    }
-  }
-  if (loaded.size > 0) await load(loaded)
-  return loaded
-}
 
 export interface AgentOutputOptions {
   readonly schema: StandardSchemaV1

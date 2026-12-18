@@ -62,8 +62,6 @@ it("dispatches completed SSE calls before response.completed and replays fragmen
       provider,
       toolset: {
         entries: () => [{ description: "weather", parameters: {}, meta: { name: "weather" } }],
-        loadedNames: () => new Set(),
-        load: () => {},
         execute: () => {
           executions++
           started.resolve()
@@ -130,8 +128,6 @@ it.each([false, true, undefined])(
         }),
         toolset: {
           entries: () => [],
-          loadedNames: () => new Set(),
-          load: () => {},
           execute: () => {
             throw new Error("Unexpected tool")
           }

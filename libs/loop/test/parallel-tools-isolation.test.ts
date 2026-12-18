@@ -74,8 +74,6 @@ describe("parallel tools with per-tool isolation", () => {
         },
         toolset: {
           entries: () => [tool("lookup")],
-          loadedNames: () => new Set(),
-          load: () => {},
           execute: async (request) => {
             executed.push(request.toolCallId)
             active++
@@ -132,8 +130,6 @@ describe("parallel tools with per-tool isolation", () => {
             },
             tool("lookup")
           ],
-          loadedNames: () => new Set(),
-          load: () => {},
           execute: async (request) => {
             executed.push(request.toolCallId)
             if (request.toolCallId === "first") {
@@ -185,8 +181,6 @@ describe("parallel tools with per-tool isolation", () => {
         },
         toolset: {
           entries: () => [writer("remote"), writer("note")],
-          loadedNames: () => new Set(),
-          load: () => {},
           execute: async (request) => {
             executed.push(request.toolCallId)
             active++
@@ -212,8 +206,6 @@ describe("parallel tools with per-tool isolation", () => {
     ])
     const toolset: Toolset = {
       entries: () => [tool("ok"), tool("fails"), tool("defects")],
-      loadedNames: () => new Set<string>(),
-      load: () => undefined,
       execute: async (request: ToolCallRequest) => {
         await entryOf(gates, request.name).promise
         if (request.name === "fails") {
@@ -293,8 +285,6 @@ describe("parallel tools with per-tool isolation", () => {
     const executed: string[] = []
     const toolset: Toolset = {
       entries: () => [tool("read"), tool("finish", { endsTurn: true })],
-      loadedNames: () => new Set<string>(),
-      load: () => undefined,
       execute: async (request: ToolCallRequest) => {
         executed.push(request.name)
         return {
@@ -357,8 +347,6 @@ describe("parallel tools with per-tool isolation", () => {
         tool("read"),
         tool("report", { endsTurn: { argument: "event", equals: "blocked" } })
       ],
-      loadedNames: () => new Set<string>(),
-      load: () => undefined,
       execute: async (request: ToolCallRequest) => {
         executed.push(`${request.name}:${String(request.args["event"] ?? "")}`)
         return {

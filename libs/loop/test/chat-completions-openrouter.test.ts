@@ -260,8 +260,6 @@ describe("OpenRouter usage", () => {
                 meta: { name: "weather" }
               }
             ],
-            loadedNames: () => new Set(),
-            load: () => {},
             execute: () => ({ content: "Sunny.", preview: "Sunny." })
           }
         }

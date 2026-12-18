@@ -7,8 +7,6 @@ const NAMES = ["wiki_read_page", "session_read", "session_search_transcripts", "
 const base = (): Toolset => ({
   entries: () =>
     NAMES.map((name): ToolEntry => ({ description: name, parameters: {}, meta: { name } })),
-  loadedNames: () => new Set(NAMES),
-  load: () => undefined,
   execute: () => ({ content: "ran", preview: "ran" })
 })
 const advertised = async (toolset: Toolset) =>

@@ -11,7 +11,8 @@ import { makeMcpTool } from "../src/mcp/tool.js"
 import { makeMcpServerSecrets } from "../src/mcp/vault.js"
 import { cleanApprovalDraft } from "../src/persistence/tools/approval-draft.js"
 import type { McpStore } from "../src/persistence/mcp/store.js"
-import { applyToolCatalog } from "../src/tools/tool-catalog.js"
+import { makeCodeModeSdk } from "../src/tools/code-mode-sdk.js"
+import { reachToolEntries } from "../src/tools/tool-catalog.js"
 import { partialService, present, serverRunContext } from "./kit.js"
 
 const FAKE_APPLE_MCP = `#!/usr/bin/env node
@@ -199,12 +200,20 @@ describe("Bundled native Apple Apps MCP server", () => {
       }
 
       const tools = bindings.map((binding) => makeMcpTool({ binding, connections }))
-      const catalog = applyToolCatalog(
+      const catalog = reachToolEntries(
         tools.map((t) => t.entry(() => ({ type: "object", properties: {} }))),
-        { scopes: ["all"], tools: new Map(tools.map((t) => [t.definition.name, t])) }
+        {
+          scope: "all",
+          tools: new Map(tools.map((t) => [t.definition.name, t])),
+          bus: { sdk: makeCodeModeSdk(tools), readOnly: false }
+        }
       )
       expect(
-        catalog.every((e) => e.meta.deferred === true && e.meta.group === "mcp_apple_apps")
+        catalog.every(
+          (e) =>
+            e.meta.host?.["reach"] === "code_mode" &&
+            String(e.meta.host["sdk"]).startsWith("arden.mcp.apple_apps.")
+        )
       ).toBe(true)
 
       const ctx = {

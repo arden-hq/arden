@@ -4,7 +4,6 @@ import {
   DELIVERY_MODE,
   FinishReason,
   StopReason,
-  TOOL_SEARCH_MODE,
   usageInputTokens,
   type AgentEvent,
   type AgentHooks,
@@ -25,12 +24,11 @@ import {
   type ToolMeta,
   type ToolPaused,
   type ToolResult,
-  type ToolSearch,
   type Toolset,
   type Usage,
   type UserMessage
 } from "../contracts/index.js"
-import { addUsage, loadedToolNames, messageId, zeroUsage } from "../contracts/helpers.js"
+import { addUsage, messageId, zeroUsage } from "../contracts/helpers.js"
 import { PROVIDER_ERROR_CODE, providerErrorCode, StructuredOutputError } from "../errors.js"
 import { makeSemaphore } from "../internal/concurrency.js"
 import { decodeMessages, normalizeToolResult } from "../internal/validate.js"
@@ -42,7 +40,6 @@ import {
   type DispatchOutput,
   type ToolConcurrency
 } from "../tools/dispatch.js"
-import { makeToolSearch } from "../tools/search.js"
 import { applyJsonSchemaConverter } from "../tools/tool.js"
 import type { AgentConfig } from "./agent.js"
 import {
@@ -54,14 +51,12 @@ import {
 } from "./background-tools.js"
 import {
   harnessNotice,
-  hasToolSearchHistory,
   isConversationalInput,
   isHumanMessage,
   makeHistoryBuffer,
-  partitionToolEntries,
   renderInteraction,
   syncBackgroundToolHistory,
-  syncDeferredToolHistory,
+  toolDeclarations,
   type HistoryBuffer
 } from "./history.js"
 import { runModelTurn, type ModelTurnOutput } from "./model-turn.js"
@@ -77,7 +72,6 @@ import {
   hookCall,
   incompleteToolStep,
   invoke,
-  loadDeferredCalls,
   maxOutputLimitContinuations,
   nextNoProgressCount,
   prepareProviderRequest,
@@ -99,14 +93,12 @@ export interface AgentWiring {
   readonly hooks: AgentHooks
   readonly clock: () => number
   readonly persistHost?: (host: Metadata) => JsonObject
-  readonly preloadTools?: ReadonlyArray<string>
 }
 
 export type Emit = (event: AgentStreamEvent) => Promise<void>
 
 export type StepView = Omit<ModelRequest, "step" | "previousResponse"> & {
   readonly overflowAnswered: boolean
-  readonly toolSearch?: ToolSearch
   readonly metas: ReadonlyMap<string, ToolMeta>
   readonly asyncMode: DeliveryMode
 }
@@ -126,7 +118,6 @@ interface RunState {
   modelTurnCount: number
   structuredObject: { readonly value: unknown } | null
   finalTextChecked: boolean
-  deferredNames: ReadonlySet<string> | undefined
 }
 
 export interface Run extends ToolConcurrency {
@@ -277,8 +268,7 @@ const makeRun = (
     modelTurnCount: 0,
     streamedTools: { ids: new Set(), output: { completions: [], paused: [] } },
     structuredObject: null,
-    finalTextChecked: false,
-    deferredNames: undefined
+    finalTextChecked: false
   }
   const responseFormat: ResponseFormat | null =
     output === undefined
@@ -344,28 +334,11 @@ const prepare = async (run: Run, contextOverflow = false): Promise<StepView> => 
   const { wiring, state } = run
   const { config } = wiring
   const entries = await wiring.toolset.entries()
-  const loaded = new Set([
-    ...(await wiring.toolset.loadedNames()),
-    ...loadedToolNames(run.messages)
-  ])
-  const { visible, deferred } = partitionToolEntries(entries)
+  const declared = toolDeclarations(entries)
   const capabilities = await resolveModelCapabilities({
     provider: wiring.provider,
     model: config.model
   })
-  const searches = capabilities.toolSearch === TOOL_SEARCH_MODE.client
-  const activeDeferred = searches
-    ? deferred.filter((t) => t.hosted !== true || capabilities.hostedTools.includes(t.name))
-    : []
-  state.deferredNames = searches
-    ? syncDeferredToolHistory({
-        history: run.history,
-        previousNames: state.deferredNames,
-        activeDeferred,
-        loaded,
-        preloadTools: wiring.preloadTools
-      })
-    : new Set(deferred.map((tool) => tool.name))
   const { toolChoice, overflowAnswered } = await applyCanonicalHistorySteps({
     steps: config.prepareCanonicalHistory,
     step: state.step,
@@ -375,14 +348,12 @@ const prepare = async (run: Run, contextOverflow = false): Promise<StepView> => 
     ...(config.reasoningEffort === undefined ? {} : { reasoningEffort: config.reasoningEffort }),
     ...(config.serviceTier === undefined ? {} : { serviceTier: config.serviceTier }),
     previousResponse: state.lastResponse,
-    contextOverflow,
-    loaded,
-    activeDeferred
+    contextOverflow
   })
   syncBackgroundToolHistory({
     history: run.history,
     entries,
-    offered: [...visible, ...deferred],
+    offered: declared,
     hostedTools: capabilities.hostedTools,
     foregroundBudgetMs: config.foregroundBudgetMs
   })
@@ -392,8 +363,7 @@ const prepare = async (run: Run, contextOverflow = false): Promise<StepView> => 
       messages: run.messages,
       model: config.model,
       ...(config.maxOutputTokens === undefined ? {} : { maxOutputTokens: config.maxOutputTokens }),
-      tools: visible,
-      deferredTools: deferred,
+      tools: declared,
       toolChoice,
       ...(config.reasoningEffort === undefined ? {} : { reasoningEffort: config.reasoningEffort }),
       ...(config.serviceTier === undefined ? {} : { serviceTier: config.serviceTier }),
@@ -418,19 +388,6 @@ const prepare = async (run: Run, contextOverflow = false): Promise<StepView> => 
   return {
     ...requestFields,
     overflowAnswered: contextOverflow && overflowAnswered,
-    ...(prepared.deferredTools.length === 0 &&
-    !(searches && hasToolSearchHistory(prepared.messages))
-      ? {}
-      : {
-          toolSearch: makeToolSearch({
-            catalog: prepared.deferredTools.map((declaration) => ({
-              declaration,
-              meta: metas.get(declaration.name) ?? { name: declaration.name }
-            })),
-            loaded,
-            visibleNames: new Set(prepared.tools.map((tool) => tool.name))
-          })
-        }),
     asyncMode,
     metas
   }
@@ -646,16 +603,6 @@ const resumeIncomplete = async (run: Run): Promise<boolean> => {
       if (meta?.name === name) metas.set(name, meta)
     }
   }
-  await loadDeferredCalls({
-    calls: incomplete.pendingCalls,
-    deferredNames: new Set(
-      incomplete.pendingCalls.filter((c) => metas.get(c.name)?.deferred === true).map((c) => c.name)
-    ),
-    load: (names) =>
-      wiring.toolset.seedLoadedNames === undefined
-        ? wiring.toolset.load(names)
-        : wiring.toolset.seedLoadedNames(names)
-  })
   const recovered = await hookCall("recoverToolCalls", async () => {
     const raw = new Map((await wiring.hooks.recoverToolCalls?.(incomplete.pendingCalls)) ?? [])
     const callsById = new Map(incomplete.pendingCalls.map((c) => [c.toolCall.id, c] as const))
@@ -708,7 +655,7 @@ const resumeIncomplete = async (run: Run): Promise<boolean> => {
   if (rejection === null) {
     const terminal =
       recoveredTerminalText(incomplete.pendingCalls, recovered, metas) ??
-      terminalCompletionText(executed.completions, metas)
+      terminalCompletionText(executed.completions, metas, incomplete.pendingCalls)
     if (terminal !== undefined) {
       await stepFinished(run)
       await finalize(run, terminal, StopReason.END_TURN, 1)
@@ -721,32 +668,10 @@ const resumeIncomplete = async (run: Run): Promise<boolean> => {
 
 const settleTextTurn = async (
   run: Run,
-  view: StepView,
-  turn: ModelTurnOutput,
+  { finalText }: ModelTurnOutput,
   turnStart: number
 ): Promise<boolean> => {
   const { wiring, state } = run
-  const {
-    finalText,
-    response: { message }
-  } = turn
-  const providerCalls = message.provider_tool_calls ?? []
-  const providerLoaded = await loadDeferredCalls({
-    calls: [],
-    deferredNames: new Set(view.deferredTools.map((t) => t.name)),
-    providerCalls,
-    load: (names) => wiring.toolset.load(names)
-  })
-  if (
-    providerLoaded.size > 0 ||
-    (providerCalls.length > 0 &&
-      view.deferredTools.length > 0 &&
-      (message.content ?? "").trim().length === 0)
-  ) {
-    state.step += 1
-    await stepFinished(run)
-    return false
-  }
   if (run.background.pending) {
     const arrival = new AbortController()
     const wake = wiring.hooks
@@ -820,16 +745,10 @@ const runToolTurn = async (
 ): Promise<boolean> => {
   const { wiring, state } = run
   const rawCalls = message.tool_calls ?? []
-  const { calls, deferredNames } = admitToolCalls({
+  const calls = admitToolCalls({
     rawCalls,
     view,
     displayTitle: wiring.toolset.displayTitle
-  })
-  await loadDeferredCalls({
-    calls,
-    deferredNames,
-    providerCalls: message.provider_tool_calls ?? [],
-    load: (names) => wiring.toolset.load(names)
   })
   const ending = turnEndingContext(run.output, message.content, wiring.config.privateAssistantText)
   const refusal = turnEndingBatchRefusal(calls, rawCalls, view.metas, ending)
@@ -878,7 +797,7 @@ const runToolTurn = async (
     await finalizePaused(run, state.step, paused)
     return true
   }
-  const terminal = terminalCompletionText(completions, view.metas)
+  const terminal = terminalCompletionText(completions, view.metas, calls)
   if (terminal !== undefined) {
     state.step += 1
     await stepFinished(run)
@@ -985,7 +904,7 @@ const step = async (run: Run): Promise<boolean> => {
     return false
   }
   return rawCalls.length === 0
-    ? settleTextTurn(run, view, turn, turnStart)
+    ? settleTextTurn(run, turn, turnStart)
     : runToolTurn(run, view, response.message)
 }
 

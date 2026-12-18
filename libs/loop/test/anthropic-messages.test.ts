@@ -1,7 +1,7 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
 
-import type { ModelProviderRequest, ToolDeclaration, ToolSearch } from "../src/contracts/index.js"
+import type { ModelProviderRequest } from "../src/contracts/index.js"
 import { CACHE_TTL, SERVICE_TIER, ToolChoice } from "../src/contracts/index.js"
 import {
   ANTHROPIC_THINKING_MODE,
@@ -12,7 +12,6 @@ import {
   makeAnthropicMessagesProvider,
   makePayload,
   supportsThinkingBlockBinding,
-  supportsToolReference,
   type AnthropicThinkingDrop
 } from "../src/providers/anthropic-messages/provider.js"
 import { collect, completionOf, recordOf, recordsOf, scriptedFetch, sseResponse } from "./kit.js"
@@ -31,7 +30,6 @@ const baseRequest = (overrides: Partial<ModelProviderRequest> = {}): ModelProvid
       parameters: { type: "object", properties: { city: { type: "string" } }, required: ["city"] }
     }
   ],
-  deferredTools: [],
   toolChoice: ToolChoice.AUTO,
   ...overrides
 })
@@ -239,7 +237,7 @@ describe("Anthropic Messages provider", () => {
     })
   })
 
-  it("gates toolSearch capabilities and thinking block_binding strictly by model generation", async () => {
+  it("gates thinking block_binding strictly by model generation", async () => {
     const okSse = () =>
       sseResponse([
         {
@@ -265,14 +263,6 @@ describe("Anthropic Messages provider", () => {
       maxAttempts: 1
     })
 
-    expect(supportsToolReference("claude-sonnet-5-5")).toBe(true)
-    expect(supportsToolReference("claude-sonnet-5-5[1m]")).toBe(true)
-    expect(supportsToolReference("us.anthropic.claude-sonnet-5-5-v1:0")).toBe(true)
-    expect(supportsToolReference("claude-sonnet-4-6")).toBe(true)
-    expect(supportsToolReference("claude-haiku-5-5")).toBe(false)
-    expect(supportsToolReference("claude-haiku-4-5-20251001")).toBe(false)
-    expect(supportsToolReference("claude-3-7-sonnet-20250219")).toBe(false)
-    expect(supportsToolReference("custom-proxy-model")).toBe(false)
     expect(supportsThinkingBlockBinding("claude-sonnet-5-5")).toBe(true)
     expect(supportsThinkingBlockBinding("claude-sonnet-5-5[1m]")).toBe(true)
     expect(supportsThinkingBlockBinding("us.anthropic.claude-sonnet-5-5-v1:0")).toBe(true)
@@ -292,16 +282,6 @@ describe("Anthropic Messages provider", () => {
     expect(anthropicThinkingMode("claude-opus-6[1m]")).toBe(ANTHROPIC_THINKING_MODE.adaptive)
     expect(anthropicThinkingMode("claude-sonnet-4-5")).toBe(ANTHROPIC_THINKING_MODE.budget)
     expect(anthropicThinkingMode("claude-3-5-sonnet")).toBe(ANTHROPIC_THINKING_MODE.none)
-
-    expect(await adaptiveProvider.capabilities?.("claude-sonnet-5-5")).toMatchObject({
-      toolSearch: "client"
-    })
-    expect(await adaptiveProvider.capabilities?.("claude-haiku-5-5")).toMatchObject({
-      toolSearch: "none"
-    })
-    expect(await adaptiveProvider.capabilities?.("custom-proxy-model")).toMatchObject({
-      toolSearch: "none"
-    })
 
     await collect(
       adaptiveProvider.stream(
@@ -364,268 +344,6 @@ describe("Anthropic Messages provider", () => {
       budget_tokens: 8_192
     })
     expect(transport.requests[6]?.headers["anthropic-beta"]).toBeUndefined()
-  })
-
-  it("loads tool_search discoveries via defer_loading and tool_reference without mutating the cached non-deferred tool prefix", async () => {
-    const emailTool: ToolDeclaration = {
-      name: "email_send",
-      description: "Send an email",
-      parameters: { type: "object", properties: { to: { type: "string" } }, required: ["to"] }
-    }
-    const summaryTool: ToolDeclaration = {
-      name: "set_chat_summary",
-      description: "Save chat summary",
-      parameters: { type: "object", properties: { title: { type: "string" } }, required: ["title"] }
-    }
-    const byName = new Map<string, ToolDeclaration>([
-      [emailTool.name, emailTool],
-      [summaryTool.name, summaryTool]
-    ])
-    const toolSearch: ToolSearch = {
-      description: "Search deferred tools",
-      catalogListing: "- other: email_send, set_chat_summary",
-      parameters: {
-        type: "object",
-        properties: { query: { type: "string" } },
-        required: ["query"]
-      },
-      search: () => ({ tools: [emailTool], matched: ["email_send"], alreadyLoaded: [] }),
-      lookup: (names) => names.flatMap((name) => byName.get(name) ?? [])
-    }
-
-    const okSse = () =>
-      sseResponse([
-        {
-          type: "message_start",
-          message: { model: "claude-sonnet-5-5", usage: { input_tokens: 10 } }
-        },
-        { type: "content_block_start", index: 0, content_block: { type: "text", text: "Ok." } },
-        { type: "content_block_stop", index: 0 },
-        { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 2 } },
-        { type: "message_stop" }
-      ])
-    const transport = scriptedFetch([okSse, okSse, okSse, okSse])
-    const provider = makeAnthropicMessagesProvider({
-      auth: { headers: async () => ({ "x-api-key": "sk-ant-test" }) },
-      fetch: transport.fetch,
-      maxAttempts: 1
-    })
-
-    await collect(
-      provider.stream(
-        baseRequest({
-          model: "claude-sonnet-5-5",
-          reasoningEffort: "medium",
-          deferredTools: [emailTool, summaryTool],
-          toolSearch
-        })
-      )
-    )
-
-    const turn1Tools = recordsOf(recordOf(transport.requests[0]?.body).tools)
-    expect(turn1Tools).toEqual([
-      {
-        name: "weather",
-        description: "Get weather",
-        input_schema: {
-          type: "object",
-          properties: { city: { type: "string" } },
-          required: ["city"]
-        }
-      },
-      {
-        name: "tool_search",
-        description: "Search deferred tools",
-        input_schema: {
-          type: "object",
-          properties: { query: { type: "string" } },
-          required: ["query"]
-        },
-        cache_control: { type: "ephemeral" }
-      },
-      {
-        name: "email_send",
-        description: "Send an email",
-        input_schema: { type: "object", properties: { to: { type: "string" } }, required: ["to"] },
-        defer_loading: true
-      },
-      {
-        name: "set_chat_summary",
-        description: "Save chat summary",
-        input_schema: {
-          type: "object",
-          properties: { title: { type: "string" } },
-          required: ["title"]
-        },
-        defer_loading: true
-      }
-    ])
-    expect(transport.requests[0]?.headers["anthropic-beta"]).toBe(
-      "advanced-tool-use-2025-11-20,thinking-binding-controls-2026-08-01"
-    )
-
-    await collect(
-      provider.stream(
-        baseRequest({
-          model: "claude-sonnet-5-5",
-          reasoningEffort: "medium",
-          deferredTools: [emailTool, summaryTool],
-          toolSearch,
-          messages: [
-            { role: ROLE.system, content: "Be concise." },
-            { role: ROLE.user, content: "Email Alice" },
-            {
-              role: ROLE.assistant,
-              content: null,
-              tool_calls: null,
-              provider_tool_calls: [
-                {
-                  id: "toolu_search_1",
-                  name: "tool_search",
-                  arguments: { query: "email" },
-                  result: "Loaded email_send",
-                  loaded_tool_names: ["email_send"]
-                }
-              ],
-              provider_state: {
-                [API]: {
-                  thinking_blocks: [
-                    { type: "thinking", thinking: "Find email tool", signature: "sig_1" }
-                  ]
-                }
-              },
-              origin: {
-                provider: "anthropic",
-                api: API,
-                model: "claude-sonnet-5-5",
-                requested_model: "claude-sonnet-5-5"
-              }
-            }
-          ]
-        })
-      )
-    )
-
-    const turn2Body = recordOf(transport.requests[1]?.body)
-    const turn2Tools = recordsOf(turn2Body.tools)
-    expect(turn2Tools).toEqual(turn1Tools)
-    expect(recordsOf(turn2Body.messages)[2]).toEqual({
-      role: "user",
-      content: [
-        {
-          type: "tool_result",
-          tool_use_id: "toolu_search_1",
-          content: [{ type: "tool_reference", tool_name: "email_send" }],
-          cache_control: { type: "ephemeral" }
-        }
-      ]
-    })
-
-    await collect(
-      provider.stream(
-        baseRequest({
-          model: "claude-sonnet-5-5",
-          reasoningEffort: "medium",
-          deferredTools: [emailTool, summaryTool],
-          toolSearch,
-          messages: [
-            { role: ROLE.system, content: "Be concise." },
-            { role: ROLE.user, content: "Summarize" },
-            { role: ROLE.developer, content: "", loaded_tools: ["set_chat_summary"] },
-            {
-              role: ROLE.assistant,
-              content: null,
-              tool_calls: null,
-              provider_tool_calls: [
-                {
-                  id: "toolu_search_2",
-                  name: "tool_search",
-                  arguments: { query: "summary email" },
-                  result: "Loaded set_chat_summary, email_send",
-                  loaded_tool_names: ["set_chat_summary", "email_send"]
-                }
-              ]
-            }
-          ]
-        })
-      )
-    )
-
-    const turn3Body = recordOf(transport.requests[2]?.body)
-    const turn3Tools = recordsOf(turn3Body.tools)
-    expect(turn3Tools[2]).toEqual({
-      name: "set_chat_summary",
-      description: "Save chat summary",
-      input_schema: {
-        type: "object",
-        properties: { title: { type: "string" } },
-        required: ["title"]
-      },
-      cache_control: { type: "ephemeral" }
-    })
-    expect(turn3Tools[3]).toEqual({
-      name: "email_send",
-      description: "Send an email",
-      input_schema: { type: "object", properties: { to: { type: "string" } }, required: ["to"] },
-      defer_loading: true
-    })
-    expect(recordsOf(turn3Body.messages)[2]).toEqual({
-      role: "user",
-      content: [
-        {
-          type: "tool_result",
-          tool_use_id: "toolu_search_2",
-          content: [{ type: "tool_reference", tool_name: "email_send" }],
-          cache_control: { type: "ephemeral" }
-        }
-      ]
-    })
-
-    await collect(
-      provider.stream(
-        baseRequest({
-          model: "claude-sonnet-5-5",
-          reasoningEffort: "medium",
-          deferredTools: [emailTool, summaryTool],
-          toolSearch,
-          messages: [
-            { role: ROLE.system, content: "Be concise." },
-            { role: ROLE.user, content: "Reload email" },
-            { role: ROLE.developer, content: "", loaded_tools: ["email_send"] },
-            { role: ROLE.developer, content: "", removed_tools: ["email_send"] },
-            {
-              role: ROLE.assistant,
-              content: null,
-              tool_calls: null,
-              provider_tool_calls: [
-                {
-                  id: "toolu_search_3",
-                  name: "tool_search",
-                  arguments: { query: "email" },
-                  result: "Loaded email_send",
-                  loaded_tool_names: ["email_send"]
-                }
-              ]
-            }
-          ]
-        })
-      )
-    )
-
-    const turn4Body = recordOf(transport.requests[3]?.body)
-    const turn4Tools = recordsOf(turn4Body.tools)
-    expect(turn4Tools).toEqual(turn1Tools)
-    expect(recordsOf(turn4Body.messages)[2]).toEqual({
-      role: "user",
-      content: [
-        {
-          type: "tool_result",
-          tool_use_id: "toolu_search_3",
-          content: [{ type: "tool_reference", tool_name: "email_send" }],
-          cache_control: { type: "ephemeral" }
-        }
-      ]
-    })
   })
 
   it("reports only the final thinking_dropped list from input_transformations at stream completion", async () => {

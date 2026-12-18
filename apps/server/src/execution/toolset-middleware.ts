@@ -37,16 +37,6 @@ export const mergeToolsets = (
     ...(displayTitle === undefined ? {} : { displayTitle }),
     entries: async () => [...(await base.entries()), ...(await extra.entries())],
     metadata: async (name) => (await extra.metadata?.(name)) ?? (await base.metadata?.(name)),
-    loadedNames: async () =>
-      new Set([...(await base.loadedNames()), ...(await extra.loadedNames())]),
-    load: async (names) => {
-      await base.load(names)
-      await extra.load(names)
-    },
-    seedLoadedNames: async (names) => {
-      await base.seedLoadedNames?.(names)
-      await extra.seedLoadedNames?.(names)
-    },
     execute: (request) => (owns(request) ? extra.execute(request) : base.execute(request)),
     decorateResult: (request, result): ToolResult =>
       owns(request) || base.decorateResult === undefined
@@ -58,8 +48,6 @@ export const mergeToolsets = (
 export const onlyTools = (base: Toolset, names: ReadonlySet<string>): Toolset => ({
   ...base,
   entries: async () => (await base.entries()).filter((entry) => names.has(entry.meta.name)),
-  loadedNames: async () =>
-    new Set([...(await base.loadedNames())].filter((name) => names.has(name))),
   execute: (request) =>
     names.has(request.name)
       ? base.execute(request)
@@ -74,8 +62,6 @@ export const onlyTools = (base: Toolset, names: ReadonlySet<string>): Toolset =>
 export const withoutTools = (base: Toolset, names: ReadonlySet<string>): Toolset => ({
   ...base,
   entries: async () => (await base.entries()).filter((entry) => !names.has(entry.meta.name)),
-  loadedNames: async () =>
-    new Set([...(await base.loadedNames())].filter((name) => !names.has(name))),
   execute: (request) =>
     names.has(request.name)
       ? {

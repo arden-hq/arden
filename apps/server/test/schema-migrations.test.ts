@@ -170,6 +170,55 @@ const enforcedParentDrops = (list: ReadonlyArray<Migration>): ReadonlyArray<stri
 }
 
 describe("schema migrations", () => {
+  it("migration 243 removes only legacy tool discovery compatibility from stored chat endpoints", () => {
+    createBaseline()
+    const through242 = migrations.filter((migration) => migration.version < 243)
+    const chat = [
+      {
+        id: "local",
+        models: [
+          {
+            id: "model-a",
+            compat: {
+              toolDiscovery: "conversation",
+              toolDiscoveryRunner: "code_mode",
+              toolChoiceNone: "unenforced",
+              parallelToolCalls: true
+            }
+          },
+          { id: "model-b", compat: { toolDiscovery: "mutate_tools" } },
+          { id: "model-c" }
+        ]
+      }
+    ]
+    const search = { model: "embed", compat: { toolDiscovery: "unrelated" } }
+    const result = withDatabase((database) => {
+      runMigrations(database, { kind: "pending", from: BASELINE_VERSION }, through242)
+      database
+        .prepare("INSERT INTO monitor_state (namespace, state, updated_at) VALUES (?, ?, ?)")
+        .run("model_endpoint_settings", JSON.stringify({ chat, search }), "2026-12-18T00:00:00Z")
+      runMigrations(database, { kind: "pending", from: 242 })
+      return database
+        .prepare("SELECT state, updated_at FROM monitor_state WHERE namespace = ?")
+        .get("model_endpoint_settings")
+    })
+    expect(result).toEqual({
+      state: JSON.stringify({
+        chat: [
+          {
+            id: "local",
+            models: [
+              { id: "model-a", compat: { toolChoiceNone: "unenforced", parallelToolCalls: true } },
+              { id: "model-b", compat: {} },
+              { id: "model-c" }
+            ]
+          }
+        ],
+        search
+      }),
+      updated_at: "2026-12-18T00:00:00Z"
+    })
+  })
   it("every migration runs the SQL pinned for it", () => {
     expect(renderedMigrationSql()).toEqual(releasedMigrationSql)
   })

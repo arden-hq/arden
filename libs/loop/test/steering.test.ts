@@ -23,8 +23,6 @@ const nativeRoute = (): ModelCapabilities => ({
 
 const emptyTools: Toolset = {
   entries: () => [],
-  loadedNames: () => new Set(),
-  load: () => undefined,
   execute: () => {
     throw new Error("unexpected tool")
   }
@@ -115,7 +113,11 @@ it.each(["automatic", "tool", "failed"] as const)(
       connectWebSocket: async () => socket
     })
     const result = await makeAgent(
-      { model: "gpt-6-astra", maxIterations: 6 },
+      {
+        model: "gpt-6-astra",
+        maxIterations: 6,
+        toolChoice: mode === "tool" ? "required" : "auto"
+      },
       {
         provider,
         toolset:

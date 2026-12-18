@@ -18,7 +18,7 @@ export const loadSkillInstructions = Effect.fn("Skills.loadInstructions")(functi
   if (!loaded.enabled)
     return yield* new SkillError({
       operation: "content",
-      reason: "not_found",
+      reason: "invalid",
       message: "Skill is not enabled"
     })
   const content = resource === undefined ? loaded.content : yield* skills.reference(name, resource)

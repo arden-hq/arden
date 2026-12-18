@@ -354,7 +354,7 @@ const makeSessionTools = (services: SessionToolServices): ReadonlyArray<ServerTo
   defineServerTool({
     name: "session_list",
     summary: "Looks at your chats.",
-    discovery: "always_loaded",
+    discovery: { group: "sessions" },
     description:
       "List unarchived chats, newest first. Old and manually created chats are included. Filter by within_days or after/before ISO dates. Inside a Space, results stay within that Space unless scope is all_spaces; each line then names its Space. Use session_ref with session_read.",
     parameters: params({
@@ -463,7 +463,7 @@ const makeSessionTools = (services: SessionToolServices): ReadonlyArray<ServerTo
   defineServerTool({
     name: "session_read",
     summary: "Reads a chat.",
-    discovery: "always_loaded",
+    discovery: { group: "sessions" },
     description:
       "Read a bounded page of one chat by exact session_ref (or arden:session/<ref> citation), on any Space or none, archived or not. Transcript messages are dated evidence. Inspect the owning current record before stating mutable status. Use one sequence cursor to page or center on a transcript-search hit. Use view actions for recorded tool calls with arguments and results, newest first; page with next_args. An applied action does not by itself prove the requested outcome is complete.",
     parameters: Schema.toStandardSchemaV1(ReadParametersSchema),

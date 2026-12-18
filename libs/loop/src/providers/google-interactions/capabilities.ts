@@ -4,7 +4,6 @@ import { classifyRejection, httpRejection } from "../kit/index.js"
 export type GeminiThinkingLevel = "minimal" | "low" | "medium" | "high" | "xhigh"
 
 export interface GeminiInteractionsCapabilities {
-  readonly supportsToolSearch: boolean
   readonly supportsSystemInput: boolean
   readonly thinkingLevels: ReadonlyArray<GeminiThinkingLevel>
 }
@@ -47,7 +46,6 @@ export const interactionsCapabilities = (model: string): GeminiInteractionsCapab
   const version = geminiVersion(model)
   if (version === undefined || version.major < 3) {
     return {
-      supportsToolSearch: false,
       supportsSystemInput: false,
       thinkingLevels: []
     }
@@ -56,14 +54,12 @@ export const interactionsCapabilities = (model: string): GeminiInteractionsCapab
     const supportsXhigh = version.major > 4 || GEMINI_4_XHIGH_RE.test(version.bare)
     const supportsSystemInput = version.major > 4 || GEMINI_4_SYSTEM_INPUT_RE.test(version.bare)
     return {
-      supportsToolSearch: true,
       supportsSystemInput,
       thinkingLevels: supportsXhigh ? ["low", "medium", "high", "xhigh"] : ["low", "medium", "high"]
     }
   }
   if (version.minor >= 5) {
     return {
-      supportsToolSearch: version.minor >= 6,
       supportsSystemInput: false,
       thinkingLevels:
         version.minor <= 6 ? ["minimal", "low", "medium", "high"] : ["low", "medium", "high"]
@@ -71,13 +67,11 @@ export const interactionsCapabilities = (model: string): GeminiInteractionsCapab
   }
   if (version.minor === 0 && PRO_VARIANT_RE.test(version.bare)) {
     return {
-      supportsToolSearch: false,
       supportsSystemInput: false,
       thinkingLevels: ["low", "high"]
     }
   }
   return {
-    supportsToolSearch: false,
     supportsSystemInput: false,
     thinkingLevels: FLASH_VARIANT_RE.test(version.bare)
       ? ["minimal", "low", "medium", "high"]

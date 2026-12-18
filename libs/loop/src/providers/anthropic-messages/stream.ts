@@ -13,22 +13,18 @@ import {
   type ModelStreamItem,
   type ReadablePartType,
   type ToolCall,
-  type ToolSearch,
   type Usage
 } from "../../contracts/index.js"
 import { toolCallPart } from "../../contracts/helpers.js"
 import { PROVIDER_ERROR_CODE, type ProviderErrorCode } from "../../errors.js"
 import {
-  answerToolSearch,
   classifyRejection,
   httpRejection,
   MAX_STATUS_DETAIL_CHARS,
-  pendingToolSearch,
   ProviderError,
   rejectionFields,
   RetryableProviderError,
   SemanticResponseError,
-  TOOL_SEARCH_TOOL_NAME,
   type OpenAiStreamMapper,
   type ProviderSseEvent
 } from "../kit/index.js"
@@ -78,7 +74,6 @@ type ActiveBlock =
       readonly id: string
       readonly name: string
       arguments: string
-      readonly search: boolean
     }
 
 const tokens = (value: unknown): number =>
@@ -140,7 +135,6 @@ export const makeAnthropicStreamMapper = (options: {
   readonly providerId: string
   readonly label: string
   readonly generateId: () => string
-  readonly toolSearch: ToolSearch | undefined
   readonly callsAllowed: boolean
   readonly onThinkingDropped?: (drops: ReadonlyArray<AnthropicThinkingDrop>) => void
 }): OpenAiStreamMapper<ProviderSseEvent> => {
@@ -160,7 +154,6 @@ export const makeAnthropicStreamMapper = (options: {
     readonly id: string
     readonly name: string
     arguments: string
-    readonly search: boolean
   }> = []
   const thinkingBlocks: Array<JsonObject> = []
   let latestInputTransformations: unknown
@@ -195,19 +188,15 @@ export const makeAnthropicStreamMapper = (options: {
       const drops = thinkingDropsOf(latestInputTransformations)
       if (drops.length > 0) options.onThinkingDropped(drops)
     }
-    const runtime = kept.filter((c) => !c.search)
-    const toolCalls: ToolCall[] = runtime.map((c) => ({
+    const toolCalls: ToolCall[] = kept.map((c) => ({
       id: c.id,
       type: "function",
       function: { name: c.name, arguments: c.arguments }
     }))
-    const searches = kept
-      .filter((c) => c.search)
-      .map((c) => answerToolSearch(c.id, c.arguments, options.toolSearch).call)
     const keptParts = new Map(
       kept.map((c): [number, AssistantOutputPart] => [
         c.slot,
-        toolCallPart(c.id, c.search ? TOOL_EXECUTION.provider : TOOL_EXECUTION.runtime)
+        toolCallPart(c.id, TOOL_EXECUTION.runtime)
       ])
     )
     const origin: MessageOrigin = {
@@ -242,19 +231,17 @@ export const makeAnthropicStreamMapper = (options: {
           const k = keptParts.get(part)
           return k === undefined ? [] : [k]
         }),
-        ...(searches.length === 0 ? {} : { provider_tool_calls: searches }),
         ...(thinkingBlocks.length === 0
           ? {}
           : { provider_state: { [API]: { thinking_blocks: thinkingBlocks } } }),
         origin
       },
-      ...(searches.length === 0 ? {} : { continuation: true }),
       finish_reason: finalReason,
       usage,
       model: options.requestedModel
     }
     return [
-      ...runtime.map((c): ModelStreamItem => ({
+      ...kept.map((c): ModelStreamItem => ({
         _tag: "ToolCallDelta",
         index: c.slot,
         arguments_delta: null,
@@ -319,12 +306,10 @@ export const makeAnthropicStreamMapper = (options: {
           if (name.length === 0)
             throw new SemanticResponseError(`${options.label} returned a tool call without a name`)
           const slot = calls.length
-          const search = options.toolSearch !== undefined && name === TOOL_SEARCH_TOOL_NAME
-          const entry = { slot, id, name, arguments: "", search }
+          const entry = { slot, id, name, arguments: "" }
           calls.push(entry)
           blocks.set(index, { kind: "tool_use", ...entry })
           see(slot)
-          if (search) return [{ _tag: "ProviderToolCall", call: pendingToolSearch(id, "") }]
           return [
             {
               _tag: "ToolCallDelta",
@@ -371,7 +356,6 @@ export const makeAnthropicStreamMapper = (options: {
           const entry = calls[active.slot]
           if (entry !== undefined) entry.arguments += delta.partial_json
           active.arguments += delta.partial_json
-          if (active.search) return []
           return [
             {
               _tag: "ToolCallDelta",

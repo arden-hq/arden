@@ -108,8 +108,6 @@ describe("Memory Dream and granular Wiki integration", () => {
     const base: Toolset = {
       entries: () =>
         names.map((name): ToolEntry => ({ description: name, parameters: {}, meta: { name } })),
-      loadedNames: () => new Set(names),
-      load: () => undefined,
       execute: () => ({ content: "ran", preview: "ran" })
     }
     const captureAdvertised = (

@@ -12,28 +12,24 @@ import {
   type JsonValue,
   type ModelCapabilities,
   type ModelProvider,
-  type ModelProviderRequest,
-  type ProviderToolCall,
-  type ToolDeclaration
+  type ModelProviderRequest
 } from "../../contracts/index.js"
-import { isToolCallPart, loadedToolNames } from "../../contracts/helpers.js"
+import { isToolCallPart } from "../../contracts/helpers.js"
 import { PROVIDER_ERROR_CODE, type ProviderErrorCode } from "../../errors.js"
 import {
   checkTransportOptions,
   contextBlockText,
   DEFAULT_MAX_ATTEMPTS,
-  formatConversationDeclarations,
   isImageMediaType,
-  isToolSearchCall,
   makeOpenAiClient,
   MISSING_TOOL_OUTPUT,
   orderToolHistory,
+  projectLegacyToolSearch,
   projectToolHistory,
   ProviderError,
   rendersAsText,
   sameRoute,
   streamOpenAi,
-  TOOL_SEARCH_TOOL_NAME,
   type MessageRoute,
   type ProviderAuth,
   type ToolHistoryBatch,
@@ -62,12 +58,6 @@ export type CacheControlStyle = (typeof CACHE_CONTROL_STYLE)[keyof typeof CACHE_
 export const TOOL_CHOICE_NONE = { enforced: "enforced", unenforced: "unenforced" } as const
 export type ToolChoiceNone = (typeof TOOL_CHOICE_NONE)[keyof typeof TOOL_CHOICE_NONE]
 
-export const TOOL_DISCOVERY_MODE = {
-  mutateTools: "mutate_tools",
-  conversation: "conversation"
-} as const
-export type ToolDiscoveryMode = (typeof TOOL_DISCOVERY_MODE)[keyof typeof TOOL_DISCOVERY_MODE]
-
 export interface ChatCompletionsCompat {
   readonly maxTokensField: "max_completion_tokens" | "max_tokens"
   readonly systemRole: "system" | "developer"
@@ -78,8 +68,6 @@ export interface ChatCompletionsCompat {
   readonly parallelToolCalls: boolean
   readonly cacheControl: CacheControlStyle
   readonly toolChoiceNone: ToolChoiceNone
-  readonly toolDiscovery?: ToolDiscoveryMode
-  readonly toolDiscoveryRunner?: string
 }
 
 export const DEFAULT_COMPAT: ChatCompletionsCompat = Object.freeze({
@@ -190,25 +178,14 @@ const userContent = (
   })
 }
 
-const searchesOf = (message: AssistantMessage): ReadonlyArray<ProviderToolCall> =>
-  (message.provider_tool_calls ?? []).filter(isToolSearchCall)
-
 const assistantItem = (
   message: AssistantMessage,
   route: MessageRoute,
   label: string
 ): WireMessage | undefined => {
   const content = textContent(message, label)
-  const written = new Map<string, WireToolCall>([
-    ...searchesOf(message).map((call): [string, WireToolCall] => [
-      call.id,
-      {
-        id: call.id,
-        type: "function",
-        function: { name: call.name, arguments: JSON.stringify(call.arguments ?? {}) }
-      }
-    ]),
-    ...(message.tool_calls ?? []).map((call): [string, WireToolCall] => [
+  const written = new Map<string, WireToolCall>(
+    (message.tool_calls ?? []).map((call): [string, WireToolCall] => [
       call.id,
       {
         id: call.id,
@@ -216,7 +193,7 @@ const assistantItem = (
         function: { name: call.function.name, arguments: call.function.arguments }
       }
     ])
-  ])
+  )
   const ordered = (message.output_parts ?? [])
     .filter(isToolCallPart)
     .map((part) => part.tool_call_id)
@@ -276,14 +253,6 @@ const withCacheBreakpoints = (body: ChatCompletionsPayload): ChatCompletionsPayl
   return { ...body, messages, ...(tools === undefined ? {} : { tools }) }
 }
 
-const useConversationDiscovery = (
-  compat: ChatCompletionsCompat,
-  tools: ReadonlyArray<ToolDeclaration>
-): boolean =>
-  compat.toolDiscovery === TOOL_DISCOVERY_MODE.conversation &&
-  (compat.toolDiscoveryRunner === undefined ||
-    tools.some((tool) => tool.name === compat.toolDiscoveryRunner))
-
 const buildPayload = (
   request: ModelProviderRequest,
   context: PayloadContext
@@ -296,26 +265,7 @@ const buildPayload = (
     compat.structuredOutput === COMPAT_STRUCTURED_OUTPUT.none
   )
     throw fail("route does not constrain output to a JSON schema")
-  const search = request.toolSearch
-  const conversationDiscovery = useConversationDiscovery(compat, request.tools)
-  let declared: ReadonlyArray<ToolDeclaration> = request.tools
-  if (search !== undefined) {
-    const searchTool: ToolDeclaration = {
-      name: TOOL_SEARCH_TOOL_NAME,
-      description: search.description,
-      parameters: search.parameters
-    }
-    const core = new Set(request.tools.map((tool) => tool.name))
-    const loaded = [...loadedToolNames(request.messages)].filter((name) => !core.has(name))
-    const loadedDeclarations = search.lookup(loaded)
-    if (conversationDiscovery) {
-      const directOnlyLoaded = loadedDeclarations.filter((tool) => tool.direct_only === true)
-      declared = [...request.tools, searchTool, ...directOnlyLoaded]
-    } else {
-      declared = [...request.tools, searchTool, ...loadedDeclarations]
-    }
-  }
-  const tools: WireTool[] = declared.map((tool) => {
+  const tools: WireTool[] = request.tools.map((tool) => {
     if (tool.hosted === true) throw fail(`has no hosted tool ${tool.name}`)
     return {
       type: "function",
@@ -328,7 +278,10 @@ const buildPayload = (
   if (request.toolChoice === ToolChoice.REQUIRED && tools.length === 0)
     throw fail("needs at least one function tool for a required tool choice")
 
-  const projected = projectToolHistory({ messages: request.messages, nativeAsync: false })
+  const projected = projectToolHistory({
+    messages: projectLegacyToolSearch(request.messages),
+    nativeAsync: false
+  })
   const leading = projected.findIndex((message) => message.role !== ROLE.system)
   const instructions = (leading < 0 ? projected : projected.slice(0, leading))
     .map((message) => textContent(message, label))
@@ -344,25 +297,7 @@ const buildPayload = (
       switch (message.role) {
         case ROLE.system:
         case ROLE.developer: {
-          let content = textContent(message, label)
-          if (
-            conversationDiscovery &&
-            search !== undefined &&
-            message.role === ROLE.developer &&
-            message.loaded_tools !== undefined &&
-            message.loaded_tools.length > 0
-          ) {
-            const runnerLoaded = search
-              .lookup(message.loaded_tools)
-              .filter((tool) => tool.direct_only !== true)
-            if (runnerLoaded.length > 0) {
-              const declarations = formatConversationDeclarations(
-                runnerLoaded,
-                compat.toolDiscoveryRunner
-              )
-              content = content.length === 0 ? declarations : `${content}\n\n${declarations}`
-            }
-          }
+          const content = textContent(message, label)
           return content.length === 0
             ? []
             : [{ items: [{ role: compat.systemRole, content }], deferWhileCallsPending: true }]
@@ -410,39 +345,7 @@ const buildPayload = (
         case ROLE.assistant: {
           const item = assistantItem(message, route, label)
           if (item === undefined) return []
-          return [
-            {
-              items: [
-                item,
-                ...searchesOf(message).map((call): WireMessage => {
-                  let content =
-                    call.result === undefined || call.result.length === 0
-                      ? MISSING_TOOL_OUTPUT
-                      : call.result
-                  if (
-                    conversationDiscovery &&
-                    search !== undefined &&
-                    call.loaded_tool_names !== undefined &&
-                    call.loaded_tool_names.length > 0
-                  ) {
-                    const declarations = formatConversationDeclarations(
-                      search.lookup(call.loaded_tool_names),
-                      compat.toolDiscoveryRunner
-                    )
-                    if (declarations.length > 0 && !content.includes(declarations)) {
-                      content = declarations
-                    }
-                  }
-                  return {
-                    role: ROLE.tool,
-                    tool_call_id: call.id,
-                    content
-                  }
-                })
-              ],
-              deferWhileCallsPending: false
-            }
-          ]
+          return [{ items: [item], deferWhileCallsPending: false }]
         }
       }
     }
@@ -590,7 +493,6 @@ export const makeChatCompletionsProvider = (
         : STRUCTURED_OUTPUT_SUPPORT.none,
     asyncTools: "message",
     steering: "boundary",
-    toolSearch: "client",
     ...(compat.imageInput ? { imageInput: { limits: undefined } } : {})
   })
   const fetch = options.fetch ?? globalThis.fetch
@@ -605,7 +507,6 @@ export const makeChatCompletionsProvider = (
     protocolVersion: MODEL_PROVIDER_PROTOCOL,
     capabilities: options.capabilities ?? (() => capabilities),
     stream: (request: ModelProviderRequest) => {
-      const conversationDiscovery = useConversationDiscovery(compat, request.tools)
       const payload = makePayload(
         request,
         context
@@ -628,14 +529,7 @@ export const makeChatCompletionsProvider = (
             providerId: options.providerId,
             label,
             generateId,
-            toolSearch: request.toolSearch,
-            callsAllowed: request.toolChoice !== ToolChoice.NONE,
-            toolDiscovery: conversationDiscovery
-              ? TOOL_DISCOVERY_MODE.conversation
-              : TOOL_DISCOVERY_MODE.mutateTools,
-            ...(conversationDiscovery && compat.toolDiscoveryRunner !== undefined
-              ? { toolDiscoveryRunner: compat.toolDiscoveryRunner }
-              : {})
+            callsAllowed: request.toolChoice !== ToolChoice.NONE
           })
       })
     }

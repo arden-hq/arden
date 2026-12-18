@@ -27,7 +27,6 @@ const baseRequest: ModelProviderRequest = {
   messages: [{ role: ROLE.user, content: "Hi." }],
   renderInteraction: (interaction) => interaction.content,
   tools: [],
-  deferredTools: [],
   toolChoice: "auto"
 }
 

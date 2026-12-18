@@ -23,7 +23,6 @@ import { renderThreadContext } from "../../context/thread.js"
 import { renderTodoReminder } from "../../context/todo-reminder.js"
 import { composeTurnContext, type TurnContextServices } from "../../context/turn-context.js"
 import { VaultKeys } from "../../credentials/vault-keys.js"
-import { authorityScopes } from "../../execution/authority.js"
 import { LOCAL_TARGET_KIND } from "../../execution/local-target.js"
 import { runPolicyOf } from "../../execution/policy.js"
 import { onlyTools } from "../../execution/toolset-middleware.js"
@@ -37,7 +36,6 @@ import { AnswerBlockStore } from "../../persistence/answer-blocks/store.js"
 import { AutomationCatalog } from "../../persistence/automations/catalog.js"
 import { RUN_EVENTS_SOURCE } from "../../persistence/automations/event-batch.js"
 import { batchedEventItemRef } from "../../persistence/automations/event-describe.js"
-import { eventTextTools } from "../../persistence/automations/event-text.js"
 import type { AutomationId } from "../../persistence/automations/model.js"
 import { AutomationQueue } from "../../persistence/automations/queue.js"
 import { ChatWriteStore } from "../../persistence/chat/store.js"
@@ -67,7 +65,6 @@ import { NO_REPLY_TOOL_NAME } from "../../tools/no-reply.js"
 import { ONBOARDING_ONLY_TOOLS } from "../../tools/onboarding.js"
 import { SEND_MESSAGE_TOOL_NAME } from "../../persistence/transcript/delivered-messages.js"
 import { ServerToolRegistry } from "../../tools/registry.js"
-import { SPACE_CHAT_PRELOAD, SPECIAL_CHAT_PRELOAD } from "../../tools/tool-catalog.js"
 import { RULES_PAGE_PATH } from "../../wiki/code-owned-pages.js"
 import { Wiki } from "../../wiki/service.js"
 import { COMPACTION_MODE } from "../../context/inflight-compaction.js"
@@ -318,36 +315,6 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
                           )
                     })
               })
-            })
-          ),
-        preloadTools: ({ sessionId, runId, automationId }) =>
-          runEffect(
-            Effect.gen(function* () {
-              const origin = yield* sessionOrigin(sessionId, automationId)
-              if (
-                origin.source === SESSION_ORIGIN_SOURCE.agent ||
-                (origin.source === SESSION_ORIGIN_SOURCE.scheduledTask && origin.fork)
-              ) {
-                const scopes = authorityScopes(
-                  yield* boundAuthority(services.runs, { runId, sessionId })
-                )
-                return registry.ownedTools(
-                  origin.source === SESSION_ORIGIN_SOURCE.agent ? scopes : [scopes[0]]
-                )
-              }
-              if (origin.source === SESSION_ORIGIN_SOURCE.personal && origin.special !== undefined)
-                return registry.preloadTools(SPECIAL_CHAT_PRELOAD[origin.special.kind])
-              const base =
-                typeof origin.header?.spaceId === "string"
-                  ? registry.preloadTools(SPACE_CHAT_PRELOAD)
-                  : []
-              if (origin.source !== SESSION_ORIGIN_SOURCE.scheduledTask) return base
-              const carried = yield* automationQueue
-                .runEvents({ sessionId, chatRunId: runId })
-                .pipe(Effect.orElseSucceed(() => undefined))
-              const followUps =
-                carried?.run === RUN_EVENTS_SOURCE.thisRun ? eventTextTools(carried.events) : []
-              return [...new Set([...base, ...followUps])]
             })
           ),
         config: {

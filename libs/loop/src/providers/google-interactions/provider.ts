@@ -12,25 +12,23 @@ import {
   type ModelCapabilities,
   type ModelProvider,
   type ModelProviderRequest,
-  type ProviderToolCall,
   type ToolDeclaration
 } from "../../contracts/index.js"
-import { isToolCallPart, loadedToolNames } from "../../contracts/helpers.js"
+import { isToolCallPart } from "../../contracts/helpers.js"
 import { PROVIDER_ERROR_CODE, type ProviderErrorCode } from "../../errors.js"
 import {
   checkTransportOptions,
   contextBlockText,
   DEFAULT_MAX_ATTEMPTS,
   isImageMediaType,
-  isToolSearchCall,
   MISSING_TOOL_OUTPUT,
   orderToolHistory,
+  projectLegacyToolSearch,
   projectToolHistory,
   ProviderError,
   rendersAsText,
   sameRoute,
   streamSse,
-  TOOL_SEARCH_TOOL_NAME,
   type MessageRoute,
   type ProviderAuth,
   type ToolHistoryBatch,
@@ -75,20 +73,6 @@ interface InteractionFunctionDeclaration {
   readonly parameters: Readonly<Record<string, unknown>>
 }
 
-type InteractionTool =
-  | InteractionFunctionDeclaration
-  | {
-      readonly type: "tool_search"
-      readonly execution: "client"
-      readonly name: string
-      readonly description: string
-      readonly parameters: Readonly<Record<string, unknown>>
-    }
-
-type InteractionFunctionResultPart =
-  | { readonly type: "text"; readonly text: string }
-  | InteractionFunctionDeclaration
-
 type InteractionStep =
   | { readonly type: "user_input"; readonly content: ReadonlyArray<InteractionContentPart> }
   | { readonly type: "system_input"; readonly content: ReadonlyArray<InteractionContentPart> }
@@ -105,7 +89,7 @@ type InteractionStep =
       readonly type: "function_result"
       readonly call_id: string
       readonly name: string
-      readonly result: ReadonlyArray<InteractionFunctionResultPart>
+      readonly result: ReadonlyArray<InteractionContentPart>
     }
   | JsonObject
 
@@ -122,7 +106,7 @@ export interface GoogleInteractionsPayload {
   readonly stream: true
   readonly system_instruction?: string
   readonly input: ReadonlyArray<InteractionStep>
-  readonly tools?: ReadonlyArray<InteractionTool>
+  readonly tools?: ReadonlyArray<InteractionFunctionDeclaration>
   readonly response_format?: {
     readonly type: "text"
     readonly mime_type: "application/json"
@@ -186,9 +170,6 @@ const userParts = (
   })
 }
 
-const searchesOf = (message: AssistantMessage): ReadonlyArray<ProviderToolCall> =>
-  (message.provider_tool_calls ?? []).filter(isToolSearchCall)
-
 const toFunctionDeclaration = (
   tool: ToolDeclaration,
   fail: (message: string) => Error
@@ -222,11 +203,9 @@ const assistantItem = (
   label: string,
   callNames: Map<string, string>
 ): OrderedItem | undefined => {
-  const searches = searchesOf(message)
   const runtimeCalls = message.tool_calls ?? []
-  for (const call of searches) callNames.set(call.id, call.name)
   for (const call of runtimeCalls) callNames.set(call.id, call.function.name)
-  const callIds = [...searches.map((c) => c.id), ...runtimeCalls.map((c) => c.id)]
+  const callIds = runtimeCalls.map((c) => c.id)
 
   const replayed = replaySteps(message, route)
   if (replayed !== undefined) {
@@ -238,17 +217,8 @@ const assistantItem = (
   }
 
   const text = textContent(message, label)
-  const written = new Map<string, InteractionStep>([
-    ...searches.map((call): [string, InteractionStep] => [
-      call.id,
-      {
-        type: "function_call",
-        id: call.id,
-        name: call.name,
-        arguments: isRecord(call.arguments) ? call.arguments : {}
-      }
-    ]),
-    ...runtimeCalls.map((call): [string, InteractionStep] => [
+  const written = new Map<string, InteractionStep>(
+    runtimeCalls.map((call): [string, InteractionStep] => [
       call.id,
       {
         type: "function_call",
@@ -257,7 +227,7 @@ const assistantItem = (
         arguments: parseToolArgs(call.function.arguments)
       }
     ])
-  ])
+  )
   const ordered = (message.output_parts ?? [])
     .filter(isToolCallPart)
     .map((part) => part.tool_call_id)
@@ -278,26 +248,6 @@ const assistantItem = (
   ]
   if (steps.length === 0) return undefined
   return { steps, callIds, answerId: undefined }
-}
-
-const searchResultParts = (input: {
-  readonly text: string | undefined
-  readonly declarations: ReadonlyArray<InteractionFunctionDeclaration>
-}): ReadonlyArray<InteractionFunctionResultPart> => {
-  if (input.declarations.length === 0) {
-    return [
-      {
-        type: "text",
-        text: input.text === undefined || input.text.length === 0 ? MISSING_TOOL_OUTPUT : input.text
-      }
-    ]
-  }
-  return [
-    ...(input.text === undefined || input.text.length === 0
-      ? []
-      : [{ type: "text" as const, text: input.text }]),
-    ...input.declarations
-  ]
 }
 
 const normalizeSystemInputs = (
@@ -370,49 +320,7 @@ const buildPayload = (
     throw fail("route does not constrain output to a JSON schema")
 
   const caps = interactionsCapabilities(request.model)
-  const search = request.toolSearch
-  const tools: InteractionTool[] = []
-  const core = new Set(request.tools.map((tool) => tool.name))
-  const resolveInline = (
-    snapshot: ReadonlyArray<ToolDeclaration> | undefined,
-    names: ReadonlyArray<string>
-  ): ReadonlyArray<InteractionFunctionDeclaration> => {
-    if (!caps.supportsToolSearch) return []
-    if (snapshot !== undefined && snapshot.length > 0) {
-      return snapshot.map((tool) => toFunctionDeclaration(tool, fail))
-    }
-    if (search === undefined) return []
-    const wanted = [...new Set(names)].filter((name) => !core.has(name))
-    return wanted.length === 0
-      ? []
-      : search.lookup(wanted).map((tool) => toFunctionDeclaration(tool, fail))
-  }
-
-  if (search === undefined) {
-    for (const tool of request.tools) tools.push(toFunctionDeclaration(tool, fail))
-  } else {
-    for (const tool of request.tools) tools.push(toFunctionDeclaration(tool, fail))
-    if (caps.supportsToolSearch) {
-      tools.push({
-        type: "tool_search",
-        execution: "client",
-        name: TOOL_SEARCH_TOOL_NAME,
-        description: search.description,
-        parameters: search.parameters
-      })
-    } else {
-      tools.push({
-        type: "function",
-        name: TOOL_SEARCH_TOOL_NAME,
-        description: search.description,
-        parameters: search.parameters
-      })
-      const loaded = [...loadedToolNames(request.messages)].filter((name) => !core.has(name))
-      for (const tool of search.lookup(loaded)) {
-        tools.push(toFunctionDeclaration(tool, fail))
-      }
-    }
-  }
+  const tools = request.tools.map((tool) => toFunctionDeclaration(tool, fail))
 
   const names = tools.map((tool) => tool.name)
   const repeated = names.find((name, index) => names.indexOf(name) !== index)
@@ -420,7 +328,10 @@ const buildPayload = (
   if (request.toolChoice === ToolChoice.REQUIRED && tools.length === 0)
     throw fail("needs at least one function tool for a required tool choice")
 
-  const projected = projectToolHistory({ messages: request.messages, nativeAsync: false })
+  const projected = projectToolHistory({
+    messages: projectLegacyToolSearch(request.messages),
+    nativeAsync: false
+  })
   const leading = projected.findIndex((message) => message.role !== ROLE.system)
   const systemText = (leading < 0 ? projected : projected.slice(0, leading))
     .map((message) => textContent(message, label))
@@ -435,52 +346,11 @@ const buildPayload = (
   const callNames = new Map<string, string>()
 
   const batches = (leading < 0 ? [] : projected.slice(leading)).flatMap(
-    (message, messageIndex): ReadonlyArray<ToolHistoryBatch<OrderedItem>> => {
+    (message): ReadonlyArray<ToolHistoryBatch<OrderedItem>> => {
       switch (message.role) {
         case ROLE.system:
         case ROLE.developer: {
           const text = textContent(message, label)
-          if (
-            message.role === ROLE.developer &&
-            caps.supportsToolSearch &&
-            ((message.loaded_tool_declarations?.length ?? 0) > 0 ||
-              (search !== undefined && (message.loaded_tools?.length ?? 0) > 0))
-          ) {
-            const declarations = resolveInline(
-              message.loaded_tool_declarations,
-              message.loaded_tools ?? []
-            )
-            if (declarations.length > 0) {
-              const requestedNames = declarations.map((tool) => tool.name)
-              const callId = `tool-load-${message.message_id ?? `${messageIndex}-${requestedNames.join(",")}`}`
-              return [
-                {
-                  items: [
-                    {
-                      steps: [
-                        { type: "thought", signature: SKIP_THOUGHT_SIGNATURE_VALIDATOR },
-                        {
-                          type: "function_call",
-                          id: callId,
-                          name: TOOL_SEARCH_TOOL_NAME,
-                          arguments: { query: `select:${requestedNames.join(",")}` }
-                        },
-                        {
-                          type: "function_result",
-                          call_id: callId,
-                          name: TOOL_SEARCH_TOOL_NAME,
-                          result: searchResultParts({ text, declarations })
-                        }
-                      ],
-                      callIds: [],
-                      answerId: undefined
-                    }
-                  ],
-                  deferWhileCallsPending: true
-                }
-              ]
-            }
-          }
           return text.length === 0
             ? []
             : [
@@ -574,32 +444,7 @@ const buildPayload = (
         case ROLE.assistant: {
           const item = assistantItem(message, route, label, callNames)
           if (item === undefined) return []
-          return [
-            {
-              items: [
-                item,
-                ...searchesOf(message).map((call): OrderedItem => ({
-                  steps: [
-                    {
-                      type: "function_result",
-                      call_id: call.id,
-                      name: call.name,
-                      result: searchResultParts({
-                        text: call.result,
-                        declarations: resolveInline(
-                          call.loaded_tool_declarations,
-                          call.loaded_tool_names ?? []
-                        )
-                      })
-                    }
-                  ],
-                  callIds: [],
-                  answerId: call.id
-                }))
-              ],
-              deferWhileCallsPending: false
-            }
-          ]
+          return [{ items: [item], deferWhileCallsPending: false }]
         }
       }
     }
@@ -724,22 +569,20 @@ export const makeGoogleInteractionsProvider = (
     structuredOutput,
     imageInput
   })
-  const capabilitiesFor = (model: string): ModelCapabilities =>
-    Object.freeze({
-      hostedTools: Object.freeze([]),
-      structuredOutput: structuredOutput
-        ? STRUCTURED_OUTPUT_SUPPORT.native
-        : STRUCTURED_OUTPUT_SUPPORT.none,
-      asyncTools: "message",
-      steering: "boundary",
-      toolSearch: interactionsCapabilities(model).supportsToolSearch ? "client" : "none",
-      ...(imageInput ? { imageInput: { limits: undefined } } : {})
-    })
+  const capabilities: ModelCapabilities = Object.freeze({
+    hostedTools: Object.freeze([]),
+    structuredOutput: structuredOutput
+      ? STRUCTURED_OUTPUT_SUPPORT.native
+      : STRUCTURED_OUTPUT_SUPPORT.none,
+    asyncTools: "message",
+    steering: "boundary",
+    ...(imageInput ? { imageInput: { limits: undefined } } : {})
+  })
   const fetch = options.fetch ?? globalThis.fetch
   const generateId = options.generateId ?? (() => `call_${globalThis.crypto.randomUUID()}`)
   return Object.freeze({
     protocolVersion: MODEL_PROVIDER_PROTOCOL,
-    capabilities: options.capabilities ?? capabilitiesFor,
+    capabilities: options.capabilities ?? (() => capabilities),
     stream: (request: ModelProviderRequest) => {
       const payload = makePayload(request, context)
       return streamSse({
@@ -760,7 +603,6 @@ export const makeGoogleInteractionsProvider = (
             providerId,
             label,
             generateId,
-            toolSearch: request.toolSearch,
             callsAllowed: request.toolChoice !== ToolChoice.NONE
           })
       })

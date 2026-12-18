@@ -61,7 +61,7 @@ export interface CodeModeServices {
 const ParametersSchema = Schema.Struct({
   code: optDesc(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80_000)),
-    "Deterministic JavaScript or TypeScript async-function body (1-80,000 characters). Provide either code or script, not both. Injected APIs: tools.call, tools.<name>(args), tools.search, tools.list, tools.describe, agent, parallel, pipeline, phase, log, console, blob, deliver, decider, deciderBatch, ctx, Date (fixed to script start time), args, budget, scratch (in inline scripts), state (inside saved scripts), and scripts.run; return a JSON-safe value. Name parallel branches with an object keyed by what each covers."
+    "Deterministic JavaScript or TypeScript async-function body (1-80,000 characters). Provide either code or script, not both. Injected APIs: arden.<namespace>.<fn>(args), tools.call, tools.<name>(args), tools.search, tools.list, tools.describe, agent, parallel, pipeline, phase, log, console, blob, deliver, decider, deciderBatch, ctx, Date (fixed to script start time), args, budget, scratch (in inline scripts), state (inside saved scripts), and scripts.run; return a JSON-safe value. Name parallel branches with an object keyed by what each covers."
   ),
   script: optDesc(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
@@ -291,7 +291,7 @@ export const executeCodeMode = async (
   const makeAgentCaller =
     () =>
     async (request: ScriptAgentRequest, observer: ScriptAgentObserver): Promise<Schema.Json> => {
-      if (options.lifecycle === "caller")
+      if (readOnly || options.lifecycle === "caller")
         throw toolRefusal("This script cannot start agents", "Agent unavailable")
       await checkAgentTools(
         ctx.run,
@@ -358,6 +358,7 @@ export const executeCodeMode = async (
     describe: ctx.run.codeMode.describe,
     ...(ctx.run.codeMode.search === undefined ? {} : { search: ctx.run.codeMode.search }),
     ...(ctx.run.codeMode.list === undefined ? {} : { list: ctx.run.codeMode.list }),
+    ...(ctx.run.codeMode.sdk === undefined ? {} : { sdk: ctx.run.codeMode.sdk }),
     ...(!readOnly && loadedTopScript === undefined && scratchStore !== undefined
       ? { scratch: scratchStore.forSession(ctx.run.sessionId) }
       : {}),
@@ -388,6 +389,7 @@ export const executeCodeMode = async (
             describe: ctx.run.codeMode.describe,
             ...(ctx.run.codeMode.search === undefined ? {} : { search: ctx.run.codeMode.search }),
             ...(ctx.run.codeMode.list === undefined ? {} : { list: ctx.run.codeMode.list }),
+            ...(ctx.run.codeMode.sdk === undefined ? {} : { sdk: ctx.run.codeMode.sdk }),
             concurrencyGroup: ctx.run.codeMode.concurrencyGroup,
             ...(rlm === undefined ? {} : { rlm }),
             decider,
@@ -484,10 +486,10 @@ export const codeModeTools = Effect.gen(function* () {
     defineServerTool({
       name: CODE_MODE_TOOL,
       summary: "Runs several steps at once as a short or saved script.",
-      discovery: "always_loaded",
+      discovery: "direct",
       description: [
-        "Run deterministic JS/TS composing tools, saved scripts, KV state, and child agents. Pass inline `code` or saved `script` slug (e.g. 'job-radar' or 'job-radar@v2'). Use for 3+ calls with logic, fan-out, stateful collection/dedup, or filtering large output; call a single tool directly when you want its output as is.",
-        "Tools: `await tools.call(name, args)` or `await tools.<name>(args)` returns `{ content, preview, data }`. Use bare names (never prefixes). Discover in-scope tools inline via `await tools.search(query, limit?)`, `await tools.list(group?)`, and `await tools.describe(name)` without tool_search. Read structured values from `data` (`data.text` selected text, `data.rows` for grep, `data.next` to continue on the same source, `data.json` parsed JSON, `data.structured_content` for MCP, `data.page` after browser_act, `data.messages` from session_read); never JSON.parse `content`. Not callable inside scripts: `spawn_agent`, `agent_message`, and turn-ending tools. Every call uses normal approval gates and suspends/resumes durably.",
+        "Run deterministic JS/TS composing tools, saved scripts, KV state, and child agents. Pass inline `code` or saved `script` slug (e.g. 'job-radar' or 'job-radar@v2'). Use it for any tool outside your tool list, even a single call, and for 3+ calls with logic, fan-out, stateful collection/dedup, or filtering large output; call a tool from your tool list directly when you want its output as is.",
+        "Tools: only the tools in your tool list are direct; every other tool you can use runs here. Call one as `await arden.<namespace>.<fn>(args)` (for example `arden.mail.search`, `arden.wiki.read_page`, `arden.mcp.<server>.<tool>`) or by its canonical name as `await tools.<name>(args)` / `await tools.call(name, args)`; both return `{ content, preview, data }`. Discover inline with `await tools.list(namespace?)`, `await tools.search(query, limit?)` and `await tools.describe(name)`, which give each tool's `call` path and TypeScript signature; `arden.skills.list(group?)` and `arden.skills.search(query)` browse Skills. Read structured values from `data` (`data.text` selected text, `data.rows` for grep, `data.next` to continue on the same source, `data.json` parsed JSON, `data.structured_content` for MCP, `data.page` after browser_act, `data.messages` from session_read); never JSON.parse `content`. Not callable inside scripts: `spawn_agent`, `agent_message`, and turn-ending tools. Every call uses normal approval gates and suspends/resumes durably.",
         "Agents & concurrency: `agent(prompt, { mode, working_directory, required_tools, model, reasoning_effort, label, key, phase, schema, context })` runs a child; `context` lists saved-output refs the child may read, so pass refs instead of pasting large text. Research (default) reads evidence without shell. Its Code Mode runs inline read-only scripts. Code requires working_directory for sandboxed folder work. Work inherits permissions. Check `(await tools.describe(name)).agent_modes` and list essential tool names in required_tools. Omit model for the Background model. `parallel(thunks)` and `pipeline(items, ...stages)` return `{ status, value | error }` outcomes; pass a keyed object to name branches for the user.",
         "Large data: saved outputs (`arden:managed-output/...` refs) stay out of your context. `blob.info(ref)`, `blob.read(ref, { offset, limit })` (at most 524,288 characters a call), `blob.lines(ref, fromLine, count)` and `blob.grep(ref, text, { limit, ignoreCase })` read them; results are frozen and untrusted. `deliver(value, { title, mime })` saves a large result and returns a small handle `{ ref, bytes, lines, title, preview }`; return the handle instead of the text. `decider(question, { over, schema, model })` asks the Helper model one structured question over strings or refs (no tools, answers reused within the run, at most 32 calls and 6 at once); `deciderBatch(items, { concurrency })` runs several.",
         'Your context: `ctx.list()` lists your active context blocks `{ blockId, role, kind, approxTokens, pinned, tombstoned, openToolCall, preview }`. `ctx.pin(ref, { offset, limit, label })` keeps a slice of a saved output in your context across compaction, within a shared pin budget of at most 32,000 tokens. `ctx.unpin(pinId | ref | blockId)` drops a pin or a finished block, and `ctx.collapse(blockIds, summary)` replaces finished blocks with your summary of at most 4,000 characters; neither touches an unfinished tool call. Drops and collapses apply at the next context rebuild (compaction, `ctx.flush()`, or a cold cache); after `ctx.setMode("immediate")` they apply at the next step. The transcript keeps every original message.',

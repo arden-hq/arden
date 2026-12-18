@@ -324,7 +324,7 @@ export const spawnAgentTools = Effect.gen(function* () {
     defineServerTool({
       name: SPAWN_AGENT_TOOL,
       summary: "Starts a separate agent to handle one part of the work.",
-      discovery: "always_loaded",
+      discovery: "direct",
       description:
         "Start an independent child agent for one task: research for evidence-only work, code to write and test code in a Local folder, or work for other authorized actions. Research and code parents can spawn children only in their own mode, within the configured depth limit and inherited permissions. Returns immediately with the child's reference for agent_message; its completion is delivered here automatically at a model-step boundary while you work, or starts a continuation if you are idle. Load the work-coordination Skill before the first call. Do not claim its findings before that notification arrives.",
       parameters: Schema.toStandardSchemaV1(ParametersSchema),

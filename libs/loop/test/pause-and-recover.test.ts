@@ -34,16 +34,12 @@ const response = (
   usage: { prompt_tokens: 1, completion_tokens: 1 }
 })
 
-const tool = (
-  name: string,
-  options: { endsTurn?: boolean; deferred?: boolean } = {}
-): ToolEntry => ({
+const tool = (name: string, options: { endsTurn?: boolean } = {}): ToolEntry => ({
   description: name,
   parameters: { type: "object", properties: {} },
   meta: {
     name,
     ends_turn: options.endsTurn ?? false,
-    deferred: options.deferred ?? false,
     host: { display_name: name }
   }
 })
@@ -53,19 +49,14 @@ const toolset = (
   behavior: (request: ToolCallRequest) => ToolResult | Promise<ToolResult>
 ) => {
   const calls: ToolCallRequest[] = []
-  const loaded = new Set<string>()
   const shape: Toolset = {
     entries: () => entries,
-    loadedNames: () => new Set(loaded),
-    load: (names) => {
-      for (const name of names) loaded.add(name)
-    },
     execute: (request) => {
       calls.push(request)
       return behavior(request)
     }
   }
-  return { shape, calls, loaded }
+  return { shape, calls }
 }
 
 describe("pause and durable recovery", () => {
@@ -144,12 +135,12 @@ describe("pause and durable recovery", () => {
     )
   })
 
-  it("executes every unanswered call, one at a time for hidden state-changing tools, and offers the deferred tool it already used", async () => {
+  it("executes every unanswered call, one at a time for hidden state-changing tools, and keeps offering the listed tool", async () => {
     const model = scriptedProvider([[response({ content: "recovered and continued" })]])
     let activeHidden = 0
     let maxActiveHidden = 0
     const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
-    const tools = toolset([tool("deferred", { deferred: true })], async (request) => {
+    const tools = toolset([tool("listed")], async (request) => {
       if (request.name !== "hidden_mutation") return { content: "recovered", preview: "recovered" }
       activeHidden += 1
       maxActiveHidden = Math.max(maxActiveHidden, activeHidden)
@@ -163,10 +154,7 @@ describe("pause and durable recovery", () => {
       metadata: (name) =>
         name === "hidden_mutation"
           ? { name, changes_state: true, concurrency_group: "session" }
-          : undefined,
-      seedLoadedNames: (names) => {
-        for (const name of names) tools.loaded.add(name)
-      }
+          : undefined
     }
     const agent = makeAgent(
       { model: "test-model" },
@@ -181,7 +169,7 @@ describe("pause and durable recovery", () => {
           {
             id: "pending",
             type: "function",
-            function: { name: "deferred", arguments: "{}" }
+            function: { name: "listed", arguments: "{}" }
           },
           {
             id: "hidden-1",
@@ -200,13 +188,13 @@ describe("pause and durable recovery", () => {
 
     expect(output.text).toBe("recovered and continued")
     expect(tools.calls.map((call) => call.name)).toEqual([
-      "deferred",
+      "listed",
       "hidden_mutation",
       "hidden_mutation"
     ])
     expect(maxActiveHidden).toBe(1)
     expect(
-      model.requests[0]?.tools.some((schema) => JSON.stringify(schema).includes("deferred"))
+      model.requests[0]?.tools.some((schema) => JSON.stringify(schema).includes("listed"))
     ).toBe(true)
     expect(
       model.requests[0]?.tools.some((schema) => JSON.stringify(schema).includes("hidden_mutation"))

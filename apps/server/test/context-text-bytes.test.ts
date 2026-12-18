@@ -424,7 +424,6 @@ describe("I-06 Fix 4: messageTextBytes excludes opaque blobs across planning and
         reasoningEffort: "none",
         messages: [{ role: ROLE.system, content: "system" }, ...replayMessages],
         tools: [],
-        deferredTools: [],
         toolChoice: ToolChoice.AUTO,
         cacheScope: "tree-1",
         renderInteraction: () => ""
@@ -521,7 +520,6 @@ describe("I-06 Fix 4: messageTextBytes excludes opaque blobs across planning and
             reasoningEffort: "medium",
             messages: [{ role: ROLE.system, content: "system" }, ...replay],
             tools: [],
-            deferredTools: [],
             toolChoice: ToolChoice.AUTO,
             cacheScope: "tree-warm",
             renderInteraction: () => ""

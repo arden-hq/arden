@@ -110,6 +110,7 @@ export interface ToolCall {
   readonly started_at?: number
   readonly parent_id?: string | null
   readonly display_title?: string
+  readonly unavailable?: true
 }
 
 export const ASSISTANT_TEXT_PHASE = {
@@ -180,12 +181,6 @@ export interface SystemMessage extends MessageFields {
 interface DeveloperMessage extends MessageFields {
   readonly role: typeof ROLE.developer
   readonly content: string | ReadonlyArray<Metadata>
-  readonly loaded_tools?: ReadonlyArray<string>
-  readonly loaded_tool_declarations?: ReadonlyArray<ToolDeclaration>
-  readonly added_tools?: ReadonlyArray<string>
-  readonly removed_tools?: ReadonlyArray<string>
-  readonly deferred_catalog?: true
-  readonly deferred_catalog_names?: ReadonlyArray<string>
   readonly background_tools?: ReadonlyArray<string>
   readonly cache_breakpoint?: boolean
 }
@@ -246,8 +241,6 @@ export interface ProviderToolCall {
   readonly arguments?: Readonly<Record<string, JsonValue>>
   readonly result?: string
   readonly done?: boolean
-  readonly loaded_tool_names?: ReadonlyArray<string>
-  readonly loaded_tool_declarations?: ReadonlyArray<ToolDeclaration>
   readonly source_refs?: ReadonlyArray<JsonObject>
 }
 export interface MessageOrigin {
@@ -301,9 +294,6 @@ export interface ToolMeta {
   readonly ends_turn?: EndsTurn
   readonly ends_turn_text?: EndsTurnText
   readonly batch_ends_turn?: boolean
-  readonly deferred?: boolean
-  readonly direct_only?: boolean
-  readonly group?: string
   readonly host?: Metadata
 }
 export interface ToolEntry {
@@ -317,24 +307,6 @@ export interface ToolDeclaration {
   readonly parameters: JsonSchema
   readonly hosted?: boolean
   readonly async?: boolean
-  readonly direct_only?: boolean
-  readonly group?: string
-}
-export interface ToolSearchResult {
-  readonly tools: ReadonlyArray<ToolDeclaration>
-  readonly matched: ReadonlyArray<string>
-  readonly alreadyLoaded: ReadonlyArray<string>
-}
-export interface ToolSearch {
-  readonly description: string
-  readonly catalogListing: string
-  readonly parameters: JsonSchema
-  readonly search: (input: {
-    readonly query: string
-    readonly limit?: number
-    readonly includeLoaded?: boolean
-  }) => ToolSearchResult
-  readonly lookup: (names: ReadonlyArray<string>) => ReadonlyArray<ToolDeclaration>
 }
 export interface ToolResult {
   readonly content: string
@@ -406,9 +378,6 @@ export interface Toolset {
   readonly displayTitle?: ToolDisplayTitle
   readonly entries: () => MaybePromise<ReadonlyArray<ToolEntry>>
   readonly metadata?: (name: string) => MaybePromise<ToolMeta | undefined>
-  readonly loadedNames: () => MaybePromise<ReadonlySet<string>>
-  readonly load: (names: ReadonlySet<string>) => MaybePromise<void>
-  readonly seedLoadedNames?: (names: ReadonlySet<string>) => MaybePromise<void>
   readonly execute: (request: ToolCallRequest) => MaybePromise<ToolResult>
   readonly settleRefusal?: (
     request: ToolCallRequest,
@@ -532,8 +501,6 @@ export interface ModelProviderRequest {
   readonly model: string
   readonly maxOutputTokens?: number
   readonly tools: ReadonlyArray<ToolDeclaration>
-  readonly deferredTools: ReadonlyArray<ToolDeclaration>
-  readonly toolSearch?: ToolSearch
   readonly toolChoice: ToolChoice
   readonly reasoningEffort?: string
   readonly serviceTier?: ServiceTier
@@ -562,8 +529,6 @@ export type SteeringMode = (typeof STEERING_MODE)[keyof typeof STEERING_MODE]
 export const STRUCTURED_OUTPUT_SUPPORT = { none: "none", native: "native" } as const
 export type StructuredOutputSupport =
   (typeof STRUCTURED_OUTPUT_SUPPORT)[keyof typeof STRUCTURED_OUTPUT_SUPPORT]
-export const TOOL_SEARCH_MODE = { client: "client", none: "none" } as const
-export type ToolSearchMode = (typeof TOOL_SEARCH_MODE)[keyof typeof TOOL_SEARCH_MODE]
 export const REASONING_EFFORT = {
   none: "none",
   minimal: "minimal",
@@ -601,7 +566,6 @@ export interface ModelCapabilities {
   readonly steering?: SteeringMode
   readonly hostedTools: ReadonlyArray<string>
   readonly structuredOutput: StructuredOutputSupport
-  readonly toolSearch?: ToolSearchMode
   readonly outputLimit?: "sent" | "omitted"
   readonly imageInput?: ImageInput
 }
@@ -645,7 +609,6 @@ export interface ModelRequest {
   readonly model: string
   readonly maxOutputTokens?: number
   readonly tools: ReadonlyArray<ToolDeclaration>
-  readonly deferredTools: ReadonlyArray<ToolDeclaration>
   readonly toolChoice: ToolChoice
   readonly reasoningEffort?: string
   readonly serviceTier?: ServiceTier

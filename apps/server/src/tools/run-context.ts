@@ -309,6 +309,7 @@ export const makeBrowserObservationRegistry = ({
 }
 
 export interface ServerRunContext extends ServerToolRun {
+  readonly omittedSkills?: ReadonlySet<string>
   readonly offerSource?: (toolCallId: string, passages: ReadonlyArray<SourcePassage>) => void
   readonly localTools: () => Promise<ReadonlySet<string>>
   readonly agentTools: AgentToolCatalog["agentTools"]

@@ -424,7 +424,6 @@ describe("in-flight compaction", () => {
             )
           ],
           tools: [],
-          deferredTools: [],
           toolChoice: ToolChoice.AUTO,
           renderInteraction: () => ""
         }

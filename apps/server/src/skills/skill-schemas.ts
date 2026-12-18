@@ -8,12 +8,12 @@ import { SKILL_VERSION, type SkillContent, type SkillVersion } from "@arden-hq/p
 import { Effect, Schema } from "effect"
 import { parseDocument } from "yaml"
 import { skillError, type SkillOperation } from "./errors.js"
+import type { SkillGroup } from "./groups.js"
 import { SKILL_FILE_NAME } from "./names.js"
 
 export const SKILL_FILE: typeof SKILL_FILE_NAME.skill = SKILL_FILE_NAME.skill
 export const DISABLED_FILE: typeof SKILL_FILE_NAME.disabled = SKILL_FILE_NAME.disabled
 export const MAX_SKILL_BYTES = 512 * 1024
-export const MAX_CATALOG_CHARS = 32_000
 const MAX_RESOURCE_FILES = 128
 const MAX_RESOURCE_BYTES = 2 * 1024 * 1024
 const MAX_RESOURCES_BYTES = 10 * 1024 * 1024
@@ -71,6 +71,7 @@ export interface SkillRecord {
     readonly version: SkillVersion
     readonly enabled: boolean
   }
+  readonly group: SkillGroup
   readonly content: string
   readonly directory: string
   readonly identity: string

@@ -35,8 +35,6 @@ const toolsetOf = (
   execute: Toolset["execute"]
 ): Toolset => ({
   entries: () => metas.map((meta) => ({ description: meta.name, parameters: {}, meta })),
-  loadedNames: () => new Set(),
-  load: () => undefined,
   execute
 })
 
