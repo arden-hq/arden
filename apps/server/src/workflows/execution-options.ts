@@ -14,7 +14,6 @@ import {
 import type { ScriptOptions } from "./runtime/script-runtime.js"
 import { scriptSegmentPrefix } from "./runtime/script-durable.js"
 import {
-  journaledDecisions,
   makeDeciderLedger,
   type DeciderLedger,
   type ScriptDecision
@@ -34,7 +33,6 @@ export interface CommonScriptExecutionInput {
   readonly preparedCode?: string | undefined
   readonly args: Readonly<Record<string, Schema.Json>>
   readonly parentToolCallId: string
-  readonly callIdPrefix?: string | undefined
   readonly signal: AbortSignal
   readonly maxAgents: number
   readonly executionProfileHash: string
@@ -77,16 +75,6 @@ export interface BuiltScriptExecution {
   readonly decider: DeciderLedger
 }
 
-const mergeDecisions = (
-  legacy: ReadonlyArray<ScriptDecision>,
-  stored: ReadonlyArray<ScriptDecision>
-): ReadonlyArray<ScriptDecision> => {
-  const merged = new Map<string, Schema.Json>()
-  for (const decision of legacy) merged.set(decision.key, decision.value)
-  for (const decision of stored) merged.set(decision.key, decision.value)
-  return [...merged.entries()].map(([key, value]) => ({ key, value }))
-}
-
 export const buildScriptExecution = async (
   input: CommonScriptExecutionInput
 ): Promise<BuiltScriptExecution> => {
@@ -125,19 +113,12 @@ export const buildScriptExecution = async (
     decisionDurability !== undefined && sessionId !== undefined
       ? { ref: input.scriptRef, sessionId, origin: input.origin, segment }
       : undefined
-  const [priorExecutions, persistedDecisions] = await Promise.all([
-    input.journal === undefined
-      ? Promise.resolve([])
-      : Effect.runPromise(input.journal.executions(input.origin), { signal: input.signal }).catch(
-          () => []
-        ),
+  const settled =
     decisionOwner === undefined || decisionDurability === undefined
-      ? Promise.resolve([])
-      : Effect.runPromise(decisionDurability.decisions(decisionOwner), {
+      ? []
+      : await Effect.runPromise(decisionDurability.decisions(decisionOwner), {
           signal: input.signal
         })
-  ])
-  const settled = mergeDecisions(journaledDecisions(priorExecutions), persistedDecisions)
   const persistDecision =
     decisionOwner === undefined || decisionDurability === undefined
       ? undefined
@@ -152,15 +133,13 @@ export const buildScriptExecution = async (
           )
         }
   const decider = makeDeciderLedger({
-    ...(input.callIdPrefix === undefined ? {} : { namespace: input.callIdPrefix }),
     settled,
     ...(rootBudget === undefined ? {} : { budget: rootBudget.decider }),
     ...(persistDecision === undefined ? {} : { onPersist: persistDecision })
   })
 
   const savedStore = input.capabilities.allowSavedScripts ? input.savedScripts : undefined
-  const subCallPrefix =
-    input.callIdPrefix ?? (segment === 0 ? undefined : scriptSegmentPrefix(segment))
+  const subCallPrefix = segment === 0 ? undefined : scriptSegmentPrefix(segment)
   const stateLedger =
     savedStore === undefined
       ? undefined
@@ -188,7 +167,6 @@ export const buildScriptExecution = async (
     ...(input.preparedCode === undefined ? {} : { preparedCode: input.preparedCode }),
     args: input.args,
     parentToolCallId: input.parentToolCallId,
-    ...(input.callIdPrefix === undefined ? {} : { callIdPrefix: input.callIdPrefix }),
     signal: input.signal,
     maxAgents: input.maxAgents,
     sharedLaunchBudget,
@@ -203,7 +181,6 @@ export const buildScriptExecution = async (
     ...(input.concurrencyGroup === undefined ? {} : { concurrencyGroup: input.concurrencyGroup }),
     ...(input.rlm === undefined ? {} : { rlm: input.rlm }),
     decider,
-    omitDecisionSnapshots: persistDecision !== undefined,
     ...(input.durable === undefined ? {} : { durable: input.durable }),
     tool: input.makeTool(topAllowed, topOwnerLabel),
     agent: guardAgentCaller(topAllowed, topOwnerLabel, input.agent),

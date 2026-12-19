@@ -82,7 +82,7 @@ import {
   type ScriptDurableHost
 } from "./script-durable.js"
 
-const DEFAULT_MAX_AGENTS = 100
+export const DEFAULT_MAX_AGENTS = 100
 const MAX_TOOL_CALLS = 1_000
 const MAX_CONTROL_CALLS = 20_000
 const MAX_TOOL_CONCURRENCY = 4
@@ -117,7 +117,6 @@ export interface ScriptOptions {
   readonly maxTotalCpuMs?: number
   readonly maxToolCalls?: number
   readonly maxOutputBytes?: number
-  readonly omitDecisionSnapshots?: boolean | undefined
   readonly agent: (
     request: ScriptAgentRequest,
     observer: ScriptAgentObserver
@@ -271,7 +270,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       phases: [...progressPhases],
       agents: [...progressAgents.values()],
       tools,
-      decisions: options.omitDecisionSnapshots === true ? [] : deciderLedger.decisions(),
+      decisions: [],
       decisionCount: deciderLedger.count()
     })
   }

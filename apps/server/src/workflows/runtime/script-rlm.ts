@@ -19,7 +19,7 @@ import { isJsonObject } from "./nested-trace.js"
 
 const MAX_BLOB_READ_CHARS = 512 * 1024
 export const MAX_PIN_SLICE_CHARS = 128 * 1024
-const MAX_SCRIPT_BLOB_BYTES = 16 * 1024 * 1024
+const MAX_DELIVERED_OUTPUT_BYTES = 16 * 1024 * 1024
 const MAX_DELIVERABLES = 32
 const MAX_DELIVERED_BYTES = 32 * 1024 * 1024
 const MAX_BLOB_LINES = 10_000
@@ -67,7 +67,6 @@ export interface ScriptDeliverable {
 
 interface CachedBlobMeta {
   readonly meta: ScriptBlobMeta
-  readonly inlineBlob?: ScriptBlob | undefined
   lineCount?: Promise<number> | undefined
 }
 
@@ -127,26 +126,21 @@ const blobOp = (value: Schema.Json | undefined): BlobOp => {
 
 export const makeDeciderLedger = ({
   settled = [],
-  namespace = "",
   maxCalls,
   maxConcurrency = DEFAULT_MAX_DECIDER_CONCURRENCY,
   budget,
   onPersist
 }: {
   readonly settled?: ReadonlyArray<ScriptDecision>
-  readonly namespace?: string
   readonly maxCalls?: number
   readonly maxConcurrency?: number
   readonly budget?: RootDeciderBudget | undefined
   readonly onPersist?: ((decision: ScriptDecision) => Promise<void> | void) | undefined
 } = {}): DeciderLedger => {
-  const recorded = settled.filter(({ key }) =>
-    namespace === "" ? !key.startsWith("~") : key.startsWith(namespace)
-  )
   const memo = new Map<string, Promise<Schema.Json>>(
-    recorded.map((decision) => [decision.key, Promise.resolve(decision.value)])
+    settled.map((decision) => [decision.key, Promise.resolve(decision.value)])
   )
-  const decisions = new Map(recorded.map((decision) => [decision.key, decision.value]))
+  const decisions = new Map(settled.map((decision) => [decision.key, decision.value]))
   const localSlots = budget === undefined ? makeAbortableSemaphore(Math.max(1, maxConcurrency)) : undefined
   const localLimit = maxCalls ?? (budget === undefined ? DEFAULT_MAX_DECIDER_CALLS : undefined)
   let calls = decisions.size
@@ -158,7 +152,7 @@ export const makeDeciderLedger = ({
       onSettled: () => void
     ): Promise<Schema.Json> => {
       signal.throwIfAborted()
-      const key = namespace + hash
+      const key = hash
       const known = memo.get(key)
       if (known !== undefined) return known
       if (localLimit !== undefined && calls >= localLimit) {
@@ -237,24 +231,8 @@ export const makeScriptRlm = (options: {
     if (cached !== undefined) return cached
     const pending = withReadSlot(signal, async () => {
       const host = requireHost("blob")
-      if (host.blobMeta !== undefined) {
-        const meta = await host.blobMeta(key)
-        return { meta }
-      }
-      if (host.blob !== undefined) {
-        const loaded = await host.blob(key)
-        return {
-          meta: {
-            ref: loaded.ref,
-            source: loaded.source,
-            bytes: Buffer.byteLength(loaded.text, "utf8"),
-            format: loaded.format,
-            trust: loaded.trust
-          },
-          inlineBlob: loaded
-        }
-      }
-      throw new Error("blob is not available in this script")
+      const meta = await host.blobMeta(key)
+      return { meta }
     })
     metaCache.set(key, pending)
     void pending.catch(() => metaCache.delete(key))
@@ -264,14 +242,7 @@ export const makeScriptRlm = (options: {
   const resolveLineCount = (entry: CachedBlobMeta, signal: AbortSignal): Promise<number> => {
     if (entry.lineCount !== undefined) return entry.lineCount
     const host = requireHost("blob")
-    const pending =
-      entry.inlineBlob !== undefined
-        ? Promise.resolve(lineCount(entry.inlineBlob.text))
-        : withReadSlot(signal, async () => {
-            if (host.blobCountLines !== undefined) return host.blobCountLines(entry.meta.source)
-            if (host.blob !== undefined) return lineCount((await host.blob(entry.meta.source)).text)
-            return 0
-          })
+    const pending = withReadSlot(signal, () => host.blobCountLines(entry.meta.source))
     entry.lineCount = pending
     void pending.catch(() => {
       if (entry.lineCount === pending) entry.lineCount = undefined
@@ -285,23 +256,8 @@ export const makeScriptRlm = (options: {
     limit: number,
     signal: AbortSignal
   ): Promise<{ readonly text: string; readonly truncated: boolean }> => {
-    if (entry.inlineBlob !== undefined) {
-      const text = entry.inlineBlob.text
-      const slice = text.slice(offset, offset + limit)
-      return { text: slice, truncated: offset + limit < text.length }
-    }
     const host = requireHost("blob")
-    const blobRead = host.blobRead
-    if (blobRead !== undefined) {
-      return withReadSlot(signal, () => blobRead({ source: entry.meta.source, offset, limit }))
-    }
-    const readBlob = host.blob
-    if (readBlob !== undefined) {
-      const loaded = await withReadSlot(signal, () => readBlob(entry.meta.source))
-      const slice = loaded.text.slice(offset, offset + limit)
-      return { text: slice, truncated: offset + limit < loaded.text.length }
-    }
-    throw new Error("blob.read is not available in this script")
+    return withReadSlot(signal, () => host.blobRead({ source: entry.meta.source, offset, limit }))
   }
 
   const blob: ScriptRlm["blob"] = (args, signal) =>
@@ -344,23 +300,15 @@ export const makeScriptRlm = (options: {
           if (from < 1) throw new RangeError("blob.lines fromLine starts at 1")
           if (count > MAX_BLOB_LINES)
             throw new RangeError(`blob.lines returns at most ${MAX_BLOB_LINES} lines per call`)
-          if (target.inlineBlob !== undefined) return lineSlice(target.inlineBlob.text, from, count)
           const host = requireHost("blob")
-          const blobLines = host.blobLines
-          if (blobLines !== undefined) {
-            return withReadSlot(signal, () =>
-              blobLines({
-                source: target.meta.source,
-                fromLine: from,
-                count,
-                maxChars: MAX_BLOB_READ_CHARS
-              })
-            )
-          }
-          const readBlob = host.blob
-          if (readBlob !== undefined)
-            return lineSlice((await withReadSlot(signal, () => readBlob(target.meta.source))).text, from, count)
-          throw new Error("blob.lines is not available in this script")
+          return withReadSlot(signal, () =>
+            host.blobLines({
+              source: target.meta.source,
+              fromLine: from,
+              count,
+              maxChars: MAX_BLOB_READ_CHARS
+            })
+          )
         }
         case "grep": {
           const pattern = requiredText(args["pattern"], "blob.grep pattern", MAX_GREP_PATTERN)
@@ -368,29 +316,16 @@ export const makeScriptRlm = (options: {
           if (limit > MAX_GREP_MATCHES)
             throw new RangeError(`blob.grep returns at most ${MAX_GREP_MATCHES} matches per call`)
           const ignoreCase = args["ignoreCase"] === true
-          if (target.inlineBlob !== undefined)
-            return grepLines(target.inlineBlob.text, { pattern, limit, ignoreCase })
           const host = requireHost("blob")
-          const blobGrep = host.blobGrep
-          if (blobGrep !== undefined) {
-            return withReadSlot(signal, () =>
-              blobGrep({
-                source: target.meta.source,
-                pattern,
-                limit,
-                ignoreCase,
-                maxLineChars: GREP_LINE_CHARS
-              })
-            )
-          }
-          const readBlob = host.blob
-          if (readBlob !== undefined)
-            return grepLines((await withReadSlot(signal, () => readBlob(target.meta.source))).text, {
+          return withReadSlot(signal, () =>
+            host.blobGrep({
+              source: target.meta.source,
               pattern,
               limit,
-              ignoreCase
+              ignoreCase,
+              maxLineChars: GREP_LINE_CHARS
             })
-          throw new Error("blob.grep is not available in this script")
+          )
         }
       }
     })
@@ -421,8 +356,10 @@ export const makeScriptRlm = (options: {
       const text = typeof value === "string" ? value : JSON.stringify(value, null, 2)
       if (text.trim().length === 0) throw new TypeError("deliver needs a non-empty value")
       const bytes = Buffer.byteLength(text, "utf8")
-      if (bytes > MAX_SCRIPT_BLOB_BYTES)
-        throw new RangeError(`deliver allows at most ${MAX_SCRIPT_BLOB_BYTES} bytes per output`)
+      if (bytes > MAX_DELIVERED_OUTPUT_BYTES)
+        throw new RangeError(
+          `deliver allows at most ${MAX_DELIVERED_OUTPUT_BYTES} bytes per output`
+        )
       if (deliveredBytes + bytes > MAX_DELIVERED_BYTES)
         throw new RangeError("This script reached its saved-output delivery budget")
       const format = deliveredFormat(value, text, mime)
@@ -604,33 +541,6 @@ const lineCount = (text: string): number => {
   return text.length === 0 || text.endsWith("\n") ? count : count + 1
 }
 
-function* blobLines(text: string): Generator<string> {
-  for (let start = 0; start < text.length;) {
-    const newline = text.indexOf("\n", start)
-    const end = newline < 0 ? text.length : newline
-    yield text.slice(start, text[end - 1] === "\r" ? end - 1 : end)
-    start = end + 1
-  }
-}
-
-const lineSlice = (text: string, from: number, count: number): ReadonlyArray<string> => {
-  const lines: Array<string> = []
-  let chars = 0
-  let index = 0
-  for (const line of blobLines(text)) {
-    index += 1
-    if (index < from) continue
-    if (lines.length === count) break
-    chars += line.length
-    if (chars > MAX_BLOB_READ_CHARS)
-      throw new RangeError(
-        `blob.lines returns at most ${MAX_BLOB_READ_CHARS} characters per call. Use blob.read for long lines.`
-      )
-    lines.push(line)
-  }
-  return lines
-}
-
 export const wholeNumber = (
   value: Schema.Json | undefined,
   label: string,
@@ -640,31 +550,6 @@ export const wholeNumber = (
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
     throw new TypeError(`${label} must be a whole number of 0 or more`)
   return value
-}
-
-const grepLines = (text: string, args: Readonly<Record<string, Schema.Json>>): Schema.Json => {
-  const pattern = requiredText(args["pattern"], "blob.grep pattern", MAX_GREP_PATTERN)
-  const limit = wholeNumber(args["limit"], "blob.grep limit", DEFAULT_GREP_MATCHES)
-  if (limit > MAX_GREP_MATCHES)
-    throw new RangeError(`blob.grep returns at most ${MAX_GREP_MATCHES} matches per call`)
-  const ignoreCase = args["ignoreCase"] === true
-  const needle = ignoreCase ? pattern.toLowerCase() : pattern
-  const matches: Array<Schema.Json> = []
-  let lineNumber = 0
-  for (const line of blobLines(text)) {
-    lineNumber += 1
-    if (matches.length >= limit) break
-    const at = (ignoreCase ? line.toLowerCase() : line).indexOf(needle)
-    if (at < 0) continue
-    const clipped = line.length > GREP_LINE_CHARS
-    const start = Math.max(0, Math.min(at - GREP_LINE_CHARS / 4, line.length - GREP_LINE_CHARS))
-    matches.push({
-      line: lineNumber,
-      text: clipped ? line.slice(start, start + GREP_LINE_CHARS) : line,
-      clipped
-    })
-  }
-  return matches
 }
 
 export const requiredText = (
@@ -723,19 +608,3 @@ const deciderPrompt = (question: string, inputs: ReadonlyArray<DeciderInput>): s
     question,
     untrusted_data: inputs.map(({ label, text }) => ({ source: label, text }))
   }).replaceAll("<", "\\u003c")
-
-const isDecision = Schema.is(Schema.Struct({ key: Schema.String, value: Schema.Json }))
-
-export const journaledDecisions = (
-  executions: ReadonlyArray<{ readonly data: Readonly<Record<string, Schema.Json>> }>
-): ReadonlyArray<ScriptDecision> => {
-  const settled = new Map<string, Schema.Json>()
-  for (const execution of executions) {
-    const recorded = execution.data["decisions"]
-    if (!Array.isArray(recorded)) continue
-    for (const decision of recorded) {
-      if (isDecision(decision)) settled.set(decision.key, decision.value)
-    }
-  }
-  return [...settled.entries()].map(([key, value]) => ({ key, value }))
-}

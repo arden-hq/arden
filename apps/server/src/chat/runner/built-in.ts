@@ -326,7 +326,7 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
         localTime:
           clockFile === undefined
             ? renderLocalTimeContext
-            : () => renderLocalTimeContext({ now: promptClock(clockFile) }),
+            : () => renderLocalTimeContext({ now: promptClock(clockFile), includeSeconds: true }),
         todoReminder: ({ sessionId, signal }) =>
           runEffect(
             todos.get(sessionId).pipe(

@@ -25,6 +25,7 @@ import { activeRunStatusList } from "./status-sets.js"
 import { appendSessionTurn, currentSessionTurnId, makeOwnerWordsIn } from "./turns.js"
 import { decodeJson, decodeWith, encodeJson } from "./json.js"
 import {
+  lastTurnTrigger,
   messageAuthor,
   type StoredMessageEnvelope,
   StoredMessageEnvelopeSchema,
@@ -468,7 +469,12 @@ export const makeContextCompactionStore = ({
             yield* writeContextVmProjection(sql, valid.sessionId, projection, handoffTurnId)
             const { kept, reanchored } = restoreCollapseAnchors(projection.messages, tail)
             yield* writeContextVmAnchors(sql, valid.sessionId, reanchored)
-            const handoffEnvelope = { ...valid.handoff.envelope, turn_id: handoffTurnId }
+            const carriedTrigger = lastTurnTrigger(current)
+            const handoffEnvelope = {
+              ...valid.handoff.envelope,
+              turn_id: handoffTurnId,
+              ...(carriedTrigger === undefined ? {} : { arden_turn_trigger: carriedTrigger })
+            }
             const messageJson = yield* encodeJson(
               StoredMessageEnvelopeSchema,
               handoffEnvelope

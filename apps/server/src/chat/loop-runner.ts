@@ -72,11 +72,10 @@ import {
   type LoopChatRunnerOptions
 } from "./loop-runner-options.js"
 import { makeModelRequestMeter, responseUsage } from "./model-request-meter.js"
-import { isSystemEpochRecord, makeSystemEpoch } from "./system-epoch.js"
+import { makeSystemEpoch } from "./system-epoch.js"
 import { modelToolEntries } from "../tools/tool-catalog.js"
 import {
   makeContextVmStep,
-  makeEpochSignal,
   nonSystemMessageIds,
   projectContextVmMessages,
   withStableSystemPrefix
@@ -257,9 +256,7 @@ export const makeCompactionStep = (
           typeof systemPrompt === "function"
             ? [
                 { role: ROLE.system, content: await systemPrompt() },
-                ...replacement.filter(
-                  (message) => message.role !== ROLE.system && !isSystemEpochRecord(message)
-                )
+                ...replacement.filter((message) => message.role !== ROLE.system)
               ]
             : withStableSystemPrefix(context.messages, replacement)
         return {
@@ -721,7 +718,6 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
     const compactionLifetime = new AbortController()
     const compactionSignal = AbortSignal.any([input.signal, compactionLifetime.signal])
     const contextVm = config.contextVm
-    const vmEpoch = makeEpochSignal()
     let persistedIds: ReadonlyArray<string> = nonSystemMessageIds(input.messages)
     const checkpointHistory = async (
       messages: ReadonlyArray<ChatMessage>,
@@ -733,7 +729,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
     const vmStep = (overflowOnly: boolean) =>
       contextVm === undefined
         ? []
-        : [makeContextVmStep({ port: contextVm, input, epoch: vmEpoch, cacheTtlMs: CACHE_TTL_MS[cacheTtl ?? CACHE_TTL.short], persistedIds: () => persistedIds, onMaterialized: (ids) => { persistedIds = ids }, ...(overflowOnly ? { overflowOnly: true } : {}) })]
+        : [makeContextVmStep({ port: contextVm, input, cacheTtlMs: CACHE_TTL_MS[cacheTtl ?? CACHE_TTL.short], persistedIds: () => persistedIds, onMaterialized: (ids) => { persistedIds = ids }, ...(overflowOnly ? { overflowOnly: true } : {}) })]
     const localTime = config.localTime
     const todoReminder = config.todoReminder
     const ownerWords = config.ownerWords
@@ -782,7 +778,6 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
                   input,
                   epoch?.refreshPrompt ?? systemPrompt,
                   (replacement) => {
-                    vmEpoch.mark()
                     persistedIds = nonSystemMessageIds(replacement)
                   }
                 )

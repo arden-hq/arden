@@ -31,7 +31,8 @@ import {
   taskDirectionReview,
   type TaskDirectionReceipt
 } from "../persistence/work/task-direction.js"
-import { TaskDoneDossiers } from "../persistence/work/task-done.js"
+import { TASK_WRITE_PROOF } from "../persistence/work/completion-write.js"
+import { TASK_DONE_RECEIPT, TaskDoneDossiers, type TaskDoneReceipt } from "../persistence/work/task-done.js"
 import { TASK_DONE_VERDICT, TaskDoneCritic } from "../critic/task-done.js"
 import { KeyedTaskDraftSchema } from "../persistence/work/task-input.js"
 import {
@@ -492,6 +493,36 @@ export const taskWriteMetadata = (displayName: string, preview: string): ServerT
     destructive: false
   })
 
+const verifyCitedReceipts = (cited: ReadonlyArray<TaskDoneReceipt>): void => {
+  for (const receipt of cited) {
+    if (receipt.kind === TASK_DONE_RECEIPT.missing) {
+      throw toolFault(
+        `Completion evidence could not be found (${receipt.cited}). Cite a confirmed write or saved file in this Run.`,
+        "Missing evidence"
+      )
+    }
+    if (receipt.kind !== TASK_DONE_RECEIPT.call) continue
+    if (!receipt.wrote) {
+      throw toolFault(
+        "Completion evidence must identify a confirmed write in this Run. A read or unfinished call does not prove delivery.",
+        "Not a write"
+      )
+    }
+    if (receipt.proof === TASK_WRITE_PROOF.unchanged) {
+      throw toolFault(
+        "That call changed nothing: it found its target already in that state, which is read evidence, not a write. Record it with task_criterion_met, or cite the write that made the change.",
+        "Not a write"
+      )
+    }
+    if (receipt.proof === TASK_WRITE_PROOF.unproven) {
+      throw toolFault(
+        "That write failed or its outcome is unconfirmed. Preserve the draft with task_save_result; keep the Task open if the requested publication is still missing.",
+        "Unproven write"
+      )
+    }
+  }
+}
+
 const checkTaskDone = async (
   services: TaskToolServices,
   task: TaskRecord,
@@ -507,6 +538,7 @@ const checkTaskDone = async (
     ctx.signal
   )
   if (dossier === undefined) throw taskDirectionReview()
+  verifyCitedReceipts(dossier.cited)
   if (dossier.criteria.length === 0) return dossier.direction
   const critic = services.doneCritic
   const verdict =
@@ -515,7 +547,15 @@ const checkTaskDone = async (
       : await runEffect(
           critic
             .review({ dossier, result, sessionId: ctx.run.sessionId, signal: ctx.signal })
-            .pipe(Effect.timeout("20 seconds")),
+            .pipe(
+              Effect.timeout("20 seconds"),
+              Effect.tapError((cause) =>
+                Effect.logWarning("Task completion critic failed", {
+                  itemId: task.item_id,
+                  cause
+                })
+              )
+            ),
           ctx.signal
         ).catch((cause: unknown) => {
           if (ctx.signal.aborted) throw cause

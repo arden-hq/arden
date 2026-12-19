@@ -6,7 +6,6 @@ import {
 } from "@arden-hq/loop"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { randomUUID } from "node:crypto"
-import { Option, Schema } from "effect"
 import { currentIso } from "../runtime/clock.js"
 import type { ChatRunnerInput } from "./runner-contract.js"
 
@@ -15,23 +14,24 @@ const SYSTEM_UPDATE_SOURCE = "system_update"
 const UPDATE_HEADER =
   "Arden's system instructions changed since this conversation started. A section here replaces the system section of the same name; everything else still applies."
 
-const SystemInputsSchema = Schema.Struct({
-  tools: Schema.Array(Schema.String),
-  interactive: Schema.Boolean
-})
-export type SystemInputs = typeof SystemInputsSchema.Type
+export interface SystemInputs {
+  readonly tools: ReadonlyArray<string>
+  readonly interactive: boolean
+}
 
 type SystemRenderer = (
   tools: ReadonlySet<string>,
   interactive: boolean
 ) => string | PromiseLike<string>
 
-const decodeInputs = Schema.decodeUnknownOption(SystemInputsSchema)
+const isSystemEpochMarker = (message: ChatMessage): boolean =>
+  message.role === ROLE.developer && message.arden_context_source === SYSTEM_EPOCH_SOURCE
 
-export const isSystemEpochRecord = (message: ChatMessage): boolean =>
-  message.role === ROLE.developer &&
-  (message.arden_context_source === SYSTEM_EPOCH_SOURCE ||
-    message.arden_context_source === SYSTEM_UPDATE_SOURCE)
+const isSystemUpdateMarker = (message: ChatMessage): boolean =>
+  message.role === ROLE.developer && message.arden_context_source === SYSTEM_UPDATE_SOURCE
+
+const isSystemEpochRecord = (message: ChatMessage): boolean =>
+  isSystemEpochMarker(message) || isSystemUpdateMarker(message)
 
 export const makeSystemEpoch = ({
   render,
@@ -50,12 +50,10 @@ export const makeSystemEpoch = ({
   const initial = epochState(input.messages)
   const renderWith = (inputs: SystemInputs) => render(new Set(inputs.tools), inputs.interactive)
   let rendered: Promise<string> | undefined
+  let repin = false
   const currentPrompt = (): Promise<string> => (rendered ??= Promise.resolve(renderWith(current)))
-  const snapshot = async (record: ChatMessage | undefined): Promise<string> => {
-    if (typeof record?.arden_system_prompt === "string") return record.arden_system_prompt
-    const inputs = Option.getOrUndefined(decodeInputs(record?.arden_system_inputs))
-    return inputs === undefined ? currentPrompt() : renderWith(inputs)
-  }
+  const snapshot = async (record: ChatMessage | undefined): Promise<string> =>
+    typeof record?.arden_system_prompt === "string" ? record.arden_system_prompt : currentPrompt()
   const record = (
     source: typeof SYSTEM_EPOCH_SOURCE | typeof SYSTEM_UPDATE_SOURCE,
     content: string,
@@ -71,15 +69,20 @@ export const makeSystemEpoch = ({
   })
   return {
     systemPrompt: () => snapshot(initial.pinned),
-    refreshPrompt: () => (rendered = Promise.resolve(renderWith(current))),
+    refreshPrompt: () => {
+      repin = true
+      return (rendered = Promise.resolve(renderWith(current)))
+    },
     step: async (context) => {
       const state = epochState(context.messages)
       const currentText = await currentPrompt()
-      if (state.pinned === undefined)
+      if (repin || state.pinned === undefined) {
+        repin = false
         return {
           kind: CANONICAL_HISTORY_RESULT.append,
           messages: [record(SYSTEM_EPOCH_SOURCE, "", currentText)]
         }
+      }
       const before = await snapshot(state.presented ?? state.pinned)
       if (before === currentText) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
       const changes = sectionChanges(before, currentText)
@@ -89,13 +92,25 @@ export const makeSystemEpoch = ({
         messages: [record(SYSTEM_UPDATE_SOURCE, `${UPDATE_HEADER}\n\n${content}`, currentText)]
       }
     },
-    projection: (request) => ({
-      ...request,
-      messages: request.messages.filter(
-        (message) =>
-          !(message.role === ROLE.developer && message.arden_context_source === SYSTEM_EPOCH_SOURCE)
-      )
-    })
+    projection: (request) => {
+      const handoff = request.messages.findLastIndex((message) => message.role === ROLE.handoff)
+      let latestEpoch = -1
+      for (let index = request.messages.length - 1; index > handoff; index -= 1) {
+        const message = request.messages[index]
+        if (message !== undefined && isSystemEpochMarker(message)) {
+          latestEpoch = index
+          break
+        }
+      }
+      return {
+        ...request,
+        messages: request.messages.filter((message, index) => {
+          if (isSystemEpochMarker(message)) return false
+          if (latestEpoch >= 0 && index < latestEpoch && isSystemUpdateMarker(message)) return false
+          return true
+        })
+      }
+    }
   }
 }
 
@@ -105,10 +120,7 @@ const epochState = (
   const window = messages.slice(
     messages.findLastIndex((message) => message.role === ROLE.handoff) + 1
   )
-  const epoch = window.findLastIndex(
-    (message) =>
-      message.role === ROLE.developer && message.arden_context_source === SYSTEM_EPOCH_SOURCE
-  )
+  const epoch = window.findLastIndex(isSystemEpochMarker)
   if (epoch < 0) return { pinned: undefined, presented: undefined }
   return {
     pinned: window[epoch],

@@ -63,6 +63,72 @@ export type StoredMessageEnvelope = (typeof StoredMessageEnvelopeSchema)["Type"]
 
 export const isPostMessage = (message: StoredMessageEnvelope): boolean => message.post !== undefined
 
+const TurnTriggerSchema = S.Struct({
+  role: S.Literals([ROLE.user, ROLE.interaction] as const),
+  sent_from: Opt(S.String)
+})
+export type TurnTrigger = (typeof TurnTriggerSchema)["Type"]
+
+const decodeTurnTrigger = S.decodeUnknownOption(TurnTriggerSchema)
+
+export const lastTurnTrigger = (
+  messages: ReadonlyArray<Readonly<Record<string, unknown>>>
+): TurnTrigger | undefined => {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (message === undefined) continue
+    if (message.role === ROLE.user || message.role === ROLE.interaction) {
+      return typeof message["sent_from"] === "string"
+        ? { role: message.role, sent_from: message["sent_from"] }
+        : { role: message.role }
+    }
+    if (message.role === ROLE.handoff) {
+      const carried = Option.getOrUndefined(decodeTurnTrigger(message["arden_turn_trigger"]))
+      if (carried !== undefined) return carried
+    }
+  }
+  return undefined
+}
+
+const ManagedInputSchema = S.Struct({
+  preview: S.String
+})
+const decodeManagedInput = S.decodeUnknownOption(ManagedInputSchema)
+
+export const projectedManagedInputContent = (
+  message: Readonly<Record<string, unknown>>,
+  prependWhenMissingText = false
+): unknown => {
+  const managed = Option.getOrUndefined(decodeManagedInput(message["managed_input"]))
+  const content = message["content"]
+  if (managed === undefined) return content
+  if (typeof content === "string") return managed.preview
+  if (!Array.isArray(content)) return content
+  let replaced = false
+  const next = content.map((block) => {
+    if (
+      !replaced &&
+      isRecord(block) &&
+      block["type"] === "text" &&
+      typeof block["text"] === "string"
+    ) {
+      replaced = true
+      return { ...block, text: managed.preview }
+    }
+    return block
+  })
+  return replaced || !prependWhenMissingText
+    ? next
+    : [{ type: "text", text: managed.preview }, ...next]
+}
+
+export const projectManagedInput = (message: StoredMessageEnvelope): StoredMessageEnvelope => {
+  const content = projectedManagedInputContent(message, true)
+  return content === message.content
+    ? message
+    : { ...message, content: content as StoredMessageEnvelope["content"] }
+}
+
 export const MESSAGE_AUTHOR = {
   owner: "owner",
   answer: "answer",

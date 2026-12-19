@@ -29,7 +29,7 @@ import {
   type ScriptOutcome,
   type ScriptProgress
 } from "../workflows/runtime/script-outcome.js"
-import { executeScript } from "../workflows/runtime/script-runtime.js"
+import { DEFAULT_MAX_AGENTS, executeScript } from "../workflows/runtime/script-runtime.js"
 import { type SessionScratchStore } from "../workflows/runtime/session-scratch.js"
 import {
   flushStateLedgerOnOutcome,
@@ -139,17 +139,15 @@ const startScript = async (
   ctx: ToolContext<ServerRunContext>,
   adopted: AdoptedScript,
   progress: ScriptProgressSnapshot,
+  originSessionRef: string | undefined,
   savedScriptRef?: string
 ): Promise<ScriptRecord> => {
-  const session = await runEffect(services.sessions.loadHistoryHeader(ctx.run.sessionId)).catch(
-    () => null
-  )
-  if (session === null)
+  if (originSessionRef === undefined)
     throw toolFault("The script's chat could not be resolved", "Script unavailable")
   const record = await runEffect(
     services.store.create({
       ref: scriptReference({ originRunId: ctx.run.runId, originToolCallId: ctx.toolCallId }),
-      originSessionRef: session.publicRef,
+      originSessionRef,
       originRunId: ctx.run.runId,
       originToolCallId: ctx.toolCallId,
       profileHash: ctx.run.scriptHost.executionProfile.hash,
@@ -338,7 +336,7 @@ export const executeCodeMode = async (
     }
 
   const topSavedStore = services.savedScripts
-  const maxAgents = input.max_agents ?? 100
+  const maxAgents = input.max_agents ?? DEFAULT_MAX_AGENTS
   const agentCaller = makeAgentCaller()
   const journalDefinition =
     services.journal === undefined
@@ -450,7 +448,7 @@ export const executeCodeMode = async (
       leaveBudget?.()
     })
 
-  if (options.lifecycle === "caller") {
+  if (options.lifecycle === "caller" || tabOnly) {
     try {
       return inlineResult(await outcome)
     } catch (cause) {
@@ -498,7 +496,14 @@ export const executeCodeMode = async (
       : `${loadedTopScript.slug}@v${loadedTopScript.version}`
   let record: ScriptRecord
   try {
-    record = await startScript(services, ctx, adopted, { ...reported, logs: [] }, pinnedScriptRef)
+    record = await startScript(
+      services,
+      ctx,
+      adopted,
+      { ...reported, logs: [] },
+      header?.publicRef,
+      pinnedScriptRef
+    )
   } catch (cause) {
     script.abort(cause)
     await outcome.catch(() => undefined)

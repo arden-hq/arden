@@ -14,7 +14,6 @@ import {
   BLOB_TRUST,
   DECIDER_ROLE,
   codeModeCapabilitiesFor,
-  type CodeModeCapabilities,
   type ScriptBlobMeta,
   type ScriptRlmHost
 } from "../workflows/runtime/contract.js"
@@ -37,16 +36,15 @@ export const makeScriptRlmHost = ({
   outputs,
   structured,
   context,
-  readOnly = false,
-  capabilities = codeModeCapabilitiesFor({ readOnly })
+  readOnly = false
 }: {
   readonly run: Pick<ServerToolRun, "sessionId" | "modelUsage">
   readonly outputs: RlmOutputs
   readonly structured: StructuredCompletion["Service"]
   readonly context: ScriptContextDeps
   readonly readOnly?: boolean
-  readonly capabilities?: CodeModeCapabilities
 }): ScriptRlmHost => {
+  const capabilities = codeModeCapabilitiesFor({ readOnly })
   const resolveOwned = async (ref: string): Promise<string> => {
     const source =
       readManagedShortRef(ref) === undefined

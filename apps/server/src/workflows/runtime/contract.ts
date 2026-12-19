@@ -142,21 +142,20 @@ export interface ScriptContextHost {
 
 export interface ScriptRlmHost {
   readonly context: ScriptContextHost
-  readonly blob?: (ref: string) => Promise<ScriptBlob>
-  readonly blobMeta?: (ref: string) => Promise<ScriptBlobMeta>
-  readonly blobCountLines?: (source: string) => Promise<number>
-  readonly blobRead?: (input: {
+  readonly blobMeta: (ref: string) => Promise<ScriptBlobMeta>
+  readonly blobCountLines: (source: string) => Promise<number>
+  readonly blobRead: (input: {
     readonly source: string
     readonly offset: number
     readonly limit: number
   }) => Promise<{ readonly text: string; readonly truncated: boolean }>
-  readonly blobLines?: (input: {
+  readonly blobLines: (input: {
     readonly source: string
     readonly fromLine: number
     readonly count: number
     readonly maxChars: number
   }) => Promise<ReadonlyArray<string>>
-  readonly blobGrep?: (input: {
+  readonly blobGrep: (input: {
     readonly source: string
     readonly pattern: string
     readonly limit: number

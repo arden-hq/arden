@@ -36,7 +36,7 @@ import {
   type ScriptHost
 } from "./runtime/contract.js"
 import { AGENT_REUSE, NESTED_RETRY } from "../persistence/sqlite/script-store.js"
-import { executeScript, type ScriptOptions } from "./runtime/script-runtime.js"
+import { DEFAULT_MAX_AGENTS, executeScript, type ScriptOptions } from "./runtime/script-runtime.js"
 import { buildScriptExecution, codeModeCapabilitiesFor } from "./execution-options.js"
 import type { RootRunBudget } from "./root-budget.js"
 import type { SessionScratchStore } from "./runtime/session-scratch.js"
@@ -414,7 +414,7 @@ export const executeScriptAttempt = async (
         loadedSaved = await loadSavedScriptDetail(savedStore, refToLoad, local.signal, spaceScope)
       }
       const scriptRef = scriptReference(origin)
-      const maxAgents = options.definition?.maxAgents ?? 0
+      const maxAgents = options.definition?.maxAgents ?? DEFAULT_MAX_AGENTS
       const durableRecord =
         options.durable === undefined ||
         options.sessionId === undefined ||

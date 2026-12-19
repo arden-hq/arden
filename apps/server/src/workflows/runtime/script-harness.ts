@@ -184,7 +184,6 @@ export const buildScript = (
       [key, __sdkSpace("arden." + key, value, key === "skills" && value.list === "skill_list" ? __skillsApi : {})]));
     const arden = __guarded("arden", Object.freeze(__sdkTree));
     const agent = async (prompt, options = {}) => {
-      if (__state.calls >= __limit) throw new Error("script agent-call budget exhausted");
       __state.calls += 1;
       const request = {
         prompt: String(prompt),
