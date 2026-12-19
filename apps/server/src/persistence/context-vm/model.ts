@@ -82,6 +82,7 @@ export interface ContextBlock {
   readonly kind: ContextBlockKind
   readonly approxTokens: number
   readonly pinned: boolean
+  readonly omitted?: boolean
   readonly tombstoned: boolean
   readonly openToolCall: boolean
   readonly preview: string

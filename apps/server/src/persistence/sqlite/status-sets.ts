@@ -57,6 +57,11 @@ export const outToolStatusList = statusList([
   "running",
   "uncertain"
 ] as const satisfies ReadonlyArray<ToolStatus>)
+export const liveOrRetryableWorkflowStatusList = statusList([
+  "running",
+  "failed",
+  "needs_attention"
+] as const)
 export const eligibleBrowserProcedureStatusList = statusList([
   "candidate",
   "accepted"

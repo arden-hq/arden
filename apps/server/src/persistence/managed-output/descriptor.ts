@@ -19,6 +19,10 @@ const ManagedObjectSourceSchema = Schema.Union([
     kind: Schema.Literal("workflow"),
     workflow_ref: Schema.NonEmptyString,
     attempt: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("user_message"),
+    message_id: Schema.NonEmptyString
   })
 ])
 

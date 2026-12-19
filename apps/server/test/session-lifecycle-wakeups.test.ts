@@ -2,7 +2,15 @@ import { AGENT_MODE } from "@arden-hq/protocol/chat"
 import type { ToolCallRequest, ToolResult, Toolset } from "@arden-hq/loop"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { Deferred, Effect, Fiber, Queue, Stream } from "effect"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
 import { describe, expect, it } from "vitest"
+import {
+  makeManagedOutputWriter,
+  managedOutputHandle,
+  type ManagedOutputWriter
+} from "../src/artifacts/managed-output/managed-output.js"
 import { PlanLimitPause, awaitEnded } from "../src/automations/runner.js"
 import type { ModelCatalog } from "../src/models/catalog.js"
 import { AutomationQueue, OBSERVED_RUN } from "../src/persistence/automations/queue.js"
@@ -16,11 +24,14 @@ import {
 } from "../src/persistence/sessions/events.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { TranscriptQueries } from "../src/persistence/transcript/queries.js"
-import { SPAWN_AGENT_TOOL } from "../src/persistence/tools/tool-roles.js"
+import { CODE_MODE_TOOL, SPAWN_AGENT_TOOL } from "../src/persistence/tools/tool-roles.js"
 import { makeWorkflowNodeRunner } from "../src/tools/workflow-node-runner.js"
 import type { ServerTool } from "../src/tools/define.js"
 import type { ServerToolRun } from "../src/chat/runner-contract.js"
-import type { ScriptAgentObserver } from "../src/workflows/runtime/contract.js"
+import type {
+  ScriptAgentDeliverable,
+  ScriptAgentObserver
+} from "../src/workflows/runtime/contract.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 
 const AT = "2026-11-26T10:00:00.000Z"
@@ -76,11 +87,14 @@ const finishTestRun = Effect.fn("SessionLifecycleWakeupsTest.finishRun")(functio
 
 const makeWorkflowHarness = Effect.fn("SessionLifecycleWakeupsTest.workflowHarness")(
   function* (input: {
+    readonly parentSessionId?: string
     readonly childSessionId: string
     readonly childSessionRef: string
     readonly childRunId: string
+    readonly outputs?: ManagedOutputWriter
     readonly onCancel?: (runId: string) => void
     readonly onSharedSpawn?: (request: ToolCallRequest, sources: ReadonlyArray<string>) => void
+    readonly onDeliverables?: (items: ReadonlyArray<ScriptAgentDeliverable>) => void
   }) {
     const runs = yield* RunQueries
     const transcript = yield* TranscriptQueries
@@ -120,6 +134,7 @@ const makeWorkflowHarness = Effect.fn("SessionLifecycleWakeupsTest.workflowHarne
     } as unknown as Toolset
 
     const run = {
+      sessionId: input.parentSessionId ?? "parent-workflow-session",
       runId: "parent-workflow-run",
       executeDetachedTool: async (
         _spec: unknown,
@@ -137,7 +152,10 @@ const makeWorkflowHarness = Effect.fn("SessionLifecycleWakeupsTest.workflowHarne
         launches += 1
         return launches
       },
-      recordChildAttempt: async () => undefined
+      recordChildAttempt: async () => undefined,
+      ...(input.onDeliverables === undefined
+        ? {}
+        : { includeDeliverables: (items) => input.onDeliverables?.(items) })
     }
 
     const nodeRunner = makeWorkflowNodeRunner({
@@ -149,6 +167,7 @@ const makeWorkflowHarness = Effect.fn("SessionLifecycleWakeupsTest.workflowHarne
               return toolset.execute(request)
             }
           }),
+      ...(input.outputs === undefined ? {} : { outputs: input.outputs }),
       tools: [spawnTool],
       toolset: () => toolset,
       scope: new Set([SPAWN_AGENT_TOOL]),
@@ -492,5 +511,118 @@ describe("SessionLifecycleEvents run-wait wakeups", () => {
         expect(cancelled).toEqual([childRun.runId])
       })
     )
+  })
+
+  it("transfers explicit code_mode deliverables from a child to the parent session without scraping prose", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "arden-child-deliverables-"))
+    try {
+      const outputs = makeManagedOutputWriter(path.join(root, "managed-outputs"))
+      await withTempDatabase(
+        Effect.gen(function* () {
+          const sessions = yield* SessionStore
+          const chat = yield* ChatWriteStore
+          const parentSession = yield* sessions.create({ name: "Parent chat" })
+          const childSession = yield* sessions.create({ name: "Child research" })
+          const childRun = yield* startTestRun(childSession.sessionId, "wf-child-deliv")
+          const declared = yield* Effect.promise(() =>
+            outputs.localizeText({
+              sessionId: childSession.sessionId,
+              text: "structured child synthesis",
+              source: { kind: "tool", name: CODE_MODE_TOOL, call_id: "c-1" },
+              force: true
+            })
+          )
+          const undeclared = yield* Effect.promise(() =>
+            outputs.localizeText({
+              sessionId: childSession.sessionId,
+              text: "private child note",
+              source: { kind: "tool", name: CODE_MODE_TOOL, call_id: "c-2" },
+              force: true
+            })
+          )
+          if (declared.descriptor === null || undeclared.descriptor === null) {
+            throw new Error("Missing descriptors")
+          }
+          const declaredHandle = managedOutputHandle(declared.descriptor)
+          const undeclaredHandle = managedOutputHandle(undeclared.descriptor)
+          yield* chat.finish({
+            sessionId: childSession.sessionId,
+            runId: childRun.runId,
+            messages: [
+              ...childRun.activeMessages,
+              {
+                message_id: "tool-code-mode",
+                role: ROLE.tool,
+                tool_call_id: "c-1",
+                content: "ok",
+                code_mode_deliverables: [
+                  {
+                    ref: declaredHandle,
+                    bytes: declared.descriptor.bytes,
+                    lines: 1,
+                    title: "Child synthesis",
+                    preview: "structured child synthesis"
+                  }
+                ],
+                created_at: AT
+              },
+              {
+                message_id: "wf-child-deliv-assistant",
+                role: ROLE.assistant,
+                content: `Done. Mentioned ${undeclaredHandle} in prose only.`,
+                created_at: AT
+              }
+            ]
+          })
+          const observed: Array<ReadonlyArray<ScriptAgentDeliverable>> = []
+          const harness = yield* makeWorkflowHarness({
+            parentSessionId: parentSession.sessionId,
+            childSessionId: childSession.sessionId,
+            childSessionRef: "wf-child-deliv-ref",
+            childRunId: childRun.runId,
+            outputs,
+            onDeliverables: (items) => {
+              observed.push(items)
+            }
+          })
+          const result = yield* Effect.promise(() =>
+            harness.nodeRunner.agent(
+              {
+                prompt: "Research and deliver",
+                mode: AGENT_MODE.research,
+                model: harness.modelId,
+                logicalKey: "step-deliv",
+                specificationHash: "hash-deliv",
+                parentToolCallId: "parent-deliv",
+                index: 0,
+                launch: 0,
+                signal: new AbortController().signal
+              },
+              harness.observer
+            )
+          )
+          expect(observed).toHaveLength(1)
+          expect(observed[0]).toHaveLength(1)
+          const transferredRef = observed[0]?.[0]?.ref
+          expect(transferredRef).toBeDefined()
+          expect(String(result)).toContain("[Child deliverables]")
+          expect(String(result)).toContain(String(transferredRef))
+          const resolvedParent = yield* Effect.promise(() =>
+            outputs.resolve({ sessionId: parentSession.sessionId, ref: String(transferredRef) })
+          )
+          expect(resolvedParent).toBeDefined()
+          const parentRead = yield* Effect.promise(() =>
+            outputs.read({ sessionId: parentSession.sessionId, ref: String(resolvedParent) })
+          )
+          expect(parentRead).toBe("structured child synthesis")
+          const leaked = yield* Effect.promise(() =>
+            outputs.resolve({ sessionId: parentSession.sessionId, ref: undeclaredHandle })
+          )
+          expect(leaked).toBeUndefined()
+        })
+      )
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 })

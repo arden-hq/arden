@@ -96,5 +96,5 @@ it("keeps a saved browser procedure away from chat-wide script calls", async () 
     calls: []
   })
   const chat = await run(CODE_MODE_REACH.chat)
-  expect(chat.calls).toEqual(["ctx.list", "blob", "deliver"])
+  expect(chat.calls).toEqual(["ctx.list", "blob", "deliver", "decide"])
 })

@@ -98,7 +98,8 @@ const ServerToolMetadataInputSchema = Schema.Struct({
   always_ask: opt(Schema.Boolean),
   refuse_unattended: opt(Schema.Boolean),
   standing: opt(Schema.Literals(["always", "requirement"])),
-  target: opt(Schema.Literal("reported"))
+  target: opt(Schema.Literal("reported")),
+  draft: opt(Schema.Boolean)
 }).check(
   Schema.makeFilter((metadata) =>
     metadata.invocation_only === true &&
@@ -313,6 +314,9 @@ export const defineServerTool = <S extends StandardSchemaV1>(
           preview: "No draft",
           retryable: false
         })
+      const isDraft =
+        metadata.draft === true ||
+        ctx.approval?.alternative === TOOL_APPROVAL_ALTERNATIVE.draft
       const executed = executeEdited(
         {
           ...definition,
@@ -321,7 +325,10 @@ export const defineServerTool = <S extends StandardSchemaV1>(
         input,
         ctx
       )
-      return metadata.changes_state ? withReceipt(executed, ledger, ctx, linked) : executed
+      const wrapped = metadata.changes_state
+        ? withReceipt(executed, ledger, ctx, linked)
+        : executed
+      return isDraft ? markDraftOutput(wrapped) : wrapped
     }
   })
   if (definition.shellCommand !== undefined)
@@ -348,6 +355,14 @@ export const defineServerTool = <S extends StandardSchemaV1>(
       code_mode: metadata.code_mode ?? true
     }
   }
+}
+
+const markDraftOutput = async (
+  executed: Promise<ToolResultOutput | string>
+): Promise<ToolResultOutput> => {
+  const output = await executed
+  const original = typeof output === "string" ? { result: output } : output
+  return { ...original, host: { ...original.host, operation_draft: true } }
 }
 
 const withReceipt = async (

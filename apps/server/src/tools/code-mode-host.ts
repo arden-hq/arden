@@ -13,6 +13,10 @@ import { Option, Schema } from "effect"
 import { SPAWN_AGENT_TOOL } from "../persistence/tools/tool-roles.js"
 
 import {
+  managedOutputHandle,
+  readManagedOutputDescriptor
+} from "../artifacts/managed-output/managed-output.js"
+import {
   BrowserObservationCheckpointSchema,
   type BrowserObservationCheckpoint
 } from "../browser/observation.js"
@@ -71,6 +75,7 @@ const unknownToolMessage = (requested: string, callable: ReadonlyArray<string>):
     : `Unknown tool ${requested}.`
 
 const DIRECT_NAMESPACE = "direct"
+const CODE_MODE_INLINE_MAX_BYTES = 512 * 1024
 
 interface PendingCall {
   result: ToolResult | undefined
@@ -322,14 +327,26 @@ export const makeCodeModeHost = (options: {
             return Promise.resolve(toolset.execute(call))
               .then((done) => {
                 if (done.is_error === true) return done
-                captured.fields = captured.offered?.()
+                const doneDescriptor = readManagedOutputDescriptor(done.host?.["managed_output"])
+                const doneOversized =
+                  doneDescriptor !== null && doneDescriptor.bytes > CODE_MODE_INLINE_MAX_BYTES
+                if (!doneOversized) {
+                  const candidate = captured.offered?.()
+                  if (
+                    candidate !== undefined &&
+                    Buffer.byteLength(JSON.stringify(candidate), "utf8") <=
+                      CODE_MODE_INLINE_MAX_BYTES
+                  ) {
+                    captured.fields = candidate
+                  }
+                }
                 const checkpoint =
                   browserObservations === undefined
                     ? undefined
                     : checkpointBrowserObservation({
                         observations: browserObservations,
                         args: call.args,
-                        result: captured.result ?? done,
+                        result: doneOversized ? done : (captured.result ?? done),
                         fields: captured.fields,
                         previousRef: before
                       })
@@ -389,18 +406,25 @@ export const makeCodeModeHost = (options: {
       }
       if (captured.result === undefined && browserObservations !== undefined)
         restoreBrowserObservation(browserObservations, result)
+      const descriptor = readManagedOutputDescriptor(result.host?.["managed_output"])
+      const outputRef = descriptor === null ? undefined : managedOutputHandle(descriptor)
+      const oversized = descriptor !== null && descriptor.bytes > CODE_MODE_INLINE_MAX_BYTES
       const hydrated =
-        captured.result === undefined && options.hydrateResult !== undefined
+        !oversized && captured.result === undefined && options.hydrateResult !== undefined
           ? await options.hydrateResult(result)
           : result
-      const fields = captured.result === undefined ? extractScriptFields(result) : captured.fields
-      const structured = captured.result ?? hydrated
+      let fields: ScriptFields | undefined
+      if (!oversized) {
+        fields = captured.result === undefined ? extractScriptFields(result) : captured.fields
+      }
+      const structured = oversized ? result : (captured.result ?? hydrated)
       request.onResult?.(structured)
       return {
         content: structured.content,
         preview: result.preview,
         data:
-          structured.data == null && fields === undefined ? null : { ...structured.data, ...fields }
+          structured.data == null && fields === undefined ? null : { ...structured.data, ...fields },
+        ...(outputRef === undefined ? {} : { output_ref: outputRef })
       }
     }
   }

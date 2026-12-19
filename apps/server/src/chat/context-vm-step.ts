@@ -37,6 +37,15 @@ export interface EpochSignal {
   readonly take: () => boolean
 }
 
+export const nonSystemMessageIds = (
+  messages: ReadonlyArray<{ readonly role: string; readonly message_id?: string | undefined }>
+): ReadonlyArray<string> =>
+  messages.flatMap((message) =>
+    message.role === ROLE.system || typeof message.message_id !== "string"
+      ? []
+      : [message.message_id]
+  )
+
 export const makeEpochSignal = (): EpochSignal => {
   let marked = false
   return {
@@ -65,16 +74,30 @@ export const projectContextVmMessages = (
   budgetTokens: number
 ): ReadonlyArray<ChatMessage> => {
   let remaining = budgetTokens
-  return placeCollapsedBlocks(messages).flatMap((message): ReadonlyArray<ChatMessage> => {
+  const omittedPins: Array<string> = []
+  const projected = placeCollapsedBlocks(messages).flatMap((message): ReadonlyArray<ChatMessage> => {
     if (isPinBlock(message)) {
       const tokens = estimatePinTokens(blockText(message.content))
-      if (tokens > remaining) return []
+      if (tokens > remaining) {
+        omittedPins.push(pinIdOf(message) ?? message.message_id ?? "pin")
+        return []
+      }
       remaining -= tokens
     } else if (!isCollapseBlock(message)) {
       return [message]
     }
     return [{ ...message, role: ROLE.user }]
   })
+  if (omittedPins.length === 0) return projected
+  const shown = omittedPins.slice(0, 16)
+  const extra = omittedPins.length > shown.length ? ` (+${omittedPins.length - shown.length} more)` : ""
+  return [
+    ...projected,
+    {
+      role: ROLE.user,
+      content: `[Context VM] Pin budget (${budgetTokens} tokens) reached; omitted pins: ${shown.join(", ")}${extra}. Call ctx.list() or ctx.unpin(...) to manage pinned blocks.`
+    }
+  ]
 }
 
 export const makeContextVmStep = ({
@@ -82,16 +105,24 @@ export const makeContextVmStep = ({
   input,
   epoch,
   cacheTtlMs,
+  persistedIds,
+  onMaterialized,
+  overflowOnly = false,
   now = currentMillis
 }: {
   readonly port: ContextVmLoopPort
   readonly input: Pick<ChatRunnerInput, "sessionId" | "runId" | "turnId">
   readonly epoch: EpochSignal
   readonly cacheTtlMs: number
+  readonly persistedIds?: () => ReadonlyArray<string>
+  readonly onMaterialized?: (ids: ReadonlyArray<string>) => void
+  readonly overflowOnly?: boolean
   readonly now?: () => number
 }): CanonicalHistoryStep => {
   return async (context) => {
-    const compacted = epoch.take()
+    if (overflowOnly && context.contextOverflow !== true)
+      return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+    const compacted = overflowOnly ? false : epoch.take()
     const state = await port.state(input.sessionId)
     const pending = state.tombstones.length > 0 || state.collapses.length > 0
     const untracked = untrackedPinBlocks({
@@ -100,66 +131,117 @@ export const makeContextVmStep = ({
       pinIds: new Set(state.pins.map(({ pinId }) => pinId)),
       tombstones: state.tombstones
     })
-    const due =
-      state.flushRequested ||
-      untracked.length > 0 ||
-      (pending &&
-        (state.mode === CONTEXT_VM_MODE.immediate ||
-          compacted ||
-          context.contextOverflow === true ||
-          cacheLapsed(context.messages, cacheTtlMs, now())))
-    const rebuilt = due ? await rebuild(port, input, state, context.messages) : undefined
+    const due = overflowOnly
+      ? state.flushRequested || untracked.length > 0 || pending
+      : state.flushRequested ||
+        untracked.length > 0 ||
+        (pending &&
+          (state.mode === CONTEXT_VM_MODE.immediate ||
+            compacted ||
+            context.contextOverflow === true ||
+            cacheLapsed(context.messages, cacheTtlMs, now())))
+    const materialized = due
+      ? await rebuild(port, input, state, context.messages, persistedIds?.(), onMaterialized)
+      : undefined
     const messages =
-      rebuilt === undefined
+      materialized === undefined
         ? context.messages
         : withStableSystemPrefix(
             context.messages,
-            rebuilt.map((message) => ({ ...message }))
+            materialized.messages.map((message) => ({ ...message }))
           )
     const shown = new Set(messages.flatMap((message) => pinIdOf(message) ?? []))
-    const pins = state.pins
-      .filter((pin) => !shown.has(pin.pinId))
-      .map((pin) => pinMessage(pin, input))
-    if (rebuilt !== undefined)
+    const pins = overflowOnly
+      ? []
+      : state.pins
+          .filter((pin) => !shown.has(pin.pinId))
+          .map((pin) => pinMessage(pin, input))
+    if (materialized !== undefined) {
+      const reduced =
+        materialized.rebuiltBytes < materialized.beforeBytes ||
+        materialized.rebuiltCount < materialized.beforeCount
       return {
         kind: CANONICAL_HISTORY_RESULT.replace,
         messages: [...messages, ...pins],
-        ...(context.contextOverflow === true ? { overflowAnswered: true as const } : {})
+        ...(context.contextOverflow === true && reduced ? { overflowAnswered: true as const } : {})
       }
+    }
     if (pins.length === 0) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
     return { kind: CANONICAL_HISTORY_RESULT.append, messages: pins }
   }
 }
 
+const activeTextBytes = (messages: ReadonlyArray<{ readonly content?: unknown }>): number =>
+  messages.reduce((sum, message) => sum + Buffer.byteLength(blockText(message.content), "utf8"), 0)
+
 const rebuild = async (
   port: ContextVmLoopPort,
   input: Pick<ChatRunnerInput, "sessionId" | "turnId">,
   state: ContextVmState,
-  messages: ReadonlyArray<ChatMessage>
-): Promise<ReadonlyArray<ChatMessage> | undefined> => {
+  messages: ReadonlyArray<ChatMessage>,
+  acknowledgedIds: ReadonlyArray<string> | undefined,
+  onMaterialized: ((ids: ReadonlyArray<string>) => void) | undefined
+): Promise<
+  | {
+      readonly messages: ReadonlyArray<ChatMessage>
+      readonly beforeCount: number
+      readonly rebuiltCount: number
+      readonly beforeBytes: number
+      readonly rebuiltBytes: number
+    }
+  | undefined
+> => {
   const active = messages.filter((message) => message.role !== ROLE.system)
+  const expectedIds =
+    acknowledgedIds === undefined
+      ? active.flatMap((message) => message.message_id ?? [])
+      : acknowledgedIds
   const rebuilt = await port.materialize({
     sessionId: input.sessionId,
     turnId: input.turnId,
     expectedGeneration: state.generation,
-    expectedIds: active.flatMap((message) => message.message_id ?? [])
+    expectedIds
   })
-  return rebuilt === undefined ? undefined : withUnstoredMessages(active, rebuilt)
+  if (rebuilt === undefined) return undefined
+  const rebuiltIds = rebuilt.flatMap((message) => message.message_id ?? [])
+  onMaterialized?.(rebuiltIds)
+  const persistedSet = new Set(expectedIds)
+  const livePins = new Set(state.pins.map(({ pinId }) => pinId))
+  const materializedPins = new Set(rebuilt.flatMap((message) => pinIdOf(message) ?? []))
+  const merged = withUnstoredMessages(active, rebuilt, persistedSet, livePins, materializedPins)
+  const beforePersisted = active.filter(
+    (message) => message.message_id !== undefined && persistedSet.has(message.message_id)
+  )
+  return {
+    messages: merged,
+    beforeCount: beforePersisted.length,
+    rebuiltCount: rebuilt.length,
+    beforeBytes: activeTextBytes(beforePersisted),
+    rebuiltBytes: activeTextBytes(rebuilt)
+  }
 }
 
 const withUnstoredMessages = (
   active: ReadonlyArray<ChatMessage>,
-  rebuilt: ReadonlyArray<ChatRunnerMessage>
+  rebuilt: ReadonlyArray<ChatRunnerMessage>,
+  persistedSet: ReadonlySet<string>,
+  livePins: ReadonlySet<string>,
+  materializedPins: ReadonlySet<string>
 ): ReadonlyArray<ChatMessage> => {
   const kept = new Set(rebuilt.flatMap((message) => message.message_id ?? []))
   const head: Array<ChatMessage> = []
   const after = new Map<string, Array<ChatMessage>>()
   let anchor: string | undefined
   for (const message of active) {
-    if (message.message_id === undefined) {
+    const id = message.message_id
+    if (id === undefined || !persistedSet.has(id)) {
+      const pinId = pinIdOf(message)
+      if (pinId !== undefined && (!livePins.has(pinId) || materializedPins.has(pinId))) continue
       if (anchor === undefined) head.push(message)
       else after.set(anchor, [...(after.get(anchor) ?? []), message])
-    } else if (kept.has(message.message_id)) anchor = message.message_id
+    } else if (kept.has(id)) {
+      anchor = id
+    }
   }
   return [
     ...head,

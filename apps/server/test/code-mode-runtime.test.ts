@@ -920,27 +920,32 @@ it("makes MAX_TOOL_CALLS and maxOutputBytes sticky even when caught by try/catch
     })
   }
 
-  const tryCatchOutput = await executeScript({
-    code: `
-      try { await tools.call("big", {}); } catch {}
-      return "swallowed";
-    `,
+  const streamingChunks = await executeScript({
+    code: 'let chars = 0; for (let i = 0; i < 4; i++) chars += (await tools.call("chunk", { i })).blob.length; return { chars };',
     args: {},
-    parentToolCallId: "call-sticky-3",
+    parentToolCallId: "call-stream-chunks",
     signal: signal(),
     executionProfileHash: "profile",
     maxOutputBytes: 120,
     agent: async () => null,
     tool: async () => ({ blob: "x".repeat(500) })
   })
-  expect(tryCatchOutput.status).toBe("failed")
-  if (tryCatchOutput.status === "failed") {
-    expect(tryCatchOutput.error).toEqual({
-      code: "budget_exhausted",
-      message: "Code Mode output exceeded 120 bytes",
-      retryable: false
-    })
-  }
+  expect(streamingChunks).toMatchObject({ status: "completed", value: { chars: 2000 } })
+
+  const finalOversized = await executeScript({
+    code: 'return { blob: "x".repeat(500) };',
+    args: {},
+    parentToolCallId: "call-sticky-3",
+    signal: signal(),
+    executionProfileHash: "profile",
+    maxOutputBytes: 120,
+    agent: async () => null,
+    tool: async () => null
+  })
+  expect(finalOversized).toMatchObject({
+    status: "failed",
+    error: { code: "budget_exhausted", message: "Code Mode result exceeded 120 bytes", retryable: false }
+  })
 })
 
 it("aborts queued limitTools and inGroup waiters immediately on AbortSignal and PauseRequested", async () => {

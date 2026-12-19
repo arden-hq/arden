@@ -47,11 +47,19 @@ export interface CodeModeHost {
 
 export type ScriptAgentMode = AgentMode
 
-export const BLOB_TRUST = { untrusted: "untrusted" } as const
+export const BLOB_TRUST = { untrusted: "untrusted", user: "user" } as const
 type BlobTrust = (typeof BLOB_TRUST)[keyof typeof BLOB_TRUST]
 
 export const BLOB_FORMAT = { text: "text", json: "json" } as const
 export type BlobFormat = (typeof BLOB_FORMAT)[keyof typeof BLOB_FORMAT]
+
+export interface ScriptBlobMeta {
+  readonly ref: string
+  readonly source: string
+  readonly bytes: number
+  readonly format: BlobFormat
+  readonly trust: BlobTrust
+}
 
 export interface ScriptBlob {
   readonly ref: string
@@ -61,14 +69,51 @@ export interface ScriptBlob {
   readonly trust: BlobTrust
 }
 
-export const DECIDER_ROLE = { helper: "helper", background: "background" } as const
+export interface CodeModeCapabilities {
+  readonly readOnlyTools: boolean
+  readonly allowScratch: boolean
+  readonly allowDeliver: boolean
+  readonly allowSpawnAgent: boolean
+  readonly allowSavedScripts: boolean
+  readonly allowContextEdit: boolean
+  readonly allowDurableWait: boolean
+  readonly allowDecisionPersistence: boolean
+}
+
+export const codeModeCapabilitiesFor = ({
+  readOnly = false,
+  tabOnly = false,
+  callerLifecycle = false
+}: {
+  readonly readOnly?: boolean | undefined
+  readonly tabOnly?: boolean | undefined
+  readonly callerLifecycle?: boolean | undefined
+}): CodeModeCapabilities => ({
+  readOnlyTools: readOnly,
+  allowScratch: !tabOnly,
+  allowDeliver: !tabOnly,
+  allowSpawnAgent: !tabOnly && !callerLifecycle,
+  allowSavedScripts: !readOnly && !tabOnly,
+  allowContextEdit: !readOnly && !tabOnly,
+  allowDurableWait: !readOnly && !tabOnly && !callerLifecycle,
+  allowDecisionPersistence: !tabOnly && !callerLifecycle
+})
+
+export const DECIDER_ROLE = {
+  helper: "helper",
+  background: "background",
+  main: "main"
+} as const
 export type DeciderRole = (typeof DECIDER_ROLE)[keyof typeof DECIDER_ROLE]
+
+export type DeciderReasoningEffort = "none" | "minimal" | "low"
 
 export interface ScriptDecisionRequest {
   readonly role: DeciderRole
   readonly system: string
   readonly user: string
-  readonly schema: Readonly<Record<string, Schema.Json>>
+  readonly schema?: Readonly<Record<string, Schema.Json>> | undefined
+  readonly reasoningEffort?: DeciderReasoningEffort | undefined
   readonly signal: AbortSignal
 }
 
@@ -76,7 +121,7 @@ export interface ScriptContextHost {
   readonly list: (signal: AbortSignal) => Promise<Schema.Json>
   readonly pin: (
     request: {
-      readonly blob: ScriptBlob
+      readonly blob: Pick<ScriptBlob, "ref" | "text">
       readonly offset: number
       readonly limit: number | undefined
       readonly label: string | undefined
@@ -97,7 +142,27 @@ export interface ScriptContextHost {
 
 export interface ScriptRlmHost {
   readonly context: ScriptContextHost
-  readonly blob: (ref: string) => Promise<ScriptBlob>
+  readonly blob?: (ref: string) => Promise<ScriptBlob>
+  readonly blobMeta?: (ref: string) => Promise<ScriptBlobMeta>
+  readonly blobCountLines?: (source: string) => Promise<number>
+  readonly blobRead?: (input: {
+    readonly source: string
+    readonly offset: number
+    readonly limit: number
+  }) => Promise<{ readonly text: string; readonly truncated: boolean }>
+  readonly blobLines?: (input: {
+    readonly source: string
+    readonly fromLine: number
+    readonly count: number
+    readonly maxChars: number
+  }) => Promise<ReadonlyArray<string>>
+  readonly blobGrep?: (input: {
+    readonly source: string
+    readonly pattern: string
+    readonly limit: number
+    readonly ignoreCase: boolean
+    readonly maxLineChars: number
+  }) => Promise<ReadonlyArray<{ readonly line: number; readonly text: string; readonly clipped: boolean }>>
   readonly deliver: (input: {
     readonly text: string
     readonly format: BlobFormat
@@ -186,10 +251,30 @@ export type ScriptAgentChildAttemptEvent =
       readonly retryable: boolean
     })
 
+export interface ScriptAgentDeliverable {
+  readonly ref: string
+  readonly bytes: number
+  readonly lines: number
+  readonly title: string
+  readonly preview: string
+}
+
+export const formatChildDeliverables = (
+  text: string,
+  deliverables: ReadonlyArray<ScriptAgentDeliverable>
+): string => {
+  if (deliverables.length === 0) return text
+  const handles = deliverables
+    .map((item) => `- ${item.title}: ${item.ref} (${item.bytes} bytes, ${item.lines} lines)`)
+    .join("\n")
+  return `${text}\n\n[Child deliverables]\n${handles}`
+}
+
 export interface ScriptAgentObserver {
   readonly recordReuse: (toolCallId: string) => void
   readonly reserveLaunch: () => number
   readonly recordChildAttempt: (event: ScriptAgentChildAttemptEvent) => Promise<void>
+  readonly includeDeliverables?: (items: ReadonlyArray<ScriptAgentDeliverable>) => void
 }
 
 export interface ScriptAgentExecutionProfile {
@@ -215,6 +300,10 @@ export interface ScriptHost {
     request: ScriptAgentLaunch,
     observer: ScriptAgentObserver
   ) => Promise<Schema.Json>
+  readonly restoreChildDeliverables?: (
+    child: { readonly sessionId: string; readonly runId: string },
+    observer: ScriptAgentObserver
+  ) => Promise<ReadonlyArray<ScriptAgentDeliverable>>
   readonly tool: CodeModeHost["call"]
   readonly changesState: CodeModeHost["changesState"]
   readonly describe?: CodeModeHost["describe"]

@@ -13,11 +13,17 @@ import { CRITIC_ROLE, criticUser, runCritic, type CriticSection } from "./servic
 
 export const TASK_DONE_VERDICT = { met: "met", unmet: "unmet", uncertain: "uncertain" } as const
 
-const TaskDoneVerdictSchema = Schema.Struct({
-  verdict: Schema.Literals(Object.values(TASK_DONE_VERDICT)),
-  gap: Schema.NullOr(Schema.String.check(Schema.isMaxLength(600))),
-  checkedCriteria: Schema.Array(Schema.String)
-})
+const verdictSchemaFor = (criterionIds: ReadonlyArray<string>) =>
+  Schema.Struct({
+    verdict: Schema.Literals(Object.values(TASK_DONE_VERDICT)),
+    gap: Schema.NullOr(Schema.String.check(Schema.isMaxLength(600))),
+    checkedCriteria:
+      criterionIds.length === 0
+        ? Schema.Array(Schema.String)
+        : Schema.Array(Schema.Literals(criterionIds))
+  })
+
+const TaskDoneVerdictSchema = verdictSchemaFor([])
 
 export type TaskDoneVerdict = typeof TaskDoneVerdictSchema.Type
 
@@ -118,19 +124,21 @@ export class TaskDoneCritic extends Context.Service<
     Effect.gen(function* () {
       const structured = yield* StructuredCompletion
       return TaskDoneCritic.of({
-        review: (input) =>
-          runCritic(structured, {
+        review: (input) => {
+          const criterionIds = input.dossier.criteria.map((criterion) => `L${criterion.lineId}`)
+          return runCritic(structured, {
             critic: CRITIC_ROLE.taskDone,
             role: "helper",
             usage: { kind: "claim_check", owner: { type: "session", sessionId: input.sessionId } },
             system: SYSTEM,
             user: criticUser(sectionsOf(input)),
-            output: TaskDoneVerdictSchema,
+            output: verdictSchemaFor(criterionIds),
             outputName: "task_done_check",
             maxOutputTokens: 500,
             maxReasoningEffort: "low",
             signal: input.signal
           })
+        }
       })
     })
   )

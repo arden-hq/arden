@@ -15,6 +15,10 @@ import {
   Semaphore,
   Stream
 } from "effect"
+import {
+  managedOutputHandle,
+  type ManagedOutputWriter
+} from "../artifacts/managed-output/managed-output.js"
 import { runApprovalMode, runPolicyOf } from "../execution/policy.js"
 import { timerSleep } from "../lib/timer-sleep.js"
 import type { ModelProviderService, ModelRoute } from "../models/provider.js"
@@ -413,12 +417,14 @@ export const makePrepare = ({
   store,
   workStore,
   chatRunner,
-  scheduleNaming
+  scheduleNaming,
+  outputs
 }: {
   readonly store: ChatWriteStore["Service"]
   readonly workStore: WorkStore["Service"]
   readonly chatRunner: ChatRunnerSource
   readonly scheduleNaming: (input: ChatSendInput) => Effect.Effect<void>
+  readonly outputs?: Pick<ManagedOutputWriter, "localizeUserMessage"> | undefined
 }): ((
   input: ChatSendInput,
   admittedWith?: ReadonlyArray<string>
@@ -445,7 +451,38 @@ export const makePrepare = ({
           })
       )
     )
-    const message = yield* makeInputMessage(input)
+    const baseMessage = yield* makeInputMessage(input)
+    const localizedInput =
+      outputs === undefined || input.sender !== undefined
+        ? null
+        : yield* Effect.tryPromise({
+            try: () =>
+              outputs.localizeUserMessage({
+                sessionId: input.sessionId,
+                messageId: input.clientId,
+                text: input.message
+              }),
+            catch: (cause) => cause
+          }).pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not localize oversized user message", {
+                sessionId: input.sessionId,
+                cause
+              }).pipe(Effect.as(null))
+            )
+          )
+    const message =
+      localizedInput !== null && localizedInput.status === "localized"
+        ? {
+            ...baseMessage,
+            managed_input: {
+              ref: managedOutputHandle(localizedInput.descriptor),
+              source: localizedInput.descriptor.ref,
+              bytes: localizedInput.descriptor.bytes,
+              preview: localizedInput.content
+            }
+          }
+        : baseMessage
     const assistantMessageId = randomUUID()
     const commit = yield* store
       .prepareReceive({

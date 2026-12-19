@@ -77,6 +77,7 @@ import { modelToolEntries } from "../tools/tool-catalog.js"
 import {
   makeContextVmStep,
   makeEpochSignal,
+  nonSystemMessageIds,
   projectContextVmMessages,
   withStableSystemPrefix
 } from "./context-vm-step.js"
@@ -210,7 +211,7 @@ export const makeCompactionStep = (
   compact: NonNullable<LoopChatRunnerOptions["compact"]>,
   input: ChatRunnerInput,
   systemPrompt?: BoundSystemPrompt,
-  onReplaced?: () => void
+  onReplaced?: (replacement: ReadonlyArray<ChatRunnerMessage>) => void
 ): CanonicalHistoryStep => {
   let consecutiveFailures = 0
   let skipProactiveSteps = 0
@@ -250,7 +251,7 @@ export const makeCompactionStep = (
         consecutiveFailures = 0
         skipProactiveSteps = 0
         consecutiveOverflowFailures = 0
-        onReplaced?.()
+        onReplaced?.(result.messages)
         const replacement = toLoopMessages(result.messages)
         const compacted =
           typeof systemPrompt === "function"
@@ -721,6 +722,18 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
     const compactionSignal = AbortSignal.any([input.signal, compactionLifetime.signal])
     const contextVm = config.contextVm
     const vmEpoch = makeEpochSignal()
+    let persistedIds: ReadonlyArray<string> = nonSystemMessageIds(input.messages)
+    const checkpointHistory = async (
+      messages: ReadonlyArray<ChatMessage>,
+      change: Parameters<ChatRunnerInput["checkpointMessages"]>[3]
+    ): Promise<void> => {
+      await input.checkpointMessages(messages, context, undefined, change)
+      persistedIds = nonSystemMessageIds(messages)
+    }
+    const vmStep = (overflowOnly: boolean) =>
+      contextVm === undefined
+        ? []
+        : [makeContextVmStep({ port: contextVm, input, epoch: vmEpoch, cacheTtlMs: CACHE_TTL_MS[cacheTtl ?? CACHE_TTL.short], persistedIds: () => persistedIds, onMaterialized: (ids) => { persistedIds = ids }, ...(overflowOnly ? { overflowOnly: true } : {}) })]
     const localTime = config.localTime
     const todoReminder = config.todoReminder
     const ownerWords = config.ownerWords
@@ -757,6 +770,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
             meter.beginPreparation()
             return { kind: CANONICAL_HISTORY_RESULT.unchanged }
           },
+          ...vmStep(true),
           ...(compact === undefined
             ? []
             : [
@@ -767,19 +781,13 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
                     ),
                   input,
                   epoch?.refreshPrompt ?? systemPrompt,
-                  vmEpoch.mark
+                  (replacement) => {
+                    vmEpoch.mark()
+                    persistedIds = nonSystemMessageIds(replacement)
+                  }
                 )
               ]),
-          ...(contextVm === undefined
-            ? []
-            : [
-                makeContextVmStep({
-                  port: contextVm,
-                  input,
-                  epoch: vmEpoch,
-                  cacheTtlMs: CACHE_TTL_MS[cacheTtl ?? CACHE_TTL.short]
-                })
-              ]),
+          ...vmStep(false),
           ...(epoch === undefined ? [] : [epoch.step]),
           ...(config.globalInstructions === undefined
             ? []
@@ -900,15 +908,12 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
               }
             }
             if (!input.signal.aborted) {
-              await meter.measure("checkpoint", () =>
-                input.checkpointMessages(messages, context, undefined, change)
-              )
+              await meter.measure("checkpoint", () => checkpointHistory(messages, change))
             }
             await config.agentOptions?.hooks?.onResponse?.(response, messages, change)
           },
           onCheckpoint: async (messages, change) => {
-            if (!input.signal.aborted)
-              await input.checkpointMessages(messages, context, undefined, change)
+            if (!input.signal.aborted) await checkpointHistory(messages, change)
             await config.agentOptions?.hooks?.onCheckpoint?.(messages, change)
           },
           onFinish: async (text, steps, messages) => {
@@ -917,14 +922,17 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
           },
           onStepFinish: async (step, response, messages, change) => {
             if (!input.signal.aborted) {
-              await input.checkpointMessages(messages, context, undefined, change)
+              await checkpointHistory(messages, change)
             }
             await config.agentOptions?.hooks?.onStepFinish?.(step, response, messages, change)
           },
           getPendingMessages: async () => {
             if (input.signal.aborted) return []
             const pending = await input.getPendingMessages()
-            return input.signal.aborted ? [] : toLoopMessages(pending)
+            if (input.signal.aborted) return []
+            const drainedIds = nonSystemMessageIds(pending)
+            if (drainedIds.length > 0) persistedIds = [...persistedIds, ...drainedIds]
+            return toLoopMessages(pending)
           },
           waitForPendingMessages: input.waitForPendingMessages,
           hasPendingInput: input.peekPendingInput,

@@ -6,7 +6,7 @@ import {
   MAX_CONTEXT_VM_BLOCKS
 } from "../../persistence/context-vm/model.js"
 import type { ScriptBlob, ScriptRlmHost } from "./contract.js"
-import { optionalText, requiredText, settle, wholeNumber } from "./script-rlm.js"
+import { MAX_PIN_SLICE_CHARS, optionalText, requiredText, settle, wholeNumber } from "./script-rlm.js"
 
 const CONTEXT_OPS = ["list", "pin", "unpin", "collapse", "flush", "mode"] as const
 type ContextOp = (typeof CONTEXT_OPS)[number]
@@ -23,10 +23,15 @@ type ContextJournal = (op: string, apply: () => Promise<Schema.Json>) => Promise
 
 export const makeScriptContext = (
   host: ScriptRlmHost | undefined,
-  readBlob: (ref: string, signal: AbortSignal) => Promise<ScriptBlob>,
+  readBlobSlice: (
+    ref: string,
+    offset: number,
+    limit: number,
+    signal: AbortSignal
+  ) => Promise<Pick<ScriptBlob, "ref" | "text">>,
   journal: ContextJournal | undefined
 ): ScriptContextCall => {
-  const apply = applyContextOp(host, readBlob)
+  const apply = applyContextOp(host, readBlobSlice)
   return (args, signal) => {
     const operation = CONTEXT_OPS.find((candidate) => candidate === args["op"])
     if (journal === undefined || operation === undefined || operation === "list")
@@ -40,7 +45,12 @@ export const makeScriptContext = (
 const applyContextOp =
   (
     host: ScriptRlmHost | undefined,
-    readBlob: (ref: string, signal: AbortSignal) => Promise<ScriptBlob>
+    readBlobSlice: (
+      ref: string,
+      offset: number,
+      limit: number,
+      signal: AbortSignal
+    ) => Promise<Pick<ScriptBlob, "ref" | "text">>
   ): ScriptContextCall =>
   (args, signal) =>
     settle(async () => {
@@ -59,7 +69,8 @@ const applyContextOp =
               ? undefined
               : wholeNumber(args["limit"], "ctx.pin limit", 0)
           const label = optionalText(args["label"], "ctx.pin label", MAX_LABEL_CHARS)
-          const blob = await readBlob(ref, signal)
+          const requestedLimit = Math.min(limit ?? MAX_PIN_SLICE_CHARS, MAX_PIN_SLICE_CHARS)
+          const blob = await readBlobSlice(ref, offset, requestedLimit, signal)
           signal.throwIfAborted()
           return context.pin({ blob, offset, limit, label }, signal)
         }

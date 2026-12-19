@@ -167,7 +167,11 @@ it("projects collapse evidence after a pending tool reply on both provider wires
         role: "user",
         content: [
           { type: "tool_result", tool_use_id: "toolu_budget", content: "42" },
-          { text: "Collapsed evidence", cache_control: { type: "ephemeral", ttl: "1h" } }
+          { text: "Collapsed evidence" },
+          {
+            text: "[Context VM] Pin budget (1 tokens) reached; omitted pins: pin. Call ctx.list() or ctx.unpin(...) to manage pinned blocks.",
+            cache_control: { type: "ephemeral", ttl: "1h" }
+          }
         ]
       }
     ]
@@ -185,6 +189,10 @@ it("projects collapse evidence after a pending tool reply on both provider wires
       expect.objectContaining({
         role: "user",
         content: "Collapsed evidence"
+      }),
+      expect.objectContaining({
+        role: "user",
+        content: expect.stringContaining("Pin budget (1 tokens) reached")
       })
     ]
   })
@@ -735,9 +743,9 @@ describe("Code Mode ctx", () => {
               run: { sessionId: owner },
               outputs: {
                 ...outputs,
-                read: (input) => {
+                readSlice: (input) => {
                   reads.push(input.ref)
-                  return outputs.read(input)
+                  return outputs.readSlice(input)
                 }
               },
               structured: unusedStructured,
@@ -828,5 +836,130 @@ describe("Code Mode ctx", () => {
     } finally {
       await rm(root, { recursive: true, force: true })
     }
+  })
+
+  it("reconciles uncheckpointed UUID developer messages on overflow and accounts for media dimensions", async () => {
+    await withTempDatabase(
+      Effect.gen(function* () {
+        const store = yield* ContextVmStore
+        const sessionId = yield* seedChat({ runId: "run-overflow" })
+        yield* appendMessages(sessionId, [
+          {
+            message_id: "u1",
+            role: ROLE.user,
+            content: "First question",
+            created_at: "2026-12-19T00:00:00.000Z"
+          },
+          {
+            message_id: "a1",
+            role: ROLE.assistant,
+            content: "Large detailed answer ".repeat(40),
+            created_at: "2026-12-19T00:00:01.000Z"
+          },
+          {
+            message_id: "u2",
+            role: ROLE.user,
+            content: "Follow-up",
+            created_at: "2026-12-19T00:00:02.000Z"
+          }
+        ])
+        yield* store.unpin({ sessionId, target: "a1" })
+        const epoch = makeEpochSignal()
+        let persisted: ReadonlyArray<string> = ["u1", "a1", "u2"]
+        const step = makeContextVmStep({
+          port: {
+            state: (id) => Effect.runPromise(store.state({ sessionId: id, defaultMode: "epoch" })),
+            materialize: (req) =>
+              Effect.runPromise(
+                store.materialize(req).pipe(
+                  Effect.map((res) => (res.kind === "unchanged" ? undefined : res.messages))
+                )
+              )
+          },
+          input: { sessionId, runId: "run-overflow", turnId: "turn-overflow" },
+          epoch,
+          cacheTtlMs: 300_000,
+          persistedIds: () => persisted,
+          onMaterialized: (ids) => {
+            persisted = ids
+          },
+          overflowOnly: true
+        })
+        const result = yield* Effect.promise(() =>
+          step({
+            step: 0,
+            model: "claude-sonnet-4-6",
+            toolChoice: ToolChoice.AUTO,
+            previousResponse: null,
+            contextOverflow: true,
+            messages: [
+              { role: ROLE.system, content: "System" },
+              { message_id: "u1", role: ROLE.user, content: "First question" },
+              {
+                message_id: "a1",
+                role: ROLE.assistant,
+                content: "Large detailed answer ".repeat(40)
+              },
+              { message_id: "u2", role: ROLE.user, content: "Follow-up" },
+              {
+                message_id: "runtime-uuid-not-persisted",
+                role: ROLE.developer,
+                content: "Runtime update minted before failed request"
+              }
+            ]
+          })
+        )
+        expect(result.kind).toBe("replace")
+        if (result.kind === "replace") {
+          expect(result.overflowAnswered).toBe(true)
+          expect(result.messages.map((m) => m.message_id)).toEqual([
+            undefined,
+            "u1",
+            "u2",
+            "runtime-uuid-not-persisted"
+          ])
+        }
+        expect(persisted).toEqual(["u1", "u2"])
+      })
+    )
+    const pngHeader = Buffer.alloc(24)
+    pngHeader.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0)
+    pngHeader.writeUInt32BE(1200, 16)
+    pngHeader.writeUInt32BE(900, 20)
+    const { estimateHistoryTokens } = await import("../src/context/planner.js")
+    const tokens = estimateHistoryTokens([
+      {
+        role: ROLE.user,
+        content: [
+          { type: "image", media_type: "image/png", data: pngHeader.toString("base64") }
+        ]
+      }
+    ])
+    expect(tokens).toBeGreaterThanOrEqual(1_400)
+    const toolMediaTokens = estimateHistoryTokens([
+      {
+        role: ROLE.tool,
+        content: "screenshot captured",
+        model_content: [
+          { type: "image", media_type: "image/png", data: pngHeader.toString("base64") }
+        ]
+      }
+    ])
+    expect(toolMediaTokens).toBeGreaterThanOrEqual(1_400)
+    const { effectiveCompactionTrigger } = await import("../src/models/host.js")
+    expect(
+      effectiveCompactionTrigger({
+        hardLimit: 100_000,
+        compactionTrigger: 98_000,
+        outputCap: 16_000
+      })
+    ).toBe(84_000)
+    expect(
+      effectiveCompactionTrigger({
+        hardLimit: 4_096,
+        compactionTrigger: 3_500,
+        outputCap: 8_192
+      })
+    ).toBe(3_072)
   })
 })

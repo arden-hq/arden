@@ -73,6 +73,7 @@ export const emailComposeTool = (store: MailStore["Service"]): ServerTool =>
       code_mode: false,
       concurrency_group: "sessions",
       destructive: false,
+      draft: true,
       scopes: ["prep", "read_only"],
       permissions: ["session"]
     }),

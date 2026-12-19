@@ -2,6 +2,7 @@ import { canonicalJson } from "@arden-hq/std/json"
 import { Effect, Schema } from "effect"
 import type { SqlClient, SqlError } from "effect/unstable/sql"
 import { iso } from "../../runtime/clock.js"
+import { liveOrRetryableWorkflowStatusList } from "./status-sets.js"
 import {
   SCRIPT_PARKING,
   SCRIPT_WAIT_KIND,
@@ -567,10 +568,64 @@ export const makeScriptDurability = ({
         }),
         Effect.mapError(durabilityError("Could not read whether the script is waiting"))
       ),
-    release: (ref) =>
+    release: (ref, owner) =>
       transact(
-        sql`DELETE FROM script_segments WHERE script_ref = ${ref}`.pipe(Effect.asVoid),
+        Effect.gen(function* () {
+          if (owner === undefined) {
+            yield* sql`DELETE FROM script_segments WHERE script_ref = ${ref}`
+            yield* sql`DELETE FROM script_decisions
+              WHERE script_ref = ${ref}
+                AND NOT EXISTS (
+                  SELECT 1 FROM code_mode_scripts AS s
+                  WHERE s.script_ref = script_decisions.script_ref
+                    AND s.origin_run_id = script_decisions.origin_run_id
+                    AND s.origin_tool_call_id = script_decisions.origin_tool_call_id
+                    AND s.status IN ${liveOrRetryableWorkflowStatusList}
+                )`
+            return
+          }
+          yield* sql`DELETE FROM script_segments
+            WHERE script_ref = ${ref} AND session_id = ${owner.sessionId}
+              AND origin_run_id = ${owner.origin.originRunId}
+              AND origin_tool_call_id = ${owner.origin.originToolCallId}`
+          yield* sql`DELETE FROM script_decisions
+            WHERE script_ref = ${ref} AND session_id = ${owner.sessionId}
+              AND origin_run_id = ${owner.origin.originRunId}
+              AND origin_tool_call_id = ${owner.origin.originToolCallId}`
+        }),
         "Could not release the script's record"
+      ),
+    decisions: (input) =>
+      writer.reader<{ readonly decision_key: string; readonly value_json: string }>`
+        SELECT decision_key, value_json FROM script_decisions
+        WHERE script_ref = ${input.ref} AND session_id = ${input.sessionId}
+          AND origin_run_id = ${input.origin.originRunId}
+          AND origin_tool_call_id = ${input.origin.originToolCallId}
+          AND segment = ${input.segment}
+        ORDER BY created_at, decision_key`.pipe(
+        Effect.flatMap((rows) =>
+          Effect.forEach(rows, (row) =>
+            decodeJson(Schema.Json, row.value_json).pipe(
+              Effect.map((value) => ({ key: row.decision_key, value }))
+            )
+          )
+        ),
+        Effect.mapError(durabilityError("Could not read the script's recorded decisions"))
+      ),
+    recordDecision: (input) =>
+      transact(
+        sql`INSERT INTO script_decisions (
+            script_ref, session_id, origin_run_id, origin_tool_call_id, segment,
+            decision_key, value_json, created_at
+          )
+          VALUES (
+            ${input.ref}, ${input.sessionId}, ${input.origin.originRunId},
+            ${input.origin.originToolCallId}, ${input.segment},
+            ${input.key}, ${JSON.stringify(input.value)}, ${iso(input.now)}
+          )
+          ON CONFLICT(script_ref, session_id, origin_run_id, origin_tool_call_id, segment, decision_key)
+          DO NOTHING`.pipe(Effect.asVoid),
+        "Could not record the script's decision"
       ),
     publish: (input) =>
       transact(publishScriptEventInTransaction(sql, input), "Could not publish the script event")

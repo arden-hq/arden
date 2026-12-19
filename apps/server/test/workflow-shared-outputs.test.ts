@@ -99,6 +99,12 @@ const scenario = (filename: string, launch: ToolHost["launch"]) =>
       effect: "arden_db",
       changesState: true
     })
+    const readBlob = async (host: ReturnType<typeof hostFor>, ref: string): Promise<string> => {
+      if (host.blobMeta === undefined || host.blobRead === undefined)
+        throw new Error("blob streaming host missing")
+      const meta = await host.blobMeta(ref)
+      return (await host.blobRead({ source: meta.source, offset: 0, limit: 100_000 })).text
+    }
     return {
       begin,
       controller,
@@ -107,6 +113,7 @@ const scenario = (filename: string, launch: ToolHost["launch"]) =>
       outputs,
       parentHost,
       privateOutput,
+      readBlob,
       request,
       runs,
       second,
@@ -129,11 +136,15 @@ it("gives the child all and only its shared outputs at its first execution", asy
           Effect.promise(async () => {
             const host = check.hostFor(child.sessionId)
             reads.push(
-              (await host.blob(check.first.ref)).text,
-              (await host.blob(check.second.ref)).text
+              await check.readBlob(host, check.first.ref),
+              await check.readBlob(host, check.second.ref)
             )
-            await expect(host.blob(check.privateOutput.source)).rejects.toThrow("cannot be read")
-            await expect(host.blob(check.privateOutput.ref)).rejects.toThrow("not a saved output")
+            await expect(check.readBlob(host, check.privateOutput.source)).rejects.toThrow(
+              "cannot be read"
+            )
+            await expect(check.readBlob(host, check.privateOutput.ref)).rejects.toThrow(
+              "not a saved output"
+            )
             controller.abort()
           })
         yield* check.begin
@@ -164,7 +175,7 @@ it("publishes no child refs when a later source is missing", async () => {
         expect(
           yield* Effect.promise(() => check.outputs.ownerDigests("unpublished-child"))
         ).toEqual([])
-        expect((yield* Effect.promise(() => check.parentHost.blob(check.first.ref))).text).toBe(
+        expect(yield* Effect.promise(() => check.readBlob(check.parentHost, check.first.ref))).toBe(
           "first"
         )
       })
@@ -222,7 +233,7 @@ it.each(["declined", "defect"] as const)("revokes the batch when launch is %s", 
           []
         )
         expect((yield* check.runs.get(child.run_id))?.status).toBe(RUN_STATUS.error)
-        expect((yield* Effect.promise(() => check.parentHost.blob(check.first.ref))).text).toBe(
+        expect(yield* Effect.promise(() => check.readBlob(check.parentHost, check.first.ref))).toBe(
           "first"
         )
       })

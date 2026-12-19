@@ -31,6 +31,11 @@ import {
   type ScriptOutcome,
   type ScriptProgress
 } from "./runtime/script-outcome.js"
+import {
+  createRootRunBudgetStore,
+  rootRunIdOf,
+  type RootRunBudgetStore
+} from "./root-budget.js"
 import { createSessionScratchStore, type SessionScratchStore } from "./runtime/session-scratch.js"
 import { executeScriptAttempt, type AdoptedScript } from "./script-attempt.js"
 import { ScriptSuspended, type ScriptSuspension } from "./runtime/script-durable.js"
@@ -183,6 +188,7 @@ interface LiveScript {
 interface ScriptRunnerShape {
   readonly owns: (ref: string) => boolean
   readonly scratch?: SessionScratchStore
+  readonly budgets?: RootRunBudgetStore
   readonly start: (input: {
     readonly record: ScriptRecord
     readonly binding: ScriptBinding
@@ -232,6 +238,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
   const scheduler = yield* DeliveryScheduler
   const fibers = yield* FiberSet.make<void, never>()
   const live = new Map<string, LiveScript>()
+  const budgets = createRootRunBudgetStore()
   const sessionScratch = createSessionScratchStore({
     persistence:
       kv === undefined
@@ -277,12 +284,20 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
         progress
       })
       const identity = { ref: record.ref, attempt: record.attempt }
-      const decisions = progress.decisions.map((decision) => ({ ...decision }))
+      const decisionCount = progress.decisionCount ?? progress.decisions.length
+      const snapshotData =
+        progress.decisions.length === 0
+          ? { ...data, decision_count: decisionCount }
+          : {
+              ...data,
+              decision_count: decisionCount,
+              decisions: progress.decisions.map((decision) => ({ ...decision }))
+            }
       pendingProgress = pendingProgress.then(async () => {
         await Effect.runPromise(
           store.progress({
             ...identity,
-            data: { ...data, decisions }
+            data: snapshotData
           })
         )
         await binding.run
@@ -421,6 +436,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
       savedScriptRef: record.savedScriptRef,
       sessionId: record.originSessionId,
       scratch: sessionScratch,
+      rootBudget: budgets.forRoot(rootRunIdOf(binding.run)),
       durable:
         durability === undefined
           ? undefined
@@ -563,7 +579,8 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
     cancel,
     cancelFenced,
     owns: (ref) => live.has(ref),
-    scratch: sessionScratch
+    scratch: sessionScratch,
+    budgets
   }
 })
 

@@ -59,6 +59,7 @@ export interface ScriptProgress {
   readonly agents: ReadonlyArray<ScriptProgressAgent>
   readonly tools: ReadonlyArray<ScriptProgressTool>
   readonly decisions: ReadonlyArray<ScriptDecision>
+  readonly decisionCount?: number
 }
 
 export const SCRIPT_OUTCOME_STATUS = { completed: "completed", failed: "failed" } as const

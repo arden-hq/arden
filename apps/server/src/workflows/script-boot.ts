@@ -136,8 +136,20 @@ const wakeScripts = Effect.fn("ScriptBoot.wake")(function* (
             : Effect.fail(error)
         )
       )
-    if (record === undefined || record.status !== WORKFLOW_STATUS.running) {
+    if (record === undefined) {
       yield* durability.release(ref)
+      continue
+    }
+    if (record.status !== WORKFLOW_STATUS.running) {
+      if (
+        record.status === WORKFLOW_STATUS.succeeded ||
+        record.status === WORKFLOW_STATUS.cancelled
+      ) {
+        yield* durability.release(ref, {
+          sessionId: record.originSessionId,
+          origin: { originRunId: record.originRunId, originToolCallId: record.originToolCallId }
+        })
+      }
       continue
     }
     yield* resumeOne(record)

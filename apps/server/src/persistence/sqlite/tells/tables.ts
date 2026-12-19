@@ -267,6 +267,7 @@ export const tableTells = {
   script_segments: { silent: run },
   script_clock_reads: { silent: run },
   script_context_ops: { silent: run },
+  script_decisions: { silent: run },
   script_waits: { silent: run },
   script_events: { silent: "Wake inputs for waiting scripts; no screen shows them." },
   terminal_notices: {

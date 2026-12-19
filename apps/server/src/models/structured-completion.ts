@@ -89,7 +89,7 @@ export interface StructuredCompletionInput<S extends Schema.ConstraintDecoder<un
 
 export interface TextCompletionInput {
   readonly role: StructuredCompletionRole
-  readonly usage: ModelCallUsage
+  readonly usage: ModelCallUsage | RunModelUsage
   readonly system: string
   readonly user: string
   readonly history?: ReadonlyArray<CompletionHistoryMessage>
@@ -393,7 +393,7 @@ export class StructuredCompletion extends Context.Service<
         input: TextCompletionInput
       ) {
         const resolved = yield* resolveAssignment(input.role)
-        const raw = yield* metered(resolved, input.usage, (onResponse) =>
+        const raw = yield* billed(resolved, input.usage, input.signal, (onResponse) =>
           Effect.tryPromise({
             try: (interrupted) =>
               streamOnce(resolved, {

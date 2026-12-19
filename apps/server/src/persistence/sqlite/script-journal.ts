@@ -246,12 +246,13 @@ const readScriptChildren = Effect.fn("ScriptJournal.children")(
   ) {
     const rows = yield* sql<{
       readonly parent_tool_call_id: string
+      readonly session_id: string
       readonly agent_key: string
       readonly launch: number | null
       readonly run_id: string | null
       readonly run_status: string | null
       readonly content: string | null
-    }>`SELECT child.parent_tool_call_id, agent.agent_key, agent.launch, run.run_id,
+    }>`SELECT child.parent_tool_call_id, child.session_id, agent.agent_key, agent.launch, run.run_id,
         run.status AS run_status,
         (SELECT CASE WHEN json_type(message.message_json, '$.content') = 'text'
                      THEN json_extract(message.message_json, '$.content') END
@@ -275,8 +276,13 @@ const readScriptChildren = Effect.fn("ScriptJournal.children")(
           id,
           run: scriptChildRun(row.run_status ?? undefined, row.content ?? undefined),
           effect: observed.effectDisposition,
-          sourceRefs: observed.sourceRefs
-        } satisfies ScriptChild
+          sourceRefs: observed.sourceRefs,
+          childSessionId: row.session_id,
+          childRunId: row.run_id ?? undefined
+        } satisfies ScriptChild & {
+          readonly childSessionId: string
+          readonly childRunId: string | undefined
+        }
       })
     )
   },
@@ -364,9 +370,13 @@ export const makeScriptJournal = ({
       if (decided.kind === AGENT_REUSE.launch)
         return { kind: "launch" as const, launch: nextLaunch(children) }
       if (decided.kind === AGENT_REUSE.refuse) return decided
+      const matchedChild = children.find((c) => c.toolCallId === decided.toolCallId)
       return {
         ...decided,
-        sourceRefs: children.find((c) => c.toolCallId === decided.toolCallId)?.sourceRefs ?? []
+        sourceRefs: matchedChild?.sourceRefs ?? [],
+        ...(matchedChild === undefined
+          ? {}
+          : { childSessionId: matchedChild.childSessionId, childRunId: matchedChild.childRunId })
       }
     }),
     nestedCall: Effect.fn("ScriptJournal.nestedCall")(function* (input) {

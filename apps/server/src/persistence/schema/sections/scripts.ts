@@ -34,6 +34,7 @@ import {
   SCRIPT_WAITS_EVENT_ACCESS_COLUMN_SQL,
   SCRIPT_WAITS_REACH_COLUMN_SQL
 } from "../../migrations/0247_script_access_and_steps.js"
+import { SCRIPT_DECISIONS_TABLE_SQL } from "../../migrations/0249_script_decisions.js"
 
 const codeModeScriptsTableSql = `CREATE TABLE code_mode_scripts (
       script_ref TEXT PRIMARY KEY CHECK(length(script_ref) BETWEEN 1 AND 512),
@@ -73,6 +74,7 @@ export const scriptSchemaSection = {
     "script_segments",
     "script_clock_reads",
     "script_context_ops",
+    "script_decisions",
     "script_waits",
     "script_events",
     "script_session_kv"
@@ -114,6 +116,7 @@ export const scriptSchemaSection = {
     SCRIPT_WAITS_REACH_COLUMN_SQL,
     SCRIPT_WAITS_EVENT_ACCESS_COLUMN_SQL,
     SCRIPT_CONTEXT_OPS_TABLE_SQL,
+    SCRIPT_DECISIONS_TABLE_SQL,
     SCRIPT_SESSION_KV_TABLE_SQL
   ]
 } as const satisfies OperationalSchemaSection

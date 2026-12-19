@@ -4,6 +4,7 @@ import {
   analyzeBlocks,
   blockKind,
   blockText,
+  estimatePinTokens,
   isPinBlock,
   placeCollapsedBlocks,
   type BlockMessage,
@@ -23,23 +24,33 @@ export const pinBudgetTokens = (contextWindow: number | undefined): number =>
 
 export const contextBlocks = (
   messages: ReadonlyArray<BlockMessage>,
-  ops: ContextVmOps
+  ops: ContextVmOps,
+  budgetTokens?: number
 ): ReadonlyArray<ContextBlock> => {
   const analysis = analyzeBlocks(messages)
   const leaving = new Set([
     ...ops.tombstones.map((tombstone) => tombstone.blockId),
     ...ops.collapses.flatMap((collapse) => collapse.blockIds)
   ])
+  let remainingPinBudget = budgetTokens ?? Number.POSITIVE_INFINITY
   return placeCollapsedBlocks(messages).flatMap((message) => {
     const blockId = message.message_id
     if (blockId === undefined || message.role === ROLE.system) return []
+    const pinned = isPinBlock(message)
+    let omitted = false
+    if (pinned && budgetTokens !== undefined) {
+      const tokens = estimatePinTokens(blockText(message.content))
+      if (tokens > remainingPinBudget) omitted = true
+      else remainingPinBudget -= tokens
+    }
     return [
       {
         blockId,
         role: message.role,
         kind: blockKind(message),
         approxTokens: estimateHistoryTokens([message]),
-        pinned: isPinBlock(message),
+        pinned,
+        ...(omitted ? { omitted: true } : {}),
         tombstoned: leaving.has(blockId),
         openToolCall: analysis.open.has(blockId),
         preview: cutText(blockText(message.content).replace(/\s+/g, " ").trim(), PREVIEW_CHARS)

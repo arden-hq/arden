@@ -36,18 +36,18 @@ export const makeScriptContextHost = ({
   }
   return {
     list: async (signal) => {
-      const view = await runEffect(
-        deps.store.view({ sessionId, defaultMode: deps.defaultMode }),
-        signal
-      )
-      return contextBlocks(view.messages, view.state).map((block) => ({ ...block }))
+      const [view, window] = await Promise.all([
+        runEffect(deps.store.view({ sessionId, defaultMode: deps.defaultMode }), signal),
+        deps.contextWindow()
+      ])
+      return contextBlocks(view.messages, view.state, pinBudgetTokens(window)).map((block) => ({
+        ...block
+      }))
     },
     pin: async (request, signal) => {
       const { blob } = request
-      const content = blob.text.slice(
-        request.offset,
-        request.limit === undefined ? undefined : request.offset + request.limit
-      )
+      const content =
+        request.limit === undefined ? blob.text : blob.text.slice(0, request.limit)
       if (content.length === 0)
         throw toolRefusal(`${blob.ref} has no text at offset ${request.offset}`, "Nothing to pin")
       const pin = {

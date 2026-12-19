@@ -12,6 +12,7 @@ import {
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
+import { isDraftResult } from "../src/persistence/work/completion-write.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import type { TaskDoneDossier } from "../src/persistence/work/task-done.js"
 import { makeObservationRegistry, observedKey } from "../src/tools/run-context.js"
@@ -324,4 +325,15 @@ it("rechecks criterion evidence inside the finishing transaction", async () => {
     outcome: { kind: "refused", message: expect.stringContaining("contract changed") },
     status: "open"
   })
+})
+
+it("detects drafts from explicit operation_draft host metadata rather than tool names", () => {
+  expect(
+    isDraftResult(JSON.stringify({ content: "saved", host: { operation_draft: true } }))
+  ).toBe(true)
+  expect(
+    isDraftResult(JSON.stringify({ content: "sent", host: { operation_draft: false } }))
+  ).toBe(false)
+  expect(isDraftResult(JSON.stringify({ content: "from draft_named_tool" }))).toBe(false)
+  expect(isDraftResult("not json")).toBe(false)
 })

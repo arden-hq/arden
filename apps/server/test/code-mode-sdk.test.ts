@@ -386,7 +386,7 @@ it("refuses research writes through both forms even with a permissive allowlist"
   expect(called).toEqual(["email_search", "email_send"])
 })
 
-it("refuses agent() before a research script can detach", async () => {
+it("refuses non-research agent() before a research script can detach", async () => {
   const run = serverRunContext()
   const host = makeCodeModeHost({
     run,
@@ -396,7 +396,7 @@ it("refuses agent() before a research script can detach", async () => {
     toolset: () => undefined
   })
   const result = await executeCodeMode(
-    { code: 'return await agent("Read the note").catch(error => error.message)' },
+    { code: 'return await agent("Send email", { mode: "work" }).catch(error => error.message)' },
     {
       run: { ...run, codeMode: host },
       toolCallId: "research",
@@ -408,7 +408,7 @@ it("refuses agent() before a research script can detach", async () => {
       runner: partialService("ScriptRunner", {})
     }
   )
-  expect(result.data["value"]).toBe("This script cannot start agents")
+  expect(result.data["value"]).toBe("Research scripts can only start research agents")
 })
 
 it("intersects saved-script tool authority before dispatching canonical SDK calls", async () => {

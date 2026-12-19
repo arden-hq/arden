@@ -10,32 +10,44 @@ import { importJsonSchema } from "../models/structured-output.js"
 import { managedObjectRefParts } from "../persistence/managed-output/descriptor.js"
 import { managedShortRef, readManagedShortRef } from "../persistence/managed-output/ref.js"
 import { CODE_MODE_TOOL } from "../persistence/tools/tool-roles.js"
-import { BLOB_TRUST, type ScriptBlob, type ScriptRlmHost } from "../workflows/runtime/contract.js"
-import { MAX_SCRIPT_BLOB_BYTES } from "../workflows/runtime/script-rlm.js"
+import {
+  BLOB_TRUST,
+  DECIDER_ROLE,
+  codeModeCapabilitiesFor,
+  type CodeModeCapabilities,
+  type ScriptBlobMeta,
+  type ScriptRlmHost
+} from "../workflows/runtime/contract.js"
 import { makeScriptContextHost, type ScriptContextDeps } from "./code-mode-context.js"
 import { toolRefusal } from "./tool-failure.js"
 import { runEffect } from "./tool-kit.js"
 
 const DECIDER_OUTPUT_TOKENS = 4_096
+const DECIDER_MAX_TEXT_CHARS = 64_000
 
 const isJson = Schema.is(Schema.Json)
 
-type RlmOutputs = Pick<ManagedOutputWriter, "resolve" | "read" | "size" | "localizeText">
+type RlmOutputs = Pick<
+  ManagedOutputWriter,
+  "resolve" | "meta" | "countLines" | "readSlice" | "readLines" | "grep" | "localizeText"
+>
 
 export const makeScriptRlmHost = ({
   run,
   outputs,
   structured,
   context,
-  readOnly = false
+  readOnly = false,
+  capabilities = codeModeCapabilitiesFor({ readOnly })
 }: {
   readonly run: Pick<ServerToolRun, "sessionId" | "modelUsage">
   readonly outputs: RlmOutputs
   readonly structured: StructuredCompletion["Service"]
   readonly context: ScriptContextDeps
   readonly readOnly?: boolean
+  readonly capabilities?: CodeModeCapabilities
 }): ScriptRlmHost => {
-  const blob = async (ref: string): Promise<ScriptBlob> => {
+  const resolveOwned = async (ref: string): Promise<string> => {
     const source =
       readManagedShortRef(ref) === undefined
         ? ref
@@ -43,35 +55,55 @@ export const makeScriptRlmHost = ({
     const parts = source === undefined ? undefined : managedObjectRefParts(source)
     if (source === undefined || parts === undefined)
       throw toolRefusal(`${ref} is not a saved output of this chat`, "Saved output not found")
-    const size = await outputs.size({ sessionId: run.sessionId, ref: source })
-    if (size !== undefined && size > MAX_SCRIPT_BLOB_BYTES)
-      throw toolRefusal("Saved output is too large for Code Mode", "Use file_read for slices")
-    const text = await outputs
-      .read({ sessionId: run.sessionId, ref: source })
-      .catch((cause: unknown) => {
-        throw toolRefusal(
-          `${ref} cannot be read from this chat: ${errorMessage(cause)}`,
-          "Saved output not readable"
-        )
-      })
+    return source
+  }
+
+  const mapReadError = (ref: string, cause: unknown): never => {
+    throw toolRefusal(
+      `${ref} cannot be read from this chat: ${errorMessage(cause)}`,
+      "Saved output not readable"
+    )
+  }
+
+  const blobMeta = async (ref: string): Promise<ScriptBlobMeta> => {
+    const source = await resolveOwned(ref)
+    const meta = await outputs
+      .meta({ sessionId: run.sessionId, ref: source })
+      .catch((cause: unknown) => mapReadError(ref, cause))
     return {
-      ref: managedShortRef(parts),
-      source,
-      text,
-      format: parts.format,
-      trust: BLOB_TRUST.untrusted
+      ref: managedShortRef({ digest: meta.sha256, format: meta.format }),
+      source: meta.ref,
+      bytes: meta.bytes,
+      format: meta.format,
+      trust: meta.userAuthored === true ? BLOB_TRUST.user : BLOB_TRUST.untrusted
     }
   }
   return {
     context: makeScriptContextHost({
       sessionId: run.sessionId,
       deps: context,
-      readOnly
+      readOnly: !capabilities.allowContextEdit
     }),
-    blob,
+    blobMeta,
+    blobCountLines: (source) =>
+      outputs
+        .countLines({ sessionId: run.sessionId, ref: source })
+        .catch((cause: unknown) => mapReadError(source, cause)),
+    blobRead: ({ source, offset, limit }) =>
+      outputs
+        .readSlice({ sessionId: run.sessionId, ref: source, offset, limit })
+        .catch((cause: unknown) => mapReadError(source, cause)),
+    blobLines: ({ source, fromLine, count, maxChars }) =>
+      outputs
+        .readLines({ sessionId: run.sessionId, ref: source, fromLine, count, maxChars })
+        .catch((cause: unknown) => mapReadError(source, cause)),
+    blobGrep: ({ source, pattern, limit, ignoreCase, maxLineChars }) =>
+      outputs
+        .grep({ sessionId: run.sessionId, ref: source, pattern, limit, ignoreCase, maxLineChars })
+        .catch((cause: unknown) => mapReadError(source, cause)),
     deliver: async ({ text, format, parentToolCallId }) => {
-      if (readOnly)
-        throw toolRefusal("Research Code Mode cannot save outputs", "Saving unavailable")
+      if (!capabilities.allowDeliver)
+        throw toolRefusal("This script cannot save outputs", "Saving unavailable")
       const saved = await outputs.localizeText({
         sessionId: run.sessionId,
         text,
@@ -91,17 +123,39 @@ export const makeScriptRlmHost = ({
       const usage = run.modelUsage
       if (usage === undefined)
         throw toolRefusal("decider() is not available in this run", "Decider unavailable")
+      const role =
+        request.role === DECIDER_ROLE.main ? { chat: run.sessionId } : request.role
+      if (request.schema === undefined) {
+        const answer = await runEffect(
+          structured.runText({
+            role,
+            usage: { kind: "run", run: usage },
+            system: request.system,
+            user: request.user,
+            maxOutputTokens: DECIDER_OUTPUT_TOKENS,
+            maxCharacters: DECIDER_MAX_TEXT_CHARS,
+            ...(request.reasoningEffort === undefined
+              ? {}
+              : { maxReasoningEffort: request.reasoningEffort }),
+            signal: request.signal
+          }),
+          request.signal
+        )
+        return answer
+      }
       const output = deciderOutput(request.schema)
       const value: unknown = await runEffect(
         structured.run({
-          role: request.role,
+          role,
           usage: { kind: "run", run: usage },
           system: request.system,
           user: request.user,
           output,
           outputName: "decision",
           maxOutputTokens: DECIDER_OUTPUT_TOKENS,
-          maxReasoningEffort: "none",
+          ...(request.reasoningEffort === undefined
+            ? {}
+            : { maxReasoningEffort: request.reasoningEffort }),
           signal: request.signal
         }),
         request.signal

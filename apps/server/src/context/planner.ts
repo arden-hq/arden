@@ -36,6 +36,7 @@ import { PROMPTS } from "../prompts/catalog.js"
 import { TIME_SINCE_LAST_MESSAGE_CONTEXT } from "./idle-gap.js"
 import {
   isCollapseBlock,
+  isPinBlock,
   openCallIds,
   placeCollapsedBlocks
 } from "../persistence/context-vm/model.js"
@@ -43,7 +44,14 @@ import {
 const HANDOFF_BYTES_PER_TOKEN = 3
 
 export const COMPACTION_KEEP_RATIO = 0.2
-const MEDIA_BLOCK_PLACEHOLDER_BYTES = 16
+const IMAGE_PATCH_PIXELS = 750
+const MIN_IMAGE_TOKENS = 256
+const MAX_IMAGE_TOKENS = 4_096
+const FALLBACK_IMAGE_TOKENS = 1_200
+const AUDIO_TOKENS_PER_SECOND = 32
+const AUDIO_DEFAULT_BYTES_PER_SECOND = 16_000
+const MIN_AUDIO_TOKENS = 64
+const MAX_AUDIO_TOKENS = 32_000
 const MAX_PROMPT_HEADROOM_TOKENS = 2_000
 const HANDOFF_BYTES_PER_WORD = 6
 const MIN_SUMMARY_TARGET_TOKENS = 1_500
@@ -141,6 +149,118 @@ export interface SummarizeContextInput {
   readonly cachedInputTokens?: number | undefined
 }
 
+const decodeBase64Prefix = (data: string, maxBytes: number): Buffer => {
+  const clean = data.replace(/\s+/gu, "")
+  const chars = Math.min(clean.length, Math.ceil(maxBytes / 3) * 4)
+  return Buffer.from(clean.slice(0, chars - (chars % 4)), "base64")
+}
+
+const decodedBase64Bytes = (data: string): number => {
+  const trimmed = data.trim()
+  let padding = 0
+  if (trimmed.endsWith("==")) padding = 2
+  else if (trimmed.endsWith("=")) padding = 1
+  return Math.max(0, Math.floor((trimmed.length * 3) / 4) - padding)
+}
+
+const imageDimensions = (header: Buffer): { readonly width: number; readonly height: number } | undefined => {
+  if (
+    header.length >= 24 &&
+    header[0] === 0x89 &&
+    header[1] === 0x50 &&
+    header[2] === 0x4e &&
+    header[3] === 0x47
+  ) {
+    return { width: header.readUInt32BE(16), height: header.readUInt32BE(20) }
+  }
+  if (header.length >= 10 && header.toString("ascii", 0, 3) === "GIF") {
+    return { width: header.readUInt16LE(6), height: header.readUInt16LE(8) }
+  }
+  if (
+    header.length >= 30 &&
+    header.toString("ascii", 0, 4) === "RIFF" &&
+    header.toString("ascii", 8, 12) === "WEBP"
+  ) {
+    const chunk = header.toString("ascii", 12, 16)
+    if (chunk === "VP8X" && header.length >= 30) {
+      return {
+        width: 1 + ((header[24] ?? 0) | ((header[25] ?? 0) << 8) | ((header[26] ?? 0) << 16)),
+        height: 1 + ((header[27] ?? 0) | ((header[28] ?? 0) << 8) | ((header[29] ?? 0) << 16))
+      }
+    }
+    if (chunk === "VP8 " && header.length >= 30) {
+      return {
+        width: header.readUInt16LE(26) & 0x3fff,
+        height: header.readUInt16LE(28) & 0x3fff
+      }
+    }
+    if (chunk === "VP8L" && header.length >= 25) {
+      const bits = header.readUInt32LE(21)
+      return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 }
+    }
+  }
+  if (header.length >= 4 && header[0] === 0xff && header[1] === 0xd8) {
+    let offset = 2
+    while (offset + 4 < header.length) {
+      if (header[offset] !== 0xff) break
+      const marker = header[offset + 1] ?? 0
+      offset += 2
+      if (marker === 0xd8 || marker === 0xd9 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7))
+        continue
+      if (offset + 2 > header.length) break
+      const segmentLength = header.readUInt16BE(offset)
+      if (segmentLength < 2 || offset + segmentLength > header.length) break
+      if (
+        (marker >= 0xc0 && marker <= 0xc3) ||
+        (marker >= 0xc5 && marker <= 0xc7) ||
+        (marker >= 0xc9 && marker <= 0xcb) ||
+        (marker >= 0xcd && marker <= 0xcf)
+      ) {
+        if (offset + 7 <= header.length) {
+          return { height: header.readUInt16BE(offset + 3), width: header.readUInt16BE(offset + 5) }
+        }
+        break
+      }
+      offset += segmentLength
+    }
+  }
+  return undefined
+}
+
+const estimateImageBytes = (data: unknown): number => {
+  if (typeof data !== "string" || data.length === 0)
+    return FALLBACK_IMAGE_TOKENS * HANDOFF_BYTES_PER_TOKEN
+  const dims = imageDimensions(decodeBase64Prefix(data, 64 * 1024))
+  if (dims === undefined || dims.width === 0 || dims.height === 0)
+    return FALLBACK_IMAGE_TOKENS * HANDOFF_BYTES_PER_TOKEN
+  const tokens = Math.min(
+    MAX_IMAGE_TOKENS,
+    Math.max(MIN_IMAGE_TOKENS, Math.ceil((dims.width * dims.height) / IMAGE_PATCH_PIXELS))
+  )
+  return tokens * HANDOFF_BYTES_PER_TOKEN
+}
+
+const estimateAudioBytes = (data: unknown): number => {
+  if (typeof data !== "string" || data.length === 0)
+    return MIN_AUDIO_TOKENS * HANDOFF_BYTES_PER_TOKEN
+  const header = decodeBase64Prefix(data, 64)
+  const totalBytes = decodedBase64Bytes(data)
+  let seconds = totalBytes / AUDIO_DEFAULT_BYTES_PER_SECOND
+  if (
+    header.length >= 36 &&
+    header.toString("ascii", 0, 4) === "RIFF" &&
+    header.toString("ascii", 8, 12) === "WAVE"
+  ) {
+    const byteRate = header.readUInt32LE(28)
+    if (byteRate > 0) seconds = Math.max(0, totalBytes - 44) / byteRate
+  }
+  const tokens = Math.min(
+    MAX_AUDIO_TOKENS,
+    Math.max(MIN_AUDIO_TOKENS, Math.ceil(seconds * AUDIO_TOKENS_PER_SECOND))
+  )
+  return tokens * HANDOFF_BYTES_PER_TOKEN
+}
+
 const contentBlockParts = (
   content: unknown
 ): ReadonlyArray<{ readonly text: string; readonly bytes: number }> => {
@@ -156,9 +276,9 @@ const contentBlockParts = (
     )
       return [{ text: block.content, bytes: Buffer.byteLength(block.content) }]
     if (block.type === CONTENT_BLOCK_TYPE.image)
-      return [{ text: "[image omitted]", bytes: MEDIA_BLOCK_PLACEHOLDER_BYTES }]
+      return [{ text: "[image omitted]", bytes: estimateImageBytes(block.data) }]
     if (block.type === CONTENT_BLOCK_TYPE.audio)
-      return [{ text: "[audio omitted]", bytes: MEDIA_BLOCK_PLACEHOLDER_BYTES }]
+      return [{ text: "[audio omitted]", bytes: estimateAudioBytes(block.data) }]
     return []
   })
 }
@@ -204,9 +324,38 @@ const providerToolCallsTextBytes = (calls: unknown): number => {
   return bytes
 }
 
+const projectedContent = (message: Record<string, unknown>): unknown => {
+  const managed = message["managed_input"]
+  if (
+    typeof managed !== "object" ||
+    managed === null ||
+    !("preview" in managed) ||
+    typeof managed.preview !== "string"
+  ) {
+    return message["content"]
+  }
+  const content = message["content"]
+  if (typeof content === "string") return managed.preview
+  if (!Array.isArray(content)) return content
+  let replaced = false
+  return content.map((block) => {
+    if (
+      !replaced &&
+      Predicate.isObject(block) &&
+      block.type === CONTENT_BLOCK_TYPE.text &&
+      typeof block.text === "string"
+    ) {
+      replaced = true
+      return { ...block, text: managed.preview }
+    }
+    return block
+  })
+}
+
 export const messageTextBytes = (message: unknown): number =>
   Predicate.isObject(message)
-    ? contentTextBytes(message.content) +
+    ? contentTextBytes(projectedContent(message)) +
+      contentTextBytes(message.model_content) +
       toolCallsTextBytes(message.tool_calls) +
       providerToolCallsTextBytes(message.provider_tool_calls)
     : 0
@@ -364,7 +513,7 @@ const serializeMessage = (message: StoredMessageEnvelope, owned: ReadonlySet<str
   const body = (
     message.role === ROLE.assistant
       ? assistantBody(message).map(compactAnswerBlocks)
-      : [textContent(message.content)]
+      : [textContent(projectedContent(message))]
   )
     .filter(Boolean)
     .join("\n")
@@ -454,7 +603,12 @@ export const planCompaction = (
   const sizes = messages.map((message) =>
     isRuntimeContext(message) ? 0 : messageTextBytes(message)
   )
-  const targetBytes = sizes.reduce((total, size) => total + size, 0) * keepRatio
+  const pinnedBytes = messages.reduce(
+    (total, message) => total + (isPinBlock(message) ? messageTextBytes(message) : 0),
+    0
+  )
+  const totalConversationBytes = sizes.reduce((total, size) => total + size, 0)
+  const targetBytes = Math.max(0, totalConversationBytes * keepRatio - pinnedBytes)
   let tailBytes = sizes.slice(tailStart).reduce((total, size) => total + size, 0)
   for (const boundary of preferredStarts) {
     if (tailBytes <= targetBytes) break

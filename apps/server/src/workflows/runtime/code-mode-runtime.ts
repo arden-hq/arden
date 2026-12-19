@@ -21,6 +21,7 @@ const DRAIN_BUDGET_MS = 50
 const DEFAULT_MAX_SYNC_SLICE_MS = 2_000
 const DEFAULT_MAX_TOTAL_CPU_MS = 15_000
 const DEFAULT_MAX_CONTROL_CALLS = 10_000
+const DEFAULT_MAX_CONTROL_CONCURRENCY = 16
 const CPU_LIMIT_MESSAGE = "Code Mode exceeded CPU limit (tight synchronous loop)"
 
 let liveRuntimes = 0
@@ -57,7 +58,9 @@ export type CodeModeOptions = CodeModeProgram & {
     readonly outstanding: number
   }) => Promise<Schema.Json>
   readonly isControlCall?: (name: string) => boolean
+  readonly isBoundedControlCall?: (name: string) => boolean
   readonly maxControlCalls?: number
+  readonly maxControlConcurrency?: number
   readonly timeoutMs?: number
   readonly maxSyncSliceMs?: number
   readonly maxTotalCpuMs?: number
@@ -383,12 +386,16 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
   const maxTotalCpuMs = options.maxTotalCpuMs ?? DEFAULT_MAX_TOTAL_CPU_MS
   const maxCalls = options.maxCalls ?? 12
   const maxControlCalls = options.maxControlCalls ?? DEFAULT_MAX_CONTROL_CALLS
+  const maxControlConcurrency = Math.max(
+    1,
+    options.maxControlConcurrency ?? DEFAULT_MAX_CONTROL_CONCURRENCY
+  )
   const maxConcurrency = Math.max(1, options.maxConcurrency ?? 4)
   const maxOutputBytes = options.maxOutputBytes ?? MEGABYTE
   const isControlCall = options.isControlCall ?? (() => false)
+  const isBoundedControlCall = options.isBoundedControlCall ?? isControlCall
   const deadline = performance.now() + timeoutMs
   const calls: string[] = []
-  let totalOutputBytes = 0
   let callIndex = 0
   let controlCallCount = 0
   let finished = false
@@ -418,6 +425,7 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
   const internalHalt = new AbortController()
   const effectiveSignal = AbortSignal.any([options.signal, internalHalt.signal])
   const callSemaphore = makeAbortableSemaphore(maxConcurrency)
+  const controlSemaphore = makeAbortableSemaphore(maxControlConcurrency)
   let outstandingCalls = 0
   const interruptSignal = Promise.withResolvers<CodeModeInterrupt>()
   let interruptSignaled = false
@@ -442,12 +450,6 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
         `Result too large: a tool returned ${formatBytes(jsonBytes)}, more than the ${formatBytes(SINGLE_RESULT_MEMORY_LIMIT_BYTES)} a script can hold. Ask for less data.`
       )
     }
-    totalOutputBytes += jsonBytes
-    if (totalOutputBytes > maxOutputBytes) {
-      const message = `${runtimeName} output exceeded ${maxOutputBytes} bytes`
-      tripStickyLimit(message)
-      return errEnv(message)
-    }
     return json
   }
 
@@ -457,15 +459,19 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
     if (args === undefined) return errEnv("Tool arguments must be valid JSON")
     if (!isJsonObject(args)) return errEnv("Tool arguments must be a JSON object")
     if (isControlCall(name)) {
+      const controlIndex = controlCallCount
       controlCallCount += 1
       if (controlCallCount > maxControlCalls) {
         const message = `${runtimeName} exceeded internal control call limit (${maxControlCalls})`
         tripStickyLimit(message)
         return errEnv(message)
       }
+      let releaseControlSlot: (() => void) | undefined
       try {
+        if (isBoundedControlCall(name))
+          releaseControlSlot = await controlSemaphore.acquire(effectiveSignal)
         const result = await options.call({
-          index: controlCallCount - 1,
+          index: controlIndex,
           name,
           args,
           signal: effectiveSignal,
@@ -474,6 +480,8 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
         return encodeResult(result)
       } catch (cause) {
         return errEnv(errorMessage(cause, guestErrorMessage(cause)))
+      } finally {
+        releaseControlSlot?.()
       }
     }
     const index = callIndex++

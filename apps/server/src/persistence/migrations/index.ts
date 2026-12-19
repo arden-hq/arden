@@ -73,6 +73,7 @@ import { scriptReplayOwnership } from "./0245_script_replay_ownership.js"
 import { terminalNotices } from "./0246_terminal_notices.js"
 import { scriptAccessAndSteps } from "./0247_script_access_and_steps.js"
 import { terminalIdSequence } from "./0248_terminal_id_sequence.js"
+import { scriptDecisions } from "./0249_script_decisions.js"
 import { permissionRuleOrigins } from "./0235_permission_rule_origins.js"
 
 export const FOREIGN_KEY_CHECK = {
@@ -170,7 +171,8 @@ export const migrations: ReadonlyArray<Migration> = [
   scriptReplayOwnership,
   terminalNotices,
   scriptAccessAndSteps,
-  terminalIdSequence
+  terminalIdSequence,
+  scriptDecisions
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {
