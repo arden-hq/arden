@@ -14,14 +14,7 @@ import { renderRefusal } from "../execution/refusal.js"
 import { DIRECT_TOOL, discoveryOf, type ServerTool } from "./define.js"
 import { codeModeRefusal, sdkCall, type CodeModeSdk } from "./code-mode-sdk.js"
 import { toolAvailableInScopes } from "./tool-scopes.js"
-import { COMMAND_TOOL } from "../persistence/permissions/command-policy.js"
-import {
-  AGENT_MESSAGE_TOOL,
-  CODE_MODE_TOOL,
-  RUN_ACTION_TOOL,
-  SPAWN_AGENT_TOOL
-} from "../persistence/tools/tool-roles.js"
-import { SEND_MESSAGE_TOOL_NAME } from "../persistence/transcript/delivered-messages.js"
+import { CODE_MODE_TOOL, RUN_ACTION_TOOL } from "../persistence/tools/tool-roles.js"
 
 export type AgentToolModel = string | { readonly from: "parent" | "background" }
 
@@ -118,22 +111,6 @@ export interface CodeModeBus {
 
 const BROAD_SCOPES: ReadonlySet<ToolScopeKey> = new Set(["all", "space"])
 
-const STATIC_CORE: ReadonlySet<string> = new Set([
-  "ask_user",
-  SEND_MESSAGE_TOOL_NAME,
-  "no_reply",
-  "skill",
-  CODE_MODE_TOOL,
-  RUN_ACTION_TOOL,
-  SPAWN_AGENT_TOOL,
-  AGENT_MESSAGE_TOOL,
-  COMMAND_TOOL,
-  "write_stdin",
-  "file_read",
-  "file_write",
-  "file_edit"
-])
-
 const ownedByNarrowScope = (tool: ServerTool, scope: ToolScopeKey): boolean =>
   !BROAD_SCOPES.has(scope) && (tool.meta.private_scope === scope || tool.meta.outcome)
 
@@ -141,10 +118,13 @@ export const toolReach = (
   tool: ServerTool,
   context: { readonly scope: ToolScopeKey; readonly readOnly: boolean }
 ): ToolReach => {
-  if (STATIC_CORE.has(tool.definition.name) || mayEndTurn(tool.meta) || tool.meta.hosted === true)
+  if (
+    discoveryOf(tool.definition) === DIRECT_TOOL ||
+    mayEndTurn(tool.meta) ||
+    tool.meta.hosted === true
+  )
     return TOOL_REACH.direct
   const action =
-    discoveryOf(tool.definition) === DIRECT_TOOL ||
     ownedByNarrowScope(tool, context.scope) ||
     codeModeRefusal(tool, { inScope: true, readOnly: context.readOnly }) !== undefined
   return action ? TOOL_REACH.action : TOOL_REACH.codeMode

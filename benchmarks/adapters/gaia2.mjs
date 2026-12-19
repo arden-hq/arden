@@ -115,12 +115,18 @@ async function serve(socket, client, sessionId, dataDirectory) {
     }
     const id = arrivals.at(-1)
     if (run.status === RUN_STATUS.completed) respond(id, "final", resultText(run))
+    else if (run.status === RUN_STATUS.cancelled) respond(id, "aborted", "")
     else respond(id, "error", `Arden run ended with status ${run.status}`)
   }
 
   async function accept(line) {
     const frame = parseJsonText(line)
-    if (frame.type === "interrupt") return
+    if (frame.type === "interrupt") {
+      await Promise.all(
+        [...pending.keys()].map((runId) => client.cancel({ sessionId, runId }).catch(() => undefined))
+      )
+      return
+    }
     const { run_id: id, text } = frame
     if (frame.type !== "message" || !id || typeof text !== "string")
       throw new Error("Invalid Gaia2 worker frame")
@@ -161,7 +167,11 @@ async function main() {
     process.env.GAIA2_SHELL || (existsSync("/home/agent/bin/bash") ? "/home/agent/bin/bash" : null)
   const clockFile =
     process.env.GAIA2_CLOCK_FILE ||
-    (existsSync("/tmp/faketime.rc") || process.env.FAKETIME ? "/tmp/faketime.rc" : null)
+    (existsSync("/tmp/faketime.rc") ||
+    process.env.FAKETIME ||
+    process.env.FAKETIME_TIMESTAMP_FILE
+      ? process.env.FAKETIME_TIMESTAMP_FILE || "/tmp/faketime.rc"
+      : null)
   const settings = {
     ...model(process.env),
     dataDirectory: await mkdtemp(join(tmpdir(), "arden-gaia2-")),

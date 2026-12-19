@@ -62,7 +62,7 @@ export const emailComposeTool = (store: MailStore["Service"]): ServerTool =>
   defineServerTool({
     name: "email_compose",
     summary: "Writes an editable email in this chat without contacting Gmail.",
-    discovery: "direct",
+    discovery: { group: "email" },
     description:
       "Draft or revise a local email card, even without Gmail or a recipient. Never sends or saves to Gmail. Read with draft_ref alone before revising. Then pass draft_ref and only the changed fields. If delegated, return the reference to the parent. Keep the email text in the card.",
     parameters: Schema.toStandardSchemaV1(ComposeEmailParameters),

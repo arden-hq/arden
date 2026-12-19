@@ -26,7 +26,11 @@ const pendingCollapses = (): { readonly host: ScriptRlmHost; readonly applied: A
         flush: async () => ({ flushRequested: true }),
         setMode: refuse
       },
-      blob: refuse,
+      blobMeta: refuse,
+      blobCountLines: refuse,
+      blobRead: refuse,
+      blobLines: refuse,
+      blobGrep: refuse,
       deliver: refuse,
       decide: refuse
     }

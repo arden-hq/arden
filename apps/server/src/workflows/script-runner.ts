@@ -285,14 +285,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
       })
       const identity = { ref: record.ref, attempt: record.attempt }
       const decisionCount = progress.decisionCount ?? progress.decisions.length
-      const snapshotData =
-        progress.decisions.length === 0
-          ? { ...data, decision_count: decisionCount }
-          : {
-              ...data,
-              decision_count: decisionCount,
-              decisions: progress.decisions.map((decision) => ({ ...decision }))
-            }
+      const snapshotData = { ...data, decision_count: decisionCount }
       pendingProgress = pendingProgress.then(async () => {
         await Effect.runPromise(
           store.progress({

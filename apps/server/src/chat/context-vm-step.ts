@@ -32,11 +32,6 @@ export interface ContextVmLoopPort {
   }) => PromiseLike<ReadonlyArray<ChatRunnerMessage> | undefined>
 }
 
-export interface EpochSignal {
-  readonly mark: () => void
-  readonly take: () => boolean
-}
-
 export const nonSystemMessageIds = (
   messages: ReadonlyArray<{ readonly role: string; readonly message_id?: string | undefined }>
 ): ReadonlyArray<string> =>
@@ -45,20 +40,6 @@ export const nonSystemMessageIds = (
       ? []
       : [message.message_id]
   )
-
-export const makeEpochSignal = (): EpochSignal => {
-  let marked = false
-  return {
-    mark: () => {
-      marked = true
-    },
-    take: () => {
-      const was = marked
-      marked = false
-      return was
-    }
-  }
-}
 
 export const withStableSystemPrefix = (
   current: ReadonlyArray<ChatMessage>,
@@ -103,7 +84,6 @@ export const projectContextVmMessages = (
 export const makeContextVmStep = ({
   port,
   input,
-  epoch,
   cacheTtlMs,
   persistedIds,
   onMaterialized,
@@ -112,7 +92,6 @@ export const makeContextVmStep = ({
 }: {
   readonly port: ContextVmLoopPort
   readonly input: Pick<ChatRunnerInput, "sessionId" | "runId" | "turnId">
-  readonly epoch: EpochSignal
   readonly cacheTtlMs: number
   readonly persistedIds?: () => ReadonlyArray<string>
   readonly onMaterialized?: (ids: ReadonlyArray<string>) => void
@@ -122,7 +101,6 @@ export const makeContextVmStep = ({
   return async (context) => {
     if (overflowOnly && context.contextOverflow !== true)
       return { kind: CANONICAL_HISTORY_RESULT.unchanged }
-    const compacted = overflowOnly ? false : epoch.take()
     const state = await port.state(input.sessionId)
     const pending = state.tombstones.length > 0 || state.collapses.length > 0
     const untracked = untrackedPinBlocks({
@@ -137,7 +115,6 @@ export const makeContextVmStep = ({
         untracked.length > 0 ||
         (pending &&
           (state.mode === CONTEXT_VM_MODE.immediate ||
-            compacted ||
             context.contextOverflow === true ||
             cacheLapsed(context.messages, cacheTtlMs, now())))
     const materialized = due

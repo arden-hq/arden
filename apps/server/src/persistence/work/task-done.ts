@@ -22,6 +22,7 @@ export type TaskDoneReceipt =
       readonly toolCallId: string
       readonly toolName: string
       readonly requirement: string
+      readonly wrote: boolean
       readonly proof: TaskWriteProof
       readonly draft: boolean
       readonly args: string

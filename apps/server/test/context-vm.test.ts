@@ -11,7 +11,6 @@ import { describe, expect, it } from "vitest"
 import { makeManagedOutputWriter } from "../src/artifacts/managed-output/managed-output.js"
 import {
   makeContextVmStep,
-  makeEpochSignal,
   projectContextVmMessages
 } from "../src/chat/context-vm-step.js"
 import { toChatRunnerMessages } from "../src/chat/run-driver-support.js"
@@ -487,7 +486,6 @@ describe("Context VM loop step", () => {
           }
         })
         yield* store.unpin({ sessionId, target: "u2" })
-        const epoch = makeEpochSignal()
         const step = makeContextVmStep({
           port: {
             state: (id) => Effect.runPromise(store.state({ sessionId: id, defaultMode: "epoch" })),
@@ -505,7 +503,6 @@ describe("Context VM loop step", () => {
               )
           },
           input: { sessionId, runId: "run-1", turnId: TURN },
-          epoch,
           cacheTtlMs: 60 * 60_000,
           now: () => Date.parse("2026-12-18T10:01:00.000Z")
         })
@@ -549,7 +546,7 @@ describe("Context VM loop step", () => {
         )
         expect((yield* run(yield* activeView)).kind).toBe(CANONICAL_HISTORY_RESULT.unchanged)
 
-        epoch.mark()
+        yield* store.requestFlush(sessionId)
         const rebuilt = yield* run(yield* activeView)
         if (rebuilt.kind !== CANONICAL_HISTORY_RESULT.replace) throw new Error("expected a rebuild")
         expect(ids(rebuilt.messages)).toEqual([
@@ -619,7 +616,6 @@ describe("Context VM loop step", () => {
               )
           },
           input: { sessionId, runId: "run-1", turnId: TURN },
-          epoch: makeEpochSignal(),
           cacheTtlMs: 60 * 60_000
         })
         const view = yield* store.view({ sessionId, defaultMode: "epoch" })
@@ -864,7 +860,6 @@ describe("Code Mode ctx", () => {
           }
         ])
         yield* store.unpin({ sessionId, target: "a1" })
-        const epoch = makeEpochSignal()
         let persisted: ReadonlyArray<string> = ["u1", "a1", "u2"]
         const step = makeContextVmStep({
           port: {
@@ -877,7 +872,6 @@ describe("Code Mode ctx", () => {
               )
           },
           input: { sessionId, runId: "run-overflow", turnId: "turn-overflow" },
-          epoch,
           cacheTtlMs: 300_000,
           persistedIds: () => persisted,
           onMaterialized: (ids) => {

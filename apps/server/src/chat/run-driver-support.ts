@@ -40,6 +40,8 @@ import {
   deliveredCallIdsOf
 } from "../persistence/transcript/delivered-messages.js"
 import {
+  lastTurnTrigger,
+  projectManagedInput,
   StoredMessageEnvelopeSchema,
   type StoredMessageEnvelope
 } from "../persistence/transcript/model.js"
@@ -413,26 +415,22 @@ export interface RunTotals {
 export const isInteractiveTurnTrigger = (
   messages: ReadonlyArray<StoredMessageEnvelope | ChatRunnerMessage>
 ): boolean => {
-  const trigger = messages.findLast(
-    (message) => message.role === ROLE.user || message.role === ROLE.interaction
-  )
+  const trigger = lastTurnTrigger(messages)
   return (
     trigger !== undefined &&
     trigger.role === ROLE.user &&
-    trigger["sent_from"] !== CHAT_SENT_FROM.cli
+    trigger.sent_from !== CHAT_SENT_FROM.cli
   )
 }
 
 export const isCliTurnTrigger = (
   messages: ReadonlyArray<StoredMessageEnvelope | ChatRunnerMessage>
 ): boolean => {
-  const trigger = messages.findLast(
-    (message) => message.role === ROLE.user || message.role === ROLE.interaction
-  )
+  const trigger = lastTurnTrigger(messages)
   return (
     trigger !== undefined &&
     trigger.role === ROLE.user &&
-    trigger["sent_from"] === CHAT_SENT_FROM.cli
+    trigger.sent_from === CHAT_SENT_FROM.cli
   )
 }
 
@@ -474,39 +472,6 @@ export const pausedRunFailure = (
     }
   }
   return undefined
-}
-
-const projectManagedInput = (message: StoredMessageEnvelope): StoredMessageEnvelope => {
-  const managed = message["managed_input"]
-  if (
-    typeof managed !== "object" ||
-    managed === null ||
-    !("preview" in managed) ||
-    typeof managed.preview !== "string"
-  ) {
-    return message
-  }
-  const preview = managed.preview
-  const content = message.content
-  if (typeof content === "string") return { ...message, content: preview }
-  if (!Array.isArray(content)) return message
-  let replaced = false
-  const next = content.map((block) => {
-    if (
-      !replaced &&
-      typeof block === "object" &&
-      block !== null &&
-      "type" in block &&
-      block.type === "text" &&
-      "text" in block &&
-      typeof block.text === "string"
-    ) {
-      replaced = true
-      return { ...block, text: preview }
-    }
-    return block
-  })
-  return { ...message, content: replaced ? next : [{ type: "text", text: preview }, ...next] }
 }
 
 export const toChatRunnerMessages = (

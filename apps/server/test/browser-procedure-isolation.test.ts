@@ -45,8 +45,12 @@ const recordingRlm = (calls: Array<string>): ScriptRlmHost => {
       flush: () => record("ctx.flush", null),
       setMode: () => record("ctx.setMode", null)
     },
-    blob: (ref) =>
-      record("blob", { ref, source: "chat", text: "secret", format: "text", trust: "trusted" }),
+    blobMeta: (ref) =>
+      record("blob", { ref, source: "chat", bytes: 6, format: "text", trust: "trusted" }),
+    blobCountLines: () => record("blobCountLines", 1),
+    blobRead: () => record("blobRead", { text: "secret", truncated: false }),
+    blobLines: () => record("blobLines", ["secret"]),
+    blobGrep: () => record("blobGrep", []),
     deliver: () => record("deliver", { ref: "blob:out", source: "chat", bytes: 4 }),
     decide: () => record("decide", { answer: "yes" })
   }
@@ -96,5 +100,5 @@ it("keeps a saved browser procedure away from chat-wide script calls", async () 
     calls: []
   })
   const chat = await run(CODE_MODE_REACH.chat)
-  expect(chat.calls).toEqual(["ctx.list", "blob", "deliver", "decide"])
+  expect(chat.calls).toEqual(["ctx.list", "blob", "blobRead", "deliver", "decide"])
 })

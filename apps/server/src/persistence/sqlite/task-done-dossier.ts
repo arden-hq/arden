@@ -69,15 +69,17 @@ const callReceipt = Effect.fn("TaskDone.callReceipt")(function* (
       cited: `tool call ${toolCallId}`,
       requirement
     } satisfies TaskDoneReceipt
+  const wrote =
+    row.status === TOOL_STATUS.completed && row.changes_state === 1 && row.result_json !== null
   return {
     kind: TASK_DONE_RECEIPT.call,
     toolCallId,
     toolName: row.tool_name,
     requirement,
-    proof:
-      row.status === TOOL_STATUS.completed && row.changes_state === 1
-        ? taskWriteProof(row.result_json, { runId: row.run_id, toolCallId })
-        : TASK_WRITE_PROOF.unproven,
+    wrote,
+    proof: wrote
+      ? taskWriteProof(row.result_json, { runId: row.run_id, toolCallId })
+      : TASK_WRITE_PROOF.unproven,
     draft: isDraftResult(row.result_json),
     args: cutText(row.arguments_json, ARGS_CHARS),
     result: cutText(row.result_json ?? "(no result recorded)", RESULT_CHARS)
@@ -127,12 +129,6 @@ export const makeTaskDoneDossiers = ({
             const receipts = yield* Effect.forEach(line.evidence, ({ evidence }) => {
               switch (evidence.kind) {
                 case EVIDENCE_KIND.tool_call:
-                  return callReceipt(
-                    sql,
-                    { itemId: input.itemId },
-                    evidence.tool_call_id,
-                    line.text
-                  )
                 case EVIDENCE_KIND.url:
                   return callReceipt(
                     sql,

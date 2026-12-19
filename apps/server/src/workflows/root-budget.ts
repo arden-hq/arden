@@ -1,4 +1,5 @@
 import { makeAbortableSemaphore } from "./runtime/concurrency.js"
+import { ScriptLaunchBudgetError } from "./runtime/script-runtime.js"
 
 const DEFAULT_ROOT_AGENT_BUDGET = 100
 const DEFAULT_ROOT_DECIDER_BUDGET = 256
@@ -92,7 +93,7 @@ export const createRootRunBudgetStore = (
           launches: {
             reserve: () => {
               if (launchesSpent >= maxAgents) {
-                throw new RangeError(
+                throw new ScriptLaunchBudgetError(
                   `Run tree reached its child-agent launch budget (${maxAgents} launches across root and descendants)`
                 )
               }

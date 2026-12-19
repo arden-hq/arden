@@ -85,15 +85,17 @@ export const promptClock = (clockFile?: string): (() => Date) => {
 
 export const renderLocalTimeContext = ({
   now = () => new Date(currentMillis()),
-  timeZone = machineTimeZone
+  timeZone = machineTimeZone,
+  includeSeconds = false
 }: {
   readonly now?: () => Date
   readonly timeZone?: () => string
+  readonly includeSeconds?: boolean
 } = {}): string => {
   const zone = timeZone()
   const local = new Intl.DateTimeFormat("en-US", {
     dateStyle: "full",
-    timeStyle: "short",
+    timeStyle: includeSeconds ? "medium" : "short",
     timeZone: zone
   }).format(now())
   return renderPromptSection("Current local time", `${local} (${zone})`)

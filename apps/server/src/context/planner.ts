@@ -28,6 +28,7 @@ import { compactAnswerBlocks } from "../persistence/transcript/content.js"
 import {
   isSessionHandoff,
   isWrittenByPerson,
+  projectedManagedInputContent,
   SESSION_HANDOFF_MARKER,
   type StoredMessageEnvelope
 } from "../persistence/transcript/model.js"
@@ -324,37 +325,9 @@ const providerToolCallsTextBytes = (calls: unknown): number => {
   return bytes
 }
 
-const projectedContent = (message: Record<string, unknown>): unknown => {
-  const managed = message["managed_input"]
-  if (
-    typeof managed !== "object" ||
-    managed === null ||
-    !("preview" in managed) ||
-    typeof managed.preview !== "string"
-  ) {
-    return message["content"]
-  }
-  const content = message["content"]
-  if (typeof content === "string") return managed.preview
-  if (!Array.isArray(content)) return content
-  let replaced = false
-  return content.map((block) => {
-    if (
-      !replaced &&
-      Predicate.isObject(block) &&
-      block.type === CONTENT_BLOCK_TYPE.text &&
-      typeof block.text === "string"
-    ) {
-      replaced = true
-      return { ...block, text: managed.preview }
-    }
-    return block
-  })
-}
-
 export const messageTextBytes = (message: unknown): number =>
   Predicate.isObject(message)
-    ? contentTextBytes(projectedContent(message)) +
+    ? contentTextBytes(projectedManagedInputContent(message)) +
       contentTextBytes(message.model_content) +
       toolCallsTextBytes(message.tool_calls) +
       providerToolCallsTextBytes(message.provider_tool_calls)
@@ -513,7 +486,7 @@ const serializeMessage = (message: StoredMessageEnvelope, owned: ReadonlySet<str
   const body = (
     message.role === ROLE.assistant
       ? assistantBody(message).map(compactAnswerBlocks)
-      : [textContent(projectedContent(message))]
+      : [textContent(projectedManagedInputContent(message))]
   )
     .filter(Boolean)
     .join("\n")
