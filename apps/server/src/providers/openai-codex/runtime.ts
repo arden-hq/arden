@@ -28,7 +28,7 @@ import {
 } from "effect/unstable/http/HttpClientRequest"
 import { release } from "node:os"
 import { OPENAI_IMAGE_INPUT } from "../../lib/prompt-image.js"
-import type { ModelHost } from "../../models/host.js"
+import { defaultContextLimits, type ModelHost } from "../../models/host.js"
 import type { StoredPlanCredits as PlanCredits } from "../../models/plan-limits-shape.js"
 import type { PlanLimitsSource, PlanReading, PlanWindowReading } from "../../models/plan-limits.js"
 import type { ApprovalReviewSource, TranscriptionSource } from "../../models/provider.js"
@@ -611,10 +611,7 @@ const makeHost = (catalog: ReadonlyArray<CatalogModel>): ModelHost => {
     provider: PROVIDER,
     reasoningEfforts: [...model.efforts],
     ...(model.serviceTiers.length === 0 ? {} : { serviceTiers: [...model.serviceTiers] }),
-    context: {
-      hardLimit: model.contextWindow,
-      compactionTrigger: Math.floor(model.contextWindow * 0.76)
-    }
+    context: defaultContextLimits(model.contextWindow)
   }))
   const ids = new Set(models.map((model) => model.id))
   const first = models[0]?.id ?? null

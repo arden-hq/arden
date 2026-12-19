@@ -521,7 +521,7 @@ it.each(REPLAY_CASES)(
       }
       const replayed = await bind().call(request)
       const expectedData = data === null && fields === undefined ? null : { ...data, ...fields }
-      expect(live).toEqual({ content, preview, data: expectedData })
+      expect(live).toEqual({ content, preview, data: expectedData, output_ref: expect.stringMatching(/^arden:managed-output\/output~/) })
       expect(replayed).toEqual(live)
       expect(executed).toEqual(["script:code:big"])
     } finally {

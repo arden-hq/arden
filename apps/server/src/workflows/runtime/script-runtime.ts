@@ -39,6 +39,7 @@ import {
   type ScriptProgressTool
 } from "./nested-trace.js"
 import {
+  BOUNDED_CONTROL_RPCS,
   CONTROL_RPCS,
   MAX_PARALLEL_ITEMS,
   SCRIPT_RPC_AGENT,
@@ -96,6 +97,7 @@ export class ScriptLaunchBudgetError extends Error {}
 
 export interface ScriptOptions {
   readonly code: string
+  readonly preparedCode?: string | undefined
   readonly args: Readonly<Record<string, Schema.Json>>
   readonly parentToolCallId: string
   readonly callIdPrefix?: string | undefined
@@ -115,6 +117,7 @@ export interface ScriptOptions {
   readonly maxTotalCpuMs?: number
   readonly maxToolCalls?: number
   readonly maxOutputBytes?: number
+  readonly omitDecisionSnapshots?: boolean | undefined
   readonly agent: (
     request: ScriptAgentRequest,
     observer: ScriptAgentObserver
@@ -203,22 +206,20 @@ const scriptFailure = (
 }
 
 export const executeScript = async (options: ScriptOptions): Promise<ScriptOutcome> => {
-  const prepared = await prepareQuickJsAsyncBody(options.code)
-  if (!prepared.ok) {
+  const prepared =
+    options.preparedCode !== undefined
+      ? ({ ok: true, code: options.preparedCode } as const)
+      : await prepareQuickJsAsyncBody(options.code)
+  if (!prepared.ok)
     return {
       status: SCRIPT_OUTCOME_STATUS.failed,
-      error: {
-        code: "coordinator_failed",
-        message: prepared.message,
-        retryable: false
-      },
+      error: { code: "coordinator_failed", message: prepared.message, retryable: false },
       calls: [],
       tools: [],
       logs: [],
       phases: [],
       agents: []
     }
-  }
   const scratch = options.scratch
   let stagedScratch: ReturnType<ScriptScratchBridge["beginRun"]> | undefined
   const maxAgents = options.maxAgents ?? DEFAULT_MAX_AGENTS
@@ -270,7 +271,8 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       phases: [...progressPhases],
       agents: [...progressAgents.values()],
       tools,
-      decisions: deciderLedger.decisions()
+      decisions: options.omitDecisionSnapshots === true ? [] : deciderLedger.decisions(),
+      decisionCount: deciderLedger.count()
     })
   }
   const deciderLedger = options.decider ?? makeDeciderLedger()
@@ -285,7 +287,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
   const durableHost = options.durable
   const contextCall = makeScriptContext(
     options.rlm,
-    rlm.readBlob,
+    rlm.readBlobSlice,
     durableHost === undefined ? undefined : (op, apply) => durableHost.step(contextSeq++, op, apply)
   )
   const scriptContext = async (
@@ -575,6 +577,9 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         progressAgents.set(index, progress)
         emitProgress()
         return Promise.resolve()
+      },
+      includeDeliverables: (items) => {
+        rlm.includeDeliverables(items)
       }
     }
     return options.agent(agentRequest, observer).then(
@@ -903,6 +908,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     maxCalls: maxAgents + maxToolCalls + MAX_PARALLEL_ITEMS,
     maxControlCalls: MAX_CONTROL_CALLS,
     isControlCall: (name) => CONTROL_RPCS.has(name),
+    isBoundedControlCall: (name) => BOUNDED_CONTROL_RPCS.has(name),
     maxConcurrency: maxAgents + maxToolCalls + MAX_PARALLEL_ITEMS,
     maxOutputBytes: options.maxOutputBytes ?? SCRIPT_OUTPUT_BYTES,
     runtimeName: CODE_MODE_RUNTIME_NAME,

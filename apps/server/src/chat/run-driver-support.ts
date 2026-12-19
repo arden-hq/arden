@@ -92,6 +92,7 @@ interface ResultHistoryProjectorInput {
 }
 
 interface ResultHistoryProjector {
+  readonly rememberCanonical: (messages: ReadonlyArray<StoredMessageEnvelope>) => void
   readonly checkpoint: (
     messages: ReadonlyArray<ChatRunnerMessage>
   ) => Effect.Effect<ReadonlyArray<StoredMessageEnvelope>, ResultHistoryError>
@@ -130,9 +131,17 @@ export const makeResultHistoryProjector = (
   const knownCreatedAt = new Map<string, string>()
   const initialMessageIds = new Set<string>()
   const automationMessages = new Map<string, StoredMessageEnvelope>()
+  const canonicalMessages = new Map<string, StoredMessageEnvelope>()
   let rootSourceId: string | null = null
   const isAutomationMessage = (messageId: string | undefined): boolean =>
     messageId !== undefined && automationMessages.has(messageId)
+  const rememberCanonical = (messages: ReadonlyArray<StoredMessageEnvelope>): void => {
+    for (const message of messages) {
+      if (message["managed_input"] !== undefined) {
+        canonicalMessages.set(message.message_id, message)
+      }
+    }
+  }
 
   for (const message of input.initialMessages) {
     initialMessageIds.add(message.message_id)
@@ -141,6 +150,7 @@ export const makeResultHistoryProjector = (
       automationMessages.set(message.message_id, message)
     }
   }
+  rememberCanonical(input.initialMessages)
   let rootAssigned =
     input.assistantMessagePersisted || initialMessageIds.has(input.assistantMessageId)
   const durablePrefix =
@@ -162,6 +172,7 @@ export const makeResultHistoryProjector = (
     const isRootAssistant = sourceId === rootSourceId
     const messageId = isRootAssistant ? input.assistantMessageId : sourceId
     const storedAutomation = automationMessages.get(sourceId)
+    const preserved = storedAutomation ?? canonicalMessages.get(sourceId)
     const privateAssistant =
       input.explicitMessaging === true &&
       raw.role === ROLE.assistant &&
@@ -171,7 +182,7 @@ export const makeResultHistoryProjector = (
         ? [...deliveredToolIds]
         : []
     const candidate: Record<string, unknown> = {
-      ...(storedAutomation ?? raw),
+      ...(preserved ?? raw),
       ...(privateAssistant ? { private_text: true } : {}),
       ...(deliveredForMessage.length > 0 ? { delivered_call_ids: deliveredForMessage } : {}),
       ...(isRootAssistant
@@ -368,6 +379,7 @@ export const makeResultHistoryProjector = (
     )
 
   return {
+    rememberCanonical,
     checkpoint: (messages) => run(() => project(messages, "checkpoint")),
     checkpointAppend: (change) => run(() => append(change)),
     result: (result) => run(() => project(result.messages, "terminal", result.text))
@@ -464,13 +476,46 @@ export const pausedRunFailure = (
   return undefined
 }
 
+const projectManagedInput = (message: StoredMessageEnvelope): StoredMessageEnvelope => {
+  const managed = message["managed_input"]
+  if (
+    typeof managed !== "object" ||
+    managed === null ||
+    !("preview" in managed) ||
+    typeof managed.preview !== "string"
+  ) {
+    return message
+  }
+  const preview = managed.preview
+  const content = message.content
+  if (typeof content === "string") return { ...message, content: preview }
+  if (!Array.isArray(content)) return message
+  let replaced = false
+  const next = content.map((block) => {
+    if (
+      !replaced &&
+      typeof block === "object" &&
+      block !== null &&
+      "type" in block &&
+      block.type === "text" &&
+      "text" in block &&
+      typeof block.text === "string"
+    ) {
+      replaced = true
+      return { ...block, text: preview }
+    }
+    return block
+  })
+  return { ...message, content: replaced ? next : [{ type: "text", text: preview }, ...next] }
+}
+
 export const toChatRunnerMessages = (
   sessionId: string,
   messages: ReadonlyArray<StoredMessageEnvelope>
 ): Effect.Effect<ReadonlyArray<ChatRunnerMessage>, StoredMessageDecodeError> =>
   Effect.forEach(messages, (message, index) =>
     Effect.try({
-      try: () => decodeMessage({ ...message }),
+      try: () => decodeMessage({ ...projectManagedInput(message) }),
       catch: (error) => {
         const position = index + 1
         return new StoredMessageDecodeError({

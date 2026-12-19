@@ -29,6 +29,7 @@ import { scriptAgentKey } from "../persistence/workflows/script-identity.js"
 import { addSourceRefs } from "../persistence/workflows/source-refs.js"
 import {
   CHILD_ATTEMPT,
+  formatChildDeliverables,
   type ScriptAgentChildAttemptEvent,
   type ScriptAgentObserver,
   type ScriptAgentRequest,
@@ -36,9 +37,10 @@ import {
 } from "./runtime/contract.js"
 import { AGENT_REUSE, NESTED_RETRY } from "../persistence/sqlite/script-store.js"
 import { executeScript, type ScriptOptions } from "./runtime/script-runtime.js"
-import { journaledDecisions, makeDeciderLedger } from "./runtime/script-rlm.js"
+import { buildScriptExecution, codeModeCapabilitiesFor } from "./execution-options.js"
+import type { RootRunBudget } from "./root-budget.js"
 import type { SessionScratchStore } from "./runtime/session-scratch.js"
-import { ScriptSuspended, scriptSegmentPrefix } from "./runtime/script-durable.js"
+import { ScriptSuspended } from "./runtime/script-durable.js"
 import type { ScriptDurability } from "../persistence/scripts/durable.js"
 import type { ScriptEventReach } from "../persistence/scripts/event-access.js"
 import type { WallClock } from "../runtime/clock.js"
@@ -53,13 +55,8 @@ import {
   type ScriptProgress
 } from "./runtime/script-outcome.js"
 import {
-  allowedToolFilter,
-  createRunStateLedger,
-  createSharedLaunchBudget,
   flushStateLedgerOnOutcome,
-  guardAgentCaller,
   loadSavedScriptDetail,
-  makeSubScriptRunner,
   recordSavedScriptOutcome
 } from "./saved-script-exec.js"
 
@@ -91,6 +88,7 @@ export interface ScriptAttemptOptions {
   readonly savedScriptRef?: string | undefined
   readonly sessionId?: string | undefined
   readonly scratch?: SessionScratchStore | undefined
+  readonly rootBudget?: RootRunBudget | undefined
   readonly durable?:
     | {
         readonly durability: ScriptDurability["Service"]
@@ -282,6 +280,19 @@ export const executeScriptAttempt = async (
       runtimeObserver.recordReuse(decision.toolCallId)
       tally.finished += 1
       addSourceRefs(sources, decision.sourceRefs)
+      if (
+        decision.childSessionId !== undefined &&
+        decision.childRunId !== undefined &&
+        options.host.restoreChildDeliverables !== undefined
+      ) {
+        const restored = await options.host.restoreChildDeliverables(
+          { sessionId: decision.childSessionId, runId: decision.childRunId },
+          runtimeObserver
+        )
+        if (typeof decision.value === "string" && restored.length > 0) {
+          return formatChildDeliverables(decision.value, restored)
+        }
+      }
       return decision.value
     }
     if (decision.kind === AGENT_REUSE.refuse) {
@@ -295,6 +306,9 @@ export const executeScriptAttempt = async (
     const observer: ScriptAgentObserver = {
       reserveLaunch: runtimeObserver.reserveLaunch,
       recordReuse: runtimeObserver.recordReuse,
+      ...(runtimeObserver.includeDeliverables === undefined
+        ? {}
+        : { includeDeliverables: runtimeObserver.includeDeliverables }),
       recordChildAttempt: async (event) => {
         lastEvent = event
         await runtimeObserver.recordChildAttempt(event)
@@ -381,11 +395,13 @@ export const executeScriptAttempt = async (
     options.onProgress(sortedProgress(progress))
   let outcome: ScriptOutcome
   let loadedSaved: SavedScriptDetail | undefined
+  const leaveBudget = options.rootBudget?.enter()
   try {
     if (options.adopted !== undefined) {
       outcome = await options.adopted.adopt({ agent, signal: local.signal, onProgress })
     } else {
-      const savedStore = options.host.readOnly === true ? undefined : options.savedScripts
+      const capabilities = codeModeCapabilitiesFor({ readOnly: options.host.readOnly === true })
+      const savedStore = capabilities.allowSavedScripts ? options.savedScripts : undefined
       const spaceScope = options.spaceScope ?? { spaceId: null }
       const refToLoad = options.savedScriptRef ?? options.definition?.script
       if (refToLoad !== undefined) {
@@ -397,55 +413,56 @@ export const executeScriptAttempt = async (
         }
         loadedSaved = await loadSavedScriptDetail(savedStore, refToLoad, local.signal, spaceScope)
       }
-      const topAllowed =
-        loadedSaved === undefined
-          ? undefined
-          : allowedToolFilter(loadedSaved.allowedTools, undefined)
-      const topCallStack: ReadonlyArray<string> =
-        loadedSaved === undefined ? [] : [loadedSaved.slug]
+      const scriptRef = scriptReference(origin)
       const maxAgents = options.definition?.maxAgents ?? 0
-      const sharedLaunchBudget = createSharedLaunchBudget(maxAgents)
-      const topOwnerLabel = loadedSaved === undefined ? undefined : `script "${loadedSaved.slug}"`
       const durableRecord =
         options.durable === undefined ||
         options.sessionId === undefined ||
-        options.host.readOnly === true
+        !capabilities.allowDurableWait
           ? undefined
-          : { ref: scriptReference(origin), sessionId: options.sessionId, origin }
+          : { ref: scriptRef, sessionId: options.sessionId, origin }
       const segment =
         options.durable === undefined || durableRecord === undefined
           ? undefined
           : await Effect.runPromise(options.durable.durability.segment(durableRecord))
-      const segmentPrefix = scriptSegmentPrefix(segment?.segment ?? 0)
-      const decider = makeDeciderLedger({
-        namespace: segmentPrefix,
-        settled: journaledDecisions(
-          await Effect.runPromise(journal.executions(origin)).catch(() => [])
-        )
-      })
       const durableConfig =
         options.durable === undefined || durableRecord === undefined || segment === undefined
           ? undefined
           : { ...options.durable, record: durableRecord, segment: segment.segment }
-      const stateLedger =
-        savedStore === undefined
-          ? undefined
-          : createRunStateLedger(
-              savedStore,
-              local.signal,
-              durableConfig === undefined
-                ? undefined
-                : (slug) =>
-                    Effect.runPromise(
-                      durableConfig.durability.savedStateSnapshot({
-                        ...durableConfig.record,
-                        segment: durableConfig.segment,
-                        now: durableConfig.clock.now(),
-                        slug
-                      }),
-                      { signal: local.signal }
-                    )
-            )
+      const built = await buildScriptExecution({
+        code: loadedSaved !== undefined ? loadedSaved.code : (options.definition?.code ?? ""),
+        args: segment?.input ?? options.definition?.args ?? {},
+        parentToolCallId: origin.originToolCallId,
+        signal: local.signal,
+        maxAgents,
+        executionProfileHash: options.profileHash,
+        ...(options.definition?.startedAtMs === undefined
+          ? {}
+          : { startedAtMs: options.definition.startedAtMs }),
+        sessionId: options.sessionId,
+        scriptRef,
+        origin,
+        capabilities,
+        rootBudget: options.rootBudget,
+        durability: options.durable?.durability,
+        journal,
+        clock: options.durable?.clock,
+        loadedSaved,
+        savedScripts: savedStore,
+        spaceScope,
+        scratch: options.scratch,
+        rlm: options.host.rlm,
+        segment: segment?.segment ?? 0,
+        changesState: options.host.changesState,
+        describe: options.host.describe,
+        search: options.host.search,
+        list: options.host.list,
+        sdk: options.host.sdk,
+        concurrencyGroup: options.host.concurrencyGroup,
+        onProgress,
+        makeTool,
+        agent
+      })
       const durableHost =
         durableConfig === undefined
           ? undefined
@@ -454,76 +471,19 @@ export const executeScriptAttempt = async (
               journal,
               origin,
               signal: local.signal,
-              ...(stateLedger === undefined ? {} : { savedWrites: stateLedger.pendingWrites }),
+              ...(built.stateLedger === undefined
+                ? {}
+                : { savedWrites: built.stateLedger.pendingWrites }),
               beforeSuspend: () => Promise.resolve()
             })
       const rawOutcome = await executeScript({
-        code: loadedSaved !== undefined ? loadedSaved.code : (options.definition?.code ?? ""),
-        args: segment?.input ?? options.definition?.args ?? {},
-        durable: durableHost,
-        parentToolCallId: origin.originToolCallId,
-        signal: local.signal,
-        maxAgents,
-        sharedLaunchBudget,
-        executionProfileHash: options.profileHash,
-        ...(options.definition?.startedAtMs === undefined
-          ? {}
-          : { startedAtMs: options.definition.startedAtMs }),
-        agent: guardAgentCaller(topAllowed, topOwnerLabel, agent),
-        tool: makeTool(topAllowed, topOwnerLabel),
-        changesState: options.host.changesState,
-        ...(options.host.describe === undefined ? {} : { describe: options.host.describe }),
-        ...(options.host.search === undefined ? {} : { search: options.host.search }),
-        ...(options.host.list === undefined ? {} : { list: options.host.list }),
-        ...(options.host.sdk === undefined ? {} : { sdk: options.host.sdk }),
-        concurrencyGroup: options.host.concurrencyGroup,
-        rlm: options.host.rlm,
-        decider,
-        ...(loadedSaved !== undefined && stateLedger !== undefined
-          ? { state: stateLedger.bridgeFor(loadedSaved.slug) }
-          : {}),
-        ...(options.host.readOnly !== true &&
-        loadedSaved === undefined &&
-        options.scratch !== undefined &&
-        options.sessionId !== undefined
-          ? { scratch: options.scratch.forSession(options.sessionId) }
-          : {}),
-        ...(savedStore === undefined || stateLedger === undefined
-          ? {}
-          : {
-              subScript: makeSubScriptRunner({
-                savedScripts: savedStore,
-                callStack: topCallStack,
-                parentAllowed: topAllowed,
-                depth: 0,
-                parentToolCallId: origin.originToolCallId,
-                callIdPrefix: segmentPrefix,
-                spaceScope,
-                stateLedger,
-                sharedLaunchBudget,
-                maxAgents,
-                executionProfileHash: options.profileHash,
-                ...(options.definition?.startedAtMs === undefined
-                  ? {}
-                  : { startedAtMs: options.definition.startedAtMs }),
-                changesState: options.host.changesState,
-                ...(options.host.describe === undefined ? {} : { describe: options.host.describe }),
-                ...(options.host.search === undefined ? {} : { search: options.host.search }),
-                ...(options.host.list === undefined ? {} : { list: options.host.list }),
-                ...(options.host.sdk === undefined ? {} : { sdk: options.host.sdk }),
-                concurrencyGroup: options.host.concurrencyGroup,
-                ...(options.host.rlm === undefined ? {} : { rlm: options.host.rlm }),
-                decider,
-                makeTool,
-                agent
-              })
-            }),
-        onProgress
+        ...built.options,
+        ...(durableHost === undefined ? {} : { durable: durableHost })
       })
       outcome =
-        stateLedger === undefined
+        built.stateLedger === undefined
           ? rawOutcome
-          : await flushStateLedgerOnOutcome(rawOutcome, stateLedger)
+          : await flushStateLedgerOnOutcome(rawOutcome, built.stateLedger)
       if (loadedSaved !== undefined && savedStore !== undefined) {
         await recordSavedScriptOutcome(savedStore, loadedSaved.slug, outcome)
       }
@@ -545,6 +505,7 @@ export const executeScriptAttempt = async (
       agents: []
     }
   } finally {
+    leaveBudget?.()
     options.signal.removeEventListener("abort", stop)
     local.abort()
   }

@@ -5,10 +5,8 @@ import {
 } from "@arden-hq/loop"
 import { ProviderError } from "@arden-hq/loop/provider-kit"
 import { makeChatCompletionsProvider } from "@arden-hq/loop/providers/chat-completions"
-import type { ModelDefinition } from "../../models/host.js"
+import { defaultContextLimits, type ModelDefinition } from "../../models/host.js"
 import type { ChatCompletionsServer, DiscoveredModel, DiscoveryInput } from "./discovery.js"
-
-const COMPACTION_SHARE = 0.8
 
 export const CHAT_COMPLETIONS_HOSTS: Record<ChatCompletionsServer, ModelDefinition["provider"]> = {
   "llama.cpp": { id: "llama.cpp", name: "llama.cpp" },
@@ -57,10 +55,10 @@ export const declaredModel = (input: {
   compat: {}
 })
 
-export const contextOf = (limit: number): ModelDefinition["context"] => ({
-  hardLimit: limit,
-  compactionTrigger: Math.floor(limit * COMPACTION_SHARE)
-})
+export const contextOf = (
+  limit: number,
+  outputCap?: number | undefined
+): ModelDefinition["context"] => defaultContextLimits(limit, outputCap)
 
 export const chatCompletionsDefinition = (input: {
   readonly group: ModelDefinition["provider"]
@@ -74,10 +72,7 @@ export const chatCompletionsDefinition = (input: {
   ...(input.model.serviceTiers === undefined || input.model.serviceTiers.length === 0
     ? {}
     : { serviceTiers: input.model.serviceTiers }),
-  context: {
-    ...contextOf(input.window),
-    ...(input.model.outputCap === undefined ? {} : { outputCap: input.model.outputCap })
-  }
+  context: contextOf(input.window, input.model.outputCap)
 })
 
 export const chatCompletionsProvider = (input: {

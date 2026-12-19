@@ -20,6 +20,11 @@ export const TASK_WRITE_PROOF = {
 } as const
 export type TaskWriteProof = (typeof TASK_WRITE_PROOF)[keyof typeof TASK_WRITE_PROOF]
 
+export const isDraftResult = (json: string | null): boolean => {
+  const result = Option.getOrUndefined(decodeResult(json))
+  return result?.host?.["operation_draft"] === true
+}
+
 export const taskWriteProof = (
   json: string | null,
   identity: MutationOperationIdentity

@@ -521,6 +521,15 @@ export const makeScriptStore = ({
     if (updated.length === 0) return undefined
     yield* sql`DELETE FROM script_segments WHERE script_ref = ${ref}`
     const record = yield* load(ref)
+    if (
+      settlement.status === WORKFLOW_STATUS.succeeded ||
+      settlement.status === WORKFLOW_STATUS.cancelled
+    ) {
+      yield* sql`DELETE FROM script_decisions
+        WHERE script_ref = ${ref}
+          AND origin_run_id = ${record.originRunId}
+          AND origin_tool_call_id = ${record.originToolCallId}`
+    }
     const payload: ScriptResultPayload = {
       kind: "script_result",
       sessionId: record.originSessionId,

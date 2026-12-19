@@ -7,6 +7,7 @@ import type {
   ContextCompactionStore
 } from "../persistence/compaction/store.js"
 import type { ChatEventStore } from "../persistence/events/store.js"
+import { effectiveCompactionTrigger } from "../models/host.js"
 import type { ModelStore } from "../persistence/models/store.js"
 import type { StoredMessageEnvelope } from "../persistence/transcript/model.js"
 import type { DiagnosticsService } from "../runtime/diagnostics.js"
@@ -293,9 +294,13 @@ export const makeAutomaticCompaction = ({
           mapCompactionError("automatic", input.sessionId, undefined, cause)
         )
       )
+    const trigger = effectiveCompactionTrigger({
+      hardLimit: budget.hard_limit,
+      compactionTrigger: budget.compaction_trigger
+    })
     const running = inflight.current(input.sessionId)
-    if (!input.overflow && inputTokens < budget.compaction_trigger) {
-      if (running === undefined && inputTokens >= softCompactionTrigger(budget.compaction_trigger))
+    if (!input.overflow && inputTokens < trigger) {
+      if (running === undefined && inputTokens >= softCompactionTrigger(trigger))
         yield* launch(input, loaded)
       return yield* uncompacted
     }

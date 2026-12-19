@@ -24,7 +24,7 @@ import {
 } from "../../persistence/managed-output/object-store.js"
 
 const INLINE_LIMIT = { maxBytes: 50 * 1024, maxLines: 2_000 } as const
-const PREVIEW_LIMIT = { maxBytes: 32 * 1024, maxLines: 1_200 } as const
+const PREVIEW_LIMIT = { maxBytes: 4 * 1024, maxLines: 80 } as const
 const LABEL_LIMIT = { maxBytes: 1_024, maxLines: 20 } as const
 const MAX_INLINE_DATA_BYTES = 16 * 1024
 const MAX_SOURCE_REFS = 64
@@ -75,10 +75,15 @@ type ManagedTextResult =
       readonly descriptor: ManagedOutputDescriptor
     }
 
-type OutputReader = "file_read" | "exec_command" | null
+type OutputReader = "file_read" | "exec_command" | "code_mode" | null
 
 export interface ManagedOutputWriter {
   readonly read: ManagedObjectStore["read"]
+  readonly meta: ManagedObjectStore["meta"]
+  readonly countLines: ManagedObjectStore["countLines"]
+  readonly readSlice: ManagedObjectStore["readSlice"]
+  readonly readLines: ManagedObjectStore["readLines"]
+  readonly grep: ManagedObjectStore["grep"]
   readonly grantToNewSession: ManagedObjectStore["grantToNewSession"]
   readonly ownerDigests: ManagedObjectStore["ownerDigests"]
   readonly resolve: ManagedObjectStore["resolve"]
@@ -96,6 +101,11 @@ export interface ManagedOutputWriter {
     readonly format?: "text" | "json"
     readonly reader?: OutputReader
     readonly force?: boolean
+  }) => Promise<ManagedTextResult>
+  readonly localizeUserMessage: (input: {
+    readonly sessionId: string
+    readonly messageId: string
+    readonly text: string
   }) => Promise<ManagedTextResult>
   readonly localizeToolResult: (input: {
     readonly reader?: OutputReader
@@ -128,7 +138,11 @@ const descriptorText = (
     `Bytes: ${descriptor.bytes}`,
     `Format: ${descriptor.format}`
   ]
-  if (reader === "file_read") {
+  if (reader === "code_mode") {
+    lines.push(
+      `Inspect inside code_mode with blob.info/read/lines/grep(${JSON.stringify(handle)}, ...) or file_read with ${JSON.stringify({ path: handle, offset: 1, limit: 400 })}.`
+    )
+  } else if (reader === "file_read") {
     lines.push(
       `Use file_read with ${JSON.stringify({ path: handle, offset: 1, limit: 400 })} to inspect it.`
     )
@@ -284,10 +298,42 @@ export const makeManagedOutputWriter = (
     }
   }
 
+  const localizeUserMessage: ManagedOutputWriter["localizeUserMessage"] = async (input) => {
+    if (truncateToolResult(input.text, INLINE_LIMIT) === input.text) {
+      return { status: "inline", content: input.text, descriptor: null }
+    }
+    const descriptor = await fence(input.sessionId, () =>
+      objects.publish({
+        sessionId: input.sessionId,
+        text: input.text,
+        format: "text",
+        source: { kind: "user_message", message_id: input.messageId }
+      })
+    )
+    const handle = managedOutputHandle(descriptor)
+    const preview = truncateToolResult(input.text, PREVIEW_LIMIT)
+    const note = [
+      "[Full user message saved as a managed object.]",
+      `Reference: ${handle}`,
+      `Bytes: ${descriptor.bytes}`,
+      `Inspect the full message with blob.read/lines/grep(${JSON.stringify(handle)}, ...) in code_mode or file_read.`
+    ].join("\n")
+    return {
+      status: "localized",
+      content: `${preview}\n\n${note}`,
+      descriptor
+    }
+  }
+
   const copyToSession: ManagedOutputWriter["copyToSession"] = async (input) => {
     const descriptor = await fence(input.sessionId, () => objects.attach(input))
-    const text = await objects.read({ sessionId: input.sessionId, ref: descriptor.ref })
-    return { status: "localized", content: localizedPreview(text, descriptor), descriptor }
+    const slice = await objects.readSlice({
+      sessionId: input.sessionId,
+      ref: descriptor.ref,
+      offset: 0,
+      limit: PREVIEW_LIMIT.maxBytes
+    })
+    return { status: "localized", content: localizedPreview(slice.text, descriptor), descriptor }
   }
 
   const parsedJsonContainer = (text: string): unknown => {
@@ -435,7 +481,12 @@ export const makeManagedOutputWriter = (
         const parsed = parseJsonTextOrUndefined(saved)
         if (!isJsonObject(parsed)) throw new Error("Managed-output data payload is corrupt")
         const reader = input.result.host?.["managed_output_reader"]
-        const suffix = `\n\n${descriptorText(descriptor, reader === null || reader === "exec_command" ? reader : "file_read")}`
+        const suffix = `\n\n${descriptorText(
+          descriptor,
+          reader === null || reader === "exec_command" || reader === "code_mode"
+            ? reader
+            : "file_read"
+        )}`
         const content = input.result.content.endsWith(suffix)
           ? input.result.content.slice(0, -suffix.length)
           : input.result.content
@@ -474,6 +525,11 @@ export const makeManagedOutputWriter = (
 
   return {
     read: objects.read,
+    meta: objects.meta,
+    countLines: objects.countLines,
+    readSlice: objects.readSlice,
+    readLines: objects.readLines,
+    grep: objects.grep,
     ownerDigests: objects.ownerDigests,
     resolve: objects.resolve,
     removeOwner: objects.removeOwner,
@@ -481,6 +537,7 @@ export const makeManagedOutputWriter = (
     removeFromSession,
     size: objects.size,
     localizeText,
+    localizeUserMessage,
     localizeToolResult,
     hydrateToolResult,
     copyToSession,

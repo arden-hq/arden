@@ -60,7 +60,7 @@ import {
   type ApprovalAlternativeInput,
   type ApprovalEditsInput
 } from "../persistence/tools/store.js"
-import { ROLE_TOOLS, RUN_ACTION_TOOL } from "../persistence/tools/tool-roles.js"
+import { CODE_MODE_TOOL, ROLE_TOOLS, RUN_ACTION_TOOL } from "../persistence/tools/tool-roles.js"
 import { TranscriptQueries } from "../persistence/transcript/queries.js"
 import { UsageStore } from "../persistence/usage/store.js"
 import { WorkStore } from "../persistence/work/store.js"
@@ -534,7 +534,8 @@ export class ServerToolRegistry extends Context.Service<
           transcript,
           sessionEvents,
           models,
-          catalog: modelCatalog
+          catalog: modelCatalog,
+          outputs
         })
         const scriptHost: ScriptHost = {
           ...nodes,
@@ -860,11 +861,16 @@ export const localizeOutputs = (options: {
       (request.name === COMMAND_TOOL || request.name === "write_stdin") &&
       tools?.has(COMMAND_TOOL) &&
       !tools.has("file_read")
+    let reader: typeof COMMAND_TOOL | typeof CODE_MODE_TOOL | "file_read" | null | undefined
+    if (tools !== undefined) {
+      if (useCommand) reader = COMMAND_TOOL
+      else if (tools.has(CODE_MODE_TOOL)) reader = CODE_MODE_TOOL
+      else if (tools.has("file_read")) reader = "file_read"
+      else reader = null
+    }
     const localized = await options.outputs.localizeToolResult({
       sessionId: options.sessionId,
-      ...(tools === undefined || tools.has("file_read")
-        ? {}
-        : { reader: useCommand ? COMMAND_TOOL : null }),
+      ...(reader === undefined ? {} : { reader }),
       result,
       source: { kind: "tool", name: request.name, call_id: request.toolCallId }
     })

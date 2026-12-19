@@ -1,6 +1,6 @@
 import { LOG_MAX_LINE_CHARS, LOG_MAX_LINES } from "./log-collector.js"
 import { SCRIPT_ENVELOPE_STATUS } from "./script-outcome.js"
-import { DEFAULT_MAX_DECIDER_CALLS, DEFAULT_MAX_DECIDER_CONCURRENCY } from "./script-rlm.js"
+import { DEFAULT_MAX_DECIDER_CONCURRENCY } from "./script-rlm.js"
 
 export const MAX_PARALLEL_ITEMS = 4_096
 const MAX_BRANCH_NAME = 60
@@ -40,6 +40,19 @@ export const CONTROL_RPCS: ReadonlySet<string> = new Set([
   SCRIPT_RPC_NOW,
   SCRIPT_RPC_WAIT,
   SCRIPT_RPC_CONTINUE
+])
+
+export const BOUNDED_CONTROL_RPCS: ReadonlySet<string> = new Set([
+  SCRIPT_RPC_DESCRIBE,
+  SCRIPT_RPC_SEARCH,
+  SCRIPT_RPC_LIST,
+  SCRIPT_RPC_STATE,
+  SCRIPT_RPC_SCRATCH,
+  SCRIPT_RPC_BLOB,
+  SCRIPT_RPC_DELIVER,
+  SCRIPT_RPC_DECIDE,
+  SCRIPT_RPC_CONTEXT,
+  SCRIPT_RPC_NOW
 ])
 
 export const buildScript = (
@@ -347,11 +360,12 @@ export const buildScript = (
         question: String(question),
         over: options.over,
         schema: options.schema,
-        model: options.model === undefined ? undefined : String(options.model)
+        model: options.model === undefined ? undefined : String(options.model),
+        reasoningEffort: options.reasoningEffort === undefined ? undefined : String(options.reasoningEffort)
       }, "decider");
     const deciderBatch = async (items, options = {}) => {
-      if (!Array.isArray(items)) throw new TypeError("deciderBatch expects an array of { question, over, schema, model } items");
-      if (items.length > ${DEFAULT_MAX_DECIDER_CALLS}) throw new RangeError("deciderBatch accepts at most ${DEFAULT_MAX_DECIDER_CALLS} items");
+      if (!Array.isArray(items)) throw new TypeError("deciderBatch expects an array of { question, over, schema, model, reasoningEffort } items");
+      if (items.length > __maxItems) throw new RangeError("deciderBatch accepts at most " + __maxItems + " items");
       const limit = Math.max(1, Math.min(${DEFAULT_MAX_DECIDER_CONCURRENCY}, Math.trunc(Number(options.concurrency ?? ${DEFAULT_MAX_DECIDER_CONCURRENCY})) || 1));
       const results = new Array(items.length);
       let next = 0;

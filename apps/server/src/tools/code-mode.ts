@@ -1,4 +1,5 @@
-import type { JsonObject, ToolContext } from "@arden-hq/loop"
+import { PauseRequested, type JsonObject, type ToolContext } from "@arden-hq/loop"
+import { AGENT_MODE } from "@arden-hq/protocol/chat"
 import { WORKFLOW_STATUS } from "@arden-hq/protocol/workflows"
 import { countOf } from "@arden-hq/std/count"
 import { errorMessage } from "@arden-hq/std/errors"
@@ -14,8 +15,10 @@ import { scriptResultText } from "../persistence/workflows/script-identity.js"
 import { currentMillis, ServerClock, systemClock, type WallClock } from "../runtime/clock.js"
 import { ScriptDurability } from "../persistence/scripts/durable.js"
 import { makeDurableHost, scriptEventReach } from "../workflows/durable-host.js"
+import { buildScriptExecution, codeModeCapabilitiesFor } from "../workflows/execution-options.js"
 import { scriptReference } from "../workflows/identity.js"
-import { validateQuickJsAsyncBody } from "../workflows/runtime/code-mode-runtime.js"
+import { rootRunIdOf } from "../workflows/root-budget.js"
+import { prepareQuickJsAsyncBody } from "../workflows/runtime/code-mode-runtime.js"
 import type { ScriptAgentObserver, ScriptAgentRequest } from "../workflows/runtime/contract.js"
 import { formatLogSection } from "../workflows/runtime/log-collector.js"
 import { SCRIPT_PROGRESS_STATUS } from "../workflows/runtime/nested-trace.js"
@@ -27,16 +30,10 @@ import {
   type ScriptProgress
 } from "../workflows/runtime/script-outcome.js"
 import { executeScript } from "../workflows/runtime/script-runtime.js"
-import { journaledDecisions, makeDeciderLedger } from "../workflows/runtime/script-rlm.js"
 import { type SessionScratchStore } from "../workflows/runtime/session-scratch.js"
 import {
-  allowedToolFilter,
-  createRunStateLedger,
-  createSharedLaunchBudget,
   flushStateLedgerOnOutcome,
-  guardAgentCaller,
   loadSavedScriptDetail,
-  makeSubScriptRunner,
   recordSavedScriptOutcome
 } from "../workflows/saved-script-exec.js"
 import type { AdoptedScript } from "../workflows/script-attempt.js"
@@ -112,6 +109,7 @@ const inlineResult = (outcome: ScriptOutcome) => {
   ]
     .filter((part) => part !== undefined)
     .join("\n\n")
+  const deliverables = outcome.deliverables.map((deliverable) => ({ ...deliverable }))
   return {
     result: scriptResultText({
       value,
@@ -128,8 +126,11 @@ const inlineResult = (outcome: ScriptOutcome) => {
       tools: outcome.tools.map(withoutCallFacts),
       agents: [],
       logs: [...outcome.logs],
-      deliverables: outcome.deliverables.map((deliverable) => ({ ...deliverable }))
-    }
+      deliverables
+    },
+    ...(deliverables.length === 0
+      ? {}
+      : { message_extras: { code_mode_deliverables: deliverables } })
   }
 }
 
@@ -195,10 +196,20 @@ export const executeCodeMode = async (
   ctx: ToolContext<ServerRunContext>,
   services: CodeModeServices,
   options: { readonly lifecycle?: "caller"; readonly reach?: CodeModeReach } = {}
-): Promise<{ readonly result: string; readonly preview: string; readonly data: JsonObject }> => {
+): Promise<{
+  readonly result: string
+  readonly preview: string
+  readonly data: JsonObject
+  readonly message_extras?: JsonObject
+}> => {
   const readOnly = ctx.run.codeMode.readOnly === true
   const tabOnly = options.reach === CODE_MODE_REACH.browserTab
-  if (readOnly && input.script !== undefined)
+  const capabilities = codeModeCapabilitiesFor({
+    readOnly,
+    tabOnly,
+    callerLifecycle: options.lifecycle === "caller"
+  })
+  if (!capabilities.allowSavedScripts && input.script !== undefined)
     throw toolRefusal("Research Code Mode runs inline scripts only", "Saved scripts unavailable")
   const hasCode = input.code !== undefined
   const hasScript = input.script !== undefined
@@ -208,11 +219,13 @@ export const executeCodeMode = async (
       "Invalid input"
     )
   }
+  let preparedInlineCode: string | undefined
   if (input.code !== undefined) {
-    const syntaxError = await validateQuickJsAsyncBody(input.code)
-    if (syntaxError !== undefined) {
-      throw toolRefusal(`JavaScript syntax error: ${syntaxError}`, "Syntax error")
+    const prepared = await prepareQuickJsAsyncBody(input.code)
+    if (!prepared.ok) {
+      throw toolRefusal(`JavaScript syntax error: ${prepared.message}`, "Syntax error")
     }
+    preparedInlineCode = prepared.code
   }
 
   const header = await runEffect(
@@ -235,12 +248,6 @@ export const executeCodeMode = async (
   }
 
   const codeToRun = loadedTopScript !== undefined ? loadedTopScript.code : (input.code ?? "")
-  const topAllowedTools =
-    loadedTopScript === undefined
-      ? undefined
-      : allowedToolFilter(loadedTopScript.allowedTools, undefined)
-  const topCallStack: ReadonlyArray<string> =
-    loadedTopScript === undefined ? [] : [loadedTopScript.slug]
 
   const script = new AbortController()
   const stopWithTurn = (): void => script.abort(ctx.signal.reason)
@@ -310,8 +317,10 @@ export const executeCodeMode = async (
   const makeAgentCaller =
     () =>
     async (request: ScriptAgentRequest, observer: ScriptAgentObserver): Promise<Schema.Json> => {
-      if (readOnly || tabOnly || options.lifecycle === "caller")
+      if (!capabilities.allowSpawnAgent)
         throw toolRefusal("This script cannot start agents", "Agent unavailable")
+      if (capabilities.readOnlyTools && request.mode !== AGENT_MODE.research)
+        throw toolRefusal("Research scripts can only start research agents", "Agent mode unavailable")
       await checkAgentTools(
         ctx.run,
         request.mode,
@@ -330,10 +339,7 @@ export const executeCodeMode = async (
 
   const topSavedStore = services.savedScripts
   const maxAgents = input.max_agents ?? 100
-  const sharedLaunchBudget = createSharedLaunchBudget(maxAgents)
   const agentCaller = makeAgentCaller()
-  const topOwnerLabel =
-    loadedTopScript === undefined ? undefined : `script "${loadedTopScript.slug}"`
   const journalDefinition =
     services.journal === undefined
       ? undefined
@@ -345,44 +351,63 @@ export const executeCodeMode = async (
           ctx.signal
         ).catch(() => undefined)
   const startedAtMs = journalDefinition?.startedAtMs ?? currentMillis()
-  const priorExecutions =
-    services.journal === undefined
-      ? []
-      : await runEffect(
-          services.journal.executions({
-            originRunId: ctx.run.runId,
-            originToolCallId: ctx.toolCallId
-          }),
-          ctx.signal
-        ).catch(() => [])
-  const decider = makeDeciderLedger({ settled: journaledDecisions(priorExecutions) })
   const rlm = tabOnly ? undefined : ctx.run.scriptHost.rlm
   const scratchStore = services.scratch
   const origin = { originRunId: ctx.run.runId, originToolCallId: ctx.toolCallId }
-  const durableRecord = { ref: scriptReference(origin), sessionId: ctx.run.sessionId, origin }
+  const scriptRef = scriptReference(origin)
+  const durableRecord = { ref: scriptRef, sessionId: ctx.run.sessionId, origin }
   const durability = services.durability
   const clock = services.clock ?? systemClock
-  const canUseDurable =
-    !readOnly && !tabOnly && options.lifecycle !== "caller" && durability !== undefined
-  const stateLedger =
-    topSavedStore === undefined
-      ? undefined
-      : createRunStateLedger(
-          topSavedStore,
-          script.signal,
-          canUseDurable
-            ? (slug) =>
-                runEffect(
-                  durability.savedStateSnapshot({
-                    ...durableRecord,
-                    segment: 0,
-                    now: clock.now(),
-                    slug
-                  }),
-                  script.signal
-                )
-            : undefined
-        )
+  const canUseDurable = capabilities.allowDurableWait && durability !== undefined
+  const rootBudget =
+    typeof services.runner.budgets?.forRoot === "function"
+      ? services.runner.budgets.forRoot(rootRunIdOf(ctx.run))
+      : undefined
+  const leaveBudget = rootBudget?.enter()
+  let built: Awaited<ReturnType<typeof buildScriptExecution>>
+  try {
+    built = await buildScriptExecution({
+      code: codeToRun,
+      ...(loadedTopScript === undefined ? { preparedCode: preparedInlineCode } : {}),
+      args: input.args ?? {},
+      parentToolCallId: ctx.toolCallId,
+      signal: script.signal,
+      maxAgents,
+      executionProfileHash: ctx.run.scriptHost.executionProfile.hash,
+      startedAtMs,
+      sessionId: ctx.run.sessionId,
+      scriptRef,
+      origin,
+      capabilities,
+      rootBudget,
+      durability,
+      journal: services.journal,
+      clock,
+      loadedSaved: loadedTopScript,
+      savedScripts: topSavedStore,
+      spaceScope,
+      scratch: scratchStore,
+      rlm,
+      segment: 0,
+      changesState: ctx.run.codeMode.changesState,
+      describe: ctx.run.codeMode.describe,
+      search: ctx.run.codeMode.search,
+      list: ctx.run.codeMode.list,
+      sdk: ctx.run.codeMode.sdk,
+      concurrencyGroup: ctx.run.codeMode.concurrencyGroup,
+      onProgress: (progress) => {
+        reported = progress
+        progressSink(progress)
+      },
+      makeTool: makeToolCaller,
+      agent: agentCaller
+    })
+  } catch (cause) {
+    leaveBudget?.()
+    ctx.signal.removeEventListener("abort", stopWithTurn)
+    throw cause
+  }
+  const stateLedger = built.stateLedger
   const durable = !canUseDurable
     ? undefined
     : makeDurableHost({
@@ -401,82 +426,37 @@ export const executeCodeMode = async (
         }
       })
   const releaseDurable = (): Promise<void> =>
-    !canUseDurable
+    durability === undefined ||
+    (!capabilities.allowDurableWait && !capabilities.allowDecisionPersistence)
       ? Promise.resolve()
-      : runEffect(durability.release(durableRecord.ref)).catch(() => undefined)
+      : runEffect(
+          durability.release(durableRecord.ref, { sessionId: ctx.run.sessionId, origin })
+        ).catch(() => undefined)
   const rawOutcome = executeScript({
-    code: codeToRun,
-    args: input.args ?? {},
-    parentToolCallId: ctx.toolCallId,
-    signal: script.signal,
-    maxAgents,
-    sharedLaunchBudget,
-    executionProfileHash: ctx.run.scriptHost.executionProfile.hash,
-    startedAtMs,
-    onProgress: (progress) => {
-      reported = progress
-      progressSink(progress)
-    },
-    changesState: ctx.run.codeMode.changesState,
-    describe: ctx.run.codeMode.describe,
-    ...(ctx.run.codeMode.search === undefined ? {} : { search: ctx.run.codeMode.search }),
-    ...(ctx.run.codeMode.list === undefined ? {} : { list: ctx.run.codeMode.list }),
-    ...(ctx.run.codeMode.sdk === undefined ? {} : { sdk: ctx.run.codeMode.sdk }),
-    ...(!readOnly && !tabOnly && loadedTopScript === undefined && scratchStore !== undefined
-      ? { scratch: scratchStore.forSession(ctx.run.sessionId) }
-      : {}),
-    concurrencyGroup: ctx.run.codeMode.concurrencyGroup,
-    rlm,
-    decider,
-    durable,
-    tool: makeToolCaller(topAllowedTools, topOwnerLabel),
-    agent: guardAgentCaller(topAllowedTools, topOwnerLabel, agentCaller),
-    ...(loadedTopScript !== undefined && stateLedger !== undefined
-      ? { state: stateLedger.bridgeFor(loadedTopScript.slug) }
-      : {}),
-    ...(readOnly || tabOnly || topSavedStore === undefined || stateLedger === undefined
-      ? {}
-      : {
-          subScript: makeSubScriptRunner({
-            savedScripts: topSavedStore,
-            callStack: topCallStack,
-            parentAllowed: topAllowedTools,
-            depth: 0,
-            parentToolCallId: ctx.toolCallId,
-            spaceScope,
-            stateLedger,
-            sharedLaunchBudget,
-            maxAgents,
-            executionProfileHash: ctx.run.scriptHost.executionProfile.hash,
-            startedAtMs,
-            changesState: ctx.run.codeMode.changesState,
-            describe: ctx.run.codeMode.describe,
-            ...(ctx.run.codeMode.search === undefined ? {} : { search: ctx.run.codeMode.search }),
-            ...(ctx.run.codeMode.list === undefined ? {} : { list: ctx.run.codeMode.list }),
-            ...(ctx.run.codeMode.sdk === undefined ? {} : { sdk: ctx.run.codeMode.sdk }),
-            concurrencyGroup: ctx.run.codeMode.concurrencyGroup,
-            ...(rlm === undefined ? {} : { rlm }),
-            decider,
-            makeTool: makeToolCaller,
-            agent: agentCaller
-          })
-        })
+    ...built.options,
+    ...(durable === undefined ? {} : { durable })
   })
 
-  const outcome = rawOutcome.then(async (settled) => {
-    const flushed =
-      stateLedger === undefined ? settled : await flushStateLedgerOnOutcome(settled, stateLedger)
-    if (loadedTopScript !== undefined && topSavedStore !== undefined) {
-      await recordSavedScriptOutcome(topSavedStore, loadedTopScript.slug, flushed)
-    }
-    return flushed
-  })
+  const outcome = rawOutcome
+    .then(async (settled) => {
+      const flushed =
+        stateLedger === undefined ? settled : await flushStateLedgerOnOutcome(settled, stateLedger)
+      if (loadedTopScript !== undefined && topSavedStore !== undefined) {
+        await recordSavedScriptOutcome(topSavedStore, loadedTopScript.slug, flushed)
+      }
+      return flushed
+    })
+    .finally(() => {
+      leaveBudget?.()
+    })
 
   if (options.lifecycle === "caller") {
     try {
       return inlineResult(await outcome)
+    } catch (cause) {
+      if (!(cause instanceof PauseRequested)) await releaseDurable()
+      throw cause
     } finally {
-      await releaseDurable()
       ctx.signal.removeEventListener("abort", stopWithTurn)
     }
   }
@@ -490,7 +470,7 @@ export const executeCodeMode = async (
     ])
   } catch (cause) {
     ctx.signal.removeEventListener("abort", stopWithTurn)
-    await releaseDurable()
+    if (!(cause instanceof PauseRequested)) await releaseDurable()
     throw cause
   } finally {
     budget.cancel()
@@ -565,8 +545,8 @@ export const codeModeTools = Effect.gen(function* () {
       description: [
         "Run deterministic JS/TS composing tools, saved scripts, KV state, and child agents. Pass inline `code` or a saved `script` slug (e.g. 'job-radar' or 'job-radar@v2'). Use it for SDK tools, even a single call, or to combine calls with logic, concurrent work, state, or filtering. Call tools in your tool list directly when you want their output as is. Use `run_action` outside scripts for the names listed under Direct actions.",
         "Call SDK tools as `await arden.<namespace>.<fn>(args)` or by canonical name as `await tools.<name>(args)` / `await tools.call(name, args)`. Calls return `{ content, preview, data }`. `tools.list(namespace?)`, `tools.search(query, limit?)` and `tools.describe(name)` give call paths and signatures; `arden.skills.list(group?)` and `arden.skills.search(query)` browse Skills. Read structured values from `data`: `text`, `rows`, `next`, `json`, MCP `structured_content`, `page` after browser_act, or `messages` from session_read. `run_action`, `spawn_agent`, `agent_message`, and turn-ending tools stay outside scripts. Calls keep their approval gates and resume durably.",
-        "Agents & concurrency: `agent(prompt, { mode, working_directory, required_tools, model, reasoning_effort, label, key, phase, schema, context })` runs a child; `context` lists saved-output refs the child may read, so pass refs instead of pasting large text. Research (default) reads evidence without shell. Its Code Mode runs inline read-only scripts. Code requires working_directory for sandboxed folder work. Work inherits permissions. Check `(await tools.describe(name)).agent_modes` and list essential tool names in required_tools. Omit model for the Background model. `parallel(thunks)` and `pipeline(items, ...stages)` return `{ status, value | error }` outcomes; pass a keyed object to name branches for the user.",
-        "Large data: saved outputs (`arden:managed-output/...` refs) stay out of your context. `blob.info(ref)`, `blob.read(ref, { offset, limit })` (at most 524,288 characters a call), `blob.lines(ref, fromLine, count)` and `blob.grep(ref, text, { limit, ignoreCase })` read them; results are frozen and untrusted. `deliver(value, { title, mime })` saves a large result and returns a small handle `{ ref, bytes, lines, title, preview }`; return the handle instead of the text. `decider(question, { over, schema, model })` asks the Helper model one structured question over strings or refs (no tools, answers reused within the run, at most 32 calls and 6 at once); `deciderBatch(items, { concurrency })` runs several.",
+        "Agents & concurrency: `agent(prompt, { mode, working_directory, required_tools, model, reasoning_effort, label, key, phase, schema, context })` runs a child; `context` lists saved-output refs the child may read, so pass refs instead of pasting large text. Research (default) reads evidence without shell; its Code Mode supports inline read-only scripts with blob, decider, scratch, deliver, and nested research agents within the run tree budget. Code requires working_directory for sandboxed folder work. Work inherits permissions. Check `(await tools.describe(name)).agent_modes` and list essential tool names in required_tools. Omit model for the Background model. `parallel(thunks)` and `pipeline(items, ...stages)` return `{ status, value | error }` outcomes; pass a keyed object to name branches for the user.",
+        "Large data: saved outputs (`arden:managed-output/...` refs) stay out of your context, and oversized tool results return `output_ref`. `blob.info(ref)`, `blob.read(ref, { offset, limit })` (at most 524,288 characters a call), `blob.lines(ref, fromLine, count)` and `blob.grep(ref, text, { limit, ignoreCase })` stream from disk at any file size; results are frozen. `deliver(value, { title, mime })` saves a large result and returns a small handle `{ ref, bytes, lines, title, preview }`; return the handle instead of the text. `decider(question, { over, schema, model, reasoningEffort })` asks a stateless model over strings or refs (omit `schema` for text, pass JSON Schema for structured JSON; `model` is `'helper' | 'background' | 'main'`; answers are memoized); `deciderBatch(items, { concurrency })` runs many.",
         'Your context: `ctx.list()` lists your active context blocks `{ blockId, role, kind, approxTokens, pinned, tombstoned, openToolCall, preview }`. `ctx.pin(ref, { offset, limit, label })` keeps a slice of a saved output in your context across compaction, within a shared pin budget of at most 32,000 tokens. `ctx.unpin(pinId | ref | blockId)` drops a pin or a finished block, and `ctx.collapse(blockIds, summary)` replaces finished blocks with your summary of at most 4,000 characters; neither touches an unfinished tool call. Drops and collapses apply at the next context rebuild (compaction, `ctx.flush()`, or a cold cache); after `ctx.setMode("immediate")` they apply at the next step. The transcript keeps every original message.',
         "State & composition: inline scripts have per-session KV `scratch` (`get`/`put`/`delete`/`list`); saved scripts have durable KV `state` (`get`/`put`/`delete`/`list`/`entries`), committed atomically on success. Call saved scripts via `await scripts.run(slug, args)`. Call `phase(title)` before major steps and `log`/`console.*` for records.",
         'Lifecycle & budgets: moves to background on first `agent()` call or after 10 s and delivers its result automatically (do not poll). `budget` exposes `total`, `spent()`, `remaining()`, `maxToolCalls`, `toolCallsSpent()`, `toolCallsRemaining()`, `timeoutMs`, and `await budget.time()` (`{ elapsedMs, remainingMs, timeoutMs }`). `Date` is fixed to start time; `await now()` reads the current time and stays the same when the script resumes. `await sleepUntil(at)` and `await waitForEvent({ topic, match }, { until })` (topic is an Automation event type such as `email.received`, or `process.exited` with `match: { terminal_id }` for a command exec_command left running; returns `{ kind: "event", event }` or `{ kind: "timeout" }`) move the script to the background and pause it with no cost until then; it resumes by replaying, so keep steps before a wait deterministic. `await continueAsNew(args)` starts the script again with `args` and a fresh history once nothing it changed is unconfirmed. No timers, random, network, fs, or modules. Return compact JSON.'

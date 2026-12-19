@@ -46,6 +46,7 @@ import {
 } from "./message-errors.js"
 import { taskContinuation, receipt, type ChatSendInput } from "./message-input.js"
 import { STOP_REASON, type ChatMessageShape, type StopReason } from "./message-shape.js"
+import { ManagedOutputs } from "../artifacts/managed-output/managed-output.js"
 import { ServerLifecycle } from "../runtime/lifecycle.js"
 import { makeRunStop, type ActiveRun } from "./run-stop.js"
 import {
@@ -313,7 +314,8 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
           )
         }
 
-        const prepare = makePrepare({ store, workStore, chatRunner, scheduleNaming })
+        const outputs = Option.getOrUndefined(yield* Effect.serviceOption(ManagedOutputs))
+        const prepare = makePrepare({ store, workStore, chatRunner, scheduleNaming, outputs })
 
         const send = Effect.fn("ChatMessage.send")(function* (input: ChatSendInput) {
           const admit = yield* prepare(input)

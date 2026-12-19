@@ -212,3 +212,83 @@ it("answers a fresh decider() after a durable wait and a restart, charged to the
     })
   })
 })
+
+it("isolates script decisions by owner and segment, clears on release and continueAsNew, and awaits persistence", async () => {
+  await withTempDatabaseFile(async (filename) => {
+    await runTestDatabase(
+      filename,
+      Effect.gen(function* () {
+        const durability = yield* ScriptDurability
+        const sql = yield* SqlClient.SqlClient
+        const ownerA = {
+          ref: "wf-shared",
+          sessionId: "sess-a",
+          origin: { originRunId: "run-a", originToolCallId: "call-a" },
+          segment: 0
+        }
+        const ownerB = {
+          ref: "wf-shared",
+          sessionId: "sess-b",
+          origin: { originRunId: "run-b", originToolCallId: "call-b" },
+          segment: 0
+        }
+        yield* durability.recordDecision({ ...ownerA, key: "k1", value: { ok: "a" }, now: 1_000 })
+        yield* durability.recordDecision({ ...ownerB, key: "k1", value: { ok: "b" }, now: 1_001 })
+        yield* durability.recordDecision({
+          ...ownerA,
+          segment: 1,
+          key: "k2",
+          value: { ok: "seg1" },
+          now: 1_002
+        })
+        expect(yield* durability.decisions(ownerA)).toEqual([{ key: "k1", value: { ok: "a" } }])
+        expect(yield* durability.decisions({ ...ownerA, segment: 1 })).toEqual([
+          { key: "k2", value: { ok: "seg1" } }
+        ])
+        expect(yield* durability.decisions(ownerB)).toEqual([{ key: "k1", value: { ok: "b" } }])
+
+        yield* durability.release("wf-shared", { sessionId: ownerA.sessionId, origin: ownerA.origin })
+        expect(yield* durability.decisions(ownerA)).toEqual([])
+        expect(yield* durability.decisions({ ...ownerA, segment: 1 })).toEqual([])
+        expect(yield* durability.decisions(ownerB)).toEqual([{ key: "k1", value: { ok: "b" } }])
+
+        yield* durability.release("wf-shared", { sessionId: ownerB.sessionId, origin: ownerB.origin })
+        const remaining = yield* sql<{ readonly count: number }>`
+          SELECT COUNT(*) AS count FROM script_decisions WHERE script_ref = 'wf-shared'`
+        expect(remaining[0]?.count).toBe(0)
+      })
+    )
+  })
+
+  const { makeDeciderLedger } = await import("../src/workflows/runtime/script-rlm.js")
+  let releaseWrite: (() => void) | undefined
+  let writeDone = false
+  const ledger = makeDeciderLedger({
+    onPersist: async () => {
+      await new Promise<void>((resolve) => {
+        releaseWrite = () => {
+          writeDone = true
+          resolve()
+        }
+      })
+    }
+  })
+  const signal = new AbortController().signal
+  const first = ledger.decide("same-key", async () => "ans", signal, () => undefined)
+  const second = ledger.decide("same-key", async () => "ans2", signal, () => undefined)
+  await new Promise((r) => setTimeout(r, 15))
+  expect(writeDone).toBe(false)
+  releaseWrite?.()
+  expect(await Promise.all([first, second])).toEqual(["ans", "ans"])
+  expect(writeDone).toBe(true)
+
+  const failing = makeDeciderLedger({
+    onPersist: async () => {
+      throw new Error("disk full")
+    }
+  })
+  await expect(
+    failing.decide("fail-key", async () => "never", signal, () => undefined)
+  ).rejects.toThrow("disk full")
+  expect(failing.decisions()).toEqual([])
+})

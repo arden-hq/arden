@@ -91,7 +91,7 @@ const ParametersSchema = Schema.Struct({
   ),
   mode: AgentModeSchema.annotate({
     description:
-      "Research reads evidence without shell access or Code Mode. Code writes and tests in one Local folder with working_directory. Work handles other authorized actions with inherited permissions."
+      "Research reads evidence without shell access; its Code Mode runs inline read-only scripts with blob, decider, scratch, deliver, and research sub-agents. Code writes and tests in one Local folder with working_directory. Work handles other authorized actions with inherited permissions."
   }),
   working_directory: optStr(
     "Directory the code agent works in. Required when mode is code. A directory outside the Space's attached folders asks for approval unless this run uses Never ask.",

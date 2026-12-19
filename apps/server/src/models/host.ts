@@ -11,6 +11,46 @@ const ServiceTierSchema = Schema.Literals(Object.values(SERVICE_TIER))
 const ElevatedServiceTierSchema = Schema.Literals(Object.values(ELEVATED_SERVICE_TIER))
 const PositiveIntSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 
+const DEFAULT_COMPACTION_SHARE = 0.8
+const MIN_OUTPUT_HEADROOM_TOKENS = 4_096
+
+export const defaultContextLimits = (
+  hardLimit: number,
+  outputCap?: number | undefined
+): ModelDefinition["context"] => {
+  const reserved = Math.min(
+    Math.floor(hardLimit * (1 - DEFAULT_COMPACTION_SHARE)),
+    Math.max(MIN_OUTPUT_HEADROOM_TOKENS, outputCap ?? Math.floor(hardLimit * (1 - DEFAULT_COMPACTION_SHARE)))
+  )
+  const shareTrigger = Math.floor(hardLimit * DEFAULT_COMPACTION_SHARE)
+  const headroomTrigger = Math.max(1, hardLimit - reserved)
+  return {
+    hardLimit,
+    compactionTrigger: Math.max(1, Math.min(shareTrigger, headroomTrigger)),
+    ...(outputCap === undefined ? {} : { outputCap })
+  }
+}
+
+export const effectiveCompactionTrigger = ({
+  hardLimit,
+  compactionTrigger,
+  outputCap,
+  pinnedTokens = 0
+}: {
+  readonly hardLimit: number
+  readonly compactionTrigger: number
+  readonly outputCap?: number | undefined
+  readonly pinnedTokens?: number | undefined
+}): number => {
+  const maxHeadroom = Math.floor(hardLimit / 4)
+  const reservedOutput = Math.min(
+    maxHeadroom,
+    Math.max(MIN_OUTPUT_HEADROOM_TOKENS, outputCap ?? MIN_OUTPUT_HEADROOM_TOKENS)
+  )
+  const ceiling = Math.max(1, hardLimit - reservedOutput - Math.max(0, pinnedTokens))
+  return Math.max(1, Math.min(compactionTrigger, ceiling))
+}
+
 const ModelContextLimitsSchema = Schema.Struct({
   hardLimit: PositiveIntSchema,
   compactionTrigger: PositiveIntSchema,

@@ -1,9 +1,19 @@
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { Effect } from "effect"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
 
-import { makeManagedOutputWriter } from "../src/artifacts/managed-output/managed-output.js"
+import {
+  makeManagedOutputWriter,
+  managedOutputHandle
+} from "../src/artifacts/managed-output/managed-output.js"
+import {
+  makeResultHistoryProjector,
+  toChatRunnerMessages
+} from "../src/chat/run-driver-support.js"
+import type { StoredMessageEnvelope } from "../src/persistence/transcript/model.js"
 
 describe("managed output text", () => {
   it("shows a short handle with no hash and reads it back", async () => {
@@ -81,6 +91,51 @@ describe("managed output text", () => {
       const saved = await outputs.read({ sessionId: "chat", ref })
       expect(saved.split("\n").length).toBeGreaterThan(200)
       expect(saved).toContain('"zip_code": "ZIP-2150"')
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it("projects oversized user messages as compact previews while preserving canonical text across checkpoints", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "arden-managed-user-"))
+    try {
+      const outputs = makeManagedOutputWriter(path.join(root, "managed-outputs"))
+      const fullText = Array.from({ length: 1_500 }, (_, index) => `row-${index} ${"u".repeat(40)}`).join("\n")
+      const localized = await outputs.localizeUserMessage({
+        sessionId: "chat",
+        messageId: "user-1",
+        text: fullText
+      })
+      expect(localized.status).toBe("localized")
+      if (localized.descriptor === null) throw new Error("missing user descriptor")
+      const handle = managedOutputHandle(localized.descriptor)
+      const stored: StoredMessageEnvelope = {
+        message_id: "user-1",
+        client_id: "user-1",
+        role: ROLE.user,
+        content: fullText,
+        created_at: "2026-12-18T10:00:00.000Z",
+        managed_input: {
+          ref: handle,
+          source: localized.descriptor.ref,
+          bytes: localized.descriptor.bytes,
+          preview: localized.content
+        }
+      }
+      const projected = await Effect.runPromise(toChatRunnerMessages("chat", [stored]))
+      expect(typeof projected[0]?.content).toBe("string")
+      expect(String(projected[0]?.content)).toContain(handle)
+      expect(String(projected[0]?.content).length).toBeLessThan(fullText.length)
+
+      const projector = makeResultHistoryProjector({
+        initialMessages: [stored],
+        assistantMessageId: "assistant-1",
+        assistantMessagePersisted: false,
+        terminalMessageId: "terminal-1",
+        turnId: "turn-1"
+      })
+      const checkpointed = await Effect.runPromise(projector.checkpoint(projected))
+      expect(checkpointed[0]?.content).toBe(fullText)
     } finally {
       await rm(root, { recursive: true, force: true })
     }

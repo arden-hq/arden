@@ -5,9 +5,19 @@ import { type ToolCallRequest, type ToolResult, type Toolset } from "@arden-hq/l
 import { chatDecoders, RUN_STATUS } from "@arden-hq/protocol/chat"
 import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
 import { Option, Schema } from "effect"
+import {
+  managedOutputHandle,
+  type ManagedOutputWriter
+} from "../artifacts/managed-output/managed-output.js"
 import type { ServerToolRun } from "../chat/runner-contract.js"
 import type { ModelCatalog } from "../models/catalog.js"
 import type { ModelStore } from "../persistence/models/store.js"
+import { MANAGED_OBJECT_KIND } from "../persistence/managed-output/descriptor.js"
+import {
+  MANAGED_REF_KIND,
+  readManagedObjectRef,
+  readManagedShortRef
+} from "../persistence/managed-output/ref.js"
 import type { RunQueries } from "../persistence/runs/queries.js"
 import { AWAIT_RUN_DECISION, awaitRunState } from "../persistence/sessions/await-run.js"
 import type { SessionLifecycleEvents } from "../persistence/sessions/events.js"
@@ -17,6 +27,8 @@ import { scriptAgentKey } from "../persistence/workflows/script-identity.js"
 import { joinPromptSections, renderPromptSection } from "../prompts/format.js"
 import {
   ScriptShutdown,
+  formatChildDeliverables,
+  type ScriptAgentDeliverable,
   type ScriptAgentExecutionProfile,
   type ScriptAgentRequest,
   type ScriptHost
@@ -42,6 +54,7 @@ interface WorkflowNodeRunnerOptions {
   readonly sessionEvents: Pick<SessionLifecycleEvents["Service"], "open">
   readonly models: ModelStore["Service"]
   readonly catalog: ModelCatalog["Service"]
+  readonly outputs?: Pick<ManagedOutputWriter, "resolve" | "meta" | "copyToSession"> | undefined
 }
 
 interface SpawnedAgentReference {
@@ -87,11 +100,81 @@ const spawnedAgentReference = (result: ToolResult): SpawnedAgentReference => {
   }
 }
 
+const isDeclaredDeliverable = Schema.is(
+  Schema.Struct({
+    ref: Schema.NonEmptyString,
+    bytes: Schema.Number,
+    lines: Schema.Number,
+    title: Schema.String,
+    preview: Schema.String
+  })
+)
+
+const extractChildDeliverables = (
+  records: ReadonlyArray<{ readonly role: string; readonly envelope: Readonly<Record<string, unknown>> }>
+): ReadonlyArray<ScriptAgentDeliverable> => {
+  const found = new Map<string, ScriptAgentDeliverable>()
+  for (const record of records) {
+    if (record.role !== ROLE.tool) continue
+    const list = record.envelope["code_mode_deliverables"]
+    if (!Array.isArray(list)) continue
+    for (const item of list) {
+      if (isDeclaredDeliverable(item)) found.set(item.ref, item)
+    }
+  }
+  return [...found.values()]
+}
+
+const transferChildDeliverables = async (
+  services: Pick<WorkflowNodeRunnerOptions, "run" | "outputs">,
+  child: SpawnedAgentReference,
+  declared: ReadonlyArray<ScriptAgentDeliverable>
+): Promise<ReadonlyArray<ScriptAgentDeliverable>> => {
+  const outputs = services.outputs
+  if (outputs === undefined || declared.length === 0) return []
+  const transferred: Array<ScriptAgentDeliverable> = []
+  for (const item of declared) {
+    const source =
+      readManagedShortRef(item.ref) === undefined
+        ? item.ref
+        : await outputs.resolve({ sessionId: child.sessionId, ref: item.ref })
+    if (source === undefined) continue
+    const parsed = readManagedObjectRef(source)
+    if (parsed.kind !== MANAGED_REF_KIND.managed) continue
+    const meta = await outputs.meta({ sessionId: child.sessionId, ref: source }).catch(() => undefined)
+    if (meta === undefined) continue
+    const copied = await outputs
+      .copyToSession({
+        descriptor: {
+          kind: MANAGED_OBJECT_KIND,
+          ref: meta.ref,
+          sha256: meta.sha256,
+          bytes: meta.bytes,
+          format: meta.format,
+          owner_session_hash: parsed.owner,
+          source: { kind: "tool", name: SPAWN_AGENT_TOOL, call_id: child.runId }
+        },
+        sessionId: services.run.sessionId
+      })
+      .catch(() => undefined)
+    if (copied?.descriptor == null) continue
+    transferred.push({
+      ...item,
+      ref: managedOutputHandle(copied.descriptor),
+      bytes: copied.descriptor.bytes
+    })
+  }
+  return transferred
+}
+
 const childResult = async (
-  services: Pick<WorkflowNodeRunnerOptions, "runs" | "transcript" | "sessionEvents">,
+  services: Pick<WorkflowNodeRunnerOptions, "runs" | "transcript" | "sessionEvents" | "run" | "outputs">,
   child: SpawnedAgentReference,
   signal: AbortSignal
-): Promise<string> => {
+): Promise<{
+  readonly text: string
+  readonly deliverables: ReadonlyArray<ScriptAgentDeliverable>
+}> => {
   const run = await runEffect(
     awaitRunState({
       sessionEvents: services.sessionEvents,
@@ -111,13 +194,15 @@ const childResult = async (
   if (run === null) throw new Error("Workflow child run disappeared")
   if (run.status === RUN_STATUS.completed) {
     const page = await runEffect(
-      services.transcript.page({ _tag: "Latest", sessionId: child.sessionId, limit: 32 }),
+      services.transcript.page({ _tag: "Latest", sessionId: child.sessionId, limit: 64 }),
       signal
     )
     const content = [...page.records].reverse().find((r) => r.role === ROLE.assistant)
       ?.envelope.content
     if (typeof content !== "string") throw new Error("Workflow child produced no text result")
-    return content
+    const declared = extractChildDeliverables(page.records)
+    const deliverables = await transferChildDeliverables(services, child, declared)
+    return { text: content, deliverables }
   }
   const msg = run.errorMessage ?? run.stopReason
   if (run.status === RUN_STATUS.interrupted)
@@ -178,6 +263,19 @@ export const makeWorkflowNodeRunner = (
   options: WorkflowNodeRunnerOptions
 ): Omit<ScriptHost, "tool" | "changesState" | "describe" | "concurrencyGroup" | "rlm"> => ({
   executionProfile: options.executionProfile,
+  restoreChildDeliverables: async (child, observer) => {
+    const page = await runEffect(
+      options.transcript.page({ _tag: "Latest", sessionId: child.sessionId, limit: 64 })
+    ).catch(() => undefined)
+    if (page === undefined) return []
+    const transferred = await transferChildDeliverables(
+      options,
+      { sessionId: child.sessionId, sessionRef: "", runId: child.runId },
+      extractChildDeliverables(page.records)
+    )
+    if (transferred.length > 0) observer.includeDeliverables?.(transferred)
+    return transferred
+  },
   agent: async (request, observer) => {
     const toolset = options.toolset()
     if (!options.tools.some((c) => c.definition.name === SPAWN_AGENT_TOOL) || toolset === undefined)
@@ -229,6 +327,7 @@ export const makeWorkflowNodeRunner = (
           readonly parentToolCallId: string
           readonly child: SpawnedAgentReference
           readonly text: string
+          readonly deliverables: ReadonlyArray<ScriptAgentDeliverable>
         }
       | undefined
     for (let restart = 0; restart < 2; restart += 1) {
@@ -304,13 +403,14 @@ export const makeWorkflowNodeRunner = (
       else request.signal.addEventListener("abort", onAbort, { once: true })
       try {
         await observer.recordChildAttempt({ ...launch, status: "running", child: childRef })
-        const text = await childResult(options, child, request.signal)
+        const result = await childResult(options, child, request.signal)
         completed = {
           attempt,
           restartAttempt: restart + 1,
           parentToolCallId: toolCallId,
           child,
-          text
+          text: result.text,
+          deliverables: result.deliverables
         }
         break
       } catch (cause) {
@@ -337,9 +437,12 @@ export const makeWorkflowNodeRunner = (
       parentToolCallId: completed.parentToolCallId,
       child: { sessionRef: completed.child.sessionRef, runId: completed.child.runId }
     }
+    if (completed.deliverables.length > 0) {
+      observer.includeDeliverables?.(completed.deliverables)
+    }
     if (request.schema === undefined) {
       await observer.recordChildAttempt({ ...done, status: "succeeded" })
-      return completed.text
+      return formatChildDeliverables(completed.text, completed.deliverables)
     }
     const parsed = parseJsonTextOrUndefined(completed.text)
     const value =

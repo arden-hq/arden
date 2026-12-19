@@ -145,7 +145,28 @@ export class ScriptDurability extends Context.Service<
     readonly sweep: (now: number) => Effect.Effect<ScriptWakeSweep, ScriptDurabilityError>
     readonly waitingOn: (topic: string) => Effect.Effect<boolean, ScriptDurabilityError>
     readonly parking: (ref: string) => Effect.Effect<ScriptParking, ScriptDurabilityError>
-    readonly release: (ref: string) => Effect.Effect<void, ScriptDurabilityError>
+    readonly release: (
+      ref: string,
+      owner?: { readonly sessionId: string; readonly origin: ScriptOrigin }
+    ) => Effect.Effect<void, ScriptDurabilityError>
+    readonly decisions: (input: {
+      readonly ref: string
+      readonly sessionId: string
+      readonly origin: ScriptOrigin
+      readonly segment: number
+    }) => Effect.Effect<
+      ReadonlyArray<{ readonly key: string; readonly value: Schema.Json }>,
+      ScriptDurabilityError
+    >
+    readonly recordDecision: (input: {
+      readonly ref: string
+      readonly sessionId: string
+      readonly origin: ScriptOrigin
+      readonly segment: number
+      readonly key: string
+      readonly value: Schema.Json
+      readonly now: number
+    }) => Effect.Effect<void, ScriptDurabilityError>
     readonly publish: (input: {
       readonly topic: string
       readonly payload: Readonly<Record<string, Schema.Json>>

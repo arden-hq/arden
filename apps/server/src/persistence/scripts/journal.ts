@@ -20,6 +20,8 @@ export type AgentDecision =
       readonly toolCallId: string
       readonly value: Schema.Json
       readonly sourceRefs: ReadonlyArray<WorkflowSourceRef>
+      readonly childSessionId?: string | undefined
+      readonly childRunId?: string | undefined
     }
   | { readonly kind: "launch"; readonly launch: number }
   | { readonly kind: "refuse"; readonly toolCallId: string; readonly effect: UnsafeEffect }
