@@ -86,7 +86,7 @@ export const RESERVED_REPL_NAMES: ReadonlySet<string> = new Set([
   "arguments"
 ])
 
-export const isReservedReplName = (name: string): boolean =>
+const isReservedReplName = (name: string): boolean =>
   name.startsWith("__") || RESERVED_REPL_NAMES.has(name)
 
 interface SpanEdit {
@@ -97,7 +97,6 @@ interface SpanEdit {
 
 export interface TransformedReplCell {
   readonly code: string
-  readonly declared: ReadonlyArray<string>
 }
 
 const collectPatternNames = (pattern: Pattern, names: string[]): void => {
@@ -237,15 +236,14 @@ export const transformReplCell = (code: string): TransformedReplCell => {
   try {
     program = parse(wrapped, { ecmaVersion: "latest", sourceType: "script" })
   } catch {
-    return { code, declared: [] }
+    return { code }
   }
   const statements = asWrapperBody(program)
-  if (statements === undefined) return { code, declared: [] }
+  if (statements === undefined) return { code }
 
   const offset = WRAP_PREFIX.length
   const edits: SpanEdit[] = []
   const hoisted: string[] = []
-  const declared = new Set<string>()
   let hoistedCounter = 0
 
   for (const statement of statements) {
@@ -253,7 +251,6 @@ export const transformReplCell = (code: string): TransformedReplCell => {
       const id = statement.id
       if (id === null || isReservedReplName(id.name)) continue
       const alias = `__fn_${hoistedCounter++}_${id.name}`
-      declared.add(id.name)
       edits.push({ start: id.start - offset, end: id.end - offset, replacement: alias })
       hoisted.push(
         `__ardenDefineProperty(${alias}, "name", { value: ${JSON.stringify(id.name)}, configurable: true }); __ardenReplGlobal.${id.name} = ${alias};`
@@ -264,7 +261,6 @@ export const transformReplCell = (code: string): TransformedReplCell => {
     if (statement.type === "ClassDeclaration") {
       const id = statement.id
       if (id === null || isReservedReplName(id.name)) continue
-      declared.add(id.name)
       const start = statement.start - offset
       const end = statement.end - offset
       edits.push({
@@ -300,7 +296,6 @@ export const transformReplCell = (code: string): TransformedReplCell => {
       }
 
       anyPromoted = true
-      for (const name of nonReserved) declared.add(name)
       const reserved = names.filter(isReservedReplName)
       const init = declarator.init
       if (declarator.id.type === "Identifier") {
@@ -391,7 +386,6 @@ export const transformReplCell = (code: string): TransformedReplCell => {
   const transformedBody = applyEdits(code, edits)
   const header = hoisted.length === 0 ? "" : `${hoisted.join(" ")} `
   return {
-    code: header.length === 0 ? transformedBody : `${header}${transformedBody}`,
-    declared: [...declared]
+    code: header.length === 0 ? transformedBody : `${header}${transformedBody}`
   }
 }

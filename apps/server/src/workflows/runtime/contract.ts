@@ -108,7 +108,7 @@ export type DeciderRole = (typeof DECIDER_ROLE)[keyof typeof DECIDER_ROLE]
 
 export type DeciderReasoningEffort = "none" | "minimal" | "low"
 
-export interface ScriptDecisionRequest {
+interface ScriptDecisionRequest {
   readonly role: DeciderRole
   readonly system: string
   readonly user: string

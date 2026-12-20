@@ -1,7 +1,6 @@
 import {
   PAUSE_REASON,
   PauseRequested,
-  callEndsTurn,
   renderToolSignature,
   searchToolCatalog,
   type ToolCallRequest,
@@ -95,6 +94,7 @@ export const makeCodeModeHost = (options: {
   readonly validateCall?: (request: CodeModeCallRequest) => Promise<void>
   readonly browserObservations?: BrowserObservationRegistry
   readonly sdk?: CodeModeSdk
+  readonly projectEntry?: (entry: ToolEntry) => Promise<ToolEntry> | ToolEntry
 }): CodeModeHost & {
   readonly describe: (name: string) => Promise<ScriptToolDescription | undefined>
   readonly search: (query: string, limit?: number) => Promise<ReadonlyArray<ScriptToolSearchEntry>>
@@ -133,12 +133,13 @@ export const makeCodeModeHost = (options: {
       ? discoverable
       : discoverable.filter((candidate) => !denied.has(candidate.definition.name))
   }
-  const entryFor = (tool: ServerTool): ToolEntry => {
-    const cached = entries.get(tool.definition.name)
-    if (cached !== undefined) return cached
-    const created = tool.entry(toolParametersJsonSchema)
-    entries.set(tool.definition.name, created)
-    return created
+  const entryFor = async (tool: ServerTool): Promise<ToolEntry> => {
+    let base = entries.get(tool.definition.name)
+    if (base === undefined) {
+      base = tool.entry(toolParametersJsonSchema)
+      entries.set(tool.definition.name, base)
+    }
+    return options.projectEntry === undefined ? base : await options.projectEntry(base)
   }
   const find = (requested: string): ServerTool | undefined => byName.get(requested.trim())
   return {
@@ -160,7 +161,7 @@ export const makeCodeModeHost = (options: {
       if (tool === undefined || !isDiscoverable(tool)) return undefined
       const denied = await options.deniedTools?.()
       if (denied?.has(tool.definition.name)) return undefined
-      const entry = entryFor(tool)
+      const entry = await entryFor(tool)
       const outputSchema = outputSchemaOf(tool)
       const outputShape = outputShapeOf(tool.definition.name, outputSchema)
       const agentModes =
@@ -183,23 +184,25 @@ export const makeCodeModeHost = (options: {
       const available = await availableDiscoverable()
       if (available.length === 0) return []
       const records = new Map(
-        available.map((tool) => {
-          const entry = entryFor(tool)
-          const name = tool.definition.name
-          return [
-            name,
-            {
-              tool,
-              entry,
-              catalog: {
-                name,
-                description: entry.description,
-                parameters: entry.parameters,
-                group: namespaceOf(name)
+        await Promise.all(
+          available.map(async (tool) => {
+            const entry = await entryFor(tool)
+            const name = tool.definition.name
+            return [
+              name,
+              {
+                tool,
+                entry,
+                catalog: {
+                  name,
+                  description: entry.description,
+                  parameters: entry.parameters,
+                  group: namespaceOf(name)
+                }
               }
-            }
-          ] as const
-        })
+            ] as const
+          })
+        )
       )
       const matched = searchToolCatalog(
         [...records.values()].map((record) => record.catalog),
@@ -245,23 +248,25 @@ export const makeCodeModeHost = (options: {
             tools: [...names].sort((a, b) => a.localeCompare(b))
           }))
       }
-      return available
-        .filter((tool) => {
-          const label = namespaceOf(tool.definition.name).toLowerCase()
-          return label === requested || label.startsWith(`${requested}.`)
-        })
-        .sort((a, b) => a.definition.name.localeCompare(b.definition.name))
-        .map((tool) => {
-          const entry = entryFor(tool)
-          const outputSchema = outputSchemaOf(tool)
-          return {
-            name: tool.definition.name,
-            call: callOf(tool.definition.name),
-            signature: scriptSignature(tool.definition.name, entry.parameters, outputSchema),
-            summary: toolSummary(tool, entry.description),
-            changes_state: tool.meta.changes_state
-          }
-        })
+      return Promise.all(
+        available
+          .filter((tool) => {
+            const label = namespaceOf(tool.definition.name).toLowerCase()
+            return label === requested || label.startsWith(`${requested}.`)
+          })
+          .sort((a, b) => a.definition.name.localeCompare(b.definition.name))
+          .map(async (tool) => {
+            const entry = await entryFor(tool)
+            const outputSchema = outputSchemaOf(tool)
+            return {
+              name: tool.definition.name,
+              call: callOf(tool.definition.name),
+              signature: scriptSignature(tool.definition.name, entry.parameters, outputSchema),
+              summary: toolSummary(tool, entry.description),
+              changes_state: tool.meta.changes_state
+            }
+          })
+      )
     },
     sdk: async (): Promise<SdkIndex> =>
       sdk.index((await availableDiscoverable()).map((tool) => tool.definition.name)),
@@ -316,11 +321,6 @@ export const makeCodeModeHost = (options: {
           beforeExecute: request.beforeExecute,
           validate: async (args) => {
             await options.validateCall?.({ ...request, name: toolName, args })
-            if (callEndsTurn(metadata, args))
-              throw toolRefusal(
-                `This ${toolName} call ends the run; call it directly, by itself`,
-                "Call it directly"
-              )
           },
           send: (call) => {
             const before = previousRef(call.args)
@@ -423,7 +423,9 @@ export const makeCodeModeHost = (options: {
         content: structured.content,
         preview: result.preview,
         data:
-          structured.data == null && fields === undefined ? null : { ...structured.data, ...fields },
+          structured.data == null && fields === undefined
+            ? null
+            : { ...structured.data, ...fields },
         ...(outputRef === undefined ? {} : { output_ref: outputRef })
       }
     }

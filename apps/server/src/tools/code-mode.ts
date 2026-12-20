@@ -5,10 +5,11 @@ import {
   type ModelContentBlock,
   type ToolContext
 } from "@arden-hq/loop"
-import { AGENT_MODE } from "@arden-hq/protocol/chat"
+import { AGENT_MODE, type ChatImageInput } from "@arden-hq/protocol/chat"
 import { WORKFLOW_STATUS } from "@arden-hq/protocol/workflows"
 import { countOf } from "@arden-hq/std/count"
 import { errorMessage } from "@arden-hq/std/errors"
+import { isImageMediaType } from "@arden-hq/std/message-vocabulary"
 import { after } from "@arden-hq/std/timer"
 import { Effect, Option, Schema } from "effect"
 
@@ -97,6 +98,8 @@ type DetachReason = "agent" | "budget" | "wait"
 type Settled =
   | { readonly kind: "settled"; readonly outcome: ScriptOutcome }
   | { readonly kind: "detach"; readonly reason: DetachReason }
+
+const MAX_SCRIPT_IMAGES = 4
 
 const withoutCallFacts = ({
   source_refs: _sources,
@@ -312,7 +315,9 @@ export const executeCodeMode = async (
       .catch(() => undefined)
   }
 
-  const media: Array<ModelContentBlock> = []
+  const contextBlocks: Array<ModelContentBlock> = []
+  const imageBlocks: Array<ModelContentBlock> = []
+  const scriptImages: Array<ChatImageInput> = []
   const makeToolCaller =
     (allowed: ReadonlySet<string> | undefined, ownerLabel: string | undefined) =>
     (request: {
@@ -343,9 +348,18 @@ export const executeCodeMode = async (
         messages: ctx.messages,
         ...(ctx.beforeExecute === undefined ? {} : { beforeExecute: ctx.beforeExecute }),
         onResult: (result) => {
-          if (detached || result.model_content === undefined) return
+          if (result.model_content === undefined) return
           for (const block of result.model_content) {
-            if (block.type !== CONTENT_BLOCK_TYPE.text) media.push(block)
+            if (block.type === CONTENT_BLOCK_TYPE.context) {
+              if (!detached) contextBlocks.push(block)
+            } else if (
+              block.type === CONTENT_BLOCK_TYPE.image &&
+              scriptImages.length < MAX_SCRIPT_IMAGES &&
+              isImageMediaType(block.media_type)
+            ) {
+              imageBlocks.push(block)
+              scriptImages.push({ mediaType: block.media_type, data: block.data })
+            }
           }
         }
       })
@@ -499,10 +513,14 @@ export const executeCodeMode = async (
     .then(async (settled) => {
       const flushed =
         stateLedger === undefined ? settled : await flushStateLedgerOnOutcome(settled, stateLedger)
+      const withImages: ScriptOutcome =
+        flushed.status === SCRIPT_OUTCOME_STATUS.completed && scriptImages.length > 0
+          ? { ...flushed, images: [...scriptImages] }
+          : flushed
       if (loadedTopScript !== undefined && topSavedStore !== undefined) {
-        await recordSavedScriptOutcome(topSavedStore, loadedTopScript.slug, flushed)
+        await recordSavedScriptOutcome(topSavedStore, loadedTopScript.slug, withImages)
       }
-      return flushed
+      return withImages
     })
     .finally(() => {
       leaveBudget?.()
@@ -510,10 +528,7 @@ export const executeCodeMode = async (
 
   if (options.lifecycle === "caller" || tabOnly) {
     try {
-      return inlineResult(await outcome, media)
-    } catch (cause) {
-      if (!(cause instanceof PauseRequested)) await releaseDurable()
-      throw cause
+      return inlineResult(await outcome, [...contextBlocks, ...imageBlocks])
     } finally {
       ctx.signal.removeEventListener("abort", stopWithTurn)
     }
@@ -537,7 +552,7 @@ export const executeCodeMode = async (
   ctx.signal.removeEventListener("abort", stopWithTurn)
   if (first.kind === "settled") {
     await releaseDurable()
-    return inlineResult(first.outcome, media)
+    return inlineResult(first.outcome, [...contextBlocks, ...imageBlocks])
   }
 
   detached = true

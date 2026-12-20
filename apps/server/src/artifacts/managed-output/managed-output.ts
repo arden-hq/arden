@@ -140,7 +140,7 @@ const descriptorText = (
   ]
   if (reader === "code_mode") {
     lines.push(
-      `Inspect inside code_mode with blob.info/read/lines/grep(${JSON.stringify(handle)}, ...) or file_read with ${JSON.stringify({ path: handle, offset: 1, limit: 400 })}.`
+      `Inspect inside code_mode with blob.info/read/lines/grep(${JSON.stringify(handle)}, ...).`
     )
   } else if (reader === "file_read") {
     lines.push(
@@ -316,7 +316,7 @@ export const makeManagedOutputWriter = (
       "[Full user message saved as a managed object.]",
       `Reference: ${handle}`,
       `Bytes: ${descriptor.bytes}`,
-      `Inspect the full message with blob.read/lines/grep(${JSON.stringify(handle)}, ...) in code_mode or file_read.`
+      `Inspect the full message inside code_mode with blob.info/read/lines/grep(${JSON.stringify(handle)}, ...).`
     ].join("\n")
     return {
       status: "localized",

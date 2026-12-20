@@ -56,6 +56,12 @@ const toolCall = (id: string, name: string, args: unknown) => ({
 
 const finish = { role: ROLE.assistant, content: "Done.", tool_calls: null, reasoning_content: null }
 
+const execCall = (id: string, input: { readonly cmd: string; readonly yield_time_ms: number }) =>
+  toolCall(id, CODE_MODE_TOOL, {
+    code: "return await arden.shell.exec_command(args)",
+    args: input
+  })
+
 const scriptedProvider = (requests: Array<ModelProviderRequest>): ModelProvider => ({
   protocolVersion: MODEL_PROVIDER_PROTOCOL,
   capabilities: () => ({ hostedTools: [], structuredOutput: "native" }),
@@ -69,7 +75,7 @@ const scriptedProvider = (requests: Array<ModelProviderRequest>): ModelProvider 
       if (words.startsWith("Exit wait test ")) {
         const launched = result("exec")
         if (launched === undefined)
-          return toolCall("exec", "exec_command", {
+          return execCall("exec", {
             cmd: exitOnFile(words.slice("Exit wait test ".length)),
             yield_time_ms: 300
           })
@@ -80,9 +86,9 @@ const scriptedProvider = (requests: Array<ModelProviderRequest>): ModelProvider 
           })
       }
       if (words === "Restart notice test" && result("exec") === undefined)
-        return toolCall("exec", "exec_command", { cmd: "sleep 60", yield_time_ms: 300 })
+        return execCall("exec", { cmd: "sleep 60", yield_time_ms: 300 })
       if (words.startsWith("Exit on file ") && result("exec") === undefined)
-        return toolCall("exec", "exec_command", {
+        return execCall("exec", {
           cmd: exitOnFile(words.slice("Exit on file ".length)),
           yield_time_ms: 300
         })
@@ -186,7 +192,9 @@ it(
       const { runId } = await startTurn(server, `Exit wait test ${gate}`)
       await expect.poll(() => runStatus(server, runId), { timeout: 15_000 }).toBe("completed")
       expect(
-        sql.prepare("SELECT state, outcome FROM terminal_notices WHERE tool_call_id = 'exec'").all()
+        sql
+          .prepare("SELECT state, outcome FROM terminal_notices WHERE tool_call_id LIKE 'exec%'")
+          .all()
       ).toEqual([{ state: "running", outcome: null }])
       const waitState = () =>
         sql
@@ -287,7 +295,9 @@ it(
       const { runId } = await startTurn(server, "Restart notice test")
       await expect.poll(() => runStatus(server, runId), { timeout: 15_000 }).toBe("completed")
       expect(
-        sql.prepare("SELECT state, command FROM terminal_notices WHERE tool_call_id = 'exec'").all()
+        sql
+          .prepare("SELECT state, command FROM terminal_notices WHERE tool_call_id LIKE 'exec%'")
+          .all()
       ).toEqual([{ state: "running", command: "sleep 60" }])
       await stop()
       expect(noticesSeen(requests, "Arden restarted while the command was detached")).toBe(false)

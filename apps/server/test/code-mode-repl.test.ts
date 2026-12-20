@@ -1,3 +1,4 @@
+import { PAUSE_REASON, PauseRequested } from "@arden-hq/loop"
 import { describe, expect, it } from "vitest"
 import type { Schema } from "effect"
 
@@ -161,6 +162,32 @@ describe("persistent TS/JS Code Mode REPL", () => {
       const assigned = await ok(pool, "s1", `extra = 100`)
       expect(assigned.value).toBeNull()
       expect((await ok(pool, "s1", `extra`)).value).toBe(100)
+
+      for (const badExpr of [`(x) => x`, `Symbol("s")`, `1n`]) {
+        const nonJson = await runCell(pool, "s1", badExpr)
+        expect(nonJson.status).toBe(SCRIPT_OUTCOME_STATUS.failed)
+        expect(nonJson.repl_reset).toBeUndefined()
+      }
+      const afterBad = await ok(pool, "s1", `extra`)
+      expect(afterBad.repl_reset).toBeUndefined()
+      expect(afterBad.value).toBe(100)
+
+      let approved = false
+      const writeCell = `return await tools.call("file_write", { content: "v:" + extra })`
+      await expect(
+        runCell(pool, "s1", writeCell, {
+          tool: async (_name, args) => {
+            if (!approved) throw new PauseRequested(PAUSE_REASON.approval, { toolCallId: "tc-1" })
+            return { written: args["content"] ?? null }
+          }
+        })
+      ).rejects.toBeInstanceOf(PauseRequested)
+      approved = true
+      const resumed = await ok(pool, "s1", writeCell, {
+        tool: async (_name, args) => ({ written: args["content"] ?? null })
+      })
+      expect(resumed.repl_reset).toBeUndefined()
+      expect(resumed.value).toEqual({ written: "v:100" })
 
       const err = await runCell(
         pool,

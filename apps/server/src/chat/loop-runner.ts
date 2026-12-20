@@ -499,7 +499,7 @@ const makeSystemContextStep = (
   systemContext: NonNullable<LoopChatRunnerOptions["systemContext"]>,
   input: ChatRunnerInput,
   availableTools: ReadonlyArray<ToolMeta>,
-  directionReviews: () => number
+  revisions: () => readonly [number, number]
 ): CanonicalHistoryStep => {
   let cacheKey: string | null = null
   let cached: RuntimeContext | undefined
@@ -511,31 +511,7 @@ const makeSystemContextStep = (
       -1
     )
     const user = userIndex < 0 ? undefined : messages[userIndex]
-    const catalogCalls = new Set(
-      context.messages.flatMap((message) =>
-        message.role === ROLE.assistant
-          ? (message.tool_calls ?? [])
-              .filter(
-                (call) =>
-                  call.function.name === SKILL_CREATE_TOOL_NAME ||
-                  call.function.name === SKILL_UPDATE_TOOL_NAME
-              )
-              .map((call) => call.id)
-          : []
-      )
-    )
-    const completedCatalogCalls = context.messages.flatMap((message) =>
-      message.role === ROLE.tool && catalogCalls.has(message.tool_call_id)
-        ? [message.tool_call_id]
-        : []
-    )
-    const key = JSON.stringify([
-      userIndex,
-      user?.message_id,
-      user?.content,
-      completedCatalogCalls,
-      directionReviews()
-    ])
+    const key = JSON.stringify([userIndex, user?.message_id, user?.content, ...revisions()])
     if (cacheKey !== key) {
       cached = await systemContext({
         availableTools,
@@ -592,8 +568,14 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
         ? undefined
         : chatStepOutputLimit({ context: window, delivery: outputLimitDelivery(capabilities) })
     let directionReviews = 0
-    const counted = (result: ToolResult): ToolResult => {
+    let skillCatalogChanges = 0
+    const counted = (name: string, result: ToolResult): ToolResult => {
       if (result.host?.["not_run"] === DIRECTION_REVIEW_HOST.not_run) directionReviews += 1
+      if (
+        result.is_error !== true &&
+        (name === SKILL_CREATE_TOOL_NAME || name === SKILL_UPDATE_TOOL_NAME)
+      )
+        skillCatalogChanges += 1
       return result
     }
     const output = await config.output?.(input)
@@ -602,7 +584,25 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
       input.automationId === null &&
       input.outputSchema === null &&
       output === undefined
-    const sourceToolset =
+    let seenMessages: ReadonlyArray<ChatMessage> = input.messages
+    const runNestedTool = (
+      execute: ChatRunnerInput["tools"]["execute"],
+      request: ChatRunnerToolRequest,
+      operation: Parameters<ChatRunnerInput["tools"]["execute"]>[1],
+      options?: Parameters<ChatRunnerInput["tools"]["execute"]>[2]
+    ) =>
+      execute(
+        request,
+        async (context) =>
+          (await localInstructions?.preflightNested(
+            request,
+            context?.approval,
+            seenMessages,
+            (await toolMetadata(request.name))?.host
+          )) ?? operation(context),
+        options
+      ).then((result) => counted(request.name, result))
+    const sourceToolset: Toolset =
       typeof config.toolset === "function"
         ? await config.toolset({
             sessionId: input.sessionId,
@@ -611,8 +611,9 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
             automationId: input.automationId,
             explicitMessaging,
             executeTool: (request, operation, options) =>
-              input.tools.execute(request, operation, options).then(counted),
-            executeDetachedTool: input.tools.executeDetached,
+              runNestedTool(input.tools.execute, request, operation, options),
+            executeDetachedTool: (request, operation) =>
+              runNestedTool(input.tools.executeDetached, request, operation),
             spawnAgent: input.tools.spawnAgent,
             cancelAgent: input.tools.cancelAgent,
             sendMessage: input.tools.sendMessage,
@@ -689,7 +690,7 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
           }),
         request.backgrounded === undefined ? {} : { backgrounded: request.backgrounded }
       )
-      return counted(result)
+      return counted(request.name, result)
     }
     const toolset: Toolset = {
       ...sourceToolset,
@@ -706,7 +707,6 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
     }
 
     let context: ChatRunnerContextReport | undefined
-    let seenMessages: ReadonlyArray<ChatMessage> = []
     const meter = makeModelRequestMeter({
       admit: input.admitModelRequest,
       signal: input.signal,
@@ -729,7 +729,18 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
     const vmStep = (overflowOnly: boolean) =>
       contextVm === undefined
         ? []
-        : [makeContextVmStep({ port: contextVm, input, cacheTtlMs: CACHE_TTL_MS[cacheTtl ?? CACHE_TTL.short], persistedIds: () => persistedIds, onMaterialized: (ids) => { persistedIds = ids }, ...(overflowOnly ? { overflowOnly: true } : {}) })]
+        : [
+            makeContextVmStep({
+              port: contextVm,
+              input,
+              cacheTtlMs: CACHE_TTL_MS[cacheTtl ?? CACHE_TTL.short],
+              persistedIds: () => persistedIds,
+              onMaterialized: (ids) => {
+                persistedIds = ids
+              },
+              ...(overflowOnly ? { overflowOnly: true } : {})
+            })
+          ]
     const localTime = config.localTime
     const todoReminder = config.todoReminder
     const ownerWords = config.ownerWords
@@ -814,12 +825,10 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
           ...(config.systemContext === undefined
             ? []
             : [
-                makeSystemContextStep(
-                  config.systemContext,
-                  input,
-                  availableTools,
-                  () => directionReviews
-                )
+                makeSystemContextStep(config.systemContext, input, availableTools, () => [
+                  skillCatalogChanges,
+                  directionReviews
+                ])
               ]),
           ...(maxSteps === undefined
             ? []

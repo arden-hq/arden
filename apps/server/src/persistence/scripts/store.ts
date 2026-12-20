@@ -1,3 +1,4 @@
+import type { ChatImageInput } from "@arden-hq/protocol/chat"
 import type {
   SettledWorkflowStatus,
   WorkflowError,
@@ -33,6 +34,7 @@ export interface ScriptSettlement {
   readonly changeNote?: string
   readonly error: WorkflowError | null
   readonly sourceRefs: ReadonlyArray<WorkflowSourceRef>
+  readonly images?: ReadonlyArray<ChatImageInput>
 }
 
 export const SCRIPT_STORE_REASON = {
