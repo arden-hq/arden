@@ -542,7 +542,10 @@ export const makeScriptStore = ({
         settlement.error?.preview.kind === WORKFLOW_PREVIEW.line
           ? settlement.error.preview.text
           : null,
-      sourceRefs: boundedSourceRefs(settlement.sourceRefs)
+      sourceRefs: boundedSourceRefs(settlement.sourceRefs),
+      ...(settlement.images === undefined || settlement.images.length === 0
+        ? {}
+        : { images: settlement.images })
     }
     const body = scriptResultText(settlement)
     yield* sql`INSERT INTO automation_deliveries (

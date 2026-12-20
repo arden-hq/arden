@@ -510,7 +510,9 @@ it("forwards non-text model_content blocks from nested calls on inline code_mode
     toolset: () => toolset
   })
   const result = await executeCodeMode(
-    { code: 'return (await arden.files.read({ path: "photo.png" })).content' },
+    {
+      code: 'for (let i = 0; i < 6; i += 1) await arden.files.read({ path: `p${i}.png` }); return "ok"'
+    },
     {
       run: serverRunContext({ codeMode: host }),
       toolCallId: "img-root",
@@ -522,6 +524,108 @@ it("forwards non-text model_content blocks from nested calls on inline code_mode
       runner: partialService("ScriptRunner", {})
     }
   )
-  expect(result.data["value"]).toBe("Read photo.png")
-  expect(result.model_content).toEqual([imageBlock])
+  expect(result.data["value"]).toBe("ok")
+  expect(result.model_content).toEqual([imageBlock, imageBlock, imageBlock, imageBlock])
+
+  let capturedImages: ReadonlyArray<unknown> | undefined
+  const detached = await executeCodeMode(
+    {
+      code: 'await arden.files.read({ path: "before.png" }); await agent("worker"); await arden.files.read({ path: "after.png" }); return "done"'
+    },
+    {
+      run: serverRunContext({
+        codeMode: host,
+        agentCatalog: {
+          available: async () => new Set(),
+          agentModes: () => ["research"]
+        }
+      }),
+      toolCallId: "img-detached",
+      signal: new AbortController().signal
+    },
+    {
+      sessions: partialService("SessionQueries", {
+        loadHistoryHeader: () =>
+          Effect.succeed({
+            sessionId: "s-1",
+            publicRef: "chat-1",
+            kind: "chat",
+            title: "Chat",
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            archivedAt: null,
+            spaceId: null,
+            parentSessionId: null,
+            treeRootSessionId: "s-1",
+            agentMode: null,
+            agentName: null,
+            agentWorkspace: null,
+            modelId: null,
+            reasoningEffort: null,
+            approvalMode: "ask",
+            unreadCount: 0,
+            lastReadSeq: 0,
+            messageCount: 0,
+            pinnedAt: null
+          })
+      }),
+      store: partialService("ScriptStore", {
+        create: () =>
+          Effect.succeed({
+            ref: "wf-img",
+            originSessionRef: "chat-1",
+            originSessionId: "s-1",
+            originRunId: "r-1",
+            originToolCallId: "img-detached",
+            profileHash: "hash",
+            status: "running",
+            version: 1,
+            attempt: 1,
+            autoRetries: 0,
+            error: null,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            endedAt: null
+          })
+      }),
+      runner: partialService("ScriptRunner", {
+        start: (input) =>
+          Effect.promise(async () => {
+            const settled = await input.adopted.adopt({
+              agent: async () => "child-ok",
+              signal: new AbortController().signal,
+              onProgress: () => undefined
+            })
+            if (settled.status === "completed") capturedImages = settled.images
+          })
+      })
+    }
+  )
+  expect(detached.preview).toBe("Moved to the background")
+  expect(capturedImages).toEqual([
+    { mediaType: "image/png", data: "aW1hZ2U=" },
+    { mediaType: "image/png", data: "aW1hZ2U=" }
+  ])
+})
+
+it("applies projectEntry when describing tools inside Code Mode", async () => {
+  const execTool = tool("exec_command", { discovery: { group: "shell" } })
+  const host = makeCodeModeHost({
+    run: serverRunContext(),
+    tools: [execTool],
+    scope: new Set(["exec_command"]),
+    toolset: () => undefined,
+    projectEntry: (entry) => ({
+      ...entry,
+      description: "Projected command description.",
+      parameters: { type: "object", properties: { cmd: { type: "string" } }, required: ["cmd"] }
+    })
+  })
+  const described = await host.describe("exec_command")
+  expect(described?.description).toBe("Projected command description.")
+  expect(described?.input_schema).toEqual({
+    type: "object",
+    properties: { cmd: { type: "string" } },
+    required: ["cmd"]
+  })
 })

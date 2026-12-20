@@ -1,6 +1,7 @@
 import { PauseRequested, ToolExecutionError } from "@arden-hq/loop"
 import { AGENT_MODE } from "@arden-hq/protocol/chat"
 import { errorMessage } from "@arden-hq/std/errors"
+import { after, type Timer } from "@arden-hq/std/timer"
 import { Schema } from "effect"
 import { CODE_MODE_TOOL, NESTED_CALL_MARKERS } from "../../persistence/tools/tool-roles.js"
 import type { ScriptStateOp } from "../../persistence/scripts/saved-store.js"
@@ -193,22 +194,19 @@ const toolFailure = (message: string, preview?: string, toolCalls?: number) =>
     ...(toolCalls === undefined ? {} : { toolCalls })
   }) as const
 
-const scriptFailure = (
-  reason: Extract<CodeModeOutcome, { readonly status: "failed" }>["reason"]
-): { readonly code: ScriptError["code"]; readonly retryable: boolean } => {
-  switch (reason) {
-    case "cancelled":
-      return { code: "cancelled", retryable: false }
-    case "timed_out":
-      return { code: "timed_out", retryable: true }
-    case "cpu_limit":
-      return { code: "timed_out", retryable: false }
-    case "limit_exceeded":
-      return { code: "budget_exhausted", retryable: false }
-    case "runtime":
-      return { code: "internal", retryable: true }
-  }
+const SCRIPT_FAILURES: Readonly<
+  Record<
+    Extract<CodeModeOutcome, { readonly status: "failed" }>["reason"],
+    { readonly code: ScriptError["code"]; readonly retryable: boolean }
+  >
+> = {
+  cancelled: { code: "cancelled", retryable: false },
+  timed_out: { code: "timed_out", retryable: true },
+  cpu_limit: { code: "timed_out", retryable: false },
+  limit_exceeded: { code: "budget_exhausted", retryable: false },
+  runtime: { code: "internal", retryable: true }
 }
+const scriptFailure = (reason: keyof typeof SCRIPT_FAILURES) => SCRIPT_FAILURES[reason]
 
 export const executeScript = async (options: ScriptOptions): Promise<ScriptOutcome> => {
   const repl = options.repl
@@ -350,7 +348,15 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       }
     }
     const halt = new AbortController()
+    const pauseAbort = new AbortController()
+    let pauseTimer: Timer | undefined
     let halted: PauseRequested | undefined
+    const pauseScript = (cause: PauseRequested): void => {
+      if (halted !== undefined) return
+      halted = cause
+      pauseAbort.abort(cause)
+      pauseTimer = after(250, () => halt.abort(cause), { unref: true })
+    }
     let suspended: ScriptSuspended | undefined
     let stickyLimitError: string | undefined
     const tripStickyLimit = (message: string): void => {
@@ -475,10 +481,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
           })
           unreported.add(entry.tool_call_id)
           emitProgress()
-          if (cause instanceof PauseRequested) {
-            halted ??= cause
-            halt.abort(cause)
-          }
+          if (cause instanceof PauseRequested) pauseScript(cause)
           return toolFailure(
             errorMessage(cause, "Tool call failed"),
             cause instanceof ToolExecutionError ? cause.preview : undefined,
@@ -792,10 +795,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         rlm.includeDeliverables(child.deliverables)
         return { kind: "script_subscript_result", status: "succeeded", value: child.value }
       } catch (cause: unknown) {
-        if (cause instanceof PauseRequested) {
-          halted ??= cause
-          halt.abort(cause)
-        }
+        if (cause instanceof PauseRequested) pauseScript(cause)
         return {
           kind: "script_subscript_result",
           status: "failed",
@@ -857,7 +857,9 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       maxOutputBytes: options.maxOutputBytes ?? SCRIPT_OUTPUT_BYTES,
       runtimeName: CODE_MODE_RUNTIME_NAME,
       call: ({ name, args, signal, outstanding }) => {
+        if (halted !== undefined) return Promise.reject(halted)
         if (suspended !== undefined) return Promise.reject(suspended)
+        const callSignal = AbortSignal.any([signal, pauseAbort.signal])
         if (name === SCRIPT_RPC_WAIT) return durableRpc.wait(args, busy(outstanding))
         if (name === SCRIPT_RPC_CONTINUE) return durableRpc.continueAsNew(args, busy(outstanding))
         if (durableRpc.isTransitionPending())
@@ -889,32 +891,36 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         if (name === SCRIPT_RPC_DESCRIBE) return runDescribe(args)
         if (name === SCRIPT_RPC_SEARCH) return runSearch(args)
         if (name === SCRIPT_RPC_LIST) return runList(args)
-        if (name === SCRIPT_RPC_TOOL) return runTool(args, signal)
-        if (name === SCRIPT_RPC_AGENT) return runAgent(agentCount++, args, signal)
+        if (name === SCRIPT_RPC_TOOL) return runTool(args, callSignal)
+        if (name === SCRIPT_RPC_AGENT) return runAgent(agentCount++, args, callSignal)
         if (name === SCRIPT_RPC_STATE) return runStateOp(args)
         if (name === SCRIPT_RPC_SCRATCH) return runScratchOp(args)
-        if (name === SCRIPT_RPC_SUBSCRIPT) return runSubScript(args, signal)
-        if (name === SCRIPT_RPC_BLOB) return rlm.blob(args, signal)
-        if (name === SCRIPT_RPC_DELIVER) return rlm.deliver(args, signal)
-        if (name === SCRIPT_RPC_DECIDE) return rlm.decide(args, signal)
-        if (name === SCRIPT_RPC_CONTEXT) return scriptContext(args, signal)
+        if (name === SCRIPT_RPC_SUBSCRIPT) return runSubScript(args, callSignal)
+        if (name === SCRIPT_RPC_BLOB) return rlm.blob(args, callSignal)
+        if (name === SCRIPT_RPC_DELIVER) return rlm.deliver(args, callSignal)
+        if (name === SCRIPT_RPC_DECIDE) return rlm.decide(args, callSignal)
+        if (name === SCRIPT_RPC_CONTEXT) return scriptContext(args, callSignal)
         if (name === SCRIPT_RPC_NOW) return durableRpc.now()
         return Promise.reject(new Error(`${name} is not available in Code Mode`))
       }
     }
-    const runResult =
-      repl === undefined
-        ? { outcome: await executeCodeMode(runtimeOptions), healthy: true }
-        : await (async () => {
-            replKeep = false
-            replNextReset = "previous script became unhealthy"
-            return repl.run(runtimeOptions)
-          })()
-    const outcome = runResult.outcome
-
-    if (halted !== undefined) {
+    let runResult: { readonly outcome: CodeModeOutcome; readonly healthy: boolean }
+    if (repl !== undefined) {
       replKeep = false
-      replNextReset = "previous script paused"
+      replNextReset = "previous script became unhealthy"
+    }
+    try {
+      runResult =
+        repl === undefined
+          ? { outcome: await executeCodeMode(runtimeOptions), healthy: true }
+          : await repl.run(runtimeOptions)
+    } finally {
+      pauseTimer?.cancel()
+    }
+    const outcome = runResult.outcome
+    if (halted !== undefined) {
+      replKeep = runResult.healthy
+      replNextReset = runResult.healthy ? undefined : "previous script paused"
       throw halted
     }
     if (suspended !== undefined) {

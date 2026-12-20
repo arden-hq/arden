@@ -376,6 +376,12 @@ export const makeScriptDurability = ({
             AND NOT EXISTS (SELECT 1 FROM tool_calls AS call
               WHERE call.run_id = segment.origin_run_id AND call.tool_call_id = segment.origin_tool_call_id
                 AND call.status IN ${liveToolStatusList})`
+        yield* sql`DELETE FROM script_decisions AS decision
+          WHERE NOT EXISTS (SELECT 1 FROM code_mode_scripts AS workflow
+              WHERE workflow.script_ref = decision.script_ref AND workflow.status = 'running')
+            AND NOT EXISTS (SELECT 1 FROM tool_calls AS call
+              WHERE call.run_id = decision.origin_run_id AND call.tool_call_id = decision.origin_tool_call_id
+                AND call.status IN ${liveToolStatusList})`
         const waiting = yield* sql<WaitRow>`SELECT ${waitColumns(sql)} FROM script_waits
           WHERE status = 'waiting' AND (kind = 'event' OR wake_at_ms <= ${now})
           ORDER BY wake_at_ms, wait_id`
@@ -534,6 +540,8 @@ export const makeScriptDurability = ({
           yield* sql`DELETE FROM script_context_ops
             WHERE script_ref = ${input.ref} AND segment = ${input.segment}`
           yield* sql`DELETE FROM script_waits
+            WHERE script_ref = ${input.ref} AND segment = ${input.segment}`
+          yield* sql`DELETE FROM script_decisions
             WHERE script_ref = ${input.ref} AND segment = ${input.segment}`
           return { segment: next, input: input.nextInput } satisfies ScriptSegment
         }),

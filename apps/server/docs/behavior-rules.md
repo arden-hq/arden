@@ -48,7 +48,7 @@ A saved browser procedure's script reaches only its leased tab. `ctx`, `blob`, `
 
 ## Tools the model sees
 
-An ordinary chat declares 14 core tools: `ask_user`, `send_message`, `no_reply`, `skill`, `code_mode`, `run_action`, `spawn_agent`, `agent_message`, `exec_command`, `write_stdin`, `file_read`, `file_write`, `file_edit` and `report`. Each run declares the core tools in scope, plus supported hosted tools and any other turn-ending tools in scope. The declarations stay fixed during execution. Calls still check live permissions. The last step of a step-limited run offers only `send_message` for explicit messaging and uses a text reply otherwise.
+An ordinary chat declares 9 core tools: `ask_user`, `send_message`, `no_reply`, `skill`, `code_mode`, `run_action`, `spawn_agent`, `agent_message` and `report`. Files (`arden.files.*`) and shell (`arden.shell.*`) run inside `code_mode`. Each run declares the core tools in scope, plus supported hosted tools and any other turn-ending tools in scope. The declarations stay fixed during execution. Calls still check live permissions. The last step of a step-limited run offers only `send_message` for explicit messaging and uses a text reply otherwise.
 
 Every other tool that can run in a script, built-in, Google or MCP, runs inside `code_mode` as `arden.<namespace>.<fn>(args)` or `tools.<name>(args)`. Both forms call the tool by its canonical name, so approvals, the effect ledger and a saved script's `allowed_tools` see the same name. The runtime context lists the namespaces with tool counts; schemas never enter the prompt. `tools.search`, `tools.list` and `tools.describe` find them inside a script.
 

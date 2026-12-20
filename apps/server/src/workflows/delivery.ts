@@ -169,6 +169,9 @@ const scriptResultRequest = (
       attempt: payload.attempt
     }),
     message: content,
+    ...(payload.images === undefined || payload.images.length === 0
+      ? {}
+      : { images: payload.images }),
     sender: {
       kind: INTERACTION_KIND.completion,
       from: { source: INTERACTION_SOURCE.workflow, id: payload.workflowRef },
@@ -192,6 +195,7 @@ const localizedScriptResultRequest = async (
   const localized = await outputs.localizeText({
     sessionId: delivery.payload.sessionId,
     text: `${delivery.body}${sources}`,
+    reader: "code_mode",
     source: {
       kind: "workflow",
       workflow_ref: delivery.payload.workflowRef,

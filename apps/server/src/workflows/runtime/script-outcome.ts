@@ -1,4 +1,4 @@
-import { CHANGE_ENTRY_OUTCOME } from "@arden-hq/protocol/chat"
+import { CHANGE_ENTRY_OUTCOME, type ChatImageInput } from "@arden-hq/protocol/chat"
 import { ReceiptOutcomeSchema } from "@arden-hq/protocol/effect/chat"
 import { Schema } from "effect"
 
@@ -74,6 +74,7 @@ export type ScriptOutcome =
       readonly logs: ReadonlyArray<string>
       readonly phases: ReadonlyArray<string>
       readonly deliverables: ReadonlyArray<ScriptDeliverable>
+      readonly images?: ReadonlyArray<ChatImageInput>
       readonly repl_reset?: string
     }
   | {

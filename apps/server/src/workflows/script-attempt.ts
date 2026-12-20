@@ -1,4 +1,6 @@
-import { ToolExecutionError } from "@arden-hq/loop"
+import { CONTENT_BLOCK_TYPE, ToolExecutionError } from "@arden-hq/loop"
+import type { ChatImageInput } from "@arden-hq/protocol/chat"
+import { isImageMediaType } from "@arden-hq/std/message-vocabulary"
 import { NESTING } from "../persistence/tools/tool-roles.js"
 import {
   MESSAGE_PREVIEW,
@@ -366,6 +368,7 @@ export const executeScriptAttempt = async (
     return promise
   }
 
+  const collectedImages: Array<ChatImageInput> = []
   const makeTool =
     (
       allowed: ReadonlySet<string> | undefined,
@@ -392,7 +395,19 @@ export const executeScriptAttempt = async (
         parent: { toolCallId: request.parentToolCallId, nesting: { kind: NESTING.code } },
         toolCallId: resolved.toolCallId,
         detached: true,
-        messages: []
+        messages: [],
+        onResult: (result) => {
+          if (result.model_content === undefined) return
+          for (const block of result.model_content) {
+            if (
+              block.type === CONTENT_BLOCK_TYPE.image &&
+              collectedImages.length < 4 &&
+              isImageMediaType(block.media_type)
+            ) {
+              collectedImages.push({ mediaType: block.media_type, data: block.data })
+            }
+          }
+        }
       })
     }
 
@@ -486,10 +501,14 @@ export const executeScriptAttempt = async (
         ...(loadedSaved === undefined ? { replTransform: true } : {}),
         ...(durableHost === undefined ? {} : { durable: durableHost })
       })
-      outcome =
+      const flushed =
         built.stateLedger === undefined
           ? rawOutcome
           : await flushStateLedgerOnOutcome(rawOutcome, built.stateLedger)
+      outcome =
+        flushed.status === SCRIPT_OUTCOME_STATUS.completed && collectedImages.length > 0
+          ? { ...flushed, images: [...collectedImages] }
+          : flushed
       if (loadedSaved !== undefined && savedStore !== undefined) {
         await recordSavedScriptOutcome(savedStore, loadedSaved.slug, outcome)
       }
@@ -549,6 +568,9 @@ export const executeScriptAttempt = async (
       value: outcome.value,
       error: null,
       sourceRefs,
+      ...(outcome.images === undefined || outcome.images.length === 0
+        ? {}
+        : { images: outcome.images }),
       ...(note === "" ? {} : { changeNote: note })
     }
   }

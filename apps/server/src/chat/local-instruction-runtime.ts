@@ -24,7 +24,7 @@ import { localTargetOf, type LocalTargetKind } from "../execution/local-target.j
 import { ownerText } from "../persistence/transcript/owner-words.js"
 import { currentIso } from "../runtime/clock.js"
 import type { LocalInstructionLoader, OrphanToolOutput } from "./loop-runner-options.js"
-import type { ChatRunnerInput } from "./runner-contract.js"
+import type { ChatRunnerInput, ChatRunnerToolRequest } from "./runner-contract.js"
 
 export const DEVELOPER_CONTEXT_SOURCE = {
   globalInstructions: "global_instructions",
@@ -241,6 +241,12 @@ export const makeLocalInstructionRuntime = ({
     request: ToolCallRequest,
     host: Readonly<Record<string, unknown>> | undefined
   ) => Promise<ToolResult | undefined>
+  readonly preflightNested: (
+    request: ChatRunnerToolRequest,
+    approval: ToolCallRequest["approval"],
+    messages: ReadonlyArray<ChatMessage>,
+    host: Readonly<Record<string, unknown>> | undefined
+  ) => Promise<ToolResult | undefined>
 } => {
   const activeDirectories = new Set<string>(directories)
   let directoriesInitialized = false
@@ -287,9 +293,8 @@ export const makeLocalInstructionRuntime = ({
         message.role === ROLE.assistant &&
         message.tool_calls?.some((call) => call.id === request.toolCallId)
     )
-    return [
-      ...presentedLocalInstructions(messages.slice(0, Math.max(0, callIndex))).sources.values()
-    ]
+    const cutoff = callIndex === -1 ? messages.length : callIndex
+    return [...presentedLocalInstructions(messages.slice(0, cutoff)).sources.values()]
   }
 
   const canonicalStep: CanonicalHistoryStep = async (context) => {
@@ -393,7 +398,24 @@ export const makeLocalInstructionRuntime = ({
       retryable: true
     }
   }
-  return { canonicalStep, preflight }
+  const preflightNested = async (
+    request: ChatRunnerToolRequest,
+    approval: ToolCallRequest["approval"],
+    messages: ReadonlyArray<ChatMessage>,
+    host: Readonly<Record<string, unknown>> | undefined
+  ): Promise<ToolResult | undefined> =>
+    preflight(
+      {
+        toolCallId: request.toolCallId,
+        name: request.name,
+        args: request.args,
+        signal: input.signal,
+        messages,
+        ...(approval === undefined ? {} : { approval: { ...approval } })
+      },
+      host
+    )
+  return { canonicalStep, preflight, preflightNested }
 }
 
 export const OWNER_INSTRUCTIONS_SOURCE = "owner_instructions"

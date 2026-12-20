@@ -1,11 +1,16 @@
 import { SETTLED_WORKFLOW_STATUSES } from "@arden-hq/protocol/workflows"
 import { WorkflowSourceRefSchema } from "@arden-hq/protocol/effect/workflows"
+import { IMAGE_MEDIA_TYPE } from "@arden-hq/std/message-vocabulary"
 import { Context, Schema, type Effect } from "effect"
 import { OUTBOX_MAX_ATTEMPTS } from "../../runtime/outbox.js"
 
 export const MAX_SCRIPT_RESULT_ATTEMPTS = OUTBOX_MAX_ATTEMPTS
 
 const SettledStatusSchema = Schema.Literals(SETTLED_WORKFLOW_STATUSES)
+const ScriptImageSchema = Schema.Struct({
+  mediaType: Schema.Literals(Object.values(IMAGE_MEDIA_TYPE)),
+  data: Schema.String.check(Schema.isMinLength(1))
+})
 
 export const ScriptResultPayloadSchema = Schema.Struct({
   kind: Schema.Literal("script_result"),
@@ -16,7 +21,8 @@ export const ScriptResultPayloadSchema = Schema.Struct({
   attempt: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   status: SettledStatusSchema,
   preview: Schema.NullOr(Schema.String),
-  sourceRefs: Schema.Array(WorkflowSourceRefSchema)
+  sourceRefs: Schema.Array(WorkflowSourceRefSchema),
+  images: Schema.optionalKey(Schema.Array(ScriptImageSchema))
 })
 export type ScriptResultPayload = typeof ScriptResultPayloadSchema.Type
 

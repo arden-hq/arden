@@ -489,6 +489,10 @@ export class ServerToolRegistry extends Context.Service<
           hydrateResult: (result) =>
             outputs.hydrateToolResult({ sessionId: run.sessionId, result }),
           deniedTools: visibility.deniedTools,
+          projectEntry: async (entry) =>
+            entry.meta.name === COMMAND_TOOL
+              ? projectCommandEntry(entry, await visibility.localTools())
+              : entry,
           validateCall: (request) =>
             validateProcedureCall(procedureStore, run.runId, request, observed.browserObservations)
         })
@@ -860,11 +864,12 @@ export const localizeOutputs = (options: {
     const useCommand =
       (request.name === COMMAND_TOOL || request.name === "write_stdin") &&
       tools?.has(COMMAND_TOOL) &&
+      !tools.has(CODE_MODE_TOOL) &&
       !tools.has("file_read")
     let reader: typeof COMMAND_TOOL | typeof CODE_MODE_TOOL | "file_read" | null | undefined
     if (tools !== undefined) {
-      if (useCommand) reader = COMMAND_TOOL
-      else if (tools.has(CODE_MODE_TOOL)) reader = CODE_MODE_TOOL
+      if (tools.has(CODE_MODE_TOOL)) reader = CODE_MODE_TOOL
+      else if (useCommand) reader = COMMAND_TOOL
       else if (tools.has("file_read")) reader = "file_read"
       else reader = null
     }

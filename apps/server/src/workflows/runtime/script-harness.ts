@@ -483,7 +483,12 @@ export const buildScript = (
       const __value = ${
         repl ? "await __userFn(globalThis, Object.defineProperty)" : "await __userFn()"
       };
-      return { status: "${SCRIPT_ENVELOPE_STATUS.succeeded}", value: __value === undefined ? null : __value, logs: [], phases: __state.phases };
+      const __normalized = __value === undefined ? null : __value;
+      const __serialized = JSON.stringify(__normalized);
+      if (__serialized === undefined) {
+        throw new TypeError("Code Mode result must be JSON-serializable (got " + typeof __value + ")");
+      }
+      return { status: "${SCRIPT_ENVELOPE_STATUS.succeeded}", value: JSON.parse(__serialized), logs: [], phases: __state.phases };
     } catch (error) {
       return {
         status: "${SCRIPT_ENVELOPE_STATUS.failed}",

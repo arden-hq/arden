@@ -10,7 +10,7 @@ import {
 
 export const DEFAULT_REPL_IDLE_TTL_MS = 15 * 60_000
 export const SUBAGENT_REPL_IDLE_TTL_MS = 60_000
-export const DEFAULT_MAX_LIVE_REPLS = 32
+const DEFAULT_MAX_LIVE_REPLS = 32
 const MAX_RESET_NOTES = 512
 
 export interface CodeModeReplPoolOptions {
