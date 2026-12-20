@@ -239,7 +239,8 @@ it("calls through arden.* and tools.* by canonical name under the same allowlist
     value: {
       contents: ["email_search:a", "email_search:b", "mcp__github__list_issues:c"],
       refused: 'Tool "calendar_search" is not allowed by this script\'s allowed_tools',
-      missing: "arden.nowhere is not available in this run; see await tools.list()",
+      missing:
+        "arden.nowhere is not available in this run; see await tools.list(). Available on arden: calendar, drive, mail, mcp, skills.",
       namespaces: [
         "calendar",
         "direct",
@@ -380,7 +381,8 @@ it("refuses research writes through both forms even with a permissive allowlist"
     value: {
       read: "email_search:",
       flat: "email_send is not available in this chat",
-      alias: "arden.mail.send is not available in this run; see await tools.list()"
+      alias:
+        "arden.mail.send is not available in this run; see await tools.list(). Available on arden.mail: label_list, search."
     }
   })
   expect(called).toEqual(["email_search", "email_send"])
@@ -473,4 +475,53 @@ it("intersects saved-script tool authority before dispatching canonical SDK call
     flat: 'Tool "calendar_search" is not allowed by script "parent-mail"\'s declared allowed_tools'
   })
   expect(seen).toEqual(["email_search"])
+})
+
+it("forwards non-text model_content blocks from nested calls on inline code_mode results", async () => {
+  const imageBlock = { type: "image", media_type: "image/png", data: "aW1hZ2U=" } as const
+  const fileRead = defineServerTool({
+    name: "file_read",
+    summary: "Reads a file.",
+    discovery: { group: "files" },
+    description: "Reads a file.",
+    parameters: Schema.toStandardSchemaV1(Schema.Struct({ path: Schema.String })),
+    metadata: {
+      effect: "none",
+      display_name: "Read File",
+      kind: "filesystem",
+      action: "read",
+      source: "_filesystem",
+      changes_state: false,
+      concurrency_group: "filesystem",
+      destructive: null
+    },
+    execute: async (input) => ({
+      result: `Read ${input.path}`,
+      model_content: [{ type: "text", text: "ignore duplicate text" }, imageBlock]
+    })
+  })
+  const toolset = createToolset([fileRead], { toJsonSchema: () => ({ type: "object" }) })(
+    serverRunContext()
+  )
+  const host = makeCodeModeHost({
+    run: serverRunContext(),
+    tools: [fileRead],
+    scope: new Set(["file_read"]),
+    toolset: () => toolset
+  })
+  const result = await executeCodeMode(
+    { code: 'return (await arden.files.read({ path: "photo.png" })).content' },
+    {
+      run: serverRunContext({ codeMode: host }),
+      toolCallId: "img-root",
+      signal: new AbortController().signal
+    },
+    {
+      sessions: partialService("SessionQueries", { loadHistoryHeader: () => Effect.succeed(null) }),
+      store: partialService("ScriptStore", {}),
+      runner: partialService("ScriptRunner", {})
+    }
+  )
+  expect(result.data["value"]).toBe("Read photo.png")
+  expect(result.model_content).toEqual([imageBlock])
 })

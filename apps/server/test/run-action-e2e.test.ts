@@ -368,8 +368,8 @@ describe("run_action", () => {
 
         const denied = await start("denied email action")
         await expect.poll(() => steps(denied.sessionId).length).toBe(1)
-        expect(steps(denied.sessionId)[0]?.tools.map((tool) => tool.name)).toContain("file_edit")
-        for (const tool of ["email_compose", "file_edit"])
+        expect(steps(denied.sessionId)[0]?.tools.map((tool) => tool.name)).toContain("spawn_agent")
+        for (const tool of ["email_compose", "spawn_agent"])
           expect(
             (
               await running.fetch(permissionRoutes.rules, {

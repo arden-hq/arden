@@ -367,6 +367,27 @@ export const transformReplCell = (code: string): TransformedReplCell => {
     })
   }
 
+  const lastStatement = statements.at(-1)
+  if (
+    lastStatement !== undefined &&
+    lastStatement.type === "ExpressionStatement" &&
+    lastStatement.expression.type !== "AssignmentExpression" &&
+    lastStatement.expression.type !== "UpdateExpression"
+  ) {
+    const expr = lastStatement.expression
+    const stmtStart = lastStatement.start - offset
+    const stmtEnd = lastStatement.end - offset
+    const exprStart = expr.start - offset
+    const exprEnd = expr.end - offset
+    const leading = preservedNewlines(code.slice(stmtStart, exprStart))
+    const trailing = preservedNewlines(code.slice(exprEnd, stmtEnd))
+    edits.push({
+      start: stmtStart,
+      end: stmtEnd,
+      replacement: `${leading}return (${code.slice(exprStart, exprEnd)})${trailing};`
+    })
+  }
+
   const transformedBody = applyEdits(code, edits)
   const header = hoisted.length === 0 ? "" : `${hoisted.join(" ")} `
   return {

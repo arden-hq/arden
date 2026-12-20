@@ -174,7 +174,7 @@ export const fileReadTools = ({
     defineServerTool({
       name: "file_read",
       summary: "Reads a file on your Mac or one Arden made.",
-      discovery: "direct",
+      discovery: { group: "files" },
       description: [
         "Read a known UTF-8 file with compact 1-based line numbers (number|text) by default; set line_numbers=false for plain text. Use the returned offset and column to continue with the same path, even within a long line. To find something in a large file, set grep (a regular expression) instead of reading it all: it searches the whole file (offset, limit and line_numbers are ignored) and returns only the matching lines with grep_context lines around them.",
         "A PDF reads as its text, with a [Page N of M] line before each page, paged by the same offset and limit. A PNG, JPEG, GIF, WebP or HEIC image is shown to you as an image when this model takes images. Other binary files (Word, Excel, ZIP and the like) need conversion to text first.",

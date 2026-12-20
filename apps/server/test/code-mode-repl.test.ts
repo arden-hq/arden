@@ -156,6 +156,12 @@ describe("persistent TS/JS Code Mode REPL", () => {
       const c4 = await ok(pool, "s1", `return { rows, safe, logType: typeof log }`)
       expect(c4.value).toEqual({ rows: [1, 2, 3], safe: 7, logType: "function" })
 
+      const bare = await ok(pool, "s1", `const extra = 35\nextra + safe`)
+      expect(bare.value).toBe(42)
+      const assigned = await ok(pool, "s1", `extra = 100`)
+      expect(assigned.value).toBeNull()
+      expect((await ok(pool, "s1", `extra`)).value).toBe(100)
+
       const err = await runCell(
         pool,
         "s1",
