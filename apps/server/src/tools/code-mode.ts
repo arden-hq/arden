@@ -61,11 +61,11 @@ export interface CodeModeServices {
 
 const ParametersSchema = Schema.Struct({
   code: optDesc(
-    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80_000)),
+    Schema.String.check(Schema.isMaxLength(80_000)),
     "Deterministic JavaScript or TypeScript async-function body (1-80,000 characters). Provide either code or script, not both. Injected APIs: arden.<namespace>.<fn>(args), tools.call, tools.<name>(args), tools.search, tools.list, tools.describe, agent, parallel, pipeline, phase, log, console, blob, deliver, decider, deciderBatch, ctx, Date (fixed to script start time), args, budget, now, sleepUntil, waitForEvent, continueAsNew, scratch (in inline scripts), state (inside saved scripts), and scripts.run; return a JSON-safe value. Name parallel branches with an object keyed by what each covers."
   ),
   script: optDesc(
-    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
+    Schema.String.check(Schema.isMaxLength(80)),
     "Saved script slug or pinned revision (for example 'job-radar' or 'job-radar@v2') from script_search or script_save. Provide either script or code, not both."
   ),
   args: optDesc(
@@ -207,10 +207,13 @@ export const executeCodeMode = async (
     tabOnly,
     callerLifecycle: options.lifecycle === "caller"
   })
-  if (!capabilities.allowSavedScripts && input.script !== undefined)
+  const codeInput = input.code !== undefined && input.code.trim().length > 0 ? input.code : undefined
+  const scriptInput =
+    input.script !== undefined && input.script.trim().length > 0 ? input.script.trim() : undefined
+  if (!capabilities.allowSavedScripts && scriptInput !== undefined)
     throw toolRefusal("Research Code Mode runs inline scripts only", "Saved scripts unavailable")
-  const hasCode = input.code !== undefined
-  const hasScript = input.script !== undefined
+  const hasCode = codeInput !== undefined
+  const hasScript = scriptInput !== undefined
   if (hasCode === hasScript) {
     throw toolRefusal(
       "Provide either code (inline JavaScript) or script (a saved script slug), not both.",
@@ -218,8 +221,8 @@ export const executeCodeMode = async (
     )
   }
   let preparedInlineCode: string | undefined
-  if (input.code !== undefined) {
-    const prepared = await prepareQuickJsAsyncBody(input.code)
+  if (codeInput !== undefined) {
+    const prepared = await prepareQuickJsAsyncBody(codeInput)
     if (!prepared.ok) {
       throw toolRefusal(`JavaScript syntax error: ${prepared.message}`, "Syntax error")
     }
@@ -233,19 +236,19 @@ export const executeCodeMode = async (
   const spaceScope = { spaceId: header?.spaceId ?? null }
 
   let loadedTopScript: SavedScriptDetail | undefined
-  if (input.script !== undefined) {
+  if (scriptInput !== undefined) {
     if (services.savedScripts === undefined) {
       throw toolFault("Saved scripts are not available in this server", "Scripts unavailable")
     }
     loadedTopScript = await loadSavedScriptDetail(
       services.savedScripts,
-      input.script,
+      scriptInput,
       ctx.signal,
       spaceScope
     )
   }
 
-  const codeToRun = loadedTopScript !== undefined ? loadedTopScript.code : (input.code ?? "")
+  const codeToRun = loadedTopScript !== undefined ? loadedTopScript.code : (codeInput ?? "")
 
   const script = new AbortController()
   const stopWithTurn = (): void => script.abort(ctx.signal.reason)
