@@ -1,4 +1,10 @@
-import { PauseRequested, type JsonObject, type ToolContext } from "@arden-hq/loop"
+import {
+  CONTENT_BLOCK_TYPE,
+  PauseRequested,
+  type JsonObject,
+  type ModelContentBlock,
+  type ToolContext
+} from "@arden-hq/loop"
 import { AGENT_MODE } from "@arden-hq/protocol/chat"
 import { WORKFLOW_STATUS } from "@arden-hq/protocol/workflows"
 import { countOf } from "@arden-hq/std/count"
@@ -77,7 +83,7 @@ const ParametersSchema = Schema.Struct({
   ),
   args: optDesc(
     Schema.Record(Schema.String, Schema.Json),
-    "JSON values exposed through the top-level-frozen args object. Defaults to an empty object."
+    "JSON values exposed through the top-level-frozen args object. Pass large or multi-line text, file contents, or snippets containing backticks or ${...} here instead of escaping template literals in code. Defaults to an empty object."
   ),
   max_agents: optInt(
     "Total child-agent launch budget, not concurrency (1-1,000). Defaults to 100. Read budget.spent() and budget.remaining() inside code.",
@@ -98,7 +104,7 @@ const withoutCallFacts = ({
   ...tool
 }: ScriptProgress["tools"][number]) => tool
 
-const inlineResult = (outcome: ScriptOutcome) => {
+const inlineResult = (outcome: ScriptOutcome, media: ReadonlyArray<ModelContentBlock>) => {
   const formattedLogs = formatLogSection(outcome.logs)
   const resetNote =
     outcome.repl_reset === undefined
@@ -143,6 +149,7 @@ const inlineResult = (outcome: ScriptOutcome) => {
       logs: [...outcome.logs],
       deliverables
     },
+    ...(media.length === 0 ? {} : { model_content: media }),
     ...(deliverables.length === 0
       ? {}
       : { message_extras: { code_mode_deliverables: deliverables } })
@@ -213,6 +220,7 @@ export const executeCodeMode = async (
   readonly result: string
   readonly preview: string
   readonly data: JsonObject
+  readonly model_content?: ReadonlyArray<ModelContentBlock>
   readonly message_extras?: JsonObject
 }> => {
   const readOnly = ctx.run.codeMode.readOnly === true
@@ -304,6 +312,7 @@ export const executeCodeMode = async (
       .catch(() => undefined)
   }
 
+  const media: Array<ModelContentBlock> = []
   const makeToolCaller =
     (allowed: ReadonlySet<string> | undefined, ownerLabel: string | undefined) =>
     (request: {
@@ -332,7 +341,13 @@ export const executeCodeMode = async (
         parent: { toolCallId: request.parentToolCallId, nesting: { kind: NESTING.code } },
         detached,
         messages: ctx.messages,
-        ...(ctx.beforeExecute === undefined ? {} : { beforeExecute: ctx.beforeExecute })
+        ...(ctx.beforeExecute === undefined ? {} : { beforeExecute: ctx.beforeExecute }),
+        onResult: (result) => {
+          if (detached || result.model_content === undefined) return
+          for (const block of result.model_content) {
+            if (block.type !== CONTENT_BLOCK_TYPE.text) media.push(block)
+          }
+        }
       })
     }
 
@@ -495,7 +510,7 @@ export const executeCodeMode = async (
 
   if (options.lifecycle === "caller" || tabOnly) {
     try {
-      return inlineResult(await outcome)
+      return inlineResult(await outcome, media)
     } catch (cause) {
       if (!(cause instanceof PauseRequested)) await releaseDurable()
       throw cause
@@ -522,7 +537,7 @@ export const executeCodeMode = async (
   ctx.signal.removeEventListener("abort", stopWithTurn)
   if (first.kind === "settled") {
     await releaseDurable()
-    return inlineResult(first.outcome)
+    return inlineResult(first.outcome, media)
   }
 
   detached = true
@@ -599,12 +614,12 @@ export const codeModeTools = Effect.gen(function* () {
       summary: "Runs several steps at once as a short or saved script.",
       discovery: "direct",
       description: [
-        "Run deterministic JS/TS composing tools, saved scripts, KV state, and child agents. Pass inline `code` or a saved `script` slug (e.g. 'job-radar' or 'job-radar@v2'). Use it for SDK tools, even a single call, or to combine calls with logic, concurrent work, state, or filtering. Call tools in your tool list directly when you want their output as is. Use `run_action` outside scripts for the names listed under Direct actions.",
+        "Run JS/TS in this session's persistent REPL to call SDK tools (including files via arden.files.* and shell via arden.shell.*), process data, run saved scripts, use KV state, and coordinate child agents. Inline `code` keeps top-level `const`/`let`/`var`, functions, and classes across calls and follow-up turns while the session is active, so load or parse data once, keep it in variables, and return only compact answers (call `vars()` to inspect live names). Pass inline `code` or a saved `script` slug (e.g. 'job-radar' or 'job-radar@v2'). Pass large, multi-line, or backtick-heavy strings (such as file contents or edit blocks) via `args` to avoid JS escaping. Use `run_action` outside scripts for the names listed under Direct actions.",
         "Call SDK tools as `await arden.<namespace>.<fn>(args)` or by canonical name as `await tools.<name>(args)` / `await tools.call(name, args)`. Calls return `{ content, preview, data }`. `tools.list(namespace?)`, `tools.search(query, limit?)` and `tools.describe(name)` give call paths and signatures; `arden.skills.list(group?)` and `arden.skills.search(query)` browse Skills. Read structured values from `data`: `text`, `rows`, `next`, `json`, MCP `structured_content`, `page` after browser_act, or `messages` from session_read. `run_action`, `spawn_agent`, `agent_message`, and turn-ending tools stay outside scripts. Calls keep their approval gates and resume durably.",
         "Agents & concurrency: `agent(prompt, { mode, working_directory, required_tools, model, reasoning_effort, label, key, phase, schema, context })` runs a child; `context` lists saved-output refs the child may read, so pass refs instead of pasting large text. Research (default) reads evidence without shell; its Code Mode supports inline read-only scripts with blob, decider, scratch, deliver, and nested research agents within the run tree budget. Code requires working_directory for sandboxed folder work. Work inherits permissions. Check `(await tools.describe(name)).agent_modes` and list essential tool names in required_tools. Omit model for the Background model. `parallel(thunks)` and `pipeline(items, ...stages)` return `{ status, value | error }` outcomes; pass a keyed object to name branches for the user.",
         "Large data: saved outputs (`arden:managed-output/...` refs) stay out of your context, and oversized tool results return `output_ref`. `blob.info(ref)`, `blob.read(ref, { offset, limit })` (at most 524,288 characters a call), `blob.lines(ref, fromLine, count)` and `blob.grep(ref, text, { limit, ignoreCase })` stream from disk at any file size; results are frozen. `deliver(value, { title, mime })` saves a large result and returns a small handle `{ ref, bytes, lines, title, preview }`; return the handle instead of the text. `decider(question, { over, schema, model, reasoningEffort })` asks a stateless model over strings or refs (omit `schema` for text, pass JSON Schema for structured JSON; `model` is `'helper' | 'background' | 'main'`; answers are memoized); `deciderBatch(items, { concurrency })` runs many.",
         'Your context: `ctx.list()` lists your active context blocks `{ blockId, role, kind, approxTokens, pinned, tombstoned, openToolCall, preview }`. `ctx.pin(ref, { offset, limit, label })` keeps a slice of a saved output in your context across compaction, within a shared pin budget of at most 32,000 tokens. `ctx.unpin(pinId | ref | blockId)` drops a pin or a finished block, and `ctx.collapse(blockIds, summary)` replaces finished blocks with your summary of at most 4,000 characters; neither touches an unfinished tool call. Drops and collapses apply at the next context rebuild (compaction, `ctx.flush()`, or a cold cache); after `ctx.setMode("immediate")` they apply at the next step. The transcript keeps every original message.',
-        "State & composition: inline `code` runs in a persistent per-session JS/TS REPL where top-level `const`/`let`/`var`, functions, and classes survive across calls while the session is active (call `vars()` to inspect live names); use `scratch` (`get`/`put`/`delete`/`list`) for durable JSON values that must survive server restarts, multi-day gaps, or `sleepUntil`/`waitForEvent`/`continueAsNew` waits (scripts using durable waits replay in a fresh context when resuming). Saved scripts run isolated with durable KV `state` (`get`/`put`/`delete`/`list`/`entries`), committed atomically on success. Call saved scripts via `await scripts.run(slug, args)`. Call `phase(title)` before major steps and `log`/`console.*` for records.",
+        "State & composition: in-memory REPL variables last while the session is active; use `scratch` (`get`/`put`/`delete`/`list`) for durable JSON values that must survive server restarts, multi-day gaps, or `sleepUntil`/`waitForEvent`/`continueAsNew` waits (scripts using durable waits replay in a fresh context when resuming). Saved scripts run isolated with durable KV `state` (`get`/`put`/`delete`/`list`/`entries`), committed atomically on success. Call saved scripts via `await scripts.run(slug, args)`. Call `phase(title)` before major steps and `log`/`console.*` for records.",
         'Lifecycle & budgets: moves to background on first `agent()` call or after 10 s and delivers its result automatically (do not poll). `budget` exposes `total`, `spent()`, `remaining()`, `maxToolCalls`, `toolCallsSpent()`, `toolCallsRemaining()`, `timeoutMs`, and `await budget.time()` (`{ elapsedMs, remainingMs, timeoutMs }`). `Date` is fixed to start time; `await now()` reads the current time and stays the same when the script resumes. `await sleepUntil(at)` and `await waitForEvent({ topic, match }, { until })` (topic is an Automation event type such as `email.received`, or `process.exited` with `match: { terminal_id }` for a command exec_command left running; returns `{ kind: "event", event }` or `{ kind: "timeout" }`) move the script to the background and pause it with no cost until then; it resumes by replaying, so keep steps before a wait deterministic. `await continueAsNew(args)` starts the script again with `args` and a fresh history once nothing it changed is unconfirmed. No timers, random, network, fs, or modules. Return compact JSON.'
       ].join(" "),
       parameters: Schema.toStandardSchemaV1(ParametersSchema),

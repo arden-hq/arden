@@ -288,7 +288,7 @@ const makeExecCommandTool = (
   return defineServerTool({
     name: COMMAND_TOOL,
     summary: "Runs a command in a terminal on your Mac.",
-    discovery: "direct",
+    discovery: { group: "shell" },
     description: commandDescription,
     parameters: Schema.toStandardSchemaV1(CommandInputSchema, {
       parseOptions: { onExcessProperty: "error" }
@@ -552,7 +552,7 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
   return defineServerTool({
     name: "write_stdin",
     summary: "Types into a command that is already running.",
-    discovery: "direct",
+    discovery: { group: "shell" },
     description: [
       "Type into or stop a command that exec_command left running, by its session ID.",
       "Returns the output since your last read and whether the process is still running.",

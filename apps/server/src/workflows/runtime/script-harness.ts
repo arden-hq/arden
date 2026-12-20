@@ -189,7 +189,9 @@ export const buildScript = (
         if (typeof prop !== "string" || prop in object || prop === "then" || prop === "toJSON" || prop in Object.prototype) {
           return Reflect.get(object, prop, receiver);
         }
-        throw new TypeError(label + "." + prop + " is not available in this run; see await tools.list()");
+        const keys = Object.keys(object);
+        const hint = keys.length > 0 && keys.length <= 20 ? " Available on " + label + ": " + keys.join(", ") + "." : "";
+        throw new TypeError(label + "." + prop + " is not available in this run; see await tools.list()." + hint);
       }
     });
     const __sdkFn = (name) => (callArgs = {}) => __toolsBase.call(name, callArgs);

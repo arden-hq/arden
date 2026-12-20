@@ -48,6 +48,8 @@ const SDK_SCRIPT = `
   const viaTools = await tools.current_time({})
   return {
     namespaces: listed.map((entry) => entry.namespace),
+    files: Object.keys(arden.files).sort(),
+    shell: Object.keys(arden.shell).sort(),
     mail: Object.keys(arden.mail).sort(),
     fixture: Object.keys(arden.mcp.fixture).sort(),
     echo: (await tools.describe("mcp__fixture__echo")).call,
@@ -216,11 +218,15 @@ describe("the RISC core", () => {
           namespaces: expect.arrayContaining([
             "calendar",
             "drive",
+            "files",
             "mail",
             "mcp.fixture",
+            "shell",
             "wiki",
             "sessions"
           ]),
+          files: ["edit", "find", "list", "read", "search_text", "write"],
+          shell: ["exec_command", "write_stdin"],
           mail: expect.arrayContaining(["search", "send", "read", "draft"]),
           fixture: ["echo", "status"],
           echo: "arden.mcp.fixture.echo",
@@ -241,7 +247,6 @@ describe("the RISC core", () => {
           "agent_message",
           "ask_user",
           CODE_MODE_TOOL,
-          "file_read",
           "report",
           "run_action",
           "skill",
@@ -270,15 +275,10 @@ const RISC_CORE = [
   "agent_message",
   "ask_user",
   "code_mode",
-  "exec_command",
-  "file_edit",
-  "file_read",
-  "file_write",
   "no_reply",
   "report",
   "run_action",
   "send_message",
   "skill",
-  "spawn_agent",
-  "write_stdin"
+  "spawn_agent"
 ]
