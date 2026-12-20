@@ -111,7 +111,10 @@ const isDeclaredDeliverable = Schema.is(
 )
 
 const extractChildDeliverables = (
-  records: ReadonlyArray<{ readonly role: string; readonly envelope: Readonly<Record<string, unknown>> }>
+  records: ReadonlyArray<{
+    readonly role: string
+    readonly envelope: Readonly<Record<string, unknown>>
+  }>
 ): ReadonlyArray<ScriptAgentDeliverable> => {
   const found = new Map<string, ScriptAgentDeliverable>()
   for (const record of records) {
@@ -141,7 +144,9 @@ const transferChildDeliverables = async (
     if (source === undefined) continue
     const parsed = readManagedObjectRef(source)
     if (parsed.kind !== MANAGED_REF_KIND.managed) continue
-    const meta = await outputs.meta({ sessionId: child.sessionId, ref: source }).catch(() => undefined)
+    const meta = await outputs
+      .meta({ sessionId: child.sessionId, ref: source })
+      .catch(() => undefined)
     if (meta === undefined) continue
     const copied = await outputs
       .copyToSession({
@@ -168,7 +173,10 @@ const transferChildDeliverables = async (
 }
 
 const childResult = async (
-  services: Pick<WorkflowNodeRunnerOptions, "runs" | "transcript" | "sessionEvents" | "run" | "outputs">,
+  services: Pick<
+    WorkflowNodeRunnerOptions,
+    "runs" | "transcript" | "sessionEvents" | "run" | "outputs"
+  >,
   child: SpawnedAgentReference,
   signal: AbortSignal
 ): Promise<{
@@ -383,7 +391,11 @@ export const makeWorkflowNodeRunner = (
         throw error
       }
       const child = spawnedAgentReference(spawned)
-      const childRef = { sessionRef: child.sessionRef, runId: child.runId }
+      const childRef = {
+        sessionRef: child.sessionRef,
+        sessionId: child.sessionId,
+        runId: child.runId
+      }
       let cancelPromise:
         | Promise<{ readonly ok: true } | { readonly ok: false; readonly cause: unknown }>
         | undefined
@@ -435,7 +447,11 @@ export const makeWorkflowNodeRunner = (
       restartAttempt: completed.restartAttempt,
       parentRunId: options.run.runId,
       parentToolCallId: completed.parentToolCallId,
-      child: { sessionRef: completed.child.sessionRef, runId: completed.child.runId }
+      child: {
+        sessionRef: completed.child.sessionRef,
+        sessionId: completed.child.sessionId,
+        runId: completed.child.runId
+      }
     }
     if (completed.deliverables.length > 0) {
       observer.includeDeliverables?.(completed.deliverables)

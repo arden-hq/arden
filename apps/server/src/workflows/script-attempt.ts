@@ -39,6 +39,7 @@ import { AGENT_REUSE, NESTED_RETRY } from "../persistence/sqlite/script-store.js
 import { DEFAULT_MAX_AGENTS, executeScript, type ScriptOptions } from "./runtime/script-runtime.js"
 import { buildScriptExecution, codeModeCapabilitiesFor } from "./execution-options.js"
 import type { RootRunBudget } from "./root-budget.js"
+import type { CodeModeReplPool } from "./runtime/code-mode-repl.js"
 import type { SessionScratchStore } from "./runtime/session-scratch.js"
 import { ScriptSuspended } from "./runtime/script-durable.js"
 import type { ScriptDurability } from "../persistence/scripts/durable.js"
@@ -88,6 +89,7 @@ export interface ScriptAttemptOptions {
   readonly savedScriptRef?: string | undefined
   readonly sessionId?: string | undefined
   readonly scratch?: SessionScratchStore | undefined
+  readonly repls?: CodeModeReplPool | undefined
   readonly rootBudget?: RootRunBudget | undefined
   readonly durable?:
     | {
@@ -318,6 +320,9 @@ export const executeScriptAttempt = async (
           !("child" in event)
         )
           return
+        if (event.child.sessionId !== undefined) {
+          void options.repls?.release(event.child.sessionId)
+        }
         const observed = await Effect.runPromise(journal.observeChild(event.child.runId))
         if (isUnsafe(observed.effectDisposition)) effect = observed.effectDisposition
         addSourceRefs(sources, observed.sourceRefs)
@@ -478,6 +483,7 @@ export const executeScriptAttempt = async (
             })
       const rawOutcome = await executeScript({
         ...built.options,
+        ...(loadedSaved === undefined ? { replTransform: true } : {}),
         ...(durableHost === undefined ? {} : { durable: durableHost })
       })
       outcome =

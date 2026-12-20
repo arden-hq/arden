@@ -106,7 +106,15 @@ export class ChatStop extends Context.Service<
         (action === "archive"
           ? sessions.archive(sessionId, mutation)
           : sessions.permanentDelete(sessionId)
-        ).pipe(Effect.map((found): ChatEndResult => ({ kind: found ? "ended" : "not_found" })))
+        ).pipe(
+          Effect.tap((found) => {
+            const repls = scripts.repls
+            return found && repls !== undefined
+              ? Effect.promise(() => repls.release(sessionId))
+              : Effect.void
+          }),
+          Effect.map((found): ChatEndResult => ({ kind: found ? "ended" : "not_found" }))
+        )
 
       const end = Effect.fn("ChatStop.end")(function* (input: {
         readonly sessionId: string
@@ -159,10 +167,17 @@ export class ChatStop extends Context.Service<
         for (let attempt = 1; ; attempt += 1) {
           if (input.stop) for (const chat of first.chats) yield* stop(chat.sessionId)
           const archived = yield* spaces.archive(input.spaceId).pipe(Effect.result)
-          if (Result.isSuccess(archived))
+          if (Result.isSuccess(archived)) {
+            const repls = scripts.repls
+            if (archived.success !== null && repls !== undefined) {
+              for (const chat of first.chats) {
+                yield* Effect.promise(() => repls.release(chat.sessionId))
+              }
+            }
             return {
               kind: archived.success === null ? "not_found" : "ended"
             } satisfies SpaceEndResult
+          }
           const again = yield* busyChats(input.spaceId)
           if (attempt >= STOP_ATTEMPTS || again.busy.length === 0) return yield* archived.failure
           if (!input.stop) return { kind: "running", chats: again.busy } satisfies SpaceEndResult

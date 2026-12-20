@@ -18,6 +18,12 @@ import { makeDurableHost, scriptEventReach } from "../workflows/durable-host.js"
 import { buildScriptExecution, codeModeCapabilitiesFor } from "../workflows/execution-options.js"
 import { scriptReference } from "../workflows/identity.js"
 import { rootRunIdOf } from "../workflows/root-budget.js"
+import {
+  DEFAULT_REPL_IDLE_TTL_MS,
+  SUBAGENT_REPL_IDLE_TTL_MS,
+  type CodeModeReplLease,
+  type CodeModeReplPool
+} from "../workflows/runtime/code-mode-repl.js"
 import { prepareQuickJsAsyncBody } from "../workflows/runtime/code-mode-runtime.js"
 import type { ScriptAgentObserver, ScriptAgentRequest } from "../workflows/runtime/contract.js"
 import { formatLogSection } from "../workflows/runtime/log-collector.js"
@@ -55,6 +61,7 @@ export interface CodeModeServices {
   readonly savedScripts?: SavedScriptStore["Service"]
   readonly journal?: ScriptJournal["Service"]
   readonly scratch?: SessionScratchStore
+  readonly repls?: CodeModeReplPool
   readonly durability?: ScriptDurability["Service"]
   readonly clock?: WallClock
 }
@@ -62,7 +69,7 @@ export interface CodeModeServices {
 const ParametersSchema = Schema.Struct({
   code: optDesc(
     Schema.String.check(Schema.isMaxLength(80_000)),
-    "Deterministic JavaScript or TypeScript async-function body (1-80,000 characters). Provide either code or script, not both. Injected APIs: arden.<namespace>.<fn>(args), tools.call, tools.<name>(args), tools.search, tools.list, tools.describe, agent, parallel, pipeline, phase, log, console, blob, deliver, decider, deciderBatch, ctx, Date (fixed to script start time), args, budget, now, sleepUntil, waitForEvent, continueAsNew, scratch (in inline scripts), state (inside saved scripts), and scripts.run; return a JSON-safe value. Name parallel branches with an object keyed by what each covers."
+    "JavaScript or TypeScript async-function body (1-80,000 characters) run in this session's persistent REPL. Top-level variables, functions, and classes persist across inline calls while the session is active; call vars() to list them. Provide either code or script, not both. Injected APIs: arden.<namespace>.<fn>(args), tools.call, tools.<name>(args), tools.search, tools.list, tools.describe, agent, parallel, pipeline, phase, log, console, blob, deliver, decider, deciderBatch, ctx, vars, Date (fixed to cell start time), args, budget, now, sleepUntil, waitForEvent, continueAsNew, scratch (durable per-session KV across restarts/waits), state (inside saved scripts), and scripts.run; return a JSON-safe value. Name parallel branches with an object keyed by what each covers."
   ),
   script: optDesc(
     Schema.String.check(Schema.isMaxLength(80)),
@@ -93,11 +100,18 @@ const withoutCallFacts = ({
 
 const inlineResult = (outcome: ScriptOutcome) => {
   const formattedLogs = formatLogSection(outcome.logs)
+  const resetNote =
+    outcome.repl_reset === undefined
+      ? undefined
+      : `Note: Code Mode REPL started fresh (${outcome.repl_reset}); previous in-memory variables were cleared.`
   if (outcome.status === SCRIPT_OUTCOME_STATUS.failed) {
-    const message =
-      formattedLogs === undefined
-        ? outcome.error.message
-        : `${outcome.error.message}\n\nLogs:\n${formattedLogs}`
+    const message = [
+      resetNote,
+      outcome.error.message,
+      formattedLogs === undefined ? undefined : `Logs:\n${formattedLogs}`
+    ]
+      .filter((part) => part !== undefined)
+      .join("\n\n")
     throw toolRefusal(message, "Code Mode failed")
   }
   const json = JSON.stringify(outcome.value, null, 2)
@@ -105,7 +119,8 @@ const inlineResult = (outcome: ScriptOutcome) => {
   const value = [
     json,
     delivered,
-    formattedLogs === undefined ? undefined : `Logs:\n${formattedLogs}`
+    formattedLogs === undefined ? undefined : `Logs:\n${formattedLogs}`,
+    resetNote
   ]
     .filter((part) => part !== undefined)
     .join("\n\n")
@@ -207,7 +222,8 @@ export const executeCodeMode = async (
     tabOnly,
     callerLifecycle: options.lifecycle === "caller"
   })
-  const codeInput = input.code !== undefined && input.code.trim().length > 0 ? input.code : undefined
+  const codeInput =
+    input.code !== undefined && input.code.trim().length > 0 ? input.code : undefined
   const scriptInput =
     input.script !== undefined && input.script.trim().length > 0 ? input.script.trim() : undefined
   if (!capabilities.allowSavedScripts && scriptInput !== undefined)
@@ -256,10 +272,15 @@ export const executeCodeMode = async (
   else ctx.signal.addEventListener("abort", stopWithTurn, { once: true })
 
   let detached = false
-  let requestDetach: (reason: DetachReason) => void = () => undefined
+  let replLease: CodeModeReplLease | undefined
+  let resolveDetach: (reason: DetachReason) => void = () => undefined
   const detach = new Promise<DetachReason>((resolve) => {
-    requestDetach = resolve
+    resolveDetach = resolve
   })
+  const requestDetach = (reason: DetachReason): void => {
+    replLease?.markDetached()
+    resolveDetach(reason)
+  }
   let attachAgent: (agent: Agent) => void = () => undefined
   const attached = new Promise<Agent>((resolve) => {
     attachAgent = resolve
@@ -321,7 +342,10 @@ export const executeCodeMode = async (
       if (!capabilities.allowSpawnAgent)
         throw toolRefusal("This script cannot start agents", "Agent unavailable")
       if (capabilities.readOnlyTools && request.mode !== AGENT_MODE.research)
-        throw toolRefusal("Research scripts can only start research agents", "Agent mode unavailable")
+        throw toolRefusal(
+          "Research scripts can only start research agents",
+          "Agent mode unavailable"
+        )
       await checkAgentTools(
         ctx.run,
         request.mode,
@@ -433,9 +457,27 @@ export const executeCodeMode = async (
       : runEffect(
           durability.release(durableRecord.ref, { sessionId: ctx.run.sessionId, origin })
         ).catch(() => undefined)
+  const useSessionRepl = loadedTopScript === undefined && !tabOnly && services.repls !== undefined
+  if (useSessionRepl && services.repls !== undefined) {
+    try {
+      replLease = await services.repls.acquire({
+        sessionId: ctx.run.sessionId,
+        signal: script.signal,
+        idleTtlMs:
+          ctx.run.authority.delegation === undefined
+            ? DEFAULT_REPL_IDLE_TTL_MS
+            : SUBAGENT_REPL_IDLE_TTL_MS
+      })
+    } catch (cause) {
+      leaveBudget?.()
+      ctx.signal.removeEventListener("abort", stopWithTurn)
+      throw cause
+    }
+  }
   const rawOutcome = executeScript({
     ...built.options,
-    ...(durable === undefined ? {} : { durable })
+    ...(durable === undefined ? {} : { durable }),
+    ...(replLease === undefined ? {} : { repl: replLease })
   })
 
   const outcome = rawOutcome
@@ -514,11 +556,16 @@ export const executeCodeMode = async (
     throw cause
   }
   const reason = detachWords(first.reason)
+  const resetSuffix =
+    replLease?.resetReason === undefined
+      ? ""
+      : ` Note: Code Mode REPL started fresh (${replLease.resetReason}); previous in-memory variables were cleared.`
   return {
     result:
-      record.status === WORKFLOW_STATUS.running
+      (record.status === WORKFLOW_STATUS.running
         ? `The script moved to the background because ${reason}. It keeps running as Workflow ${record.ref}; its result arrives here automatically. Do not poll or wait for it.`
-        : `The script moved to the background as Workflow ${record.ref}, which is already ${record.status}; its result arrives here automatically.`,
+        : `The script moved to the background as Workflow ${record.ref}, which is already ${record.status}; its result arrives here automatically.`) +
+      resetSuffix,
     preview: "Moved to the background",
     data: detachedScriptData({
       workflowRef: record.ref,
@@ -539,6 +586,7 @@ export const codeModeTools = Effect.gen(function* () {
     savedScripts: yield* SavedScriptStore,
     journal: yield* ScriptJournal,
     ...(runner.scratch === undefined ? {} : { scratch: runner.scratch }),
+    ...(runner.repls === undefined ? {} : { repls: runner.repls }),
     ...Option.match(yield* Effect.serviceOption(ScriptDurability), {
       onNone: () => ({}),
       onSome: (durability) => ({ durability })
@@ -556,7 +604,7 @@ export const codeModeTools = Effect.gen(function* () {
         "Agents & concurrency: `agent(prompt, { mode, working_directory, required_tools, model, reasoning_effort, label, key, phase, schema, context })` runs a child; `context` lists saved-output refs the child may read, so pass refs instead of pasting large text. Research (default) reads evidence without shell; its Code Mode supports inline read-only scripts with blob, decider, scratch, deliver, and nested research agents within the run tree budget. Code requires working_directory for sandboxed folder work. Work inherits permissions. Check `(await tools.describe(name)).agent_modes` and list essential tool names in required_tools. Omit model for the Background model. `parallel(thunks)` and `pipeline(items, ...stages)` return `{ status, value | error }` outcomes; pass a keyed object to name branches for the user.",
         "Large data: saved outputs (`arden:managed-output/...` refs) stay out of your context, and oversized tool results return `output_ref`. `blob.info(ref)`, `blob.read(ref, { offset, limit })` (at most 524,288 characters a call), `blob.lines(ref, fromLine, count)` and `blob.grep(ref, text, { limit, ignoreCase })` stream from disk at any file size; results are frozen. `deliver(value, { title, mime })` saves a large result and returns a small handle `{ ref, bytes, lines, title, preview }`; return the handle instead of the text. `decider(question, { over, schema, model, reasoningEffort })` asks a stateless model over strings or refs (omit `schema` for text, pass JSON Schema for structured JSON; `model` is `'helper' | 'background' | 'main'`; answers are memoized); `deciderBatch(items, { concurrency })` runs many.",
         'Your context: `ctx.list()` lists your active context blocks `{ blockId, role, kind, approxTokens, pinned, tombstoned, openToolCall, preview }`. `ctx.pin(ref, { offset, limit, label })` keeps a slice of a saved output in your context across compaction, within a shared pin budget of at most 32,000 tokens. `ctx.unpin(pinId | ref | blockId)` drops a pin or a finished block, and `ctx.collapse(blockIds, summary)` replaces finished blocks with your summary of at most 4,000 characters; neither touches an unfinished tool call. Drops and collapses apply at the next context rebuild (compaction, `ctx.flush()`, or a cold cache); after `ctx.setMode("immediate")` they apply at the next step. The transcript keeps every original message.',
-        "State & composition: inline scripts have per-session KV `scratch` (`get`/`put`/`delete`/`list`); saved scripts have durable KV `state` (`get`/`put`/`delete`/`list`/`entries`), committed atomically on success. Call saved scripts via `await scripts.run(slug, args)`. Call `phase(title)` before major steps and `log`/`console.*` for records.",
+        "State & composition: inline `code` runs in a persistent per-session JS/TS REPL where top-level `const`/`let`/`var`, functions, and classes survive across calls while the session is active (call `vars()` to inspect live names); use `scratch` (`get`/`put`/`delete`/`list`) for durable JSON values that must survive server restarts, multi-day gaps, or `sleepUntil`/`waitForEvent`/`continueAsNew` waits (scripts using durable waits replay in a fresh context when resuming). Saved scripts run isolated with durable KV `state` (`get`/`put`/`delete`/`list`/`entries`), committed atomically on success. Call saved scripts via `await scripts.run(slug, args)`. Call `phase(title)` before major steps and `log`/`console.*` for records.",
         'Lifecycle & budgets: moves to background on first `agent()` call or after 10 s and delivers its result automatically (do not poll). `budget` exposes `total`, `spent()`, `remaining()`, `maxToolCalls`, `toolCallsSpent()`, `toolCallsRemaining()`, `timeoutMs`, and `await budget.time()` (`{ elapsedMs, remainingMs, timeoutMs }`). `Date` is fixed to start time; `await now()` reads the current time and stays the same when the script resumes. `await sleepUntil(at)` and `await waitForEvent({ topic, match }, { until })` (topic is an Automation event type such as `email.received`, or `process.exited` with `match: { terminal_id }` for a command exec_command left running; returns `{ kind: "event", event }` or `{ kind: "timeout" }`) move the script to the background and pause it with no cost until then; it resumes by replaying, so keep steps before a wait deterministic. `await continueAsNew(args)` starts the script again with `args` and a fresh history once nothing it changed is unconfirmed. No timers, random, network, fs, or modules. Return compact JSON.'
       ].join(" "),
       parameters: Schema.toStandardSchemaV1(ParametersSchema),

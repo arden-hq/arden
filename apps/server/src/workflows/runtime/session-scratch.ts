@@ -1,4 +1,5 @@
 import { parseJsonText } from "@arden-hq/protocol/common"
+import { errorMessage } from "@arden-hq/std/errors"
 import { Schema } from "effect"
 import {
   SCRIPT_SCRATCH_LIMITS,
@@ -237,5 +238,44 @@ export const createSessionScratchStore = ({
         }
       }
     })
+  }
+}
+
+const scratchFail = (message: string): Schema.Json => ({
+  kind: "script_scratch_result",
+  status: "failed",
+  message
+})
+
+const scratchOk = (value: Schema.Json): Schema.Json => ({
+  kind: "script_scratch_result",
+  status: "succeeded",
+  value
+})
+
+export const dispatchScratchRpc = async (
+  request: Readonly<Record<string, Schema.Json>>,
+  loadRun: (() => Promise<ScriptScratchRun>) | undefined
+): Promise<Schema.Json> => {
+  if (loadRun === undefined) {
+    return scratchFail(
+      "scratch is only available in inline Code Mode scripts; use state in saved scripts"
+    )
+  }
+  try {
+    const run = await loadRun()
+    const op = request["op"]
+    if (op === "list") {
+      const prefix = typeof request["prefix"] === "string" ? request["prefix"] : undefined
+      return scratchOk([...run.list(prefix)])
+    }
+    const key = request["key"]
+    if (typeof key !== "string") return scratchFail("scratch key must be a string")
+    if (op === "get") return scratchOk(run.get(key))
+    if (op === "put") return scratchOk(run.put(key, request["value"] ?? null))
+    if (op === "delete") return scratchOk(run.delete(key))
+    return scratchFail("Unknown scratch operation")
+  } catch (cause: unknown) {
+    return scratchFail(errorMessage(cause, "Scratch operation failed"))
   }
 }
