@@ -31,11 +31,8 @@ import {
   type ScriptOutcome,
   type ScriptProgress
 } from "./runtime/script-outcome.js"
-import {
-  createRootRunBudgetStore,
-  rootRunIdOf,
-  type RootRunBudgetStore
-} from "./root-budget.js"
+import { createRootRunBudgetStore, rootRunIdOf, type RootRunBudgetStore } from "./root-budget.js"
+import { createCodeModeReplPool, type CodeModeReplPool } from "./runtime/code-mode-repl.js"
 import { createSessionScratchStore, type SessionScratchStore } from "./runtime/session-scratch.js"
 import { executeScriptAttempt, type AdoptedScript } from "./script-attempt.js"
 import { ScriptSuspended, type ScriptSuspension } from "./runtime/script-durable.js"
@@ -188,6 +185,7 @@ interface LiveScript {
 interface ScriptRunnerShape {
   readonly owns: (ref: string) => boolean
   readonly scratch?: SessionScratchStore
+  readonly repls?: CodeModeReplPool
   readonly budgets?: RootRunBudgetStore
   readonly start: (input: {
     readonly record: ScriptRecord
@@ -239,6 +237,8 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
   const fibers = yield* FiberSet.make<void, never>()
   const live = new Map<string, LiveScript>()
   const budgets = createRootRunBudgetStore()
+  const repls = createCodeModeReplPool()
+  yield* Effect.addFinalizer(() => Effect.promise(() => repls.disposeAll()))
   const sessionScratch = createSessionScratchStore({
     persistence:
       kv === undefined
@@ -429,6 +429,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
       savedScriptRef: record.savedScriptRef,
       sessionId: record.originSessionId,
       scratch: sessionScratch,
+      repls,
       rootBudget: budgets.forRoot(rootRunIdOf(binding.run)),
       durable:
         durability === undefined
@@ -573,6 +574,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
     cancelFenced,
     owns: (ref) => live.has(ref),
     scratch: sessionScratch,
+    repls,
     budgets
   }
 })

@@ -1,4 +1,5 @@
 import { LOG_MAX_LINE_CHARS, LOG_MAX_LINES } from "./log-collector.js"
+import { RESERVED_REPL_NAMES } from "./repl-transform.js"
 import { SCRIPT_ENVELOPE_STATUS } from "./script-outcome.js"
 import { DEFAULT_MAX_DECIDER_CONCURRENCY } from "./script-rlm.js"
 
@@ -60,7 +61,8 @@ export const buildScript = (
   {
     limits,
     argsJson,
-    sdkJson
+    sdkJson,
+    repl = false
   }: {
     readonly limits: {
       readonly maxAgents: number
@@ -69,12 +71,34 @@ export const buildScript = (
     }
     readonly argsJson: string
     readonly sdkJson: string
+    readonly repl?: boolean
   }
 ): string => `
-    const __rpc = globalThis.tools.call;
     delete globalThis.tools;
     const __AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
     const __userCode = ${JSON.stringify(userCode)};
+    const __reservedVars = new Set(${JSON.stringify([...RESERVED_REPL_NAMES])});
+    const __describeVar = (value) => {
+      if (value === null) return "null";
+      if (value === undefined) return "undefined";
+      if (typeof value === "function") return "function";
+      if (typeof value === "string") return "string(" + value.length + " chars)";
+      if (typeof value !== "object") return typeof value;
+      if (Array.isArray(value)) return "Array(" + value.length + ")";
+      if (value instanceof Map) return "Map(" + value.size + ")";
+      if (value instanceof Set) return "Set(" + value.size + ")";
+      if (value instanceof Date) return "Date";
+      if (value instanceof RegExp) return "RegExp";
+      try { return "Object(" + Object.keys(value).length + " keys)"; } catch (_) { return "Object"; }
+    };
+    const vars = () => {
+      const out = {};
+      for (const key of Object.keys(globalThis).sort()) {
+        if (key.startsWith("__") || __reservedVars.has(key)) continue;
+        out[key] = __describeVar(globalThis[key]);
+      }
+      return out;
+    };
     const __state = { phase: undefined, phaseId: null, phaseCount: 0, logCount: 0, logsDone: false, phases: [], calls: 0, toolCalls: 0, launches: 0 };
     const __limit = ${limits.maxAgents};
     const __maxToolCalls = ${limits.maxToolCalls};
@@ -445,11 +469,18 @@ export const buildScript = (
       now,
       sleepUntil,
       waitForEvent,
-      continueAsNew
+      continueAsNew,
+      vars
     });
     try {
-      const __userFn = new __AsyncFunction(${JSON.stringify('"use strict";\n')} + __userCode);
-      const __value = await __userFn();
+      const __userFn = ${
+        repl
+          ? `new __AsyncFunction("__ardenReplGlobal", "__ardenDefineProperty", ${JSON.stringify('"use strict";\n')} + __userCode)`
+          : `new __AsyncFunction(${JSON.stringify('"use strict";\n')} + __userCode)`
+      };
+      const __value = ${
+        repl ? "await __userFn(globalThis, Object.defineProperty)" : "await __userFn()"
+      };
       return { status: "${SCRIPT_ENVELOPE_STATUS.succeeded}", value: __value === undefined ? null : __value, logs: [], phases: __state.phases };
     } catch (error) {
       return {

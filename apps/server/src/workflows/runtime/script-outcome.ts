@@ -74,6 +74,7 @@ export type ScriptOutcome =
       readonly logs: ReadonlyArray<string>
       readonly phases: ReadonlyArray<string>
       readonly deliverables: ReadonlyArray<ScriptDeliverable>
+      readonly repl_reset?: string
     }
   | {
       readonly status: typeof SCRIPT_OUTCOME_STATUS.failed
@@ -83,6 +84,7 @@ export type ScriptOutcome =
       readonly logs: ReadonlyArray<string>
       readonly phases: ReadonlyArray<string>
       readonly agents: ReadonlyArray<ScriptProgressAgent>
+      readonly repl_reset?: string
     }
 
 export interface ScriptError {

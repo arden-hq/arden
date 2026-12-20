@@ -161,7 +161,9 @@ export interface ScriptRlmHost {
     readonly limit: number
     readonly ignoreCase: boolean
     readonly maxLineChars: number
-  }) => Promise<ReadonlyArray<{ readonly line: number; readonly text: string; readonly clipped: boolean }>>
+  }) => Promise<
+    ReadonlyArray<{ readonly line: number; readonly text: string; readonly clipped: boolean }>
+  >
   readonly deliver: (input: {
     readonly text: string
     readonly format: BlobFormat
@@ -205,6 +207,7 @@ export interface ScriptAgentRequest extends ScriptAgentSpecification {
 
 type ScriptAgentChildReference = {
   readonly sessionRef: string
+  readonly sessionId?: string
   readonly runId: string
 }
 
