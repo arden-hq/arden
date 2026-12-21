@@ -22,7 +22,8 @@ const probes = `
     ctx: await probe(() => ctx.list()),
     blob: await probe(() => blob.read("blob:chat-wide")),
     deliver: await probe(() => deliver("leak")),
-    decider: await probe(() => decider("Is this urgent?", { over: "x" })),
+    llm: await probe(() => llm("Summarize", { over: "x" })),
+    decide: await probe(() => decide("Is this urgent?", { over: "x" })),
     now: await probe(() => now()),
     wait: await probe(() => waitForEvent({ topic: "email.received" })),
     scratch: await probe(() => scratch.get("k")),
@@ -52,7 +53,8 @@ const recordingRlm = (calls: Array<string>): ScriptRlmHost => {
     blobLines: () => record("blobLines", ["secret"]),
     blobGrep: () => record("blobGrep", []),
     deliver: () => record("deliver", { ref: "blob:out", source: "chat", bytes: 4 }),
-    decide: () => record("decide", { answer: "yes" })
+    llm: () => record("llm", "ok"),
+    decide: () => record("decide", { answer: true, confidence: null })
   }
 }
 
@@ -90,7 +92,8 @@ it("keeps a saved browser procedure away from chat-wide script calls", async () 
       ctx: "ctx is not available in this script",
       blob: "blob is not available in this script",
       deliver: "deliver is not available in this script",
-      decider: "decider is not available in this script",
+      llm: "llm is not available in this script",
+      decide: "decide is not available in this script",
       now: "now() runs only in a top-level Code Mode script of a chat; sub-scripts and research scripts cannot wait or read the durable clock",
       wait: "waitForEvent runs only in a top-level Code Mode script of a chat; sub-scripts and research scripts cannot wait or read the durable clock",
       scratch: "scratch is only available in inline Code Mode scripts; use state in saved scripts",
@@ -100,5 +103,5 @@ it("keeps a saved browser procedure away from chat-wide script calls", async () 
     calls: []
   })
   const chat = await run(CODE_MODE_REACH.chat)
-  expect(chat.calls).toEqual(["ctx.list", "blob", "blobRead", "deliver", "decide"])
+  expect(chat.calls).toEqual(["ctx.list", "blob", "blobRead", "deliver", "llm", "decide"])
 })

@@ -1,7 +1,7 @@
 import { LOG_MAX_LINE_CHARS, LOG_MAX_LINES } from "./log-collector.js"
 import { RESERVED_REPL_NAMES } from "./repl-transform.js"
 import { SCRIPT_ENVELOPE_STATUS } from "./script-outcome.js"
-import { DEFAULT_MAX_DECIDER_CONCURRENCY } from "./script-rlm.js"
+import { DEFAULT_MAX_SUBCALL_CONCURRENCY } from "./script-rlm.js"
 
 export const MAX_PARALLEL_ITEMS = 4_096
 const MAX_BRANCH_NAME = 60
@@ -19,6 +19,7 @@ export const SCRIPT_RPC_LOG = "__script_log"
 export const SCRIPT_RPC_BUDGET = "__script_budget"
 export const SCRIPT_RPC_BLOB = "__script_blob"
 export const SCRIPT_RPC_DELIVER = "__script_deliver"
+export const SCRIPT_RPC_LLM = "__script_llm"
 export const SCRIPT_RPC_DECIDE = "__script_decide"
 export const SCRIPT_RPC_CONTEXT = "__script_context"
 export const SCRIPT_RPC_NOW = "__script_now"
@@ -36,6 +37,7 @@ export const CONTROL_RPCS: ReadonlySet<string> = new Set([
   SCRIPT_RPC_BUDGET,
   SCRIPT_RPC_BLOB,
   SCRIPT_RPC_DELIVER,
+  SCRIPT_RPC_LLM,
   SCRIPT_RPC_DECIDE,
   SCRIPT_RPC_CONTEXT,
   SCRIPT_RPC_NOW,
@@ -51,6 +53,7 @@ export const BOUNDED_CONTROL_RPCS: ReadonlySet<string> = new Set([
   SCRIPT_RPC_SCRATCH,
   SCRIPT_RPC_BLOB,
   SCRIPT_RPC_DELIVER,
+  SCRIPT_RPC_LLM,
   SCRIPT_RPC_DECIDE,
   SCRIPT_RPC_CONTEXT,
   SCRIPT_RPC_NOW
@@ -380,31 +383,60 @@ export const buildScript = (
         title: options.title === undefined ? undefined : String(options.title),
         mime: options.mime === undefined ? undefined : String(options.mime)
       }, "deliver");
-    const decider = (question, options = {}) =>
-      __rlmCall("${SCRIPT_RPC_DECIDE}", {
-        question: String(question),
-        over: options.over,
-        schema: options.schema,
-        model: options.model === undefined ? undefined : String(options.model),
-        reasoningEffort: options.reasoningEffort === undefined ? undefined : String(options.reasoningEffort)
-      }, "decider");
-    const deciderBatch = async (items, options = {}) => {
-      if (!Array.isArray(items)) throw new TypeError("deciderBatch expects an array of { question, over, schema, model, reasoningEffort } items");
-      if (items.length > __maxItems) throw new RangeError("deciderBatch accepts at most " + __maxItems + " items");
-      const limit = Math.max(1, Math.min(${DEFAULT_MAX_DECIDER_CONCURRENCY}, Math.trunc(Number(options.concurrency ?? ${DEFAULT_MAX_DECIDER_CONCURRENCY})) || 1));
+    const __plainOptions = (options, api) => {
+      if (options === undefined || options === null) return {};
+      if (typeof options !== "object" || Array.isArray(options)) {
+        throw new TypeError(api + " options must be an object");
+      }
+      return options;
+    };
+    const __subcallBatch = async (api, items, options, runItem) => {
+      if (!Array.isArray(items)) throw new TypeError(api + " expects an array of items");
+      if (items.length > __maxItems) throw new RangeError(api + " accepts at most " + __maxItems + " items");
+      const opts = __plainOptions(options, api);
+      for (const key of Object.keys(opts)) {
+        if (key !== "concurrency") {
+          throw new TypeError(api + ' does not accept option "' + key + '"');
+        }
+      }
+      const limit = Math.max(1, Math.min(${DEFAULT_MAX_SUBCALL_CONCURRENCY}, Math.trunc(Number(opts.concurrency ?? ${DEFAULT_MAX_SUBCALL_CONCURRENCY})) || 1));
       const results = new Array(items.length);
       let next = 0;
       const worker = async () => {
         while (next < items.length) {
           const index = next++;
-          const item = items[index] ?? {};
-          try { results[index] = { status: "${SCRIPT_ENVELOPE_STATUS.succeeded}", value: await decider(item.question, item) }; }
-          catch (error) { results[index] = { status: "${SCRIPT_ENVELOPE_STATUS.failed}", error: { message: __describe(error).slice(0, 2000) } }; }
+          const item = items[index];
+          try {
+            if (item === null || typeof item !== "object" || Array.isArray(item)) {
+              throw new TypeError(api + " items must be objects");
+            }
+            results[index] = { status: "${SCRIPT_ENVELOPE_STATUS.succeeded}", value: await runItem(item) };
+          } catch (error) {
+            results[index] = { status: "${SCRIPT_ENVELOPE_STATUS.failed}", error: { message: __describe(error).slice(0, 2000) } };
+          }
         }
       };
       await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
       return __freeze(results);
     };
+    const llm = (prompt, options) => {
+      const opts = __plainOptions(options, "llm");
+      return __rlmCall("${SCRIPT_RPC_LLM}", {
+        ...opts,
+        prompt: prompt === undefined || prompt === null ? "" : String(prompt)
+      }, "llm");
+    };
+    const llmBatch = (items, options) =>
+      __subcallBatch("llmBatch", items, options, (item) => llm(item.prompt, item));
+    const decide = (question, options) => {
+      const opts = __plainOptions(options, "decide");
+      return __rlmCall("${SCRIPT_RPC_DECIDE}", {
+        ...opts,
+        question: question === undefined || question === null ? "" : String(question)
+      }, "decide");
+    };
+    const decideBatch = (items, options) =>
+      __subcallBatch("decideBatch", items, options, (item) => decide(item.question, item));
     const __ctxCall = (op, payload) => __rlmCall("${SCRIPT_RPC_CONTEXT}", { op, ...payload }, "ctx." + op);
     const ctx = Object.freeze({
       list: () => __ctxCall("list", {}),
@@ -465,8 +497,10 @@ export const buildScript = (
       scripts,
       blob,
       deliver,
-      decider,
-      deciderBatch,
+      llm,
+      llmBatch,
+      decide,
+      decideBatch,
       ctx,
       now,
       sleepUntil,

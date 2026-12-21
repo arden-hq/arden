@@ -68,7 +68,7 @@ const answered = partialService<StructuredCompletion["Service"]>("StructuredComp
 
 const code = [
   "await sleepUntil(2000);",
-  'return await decider("Is invoice 42 paid?", {',
+  'return await llm("Is invoice 42 paid?", {',
   '  over: "Invoice 42 was paid on Monday",',
   '  schema: { type: "object", properties: { paid: { type: "boolean" } }, required: ["paid"] }',
   "});"
@@ -143,7 +143,7 @@ const resumeAfterWake = (input: { readonly sessionId: string; readonly runId: st
     )
   })
 
-it("answers a fresh decider() after a durable wait and a restart, charged to the finished Run's budget", async () => {
+it("answers a fresh llm() after a durable wait and a restart, charged to the finished Run's budget", async () => {
   await withTempDatabaseFile(async (filename) => {
     const started = await runTestDatabase(
       filename,
@@ -247,12 +247,18 @@ it("isolates script decisions by owner and segment, clears on release and contin
         ])
         expect(yield* durability.decisions(ownerB)).toEqual([{ key: "k1", value: { ok: "b" } }])
 
-        yield* durability.release("wf-shared", { sessionId: ownerA.sessionId, origin: ownerA.origin })
+        yield* durability.release("wf-shared", {
+          sessionId: ownerA.sessionId,
+          origin: ownerA.origin
+        })
         expect(yield* durability.decisions(ownerA)).toEqual([])
         expect(yield* durability.decisions({ ...ownerA, segment: 1 })).toEqual([])
         expect(yield* durability.decisions(ownerB)).toEqual([{ key: "k1", value: { ok: "b" } }])
 
-        yield* durability.release("wf-shared", { sessionId: ownerB.sessionId, origin: ownerB.origin })
+        yield* durability.release("wf-shared", {
+          sessionId: ownerB.sessionId,
+          origin: ownerB.origin
+        })
         const remaining = yield* sql<{ readonly count: number }>`
           SELECT COUNT(*) AS count FROM script_decisions WHERE script_ref = 'wf-shared'`
         expect(remaining[0]?.count).toBe(0)
@@ -260,10 +266,10 @@ it("isolates script decisions by owner and segment, clears on release and contin
     )
   })
 
-  const { makeDeciderLedger } = await import("../src/workflows/runtime/script-rlm.js")
+  const { makeSubcallLedger } = await import("../src/workflows/runtime/script-rlm.js")
   let releaseWrite: (() => void) | undefined
   let writeDone = false
-  const ledger = makeDeciderLedger({
+  const ledger = makeSubcallLedger({
     onPersist: async () => {
       await new Promise<void>((resolve) => {
         releaseWrite = () => {
@@ -274,21 +280,36 @@ it("isolates script decisions by owner and segment, clears on release and contin
     }
   })
   const signal = new AbortController().signal
-  const first = ledger.decide("same-key", async () => "ans", signal, () => undefined)
-  const second = ledger.decide("same-key", async () => "ans2", signal, () => undefined)
+  const first = ledger.run(
+    "same-key",
+    async () => "ans",
+    signal,
+    () => undefined
+  )
+  const second = ledger.run(
+    "same-key",
+    async () => "ans2",
+    signal,
+    () => undefined
+  )
   await new Promise((r) => setTimeout(r, 15))
   expect(writeDone).toBe(false)
   releaseWrite?.()
   expect(await Promise.all([first, second])).toEqual(["ans", "ans"])
   expect(writeDone).toBe(true)
 
-  const failing = makeDeciderLedger({
+  const failing = makeSubcallLedger({
     onPersist: async () => {
       throw new Error("disk full")
     }
   })
   await expect(
-    failing.decide("fail-key", async () => "never", signal, () => undefined)
+    failing.run(
+      "fail-key",
+      async () => "never",
+      signal,
+      () => undefined
+    )
   ).rejects.toThrow("disk full")
   expect(failing.decisions()).toEqual([])
 })

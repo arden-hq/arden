@@ -99,21 +99,89 @@ export const codeModeCapabilitiesFor = ({
   allowDecisionPersistence: !tabOnly && !callerLifecycle
 })
 
-export const DECIDER_ROLE = {
+export const MAX_SUBCALL_INPUT_CHARS = 400_000
+
+export const LLM_ROLE = {
   helper: "helper",
   background: "background",
   main: "main"
 } as const
-export type DeciderRole = (typeof DECIDER_ROLE)[keyof typeof DECIDER_ROLE]
+export type LlmRole = (typeof LLM_ROLE)[keyof typeof LLM_ROLE]
 
-export type DeciderReasoningEffort = "none" | "minimal" | "low"
+export type LlmReasoningEffort = "none" | "minimal" | "low"
 
-interface ScriptDecisionRequest {
-  readonly role: DeciderRole
+export const DECISION_DOMAIN = {
+  boolean: "boolean",
+  choices: "choices",
+  scale: "scale"
+} as const
+
+export type DecisionDomain =
+  | { readonly kind: typeof DECISION_DOMAIN.boolean }
+  | { readonly kind: typeof DECISION_DOMAIN.choices; readonly choices: ReadonlyArray<string> }
+  | {
+      readonly kind: typeof DECISION_DOMAIN.scale
+      readonly min: number
+      readonly max: number
+    }
+
+export interface DecisionEvidence {
+  readonly label: string
+  readonly text: string
+}
+
+export interface DecisionResult {
+  readonly answer: boolean | string | number
+  readonly confidence: number | null
+}
+
+export const validateDecisionResult = (
+  domain: DecisionDomain,
+  result: DecisionResult
+): DecisionResult => {
+  const { answer, confidence } = result
+  if (
+    confidence !== null &&
+    (typeof confidence !== "number" ||
+      !Number.isFinite(confidence) ||
+      confidence < 0 ||
+      confidence > 1)
+  ) {
+    throw new RangeError("decide returned an invalid confidence score")
+  }
+  switch (domain.kind) {
+    case DECISION_DOMAIN.boolean:
+      if (typeof answer !== "boolean") throw new TypeError("decide returned a non-boolean answer")
+      return { answer, confidence }
+    case DECISION_DOMAIN.choices:
+      if (typeof answer !== "string" || !domain.choices.includes(answer))
+        throw new RangeError("decide returned an answer outside choices")
+      return { answer, confidence }
+    case DECISION_DOMAIN.scale:
+      if (
+        typeof answer !== "number" ||
+        !Number.isSafeInteger(answer) ||
+        answer < domain.min ||
+        answer > domain.max
+      )
+        throw new RangeError("decide returned an answer outside scale")
+      return { answer, confidence }
+  }
+}
+
+interface ScriptLlmRequest {
+  readonly role: LlmRole
   readonly system: string
   readonly user: string
   readonly schema?: Readonly<Record<string, Schema.Json>> | undefined
-  readonly reasoningEffort?: DeciderReasoningEffort | undefined
+  readonly reasoningEffort?: LlmReasoningEffort | undefined
+  readonly signal: AbortSignal
+}
+
+interface ScriptDecisionHostRequest {
+  readonly question: string
+  readonly evidence: ReadonlyArray<DecisionEvidence>
+  readonly domain: DecisionDomain
   readonly signal: AbortSignal
 }
 
@@ -169,7 +237,8 @@ export interface ScriptRlmHost {
     readonly format: BlobFormat
     readonly parentToolCallId: string
   }) => Promise<{ readonly ref: string; readonly source: string; readonly bytes: number }>
-  readonly decide: (request: ScriptDecisionRequest) => Promise<Schema.Json>
+  readonly llm: (request: ScriptLlmRequest) => Promise<Schema.Json>
+  readonly decide: (request: ScriptDecisionHostRequest) => Promise<DecisionResult>
 }
 
 export interface ScriptAgentContextRef {
