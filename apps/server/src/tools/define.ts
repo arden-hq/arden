@@ -315,8 +315,7 @@ export const defineServerTool = <S extends StandardSchemaV1>(
           retryable: false
         })
       const isDraft =
-        metadata.draft === true ||
-        ctx.approval?.alternative === TOOL_APPROVAL_ALTERNATIVE.draft
+        metadata.draft === true || ctx.approval?.alternative === TOOL_APPROVAL_ALTERNATIVE.draft
       const executed = executeEdited(
         {
           ...definition,
@@ -325,9 +324,7 @@ export const defineServerTool = <S extends StandardSchemaV1>(
         input,
         ctx
       )
-      const wrapped = metadata.changes_state
-        ? withReceipt(executed, ledger, ctx, linked)
-        : executed
+      const wrapped = metadata.changes_state ? withReceipt(executed, ledger, ctx, linked) : executed
       return isDraft ? markDraftOutput(wrapped) : wrapped
     }
   })
@@ -431,6 +428,7 @@ const withReceipt = async (
       ...(failure.preview === undefined ? {} : { preview: failure.preview }),
       retryable: failure.retryable ?? (cause instanceof ToolExecutionError ? false : null),
       diagnosticRef: failure.diagnosticRef ?? `tool-call:${ctx.toolCallId}`,
+      ...(failure.data === undefined ? {} : { data: failure.data }),
       host: { ...failure.host, ...receipt(ledger.outcome("threw").outcome) }
     })
   }

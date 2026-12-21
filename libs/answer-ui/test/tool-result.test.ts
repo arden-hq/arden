@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { readToolResult, TOOL_RESULT_MAX_BYTES } from "../src/tool-result.js"
+import { readToolResult, readToolResultValue, TOOL_RESULT_MAX_BYTES } from "../src/tool-result.js"
 
 const result = JSON.stringify({
   items: [{ name: "Tent", price: 120, tags: ["a", "b"] }],
@@ -29,6 +29,12 @@ describe("reading a value from a tool result", () => {
       status: "unavailable",
       reason: "not_json"
     })
+  })
+
+  it("reads JSON when trailing logs, deliverables, or notes follow a blank line", () => {
+    const annotated = `${JSON.stringify({ n: 42 }, null, 2)}\n\nLogs:\nstep 1 done\n\nNote: Code Mode REPL started fresh.`
+    expect(readToolResult(annotated, "n")).toEqual({ status: "value", value: 42 })
+    expect(readToolResultValue({ n: 42 }, "n")).toEqual({ status: "value", value: 42 })
   })
 
   it("refuses a value over the cap but reads a small part of the same result", () => {

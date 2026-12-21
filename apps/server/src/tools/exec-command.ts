@@ -205,7 +205,7 @@ const exitedResult = async (
   const tools = await ctx.run.localTools()
   const hint =
     tools.has("file_read") && tools.has("artifact_export")
-      ? " To read it, copy it to a file with artifact_export, then use file_read."
+      ? " To read it, copy it to a file with artifact_export, then read it with arden.files.read."
       : ""
   const artifactNote =
     artifactRef === undefined
@@ -516,7 +516,7 @@ const makeExecCommandTool = (
         return {
           result: [
             `Process is still running (session_id ${terminalId}). You will be notified automatically when it exits.`,
-            `Use write_stdin with session_id ${terminalId} only to type input or send "\\u0003" (Ctrl-C), or await waitForEvent({ topic: "${PROCESS_EXITED_TOPIC}", match: { terminal_id: ${terminalId} } }) in code_mode.`,
+            `Use arden.shell.write_stdin with session_id ${terminalId} only to type input or send "\\u0003" (Ctrl-C), or await waitForEvent({ topic: "${PROCESS_EXITED_TOPIC}", match: { terminal_id: ${terminalId} } }) in code_mode.`,
             ...(outcome.output.length === 0 ? [] : ["Output so far:", outcome.output])
           ].join("\n"),
           preview: "Still running",

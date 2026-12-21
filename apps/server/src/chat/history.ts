@@ -25,7 +25,8 @@ import {
 } from "@arden-hq/protocol/chat"
 import { isForegroundRunStatus } from "@arden-hq/protocol/runs"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
-import { readToolResult } from "@arden-hq/answer-ui/tool-result"
+import { readToolResult, readToolResultValue } from "@arden-hq/answer-ui/tool-result"
+import { isRecord } from "@arden-hq/std/json"
 import { ROLE, TOOL_EXECUTION } from "@arden-hq/std/message-vocabulary"
 import { Context, Effect, Layer, Predicate, Schedule, Schema } from "effect"
 import { contentText } from "../lib/text.js"
@@ -640,6 +641,15 @@ export class ChatHistory extends Context.Service<ChatHistory, ChatHistoryShape>(
           }
           const record = yield* transcript.toolResultInSession(input.sessionId, input.toolCallId)
           if (record === null) return { status: "unavailable", reason: "no_call" }
+          const data = record.envelope.data
+          if (
+            isRecord(data) &&
+            data["kind"] === "code_mode" &&
+            "value" in data &&
+            Schema.is(Schema.Json)(data["value"])
+          ) {
+            return readToolResultValue(data["value"], input.path)
+          }
           return readToolResult(contentText(record.envelope.content), input.path)
         })
 

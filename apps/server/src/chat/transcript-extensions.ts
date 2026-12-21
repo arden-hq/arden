@@ -16,6 +16,8 @@ import {
   type TranscriptCardPayment,
   type TranscriptChatSent,
   type TranscriptChildAgentRef,
+  type TranscriptCodeModeDeliverable,
+  type TranscriptCodeModeSubcalls,
   type TranscriptCodeModeTrace,
   type TranscriptCodeModeTraceAgent,
   type TranscriptCodeModeTraceTool,
@@ -54,6 +56,12 @@ import { SERVER_TOOL_DISPLAY } from "../persistence/tools/approval-actions.js"
 const SOURCE_REFS_MAX = 50
 const LOOPBACK_HTTP = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i
 const TRACE_STATUSES: ReadonlySet<unknown> = new Set(["running", "completed", "failed"])
+const TRACE_TOOL_STATUSES: ReadonlySet<unknown> = new Set([
+  "running",
+  "waiting",
+  "completed",
+  "failed"
+])
 const AGENT_MODES: ReadonlySet<unknown> = new Set(["research", "code", "work", "unrecorded"])
 const RUN_STATUSES: ReadonlySet<unknown> = new Set(Object.values(RUN_STATUS))
 
@@ -381,20 +389,46 @@ function decodeNavigationRequest(
 function decodeTraceTool(v: unknown): ReadonlyArray<TranscriptCodeModeTraceTool> {
   if (!isRecord(v)) return []
   const { status, tool_call_id: toolCallId, name } = v
-  if (typeof toolCallId !== "string" || typeof name !== "string" || !TRACE_STATUSES.has(status))
+  if (
+    typeof toolCallId !== "string" ||
+    typeof name !== "string" ||
+    !TRACE_TOOL_STATUSES.has(status)
+  )
     return []
   const ev = tryDecode(v["change_evidence"], chatDecoders.changeEvidence)
   return [
     {
       toolCallId,
       name,
-      status: status as "running" | "completed" | "failed",
+      status: status as "running" | "waiting" | "completed" | "failed",
       changesState: v["changes_state"] === true,
       args: recOpt(v["args"]) ?? {},
       preview: str(v["preview"]),
       changeEvidence: ev?.tool_call_id === toolCallId ? ev : null
     }
   ]
+}
+
+function decodeTraceDeliverable(v: unknown): ReadonlyArray<TranscriptCodeModeDeliverable> {
+  if (!isRecord(v)) return []
+  const { ref, title, preview, bytes, lines } = v
+  if (
+    typeof ref !== "string" ||
+    typeof title !== "string" ||
+    typeof preview !== "string" ||
+    typeof bytes !== "number" ||
+    typeof lines !== "number"
+  )
+    return []
+  return [{ ref, title, preview, bytes, lines }]
+}
+
+function decodeTraceSubcalls(v: unknown): TranscriptCodeModeSubcalls | undefined {
+  if (!isRecord(v)) return undefined
+  const { active, completed, failed } = v
+  if (typeof active !== "number" || typeof completed !== "number" || typeof failed !== "number")
+    return undefined
+  return { active, completed, failed }
 }
 
 function decodeAttempt(ev: unknown): ReadonlyArray<ScriptAgentAttempt> {
@@ -480,12 +514,20 @@ function decodeCodeModeTrace(
       status
     }
   }
+  const deliverables = Array.isArray(data["deliverables"])
+    ? data["deliverables"].flatMap(decodeTraceDeliverable)
+    : []
+  const subcalls = decodeTraceSubcalls(data["subcalls"]) ?? null
+  const replReset = str(data["repl_reset"])
   return {
     phases: Array.isArray(data["phases"])
       ? data["phases"].filter((i): i is string => typeof i === "string")
       : [],
     tools: Array.isArray(data["tools"]) ? data["tools"].flatMap(decodeTraceTool) : [],
     agents: Array.isArray(data["agents"]) ? data["agents"].flatMap(decodeTraceAgent) : [],
-    detached
+    detached,
+    deliverables,
+    subcalls,
+    replReset
   }
 }

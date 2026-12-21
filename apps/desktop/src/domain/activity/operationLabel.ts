@@ -3,7 +3,7 @@ import { countOf } from "@arden-hq/std/count";
 import { clipLine } from "@arden-hq/std/text";
 import type { ActivityItem } from "@/stores";
 import { activityItemStatus, isCodeMode } from "@/domain/activity/agent";
-import { codeModeCallSummary } from "@/stores/code-mode";
+import { codeModeCallSummary, codeModeSubcallSummary } from "@/stores/code-mode";
 import { useStore } from "@/stores";
 import { sessionByRef } from "@/stores/session-sets";
 import { chatName } from "@/domain/chat/sessionPresentation";
@@ -77,10 +77,25 @@ export function operationLabel(item: ActivityItem): OperationLabel {
   const base = operationKindLabel(item);
   const title = callTitle(item);
   const script = isCodeMode(item);
-  const summary = script ? codeModeCallSummary(item.codeModeCalls ?? undefined, "done") : undefined;
-  const agents = script ? (item.codeModeTrace?.agents.length ?? 0) : 0;
+  const ongoing = activityItemStatus(item) === ACTIVITY_ITEM_STATUS.ongoing;
+  const trace = script ? item.codeModeTrace : null;
+  let callNames: ReadonlyArray<string> | undefined;
+  if (item.codeModeCalls && item.codeModeCalls.length > 0) {
+    callNames = item.codeModeCalls;
+  } else if (trace && trace.tools.length > 0) {
+    callNames = trace.tools.map((tool) => tool.name);
+  }
+  const summary = script ? codeModeCallSummary(callNames, ongoing ? "running" : "done") : undefined;
+  const subcallText = script
+    ? codeModeSubcallSummary(trace?.subcalls, ongoing ? "running" : "done")
+    : undefined;
+  const deliverableCount = script ? (trace?.deliverables?.length ?? 0) : 0;
+  const deliverableText =
+    deliverableCount > 0 ? `Saved ${countOf(deliverableCount, "output")}` : undefined;
+  const phase = script && ongoing ? trace?.phases.at(-1) : undefined;
+  const agents = script ? (trace?.agents.length ?? 0) : 0;
   let moved: string | undefined;
-  if (script && item.codeModeTrace?.detached !== null)
+  if (script && trace?.detached != null)
     moved = agents > 0 ? `with ${countOf(agents, "agent")}` : "moved to the background";
   if (item.computerStep !== null) {
     return {
@@ -104,11 +119,14 @@ export function operationLabel(item: ActivityItem): OperationLabel {
   const words = (value: string): CallSubject => ({ kind: "text", value });
   let subject: CallSubject | null = null;
   if (summary) subject = words(truncate(summary));
+  else if (subcallText) subject = words(truncate(subcallText));
+  else if (deliverableText) subject = words(truncate(deliverableText));
   else if (moved !== undefined) subject = words(moved);
   else if (toolDisplay(item.kind.toLowerCase()).row === TOOL_DISPLAY_ROW.chatRead)
     subject = chatSubject(item);
   else if (!script) subject = callSubject(callWords(item), MAX_DETAIL);
-  return { verb: title ?? base.verb, subject, iconKey: base.iconKey, noun: base.noun };
+  const verb = title ?? (phase !== undefined ? truncate(phase) : base.verb);
+  return { verb, subject, iconKey: base.iconKey, noun: base.noun };
 }
 
 function chatSubject(item: ActivityItem): CallSubject | null {

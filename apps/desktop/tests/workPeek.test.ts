@@ -495,3 +495,48 @@ describe("turnMeta", () => {
     });
   });
 });
+
+describe("code_mode operationLabel", () => {
+  test("does not falsely report backgrounded when trace is missing and surfaces live phases, subcalls, and deliverables", async () => {
+    const { operationLabel } = await import("@/domain/activity/operationLabel");
+    const fresh = call({ id: "c1", kind: "code_mode", semanticKind: "code", status: "ongoing" });
+    expect(operationLabel(fresh).subject).toBeNull();
+
+    const phased = call({
+      id: "c2",
+      kind: "code_mode",
+      semanticKind: "code",
+      status: "ongoing",
+      codeModeTrace: {
+        phases: ["Classifying tickets"],
+        tools: [],
+        agents: [],
+        detached: null,
+        deliverables: [],
+        subcalls: { active: 3, completed: 4, failed: 0 },
+        replReset: null
+      }
+    });
+    expect(operationLabel(phased)).toMatchObject({
+      verb: "Classifying tickets",
+      subject: { kind: "text", value: "4 / 7 model calls" }
+    });
+
+    const delivered = call({
+      id: "c3",
+      kind: "code_mode",
+      semanticKind: "code",
+      status: "executed",
+      codeModeTrace: {
+        phases: [],
+        tools: [],
+        agents: [],
+        detached: null,
+        deliverables: [{ ref: "arden:managed-output/out~1.text", title: "Report", preview: "ok", bytes: 12, lines: 1 }],
+        subcalls: null,
+        replReset: null
+      }
+    });
+    expect(operationLabel(delivered).subject).toEqual({ kind: "text", value: "Saved 1 output" });
+  });
+});

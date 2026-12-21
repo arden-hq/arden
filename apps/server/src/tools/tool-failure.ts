@@ -1,4 +1,4 @@
-import { ToolExecutionError } from "@arden-hq/loop"
+import { ToolExecutionError, type JsonObject } from "@arden-hq/loop"
 
 const RETRYABLE = {
   conflict: true,
@@ -39,11 +39,16 @@ export const toolFailure = (error: ToolErrorShape, preview: string): ToolExecuti
 export const toolFault = (message: string, preview: string): ToolExecutionError =>
   new ToolExecutionError(message, { preview, retryable: true })
 
-export const toolRefusal = (message: string, preview?: string): ToolExecutionError =>
-  new ToolExecutionError(
-    message,
-    preview === undefined ? { retryable: false } : { preview, retryable: false }
-  )
+export const toolRefusal = (
+  message: string,
+  preview?: string,
+  data?: JsonObject
+): ToolExecutionError =>
+  new ToolExecutionError(message, {
+    ...(preview === undefined ? {} : { preview }),
+    ...(data === undefined ? {} : { data }),
+    retryable: false
+  })
 
 export const toolOutcomeError = (
   message: string,

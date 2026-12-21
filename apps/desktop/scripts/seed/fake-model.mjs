@@ -51,11 +51,8 @@ function browserStep(origin, results) {
 
 function terminalStep(results) {
   if (results.length === 0) {
-    return toolCall("exec_command", {
-      cmd: TERMINAL_COMMAND,
-      access: "host",
-      tty: true,
-      yield_time_ms: 1000
+    return toolCall("code_mode", {
+      code: `return await arden.shell.exec_command({ cmd: ${JSON.stringify(TERMINAL_COMMAND)}, access: "host", tty: true, yield_time_ms: 1000 })`
     });
   }
   return "hang";

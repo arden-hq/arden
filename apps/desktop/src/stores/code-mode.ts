@@ -2,6 +2,8 @@ import {
   RUN_STATUS,
   chatDecoders,
   type RuntimeRunStatus,
+  type TranscriptCodeModeDeliverable,
+  type TranscriptCodeModeSubcalls,
   type TranscriptCodeModeTrace,
   type TranscriptCodeModeTraceAgent,
   type TranscriptCodeModeTraceTool
@@ -33,6 +35,12 @@ const SUMMARY_KINDS = 2;
 const TRACE_STATUSES: ReadonlySet<unknown> = new Set<CodeModeTraceAgentStatus>(
   Object.values(CODE_MODE_TRACE_AGENT_STATUS)
 );
+const TRACE_TOOL_STATUSES: ReadonlySet<unknown> = new Set([
+  "running",
+  "waiting",
+  "completed",
+  "failed"
+]);
 const RUN_STATUSES: ReadonlySet<unknown> = new Set(Object.values(RUN_STATUS));
 const AGENT_MODES: ReadonlySet<unknown> = new Set<NonNullable<ScriptAgent["mode"]>>([
   "research",
@@ -79,19 +87,77 @@ export function codeModeCallSummary(
   return [...shown, ...(more > 0 ? [`+${more} more`] : [])].join(", ");
 }
 
+export function codeModeSubcallSummary(
+  subcalls: TranscriptCodeModeSubcalls | null | undefined,
+  state: "running" | "done"
+): string | undefined {
+  if (subcalls == null) return undefined;
+  const total = subcalls.completed + subcalls.active + subcalls.failed;
+  if (total === 0) return undefined;
+  if (state === "running" && subcalls.active > 0) {
+    return `${subcalls.completed} / ${total} model calls`;
+  }
+  const done = countOf(subcalls.completed, "model call");
+  return subcalls.failed > 0 ? `${done} (${subcalls.failed} failed)` : done;
+}
+
+function traceDeliverable(value: unknown): TranscriptCodeModeDeliverable[] {
+  if (!isRecord(value)) return [];
+  const { ref, title, preview, bytes, lines } = value;
+  if (
+    typeof ref !== "string" ||
+    typeof title !== "string" ||
+    typeof preview !== "string" ||
+    typeof bytes !== "number" ||
+    typeof lines !== "number"
+  )
+    return [];
+  return [{ ref, title, preview, bytes, lines }];
+}
+
+function traceSubcalls(value: unknown): TranscriptCodeModeSubcalls | undefined {
+  if (!isRecord(value)) return undefined;
+  const { active, completed, failed } = value;
+  if (typeof active !== "number" || typeof completed !== "number" || typeof failed !== "number")
+    return undefined;
+  return { active, completed, failed };
+}
+
 export function codeModeTraceFromData(data: unknown): CodeModeTrace | undefined {
   if (!isRecord(data) || !isScriptDataKind(data["kind"])) return undefined;
   const detachedData = data["kind"] === SCRIPT_DATA_KIND.workflow ? data : data["detached"];
   const detached = detachedData === undefined ? null : detachedScript(detachedData);
   if (detachedData !== undefined && detached === null) return undefined;
+  const deliverables = Array.isArray(data["deliverables"])
+    ? data["deliverables"].flatMap(traceDeliverable)
+    : [];
+  const subcalls = traceSubcalls(data["subcalls"]) ?? null;
+  const replReset = typeof data["repl_reset"] === "string" ? data["repl_reset"] : null;
   return {
     phases: Array.isArray(data["phases"])
       ? data["phases"].filter((v): v is string => typeof v === "string")
       : [],
     tools: Array.isArray(data["tools"]) ? data["tools"].flatMap(traceTool) : [],
     agents: Array.isArray(data["agents"]) ? data["agents"].flatMap(traceAgent) : [],
-    detached
+    detached,
+    deliverables,
+    subcalls,
+    replReset
   };
+}
+
+function traceHasWork(trace: CodeModeTrace): boolean {
+  const subcalls = trace.subcalls;
+  const subcallCount =
+    subcalls === null ? 0 : subcalls.active + subcalls.completed + subcalls.failed;
+  return (
+    trace.phases.length +
+      trace.tools.length +
+      trace.agents.length +
+      trace.deliverables.length +
+      subcallCount >
+    0
+  );
 }
 
 export function nextCodeModeTrace(
@@ -100,13 +166,17 @@ export function nextCodeModeTrace(
 ): CodeModeTrace | undefined {
   const reported = codeModeTraceFromData(data);
   if (!reported) return current;
-  if (
-    current === undefined ||
-    reported.phases.length + reported.tools.length + reported.agents.length > 0
-  )
-    return reported;
+  if (current === undefined || traceHasWork(reported)) return reported;
   return (current.detached?.attempt ?? 1) === (reported.detached?.attempt ?? 1)
-    ? { ...reported, phases: current.phases, tools: current.tools, agents: current.agents }
+    ? {
+        ...reported,
+        phases: current.phases,
+        tools: current.tools,
+        agents: current.agents,
+        deliverables: current.deliverables,
+        subcalls: current.subcalls,
+        replReset: current.replReset
+      }
     : reported;
 }
 
@@ -207,7 +277,11 @@ function traceAgent(value: unknown): CodeModeTraceAgent[] {
 function traceTool(value: unknown): TranscriptCodeModeTraceTool[] {
   if (!isRecord(value)) return [];
   const { status, tool_call_id: toolCallId, name } = value;
-  if (typeof toolCallId !== "string" || typeof name !== "string" || !TRACE_STATUSES.has(status))
+  if (
+    typeof toolCallId !== "string" ||
+    typeof name !== "string" ||
+    !TRACE_TOOL_STATUSES.has(status)
+  )
     return [];
   let changeEvidence = null;
   if (value["change_evidence"] !== undefined) {
@@ -220,7 +294,7 @@ function traceTool(value: unknown): TranscriptCodeModeTraceTool[] {
     {
       toolCallId,
       name,
-      status: status as "running" | "completed" | "failed",
+      status: status as "running" | "waiting" | "completed" | "failed",
       changesState: value["changes_state"] === true,
       args: isRecord(value["args"]) ? value["args"] : {},
       preview: typeof value["preview"] === "string" ? value["preview"] : null,

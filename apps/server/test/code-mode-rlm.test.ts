@@ -2,6 +2,7 @@ import { createToolset } from "@arden-hq/loop"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
+import { PauseRequested } from "@arden-hq/loop"
 import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { makeManagedOutputWriter } from "../src/artifacts/managed-output/managed-output.js"
@@ -452,6 +453,29 @@ describe("Code Mode RLM primitives", () => {
       expect(ro).toMatchObject({ status: "completed", value: { read: "can_read", blocked: true } })
       expect(executed).toEqual(["can_read"])
       expect(await codeMode.describe("can_write")).toBeUndefined()
+
+      const progressSnapshots: Array<
+        ReadonlyArray<{ readonly name: string; readonly status: string }>
+      > = []
+      await expect(
+        executeScript({
+          code: `await tools.can_write({})`,
+          args: {},
+          parentToolCallId: "pause-test",
+          signal: new AbortController().signal,
+          executionProfileHash: "pause",
+          onProgress: (progress) => {
+            progressSnapshots.push(
+              progress.tools.map((tool) => ({ name: tool.name, status: tool.status }))
+            )
+          },
+          agent: async () => null,
+          tool: async () => {
+            throw new PauseRequested("approval")
+          }
+        })
+      ).rejects.toBeInstanceOf(PauseRequested)
+      expect(progressSnapshots.at(-1)).toEqual([{ name: "can_write", status: "waiting" }])
     })
   })
 })

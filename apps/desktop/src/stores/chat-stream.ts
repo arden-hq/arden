@@ -17,6 +17,7 @@ import { pendingConnectionFromEvent } from "@/domain/approval/connectionSnapshot
 import { toolDisplay, type ToolFacts } from "@/domain/tool-display";
 import { getState, setState } from "@/stores/index";
 import { activityItemsOf } from "@/stores/activity-item";
+import { codeModeCallsFromToolResultData, codeModeTraceFromData } from "@/stores/code-mode";
 import {
   isStaleLiveSessionActivity,
   recordLiveSessionActivity,
@@ -88,21 +89,46 @@ const usageReading = (usage: EventUsage, extra: Partial<UsageReading> = {}): Usa
   ...extra
 });
 
-function toolResultEffects(event: ToolResultEvent): readonly ServerEventEffect[] {
+function refreshEffectsFor(
+  names: ReadonlyArray<string>,
+  replay: boolean | undefined,
+  sessionId: string | null
+): ServerEventEffect[] {
   const effects: ServerEventEffect[] = [];
+  let automations = false;
+  let terminals = false;
+  for (const name of names) {
+    const refresh = toolDisplay(name).refresh;
+    if (refresh === TOOL_DISPLAY_REFRESH.automations) automations = true;
+    if (refresh === TOOL_DISPLAY_REFRESH.terminals) terminals = true;
+  }
+  if (automations) effects.push({ type: "refresh_automations" });
+  if (!replay && terminals && sessionId !== null)
+    effects.push({ type: "refresh_terminals", sessionId });
+  return effects;
+}
+
+function nestedToolNames(data: unknown): ReadonlyArray<string> {
+  const calls = codeModeCallsFromToolResultData(data) ?? [];
+  const traced = codeModeTraceFromData(data)?.tools.map((tool) => tool.name) ?? [];
+  return [...calls, ...traced];
+}
+
+function toolResultEffects(event: ToolResultEvent): readonly ServerEventEffect[] {
   const display = toolDisplay(event.name);
-  if (display.refresh === TOOL_DISPLAY_REFRESH.automations)
-    effects.push({ type: "refresh_automations" });
   const data = toolDataOf(event.data);
+  const sessionId = event.session_id ?? getState().currentSessionId;
+  const effects = refreshEffectsFor(
+    [event.name, ...nestedToolNames(data)],
+    event.replay,
+    sessionId
+  );
   if (!event.replay) {
     try {
       if (childAgentFromToolResultData(data) !== undefined)
         effects.push({ type: "refresh_sessions" });
     } catch {}
   }
-  const sessionId = event.session_id ?? getState().currentSessionId;
-  if (!event.replay && display.refresh === TOOL_DISPLAY_REFRESH.terminals && sessionId !== null)
-    effects.push({ type: "refresh_terminals", sessionId });
   if (!event.replay && event.is_error !== true && display.app !== undefined) {
     const owner = getState().activityItemIndex.get(event.tool_call_id);
     const args =
@@ -197,6 +223,11 @@ export function applyAcceptedServerEvent(
   ) {
     applyActivityEvent(event);
     return noEffects;
+  }
+  if (event.type === "TOOL_CALL_PROGRESS") {
+    const data = toolDataOf(event.data);
+    const sessionId = event.session_id ?? s.currentSessionId;
+    return refreshEffectsFor(nestedToolNames(data), event.replay, sessionId);
   }
   if (event.type === "TOOL_CALL_RESULT") {
     applyActivityEvent(event);

@@ -15,14 +15,12 @@ import { MotionMark } from "@/components/ui/MotionMark";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
 import { useRetainedPeek } from "@/components/workspace/useRetainedPeek";
-import { activityItemStatus } from "@/domain/activity/agent";
 import { operationLabel } from "@/domain/activity/operationLabel";
 import { isActiveAgentStatus } from "@/domain/run/agentStatus";
 import { peekChanges } from "@/domain/work/peekChanges";
 import {
   WORK_PEEK_SHOWN,
   foldTail,
-  hasStoredResult,
   helperRefreshKey,
   peekHelpers,
   stepState
@@ -34,7 +32,6 @@ import { LOAD_PHASE } from "@/lib/data/loadView";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
 import {
-  ACTIVITY_ITEM_STATUS,
   BACKGROUND_AGENT_STATUS,
   type ActivityItem,
   type BackgroundAgent
@@ -53,7 +50,7 @@ import {
   selectTurnSteps
 } from "@/stores/work-peek";
 import { useWorkingStripText } from "@/stores/working-strip-text";
-import { ChangeRows, FullResult, type ResultAddress } from "./WorkPeekParts";
+import { ChangeRows, StepDetailBody, type ResultAddress } from "./WorkPeekParts";
 
 type View =
   | { readonly kind: "first" }
@@ -165,7 +162,7 @@ function PeekTurn({
     let origin: ResultAddress | null = { sessionId, turnId: stepTurnId ?? turnId };
     if (from !== null)
       origin = helper.turnId === null ? null : { sessionId: from, turnId: helper.turnId };
-    body = <StepBody key={found.id} item={found} origin={origin} />;
+    body = <StepDetailBody key={found.id} item={found} origin={origin} />;
   } else if (shown.kind === "helper") {
     const from = shown.child;
     head = (
@@ -328,64 +325,6 @@ function HelperBody({
       onOpen={onOpen}
       onOpenEarlier={steps.hasEarlier ? steps.loadEarlier : undefined}
     />
-  );
-}
-
-function StepBody({
-  item,
-  origin
-}: {
-  readonly item: ActivityItem;
-  readonly origin: ResultAddress | null;
-}) {
-  const { verb, subject, iconKey } = operationLabel(item);
-  const preview = item.preview !== null && item.preview !== "" ? item.preview : undefined;
-  const sources = item.sourceRefs.filter(
-    (source, _index, all) => !(all.length === 1 && source.title === preview)
-  );
-  const address = item.historyAddress ?? origin;
-  const held =
-    item.compact !== true &&
-    item.result !== null &&
-    item.result !== "" &&
-    item.result !== item.preview;
-  const finished = activityItemStatus(item) !== ACTIVITY_ITEM_STATUS.ongoing;
-  return (
-    <SectionGroup>
-      <Card kind="text">
-        <p>
-          {verb}
-          {subject !== null && (
-            <>
-              {" "}
-              <span className="text-muted" data-subject={subject.kind}>
-                <bdi>{subject.value}</bdi>
-              </span>
-            </>
-          )}
-        </p>
-        {preview !== undefined && <p className="text-muted">{preview}</p>}
-      </Card>
-      {sources.length > 0 && (
-        <Card kind="rows">
-          {sources.map((source, index) => (
-            <ListRow
-              key={`${source.title}:${index}`}
-              lead={<StepGlyph iconKey={iconKey} errored={false} />}
-              label={source.title}
-            />
-          ))}
-        </Card>
-      )}
-      {finished && hasStoredResult(item) && (held || address !== null) && (
-        <FullResult
-          key={item.id}
-          text={held ? (item.result ?? undefined) : undefined}
-          address={address}
-          toolCallId={item.toolCallId ?? item.id}
-        />
-      )}
-    </SectionGroup>
   );
 }
 

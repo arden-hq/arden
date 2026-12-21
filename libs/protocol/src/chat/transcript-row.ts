@@ -202,17 +202,39 @@ export const TranscriptNavigationRequestSchema = Schema.Struct({
 export type TranscriptNavigationRequest = typeof TranscriptNavigationRequestSchema.Type
 
 const TraceStatusSchema = ScriptAgentStatusSchema
+const TraceToolStatusSchema = Schema.Literals([
+  "running",
+  "waiting",
+  "completed",
+  "failed"
+] as const)
 
 export const TranscriptCodeModeTraceToolSchema = Schema.Struct({
   toolCallId: Schema.String,
   name: Schema.String,
-  status: TraceStatusSchema,
+  status: TraceToolStatusSchema,
   changesState: Schema.Boolean,
   args: Schema.Record(Schema.String, Schema.Unknown),
   preview: NullableString,
   changeEvidence: nullable(ChangeEvidenceSchema)
 })
 export type TranscriptCodeModeTraceTool = typeof TranscriptCodeModeTraceToolSchema.Type
+
+export const TranscriptCodeModeDeliverableSchema = Schema.Struct({
+  ref: Schema.String,
+  title: Schema.String,
+  preview: Schema.String,
+  bytes: Schema.Number,
+  lines: Schema.Number
+})
+export type TranscriptCodeModeDeliverable = typeof TranscriptCodeModeDeliverableSchema.Type
+
+export const TranscriptCodeModeSubcallsSchema = Schema.Struct({
+  active: Schema.Number,
+  completed: Schema.Number,
+  failed: Schema.Number
+})
+export type TranscriptCodeModeSubcalls = typeof TranscriptCodeModeSubcallsSchema.Type
 
 export const TranscriptCodeModeTraceAgentSchema = Schema.Struct({
   key: NullableString,
@@ -245,7 +267,10 @@ export const TranscriptCodeModeTraceSchema = Schema.Struct({
   phases: Schema.Array(Schema.String),
   tools: Schema.Array(TranscriptCodeModeTraceToolSchema),
   agents: Schema.Array(TranscriptCodeModeTraceAgentSchema),
-  detached: nullable(TranscriptDetachedScriptSchema)
+  detached: nullable(TranscriptDetachedScriptSchema),
+  deliverables: Schema.Array(TranscriptCodeModeDeliverableSchema),
+  subcalls: nullable(TranscriptCodeModeSubcallsSchema),
+  replReset: NullableString
 })
 export type TranscriptCodeModeTrace = typeof TranscriptCodeModeTraceSchema.Type
 

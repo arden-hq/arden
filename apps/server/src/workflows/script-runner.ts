@@ -134,6 +134,9 @@ export const detachedScriptData = (input: {
   phases: [...input.progress.phases],
   agents: input.progress.agents.map((agent) => ({ ...agent })),
   tools: input.progress.tools.map((tool) => ({ ...tool })),
+  deliverables: (input.progress.deliverables ?? []).map((deliverable) => ({ ...deliverable })),
+  ...(input.progress.subcalls === undefined ? {} : { subcalls: { ...input.progress.subcalls } }),
+  ...(input.progress.repl_reset === undefined ? {} : { repl_reset: input.progress.repl_reset }),
   logs: [...input.progress.logs],
   detached: {
     workflow_ref: input.workflowRef,
@@ -314,7 +317,12 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
             ? next.settlement
             : await runAttempt(record, binding, next.adopted, controller.signal, {
                 onProgress: (current) => {
-                  progress = { ...current, logs: progress.logs }
+                  const replReset = current.repl_reset ?? progress.repl_reset
+                  progress = {
+                    ...current,
+                    ...(replReset === undefined ? {} : { repl_reset: replReset }),
+                    logs: progress.logs
+                  }
                   const done = current.agents.filter(
                     (agent) => agent.status === SCRIPT_PROGRESS_STATUS.completed
                   )
@@ -326,6 +334,9 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
                   )
                 },
                 onOutcome: (outcome: ScriptOutcome) => {
+                  const deliverables = outcome.deliverables ?? progress.deliverables
+                  const subcalls = outcome.subcalls ?? progress.subcalls
+                  const replReset = outcome.repl_reset ?? progress.repl_reset
                   progress = {
                     phase_entries: progress.phase_entries ?? [],
                     phases: outcome.phases.length ? [...outcome.phases] : progress.phases,
@@ -335,6 +346,9 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
                         : progress.agents,
                     tools: progress.tools,
                     decisions: progress.decisions,
+                    ...(deliverables === undefined ? {} : { deliverables: [...deliverables] }),
+                    ...(subcalls === undefined ? {} : { subcalls: { ...subcalls } }),
+                    ...(replReset === undefined ? {} : { repl_reset: replReset }),
                     logs: [...outcome.logs]
                   }
                 },
