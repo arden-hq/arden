@@ -433,6 +433,8 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
             signal
           }).catch(() => null)
         : null
+    const rootRunId = rootRunIdOf(binding.run)
+    const isRootRun = binding.run.runId === rootRunId
     return executeScriptAttempt({
       origin: origin(record),
       attempt: record.attempt,
@@ -445,7 +447,12 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
       sessionId: record.originSessionId,
       scratch: sessionScratch,
       repls,
-      rootBudget: budgets.forRoot(rootRunIdOf(binding.run)),
+      rootBudget: budgets.forRoot(
+        rootRunId,
+        isRootRun && definition?.maxAgents !== undefined
+          ? { maxAgents: definition.maxAgents }
+          : undefined
+      ),
       durable:
         durability === undefined
           ? undefined

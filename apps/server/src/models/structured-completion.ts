@@ -1,6 +1,7 @@
 import {
   createTool,
   createToolset,
+  FinishReason,
   makeAgent,
   MODEL_STREAM_ITEM_TAG,
   resolveModelCapabilities,
@@ -155,6 +156,8 @@ const completedText = (message: CompletionResponse["message"]): string => {
   return message.content ?? ""
 }
 
+class TruncatedCompletionError extends Error {}
+
 const streamOnce = async (
   resolved: ResolvedAssignment,
   options: {
@@ -209,6 +212,10 @@ const streamOnce = async (
   }
   if (completed === undefined)
     throw new Error("The model stream ended without a completed response")
+  if (completed.finish_reason === FinishReason.LENGTH)
+    throw new TruncatedCompletionError(
+      `The ${resolved.label} model reached its output token limit before finishing`
+    )
   return completedText(completed.message)
 }
 
@@ -369,10 +376,17 @@ export class StructuredCompletion extends Context.Service<
                   input.onResponse?.(response)
                 }
               }),
-            catch: (cause) =>
-              cause instanceof UnsupportedStructuredOutputError
-                ? completionError("unavailable", unavailableMessage(cause.model), cause)
-                : completionError("provider", `The ${resolved.label} model request failed`, cause)
+            catch: (cause) => {
+              if (cause instanceof UnsupportedStructuredOutputError)
+                return completionError("unavailable", unavailableMessage(cause.model), cause)
+              if (cause instanceof TruncatedCompletionError)
+                return completionError("invalid_output", cause.message, cause)
+              return completionError(
+                "provider",
+                `The ${resolved.label} model request failed`,
+                cause
+              )
+            }
           }).pipe(
             Effect.flatMap((text) =>
               decode(text.trim(), { onExcessProperty: "error" }).pipe(
@@ -408,7 +422,9 @@ export class StructuredCompletion extends Context.Service<
                 onResponse
               }),
             catch: (cause) =>
-              completionError("provider", `The ${resolved.label} model request failed`, cause)
+              cause instanceof TruncatedCompletionError
+                ? completionError("invalid_output", cause.message, cause)
+                : completionError("provider", `The ${resolved.label} model request failed`, cause)
           })
         )
         const text = raw.trim()

@@ -488,7 +488,7 @@ export const makeScriptJournal = ({
           ...(code === undefined ? {} : { code }),
           ...(script === undefined ? {} : { script }),
           args: args ?? {},
-          maxAgents: max_agents ?? 100,
+          ...(max_agents === undefined ? {} : { maxAgents: max_agents }),
           ...(Number.isFinite(parsedStartedAt) ? { startedAtMs: parsedStartedAt } : {})
         }
       },

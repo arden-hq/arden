@@ -54,7 +54,7 @@ export interface ScriptDefinition {
   readonly code?: string
   readonly script?: string
   readonly args: Readonly<Record<string, Schema.Json>>
-  readonly maxAgents: number
+  readonly maxAgents?: number
   readonly startedAtMs?: number
 }
 

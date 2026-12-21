@@ -490,9 +490,14 @@ export const executeCodeMode = async (
   const durability = services.durability
   const clock = services.clock ?? systemClock
   const canUseDurable = capabilities.allowDurableWait && durability !== undefined
+  const rootRunId = rootRunIdOf(ctx.run)
+  const isRootRun = ctx.run.runId === rootRunId
   const rootBudget =
     typeof services.runner.budgets?.forRoot === "function"
-      ? services.runner.budgets.forRoot(rootRunIdOf(ctx.run))
+      ? services.runner.budgets.forRoot(
+          rootRunId,
+          isRootRun && input.max_agents !== undefined ? { maxAgents } : undefined
+        )
       : undefined
   const leaveBudget = rootBudget?.enter()
   let built: Awaited<ReturnType<typeof buildScriptExecution>>

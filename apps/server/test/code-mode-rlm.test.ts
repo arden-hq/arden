@@ -476,6 +476,69 @@ describe("Code Mode RLM primitives", () => {
         })
       ).rejects.toBeInstanceOf(PauseRequested)
       expect(progressSnapshots.at(-1)).toEqual([{ name: "can_write", status: "waiting" }])
+
+      const isolated = await runScript(
+        `
+        const items = [{ prompt: "good", over: "beta" }, {}, {}]
+        Object.defineProperty(items, 1, { get() { throw new Error("boom getter") } })
+        Object.defineProperty(items, 2, {
+          get() {
+            const bad = {}
+            Object.defineProperty(bad, "message", { get() { throw new Error("hostile message") } })
+            throw bad
+          }
+        })
+        return await llmBatch(items)
+      `,
+        { host: { ...host, llm: async () => "ok" } }
+      )
+      expect(isolated.value).toEqual([
+        { status: "succeeded", value: "ok" },
+        { status: "failed", error: { message: "boom getter" } },
+        { status: "failed", error: { message: "script threw an unprintable error" } }
+      ])
+
+      const budgets = createRootRunBudgetStore()
+      const smallRoot = budgets.forRoot("root-small", { maxAgents: 5 })
+      const childView = budgets.forRoot("root-small")
+      expect(childView).toBe(smallRoot)
+      for (let i = 0; i < 5; i += 1) childView.launches.reserve()
+      expect(() => childView.launches.reserve()).toThrow(/5 launches/)
+
+      const firstRoot = budgets.forRoot("root-big")
+      const raised = budgets.forRoot("root-big", { maxAgents: 120 })
+      expect(raised).toBe(firstRoot)
+      for (let i = 0; i < 120; i += 1) raised.launches.reserve()
+      expect(() => raised.launches.reserve()).toThrow(/120 launches/)
+
+      const delegatedBudgets = createRootRunBudgetStore()
+      const rootCap = delegatedBudgets.forRoot("root-run", { maxAgents: 2 })
+      const childRun = serverRunContext({
+        runId: "child-run",
+        authority: {
+          ...serverRunContext().authority,
+          delegation: {
+            parentRunId: "root-run",
+            chain: ["root-run", "child-run"]
+          }
+        }
+      })
+      const { executeCodeMode } = await import("../src/tools/code-mode.js")
+      const childRes = await executeCodeMode(
+        { code: "return budget.total", max_agents: 500 },
+        { run: childRun, toolCallId: "child-cm", signal: new AbortController().signal },
+        {
+          sessions: partialService("SessionQueries", {
+            loadHistoryHeader: () => Effect.succeed(null)
+          }),
+          store: partialService("ScriptStore", {}),
+          runner: partialService("ScriptRunner", { budgets: delegatedBudgets })
+        }
+      )
+      expect(childRes.data["value"]).toBe(500)
+      rootCap.launches.reserve()
+      rootCap.launches.reserve()
+      expect(() => rootCap.launches.reserve()).toThrow(/2 launches/)
     })
   })
 })
