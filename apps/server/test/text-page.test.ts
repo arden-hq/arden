@@ -1,7 +1,9 @@
 import { expect, it } from "vitest"
 
-import { readTextPage, readToolText } from "../src/tools/text-page.js"
-import { selectText } from "../src/tools/text-select.js"
+import { CODE_MODE_INLINE_MAX_BYTES } from "../src/tools/code-mode-result.js"
+import { presentToolText, readTextPage, readToolText } from "../src/tools/text-page.js"
+import { selectText, type SourcePassage } from "../src/tools/text-select.js"
+import { serverRunContext } from "./kit.js"
 
 const first = { offset: 1, limit: 1, grep_context: 0 }
 
@@ -169,3 +171,79 @@ it.each(["numbered", "plain"] as const)(
     expect(() => readTextPage(text, { ...first, column: 2 })).toThrow(/column/)
   }
 )
+
+it.each([
+  ["270k tabs", "\t".repeat(270_000)],
+  [
+    "front-loaded control chars",
+    `${"\u0001".repeat(80)}\n`.repeat(1_200) + `${"a".repeat(200)}\n`.repeat(1_500)
+  ]
+])(
+  "bounds serialized Code Mode script fields under 512 KiB for %s and reassembles cleanly",
+  (_label, text) => {
+    let offset = 1
+    let column: number | undefined
+    let combined = ""
+    for (let step = 0; step < 6; step++) {
+      const toolText = readToolText(text, {
+        offset,
+        ...(column === undefined ? {} : { column }),
+        grep_context: 0
+      })
+      const fields = toolText.fields()
+      expect(Buffer.byteLength(JSON.stringify(fields), "utf8")).toBeLessThanOrEqual(
+        CODE_MODE_INLINE_MAX_BYTES
+      )
+      const chunk = fields["text"]
+      expect(typeof chunk).toBe("string")
+      combined += String(chunk)
+      if (fields["has_more"] === false) {
+        expect(fields["next"]).toBeNull()
+        break
+      }
+      const next = fields["next"] as { readonly offset: number; readonly column: number }
+      expect(next.offset > offset || (next.offset === offset && next.column > (column ?? 1))).toBe(
+        true
+      )
+      offset = next.offset
+      column = next.column
+    }
+    expect(combined).toBe(text)
+  }
+)
+
+it("offers full Code Mode passages to research capture while keeping direct captures at 32 KiB", () => {
+  const source = `${"line-content-".repeat(8)}\n`.repeat(1_200)
+  const offered: Array<ReadonlyArray<SourcePassage>> = []
+  const directRun = serverRunContext({
+    offerSource: (_id, passages) => offered.push(passages)
+  })
+  presentToolText(
+    { run: directRun, toolCallId: "direct-1" },
+    readToolText(source, { offset: 1, grep_context: 0 })
+  )
+  const codeRun = serverRunContext({
+    codeMode: {
+      readOnly: true,
+      changesState: () => false,
+      concurrencyGroup: () => null,
+      scriptFields: () => true,
+      call: () => Promise.reject(new Error("unused"))
+    },
+    offerSource: (_id, passages) => offered.push(passages)
+  })
+  presentToolText(
+    { run: codeRun, toolCallId: "code-1" },
+    readToolText(source, { offset: 1, grep_context: 0 })
+  )
+  expect(offered[0]?.[0]?.text.length).toBeLessThan(35_000)
+  expect(offered[1]?.[0]?.text).toBe(source)
+})
+
+it("falls back to text-only fields when deeply nested JSON cannot be stringified", () => {
+  const deep = `${"[".repeat(10_000)}0${"]".repeat(10_000)}`
+  const fields = readToolText(deep, { offset: 1, grep_context: 0 }).fields()
+  expect(fields["text"]).toBe(deep)
+  expect(fields["json"]).toBeUndefined()
+  expect(fields["has_more"]).toBe(false)
+})

@@ -288,7 +288,7 @@ const makeExecCommandTool = (
   return defineServerTool({
     name: COMMAND_TOOL,
     summary: "Runs a command in a terminal on your Mac.",
-    discovery: { group: "shell" },
+    discovery: { group: "shell", core: true },
     description: commandDescription,
     parameters: Schema.toStandardSchemaV1(CommandInputSchema, {
       parseOptions: { onExcessProperty: "error" }
@@ -516,7 +516,7 @@ const makeExecCommandTool = (
         return {
           result: [
             `Process is still running (session_id ${terminalId}). You will be notified automatically when it exits.`,
-            `Use arden.shell.write_stdin with session_id ${terminalId} only to type input or send "\\u0003" (Ctrl-C), or await waitForEvent({ topic: "${PROCESS_EXITED_TOPIC}", match: { terminal_id: ${terminalId} } }) in code_mode.`,
+            `Use arden.shell.stdin with session_id ${terminalId} only to type input or send "\\u0003" (Ctrl-C), or await waitForEvent({ topic: "${PROCESS_EXITED_TOPIC}", match: { terminal_id: ${terminalId} } }) in code_mode.`,
             ...(outcome.output.length === 0 ? [] : ["Output so far:", outcome.output])
           ].join("\n"),
           preview: "Still running",
@@ -552,9 +552,9 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
   return defineServerTool({
     name: "write_stdin",
     summary: "Types into a command that is already running.",
-    discovery: { group: "shell" },
+    discovery: { group: "shell", core: true },
     description: [
-      "Type into or stop a command that exec_command left running, by its session ID.",
+      "Type into or stop a command that arden.shell.run left running, by its session ID.",
       "Returns the output since your last read and whether the process is still running.",
       'Send "\\u0003" to stop it with Ctrl-C. Typing needs the command to have been started with tty=true.',
       "Do not call it to wait or check for output: you are told automatically when the command exits.",
@@ -562,7 +562,7 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
     ].join(" "),
     parameters: params({
       session_id: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)).annotate({
-        description: "The session ID exec_command returned for a command that was still running."
+        description: "The session ID arden.shell.run returned for a command that was still running."
       }),
       chars: strField(
         'Characters to type, such as "y\\n" (1-8,000 characters). "\\u0003" sends Ctrl-C.',

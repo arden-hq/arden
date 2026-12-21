@@ -7,6 +7,7 @@ export interface RenderJsonSchemaToTsOptions {
 
 export type ToolSignatureInput = Pick<ToolDeclaration, "name" | "parameters"> & {
   readonly outputSchema?: unknown
+  readonly includeReturn?: boolean
 }
 
 type Precedence = "atom" | "intersection" | "union"
@@ -403,11 +404,13 @@ export const renderToolSignature = (
   options: RenderJsonSchemaToTsOptions = {}
 ): string => {
   const paramsTs = renderJsonSchemaToTs(tool.parameters, options)
-  const returnTs =
-    tool.outputSchema === undefined ? "unknown" : renderJsonSchemaToTs(tool.outputSchema, options)
+  const suffix =
+    tool.includeReturn === false
+      ? ""
+      : `: Promise<${tool.outputSchema === undefined ? "unknown" : renderJsonSchemaToTs(tool.outputSchema, options)}>`
   if (paramsTs === "{}") {
-    return `${tool.name}(): Promise<${returnTs}>`
+    return `${tool.name}()${suffix}`
   }
   const optional = hasNoRequiredParameters(tool.parameters) ? "?" : ""
-  return `${tool.name}(args${optional}: ${paramsTs}): Promise<${returnTs}>`
+  return `${tool.name}(args${optional}: ${paramsTs})${suffix}`
 }

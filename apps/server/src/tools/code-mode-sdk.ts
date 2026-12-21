@@ -1,4 +1,4 @@
-import { mayEndTurn } from "@arden-hq/loop"
+import { mayEndTurn, renderToolSignature } from "@arden-hq/loop"
 import { readsOnly } from "../execution/impact.js"
 import { parseMcpSource } from "../mcp/naming.js"
 import { DIRECT_TOOL, discoveryOf, type ServerTool } from "./define.js"
@@ -77,6 +77,12 @@ const NAME_PREFIXES: Readonly<Record<BuiltinNamespace, ReadonlyArray<string>>> =
 
 const MCP_NAMESPACE = "mcp"
 
+const SDK_FN_OVERRIDES: Readonly<Record<string, string>> = {
+  exec_command: "run",
+  write_stdin: "stdin",
+  file_search_text: "search"
+}
+
 export interface SdkPath {
   readonly namespace: string
   readonly server: string | undefined
@@ -91,6 +97,7 @@ export interface SdkIndex {
 
 export interface CodeModeSdk {
   readonly pathOf: (name: string) => SdkPath | undefined
+  readonly resolve: (requested: string) => string | undefined
   readonly index: (names: Iterable<string>) => SdkIndex
 }
 
@@ -107,17 +114,26 @@ export const codeModeRefusal = (
   return undefined
 }
 
-export const sdkCall = (path: SdkPath): string =>
+const sdkShortCall = (path: SdkPath): string =>
   path.server === undefined
-    ? `arden.${path.namespace}.${path.fn}`
-    : `arden.${path.namespace}.${path.server}.${path.fn}`
+    ? `${path.namespace}.${path.fn}`
+    : `${path.namespace}.${path.server}.${path.fn}`
+
+export const sdkCall = (path: SdkPath): string => `arden.${sdkShortCall(path)}`
 
 export const sdkNamespace = (path: SdkPath): string =>
   path.server === undefined ? path.namespace : `${path.namespace}.${path.server}`
 
+export const coreSdkSignature = (
+  callName: string,
+  parameters: Readonly<Record<string, unknown>>
+): string => renderToolSignature({ name: callName, parameters, includeReturn: false })
+
 export const makeCodeModeSdk = (tools: ReadonlyArray<ServerTool>): CodeModeSdk => {
   const claims = new Map<string, Array<{ readonly name: string; readonly path: SdkPath }>>()
+  const allNames = new Set<string>()
   for (const tool of tools) {
+    allNames.add(tool.definition.name)
     const path = pathOf(tool)
     if (path === undefined) continue
     const key = sdkCall(path)
@@ -128,8 +144,19 @@ export const makeCodeModeSdk = (tools: ReadonlyArray<ServerTool>): CodeModeSdk =
       claim === undefined || others.length > 0 ? [] : [[claim.name, claim.path] as const]
     )
   )
+  const byCall = new Map<string, string>()
+  for (const [name, path] of paths) {
+    byCall.set(sdkCall(path), name)
+    byCall.set(sdkShortCall(path), name)
+  }
   return {
     pathOf: (name) => paths.get(name),
+    resolve: (requested) => {
+      const trimmed = requested.trim()
+      if (trimmed.length === 0) return undefined
+      if (allNames.has(trimmed)) return trimmed
+      return byCall.get(trimmed)
+    },
     index: (names) => {
       const index: Record<string, Record<string, string | Record<string, string>>> = {}
       for (const name of [...names].sort()) {
@@ -205,9 +232,10 @@ const pathOf = (tool: ServerTool): SdkPath | undefined => {
   if (!isToolGroup(discovery.group))
     return { namespace: identifier(discovery.group), server: undefined, fn: identifier(name) }
   const namespace = NAMESPACE_OF_GROUP[discovery.group]
+  const override = SDK_FN_OVERRIDES[name]
   return {
     namespace,
     server: undefined,
-    fn: identifier(stripPrefix(name, NAME_PREFIXES[namespace]))
+    fn: identifier(override ?? stripPrefix(name, NAME_PREFIXES[namespace]))
   }
 }

@@ -28,6 +28,7 @@ import {
   type ScriptFields
 } from "../workflows/runtime/contract.js"
 import {
+  CODE_MODE_INLINE_MAX_BYTES,
   SCRIPT_RETURNS,
   outputShapeOf,
   type ScriptToolDescription,
@@ -68,13 +69,45 @@ const refusalMessage = (tool: ServerTool, refusal: CodeModeRefusal): string => {
   }
 }
 
-const unknownToolMessage = (requested: string, callable: ReadonlyArray<string>): string =>
-  callable.length > 0 && callable.length <= 20
-    ? `Unknown tool ${requested}. Available: ${callable.join(", ")}.`
+const unknownToolMessage = (
+  requested: string,
+  callable: ReadonlyArray<{ readonly call: string; readonly namespace: string }>
+): string => {
+  const trimmed = requested.trim().replace(/^arden\./u, "")
+  const dot = trimmed.lastIndexOf(".")
+  if (dot > 0) {
+    const ns = trimmed.slice(0, dot).toLowerCase()
+    const inNs = callable
+      .filter((entry) => {
+        const label = entry.namespace.toLowerCase()
+        return label === ns || label.startsWith(`${ns}.`)
+      })
+      .map((entry) => entry.call)
+      .sort((a, b) => a.localeCompare(b))
+    if (inNs.length > 0 && inNs.length <= 20) {
+      return `Unknown tool ${requested}. Available in arden.${ns}: ${inNs.join(", ")}.`
+    }
+  }
+  const calls = callable.map((entry) => entry.call).sort((a, b) => a.localeCompare(b))
+  return calls.length > 0 && calls.length <= 20
+    ? `Unknown tool ${requested}. Available: ${calls.join(", ")}.`
     : `Unknown tool ${requested}.`
+}
 
 const DIRECT_NAMESPACE = "direct"
-const CODE_MODE_INLINE_MAX_BYTES = 512 * 1024
+const SELECT_PREFIX = "select:"
+
+const mergeScriptData = (
+  base: ToolResult["data"],
+  fields: ScriptFields | undefined
+): Record<string, Schema.Json> | null => {
+  if (base == null && fields === undefined) return null
+  const merged: Record<string, Schema.Json> = { ...base, ...fields }
+  if (fields !== undefined && fields["has_more"] === false && fields["next"] === null) {
+    delete merged["next"]
+  }
+  return merged
+}
 
 interface PendingCall {
   result: ToolResult | undefined
@@ -141,7 +174,10 @@ export const makeCodeModeHost = (options: {
     }
     return options.projectEntry === undefined ? base : await options.projectEntry(base)
   }
-  const find = (requested: string): ServerTool | undefined => byName.get(requested.trim())
+  const find = (requested: string): ServerTool | undefined => {
+    const resolved = sdk.resolve(requested)
+    return resolved === undefined ? undefined : byName.get(resolved)
+  }
   return {
     readOnly: options.readOnly === true,
     captureResult: (request, result) => {
@@ -150,7 +186,9 @@ export const makeCodeModeHost = (options: {
     },
     scriptFields: (toolCallId, fields) => {
       const call = pending.get(toolCallId)
-      if (call !== undefined) call.offered = fields
+      if (call === undefined) return false
+      call.offered = fields
+      return true
     },
     changesState: (name) => {
       const tool = find(name)
@@ -168,11 +206,12 @@ export const makeCodeModeHost = (options: {
         options.scope.has(SPAWN_AGENT_TOOL) && !denied?.has(SPAWN_AGENT_TOOL)
           ? (options.agentModes?.(tool) ?? [])
           : []
+      const call = callOf(tool.definition.name)
       return {
         name: tool.definition.name,
-        call: callOf(tool.definition.name),
+        call,
         agent_modes: agentModes,
-        signature: scriptSignature(tool.definition.name, entry.parameters, outputSchema),
+        signature: scriptSignature(call, entry.parameters, outputSchema),
         description: entry.description,
         input_schema: entry.parameters as Schema.Json,
         ...(outputShape === undefined ? {} : { output_shape: outputShape }),
@@ -188,14 +227,16 @@ export const makeCodeModeHost = (options: {
           available.map(async (tool) => {
             const entry = await entryFor(tool)
             const name = tool.definition.name
+            const call = callOf(name)
             return [
               name,
               {
                 tool,
                 entry,
+                call,
                 catalog: {
                   name,
-                  description: entry.description,
+                  description: `${call.replace(/^arden\./u, "")}\n${entry.description}`,
                   parameters: entry.parameters,
                   group: namespaceOf(name)
                 }
@@ -204,11 +245,26 @@ export const makeCodeModeHost = (options: {
           })
         )
       )
-      const matched = searchToolCatalog(
+      const trimmed = query.trim()
+      const exactResolved = sdk.resolve(trimmed)
+      const normalizedQuery = trimmed.toLowerCase().startsWith(SELECT_PREFIX)
+        ? `${SELECT_PREFIX}${trimmed
+            .slice(SELECT_PREFIX.length)
+            .split(",")
+            .map((token) => {
+              const part = token.trim()
+              return part.length === 0 ? "" : (sdk.resolve(part) ?? part)
+            })
+            .filter(Boolean)
+            .join(",")}`
+        : trimmed.replace(/\barden\./gu, "")
+      const searched = searchToolCatalog(
         [...records.values()].map((record) => record.catalog),
-        query,
+        normalizedQuery,
         limit
       )
+      const matched =
+        exactResolved !== undefined && records.has(exactResolved) ? [exactResolved] : searched
       return matched.flatMap((name) => {
         const record = records.get(name)
         if (record === undefined) return []
@@ -217,8 +273,8 @@ export const makeCodeModeHost = (options: {
         return [
           {
             name,
-            call: callOf(name),
-            signature: scriptSignature(name, record.entry.parameters, outputSchema),
+            call: record.call,
+            signature: scriptSignature(record.call, record.entry.parameters, outputSchema),
             summary: toolSummary(record.tool, record.entry.description),
             changes_state: record.tool.meta.changes_state,
             ...(outputShape === undefined ? {} : { output_shape: outputShape })
@@ -238,14 +294,14 @@ export const makeCodeModeHost = (options: {
         const grouped = new Map<string, string[]>()
         for (const tool of available) {
           const label = namespaceOf(tool.definition.name)
-          grouped.set(label, [...(grouped.get(label) ?? []), tool.definition.name])
+          grouped.set(label, [...(grouped.get(label) ?? []), callOf(tool.definition.name)])
         }
         return [...grouped.entries()]
           .sort(([a], [b]) => a.localeCompare(b))
-          .map(([label, names]) => ({
+          .map(([label, calls]) => ({
             namespace: label,
-            count: names.length,
-            tools: [...names].sort((a, b) => a.localeCompare(b))
+            count: calls.length,
+            tools: [...calls].sort((a, b) => a.localeCompare(b))
           }))
       }
       return Promise.all(
@@ -254,14 +310,15 @@ export const makeCodeModeHost = (options: {
             const label = namespaceOf(tool.definition.name).toLowerCase()
             return label === requested || label.startsWith(`${requested}.`)
           })
-          .sort((a, b) => a.definition.name.localeCompare(b.definition.name))
+          .sort((a, b) => callOf(a.definition.name).localeCompare(callOf(b.definition.name)))
           .map(async (tool) => {
             const entry = await entryFor(tool)
             const outputSchema = outputSchemaOf(tool)
+            const call = callOf(tool.definition.name)
             return {
               name: tool.definition.name,
-              call: callOf(tool.definition.name),
-              signature: scriptSignature(tool.definition.name, entry.parameters, outputSchema),
+              call,
+              signature: scriptSignature(call, entry.parameters, outputSchema),
               summary: toolSummary(tool, entry.description),
               changes_state: tool.meta.changes_state
             }
@@ -284,7 +341,10 @@ export const makeCodeModeHost = (options: {
         throw toolRefusal(
           unknownToolMessage(
             request.name,
-            available.map((candidate) => candidate.definition.name)
+            available.map((candidate) => ({
+              call: callOf(candidate.definition.name),
+              namespace: namespaceOf(candidate.definition.name)
+            }))
           ),
           "Unknown tool"
         )
@@ -332,12 +392,12 @@ export const makeCodeModeHost = (options: {
                   doneDescriptor !== null && doneDescriptor.bytes > CODE_MODE_INLINE_MAX_BYTES
                 if (!doneOversized) {
                   const candidate = captured.offered?.()
-                  if (
-                    candidate !== undefined &&
-                    Buffer.byteLength(JSON.stringify(candidate), "utf8") <=
+                  if (candidate !== undefined) {
+                    captured.fields =
+                      Buffer.byteLength(JSON.stringify(candidate), "utf8") <=
                       CODE_MODE_INLINE_MAX_BYTES
-                  ) {
-                    captured.fields = candidate
+                        ? candidate
+                        : { fields_truncated: true }
                   }
                 }
                 const checkpoint =
@@ -350,13 +410,17 @@ export const makeCodeModeHost = (options: {
                         fields: captured.fields,
                         previousRef: before
                       })
+                const mergedData =
+                  captured.fields === undefined
+                    ? undefined
+                    : mergeScriptData(done.data, captured.fields)
                 const scriptFieldKeys =
-                  captured.fields === undefined ? [] : Object.keys(captured.fields)
+                  captured.fields === undefined || mergedData == null
+                    ? []
+                    : Object.keys(captured.fields).filter((key) => Object.hasOwn(mergedData, key))
                 return {
                   ...done,
-                  ...(captured.fields === undefined
-                    ? {}
-                    : { data: { ...done.data, ...captured.fields } }),
+                  ...(mergedData == null ? {} : { data: mergedData }),
                   ...(checkpoint === undefined && scriptFieldKeys.length === 0
                     ? {}
                     : {
@@ -422,10 +486,7 @@ export const makeCodeModeHost = (options: {
       return {
         content: structured.content,
         preview: result.preview,
-        data:
-          structured.data == null && fields === undefined
-            ? null
-            : { ...structured.data, ...fields },
+        data: mergeScriptData(structured.data, fields),
         ...(outputRef === undefined ? {} : { output_ref: outputRef })
       }
     }

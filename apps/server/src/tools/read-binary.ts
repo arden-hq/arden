@@ -132,7 +132,7 @@ export const pdfRefusal = (
     `${name} is a PDF of ${countOf(outcome.pages, "page")} with no text layer (it is probably scanned), so it has no text to read.`,
     ...(canRenderPages
       ? [
-          "To see it, render its pages to PNG files with arden.shell.exec_command and read those images with arden.files.read."
+          "To see it, render its pages to PNG files with arden.shell.run and read those images with arden.files.read."
         ]
       : [])
   ].join(" ")

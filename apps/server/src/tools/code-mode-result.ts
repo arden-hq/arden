@@ -3,6 +3,8 @@ import { isRecord } from "@arden-hq/std/json"
 import { Option, Schema } from "effect"
 import type { ScriptFields } from "../workflows/runtime/contract.js"
 
+export const CODE_MODE_INLINE_MAX_BYTES = 512 * 1024
+
 export const bodyFields = (
   text: string,
   { declaredJson = false }: { readonly declaredJson?: boolean } = {}
@@ -106,4 +108,4 @@ export type ScriptToolListEntry = {
 }
 
 export const SCRIPT_RETURNS =
-  "{ content: string, preview: string, data: object | null }. `content` is written for the model; do not parse it. `data` is the tool's structured result; `text` holds the selected text and `json` the parsed body when available. For grep use `rows`. Continue a page with `next` on the original source."
+  "{ content: string, preview: string, data: object | null }. `content` is written for the model; do not parse it. `data` is the tool's structured result; `text` holds the selected text and `json` the parsed body when available (`fields_truncated: true` means inline script fields exceeded 512 KiB; read `output_ref` with `blob.*` or pass a smaller page). For grep use `rows`. Continue a page with `next` on the original source."

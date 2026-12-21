@@ -668,13 +668,15 @@ export class ServerToolRegistry extends Context.Service<
             entries: async () => {
               const { hiddenLocal, hiddenHosted, tools } = await visibility.catalog()
               const entries = await guarded.entries()
-              const allowed = entries.filter(
-                (entry) => !hiddenLocal.has(entry.meta.name) && !hiddenHosted.has(entry.meta.name)
-              )
+              const projected = entries
+                .filter(
+                  (entry) => !hiddenLocal.has(entry.meta.name) && !hiddenHosted.has(entry.meta.name)
+                )
+                .map((entry) =>
+                  entry.meta.name === COMMAND_TOOL ? projectCommandEntry(entry, tools) : entry
+                )
               const bus = { sdk, readOnly: readOnlyCodeMode }
-              return reachToolEntries(allowed, { tools: byName, scope, bus }).map((entry) =>
-                entry.meta.name === COMMAND_TOOL ? projectCommandEntry(entry, tools) : entry
-              )
+              return reachToolEntries(projected, { tools: byName, scope, bus })
             }
           },
           workflowHost: scriptHost

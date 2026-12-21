@@ -26,6 +26,7 @@ import { makeCodeModeHost } from "../src/tools/code-mode-host.js"
 import { defineServerTool } from "../src/tools/define.js"
 import { localizeOutputs } from "../src/tools/registry.js"
 import { makeBrowserObservationRegistry } from "../src/tools/run-context.js"
+import { readToolText, presentToolText } from "../src/tools/text-page.js"
 import { serverRunContext } from "./kit.js"
 
 const testTool = (options: {
@@ -488,10 +489,14 @@ it("enforces discovery, invocation_only visibility, live denials, and MCP output
       (t) => t.name
     )
   ).toEqual(["file_read"])
+  expect((await host.search("arden.mail.search")).map((t) => t.name)).toEqual(["email_search"])
+  expect((await host.search("select:arden.mail.search")).map((t) => t.name)).toEqual([
+    "email_search"
+  ])
   expect(await host.list()).toEqual([
-    { namespace: "direct", count: 1, tools: ["file_read"] },
-    { namespace: "mail", count: 1, tools: ["email_search"] },
-    { namespace: "mcp.linear", count: 1, tools: ["mcp__linear__getIssue"] }
+    { namespace: "direct", count: 1, tools: ["tools.file_read"] },
+    { namespace: "mail", count: 1, tools: ["arden.mail.search"] },
+    { namespace: "mcp.linear", count: 1, tools: ["arden.mcp.linear.getIssue"] }
   ])
   expect((await host.list("arden.MAIL")).map((t) => ("name" in t ? t.name : ""))).toEqual([
     "email_search"
@@ -515,4 +520,96 @@ it("enforces discovery, invocation_only visibility, live denials, and MCP output
   denied.add("email_search")
   expect(await host.describe("email_search")).toBeUndefined()
   expect(await host.search("+gmail query")).toEqual([])
+})
+
+it("returns a 412 KiB file in one Code Mode file_read without stale next while keeping direct reads at 32 KiB", async () => {
+  const lines = Array.from({ length: 2_400 }, (_, i) =>
+    JSON.stringify({ id: i + 1, tenant: `t-${i % 12}`, payload: "x".repeat(120) })
+  )
+  const source = `${lines.join("\n")}\n`
+  expect(Buffer.byteLength(source, "utf8")).toBeGreaterThan(380_000)
+  expect(Buffer.byteLength(source, "utf8")).toBeLessThan(460_000)
+
+  const direct = readToolText(source, { offset: 1, grep_context: 0 })
+  expect(direct.data["has_more"]).toBe(true)
+  expect(direct.data["next"]).toBeDefined()
+  expect(Buffer.byteLength(direct.result, "utf8")).toBeLessThan(40_000)
+
+  const root = await mkdtemp(path.join(tmpdir(), "arden-code-mode-read-"))
+  try {
+    const outputs = makeManagedOutputWriter(path.join(root, "managed-outputs"))
+    const sessionId = "read-session"
+    const saved = new Map<string, ToolResult>()
+    const bind = () => {
+      let host!: ReturnType<typeof makeCodeModeHost>
+      const run = serverRunContext({
+        sessionId,
+        codeMode: {
+          readOnly: false,
+          changesState: () => false,
+          concurrencyGroup: () => null,
+          scriptFields: (id, fields) => host.scriptFields(id, fields),
+          call: () => Promise.reject(new Error("unused"))
+        },
+        executeTool: async (request, operation) => {
+          const cached = saved.get(request.toolCallId)
+          if (cached !== undefined) return cached
+          const result = await operation()
+          const persisted = Schema.decodeUnknownSync(PersistedToolResultSchema)(result)
+          saved.set(request.toolCallId, JSON.parse(JSON.stringify(persisted)))
+          return result
+        }
+      })
+      let bound: Toolset | undefined
+      const readTool = testTool({
+        name: "file_read",
+        discovery: { group: "files" },
+        execute: async (_input, ctx) =>
+          presentToolText(ctx, readToolText(source, { offset: 1, grep_context: 0 }))
+      })
+      host = makeCodeModeHost({
+        run,
+        tools: [readTool],
+        scope: new Set(["file_read"]),
+        toolset: () => bound,
+        hydrateResult: (result) => outputs.hydrateToolResult({ sessionId, result })
+      })
+      bound = withMiddleware(createToolset([readTool], { toJsonSchema: () => ({}) })(run), [
+        localizeOutputs({ sessionId, outputs, onResult: host.captureResult })
+      ])
+      return host
+    }
+    const req = callReq("file_read")
+    const live = (await bind().call(req)) as Readonly<Record<string, unknown>>
+    const liveData = live["data"] as Readonly<Record<string, unknown>>
+    expect(liveData["text"]).toBe(source)
+    expect(liveData["has_more"]).toBe(false)
+    expect(liveData["next"]).toBeUndefined()
+    const replayed = await bind().call(req)
+    expect(replayed).toEqual(live)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it("marks oversized scriptFields with fields_truncated instead of silently dropping them", async () => {
+  const run = serverRunContext()
+  let bound: Toolset | undefined
+  let host!: ReturnType<typeof makeCodeModeHost>
+  const huge = testTool({
+    name: "huge_fields",
+    execute: async (_input, ctx) => {
+      host.scriptFields(ctx.toolCallId, () => ({ blob: "z".repeat(600_000) }))
+      return { result: "small", preview: "small", data: { ok: true } }
+    }
+  })
+  host = makeCodeModeHost({
+    run,
+    tools: [huge],
+    scope: new Set(["huge_fields"]),
+    toolset: () => bound
+  })
+  bound = createToolset([huge], { toJsonSchema: () => ({}) })(run)
+  const out = (await host.call(callReq("huge_fields"))) as Readonly<Record<string, unknown>>
+  expect(out["data"]).toEqual({ ok: true, fields_truncated: true })
 })
