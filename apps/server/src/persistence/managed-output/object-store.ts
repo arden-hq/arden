@@ -427,7 +427,9 @@ export const makeManagedObjectStore = (root: string): ManagedObjectStore => {
     if (direct !== undefined) {
       if (direct.size !== 1) return undefined
       const [digest] = direct
-      return digest === undefined ? undefined : managedObjectRef({ owner, digest, format: short.format })
+      return digest === undefined
+        ? undefined
+        : managedObjectRef({ owner, digest, format: short.format })
     }
     const entries = await loadOwnerEntries(sessionId)
     const bucket = new Map<string, Set<string>>()
@@ -452,12 +454,20 @@ export const makeManagedObjectStore = (root: string): ManagedObjectStore => {
     expectedBytes: number
   ): Promise<void> => {
     const info = await lstat(objectPath)
-    if (!info.isFile() || info.size !== expectedBytes || (await hashFile(objectPath)) !== expectedDigest) {
+    if (
+      !info.isFile() ||
+      info.size !== expectedBytes ||
+      (await hashFile(objectPath)) !== expectedDigest
+    ) {
       throw new Error("Managed-output object is corrupt")
     }
   }
 
-  const countLinesFile = async (digest: string, objectPath: string, bytes: number): Promise<number> => {
+  const countLinesFile = async (
+    digest: string,
+    objectPath: string,
+    bytes: number
+  ): Promise<number> => {
     if (bytes === 0) return 0
     const cached = lineCountCache.get(digest)
     if (cached !== undefined) return cached

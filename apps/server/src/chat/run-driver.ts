@@ -588,7 +588,9 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
                     ? Effect.succeed([])
                     : store.drainPending(input.runId).pipe(
                         Effect.mapError(mapWriteError),
-                        Effect.tap((pending) => Effect.sync(() => projector.rememberCanonical(pending))),
+                        Effect.tap((pending) =>
+                          Effect.sync(() => projector.rememberCanonical(pending))
+                        ),
                         Effect.flatMap((pending) => toChatRunnerMessages(input.sessionId, pending)),
                         Effect.tap((pending) =>
                           pending.length === 0

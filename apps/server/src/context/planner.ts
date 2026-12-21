@@ -164,7 +164,9 @@ const decodedBase64Bytes = (data: string): number => {
   return Math.max(0, Math.floor((trimmed.length * 3) / 4) - padding)
 }
 
-const imageDimensions = (header: Buffer): { readonly width: number; readonly height: number } | undefined => {
+const imageDimensions = (
+  header: Buffer
+): { readonly width: number; readonly height: number } | undefined => {
   if (
     header.length >= 24 &&
     header[0] === 0x89 &&
@@ -206,7 +208,12 @@ const imageDimensions = (header: Buffer): { readonly width: number; readonly hei
       if (header[offset] !== 0xff) break
       const marker = header[offset + 1] ?? 0
       offset += 2
-      if (marker === 0xd8 || marker === 0xd9 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7))
+      if (
+        marker === 0xd8 ||
+        marker === 0xd9 ||
+        marker === 0x01 ||
+        (marker >= 0xd0 && marker <= 0xd7)
+      )
         continue
       if (offset + 2 > header.length) break
       const segmentLength = header.readUInt16BE(offset)

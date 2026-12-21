@@ -9,10 +9,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
 import { makeManagedOutputWriter } from "../src/artifacts/managed-output/managed-output.js"
-import {
-  makeContextVmStep,
-  projectContextVmMessages
-} from "../src/chat/context-vm-step.js"
+import { makeContextVmStep, projectContextVmMessages } from "../src/chat/context-vm-step.js"
 import { toChatRunnerMessages } from "../src/chat/run-driver-support.js"
 import type { StructuredCompletion } from "../src/models/structured-completion.js"
 import {
@@ -866,9 +863,9 @@ describe("Code Mode ctx", () => {
             state: (id) => Effect.runPromise(store.state({ sessionId: id, defaultMode: "epoch" })),
             materialize: (req) =>
               Effect.runPromise(
-                store.materialize(req).pipe(
-                  Effect.map((res) => (res.kind === "unchanged" ? undefined : res.messages))
-                )
+                store
+                  .materialize(req)
+                  .pipe(Effect.map((res) => (res.kind === "unchanged" ? undefined : res.messages)))
               )
           },
           input: { sessionId, runId: "run-overflow", turnId: "turn-overflow" },
@@ -924,9 +921,7 @@ describe("Code Mode ctx", () => {
     const tokens = estimateHistoryTokens([
       {
         role: ROLE.user,
-        content: [
-          { type: "image", media_type: "image/png", data: pngHeader.toString("base64") }
-        ]
+        content: [{ type: "image", media_type: "image/png", data: pngHeader.toString("base64") }]
       }
     ])
     expect(tokens).toBeGreaterThanOrEqual(1_400)

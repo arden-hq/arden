@@ -6,7 +6,7 @@ import { UNCONFIRMED_CHANGE_GUIDANCE } from "../../execution/tool-effect.js"
 import type { CodeModeOutcome } from "./code-mode-runtime.js"
 import type { ScriptAgentChildAttemptEvent, ScriptAgentMode } from "./contract.js"
 import type { ScriptProgressStatus, ScriptProgressTool } from "./nested-trace.js"
-import type { ScriptDecision, ScriptDeliverable, ScriptSubcallStats } from "./script-rlm.js"
+import type { ScriptDeliverable, ScriptSubcallStats } from "./script-rlm.js"
 
 export const SCRIPT_ENVELOPE_STATUS = {
   succeeded: "succeeded",
@@ -16,9 +16,7 @@ export const SCRIPT_ENVELOPE_STATUS = {
 const ScriptEnvelopeSchema = Schema.Union([
   Schema.Struct({
     status: Schema.Literal(SCRIPT_ENVELOPE_STATUS.succeeded),
-    value: Schema.Json,
-    logs: Schema.Array(Schema.String),
-    phases: Schema.Array(Schema.String)
+    value: Schema.Json
   }),
   Schema.Struct({
     status: Schema.Literal(SCRIPT_ENVELOPE_STATUS.failed),
@@ -35,9 +33,7 @@ const ScriptEnvelopeSchema = Schema.Union([
       retryable: Schema.Boolean,
       preview: Schema.optionalKey(Schema.String),
       line: Schema.optionalKey(Schema.Number)
-    }),
-    logs: Schema.Array(Schema.String),
-    phases: Schema.Array(Schema.String)
+    })
   })
 ]).pipe(Schema.toTaggedUnion("status"))
 export const isScriptEnvelope = Schema.is(ScriptEnvelopeSchema)
@@ -59,8 +55,6 @@ export interface ScriptProgress {
   readonly phases: ReadonlyArray<string>
   readonly agents: ReadonlyArray<ScriptProgressAgent>
   readonly tools: ReadonlyArray<ScriptProgressTool>
-  readonly decisions: ReadonlyArray<ScriptDecision>
-  readonly decisionCount?: number
   readonly subcalls?: ScriptSubcallStats
   readonly deliverables?: ReadonlyArray<ScriptDeliverable>
   readonly repl_reset?: string

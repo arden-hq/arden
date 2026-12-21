@@ -46,8 +46,7 @@ export const makeScriptContextHost = ({
     },
     pin: async (request, signal) => {
       const { blob } = request
-      const content =
-        request.limit === undefined ? blob.text : blob.text.slice(0, request.limit)
+      const content = request.limit === undefined ? blob.text : blob.text.slice(0, request.limit)
       if (content.length === 0)
         throw toolRefusal(`${blob.ref} has no text at offset ${request.offset}`, "Nothing to pin")
       const pin = {

@@ -538,5 +538,252 @@ describe("code_mode operationLabel", () => {
       }
     });
     expect(operationLabel(delivered).subject).toEqual({ kind: "text", value: "Saved 1 output" });
+
+    const { liveStepMeta } = await import("@/domain/activity/operationLabel");
+    const titled = call({
+      id: "c4",
+      kind: "code_mode",
+      semanticKind: "code",
+      status: "ongoing",
+      displayTitle: "Triage inbox",
+      codeModeTrace: {
+        phases: ["Classifying tickets"],
+        tools: [],
+        agents: [],
+        detached: null,
+        deliverables: [],
+        subcalls: { active: 0, completed: 0, failed: 3 },
+        replReset: null
+      }
+    });
+    expect(liveStepMeta(titled)).toBe("3 model calls failed");
+
+    const waitingTitled = call({
+      id: "c5",
+      kind: "code_mode",
+      semanticKind: "code",
+      status: "ongoing",
+      displayTitle: "Update docs",
+      codeModeTrace: {
+        phases: ["Writing file"],
+        tools: [
+          {
+            toolCallId: "t1",
+            name: "file_write",
+            status: "waiting",
+            changesState: true,
+            args: {},
+            preview: null,
+            changeEvidence: null
+          }
+        ],
+        agents: [],
+        detached: null,
+        deliverables: [],
+        subcalls: null,
+        replReset: null
+      }
+    });
+    expect(liveStepMeta(waitingTitled)).toBe("Waiting for approval");
+
+    const activeSubcallsAfterTools = call({
+      id: "c6",
+      kind: "code_mode",
+      semanticKind: "code",
+      status: "ongoing",
+      displayTitle: "Analyze logs",
+      codeModeTrace: {
+        phases: ["Scoring"],
+        tools: [
+          {
+            toolCallId: "t1",
+            name: "file_read",
+            status: "completed",
+            changesState: false,
+            args: {},
+            preview: null,
+            changeEvidence: null
+          }
+        ],
+        agents: [],
+        detached: null,
+        deliverables: [],
+        subcalls: { active: 3, completed: 2, failed: 0 },
+        replReset: null
+      }
+    });
+    expect(liveStepMeta(activeSubcallsAfterTools)).toBe("2 / 5 model calls");
+
+    const { settledTrace } = await import("@/stores/workflow-trace");
+    const resetOnlyAttempt = settledTrace(
+      {
+        script: {
+          workflow_ref: "wf-1",
+          origin_session_ref: "chat",
+          status: "failed",
+          version: 2,
+          attempt: 2,
+          origin_run_id: "r1",
+          origin_tool_call_id: "tc1",
+          failure: { kind: "none" },
+          created_at: "2026-01-01T00:00:00.000Z",
+          updated_at: "2026-01-01T00:00:01.000Z",
+          end: { kind: "ended", at: "2026-01-01T00:00:01.000Z" }
+        },
+        agents: [
+          {
+            key: "attempt-1-agent",
+            label: "Old helper",
+            mode: "research",
+            status: "completed",
+            session_ref: "sess-old",
+            attempts: []
+          }
+        ],
+        executions: [
+          { attempt: 1, data: { phases: ["Stale attempt"], tools: [], agents: [] } },
+          {
+            attempt: 2,
+            data: {
+              phases: [],
+              tools: [],
+              agents: [],
+              repl_reset: "previous script timed out"
+            }
+          }
+        ]
+      },
+      {
+        itemId: "tc1",
+        title: "Run",
+        workflowRef: "wf-1",
+        version: 1,
+        status: "running",
+        phases: ["Stale attempt"],
+        agents: [],
+        trace: {
+          phases: ["Stale attempt"],
+          tools: [],
+          agents: [],
+          detached: { workflowRef: "wf-1", version: 1, attempt: 1, status: "running" },
+          deliverables: [],
+          subcalls: null,
+          replReset: null
+        }
+      }
+    );
+    expect(resetOnlyAttempt?.phases).toEqual([]);
+    expect(resetOnlyAttempt?.agents).toEqual([]);
+    expect(resetOnlyAttempt?.replReset).toBe("previous script timed out");
+
+    const beforeAttempt2Execution = settledTrace(
+      {
+        script: {
+          workflow_ref: "wf-1",
+          origin_session_ref: "chat",
+          status: "running",
+          version: 2,
+          attempt: 2,
+          origin_run_id: "r1",
+          origin_tool_call_id: "tc1",
+          failure: { kind: "none" },
+          created_at: "2026-01-01T00:00:00.000Z",
+          updated_at: "2026-01-01T00:00:01.000Z",
+          end: { kind: "open" }
+        },
+        agents: [
+          {
+            key: "attempt-1-agent",
+            label: "Old helper",
+            mode: "research",
+            status: "completed",
+            session_ref: "sess-old",
+            attempts: []
+          }
+        ],
+        executions: [{ attempt: 1, data: { phases: ["Stale attempt"], tools: [], agents: [] } }]
+      },
+      {
+        itemId: "tc1",
+        title: "Run",
+        workflowRef: "wf-1",
+        version: 1,
+        status: "running",
+        phases: ["Stale attempt"],
+        agents: [],
+        trace: {
+          phases: ["Stale attempt"],
+          tools: [],
+          agents: [],
+          detached: { workflowRef: "wf-1", version: 1, attempt: 1, status: "running" },
+          deliverables: [],
+          subcalls: null,
+          replReset: null
+        }
+      }
+    );
+    expect(beforeAttempt2Execution?.phases).toEqual([]);
+    expect(beforeAttempt2Execution?.agents).toEqual([]);
+    expect(beforeAttempt2Execution?.detached?.attempt).toBe(2);
+    const reconciled = settledTrace(
+      {
+        script: {
+          workflow_ref: "wf-1",
+          origin_session_ref: "chat",
+          status: "succeeded",
+          version: 2,
+          attempt: 2,
+          origin_run_id: "r1",
+          origin_tool_call_id: "tc1",
+          failure: { kind: "none" },
+          created_at: "2026-01-01T00:00:00.000Z",
+          updated_at: "2026-01-01T00:00:01.000Z",
+          end: { kind: "ended", at: "2026-01-01T00:00:01.000Z" }
+        },
+        agents: [],
+        executions: [
+          { attempt: 1, data: { phases: ["Stale attempt"], tools: [], agents: [] } },
+          {
+            attempt: 2,
+            data: {
+              phases: [],
+              tools: [],
+              agents: [],
+              deliverables: [
+                {
+                  ref: "arden:managed-output/out~2.text",
+                  title: "Attempt 2",
+                  preview: "done",
+                  bytes: 10,
+                  lines: 1
+                }
+              ],
+              subcalls: { active: 0, completed: 2, failed: 0 }
+            }
+          }
+        ]
+      },
+      {
+        itemId: "tc1",
+        title: "Run",
+        workflowRef: "wf-1",
+        version: 1,
+        status: "running",
+        phases: [],
+        agents: [],
+        trace: {
+          phases: [],
+          tools: [],
+          agents: [],
+          detached: { workflowRef: "wf-1", version: 1, attempt: 1, status: "running" },
+          deliverables: [],
+          subcalls: null,
+          replReset: null
+        }
+      }
+    );
+    expect(reconciled?.phases).toEqual([]);
+    expect(reconciled?.deliverables.map((d) => d.title)).toEqual(["Attempt 2"]);
+    expect(reconciled?.subcalls).toEqual({ active: 0, completed: 2, failed: 0 });
   });
 });

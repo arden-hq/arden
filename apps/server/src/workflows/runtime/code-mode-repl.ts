@@ -194,16 +194,11 @@ export const createCodeModeReplPool = (options: CodeModeReplPoolOptions = {}): C
         if (finished) return
         finished = true
         const ownsSlot = slots.get(sessionId) === busy
-        if (busy.released || disposedAll || !keep || busy.vm.isDisposed()) {
+        if (busy.released || disposedAll || !keep || busy.vm.isDisposed() || !ownsSlot) {
           if (ownsSlot) slots.delete(sessionId)
           if (!busy.released && !disposedAll && nextReset !== undefined) {
             recordReset(sessionId, nextReset)
           }
-          wakeAll(busy.waiters)
-          await busy.vm.dispose()
-          return
-        }
-        if (!ownsSlot) {
           wakeAll(busy.waiters)
           await busy.vm.dispose()
           return

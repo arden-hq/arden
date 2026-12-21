@@ -20,7 +20,10 @@ it("keeps tool outputs over 512 KiB localized with output_ref across live execut
     const sessionId = "huge-session"
     const saved = new Map<string, ToolResult>()
     let hydratedCalls = 0
-    const hugeContent = Array.from({ length: 12_000 }, (_, i) => `line-${i} ${"h".repeat(50)}`).join("\n")
+    const hugeContent = Array.from(
+      { length: 12_000 },
+      (_, i) => `line-${i} ${"h".repeat(50)}`
+    ).join("\n")
     expect(Buffer.byteLength(hugeContent, "utf8")).toBeGreaterThan(512 * 1024)
 
     const bind = () => {
@@ -51,7 +54,10 @@ it("keeps tool outputs over 512 KiB localized with output_ref across live execut
           destructive: false
         },
         execute: async (_input, ctx) => {
-          host.scriptFields(ctx.toolCallId, () => ({ text: hugeContent, json: { huge: hugeContent } }))
+          host.scriptFields(ctx.toolCallId, () => ({
+            text: hugeContent,
+            json: { huge: hugeContent }
+          }))
           return { result: hugeContent, preview: "Huge output" }
         }
       })
@@ -94,7 +100,9 @@ it("keeps tool outputs over 512 KiB localized with output_ref across live execut
       preview: "Huge output"
     })
     expect(
-      typeof live === "object" && live !== null && "content" in live ? String(live.content).length : 0
+      typeof live === "object" && live !== null && "content" in live
+        ? String(live.content).length
+        : 0
     ).toBeLessThan(16 * 1024)
     const data = typeof live === "object" && live !== null && "data" in live ? live.data : null
     expect(data).toBeNull()

@@ -25,7 +25,7 @@ import {
 import { outboxRetryDelayMs } from "../runtime/outbox.js"
 import { drainScriptResults } from "./delivery.js"
 import { ScriptShutdown, type ScriptHost } from "./runtime/contract.js"
-import { SCRIPT_PROGRESS_STATUS } from "./runtime/nested-trace.js"
+import { mergeScriptProgressTools, SCRIPT_PROGRESS_STATUS } from "./runtime/nested-trace.js"
 import {
   SCRIPT_OUTCOME_STATUS,
   type ScriptOutcome,
@@ -118,7 +118,6 @@ const emptyProgress: ScriptProgressSnapshot = {
   phases: [],
   agents: [],
   tools: [],
-  decisions: [],
   logs: []
 }
 
@@ -287,13 +286,11 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
         progress
       })
       const identity = { ref: record.ref, attempt: record.attempt }
-      const decisionCount = progress.decisionCount ?? progress.decisions.length
-      const snapshotData = { ...data, decision_count: decisionCount }
       pendingProgress = pendingProgress.then(async () => {
         await Effect.runPromise(
           store.progress({
             ...identity,
-            data: snapshotData
+            data
           })
         )
         await binding.run
@@ -320,6 +317,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
                   const replReset = current.repl_reset ?? progress.repl_reset
                   progress = {
                     ...current,
+                    tools: mergeScriptProgressTools(progress.tools, current.tools),
                     ...(replReset === undefined ? {} : { repl_reset: replReset }),
                     logs: progress.logs
                   }
@@ -337,15 +335,18 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
                   const deliverables = outcome.deliverables ?? progress.deliverables
                   const subcalls = outcome.subcalls ?? progress.subcalls
                   const replReset = outcome.repl_reset ?? progress.repl_reset
+                  const tools =
+                    outcome.tools.length > 0
+                      ? mergeScriptProgressTools(progress.tools, outcome.tools)
+                      : progress.tools
                   progress = {
-                    phase_entries: progress.phase_entries ?? [],
+                    phase_entries: outcome.phase_entries ?? progress.phase_entries ?? [],
                     phases: outcome.phases.length ? [...outcome.phases] : progress.phases,
                     agents:
                       outcome.status === SCRIPT_OUTCOME_STATUS.failed && outcome.agents.length
                         ? [...outcome.agents]
                         : progress.agents,
-                    tools: progress.tools,
-                    decisions: progress.decisions,
+                    tools,
                     ...(deliverables === undefined ? {} : { deliverables: [...deliverables] }),
                     ...(subcalls === undefined ? {} : { subcalls: { ...subcalls } }),
                     ...(replReset === undefined ? {} : { repl_reset: replReset }),

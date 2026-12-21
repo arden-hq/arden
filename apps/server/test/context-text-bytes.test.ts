@@ -213,9 +213,7 @@ describe("I-06 Fix 4: messageTextBytes excludes opaque blobs across planning and
       Buffer.byteLength("Look at this") + Buffer.byteLength("photo.png") + 100
     )
     expect(multimodalBytes).toBeLessThan(20_000)
-    expect(messagesTextBytes([bare, multimodal])).toBe(
-      messageTextBytes(bare) + multimodalBytes
-    )
+    expect(messagesTextBytes([bare, multimodal])).toBe(messageTextBytes(bare) + multimodalBytes)
   })
 
   it("does not let provider_state or base64 blobs skew planCompaction tail selection", () => {
@@ -223,11 +221,7 @@ describe("I-06 Fix 4: messageTextBytes excludes opaque blobs across planning and
       const messages: Array<StoredMessageEnvelope> = []
       for (let turn = 1; turn <= 6; turn += 1) {
         messages.push(
-          storedMessage(
-            `u-${turn}`,
-            ROLE.user,
-            `Turn ${turn} user text ${"u".repeat(150)}`
-          )
+          storedMessage(`u-${turn}`, ROLE.user, `Turn ${turn} user text ${"u".repeat(150)}`)
         )
         messages.push(
           storedMessage(

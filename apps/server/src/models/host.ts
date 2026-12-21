@@ -20,7 +20,10 @@ export const defaultContextLimits = (
 ): ModelDefinition["context"] => {
   const reserved = Math.min(
     Math.floor(hardLimit * (1 - DEFAULT_COMPACTION_SHARE)),
-    Math.max(MIN_OUTPUT_HEADROOM_TOKENS, outputCap ?? Math.floor(hardLimit * (1 - DEFAULT_COMPACTION_SHARE)))
+    Math.max(
+      MIN_OUTPUT_HEADROOM_TOKENS,
+      outputCap ?? Math.floor(hardLimit * (1 - DEFAULT_COMPACTION_SHARE))
+    )
   )
   const shareTrigger = Math.floor(hardLimit * DEFAULT_COMPACTION_SHARE)
   const headroomTrigger = Math.max(1, hardLimit - reserved)

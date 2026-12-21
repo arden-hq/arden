@@ -123,7 +123,9 @@ async function serve(socket, client, sessionId, dataDirectory) {
     const frame = parseJsonText(line)
     if (frame.type === "interrupt") {
       await Promise.all(
-        [...pending.keys()].map((runId) => client.cancel({ sessionId, runId }).catch(() => undefined))
+        [...pending.keys()].map((runId) =>
+          client.cancel({ sessionId, runId }).catch(() => undefined)
+        )
       )
       return
     }
@@ -167,9 +169,7 @@ async function main() {
     process.env.GAIA2_SHELL || (existsSync("/home/agent/bin/bash") ? "/home/agent/bin/bash" : null)
   const clockFile =
     process.env.GAIA2_CLOCK_FILE ||
-    (existsSync("/tmp/faketime.rc") ||
-    process.env.FAKETIME ||
-    process.env.FAKETIME_TIMESTAMP_FILE
+    (existsSync("/tmp/faketime.rc") || process.env.FAKETIME || process.env.FAKETIME_TIMESTAMP_FILE
       ? process.env.FAKETIME_TIMESTAMP_FILE || "/tmp/faketime.rc"
       : null)
   const settings = {

@@ -417,9 +417,7 @@ export const isInteractiveTurnTrigger = (
 ): boolean => {
   const trigger = lastTurnTrigger(messages)
   return (
-    trigger !== undefined &&
-    trigger.role === ROLE.user &&
-    trigger.sent_from !== CHAT_SENT_FROM.cli
+    trigger !== undefined && trigger.role === ROLE.user && trigger.sent_from !== CHAT_SENT_FROM.cli
   )
 }
 
@@ -428,9 +426,7 @@ export const isCliTurnTrigger = (
 ): boolean => {
   const trigger = lastTurnTrigger(messages)
   return (
-    trigger !== undefined &&
-    trigger.role === ROLE.user &&
-    trigger.sent_from === CHAT_SENT_FROM.cli
+    trigger !== undefined && trigger.role === ROLE.user && trigger.sent_from === CHAT_SENT_FROM.cli
   )
 }
 

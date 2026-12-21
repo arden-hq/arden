@@ -32,7 +32,11 @@ import {
   type TaskDirectionReceipt
 } from "../persistence/work/task-direction.js"
 import { TASK_WRITE_PROOF } from "../persistence/work/completion-write.js"
-import { TASK_DONE_RECEIPT, TaskDoneDossiers, type TaskDoneReceipt } from "../persistence/work/task-done.js"
+import {
+  TASK_DONE_RECEIPT,
+  TaskDoneDossiers,
+  type TaskDoneReceipt
+} from "../persistence/work/task-done.js"
 import { TASK_DONE_VERDICT, TaskDoneCritic } from "../critic/task-done.js"
 import { KeyedTaskDraftSchema } from "../persistence/work/task-input.js"
 import {
@@ -545,17 +549,15 @@ const checkTaskDone = async (
     critic === undefined
       ? undefined
       : await runEffect(
-          critic
-            .review({ dossier, result, sessionId: ctx.run.sessionId, signal: ctx.signal })
-            .pipe(
-              Effect.timeout("20 seconds"),
-              Effect.tapError((cause) =>
-                Effect.logWarning("Task completion critic failed", {
-                  itemId: task.item_id,
-                  cause
-                })
-              )
-            ),
+          critic.review({ dossier, result, sessionId: ctx.run.sessionId, signal: ctx.signal }).pipe(
+            Effect.timeout("20 seconds"),
+            Effect.tapError((cause) =>
+              Effect.logWarning("Task completion critic failed", {
+                itemId: task.item_id,
+                cause
+              })
+            )
+          ),
           ctx.signal
         ).catch((cause: unknown) => {
           if (ctx.signal.aborted) throw cause

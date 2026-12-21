@@ -116,17 +116,38 @@ export function operationLabel(item: ActivityItem): OperationLabel {
       noun: base.noun
     };
   }
+  const waitingTool =
+    script && ongoing && trace?.tools.some((tool) => tool.status === "waiting") === true;
+  const activeTools =
+    script && ongoing && trace?.tools.some((tool) => tool.status === "running") === true;
+  const activeSubcalls = script && ongoing && (trace?.subcalls?.active ?? 0) > 0;
   const words = (value: string): CallSubject => ({ kind: "text", value });
   let subject: CallSubject | null = null;
-  if (summary) subject = words(truncate(summary));
+  if (waitingTool) subject = words("Waiting for approval");
+  else if (activeSubcalls && !activeTools && subcallText) subject = words(truncate(subcallText));
+  else if (summary) subject = words(truncate(summary));
   else if (subcallText) subject = words(truncate(subcallText));
   else if (deliverableText) subject = words(truncate(deliverableText));
+  else if (title !== null && phase !== undefined && phase.trim() !== title.trim())
+    subject = words(truncate(phase));
   else if (moved !== undefined) subject = words(moved);
   else if (toolDisplay(item.kind.toLowerCase()).row === TOOL_DISPLAY_ROW.chatRead)
     subject = chatSubject(item);
   else if (!script) subject = callSubject(callWords(item), MAX_DETAIL);
   const verb = title ?? (phase !== undefined ? truncate(phase) : base.verb);
   return { verb, subject, iconKey: base.iconKey, noun: base.noun };
+}
+
+export function liveStepMeta(item: ActivityItem): string | undefined {
+  if (!isCodeMode(item) || activityItemStatus(item) !== ACTIVITY_ITEM_STATUS.ongoing) {
+    return undefined;
+  }
+  const title = item.displayTitle?.trim();
+  const { subject } = operationLabel(item);
+  if (title !== undefined && title !== "") return subject?.value;
+  return item.codeModeTrace?.tools.some((tool) => tool.status === "waiting")
+    ? "Waiting for approval"
+    : undefined;
 }
 
 function chatSubject(item: ActivityItem): CallSubject | null {

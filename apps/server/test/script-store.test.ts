@@ -321,4 +321,42 @@ describe("a script store", () => {
       ]
     })
   })
+
+  it("preserves prior tool change_evidence when later progress snapshots omit it", async () => {
+    const saved = await withStore((store, sql) =>
+      Effect.gen(function* () {
+        yield* store.create(origin)
+        const evidence = { tool_call_id: "t1", call_outcome: "applied" }
+        yield* store.progress({
+          ref: "wf-1",
+          attempt: 1,
+          data: {
+            tools: [{ tool_call_id: "t1", name: "file_write", change_evidence: evidence }]
+          }
+        })
+        yield* store.progress({
+          ref: "wf-1",
+          attempt: 1,
+          data: {
+            tools: [
+              { tool_call_id: "t1", name: "file_write" },
+              { tool_call_id: "t2", name: "file_read" }
+            ]
+          }
+        })
+        const rows = yield* sql<{ readonly progress_json: string }>`
+          SELECT progress_json FROM code_mode_scripts WHERE script_ref = 'wf-1'
+        `
+        return JSON.parse(rows[0]?.progress_json ?? "{}")
+      })
+    )
+    expect(saved["1"]?.tools).toEqual([
+      {
+        tool_call_id: "t1",
+        name: "file_write",
+        change_evidence: { tool_call_id: "t1", call_outcome: "applied" }
+      },
+      { tool_call_id: "t2", name: "file_read" }
+    ])
+  })
 })

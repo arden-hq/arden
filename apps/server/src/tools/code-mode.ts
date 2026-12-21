@@ -34,7 +34,11 @@ import {
 import { prepareQuickJsAsyncBody } from "../workflows/runtime/code-mode-runtime.js"
 import type { ScriptAgentObserver, ScriptAgentRequest } from "../workflows/runtime/contract.js"
 import { formatLogSection } from "../workflows/runtime/log-collector.js"
-import { SCRIPT_PROGRESS_STATUS } from "../workflows/runtime/nested-trace.js"
+import {
+  mergeScriptProgressTools,
+  SCRIPT_PROGRESS_STATUS,
+  withoutSourceRefs
+} from "../workflows/runtime/nested-trace.js"
 import {
   renderScriptDeliverables,
   SCRIPT_OUTCOME_STATUS,
@@ -101,9 +105,6 @@ type Settled =
 
 const MAX_SCRIPT_IMAGES = 4
 
-const withoutSourceRefs = ({ source_refs: _sources, ...tool }: ScriptProgress["tools"][number]) =>
-  tool
-
 const subcallData = (subcalls: ScriptProgress["subcalls"]) =>
   subcalls === undefined ? undefined : { ...subcalls }
 
@@ -112,7 +113,10 @@ const inlinePreview = (
 ): string => {
   if (outcome.calls.length > 0) return countOf(outcome.calls.length, "nested call")
   const doneSubcalls = outcome.subcalls?.completed ?? 0
-  if (doneSubcalls > 0) return countOf(doneSubcalls, "model call")
+  const failedSubcalls = outcome.subcalls?.failed ?? 0
+  if (doneSubcalls === 0 && failedSubcalls > 0)
+    return `${countOf(failedSubcalls, "model call")} failed`
+  if (doneSubcalls + failedSubcalls > 0) return countOf(doneSubcalls + failedSubcalls, "model call")
   if (outcome.deliverables.length > 0) return countOf(outcome.deliverables.length, "saved output")
   return ""
 }
@@ -320,26 +324,54 @@ export const executeCodeMode = async (
   const attached = new Promise<Agent>((resolve) => {
     attachAgent = resolve
   })
-  let reported: ScriptProgress = { phases: [], agents: [], tools: [], decisions: [] }
+  let reported: ScriptProgress = { phases: [], agents: [], tools: [] }
   let progressSink = (progress: ScriptProgress): void => {
     const done = progress.tools.filter(
       (t) =>
         t.status === SCRIPT_PROGRESS_STATUS.completed || t.status === SCRIPT_PROGRESS_STATUS.failed
     ).length
+    const activeTools = progress.tools.some((t) => t.status === SCRIPT_PROGRESS_STATUS.running)
     const waiting = progress.tools.some((t) => t.status === SCRIPT_PROGRESS_STATUS.waiting)
     const subcalls = subcallData(progress.subcalls)
+    const subcallStats = progress.subcalls
+    const subcallTotal =
+      subcallStats === undefined
+        ? 0
+        : subcallStats.completed + subcallStats.active + subcallStats.failed
+    const activeSubcalls = (subcallStats?.active ?? 0) > 0
     const deliverables = (progress.deliverables ?? []).map((deliverable) => ({ ...deliverable }))
-    let message = progress.phases.at(-1)
-    if (message === undefined) {
-      if (waiting) {
-        message = "Waiting for approval"
-      } else if (progress.tools.length > 0) {
-        message = `${done}/${progress.tools.length} calls done`
-      } else if (subcalls !== undefined && subcalls.completed + subcalls.active > 0) {
-        message = `${subcalls.completed}/${subcalls.completed + subcalls.active} model calls`
+    const phase = progress.phases.at(-1)
+    let subcallDetail: string | undefined
+    if (subcallStats !== undefined && subcallTotal > 0) {
+      const settled = subcallStats.completed + subcallStats.failed
+      if (subcallStats.active > 0) {
+        subcallDetail =
+          subcallStats.failed > 0
+            ? `${settled}/${subcallTotal} model calls (${subcallStats.failed} failed)`
+            : `${settled}/${subcallTotal} model calls`
+      } else if (subcallStats.completed === 0) {
+        subcallDetail = `${countOf(subcallStats.failed, "model call")} failed`
       } else {
-        message = "Working"
+        subcallDetail =
+          subcallStats.failed > 0
+            ? `${countOf(settled, "model call")} (${subcallStats.failed} failed)`
+            : countOf(settled, "model call")
       }
+    }
+    const toolDetail =
+      progress.tools.length > 0 ? `${done}/${progress.tools.length} calls` : undefined
+    const preferSubcalls = activeSubcalls && !activeTools
+    const detail = preferSubcalls ? (subcallDetail ?? toolDetail) : (toolDetail ?? subcallDetail)
+    const showingToolCount = detail === toolDetail && toolDetail !== undefined
+    let message: string
+    if (waiting) {
+      message = phase === undefined ? "Waiting for approval" : `${phase} (waiting for approval)`
+    } else if (phase !== undefined) {
+      message = detail === undefined ? phase : `${phase} (${detail})`
+    } else if (detail !== undefined) {
+      message = showingToolCount ? `${detail} done` : detail
+    } else {
+      message = "Working"
     }
     void ctx.run
       .emitToolProgress({
@@ -495,7 +527,10 @@ export const executeCodeMode = async (
       sdk: ctx.run.codeMode.sdk,
       concurrencyGroup: ctx.run.codeMode.concurrencyGroup,
       onProgress: (progress) => {
-        reported = progress
+        reported = {
+          ...progress,
+          tools: mergeScriptProgressTools(reported.tools, progress.tools)
+        }
         progressSink(progress)
       },
       makeTool: makeToolCaller,
@@ -689,7 +724,7 @@ export const codeModeTools = Effect.gen(function* () {
         "Agents & concurrency: `agent(prompt, { mode, working_directory, required_tools, model, reasoning_effort, label, key, phase, schema, context })` runs a child; `context` lists saved-output refs the child may read, so pass refs instead of pasting large text. Research (default) reads evidence without shell; its Code Mode supports inline read-only scripts with blob, llm, decide, scratch, deliver, and nested research agents within the run tree budget. Code requires working_directory for sandboxed folder work. Work inherits permissions. Check `(await tools.describe(name)).agent_modes` and list essential tool names in required_tools. Omit model for the Background model. `parallel(thunks)` and `pipeline(items, ...stages)` return `{ status, value | error }` outcomes; pass a keyed object to name branches for the user.",
         "Large data & sub-calls: saved outputs (`arden:managed-output/...` refs) stay out of your context, and oversized tool results return `output_ref`. `blob.info(ref)`, `blob.read(ref, { offset, limit })` (at most 524,288 characters a call), `blob.lines(ref, fromLine, count)` and `blob.grep(ref, text, { limit, ignoreCase })` stream from disk at any file size; results are frozen. `deliver(value, { title, mime })` saves a large result and returns a small handle `{ ref, bytes, lines, title, preview }`; return the handle instead of the text. `llm(prompt, { over, schema, model, reasoningEffort })` runs a stateless sub-LLM call with or without `over` strings/refs (omit `schema` for text, pass JSON Schema for structured JSON; `model` defaults to `'background'`, pass `'helper'` for cheap bulk fan-out or `'main'` for hardest reasoning; `reasoningEffort` is a best-effort cap `'none' | 'minimal' | 'low'`, default `'low'`); `llmBatch(items, { concurrency })` runs many. `decide(question, { over, choices, scale })` runs a closed-set classifier returning `{ answer, confidence }` (omit `choices`/`scale` for boolean yes/no, pass `choices: string[]` for enum, or `scale: { min, max }` for integer rubric; `confidence` is `number | null`); `decideBatch(items, { concurrency })` runs many. Both `llm` and `decide` are memoized across replays.",
         'Your context: `ctx.list()` lists your active context blocks `{ blockId, role, kind, approxTokens, pinned, tombstoned, openToolCall, preview }`. `ctx.pin(ref, { offset, limit, label })` keeps a slice of a saved output in your context across compaction, within a shared pin budget of at most 32,000 tokens. `ctx.unpin(pinId | ref | blockId)` drops a pin or a finished block, and `ctx.collapse(blockIds, summary)` replaces finished blocks with your summary of at most 4,000 characters; neither touches an unfinished tool call. Drops and collapses apply at the next context rebuild (compaction, `ctx.flush()`, or a cold cache); after `ctx.setMode("immediate")` they apply at the next step. The transcript keeps every original message.',
-        "State & composition: in-memory REPL variables last while the session is active; use `scratch` (`get`/`put`/`delete`/`list`) for durable JSON values that must survive server restarts, multi-day gaps, or `sleepUntil`/`waitForEvent`/`continueAsNew` waits (scripts using durable waits replay in a fresh context when resuming). Saved scripts run isolated with durable KV `state` (`get`/`put`/`delete`/`list`/`entries`), committed atomically on success. Call saved scripts via `await scripts.run(slug, args)`. Call `phase(title)` before major steps and `log`/`console.*` for records.",
+        "State & composition: in-memory REPL variables last while the session is active; use `scratch` (`get`/`put`/`delete`/`list`) for durable JSON values that must survive server restarts, multi-day gaps, approval pauses, or `sleepUntil`/`waitForEvent`/`continueAsNew` waits (scripts using durable waits or pausing for approval replay in a fresh context when resuming). Saved scripts run isolated with durable KV `state` (`get`/`put`/`delete`/`list`/`entries`), committed atomically on success. Call saved scripts via `await scripts.run(slug, args)`. Call `phase(title)` before major steps and `log`/`console.*` for records.",
         'Lifecycle & budgets: moves to background on first `agent()` call or after 10 s and delivers its result automatically (do not poll). `budget` exposes `total`, `spent()`, `remaining()`, `maxToolCalls`, `toolCallsSpent()`, `toolCallsRemaining()`, `timeoutMs`, and `await budget.time()` (`{ elapsedMs, remainingMs, timeoutMs }`). `Date` is fixed to start time; `await now()` reads the current time and stays the same when the script resumes. `await sleepUntil(at)` and `await waitForEvent({ topic, match }, { until })` (topic is an Automation event type such as `email.received`, or `process.exited` with `match: { terminal_id }` for a command `arden.shell.exec_command` left running; returns `{ kind: "event", event }` or `{ kind: "timeout" }`) move the script to the background and pause it with no cost until then; it resumes by replaying, so keep steps before a wait deterministic. `await continueAsNew(args)` starts the script again with `args` and a fresh history once nothing it changed is unconfirmed. No timers, random, network, fs, or modules. Return compact JSON.'
       ].join(" "),
       parameters: Schema.toStandardSchemaV1(ParametersSchema),
