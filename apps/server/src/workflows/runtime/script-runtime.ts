@@ -50,10 +50,11 @@ import {
   SCRIPT_RPC_AGENT,
   SCRIPT_RPC_BLOB,
   SCRIPT_RPC_BUDGET,
-  SCRIPT_RPC_DECIDE,
   SCRIPT_RPC_CONTEXT,
   SCRIPT_RPC_CONTINUE,
+  SCRIPT_RPC_DECIDE,
   SCRIPT_RPC_DELIVER,
+  SCRIPT_RPC_LLM,
   SCRIPT_RPC_DESCRIBE,
   SCRIPT_RPC_LIST,
   SCRIPT_RPC_LOG,
@@ -77,7 +78,7 @@ import {
   type ScriptProgress,
   type ScriptProgressAgent
 } from "./script-outcome.js"
-import { makeDeciderLedger, makeScriptRlm, type DeciderLedger } from "./script-rlm.js"
+import { makeSubcallLedger, makeScriptRlm, type SubcallLedger } from "./script-rlm.js"
 import { makeScriptContext } from "./script-context.js"
 import { dispatchScratchRpc, type ScriptScratchBridge } from "./session-scratch.js"
 import {
@@ -153,7 +154,7 @@ export interface ScriptOptions {
   readonly repl?: CodeModeReplLease | undefined
   readonly replTransform?: boolean | undefined
   readonly rlm?: ScriptRlmHost | undefined
-  readonly decider?: DeciderLedger | undefined
+  readonly decider?: SubcallLedger | undefined
   readonly state?:
     | {
         readonly load: () => Promise<Readonly<Record<string, Schema.Json>>>
@@ -284,7 +285,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         decisionCount: deciderLedger.count()
       })
     }
-    const deciderLedger = options.decider ?? makeDeciderLedger()
+    const deciderLedger = options.decider ?? makeSubcallLedger()
     const rlm = makeScriptRlm({
       host: options.rlm,
       parentToolCallId: options.parentToolCallId,
@@ -898,6 +899,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         if (name === SCRIPT_RPC_SUBSCRIPT) return runSubScript(args, callSignal)
         if (name === SCRIPT_RPC_BLOB) return rlm.blob(args, callSignal)
         if (name === SCRIPT_RPC_DELIVER) return rlm.deliver(args, callSignal)
+        if (name === SCRIPT_RPC_LLM) return rlm.llm(args, callSignal)
         if (name === SCRIPT_RPC_DECIDE) return rlm.decide(args, callSignal)
         if (name === SCRIPT_RPC_CONTEXT) return scriptContext(args, callSignal)
         if (name === SCRIPT_RPC_NOW) return durableRpc.now()

@@ -5,6 +5,7 @@ import {
   type ManagedOutputWriter
 } from "../artifacts/managed-output/managed-output.js"
 import type { ServerToolRun, StageAgentContext } from "../chat/runner-contract.js"
+import { makeStructuredDecisionModel, type DecisionModel } from "../models/decision-model.js"
 import type { StructuredCompletion } from "../models/structured-completion.js"
 import { importJsonSchema } from "../models/structured-output.js"
 import { managedObjectRefParts } from "../persistence/managed-output/descriptor.js"
@@ -12,7 +13,7 @@ import { managedShortRef, readManagedShortRef } from "../persistence/managed-out
 import { CODE_MODE_TOOL } from "../persistence/tools/tool-roles.js"
 import {
   BLOB_TRUST,
-  DECIDER_ROLE,
+  LLM_ROLE,
   codeModeCapabilitiesFor,
   type ScriptBlobMeta,
   type ScriptRlmHost
@@ -21,8 +22,8 @@ import { makeScriptContextHost, type ScriptContextDeps } from "./code-mode-conte
 import { toolRefusal } from "./tool-failure.js"
 import { runEffect } from "./tool-kit.js"
 
-const DECIDER_OUTPUT_TOKENS = 4_096
-const DECIDER_MAX_TEXT_CHARS = 64_000
+const LLM_OUTPUT_TOKENS = 4_096
+const LLM_MAX_TEXT_CHARS = 64_000
 
 const isJson = Schema.is(Schema.Json)
 
@@ -35,12 +36,14 @@ export const makeScriptRlmHost = ({
   run,
   outputs,
   structured,
+  decisionModel,
   context,
   readOnly = false
 }: {
   readonly run: Pick<ServerToolRun, "sessionId" | "modelUsage">
   readonly outputs: RlmOutputs
   readonly structured: StructuredCompletion["Service"]
+  readonly decisionModel?: DecisionModel
   readonly context: ScriptContextDeps
   readonly readOnly?: boolean
 }): ScriptRlmHost => {
@@ -117,21 +120,20 @@ export const makeScriptRlmHost = ({
         bytes: saved.descriptor.bytes
       }
     },
-    decide: async (request) => {
+    llm: async (request) => {
       const usage = run.modelUsage
       if (usage === undefined)
-        throw toolRefusal("decider() is not available in this run", "Decider unavailable")
-      const role =
-        request.role === DECIDER_ROLE.main ? { chat: run.sessionId } : request.role
+        throw toolRefusal("llm() is not available in this run", "LLM unavailable")
+      const role = request.role === LLM_ROLE.main ? { chat: run.sessionId } : request.role
       if (request.schema === undefined) {
-        const answer = await runEffect(
+        return await runEffect(
           structured.runText({
             role,
             usage: { kind: "run", run: usage },
             system: request.system,
             user: request.user,
-            maxOutputTokens: DECIDER_OUTPUT_TOKENS,
-            maxCharacters: DECIDER_MAX_TEXT_CHARS,
+            maxOutputTokens: LLM_OUTPUT_TOKENS,
+            maxCharacters: LLM_MAX_TEXT_CHARS,
             ...(request.reasoningEffort === undefined
               ? {}
               : { maxReasoningEffort: request.reasoningEffort }),
@@ -139,9 +141,8 @@ export const makeScriptRlmHost = ({
           }),
           request.signal
         )
-        return answer
       }
-      const output = deciderOutput(request.schema)
+      const output = llmOutput(request.schema)
       const value: unknown = await runEffect(
         structured.run({
           role,
@@ -149,8 +150,8 @@ export const makeScriptRlmHost = ({
           system: request.system,
           user: request.user,
           output,
-          outputName: "decision",
-          maxOutputTokens: DECIDER_OUTPUT_TOKENS,
+          outputName: "llm_result",
+          maxOutputTokens: LLM_OUTPUT_TOKENS,
           ...(request.reasoningEffort === undefined
             ? {}
             : { maxReasoningEffort: request.reasoningEffort }),
@@ -158,9 +159,21 @@ export const makeScriptRlmHost = ({
         }),
         request.signal
       )
-      if (!isJson(value))
-        throw toolRefusal("decider returned a value that is not JSON", "Bad answer")
+      if (!isJson(value)) throw toolRefusal("llm returned a value that is not JSON", "Bad answer")
       return value
+    },
+    decide: async (request) => {
+      const model =
+        decisionModel ??
+        (run.modelUsage === undefined
+          ? undefined
+          : makeStructuredDecisionModel({
+              structured,
+              usage: { kind: "run", run: run.modelUsage }
+            }))
+      if (model === undefined)
+        throw toolRefusal("decide() is not available in this run", "Decision model unavailable")
+      return model.decide(request)
     }
   }
 }
@@ -188,13 +201,13 @@ export const stageSharedOutputs =
     return { discard, signal }
   }
 
-const deciderOutput = (schema: Readonly<Record<string, Schema.Json>>) => {
+const llmOutput = (schema: Readonly<Record<string, Schema.Json>>) => {
   try {
     return importJsonSchema({ ...schema })
   } catch (cause) {
     throw toolRefusal(
-      `decider schema is not supported: ${errorMessage(cause)}`,
-      "Decider schema unsupported"
+      `llm schema is not supported: ${errorMessage(cause)}`,
+      "LLM schema unsupported"
     )
   }
 }

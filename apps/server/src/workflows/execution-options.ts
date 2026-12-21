@@ -13,11 +13,7 @@ import {
 } from "./runtime/contract.js"
 import type { ScriptOptions } from "./runtime/script-runtime.js"
 import { scriptSegmentPrefix } from "./runtime/script-durable.js"
-import {
-  makeDeciderLedger,
-  type DeciderLedger,
-  type ScriptDecision
-} from "./runtime/script-rlm.js"
+import { makeSubcallLedger, type ScriptDecision, type SubcallLedger } from "./runtime/script-rlm.js"
 import type { SessionScratchStore } from "./runtime/session-scratch.js"
 import {
   allowedToolFilter,
@@ -72,7 +68,7 @@ export interface CommonScriptExecutionInput {
 export interface BuiltScriptExecution {
   readonly options: ScriptOptions
   readonly stateLedger: RunStateLedger | undefined
-  readonly decider: DeciderLedger
+  readonly decider: SubcallLedger
 }
 
 export const buildScriptExecution = async (
@@ -132,7 +128,7 @@ export const buildScriptExecution = async (
             })
           )
         }
-  const decider = makeDeciderLedger({
+  const decider = makeSubcallLedger({
     settled,
     ...(rootBudget === undefined ? {} : { budget: rootBudget.decider }),
     ...(persistDecision === undefined ? {} : { onPersist: persistDecision })

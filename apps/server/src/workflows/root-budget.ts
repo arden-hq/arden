@@ -110,7 +110,7 @@ export const createRootRunBudgetStore = (
                   : Math.min(maxDeciderCalls, Math.max(1, scriptLimit))
               if (deciderSpent >= effective) {
                 throw new RangeError(
-                  `decider allows at most ${effective} model calls in one run tree. Reuse earlier answers or batch fewer questions.`
+                  `Code Mode allows at most ${effective} llm/decide sub-calls in one run tree. Reuse earlier answers or batch fewer questions.`
                 )
               }
               deciderSpent += 1
