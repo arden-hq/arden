@@ -11,8 +11,8 @@ import { agentAccess } from "../execution/delegation.js"
 import { refusalPath } from "../execution/decide.js"
 import type { ToolScopeKey } from "../execution/policy.js"
 import { renderRefusal } from "../execution/refusal.js"
-import { DIRECT_TOOL, discoveryOf, type ServerTool } from "./define.js"
-import { codeModeRefusal, sdkCall, type CodeModeSdk } from "./code-mode-sdk.js"
+import { DIRECT_TOOL, discoveryOf, isCoreTool, type ServerTool } from "./define.js"
+import { codeModeRefusal, coreSdkSignature, sdkCall, type CodeModeSdk } from "./code-mode-sdk.js"
 import { toolAvailableInScopes } from "./tool-scopes.js"
 import { CODE_MODE_TOOL, RUN_ACTION_TOOL } from "../persistence/tools/tool-roles.js"
 
@@ -158,6 +158,7 @@ export const reachToolEntries = (
     if (tool === undefined || !inToolCatalog(tool)) return []
     const path = context.bus.sdk.pathOf(entry.meta.name)
     const reach = toolReach(tool, { scope: context.scope, readOnly: context.bus.readOnly })
+    const call = reach === TOOL_REACH.codeMode && path !== undefined ? sdkCall(path) : undefined
     return [
       {
         ...entry,
@@ -166,7 +167,10 @@ export const reachToolEntries = (
           host: {
             ...entry.meta.host,
             reach,
-            ...(reach !== TOOL_REACH.codeMode || path === undefined ? {} : { sdk: sdkCall(path) })
+            ...(call === undefined ? {} : { sdk: call }),
+            ...(call !== undefined && isCoreTool(tool.definition)
+              ? { sdk_signature: coreSdkSignature(call, entry.parameters) }
+              : {})
           }
         }
       }

@@ -41,7 +41,7 @@ export interface CodeModeHost {
     namespace?: string
   ) => Promise<ReadonlyArray<Schema.Json>> | ReadonlyArray<Schema.Json>
   readonly sdk?: () => Promise<Schema.Json> | Schema.Json
-  readonly scriptFields: (toolCallId: string, fields: () => ScriptFields) => void
+  readonly scriptFields: (toolCallId: string, fields: () => ScriptFields) => boolean | void
   readonly concurrencyGroup?: (name: string) => string | null
 }
 

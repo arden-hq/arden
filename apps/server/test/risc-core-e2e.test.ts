@@ -202,7 +202,12 @@ describe("the RISC core", () => {
           .filter((message) => message.role === ROLE.developer)
           .map(text)
           .join("\n")
+        expect(runtime).toMatch(/## Code Mode SDK[\s\S]*Core functions \(call directly\):/u)
+        expect(runtime).toContain("arden.files.read(")
+        expect(runtime).toContain("arden.shell.run(")
         expect(runtime).toMatch(/## Code Mode SDK[\s\S]*mail \(\d+\)[\s\S]*mcp\.fixture \(2\)/u)
+        const sdkSection = /## Code Mode SDK[\s\S]*?(?=\n## |$)/u.exec(runtime)?.[0] ?? ""
+        expect(Buffer.byteLength(sdkSection, "utf8")).toBeLessThan(6_000)
         expect(runtime).not.toContain("tool_search")
         expect(runtime).toMatch(
           /Direct actions \(call with run_action, never from a script\): [^\n]*space_archive[^\n]*vault_pay/u
@@ -225,8 +230,8 @@ describe("the RISC core", () => {
             "wiki",
             "sessions"
           ]),
-          files: ["edit", "find", "list", "read", "search_text", "write"],
-          shell: ["exec_command", "write_stdin"],
+          files: ["edit", "find", "list", "read", "search", "write"],
+          shell: ["run", "stdin"],
           mail: expect.arrayContaining(["search", "send", "read", "draft"]),
           fixture: ["echo", "status"],
           echo: "arden.mcp.fixture.echo",

@@ -37,6 +37,7 @@ import {
   defaultBool,
   defaultInt,
   defaultStr,
+  optInt,
   optStr,
   params,
   readToolMeta,
@@ -72,10 +73,11 @@ const ReadParametersSchema = Schema.Struct({
     max: 100_000_000
   }),
   column: continuationColumn,
-  limit: defaultInt("Maximum lines to return (1-10,000). Defaults to 500.", 500, {
-    min: 1,
-    max: 10_000
-  }),
+  limit: optInt(
+    "Maximum lines to return (1-10,000). Defaults to 500 (up to 10,000 lines and 512 KiB in code_mode).",
+    1,
+    10_000
+  ),
   line_numbers: defaultBool(
     "Prefix each source line with its 1-based number (number|text). Defaults to true. Set false for plain text.",
     true
@@ -174,9 +176,9 @@ export const fileReadTools = ({
     defineServerTool({
       name: "file_read",
       summary: "Reads a file on your Mac or one Arden made.",
-      discovery: { group: "files" },
+      discovery: { group: "files", core: true },
       description: [
-        "Read a known UTF-8 file with compact 1-based line numbers (number|text) by default; set line_numbers=false for plain text. Use the returned offset and column to continue with the same path, even within a long line. To find something in a large file, set grep (a regular expression) instead of reading it all: it searches the whole file (offset, limit and line_numbers are ignored) and returns only the matching lines with grep_context lines around them.",
+        "Read a known UTF-8 file with compact 1-based line numbers (number|text) by default; set line_numbers=false for plain text. Direct reads return up to 32 KiB per page; in code_mode, data.text returns up to 512 KiB per call. Use the returned offset and column to continue with the same path, even within a long line. To find something in a large file, set grep (a regular expression) instead of reading it all: it searches the whole file (offset, limit and line_numbers are ignored) and returns only the matching lines with grep_context lines around them.",
         "A PDF reads as its text, with a [Page N of M] line before each page, paged by the same offset and limit. A PNG, JPEG, GIF, WebP or HEIC image is shown to you as an image when this model takes images. Other binary files (Word, Excel, ZIP and the like) need conversion to text first.",
         "Files over 64 MiB are refused. Read a managed-output reference shown in a tool result through path. It must belong to this chat. Saved artifacts need a local copy first. Relative file paths use the current Local folder. Line-number prefixes are not file content. Omit them from edits."
       ].join(" "),
@@ -291,7 +293,7 @@ export const fileReadTools = ({
     defineServerTool({
       name: "file_list",
       summary: "Lists what is in a folder.",
-      discovery: { group: "files" },
+      discovery: { group: "files", core: true },
       description: [
         "List one directory's immediate children with type, size, and modification time. A symbolic link shows kind other and its target's size. Folders the owner's rules hide are left out of the list and the total.",
         "Continue with next_cursor and the same path/include_hidden values."
@@ -375,7 +377,7 @@ export const fileReadTools = ({
     defineServerTool({
       name: "file_find",
       summary: "Finds files by name.",
-      discovery: { group: "files" },
+      discovery: { group: "files", core: true },
       description: [
         "Find file paths recursively by glob. Files listed in .gitignore and other ignore files are skipped, as are .git, node_modules, .venv, __pycache__ and folders the owner's rules hide.",
         "Results are capped without a cursor, so narrow path/pattern when has_more is true. A search stops with an error after 20 seconds."
@@ -454,7 +456,7 @@ export const fileReadTools = ({
     defineServerTool({
       name: "file_search_text",
       summary: "Searches inside files for text.",
-      discovery: { group: "files" },
+      discovery: { group: "files", core: true },
       description: [
         "Search local UTF-8 files for literal text, including hidden files by default, in content, files-only, or count mode.",
         "Files listed in .gitignore and other ignore files are not searched, nor are .git, node_modules, .venv, __pycache__ and folders the owner's rules hide. A search stops with an error after 20 seconds.",

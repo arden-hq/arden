@@ -58,7 +58,7 @@ const finish = { role: ROLE.assistant, content: "Done.", tool_calls: null, reaso
 
 const execCall = (id: string, input: { readonly cmd: string; readonly yield_time_ms: number }) =>
   toolCall(id, CODE_MODE_TOOL, {
-    code: "return await arden.shell.exec_command(args)",
+    code: "return await arden.shell.run(args)",
     args: input
   })
 

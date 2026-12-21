@@ -38,7 +38,7 @@ const SaveParametersSchema = Schema.Struct({
     500
   ),
   code: strField(
-    "Deterministic JavaScript or TypeScript async-function body (1-80,000 characters) using Code Mode globals (tools.call, tools.<name>(args), tools.search, tools.list, state, scripts.run, parallel, pipeline, console, deterministic Date, args, agent).",
+    "Deterministic JavaScript or TypeScript async-function body (1-80,000 characters) using Code Mode globals (arden.<namespace>.<fn>(args), tools.call, tools.search, tools.list, tools.describe, state, scripts.run, parallel, pipeline, console, deterministic Date, args, agent).",
     1,
     80_000
   ),

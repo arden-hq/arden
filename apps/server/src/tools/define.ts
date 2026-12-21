@@ -210,22 +210,28 @@ export const summaryOf = (definition: object): string | undefined =>
 
 export const DIRECT_TOOL = "direct"
 
-export type ToolDiscovery = typeof DIRECT_TOOL | { readonly group: string }
+export type ToolDiscovery = typeof DIRECT_TOOL | { readonly group: string; readonly core?: true }
 
 const GROUP_NAME = /^(?!browser$)(?!mcp_)[a-z][a-z0-9_]*$/
 
 const validDiscovery = (value: unknown): value is ToolDiscovery =>
   value === DIRECT_TOOL ||
   (Predicate.isObject(value) &&
-    Object.keys(value).length === 1 &&
+    Object.keys(value).every((key) => key === "group" || key === "core") &&
     "group" in value &&
     typeof value.group === "string" &&
-    GROUP_NAME.test(value.group))
+    GROUP_NAME.test(value.group) &&
+    (!("core" in value) || value.core === true))
 
 export const discoveryOf = (definition: object): ToolDiscovery | undefined =>
   "discovery" in definition && validDiscovery(definition.discovery)
     ? definition.discovery
     : undefined
+
+export const isCoreTool = (definition: object): boolean => {
+  const discovery = discoveryOf(definition)
+  return discovery !== undefined && discovery !== DIRECT_TOOL && discovery.core === true
+}
 
 export const impactOf = (definition: object): ImpactOf | undefined => IMPACTS.get(definition)
 

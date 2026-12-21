@@ -7,7 +7,7 @@ tool_group: the GitHub CLI in the terminal
 
 # GitHub CLI
 
-Run `gh` via `arden.shell.exec_command` inside `code_mode` on host access; it uses the owner's own GitHub login. Commands already run with `GH_PAGER=cat`, `GH_PROMPT_DISABLED=1` and `NO_COLOR=1`, so no pager holds a command open and a missing argument fails instead of waiting at a prompt. Start each command with `gh` itself.
+Run `gh` via `arden.shell.run` inside `code_mode` on host access; it uses the owner's own GitHub login. Commands already run with `GH_PAGER=cat`, `GH_PROMPT_DISABLED=1` and `NO_COLOR=1`, so no pager holds a command open and a missing argument fails instead of waiting at a prompt. Start each command with `gh` itself.
 
 ## First: is gh signed in?
 

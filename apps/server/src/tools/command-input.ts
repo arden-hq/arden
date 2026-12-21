@@ -74,7 +74,7 @@ export const projectCommandEntry = (entry: ToolEntry, tools: ReadonlySet<string>
   const description = [
     entry.description,
     interactive
-      ? "If the command is still running after yield_time_ms, you are told automatically when it exits. Use arden.shell.write_stdin with its session ID only to type input or stop it."
+      ? "If the command is still running after yield_time_ms, you are told automatically when it exits. Use arden.shell.stdin with its session ID only to type input or stop it."
       : "Use noninteractive commands. Input is closed and this call waits for exit for up to 4 minutes. It stops the process on timeout.",
     readOutput &&
       "To inspect a saved result from this run, pass only read_output with its ref and either offset and limit or grep. This starts no process.",

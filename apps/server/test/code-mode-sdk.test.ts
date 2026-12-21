@@ -609,7 +609,7 @@ it("forwards non-text model_content blocks from nested calls on inline code_mode
 })
 
 it("applies projectEntry when describing tools inside Code Mode", async () => {
-  const execTool = tool("exec_command", { discovery: { group: "shell" } })
+  const execTool = tool("exec_command", { discovery: { group: "shell", core: true } })
   const host = makeCodeModeHost({
     run: serverRunContext(),
     tools: [execTool],
@@ -621,11 +621,99 @@ it("applies projectEntry when describing tools inside Code Mode", async () => {
       parameters: { type: "object", properties: { cmd: { type: "string" } }, required: ["cmd"] }
     })
   })
-  const described = await host.describe("exec_command")
+  const described = await host.describe("arden.shell.run")
+  expect(described?.name).toBe("exec_command")
+  expect(described?.call).toBe("arden.shell.run")
+  expect(described?.signature).toContain("arden.shell.run(")
   expect(described?.description).toBe("Projected command description.")
   expect(described?.input_schema).toEqual({
     type: "object",
     properties: { cmd: { type: "string" } },
     required: ["cmd"]
   })
+  expect(await host.describe("shell.run")).toEqual(described)
+  expect(await host.describe("exec_command")).toEqual(described)
+})
+
+it("resolves canonical, full, and short SDK paths before RPC and prints scoped core signatures", async () => {
+  const catalog = [
+    tool("exec_command", { discovery: { group: "shell", core: true }, write: true }),
+    tool("write_stdin", { discovery: { group: "shell", core: true } }),
+    tool("file_read", { discovery: { group: "files", core: true } }),
+    tool("file_search_text", { discovery: { group: "files", core: true } }),
+    tool("email_search", { discovery: { group: "email" } })
+  ]
+  const sdk = makeCodeModeSdk(catalog)
+  expect(sdk.index(catalog.map((each) => each.definition.name))).toEqual({
+    files: { read: "file_read", search: "file_search_text" },
+    mail: { search: "email_search" },
+    shell: { run: "exec_command", stdin: "write_stdin" }
+  })
+  const toolset = createToolset(catalog, { toJsonSchema: () => ({ type: "object" }) })(
+    serverRunContext()
+  )
+  const { execute, called } = scriptHost(
+    toolset,
+    new Set(catalog.map((each) => each.definition.name)),
+    catalog
+  )
+  const outcome = await execute(`
+    const a = await arden.shell.run({ text: "1" })
+    const b = await tools.call("arden.shell.run", { text: "2" })
+    const c = await tools.call("shell.run", { text: "3" })
+    const d = await tools.call("exec_command", { text: "4" })
+    const e = await arden.files.search({ text: "5" })
+    const desc = await tools.describe("shell.run")
+    const miss = await tools.describe("files.file_read").then(() => "ok", (err) => err.message)
+    return {
+      contents: [a.content, b.content, c.content, d.content, e.content],
+      descCall: desc.call,
+      descSig: desc.signature,
+      miss
+    }
+  `)
+  expect(outcome).toMatchObject({
+    status: "completed",
+    value: {
+      contents: [
+        "exec_command:1",
+        "exec_command:2",
+        "exec_command:3",
+        "exec_command:4",
+        "file_search_text:5"
+      ],
+      descCall: "arden.shell.run",
+      descSig: expect.stringContaining("arden.shell.run("),
+      miss: expect.stringContaining(
+        "Available in arden.files: arden.files.read, arden.files.search."
+      )
+    }
+  })
+  expect(called).toEqual([
+    "exec_command",
+    "exec_command",
+    "exec_command",
+    "exec_command",
+    "file_search_text"
+  ])
+
+  const byName = new Map(catalog.map((each) => [each.definition.name, each]))
+  const roEntries = reachToolEntries(
+    catalog.map((each) =>
+      each.entry(() => ({
+        type: "object",
+        properties: { path: { type: "string" } },
+        required: ["path"]
+      }))
+    ),
+    { tools: byName, scope: "all", bus: { sdk, readOnly: true } }
+  )
+  const index = renderSdkIndex(
+    roEntries.map((entry) => entry.meta),
+    () => true
+  )
+  expect(index).toContain("arden.files.read(args: { path: string })")
+  expect(index).toContain("arden.files.search(args: { path: string })")
+  expect(index).not.toContain("arden.shell.run")
+  expect(index).toContain("Other namespaces: mail (1)")
 })

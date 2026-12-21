@@ -339,7 +339,22 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       const description =
         typeof toolName === "string" ? await options.describe?.(toolName) : undefined
       if (description === undefined) {
-        throw new Error(`${String(toolName)} is not a tool Code Mode can call`)
+        const requested = String(toolName)
+        const trimmed = requested.trim().replace(/^arden\./u, "")
+        const dot = trimmed.lastIndexOf(".")
+        if (dot > 0 && options.list !== undefined) {
+          const ns = trimmed.slice(0, dot)
+          const entries = await options.list(ns)
+          const calls = entries.flatMap((entry) =>
+            isJsonObject(entry) && typeof entry["call"] === "string" ? [entry["call"]] : []
+          )
+          if (calls.length > 0 && calls.length <= 20) {
+            throw new Error(
+              `${requested} is not a tool Code Mode can call. Available in arden.${ns}: ${calls.join(", ")}.`
+            )
+          }
+        }
+        throw new Error(`${requested} is not a tool Code Mode can call`)
       }
       return description
     }

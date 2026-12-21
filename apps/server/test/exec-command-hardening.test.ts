@@ -107,12 +107,12 @@ it("projects command inputs by capability and rejects ambiguous read and execute
   const restricted = projectCommandEntry(entry, new Set(["exec_command"]))
   expect(restricted.parameters.properties).toHaveProperty("read_output")
   expect(restricted.parameters.properties).not.toHaveProperty("tty")
-  expect(restricted.description).not.toMatch(/write_stdin|file_read|file_write/)
+  expect(restricted.description).not.toMatch(/arden\.shell\.stdin|write_stdin|file_read|file_write/)
   const full = projectCommandEntry(entry, new Set(["exec_command", "write_stdin", "file_read"]))
   expect(full.parameters.properties).not.toHaveProperty("read_output")
   expect(full.parameters.properties).toHaveProperty("tty")
   expect(full.parameters.required).toContain("cmd")
-  expect(full.description).toContain("write_stdin")
+  expect(full.description).toContain("arden.shell.stdin")
   const validate = execCommand.definition.parameters["~standard"].validate
   const read = { read_output: { ref: "run-result" } }
   expect((await validate(read)).issues).toBeUndefined()

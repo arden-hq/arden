@@ -136,7 +136,26 @@ export const buildScript = (
         .then((res) => { if (res && res.truncated) cell.logsDone = true; })
         .catch(() => undefined);
     };
-    const describe = (name) => __rpc("${SCRIPT_RPC_DESCRIBE}", { name: String(name) });
+    const __sdk = JSON.parse(${JSON.stringify(sdkJson)});
+    const __sdkLookup = new Map();
+    for (const [__ns, __entries] of Object.entries(__sdk)) {
+      for (const [__key, __value] of Object.entries(__entries)) {
+        if (typeof __value === "string") {
+          __sdkLookup.set("arden." + __ns + "." + __key, __value);
+          __sdkLookup.set(__ns + "." + __key, __value);
+        } else {
+          for (const [__fn, __canonical] of Object.entries(__value)) {
+            __sdkLookup.set("arden." + __ns + "." + __key + "." + __fn, __canonical);
+            __sdkLookup.set(__ns + "." + __key + "." + __fn, __canonical);
+          }
+        }
+      }
+    }
+    const __resolveToolName = (name) => {
+      const trimmed = String(name).trim();
+      return __sdkLookup.get(trimmed) ?? trimmed;
+    };
+    const describe = (name) => __rpc("${SCRIPT_RPC_DESCRIBE}", { name: __resolveToolName(name) });
     const __show = (value) => {
       if (typeof value === "string") return value;
       if (typeof value === "function") return "[function " + (value.name || "anonymous") + "]";
@@ -168,7 +187,7 @@ export const buildScript = (
         const cell = __cell();
         const response = await __rpc("${SCRIPT_RPC_TOOL}", {
           phase_id: cell.phaseId,
-          name: String(name),
+          name: __resolveToolName(name),
           args: callArgs,
           phase: cell.phase === undefined ? null : cell.phase
         });
@@ -219,7 +238,6 @@ export const buildScript = (
       search: (query, limit) =>
         __toolsBase.call("skill_list", limit === undefined ? { query: String(query) } : { query: String(query), limit })
     };
-    const __sdk = JSON.parse(${JSON.stringify(sdkJson)});
     const __sdkTree = Object.fromEntries(Object.entries(__sdk).map(([key, value]) =>
       [key, __sdkSpace("arden." + key, value, key === "skills" && value.list === "skill_list" ? __skillsApi : {})]));
     const arden = __guarded("arden", Object.freeze(__sdkTree));
