@@ -43,6 +43,7 @@ export const rootRunIdOf = (input: {
 
 interface TrackedRootBudget {
   readonly budget: RootRunBudget
+  maxAgents: number
   active: number
 }
 
@@ -74,12 +75,15 @@ export const createRootRunBudgetStore = (
     forRoot: (rootRunId, limits) => {
       const existing = budgets.get(rootRunId)
       if (existing !== undefined) {
+        if (limits?.maxAgents !== undefined) {
+          existing.maxAgents = Math.max(existing.maxAgents, Math.max(1, limits.maxAgents))
+        }
         budgets.delete(rootRunId)
         budgets.set(rootRunId, existing)
         return existing.budget
       }
       evictIdle()
-      const maxAgents = Math.max(1, limits?.maxAgents ?? defaultMaxAgents)
+      const initialMaxAgents = Math.max(1, limits?.maxAgents ?? defaultMaxAgents)
       const maxDeciderCalls = Math.max(1, limits?.maxDeciderCalls ?? defaultMaxDeciderCalls)
       const slots = makeAbortableSemaphore(
         Math.max(1, limits?.maxDeciderConcurrency ?? defaultConcurrency)
@@ -87,14 +91,15 @@ export const createRootRunBudgetStore = (
       let launchesSpent = 0
       let deciderSpent = 0
       const tracked: TrackedRootBudget = {
+        maxAgents: initialMaxAgents,
         active: 0,
         budget: {
           rootRunId,
           launches: {
             reserve: () => {
-              if (launchesSpent >= maxAgents) {
+              if (launchesSpent >= tracked.maxAgents) {
                 throw new ScriptLaunchBudgetError(
-                  `Run tree reached its child-agent launch budget (${maxAgents} launches across root and descendants)`
+                  `Run tree reached its child-agent launch budget (${tracked.maxAgents} launches across root and descendants)`
                 )
               }
               launchesSpent += 1

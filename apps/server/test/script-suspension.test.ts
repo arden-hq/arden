@@ -166,3 +166,107 @@ it("refuses to wait while a tool call is still running", async () => {
     })
   })
 })
+
+it("journals ctx.list and checks context mutation arguments on replay", async () => {
+  await withTempDatabaseFile(async (filename) => {
+    const sessionId = await createSession(filename)
+    const time = manualClock(1_000)
+    const base = pendingCollapses()
+    const unpinned: Array<string> = []
+    let liveBlocks = [{ blockId: "b1" }]
+    const host = {
+      ...base.host,
+      context: {
+        ...base.host.context,
+        list: async () => liveBlocks,
+        unpin: async (target: string) => {
+          unpinned.push(target)
+          return { unpinned: [], tombstoned: [target] }
+        }
+      }
+    }
+    const deterministic = [
+      "const list = await ctx.list();",
+      "const dropped = await ctx.unpin(list[0].blockId);",
+      "await sleepUntil(2000);",
+      "return dropped;"
+    ].join("\n")
+    const replayed = await runTestDatabase(
+      filename,
+      Effect.gen(function* () {
+        const durability = yield* ScriptDurability
+        const parked = yield* attempt({
+          code: deterministic,
+          durability,
+          sessionId,
+          clock: time.clock,
+          rlm: host
+        })
+        liveBlocks = [{ blockId: "b2" }]
+        time.set(2_500)
+        yield* durability.sweep(2_500)
+        const resumed = yield* attempt({
+          code: deterministic,
+          durability,
+          sessionId,
+          clock: time.clock,
+          rlm: host
+        })
+        return { parked: parked.kind, resumed }
+      })
+    )
+    expect(replayed).toEqual({
+      parked: "suspended",
+      resumed: {
+        kind: "outcome",
+        outcome: expect.objectContaining({
+          status: "completed",
+          value: { unpinned: [], tombstoned: ["b1"] }
+        })
+      }
+    })
+    expect(unpinned).toEqual(["b1"])
+  })
+
+  await withTempDatabaseFile(async (filename) => {
+    const sessionId = await createSession(filename)
+    const time = manualClock(1_000)
+    const base = pendingCollapses()
+    const host = {
+      ...base.host,
+      context: {
+        ...base.host.context,
+        unpin: async (target: string) => ({ unpinned: [], tombstoned: [target] })
+      }
+    }
+    let attemptCount = 0
+    const divergent = await runTestDatabase(
+      filename,
+      Effect.gen(function* () {
+        const durability = yield* ScriptDurability
+        const run = (target: string) => {
+          attemptCount += 1
+          return attempt({
+            code: `await ctx.unpin(${JSON.stringify(target)}); await sleepUntil(2000); return "ok";`,
+            durability,
+            sessionId,
+            clock: time.clock,
+            rlm: host
+          })
+        }
+        yield* run("b1")
+        time.set(2_500)
+        yield* durability.sweep(2_500)
+        return yield* run("b2")
+      })
+    )
+    expect(attemptCount).toBe(2)
+    expect(divergent).toMatchObject({
+      kind: "outcome",
+      outcome: {
+        status: "failed",
+        error: { message: expect.stringContaining("cannot resume from its record") }
+      }
+    })
+  })
+})

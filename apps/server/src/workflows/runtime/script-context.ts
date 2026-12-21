@@ -5,6 +5,7 @@ import {
   MAX_COLLAPSE_SUMMARY_CHARS,
   MAX_CONTEXT_VM_BLOCKS
 } from "../../persistence/context-vm/model.js"
+import { workflowHash } from "../identity.js"
 import type { ScriptBlob, ScriptRlmHost } from "./contract.js"
 import {
   MAX_PIN_SLICE_CHARS,
@@ -40,9 +41,9 @@ export const makeScriptContext = (
   const apply = applyContextOp(host, readBlobSlice)
   return (args, signal) => {
     const operation = CONTEXT_OPS.find((candidate) => candidate === args["op"])
-    if (journal === undefined || operation === undefined || operation === "list")
-      return apply(args, signal)
-    return journal(`ctx.${operation}`, () => apply(args, signal)).catch((cause: unknown) =>
+    if (journal === undefined || operation === undefined) return apply(args, signal)
+    const key = `ctx.${operation}:${workflowHash({ op: operation, args }).slice(0, 16)}`
+    return journal(key, () => apply(args, signal)).catch((cause: unknown) =>
       settle(() => Promise.reject(toError(cause)))
     )
   }

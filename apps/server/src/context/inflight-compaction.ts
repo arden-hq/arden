@@ -127,17 +127,19 @@ export const rebaseInFlight = (
   if (fresh.contextGeneration !== job.generation)
     return { kind: "stale", reason: "context generation changed" }
   const before = job.snapshot.messages
+  const summarized = job.plan.source
   if (
     job.snapshot.activeMessageIds.some((id, index) => fresh.activeMessageIds[index] !== id) ||
     fresh.messages.length < before.length ||
-    before.some((message, index) => fresh.messages[index]?.message_id !== message.message_id)
+    summarized.some((message, index) => fresh.messages[index]?.message_id !== message.message_id)
   )
     return { kind: "stale", reason: "active context no longer starts with the summarized snapshot" }
-  const summarizedCalls = new Set(job.plan.source.flatMap(toolCallIds))
+  const summarizedCalls = new Set(summarized.flatMap(toolCallIds))
   if ([...pendingCallIds].some((id) => summarizedCalls.has(id)))
     return { kind: "stale", reason: "a summarized call is now pending" }
+  const beforeIds = new Set(before.map((message) => message.message_id))
   const answersSummarized = fresh.messages
-    .slice(before.length)
+    .filter((message) => !beforeIds.has(message.message_id))
     .some(
       (message) =>
         message.role === ROLE.tool &&

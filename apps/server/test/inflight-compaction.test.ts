@@ -492,4 +492,35 @@ describe("in-flight compaction", () => {
       })
     )
   })
+
+  it("rebases and swaps in-flight compaction when a new message arrives alongside an unchanged pending collapse", async () => {
+    await scenario(({ sessionId, gated, diagnostics, automatic }) =>
+      Effect.gen(function* () {
+        const vm = yield* ContextVmStore
+        yield* vm.collapse({
+          sessionId,
+          collapseId: "tail-collapse",
+          blockIds: ["m10"],
+          summary: "Condensed latest question"
+        })
+        expect(yield* automatic(SOFT)).toMatchObject({ mode: "none" })
+        yield* settle()
+        expect(gated.requests).toHaveLength(1)
+
+        yield* appendMessages(sessionId, [text("late-user", "user", "Keep going")])
+        gated.open()
+        yield* settle()
+
+        const swapped = yield* automatic(SOFT)
+        expect(swapped).toMatchObject({ mode: "async_inflight" })
+        expect(gated.requests).toHaveLength(1)
+        expect(diagnostics.some((event) => event["outcome"] === "stale")).toBe(false)
+        if (swapped.mode === "none") throw new Error("expected compaction")
+        expect(swapped.messages.map((message) => message.message_id)).toContain("late-user")
+        expect(swapped.messages.map((message) => message.message_id)).toContain(
+          "context-vm:tail-collapse"
+        )
+      })
+    )
+  })
 })

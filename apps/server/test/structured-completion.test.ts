@@ -181,4 +181,67 @@ describe("StructuredCompletion", () => {
     const systemMessages = requests[0]?.messages.filter((m) => m.role === ROLE.system) ?? []
     expect(systemMessages).toHaveLength(1)
   })
+
+  it("rejects runText and run responses truncated at the output token limit", async () => {
+    const provider: ModelProvider = {
+      protocolVersion: MODEL_PROVIDER_PROTOCOL,
+      capabilities: () => ({ hostedTools: [], structuredOutput: "native" }),
+      stream: (request) => [
+        {
+          _tag: "Completed",
+          message: {
+            role: ROLE.assistant,
+            content: '{"ok":true}',
+            tool_calls: null,
+            reasoning_content: null
+          },
+          finish_reason: "length",
+          usage: { prompt_tokens: 4, completion_tokens: 4096 },
+          model: request.model
+        }
+      ]
+    }
+    const textResult = await Effect.runPromise(
+      Effect.gen(function* () {
+        const completion = yield* StructuredCompletion
+        return yield* Effect.result(
+          completion.runText({
+            role: "background",
+            usage,
+            system: "Answer.",
+            user: "Write long output",
+            maxOutputTokens: 4096,
+            maxCharacters: 64_000
+          })
+        )
+      }).pipe(Effect.provide(makeLayer(provider)))
+    )
+    expect(textResult._tag).toBe("Failure")
+    if (textResult._tag === "Failure") {
+      expect(textResult.failure.reason).toBe("invalid_output")
+      expect(textResult.failure.message).toContain("output token limit")
+    }
+
+    const jsonResult = await Effect.runPromise(
+      Effect.gen(function* () {
+        const completion = yield* StructuredCompletion
+        return yield* Effect.result(
+          completion.run({
+            role: "background",
+            usage,
+            system: "Answer.",
+            user: "Return json",
+            output: Schema.Struct({ ok: Schema.Boolean }),
+            outputName: "llm_result",
+            maxOutputTokens: 4096
+          })
+        )
+      }).pipe(Effect.provide(makeLayer(provider)))
+    )
+    expect(jsonResult._tag).toBe("Failure")
+    if (jsonResult._tag === "Failure") {
+      expect(jsonResult.failure.reason).toBe("invalid_output")
+      expect(jsonResult.failure.message).toContain("output token limit")
+    }
+  })
 })

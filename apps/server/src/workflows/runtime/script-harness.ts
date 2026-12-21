@@ -267,11 +267,15 @@ export const buildScript = (
       throw error;
     };
     const __describe = (error) => {
-      if (error !== null && typeof error === "object" && typeof error.message === "string") {
-        const name = typeof error.name === "string" && error.name !== "" && error.name !== "Error" ? error.name + ": " : "";
-        return name + error.message;
+      try {
+        if (error !== null && typeof error === "object" && typeof error.message === "string") {
+          const name = typeof error.name === "string" && error.name !== "" && error.name !== "Error" ? error.name + ": " : "";
+          return name + error.message;
+        }
+        return "script threw " + __show(error);
+      } catch (_) {
+        return "script threw an unprintable error";
       }
-      return "script threw " + __show(error);
     };
     const __firstInputLine = (stack) => {
       if (typeof stack !== "string") return undefined;
@@ -434,8 +438,8 @@ export const buildScript = (
       const worker = async () => {
         while (next < items.length) {
           const index = next++;
-          const item = items[index];
           try {
+            const item = items[index];
             if (item === null || typeof item !== "object" || Array.isArray(item)) {
               throw new TypeError(api + " items must be objects");
             }
