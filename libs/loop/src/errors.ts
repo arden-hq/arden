@@ -166,6 +166,7 @@ export class ToolExecutionError extends LoopError {
   readonly preview?: string
   readonly retryable?: boolean | null
   readonly diagnosticRef?: string
+  readonly data?: JsonObject
   readonly host?: Readonly<Record<string, unknown>>
 
   constructor(
@@ -174,6 +175,7 @@ export class ToolExecutionError extends LoopError {
       readonly preview?: string
       readonly retryable?: boolean | null
       readonly diagnosticRef?: string
+      readonly data?: JsonObject
       readonly host?: Readonly<Record<string, unknown>>
     } = {}
   ) {
@@ -181,6 +183,7 @@ export class ToolExecutionError extends LoopError {
     if (options.preview !== undefined) this.preview = options.preview
     if (options.retryable !== undefined) this.retryable = options.retryable
     if (options.diagnosticRef !== undefined) this.diagnosticRef = options.diagnosticRef
+    if (options.data !== undefined) this.data = options.data
     if (options.host !== undefined) this.host = options.host
   }
 }
@@ -190,6 +193,7 @@ export const failedToolResult = (failure: ToolExecutionError): ToolResult => ({
   preview: failure.preview ?? "Tool execution failed",
   is_error: true,
   retryable: failure.retryable ?? false,
+  ...(failure.data === undefined ? {} : { data: failure.data }),
   ...(failure.host === undefined ? {} : { host: failure.host })
 })
 

@@ -133,6 +133,9 @@ describe("peekChanges", () => {
         phases: [],
         agents: [],
         detached: null,
+        deliverables: [],
+        subcalls: null,
+        replReset: null,
         tools: [
           {
             toolCallId: "inner",

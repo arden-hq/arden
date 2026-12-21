@@ -440,7 +440,10 @@ test("patchActivityItemDelta matches withMergedActivityItem and preserves refere
         }
       ],
       agents: [],
-      detached: null
+      detached: null,
+      deliverables: [],
+      subcalls: null,
+      replReset: null
     }
   });
   const row = activityRow({
@@ -509,7 +512,10 @@ test("patchActivityItemDelta matches withMergedActivityItem and preserves refere
       }
     ],
     agents: [],
-    detached: null
+    detached: null,
+    deliverables: [],
+    subcalls: null,
+    replReset: null
   };
   expect(patchActivityItemDelta(baseItem, { kind: "progress", codeModeTrace: sparseTrace })).toBe(
     baseItem

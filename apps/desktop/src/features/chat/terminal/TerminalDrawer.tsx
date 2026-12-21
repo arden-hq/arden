@@ -132,6 +132,10 @@ function ConnectedTerminalDrawer({
       : undefined;
 
   useSubscription(() => {
+    if (visible) void refreshArdenTerminals(sessionId);
+  }, [sessionId, visible]);
+
+  useSubscription(() => {
     alive.current = true;
     let current = true;
     const unsubscribe = bridge.onEvent((event) => {

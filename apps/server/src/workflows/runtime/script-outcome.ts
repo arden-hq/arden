@@ -3,9 +3,10 @@ import { ReceiptOutcomeSchema } from "@arden-hq/protocol/effect/chat"
 import { Schema } from "effect"
 
 import { UNCONFIRMED_CHANGE_GUIDANCE } from "../../execution/tool-effect.js"
+import type { CodeModeOutcome } from "./code-mode-runtime.js"
 import type { ScriptAgentChildAttemptEvent, ScriptAgentMode } from "./contract.js"
 import type { ScriptProgressStatus, ScriptProgressTool } from "./nested-trace.js"
-import type { ScriptDecision, ScriptDeliverable } from "./script-rlm.js"
+import type { ScriptDecision, ScriptDeliverable, ScriptSubcallStats } from "./script-rlm.js"
 
 export const SCRIPT_ENVELOPE_STATUS = {
   succeeded: "succeeded",
@@ -60,6 +61,9 @@ export interface ScriptProgress {
   readonly tools: ReadonlyArray<ScriptProgressTool>
   readonly decisions: ReadonlyArray<ScriptDecision>
   readonly decisionCount?: number
+  readonly subcalls?: ScriptSubcallStats
+  readonly deliverables?: ReadonlyArray<ScriptDeliverable>
+  readonly repl_reset?: string
 }
 
 export const SCRIPT_OUTCOME_STATUS = { completed: "completed", failed: "failed" } as const
@@ -74,6 +78,7 @@ export type ScriptOutcome =
       readonly logs: ReadonlyArray<string>
       readonly phases: ReadonlyArray<string>
       readonly deliverables: ReadonlyArray<ScriptDeliverable>
+      readonly subcalls?: ScriptSubcallStats
       readonly images?: ReadonlyArray<ChatImageInput>
       readonly repl_reset?: string
     }
@@ -84,7 +89,10 @@ export type ScriptOutcome =
       readonly calls: ReadonlyArray<string>
       readonly logs: ReadonlyArray<string>
       readonly phases: ReadonlyArray<string>
+      readonly phase_entries?: NonNullable<ScriptProgress["phase_entries"]>
       readonly agents: ReadonlyArray<ScriptProgressAgent>
+      readonly deliverables?: ReadonlyArray<ScriptDeliverable>
+      readonly subcalls?: ScriptSubcallStats
       readonly repl_reset?: string
     }
 
@@ -185,9 +193,58 @@ export const renderScriptDeliverables = (
   deliverables.length === 0
     ? undefined
     : [
-        "Delivered outputs (saved in full; read slices with file_read or blob.* instead of repeating them):",
+        "Delivered outputs (saved in full; read slices inside code_mode with blob.info/read/lines/grep instead of repeating them):",
         ...deliverables.map(
           (deliverable) =>
             `- ${deliverable.ref}: ${JSON.stringify(deliverable.title)}, ${deliverable.bytes} bytes, ${deliverable.lines} lines`
         )
       ].join("\n")
+
+export const optionalBoundedText = (
+  value: Schema.Json | undefined,
+  label: string,
+  maxLength: number
+): string | undefined => {
+  if (value === undefined) return undefined
+  if (typeof value !== "string") throw new TypeError(`${label} must be a string`)
+  const normalized = value.trim()
+  if (normalized.length === 0) throw new TypeError(`${label} must not be empty`)
+  if (normalized.length > maxLength) {
+    throw new TypeError(`${label} must be at most ${maxLength} characters`)
+  }
+  return normalized
+}
+
+export const toolFailure = (
+  message: string,
+  preview?: string,
+  toolCalls?: number
+): {
+  readonly kind: "script_tool_result"
+  readonly status: "failed"
+  readonly message: string
+  readonly preview?: string
+  readonly toolCalls?: number
+} => ({
+  kind: "script_tool_result",
+  status: "failed",
+  message,
+  ...(preview === undefined ? {} : { preview }),
+  ...(toolCalls === undefined ? {} : { toolCalls })
+})
+
+const SCRIPT_FAILURES: Readonly<
+  Record<
+    Extract<CodeModeOutcome, { readonly status: "failed" }>["reason"],
+    { readonly code: ScriptError["code"]; readonly retryable: boolean }
+  >
+> = {
+  cancelled: { code: "cancelled", retryable: false },
+  timed_out: { code: "timed_out", retryable: true },
+  cpu_limit: { code: "timed_out", retryable: false },
+  limit_exceeded: { code: "budget_exhausted", retryable: false },
+  runtime: { code: "internal", retryable: true }
+}
+export const scriptFailure = (
+  reason: keyof typeof SCRIPT_FAILURES
+): { readonly code: ScriptError["code"]; readonly retryable: boolean } => SCRIPT_FAILURES[reason]

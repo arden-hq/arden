@@ -71,7 +71,7 @@ export const fileKind = (input: {
 }
 
 export const binaryRefusal = (name: string, label: string): string =>
-  `${name} is ${label}. Convert it to text before reading it with file_read.`
+  `${name} is ${label}. Convert it to text before reading it with arden.files.read.`
 
 export const PDF_TEXT = {
   text: "text",
@@ -123,16 +123,16 @@ export const pdfRefusal = (
   canRenderPages: boolean
 ): string => {
   if (outcome.kind === PDF_TEXT.locked) {
-    return `${name} is a password-protected PDF, so file_read cannot read its text.`
+    return `${name} is a password-protected PDF, so arden.files.read cannot read its text.`
   }
   if (outcome.kind === PDF_TEXT.unreadable) {
-    return `${name} starts like a PDF but could not be parsed, so file_read cannot read its text.`
+    return `${name} starts like a PDF but could not be parsed, so arden.files.read cannot read its text.`
   }
   return [
     `${name} is a PDF of ${countOf(outcome.pages, "page")} with no text layer (it is probably scanned), so it has no text to read.`,
     ...(canRenderPages
       ? [
-          "To see it, render its pages to PNG files with exec_command and read those images with file_read."
+          "To see it, render its pages to PNG files with arden.shell.exec_command and read those images with arden.files.read."
         ]
       : [])
   ].join(" ")
@@ -146,7 +146,7 @@ export interface ModelImage {
 }
 
 export const imageRefusal = (name: string, format: ImageFormat): string =>
-  `${name} is a ${FORMAT_NAMES[format]} image, and the model on this chat cannot receive images, so file_read cannot show it.`
+  `${name} is a ${FORMAT_NAMES[format]} image, and the model on this chat cannot receive images, so arden.files.read cannot show it.`
 
 export const imageConversionRefusal = (name: string, format: ImageFormat): string =>
   `${name} is a ${FORMAT_NAMES[format]} image that could not be converted for the model here.`

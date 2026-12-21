@@ -1,4 +1,11 @@
-import { TOOL_CALL_RETURN } from "@arden-hq/protocol/chat";
+import {
+  TOOL_CALL_RETURN,
+  type TranscriptCodeModeDeliverable,
+  type TranscriptCodeModeSubcalls,
+  type TranscriptCodeModeTraceTool
+} from "@arden-hq/protocol/chat";
+import { parseCallArgs } from "@arden-hq/protocol/views";
+import { formatBytes } from "@arden-hq/std/count";
 import { useState } from "react";
 import { navigateToAppDestinationRef } from "@/actions/navigation";
 import { getToolCallApi } from "@/api/chat";
@@ -6,6 +13,7 @@ import { StepGlyph } from "@/components/domain/ActivityRows";
 import { DESTINATION_ICONS } from "@/components/domain/DestinationLink";
 import { useLocalFileOpener } from "@/components/domain/localFileOpener";
 import {
+  Brain01,
   CalendarDays,
   File01,
   FilePlus2,
@@ -19,9 +27,12 @@ import { PermissionRecovery } from "@/components/permissions/PermissionRecovery"
 import { CodeWell } from "@/components/ui/CodeWell";
 import { InlineError } from "@/components/ui/InlineError";
 import { ListRow } from "@/components/ui/ListRow";
+import { MotionMark } from "@/components/ui/MotionMark";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { activityItemStatus } from "@/domain/activity/agent";
+import { activityItemStatus, isCodeMode } from "@/domain/activity/agent";
+import { callKindWords, callSubject } from "@/domain/activity/callWords";
 import { operationLabel } from "@/domain/activity/operationLabel";
+import { codeModeSubcallSummary } from "@/stores/code-mode";
 import {
   CHANGED_DOMAIN,
   type ChangeOpen,
@@ -74,6 +85,12 @@ export function StepDetailBody({
     item.result !== "" &&
     item.result !== item.preview;
   const finished = activityItemStatus(item) !== ACTIVITY_ITEM_STATUS.ongoing;
+  const trace = isCodeMode(item) ? item.codeModeTrace : null;
+  const deliverables = trace?.deliverables ?? [];
+  const nestedTools = trace?.tools ?? [];
+  const subcalls = trace?.subcalls ?? null;
+  const subcallText = codeModeSubcallSummary(subcalls, finished ? "done" : "running");
+  const scriptSource = isCodeMode(item) ? scriptCodeOf(item.args) : undefined;
   return (
     <SectionGroup>
       <Card kind="text">
@@ -89,7 +106,14 @@ export function StepDetailBody({
           )}
         </p>
         {preview !== undefined && <p className="text-muted">{preview}</p>}
+        {trace?.replReset != null && (
+          <p className="text-muted">Session state started fresh ({trace.replReset}).</p>
+        )}
       </Card>
+      {deliverables.length > 0 && <DeliverableRows deliverables={deliverables} />}
+      {(nestedTools.length > 0 || subcallText !== undefined) && (
+        <NestedStepRows tools={nestedTools} subcalls={subcalls} subcallText={subcallText} />
+      )}
       {sources.length > 0 && (
         <Card kind="rows">
           {sources.map((source, index) => (
@@ -109,11 +133,107 @@ export function StepDetailBody({
           toolCallId={item.toolCallId ?? item.id}
         />
       )}
+      {scriptSource !== undefined && <ScriptSourceSection code={scriptSource} />}
     </SectionGroup>
   );
 }
 
-export function FullResult({
+function scriptCodeOf(rawArgs: string | null): string | undefined {
+  if (rawArgs === null) return undefined;
+  const parsed = parseCallArgs(rawArgs);
+  const code = parsed?.["code"];
+  return typeof code === "string" && code.trim().length > 0 ? code : undefined;
+}
+
+function DeliverableRows({
+  deliverables
+}: {
+  readonly deliverables: readonly TranscriptCodeModeDeliverable[];
+}) {
+  return (
+    <Section label="Saved outputs">
+      <Card kind="rows">
+        {deliverables.map((item) => (
+          <ListRow
+            key={item.ref}
+            density="tall"
+            lead={<FileText size={ICON.XS} />}
+            label={item.title}
+            detail={item.preview}
+            meta={formatBytes(item.bytes)}
+            tooltip={item.ref}
+          />
+        ))}
+      </Card>
+    </Section>
+  );
+}
+
+function NestedStepRows({
+  tools,
+  subcalls,
+  subcallText
+}: {
+  readonly tools: readonly TranscriptCodeModeTraceTool[];
+  readonly subcalls: TranscriptCodeModeSubcalls | null;
+  readonly subcallText: string | undefined;
+}) {
+  return (
+    <Section label="Steps">
+      <Card kind="rows">
+        {tools.map((tool) => {
+          const input = {
+            name: tool.name,
+            displayName: null,
+            args: tool.args,
+            icon: null,
+            noun: null
+          };
+          const { verb, iconKey } = callKindWords(input);
+          const subject = callSubject(input, 48);
+          const label = subject === null ? verb : `${verb} ${subject.value}`;
+          let lead = <StepGlyph iconKey={iconKey} errored={tool.status === "failed"} />;
+          if (tool.status === "running")
+            lead = <MotionMark motion="relay" size={ICON.XS} className="text-accent" />;
+          else if (tool.status === "waiting")
+            lead = <MotionMark motion="breathe" size={ICON.XS} className="text-accent" />;
+          return (
+            <ListRow
+              key={tool.toolCallId}
+              tone={tool.status === "failed" ? "danger" : undefined}
+              lead={lead}
+              label={label}
+              meta={tool.status === "waiting" ? "Waiting" : (tool.preview ?? undefined)}
+            />
+          );
+        })}
+        {subcallText !== undefined && (
+          <ListRow
+            lead={
+              (subcalls?.active ?? 0) > 0 ? (
+                <MotionMark motion="relay" size={ICON.XS} className="text-accent" />
+              ) : (
+                <Brain01 size={ICON.XS} />
+              )
+            }
+            label={subcallText}
+          />
+        )}
+      </Card>
+    </Section>
+  );
+}
+
+function ScriptSourceSection({ code }: { readonly code: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Section label="Script" fold={{ open, onOpenChange: setOpen }}>
+      {open && <CodeWell>{code}</CodeWell>}
+    </Section>
+  );
+}
+
+function FullResult({
   text,
   address,
   toolCallId

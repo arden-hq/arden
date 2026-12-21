@@ -353,7 +353,7 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
       summary: "Copies a file Arden saved into a file on your Mac.",
       discovery: { group: "output" },
       description: [
-        "Copy a saved task artifact into a local file. This is how you read an artifact: export it, then use file_read.",
+        "Copy a saved task artifact into a local file. This is how you read an artifact: export it, then read it via arden.files.read inside code_mode.",
         "Takes a file name from artifact_save, browser_screenshot, exec_command or chat_files_list; never transcribe artifact bytes into a message.",
         "Relative paths use the current Local folder. Create the parent folder first. An existing file with the same content succeeds unchanged; different content is never overwritten, so choose another filename.",
         "May need the user's approval. Returns the absolute path, media type, and byte length."

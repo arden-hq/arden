@@ -104,6 +104,12 @@ const MIME: Record<BlobFormat, string> = {
 const isBlobRef = (value: unknown): boolean =>
   typeof value === "string" && value.startsWith(MANAGED_PREFIX)
 
+export interface ScriptSubcallStats {
+  readonly active: number
+  readonly completed: number
+  readonly failed: number
+}
+
 export interface SubcallLedger {
   readonly run: (
     key: string,
@@ -113,6 +119,7 @@ export interface SubcallLedger {
   ) => Promise<Schema.Json>
   readonly decisions: () => ReadonlyArray<ScriptDecision>
   readonly count: () => number
+  readonly stats: () => ScriptSubcallStats
 }
 
 export interface ScriptRlm {
@@ -167,6 +174,8 @@ export const makeSubcallLedger = ({
     budget === undefined ? makeAbortableSemaphore(Math.max(1, maxConcurrency)) : undefined
   const localLimit = maxCalls ?? (budget === undefined ? DEFAULT_MAX_SUBCALLS : undefined)
   let calls = decisions.size
+  let active = 0
+  let failed = 0
   return {
     run: async (
       hash: string,
@@ -185,6 +194,8 @@ export const makeSubcallLedger = ({
       }
       if (budget !== undefined) budget.reserveCall()
       calls += 1
+      active += 1
+      onSettled()
       const pending = (async () => {
         let release: () => void = () => undefined
         if (budget !== undefined) release = await budget.acquireSlot(signal)
@@ -200,6 +211,7 @@ export const makeSubcallLedger = ({
           await onPersist({ key, value })
         }
         decisions.set(key, value)
+        active = Math.max(0, active - 1)
         onSettled()
         return value
       })()
@@ -207,13 +219,17 @@ export const makeSubcallLedger = ({
       try {
         return await pending
       } catch (cause) {
+        active = Math.max(0, active - 1)
+        failed += 1
+        onSettled()
         if (memo.get(key) === pending) memo.delete(key)
         throw cause
       }
     },
     decisions: (): ReadonlyArray<ScriptDecision> =>
       [...decisions.entries()].map(([key, value]) => ({ key, value })),
-    count: (): number => decisions.size
+    count: (): number => decisions.size,
+    stats: (): ScriptSubcallStats => ({ active, completed: decisions.size, failed })
   }
 }
 

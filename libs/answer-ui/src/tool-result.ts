@@ -31,11 +31,8 @@ export type JsonValue =
   | ReadonlyArray<JsonValue>
   | { readonly [key: string]: JsonValue }
 
-export function readToolResult(result: string, path: string): ToolResultRead {
-  const parsed = parseJson(result)
-  if (parsed === undefined)
-    return { status: TOOL_RESULT_STATUS.unavailable, reason: TOOL_RESULT_MISS.notJson }
-  let value: JsonValue = parsed
+export function readToolResultValue(root: JsonValue, path: string): ToolResultRead {
+  let value: JsonValue = root
   for (const segment of pathSegments(path)) {
     const next = child(value, segment)
     if (next === undefined)
@@ -45,6 +42,13 @@ export function readToolResult(result: string, path: string): ToolResultRead {
   return utf8Bytes(JSON.stringify(value)) > TOOL_RESULT_MAX_BYTES
     ? { status: TOOL_RESULT_STATUS.unavailable, reason: TOOL_RESULT_MISS.tooLarge }
     : { status: TOOL_RESULT_STATUS.value, value }
+}
+
+export function readToolResult(result: string, path: string): ToolResultRead {
+  const parsed = parseJson(result)
+  if (parsed === undefined)
+    return { status: TOOL_RESULT_STATUS.unavailable, reason: TOOL_RESULT_MISS.notJson }
+  return readToolResultValue(parsed, path)
 }
 
 const MISS_TEXT: Readonly<Record<ToolResultValueMiss, string>> = {
@@ -76,6 +80,12 @@ function parseJson(text: string): JsonValue | undefined {
   try {
     return parseJsonText(text) as JsonValue
   } catch {
-    return undefined
+    const split = text.indexOf("\n\n")
+    if (split <= 0) return undefined
+    try {
+      return parseJsonText(text.slice(0, split)) as JsonValue
+    } catch {
+      return undefined
+    }
   }
 }

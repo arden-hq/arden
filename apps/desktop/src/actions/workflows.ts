@@ -56,7 +56,10 @@ export async function openWorkflowReference({
       version: detail.script.version,
       attempt: detail.script.attempt,
       status: detail.script.status
-    }
+    },
+    deliverables: [],
+    subcalls: null,
+    replReset: null
   };
   return activityItemOf({
     id: `workflow:${workflowRef}`,

@@ -101,11 +101,21 @@ type Settled =
 
 const MAX_SCRIPT_IMAGES = 4
 
-const withoutCallFacts = ({
-  source_refs: _sources,
-  change_evidence: _changes,
-  ...tool
-}: ScriptProgress["tools"][number]) => tool
+const withoutSourceRefs = ({ source_refs: _sources, ...tool }: ScriptProgress["tools"][number]) =>
+  tool
+
+const subcallData = (subcalls: ScriptProgress["subcalls"]) =>
+  subcalls === undefined ? undefined : { ...subcalls }
+
+const inlinePreview = (
+  outcome: Extract<ScriptOutcome, { readonly status: "completed" }>
+): string => {
+  if (outcome.calls.length > 0) return countOf(outcome.calls.length, "nested call")
+  const doneSubcalls = outcome.subcalls?.completed ?? 0
+  if (doneSubcalls > 0) return countOf(doneSubcalls, "model call")
+  if (outcome.deliverables.length > 0) return countOf(outcome.deliverables.length, "saved output")
+  return ""
+}
 
 const inlineResult = (outcome: ScriptOutcome, media: ReadonlyArray<ModelContentBlock>) => {
   const formattedLogs = formatLogSection(outcome.logs)
@@ -113,6 +123,8 @@ const inlineResult = (outcome: ScriptOutcome, media: ReadonlyArray<ModelContentB
     outcome.repl_reset === undefined
       ? undefined
       : `Note: Code Mode REPL started fresh (${outcome.repl_reset}); previous in-memory variables were cleared.`
+  const deliverables = (outcome.deliverables ?? []).map((deliverable) => ({ ...deliverable }))
+  const subcalls = subcallData(outcome.subcalls)
   if (outcome.status === SCRIPT_OUTCOME_STATUS.failed) {
     const message = [
       resetNote,
@@ -121,7 +133,18 @@ const inlineResult = (outcome: ScriptOutcome, media: ReadonlyArray<ModelContentB
     ]
       .filter((part) => part !== undefined)
       .join("\n\n")
-    throw toolRefusal(message, "Code Mode failed")
+    throw toolRefusal(message, "Code Mode failed", {
+      kind: "code_mode",
+      calls: outcome.calls,
+      phase_entries: [...(outcome.phase_entries ?? [])],
+      phases: [...outcome.phases],
+      tools: outcome.tools.map(withoutSourceRefs),
+      agents: outcome.agents.map((agent) => ({ ...agent })),
+      logs: [...outcome.logs],
+      deliverables,
+      ...(subcalls === undefined ? {} : { subcalls }),
+      ...(outcome.repl_reset === undefined ? {} : { repl_reset: outcome.repl_reset })
+    })
   }
   const json = JSON.stringify(outcome.value, null, 2)
   const delivered = renderScriptDeliverables(outcome.deliverables)
@@ -133,24 +156,25 @@ const inlineResult = (outcome: ScriptOutcome, media: ReadonlyArray<ModelContentB
   ]
     .filter((part) => part !== undefined)
     .join("\n\n")
-  const deliverables = outcome.deliverables.map((deliverable) => ({ ...deliverable }))
   return {
     result: scriptResultText({
       value,
       error: null,
       changeNote: scriptChangeNote(outcome.tools)
     }),
-    preview: countOf(outcome.calls.length, "nested call"),
+    preview: inlinePreview(outcome),
     data: {
       value: outcome.value,
       calls: outcome.calls,
       kind: "code_mode",
       phase_entries: [...outcome.phase_entries],
       phases: [...outcome.phases],
-      tools: outcome.tools.map(withoutCallFacts),
+      tools: outcome.tools.map(withoutSourceRefs),
       agents: [],
       logs: [...outcome.logs],
-      deliverables
+      deliverables,
+      ...(subcalls === undefined ? {} : { subcalls }),
+      ...(outcome.repl_reset === undefined ? {} : { repl_reset: outcome.repl_reset })
     },
     ...(media.length === 0 ? {} : { model_content: media }),
     ...(deliverables.length === 0
@@ -298,17 +322,38 @@ export const executeCodeMode = async (
   })
   let reported: ScriptProgress = { phases: [], agents: [], tools: [], decisions: [] }
   let progressSink = (progress: ScriptProgress): void => {
-    const done = progress.tools.filter((t) => t.status !== SCRIPT_PROGRESS_STATUS.running).length
+    const done = progress.tools.filter(
+      (t) =>
+        t.status === SCRIPT_PROGRESS_STATUS.completed || t.status === SCRIPT_PROGRESS_STATUS.failed
+    ).length
+    const waiting = progress.tools.some((t) => t.status === SCRIPT_PROGRESS_STATUS.waiting)
+    const subcalls = subcallData(progress.subcalls)
+    const deliverables = (progress.deliverables ?? []).map((deliverable) => ({ ...deliverable }))
+    let message = progress.phases.at(-1)
+    if (message === undefined) {
+      if (waiting) {
+        message = "Waiting for approval"
+      } else if (progress.tools.length > 0) {
+        message = `${done}/${progress.tools.length} calls done`
+      } else if (subcalls !== undefined && subcalls.completed + subcalls.active > 0) {
+        message = `${subcalls.completed}/${subcalls.completed + subcalls.active} model calls`
+      } else {
+        message = "Working"
+      }
+    }
     void ctx.run
       .emitToolProgress({
         toolCallId: ctx.toolCallId,
-        message: progress.phases.at(-1) ?? `${done}/${progress.tools.length} calls done`,
+        message,
         data: {
           kind: "code_mode",
           phase_entries: [...(progress.phase_entries ?? [])],
           phases: [...progress.phases],
           agents: progress.agents.map((a) => ({ ...a })),
           tools: progress.tools.map((t) => ({ ...t })),
+          deliverables,
+          ...(subcalls === undefined ? {} : { subcalls }),
+          ...(progress.repl_reset === undefined ? {} : { repl_reset: progress.repl_reset }),
           logs: []
         }
       })
@@ -575,7 +620,11 @@ export const executeCodeMode = async (
       services,
       ctx,
       adopted,
-      { ...reported, logs: [] },
+      {
+        ...reported,
+        ...(replLease?.resetReason === undefined ? {} : { repl_reset: replLease.resetReason }),
+        logs: []
+      },
       header?.publicRef,
       pinnedScriptRef
     )
@@ -602,7 +651,12 @@ export const executeCodeMode = async (
       version: record.version,
       attempt: record.attempt,
       status: record.status,
-      progress: { ...reported, tools: reported.tools.map(withoutCallFacts), logs: [] }
+      progress: {
+        ...reported,
+        tools: reported.tools.map(withoutSourceRefs),
+        logs: [],
+        ...(replLease?.resetReason === undefined ? {} : { repl_reset: replLease.resetReason })
+      }
     })
   }
 }
@@ -626,7 +680,8 @@ export const codeModeTools = Effect.gen(function* () {
   return [
     defineServerTool({
       name: CODE_MODE_TOOL,
-      summary: "Runs several steps at once as a short or saved script.",
+      summary:
+        "Run JS/TS in this session's persistent REPL to call SDK tools, process data, run sub-calls, and coordinate agents.",
       discovery: "direct",
       description: [
         "Run JS/TS in this session's persistent REPL to call SDK tools (including files via arden.files.* and shell via arden.shell.*), process data, run saved scripts, use KV state, and coordinate child agents. Inline `code` keeps top-level `const`/`let`/`var`, functions, and classes across calls and follow-up turns while the session is active, so load or parse data once, keep it in variables, and return only compact answers (call `vars()` to inspect live names). Pass inline `code` or a saved `script` slug (e.g. 'job-radar' or 'job-radar@v2'). Pass large, multi-line, or backtick-heavy strings (such as file contents or edit blocks) via `args` to avoid JS escaping. Use `run_action` outside scripts for the names listed under Direct actions.",
@@ -635,7 +690,7 @@ export const codeModeTools = Effect.gen(function* () {
         "Large data & sub-calls: saved outputs (`arden:managed-output/...` refs) stay out of your context, and oversized tool results return `output_ref`. `blob.info(ref)`, `blob.read(ref, { offset, limit })` (at most 524,288 characters a call), `blob.lines(ref, fromLine, count)` and `blob.grep(ref, text, { limit, ignoreCase })` stream from disk at any file size; results are frozen. `deliver(value, { title, mime })` saves a large result and returns a small handle `{ ref, bytes, lines, title, preview }`; return the handle instead of the text. `llm(prompt, { over, schema, model, reasoningEffort })` runs a stateless sub-LLM call with or without `over` strings/refs (omit `schema` for text, pass JSON Schema for structured JSON; `model` defaults to `'background'`, pass `'helper'` for cheap bulk fan-out or `'main'` for hardest reasoning; `reasoningEffort` is a best-effort cap `'none' | 'minimal' | 'low'`, default `'low'`); `llmBatch(items, { concurrency })` runs many. `decide(question, { over, choices, scale })` runs a closed-set classifier returning `{ answer, confidence }` (omit `choices`/`scale` for boolean yes/no, pass `choices: string[]` for enum, or `scale: { min, max }` for integer rubric; `confidence` is `number | null`); `decideBatch(items, { concurrency })` runs many. Both `llm` and `decide` are memoized across replays.",
         'Your context: `ctx.list()` lists your active context blocks `{ blockId, role, kind, approxTokens, pinned, tombstoned, openToolCall, preview }`. `ctx.pin(ref, { offset, limit, label })` keeps a slice of a saved output in your context across compaction, within a shared pin budget of at most 32,000 tokens. `ctx.unpin(pinId | ref | blockId)` drops a pin or a finished block, and `ctx.collapse(blockIds, summary)` replaces finished blocks with your summary of at most 4,000 characters; neither touches an unfinished tool call. Drops and collapses apply at the next context rebuild (compaction, `ctx.flush()`, or a cold cache); after `ctx.setMode("immediate")` they apply at the next step. The transcript keeps every original message.',
         "State & composition: in-memory REPL variables last while the session is active; use `scratch` (`get`/`put`/`delete`/`list`) for durable JSON values that must survive server restarts, multi-day gaps, or `sleepUntil`/`waitForEvent`/`continueAsNew` waits (scripts using durable waits replay in a fresh context when resuming). Saved scripts run isolated with durable KV `state` (`get`/`put`/`delete`/`list`/`entries`), committed atomically on success. Call saved scripts via `await scripts.run(slug, args)`. Call `phase(title)` before major steps and `log`/`console.*` for records.",
-        'Lifecycle & budgets: moves to background on first `agent()` call or after 10 s and delivers its result automatically (do not poll). `budget` exposes `total`, `spent()`, `remaining()`, `maxToolCalls`, `toolCallsSpent()`, `toolCallsRemaining()`, `timeoutMs`, and `await budget.time()` (`{ elapsedMs, remainingMs, timeoutMs }`). `Date` is fixed to start time; `await now()` reads the current time and stays the same when the script resumes. `await sleepUntil(at)` and `await waitForEvent({ topic, match }, { until })` (topic is an Automation event type such as `email.received`, or `process.exited` with `match: { terminal_id }` for a command exec_command left running; returns `{ kind: "event", event }` or `{ kind: "timeout" }`) move the script to the background and pause it with no cost until then; it resumes by replaying, so keep steps before a wait deterministic. `await continueAsNew(args)` starts the script again with `args` and a fresh history once nothing it changed is unconfirmed. No timers, random, network, fs, or modules. Return compact JSON.'
+        'Lifecycle & budgets: moves to background on first `agent()` call or after 10 s and delivers its result automatically (do not poll). `budget` exposes `total`, `spent()`, `remaining()`, `maxToolCalls`, `toolCallsSpent()`, `toolCallsRemaining()`, `timeoutMs`, and `await budget.time()` (`{ elapsedMs, remainingMs, timeoutMs }`). `Date` is fixed to start time; `await now()` reads the current time and stays the same when the script resumes. `await sleepUntil(at)` and `await waitForEvent({ topic, match }, { until })` (topic is an Automation event type such as `email.received`, or `process.exited` with `match: { terminal_id }` for a command `arden.shell.exec_command` left running; returns `{ kind: "event", event }` or `{ kind: "timeout" }`) move the script to the background and pause it with no cost until then; it resumes by replaying, so keep steps before a wait deterministic. `await continueAsNew(args)` starts the script again with `args` and a fresh history once nothing it changed is unconfirmed. No timers, random, network, fs, or modules. Return compact JSON.'
       ].join(" "),
       parameters: Schema.toStandardSchemaV1(ParametersSchema),
       metadata: readToolMeta({
@@ -645,7 +700,7 @@ export const codeModeTools = Effect.gen(function* () {
         code_mode: false,
         display_name: "Code Mode",
         kind: "code",
-        approval_preview: "Run several steps at once as a short or saved script.",
+        approval_preview: "Run JS/TS in this session's persistent REPL.",
         source: "_code",
         scopes: ["agent_research"],
         concurrency_group: "code_mode",

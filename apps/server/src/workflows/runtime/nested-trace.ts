@@ -10,11 +10,13 @@ const ARG_CHARS = 200
 
 export const SCRIPT_PROGRESS_STATUS = {
   running: "running",
+  waiting: "waiting",
   completed: "completed",
   failed: "failed"
 } as const
 
-export type ScriptProgressStatus =
+export type ScriptProgressStatus = "running" | "completed" | "failed"
+type ScriptProgressToolStatus =
   (typeof SCRIPT_PROGRESS_STATUS)[keyof typeof SCRIPT_PROGRESS_STATUS]
 
 export interface ScriptProgressTool extends NestedCallFacts {
@@ -22,7 +24,7 @@ export interface ScriptProgressTool extends NestedCallFacts {
   readonly tool_call_id: string
   readonly name: string
   readonly phase: string | null
-  readonly status: ScriptProgressStatus
+  readonly status: ScriptProgressToolStatus
   readonly changes_state: boolean
   readonly args: Readonly<Record<string, Schema.Json>>
   readonly preview: string | null

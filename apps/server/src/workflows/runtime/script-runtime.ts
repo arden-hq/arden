@@ -72,6 +72,9 @@ import {
   SCRIPT_ENVELOPE_STATUS,
   SCRIPT_OUTCOME_STATUS,
   isScriptEnvelope,
+  optionalBoundedText,
+  scriptFailure,
+  toolFailure,
   withScriptEffects,
   type ScriptError,
   type ScriptOutcome,
@@ -171,44 +174,6 @@ export interface ScriptOptions {
     | undefined
 }
 
-const optionalBoundedText = (
-  value: Schema.Json | undefined,
-  label: string,
-  maxLength: number
-): string | undefined => {
-  if (value === undefined) return undefined
-  if (typeof value !== "string") throw new TypeError(`${label} must be a string`)
-  const normalized = value.trim()
-  if (normalized.length === 0) throw new TypeError(`${label} must not be empty`)
-  if (normalized.length > maxLength) {
-    throw new TypeError(`${label} must be at most ${maxLength} characters`)
-  }
-  return normalized
-}
-
-const toolFailure = (message: string, preview?: string, toolCalls?: number) =>
-  ({
-    kind: "script_tool_result",
-    status: "failed",
-    message,
-    ...(preview === undefined ? {} : { preview }),
-    ...(toolCalls === undefined ? {} : { toolCalls })
-  }) as const
-
-const SCRIPT_FAILURES: Readonly<
-  Record<
-    Extract<CodeModeOutcome, { readonly status: "failed" }>["reason"],
-    { readonly code: ScriptError["code"]; readonly retryable: boolean }
-  >
-> = {
-  cancelled: { code: "cancelled", retryable: false },
-  timed_out: { code: "timed_out", retryable: true },
-  cpu_limit: { code: "timed_out", retryable: false },
-  limit_exceeded: { code: "budget_exhausted", retryable: false },
-  runtime: { code: "internal", retryable: true }
-}
-const scriptFailure = (reason: keyof typeof SCRIPT_FAILURES) => SCRIPT_FAILURES[reason]
-
 export const executeScript = async (options: ScriptOptions): Promise<ScriptOutcome> => {
   const repl = options.repl
   const resetField = repl?.resetReason === undefined ? {} : { repl_reset: repl.resetReason }
@@ -282,7 +247,10 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         agents: [...progressAgents.values()],
         tools,
         decisions: [],
-        decisionCount: deciderLedger.count()
+        decisionCount: deciderLedger.count(),
+        subcalls: deciderLedger.stats(),
+        deliverables: rlm.deliverables(),
+        ...resetField
       })
     }
     const deciderLedger = options.decider ?? makeSubcallLedger()
@@ -474,15 +442,17 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
           } as const
         },
         (cause: unknown) => {
+          const paused = cause instanceof PauseRequested
           progressTools.set(toolCallId, {
             ...entry,
             ...recorded,
-            status: "failed",
-            preview: cause instanceof Error ? cause.message.slice(0, PREVIEW_CHARS) : null
+            status: paused ? SCRIPT_PROGRESS_STATUS.waiting : SCRIPT_PROGRESS_STATUS.failed,
+            preview:
+              paused || !(cause instanceof Error) ? null : cause.message.slice(0, PREVIEW_CHARS)
           })
           unreported.add(entry.tool_call_id)
           emitProgress()
-          if (cause instanceof PauseRequested) pauseScript(cause)
+          if (paused) pauseScript(cause)
           return toolFailure(
             errorMessage(cause, "Tool call failed"),
             cause instanceof ToolExecutionError ? cause.preview : undefined,
@@ -946,8 +916,11 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       tools,
       calls,
       logs,
+      phase_entries: [...phaseEntries.values()],
       phases: [...progressPhases],
       agents: [...progressAgents.values()],
+      deliverables: rlm.deliverables(),
+      subcalls: deciderLedger.stats(),
       ...resetField
     })
     if (stickyLimitError !== undefined) {
@@ -1006,6 +979,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       logs,
       phases: [...progressPhases],
       deliverables: rlm.deliverables(),
+      subcalls: deciderLedger.stats(),
       ...resetField
     }
   } finally {

@@ -41,19 +41,28 @@ import type { DeclinedRequest } from "./run-receipt.js"
 
 export const progressLines = (): ((event: HeadlessRunEvent) => string | undefined) => {
   const calls = new Map<string, { readonly name: string; args: string }>()
+  const names = new Map<string, string>()
+  const lastProgress = new Map<string, string>()
   const named = new Set<string>()
   return (event) => {
     const data = event.data
     if (data.type === SERVER_EVENT_TYPE.runError) return `error: ${data.message}`
     if (data.type === SERVER_EVENT_TYPE.runCancelled) return "the Run was cancelled"
+    if (data.type === SERVER_EVENT_TYPE.toolCallProgress) {
+      const msg = data.message.trim()
+      if (msg === "" || msg === "Working" || lastProgress.get(data.tool_call_id) === msg)
+        return undefined
+      lastProgress.set(data.tool_call_id, msg)
+      const label = names.get(data.tool_call_id)
+      return label === undefined ? msg : `${label} · ${clipLine(msg, 80)}`
+    }
     if (data.type === SERVER_EVENT_TYPE.toolCallStart) {
       if (named.has(data.tool_call_id)) return undefined
       const name = data.display_name
       const title = data.title.kind === TOOL_TITLE.titled ? data.title.text : ""
-      calls.set(data.tool_call_id, {
-        name: title === "" || title === name ? name : `${name} · ${title}`,
-        args: ""
-      })
+      const label = title === "" || title === name ? name : `${name} · ${title}`
+      names.set(data.tool_call_id, name)
+      calls.set(data.tool_call_id, { name: label, args: "" })
       return undefined
     }
     if (data.type === SERVER_EVENT_TYPE.toolCallArgs) {
@@ -71,7 +80,17 @@ export const progressLines = (): ((event: HeadlessRunEvent) => string | undefine
   }
 }
 
-const KEY_ARGUMENTS = ["command", "cmd", "query", "q", "path", "url", "prompt", "name"] as const
+const KEY_ARGUMENTS = [
+  "script",
+  "command",
+  "cmd",
+  "query",
+  "q",
+  "path",
+  "url",
+  "prompt",
+  "name"
+] as const
 
 const keyArgument = (args: string): string | undefined => {
   const parsed = parseJsonTextOrUndefined(args)
@@ -400,4 +419,4 @@ const questionOf = (value: unknown): RunQuestion | undefined => {
   }
 }
 
-const clip = (text: string): string => cutText(text.split("\n").slice(0, 6).join("\n  "), 600)
+const clip = (text: string): string => cutText(text.split("\n").slice(0, 16).join("\n  "), 1600)
