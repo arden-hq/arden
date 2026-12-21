@@ -102,28 +102,38 @@ export const buildScript = (
       }
       return out;
     };
-    const __state = { phase: undefined, phaseId: null, phaseCount: 0, logCount: 0, logsDone: false, phases: [], calls: 0, toolCalls: 0, launches: 0 };
-    const __limit = ${limits.maxAgents};
-    const __maxToolCalls = ${limits.maxToolCalls};
-    const __timeoutMs = ${limits.timeoutMs};
+    globalThis.__ardenCell = {
+      phase: undefined,
+      phaseId: null,
+      phaseCount: 0,
+      logCount: 0,
+      logsDone: false,
+      toolCalls: 0,
+      launches: 0,
+      limit: ${limits.maxAgents},
+      maxToolCalls: ${limits.maxToolCalls},
+      timeoutMs: ${limits.timeoutMs}
+    };
+    const __cell = () => globalThis.__ardenCell;
     const __maxItems = ${MAX_PARALLEL_ITEMS};
     const __maxBranchName = ${MAX_BRANCH_NAME};
     const args = Object.freeze(JSON.parse(${JSON.stringify(argsJson)}));
     const phase = (title) => {
       const value = String(title).trim();
       if (!value) throw new TypeError("phase title must not be empty");
-      __state.phase = value;
-      __state.phaseId = "phase:" + __state.phaseCount++;
-      if (__state.phases[__state.phases.length - 1] !== value) __state.phases.push(value);
-      __rpc("${SCRIPT_RPC_PHASE}", { title: value, id: __state.phaseId }).catch(() => undefined);
+      const cell = __cell();
+      cell.phase = value;
+      cell.phaseId = "phase:" + cell.phaseCount++;
+      __rpc("${SCRIPT_RPC_PHASE}", { title: value, id: cell.phaseId }).catch(() => undefined);
     };
     const log = (message) => {
-      if (__state.logsDone) return;
+      const cell = __cell();
+      if (cell.logsDone) return;
       const text = String(message).slice(0, ${LOG_MAX_LINE_CHARS});
-      __state.logCount += 1;
-      if (__state.logCount > ${LOG_MAX_LINES}) __state.logsDone = true;
+      cell.logCount += 1;
+      if (cell.logCount > ${LOG_MAX_LINES}) cell.logsDone = true;
       __rpc("${SCRIPT_RPC_LOG}", { message: text })
-        .then((res) => { if (res && res.truncated) __state.logsDone = true; })
+        .then((res) => { if (res && res.truncated) cell.logsDone = true; })
         .catch(() => undefined);
     };
     const describe = (name) => __rpc("${SCRIPT_RPC_DESCRIBE}", { name: String(name) });
@@ -155,14 +165,15 @@ export const buildScript = (
         if (callArgs === null || typeof callArgs !== "object" || Array.isArray(callArgs)) {
           throw new TypeError("tools.call arguments for " + name + " must be an object, got " + __show(callArgs).slice(0, 200));
         }
+        const cell = __cell();
         const response = await __rpc("${SCRIPT_RPC_TOOL}", {
-          phase_id: __state.phaseId,
+          phase_id: cell.phaseId,
           name: String(name),
           args: callArgs,
-          phase: __state.phase === undefined ? null : __state.phase
+          phase: cell.phase === undefined ? null : cell.phase
         });
         if (response && response.kind === "script_tool_result") {
-          if (typeof response.toolCalls === "number") __state.toolCalls = response.toolCalls;
+          if (typeof response.toolCalls === "number") cell.toolCalls = response.toolCalls;
           if (response.status === "succeeded") return response.value;
           const error = __hostError(response.message);
           if (typeof response.preview === "string") error.preview = response.preview;
@@ -213,7 +224,7 @@ export const buildScript = (
       [key, __sdkSpace("arden." + key, value, key === "skills" && value.list === "skill_list" ? __skillsApi : {})]));
     const arden = __guarded("arden", Object.freeze(__sdkTree));
     const agent = async (prompt, options = {}) => {
-      __state.calls += 1;
+      const cell = __cell();
       const request = {
         prompt: String(prompt),
         mode: options.mode === undefined ? "research" : options.mode,
@@ -223,14 +234,14 @@ export const buildScript = (
         reasoningEffort: options.reasoning_effort === undefined ? undefined : String(options.reasoning_effort),
         label: options.label === undefined ? undefined : String(options.label),
         key: options.key === undefined ? undefined : String(options.key),
-        phase: options.phase === undefined ? __state.phase : String(options.phase),
-        phase_id: options.phase === undefined ? __state.phaseId : "override:" + String(options.phase),
+        phase: options.phase === undefined ? cell.phase : String(options.phase),
+        phase_id: options.phase === undefined ? cell.phaseId : "override:" + String(options.phase),
         schema: options.schema,
         context: options.context
       };
       const response = await __rpc("${SCRIPT_RPC_AGENT}", request);
       if (!response || response.kind !== "script_agent_result") throw new Error("the agent returned an invalid host envelope");
-      __state.launches = response.launches;
+      cell.launches = response.launches;
       if (response.status === "succeeded") return response.value;
       const error = __hostError(response.error.message);
       error.code = response.error.code;
@@ -315,13 +326,13 @@ export const buildScript = (
       });
     };
     const budget = Object.freeze({
-      total: __limit,
-      spent: () => __state.launches,
-      remaining: () => __limit - __state.launches,
-      maxToolCalls: __maxToolCalls,
-      toolCallsSpent: () => __state.toolCalls,
-      toolCallsRemaining: () => Math.max(0, __maxToolCalls - __state.toolCalls),
-      timeoutMs: __timeoutMs,
+      get total() { return __cell().limit; },
+      spent: () => __cell().launches,
+      remaining: () => __cell().limit - __cell().launches,
+      get maxToolCalls() { return __cell().maxToolCalls; },
+      toolCallsSpent: () => __cell().toolCalls,
+      toolCallsRemaining: () => Math.max(0, __cell().maxToolCalls - __cell().toolCalls),
+      get timeoutMs() { return __cell().timeoutMs; },
       time: () => __rpc("${SCRIPT_RPC_BUDGET}", {})
     });
     const __stateCall = async (op, payload = {}) => {
@@ -522,7 +533,7 @@ export const buildScript = (
       if (__serialized === undefined) {
         throw new TypeError("Code Mode result must be JSON-serializable (got " + typeof __value + ")");
       }
-      return { status: "${SCRIPT_ENVELOPE_STATUS.succeeded}", value: JSON.parse(__serialized), logs: [], phases: __state.phases };
+      return { status: "${SCRIPT_ENVELOPE_STATUS.succeeded}", value: JSON.parse(__serialized) };
     } catch (error) {
       return {
         status: "${SCRIPT_ENVELOPE_STATUS.failed}",
@@ -532,9 +543,7 @@ export const buildScript = (
           retryable: Boolean(error && error.retryable === true),
           ...(__lineOf(error) === undefined ? {} : { line: __lineOf(error) }),
           ...(error && typeof error.preview === "string" ? { preview: error.preview.slice(0, 300) } : {})
-        },
-        logs: [],
-        phases: __state.phases
+        }
       };
     }
   `

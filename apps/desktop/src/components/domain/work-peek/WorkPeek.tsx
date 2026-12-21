@@ -15,7 +15,7 @@ import { MotionMark } from "@/components/ui/MotionMark";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
 import { useRetainedPeek } from "@/components/workspace/useRetainedPeek";
-import { operationLabel } from "@/domain/activity/operationLabel";
+import { liveStepMeta, operationLabel } from "@/domain/activity/operationLabel";
 import { isActiveAgentStatus } from "@/domain/run/agentStatus";
 import { peekChanges } from "@/domain/work/peekChanges";
 import {
@@ -365,13 +365,17 @@ function StepRow({ item, onOpen }: { item: ActivityItem; onOpen: () => void }) {
   });
   const words = state === "waiting" ? (prompt ?? stepLabel(item)) : stepLabel(item);
   const preview = item.preview;
-  const meta =
+  let meta: string | undefined;
+  if (state === "running" || state === "waiting") {
+    meta = liveStepMeta(item);
+  } else if (
     state === "done" &&
     preview !== null &&
     preview !== "" &&
     preview.length <= ROW_END_RESULT_MAX_CHARS
-      ? preview
-      : undefined;
+  ) {
+    meta = preview;
+  }
   let lead = <StepGlyph iconKey={iconKey} errored={state === "failed"} />;
   if (state === "running")
     lead = <MotionMark motion="relay" size={ICON.XS} className="text-accent" />;

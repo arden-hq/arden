@@ -8,11 +8,12 @@ import { terminalBridge } from "@/lib/desktop/bridge";
 import {
   hasRunningArdenTerminal,
   refreshArdenTerminals,
+  setActiveTerminalSession,
   useArdenTerminalsStore
 } from "@/stores/arden-terminals";
 import { useTerminalToggleStore } from "@/stores/terminal-input";
 import "@/features/chat/terminal/terminal.css";
-import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useSubscription } from "@/lib/react/useSubscription";
 import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 
 const TERMINAL_POLL_MS = 2_000;
@@ -55,8 +56,9 @@ export function ChatTerminalLayout({
   const polling = useArdenTerminalsStore(
     (state) => sessionId !== null && hasRunningArdenTerminal(state, sessionId)
   );
-  useAsyncWork(() => {
-    if (sessionId !== null) void refreshArdenTerminals(sessionId);
+  useSubscription(() => {
+    setActiveTerminalSession(sessionId);
+    return () => setActiveTerminalSession(null);
   }, [sessionId]);
   useVisibilityPoll(
     () => (sessionId === null ? undefined : refreshArdenTerminals(sessionId)),

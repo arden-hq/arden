@@ -6,7 +6,13 @@ import {
   MAX_CONTEXT_VM_BLOCKS
 } from "../../persistence/context-vm/model.js"
 import type { ScriptBlob, ScriptRlmHost } from "./contract.js"
-import { MAX_PIN_SLICE_CHARS, optionalText, requiredText, settle, wholeNumber } from "./script-rlm.js"
+import {
+  MAX_PIN_SLICE_CHARS,
+  optionalText,
+  requiredText,
+  settle,
+  wholeNumber
+} from "./script-rlm.js"
 
 const CONTEXT_OPS = ["list", "pin", "unpin", "collapse", "flush", "mode"] as const
 type ContextOp = (typeof CONTEXT_OPS)[number]

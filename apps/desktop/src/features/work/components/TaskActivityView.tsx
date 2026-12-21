@@ -16,7 +16,7 @@ import { InlineError } from "@/components/ui/InlineError";
 import { ListRow } from "@/components/ui/ListRow";
 import { MotionMark } from "@/components/ui/MotionMark";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { operationLabel } from "@/domain/activity/operationLabel";
+import { liveStepMeta, operationLabel } from "@/domain/activity/operationLabel";
 import { isActiveAgentStatus } from "@/domain/run/agentStatus";
 import { peekChanges } from "@/domain/work/peekChanges";
 import { foldTail, helperRefreshKey, stepState } from "@/domain/work/workPeek";
@@ -387,13 +387,17 @@ export function ActivityStepRow({
   const { iconKey } = operationLabel(item);
   const words = taskStepLabel(item);
   const preview = item.preview;
-  const meta =
+  let meta: string | undefined;
+  if (state === "running" || state === "waiting") {
+    meta = liveStepMeta(item);
+  } else if (
     state === "done" &&
     preview !== null &&
     preview !== "" &&
     preview.length <= ROW_END_RESULT_MAX_CHARS
-      ? preview
-      : undefined;
+  ) {
+    meta = preview;
+  }
   let lead = <StepGlyph iconKey={iconKey} errored={state === "failed"} />;
   if (state === "running" && !quietMotion)
     lead = <MotionMark motion="relay" size={ICON.XS} className="text-accent" />;

@@ -16,8 +16,7 @@ export const SCRIPT_PROGRESS_STATUS = {
 } as const
 
 export type ScriptProgressStatus = "running" | "completed" | "failed"
-type ScriptProgressToolStatus =
-  (typeof SCRIPT_PROGRESS_STATUS)[keyof typeof SCRIPT_PROGRESS_STATUS]
+type ScriptProgressToolStatus = (typeof SCRIPT_PROGRESS_STATUS)[keyof typeof SCRIPT_PROGRESS_STATUS]
 
 export interface ScriptProgressTool extends NestedCallFacts {
   readonly phase_id: string | null
@@ -59,3 +58,25 @@ export const trimmedArgs = (
       typeof value === "string" ? cutText(value, ARG_CHARS) : value
     ])
   )
+
+export const withoutSourceRefs = ({
+  source_refs: _sources,
+  ...tool
+}: ScriptProgressTool): Omit<ScriptProgressTool, "source_refs"> => tool
+
+export const mergeScriptProgressTools = (
+  previous: ReadonlyArray<ScriptProgressTool>,
+  next: ReadonlyArray<ScriptProgressTool>
+): ReadonlyArray<ScriptProgressTool> => {
+  const held = new Map<string, Schema.Json>()
+  for (const tool of previous) {
+    if (tool.change_evidence !== undefined) held.set(tool.tool_call_id, tool.change_evidence)
+  }
+  if (held.size === 0) return next.map(withoutSourceRefs)
+  return next.map((raw) => {
+    const tool = withoutSourceRefs(raw)
+    if (tool.change_evidence !== undefined) return tool
+    const evidence = held.get(tool.tool_call_id)
+    return evidence === undefined ? tool : { ...tool, change_evidence: evidence }
+  })
+}

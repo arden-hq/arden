@@ -56,22 +56,25 @@ export const projectContextVmMessages = (
 ): ReadonlyArray<ChatMessage> => {
   let remaining = budgetTokens
   const omittedPins: Array<string> = []
-  const projected = placeCollapsedBlocks(messages).flatMap((message): ReadonlyArray<ChatMessage> => {
-    if (isPinBlock(message)) {
-      const tokens = estimatePinTokens(blockText(message.content))
-      if (tokens > remaining) {
-        omittedPins.push(pinIdOf(message) ?? message.message_id ?? "pin")
-        return []
+  const projected = placeCollapsedBlocks(messages).flatMap(
+    (message): ReadonlyArray<ChatMessage> => {
+      if (isPinBlock(message)) {
+        const tokens = estimatePinTokens(blockText(message.content))
+        if (tokens > remaining) {
+          omittedPins.push(pinIdOf(message) ?? message.message_id ?? "pin")
+          return []
+        }
+        remaining -= tokens
+      } else if (!isCollapseBlock(message)) {
+        return [message]
       }
-      remaining -= tokens
-    } else if (!isCollapseBlock(message)) {
-      return [message]
+      return [{ ...message, role: ROLE.user }]
     }
-    return [{ ...message, role: ROLE.user }]
-  })
+  )
   if (omittedPins.length === 0) return projected
   const shown = omittedPins.slice(0, 16)
-  const extra = omittedPins.length > shown.length ? ` (+${omittedPins.length - shown.length} more)` : ""
+  const extra =
+    omittedPins.length > shown.length ? ` (+${omittedPins.length - shown.length} more)` : ""
   return [
     ...projected,
     {
@@ -130,9 +133,7 @@ export const makeContextVmStep = ({
     const shown = new Set(messages.flatMap((message) => pinIdOf(message) ?? []))
     const pins = overflowOnly
       ? []
-      : state.pins
-          .filter((pin) => !shown.has(pin.pinId))
-          .map((pin) => pinMessage(pin, input))
+      : state.pins.filter((pin) => !shown.has(pin.pinId)).map((pin) => pinMessage(pin, input))
     if (materialized !== undefined) {
       const reduced =
         materialized.rebuiltBytes < materialized.beforeBytes ||

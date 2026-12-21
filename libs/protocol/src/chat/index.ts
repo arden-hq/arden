@@ -60,6 +60,7 @@ export * from "./run-failure.js"
 export * from "./restart-words.js"
 export * from "./tool-display.js"
 export * from "./capability-proposal.js"
+export * from "./code-mode-trace.js"
 export * from "./reactions.js"
 
 const imageWire = (images: ReadonlyArray<ChatImageInput>) =>

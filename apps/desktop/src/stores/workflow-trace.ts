@@ -13,6 +13,7 @@ import { activityItemsOf } from "@/stores/activity-item";
 import {
   SCRIPT_DATA_KIND,
   codeModeTraceFromData,
+  traceHasWork,
   type CodeModeTrace,
   type CodeModeTraceAgent,
   CODE_MODE_TRACE_AGENT_STATUS
@@ -83,31 +84,51 @@ export function workflowTitle(
   );
 }
 
+const EMPTY_TRACE: CodeModeTrace = {
+  phases: [],
+  tools: [],
+  agents: [],
+  detached: null,
+  deliverables: [],
+  subcalls: null,
+  replReset: null
+};
+
 export function settledTrace(
   detail: ScriptDetail,
   run: PeekWorkflowRun
 ): CodeModeTrace | undefined {
   const { status, version, attempt, workflow_ref: workflowRef } = detail.script;
   if (workflowRef !== run.workflowRef || version < run.version) return undefined;
-  const executions = detail.executions.flatMap((execution) => {
-    const trace = codeModeTraceFromData({
-      ...execution.data,
-      kind: SCRIPT_DATA_KIND.script,
-      detached: undefined
-    });
-    return trace
-      ? [{ ...trace, agents: settledAgents(trace.agents, detail.agents, status, false) }]
-      : [];
-  });
-  const base =
-    executions.findLast(
-      (trace) => trace.phases.length + trace.tools.length + trace.agents.length > 0
-    ) ??
-    executions.at(-1) ??
-    run.trace;
+  const currentExecution = detail.executions.findLast((execution) => execution.attempt === attempt);
+  const decoded =
+    currentExecution === undefined
+      ? undefined
+      : codeModeTraceFromData({
+          ...currentExecution.data,
+          kind: SCRIPT_DATA_KIND.script,
+          detached: undefined
+        });
+  const current =
+    decoded === undefined
+      ? undefined
+      : { ...decoded, agents: settledAgents(decoded.agents, detail.agents, status, false) };
+  const sameRunAttempt = run.trace.detached?.attempt === attempt;
+  const hasTraceContent = (trace: CodeModeTrace): boolean =>
+    traceHasWork(trace) || trace.replReset !== null;
+  let base: CodeModeTrace;
+  if (current !== undefined) {
+    if (hasTraceContent(current)) base = current;
+    else if (sameRunAttempt && hasTraceContent(run.trace)) base = run.trace;
+    else base = current;
+  } else if (sameRunAttempt) {
+    base = run.trace;
+  } else {
+    base = EMPTY_TRACE;
+  }
   const next: CodeModeTrace = {
     ...base,
-    agents: settledAgents(base.agents, detail.agents, status),
+    agents: settledAgents(base.agents, detail.agents, status, attempt === 1),
     detached: { workflowRef, version, attempt, status }
   };
   return JSON.stringify(next) === JSON.stringify(run.trace) ? undefined : next;

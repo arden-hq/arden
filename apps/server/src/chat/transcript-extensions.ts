@@ -1,26 +1,21 @@
 import {
   GMAIL_SEND,
   MAX_TOOL_DISPLAY_TITLE_LENGTH,
-  RUN_STATUS,
   TOOL_DATA,
   TOOL_DISPLAY_TITLE_ARGUMENT,
   chatDecoders,
+  decodeCodeModeTrace,
   type CapabilityCandidate,
   type CapabilityProposal,
   type ChangeEvidence,
   type HistoryMessage,
   type HistoryToolCall,
-  type RuntimeRunStatus,
   type TranscriptApprovalEdit,
   type TranscriptAutomationCreated,
   type TranscriptCardPayment,
   type TranscriptChatSent,
   type TranscriptChildAgentRef,
-  type TranscriptCodeModeDeliverable,
-  type TranscriptCodeModeSubcalls,
   type TranscriptCodeModeTrace,
-  type TranscriptCodeModeTraceAgent,
-  type TranscriptCodeModeTraceTool,
   type TranscriptDestinationRef,
   type TranscriptMailDraftSaved,
   type TranscriptMailSendProof,
@@ -42,11 +37,6 @@ import {
   type ToolDisplayTrail
 } from "@arden-hq/protocol/tools"
 import { parseCallArgs } from "@arden-hq/protocol/views"
-import {
-  AGENT_RUN,
-  parseWorkflowStatus,
-  type ScriptAgentAttempt
-} from "@arden-hq/protocol/workflows"
 import { isRecord } from "@arden-hq/std/json"
 import type { ROLE } from "@arden-hq/std/message-vocabulary"
 import { toolDisplayTitle } from "@arden-hq/std/text"
@@ -55,22 +45,12 @@ import { SERVER_TOOL_DISPLAY } from "../persistence/tools/approval-actions.js"
 
 const SOURCE_REFS_MAX = 50
 const LOOPBACK_HTTP = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i
-const TRACE_STATUSES: ReadonlySet<unknown> = new Set(["running", "completed", "failed"])
-const TRACE_TOOL_STATUSES: ReadonlySet<unknown> = new Set([
-  "running",
-  "waiting",
-  "completed",
-  "failed"
-])
-const AGENT_MODES: ReadonlySet<unknown> = new Set(["research", "code", "work", "unrecorded"])
-const RUN_STATUSES: ReadonlySet<unknown> = new Set(Object.values(RUN_STATUS))
 
 const textOpt = (v: unknown) => (typeof v === "string" && v.length > 0 ? v : undefined)
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null)
 const trimStr = (v: unknown): string => (typeof v === "string" ? v.trim() : "")
 const recOpt = (v: unknown): Readonly<Record<string, unknown>> | undefined =>
   isRecord(v) ? v : undefined
-const intGe1 = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1
 const tryDecode = <T>(raw: unknown, parse: (v: unknown) => T): T | null => {
   if (raw === undefined) return null
   try {
@@ -384,150 +364,4 @@ function decodeNavigationRequest(
       destination = { kind: "session", session_ref: ref, turn_id: textOpt(v["turn_id"]) ?? null }
   }
   return destination ? { destination, label } : null
-}
-
-function decodeTraceTool(v: unknown): ReadonlyArray<TranscriptCodeModeTraceTool> {
-  if (!isRecord(v)) return []
-  const { status, tool_call_id: toolCallId, name } = v
-  if (
-    typeof toolCallId !== "string" ||
-    typeof name !== "string" ||
-    !TRACE_TOOL_STATUSES.has(status)
-  )
-    return []
-  const ev = tryDecode(v["change_evidence"], chatDecoders.changeEvidence)
-  return [
-    {
-      toolCallId,
-      name,
-      status: status as "running" | "waiting" | "completed" | "failed",
-      changesState: v["changes_state"] === true,
-      args: recOpt(v["args"]) ?? {},
-      preview: str(v["preview"]),
-      changeEvidence: ev?.tool_call_id === toolCallId ? ev : null
-    }
-  ]
-}
-
-function decodeTraceDeliverable(v: unknown): ReadonlyArray<TranscriptCodeModeDeliverable> {
-  if (!isRecord(v)) return []
-  const { ref, title, preview, bytes, lines } = v
-  if (
-    typeof ref !== "string" ||
-    typeof title !== "string" ||
-    typeof preview !== "string" ||
-    typeof bytes !== "number" ||
-    typeof lines !== "number"
-  )
-    return []
-  return [{ ref, title, preview, bytes, lines }]
-}
-
-function decodeTraceSubcalls(v: unknown): TranscriptCodeModeSubcalls | undefined {
-  if (!isRecord(v)) return undefined
-  const { active, completed, failed } = v
-  if (typeof active !== "number" || typeof completed !== "number" || typeof failed !== "number")
-    return undefined
-  return { active, completed, failed }
-}
-
-function decodeAttempt(ev: unknown): ReadonlyArray<ScriptAgentAttempt> {
-  if (!isRecord(ev) || !isRecord(ev["child"])) return []
-  const [sessionRef, runId, parentId, st] = [
-    ev["child"]["sessionRef"],
-    ev["child"]["runId"],
-    ev["parentToolCallId"],
-    ev["status"]
-  ]
-  if (
-    typeof sessionRef !== "string" ||
-    typeof runId !== "string" ||
-    typeof parentId !== "string" ||
-    typeof st !== "string"
-  )
-    return []
-  return [
-    {
-      session_ref: sessionRef,
-      tool_call_id: parentId,
-      run: RUN_STATUSES.has(st)
-        ? { kind: AGENT_RUN.run, run_id: runId, status: st as RuntimeRunStatus }
-        : { kind: AGENT_RUN.none }
-    }
-  ]
-}
-
-function decodeTraceAgent(v: unknown): ReadonlyArray<TranscriptCodeModeTraceAgent> {
-  if (
-    !isRecord(v) ||
-    typeof v["index"] !== "number" ||
-    typeof v["label"] !== "string" ||
-    typeof v["phase"] !== "string" ||
-    !AGENT_MODES.has(v["mode"]) ||
-    !TRACE_STATUSES.has(v["status"])
-  )
-    return []
-  const attempts = Array.isArray(v["child_attempts"])
-    ? v["child_attempts"].flatMap(decodeAttempt)
-    : []
-  const child = attempts.at(-1)
-  const childRun = child?.run.kind === AGENT_RUN.run ? child.run : undefined
-  return [
-    {
-      index: v["index"],
-      label: v["label"],
-      mode: v["mode"] as "research" | "code" | "work" | "unrecorded",
-      status: v["status"] as "running" | "completed" | "failed",
-      attempts,
-      key: str(v["key"]),
-      reusedToolCallId: str(v["reused_tool_call_id"]),
-      sessionRef: child?.session_ref ?? null,
-      runId: childRun?.run_id ?? null,
-      executionStatus: childRun?.status ?? null
-    }
-  ]
-}
-
-function decodeCodeModeTrace(
-  data: Readonly<Record<string, unknown>> | undefined
-): TranscriptCodeModeTrace | null {
-  if (!data || (data["kind"] !== "code_mode" && data["kind"] !== "dynamic_workflow")) return null
-  const detachedRaw = data["kind"] === "dynamic_workflow" ? data : data["detached"]
-  let detached: TranscriptCodeModeTrace["detached"] = null
-  if (detachedRaw !== undefined) {
-    if (!isRecord(detachedRaw)) return null
-    const [workflowRef, status] = [
-      textOpt(detachedRaw["workflow_ref"]),
-      parseWorkflowStatus(detachedRaw["status"])
-    ]
-    if (
-      !workflowRef ||
-      !intGe1(detachedRaw["version"]) ||
-      !intGe1(detachedRaw["attempt"]) ||
-      status === undefined
-    )
-      return null
-    detached = {
-      workflowRef,
-      version: detachedRaw["version"],
-      attempt: detachedRaw["attempt"],
-      status
-    }
-  }
-  const deliverables = Array.isArray(data["deliverables"])
-    ? data["deliverables"].flatMap(decodeTraceDeliverable)
-    : []
-  const subcalls = decodeTraceSubcalls(data["subcalls"]) ?? null
-  const replReset = str(data["repl_reset"])
-  return {
-    phases: Array.isArray(data["phases"])
-      ? data["phases"].filter((i): i is string => typeof i === "string")
-      : [],
-    tools: Array.isArray(data["tools"]) ? data["tools"].flatMap(decodeTraceTool) : [],
-    agents: Array.isArray(data["agents"]) ? data["agents"].flatMap(decodeTraceAgent) : [],
-    detached,
-    deliverables,
-    subcalls,
-    replReset
-  }
 }

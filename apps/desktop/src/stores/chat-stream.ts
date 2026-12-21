@@ -108,6 +108,32 @@ function refreshEffectsFor(
   return effects;
 }
 
+const MAX_TRACKED_PROGRESS_CALLS = 64;
+const seenNestedToolStates = new Map<string, Map<string, string>>();
+
+function changedNestedToolNames(toolCallId: string, data: unknown): ReadonlyArray<string> {
+  const trace = codeModeTraceFromData(data);
+  if (trace === undefined || trace.tools.length === 0) return [];
+  let seen = seenNestedToolStates.get(toolCallId);
+  if (seen === undefined) {
+    seen = new Map<string, string>();
+    seenNestedToolStates.set(toolCallId, seen);
+    while (seenNestedToolStates.size > MAX_TRACKED_PROGRESS_CALLS) {
+      const oldest = seenNestedToolStates.keys().next().value;
+      if (oldest === undefined) break;
+      seenNestedToolStates.delete(oldest);
+    }
+  }
+  const changed: string[] = [];
+  for (const tool of trace.tools) {
+    if (seen.get(tool.toolCallId) !== tool.status) {
+      seen.set(tool.toolCallId, tool.status);
+      changed.push(tool.name);
+    }
+  }
+  return changed;
+}
+
 function nestedToolNames(data: unknown): ReadonlyArray<string> {
   const calls = codeModeCallsFromToolResultData(data) ?? [];
   const traced = codeModeTraceFromData(data)?.tools.map((tool) => tool.name) ?? [];
@@ -227,9 +253,14 @@ export function applyAcceptedServerEvent(
   if (event.type === "TOOL_CALL_PROGRESS") {
     const data = toolDataOf(event.data);
     const sessionId = event.session_id ?? s.currentSessionId;
-    return refreshEffectsFor(nestedToolNames(data), event.replay, sessionId);
+    return refreshEffectsFor(
+      changedNestedToolNames(event.tool_call_id, data),
+      event.replay,
+      sessionId
+    );
   }
   if (event.type === "TOOL_CALL_RESULT") {
+    seenNestedToolStates.delete(event.tool_call_id);
     applyActivityEvent(event);
     return [...terminalMarkReadEffect(event), ...toolResultEffects(event)];
   }

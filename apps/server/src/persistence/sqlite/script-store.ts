@@ -674,6 +674,34 @@ export const makeScriptStore = ({
             )
               data[field] = priorValue
           }
+          if (
+            Array.isArray(data["tools"]) &&
+            data["tools"].length > 0 &&
+            Array.isArray(previous?.["tools"])
+          ) {
+            const evidenceById = new Map<string, Schema.Json>()
+            for (const entry of previous["tools"]) {
+              if (
+                Schema.is(Schema.Record(Schema.String, Schema.Json))(entry) &&
+                typeof entry["tool_call_id"] === "string" &&
+                entry["change_evidence"] !== undefined
+              ) {
+                evidenceById.set(entry["tool_call_id"], entry["change_evidence"])
+              }
+            }
+            if (evidenceById.size > 0) {
+              data["tools"] = data["tools"].map((entry) => {
+                if (
+                  !Schema.is(Schema.Record(Schema.String, Schema.Json))(entry) ||
+                  typeof entry["tool_call_id"] !== "string" ||
+                  entry["change_evidence"] !== undefined
+                )
+                  return entry
+                const evidence = evidenceById.get(entry["tool_call_id"])
+                return evidence === undefined ? entry : { ...entry, change_evidence: evidence }
+              })
+            }
+          }
           snapshots[String(input.attempt)] = data
           yield* sql`UPDATE code_mode_scripts SET progress_json = ${JSON.stringify(snapshots)}
             WHERE script_ref = ${input.ref} AND attempt = ${input.attempt}`

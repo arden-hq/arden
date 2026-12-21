@@ -328,12 +328,12 @@ it("rechecks criterion evidence inside the finishing transaction", async () => {
 })
 
 it("detects drafts from explicit operation_draft host metadata rather than tool names", () => {
-  expect(
-    isDraftResult(JSON.stringify({ content: "saved", host: { operation_draft: true } }))
-  ).toBe(true)
-  expect(
-    isDraftResult(JSON.stringify({ content: "sent", host: { operation_draft: false } }))
-  ).toBe(false)
+  expect(isDraftResult(JSON.stringify({ content: "saved", host: { operation_draft: true } }))).toBe(
+    true
+  )
+  expect(isDraftResult(JSON.stringify({ content: "sent", host: { operation_draft: false } }))).toBe(
+    false
+  )
   expect(isDraftResult(JSON.stringify({ content: "from draft_named_tool" }))).toBe(false)
   expect(isDraftResult("not json")).toBe(false)
 })

@@ -246,8 +246,6 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         phases: [...progressPhases],
         agents: [...progressAgents.values()],
         tools,
-        decisions: [],
-        decisionCount: deciderLedger.count(),
         subcalls: deciderLedger.stats(),
         deliverables: rlm.deliverables(),
         ...resetField
@@ -891,8 +889,8 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     }
     const outcome = runResult.outcome
     if (halted !== undefined) {
-      replKeep = runResult.healthy
-      replNextReset = runResult.healthy ? undefined : "previous script paused"
+      replKeep = false
+      replNextReset = "previous script paused for approval"
       throw halted
     }
     if (suspended !== undefined) {

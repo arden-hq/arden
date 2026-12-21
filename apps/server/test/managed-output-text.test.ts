@@ -9,10 +9,7 @@ import {
   makeManagedOutputWriter,
   managedOutputHandle
 } from "../src/artifacts/managed-output/managed-output.js"
-import {
-  makeResultHistoryProjector,
-  toChatRunnerMessages
-} from "../src/chat/run-driver-support.js"
+import { makeResultHistoryProjector, toChatRunnerMessages } from "../src/chat/run-driver-support.js"
 import type { StoredMessageEnvelope } from "../src/persistence/transcript/model.js"
 
 describe("managed output text", () => {
@@ -100,7 +97,10 @@ describe("managed output text", () => {
     const root = await mkdtemp(path.join(tmpdir(), "arden-managed-user-"))
     try {
       const outputs = makeManagedOutputWriter(path.join(root, "managed-outputs"))
-      const fullText = Array.from({ length: 1_500 }, (_, index) => `row-${index} ${"u".repeat(40)}`).join("\n")
+      const fullText = Array.from(
+        { length: 1_500 },
+        (_, index) => `row-${index} ${"u".repeat(40)}`
+      ).join("\n")
       const localized = await outputs.localizeUserMessage({
         sessionId: "chat",
         messageId: "user-1",

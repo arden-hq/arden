@@ -35,13 +35,33 @@ const sameTerminals = (
     return other !== undefined && JSON.stringify(item) === JSON.stringify(other);
   });
 
+let refreshSeq = 0;
+let activeSessionId: string | null = null;
+
+export function setActiveTerminalSession(sessionId: string | null): void {
+  activeSessionId = sessionId;
+  refreshSeq += 1;
+  useArdenTerminalsStore.setState((state) => {
+    if (sessionId === null) {
+      return state.sessionId === null && state.terminals.length === 0
+        ? state
+        : { sessionId: null, terminals: [] };
+    }
+    return state.sessionId === sessionId ? state : { sessionId, terminals: [] };
+  });
+  if (sessionId !== null) void refreshArdenTerminals(sessionId);
+}
+
 export async function refreshArdenTerminals(sessionId: string): Promise<void> {
+  if (sessionId !== activeSessionId) return;
+  const seq = ++refreshSeq;
   let terminals: SessionTerminal[];
   try {
     terminals = await listSessionTerminalsApi(sessionId);
   } catch {
     return;
   }
+  if (seq !== refreshSeq || sessionId !== activeSessionId) return;
   useArdenTerminalsStore.setState((state) => {
     if (state.sessionId === sessionId)
       return sameTerminals(state.terminals, terminals) ? state : { terminals };

@@ -172,8 +172,39 @@ describe("persistent TS/JS Code Mode REPL", () => {
       expect(afterBad.repl_reset).toBeUndefined()
       expect(afterBad.value).toBe(100)
 
+      await ok(
+        pool,
+        "s1",
+        `
+        phase("cell-one")
+        const savedTools = tools
+        const savedCall = tools.call
+        const savedLog = log
+        const savedSpent = () => budget.toolCallsSpent()
+        return true
+      `
+      )
+      const aliased = await ok(
+        pool,
+        "s1",
+        `
+        phase("cell-two")
+        savedLog("aliased-log")
+        const a = await savedCall("echo", { v: 1 })
+        const b = await savedTools.echo({ v: 2 })
+        return { a, b, spent: savedSpent() }
+      `,
+        { tool: async (_name, args) => ({ ok: args["v"] ?? null }) }
+      )
+      expect(aliased.phases).toEqual(["cell-two"])
+      expect(aliased.logs).toEqual(["aliased-log"])
+      expect(aliased.tools[0]?.phase).toBe("cell-two")
+      expect(aliased.tools[1]?.phase).toBe("cell-two")
+      expect(aliased.value).toEqual({ a: { ok: 1 }, b: { ok: 2 }, spent: 2 })
+
       let approved = false
-      const writeCell = `return await tools.call("file_write", { content: "v:" + extra })`
+      await ok(pool, "s1", `const staged = [1]`)
+      const writeCell = `const items = typeof staged === "undefined" ? [1] : staged; items.push(2); return await tools.call("file_write", { content: JSON.stringify(items) })`
       await expect(
         runCell(pool, "s1", writeCell, {
           tool: async (_name, args) => {
@@ -186,8 +217,8 @@ describe("persistent TS/JS Code Mode REPL", () => {
       const resumed = await ok(pool, "s1", writeCell, {
         tool: async (_name, args) => ({ written: args["content"] ?? null })
       })
-      expect(resumed.repl_reset).toBeUndefined()
-      expect(resumed.value).toEqual({ written: "v:100" })
+      expect(resumed.repl_reset).toBe("previous script paused for approval")
+      expect(resumed.value).toEqual({ written: "[1,2]" })
 
       const err = await runCell(
         pool,
