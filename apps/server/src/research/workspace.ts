@@ -1,7 +1,9 @@
-import { mkdirSync } from "node:fs"
+import { mkdir } from "node:fs/promises"
 import path from "node:path"
-import { DatabaseSync } from "node:sqlite"
-import { Context, DateTime, Effect, Layer, Option, Schema } from "effect"
+import { execBatch, makeSqliteThreadClient } from "@arden-hq/sqlite-thread"
+import { Context, DateTime, Effect, Layer, Option, Schema, Scope, Semaphore } from "effect"
+import { Reactivity } from "effect/unstable/reactivity"
+import type { SqlClient } from "effect/unstable/sql"
 import { parseJsonText } from "@arden-hq/protocol/common"
 import { sha256Hex } from "@arden-hq/std/hash"
 import { formatBytes } from "@arden-hq/std/count"
@@ -168,162 +170,149 @@ export class ResearchWorkspace extends Context.Service<ResearchWorkspace, Resear
 }
 
 const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (root: string) {
-  let db: DatabaseSync | undefined
-  yield* Effect.addFinalizer(() =>
-    Effect.sync(() => {
-      db?.close()
-      db = undefined
-    })
-  )
+  const scope = yield* Effect.scope
+  const opening = yield* Semaphore.make(1)
+  let opened: SqlClient.SqlClient | undefined
 
-  const openDb = (workspaceId: string): DatabaseSync => {
-    if (db !== undefined) return db
-    try {
-      mkdirSync(root, { recursive: true, mode: 0o700 })
-      const next = new DatabaseSync(path.join(root, "research.sqlite"))
-      next.exec(`
-        PRAGMA journal_mode = WAL;
-        CREATE TABLE IF NOT EXISTS research_workspaces (
+  const openDb = opening.withPermits(1)(
+    Effect.gen(function* () {
+      if (opened !== undefined) return opened
+      yield* Effect.tryPromise(() => mkdir(root, { recursive: true, mode: 0o700 }))
+      const sql = yield* makeSqliteThreadClient({
+        filename: path.join(root, "research.sqlite")
+      }).pipe(Effect.provideService(Scope.Scope, scope), Effect.provide(Reactivity.layer))
+      yield* execBatch(sql, [
+        `CREATE TABLE IF NOT EXISTS research_workspaces (
           workspace_id TEXT PRIMARY KEY,
           state_json TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS research_sources (
+        )`,
+        `CREATE TABLE IF NOT EXISTS research_sources (
           workspace_id TEXT NOT NULL,
           raw_hash TEXT NOT NULL,
           canonical_text TEXT NOT NULL,
           PRIMARY KEY (workspace_id, raw_hash)
-        );
-      `)
-      db = next
-      return next
-    } catch (cause) {
-      throw fail("storage", "Research workspace storage could not be opened", workspaceId, cause)
-    }
-  }
+        )`
+      ])
+      opened = sql
+      return sql
+    })
+  )
 
-  const checkId = (workspaceId: string): void => {
-    if (!WORKSPACE_ID.test(workspaceId))
-      throw fail("invalid", "Research workspace reference is invalid", workspaceId)
-  }
+  const withDb = <A, E>(
+    workspaceId: string,
+    body: (sql: SqlClient.SqlClient) => Effect.Effect<A, E>
+  ): Effect.Effect<A, ResearchWorkspaceError> =>
+    WORKSPACE_ID.test(workspaceId)
+      ? openDb.pipe(
+          Effect.mapError((cause) =>
+            fail("storage", "Research workspace storage could not be opened", workspaceId, cause)
+          ),
+          Effect.flatMap(body),
+          Effect.mapError((cause) =>
+            cause instanceof ResearchWorkspaceError
+              ? cause
+              : fail("storage", "Research workspace operation failed", workspaceId, cause)
+          )
+        )
+      : Effect.fail(fail("invalid", "Research workspace reference is invalid", workspaceId))
 
-  const loadState = (database: DatabaseSync, workspaceId: string): StoredState => {
-    const row = database
-      .prepare("SELECT state_json FROM research_workspaces WHERE workspace_id = ?")
-      .get(workspaceId) as { readonly state_json: string } | undefined
+  const loadState = Effect.fn("ResearchWorkspace.loadState")(function* (
+    sql: SqlClient.SqlClient,
+    workspaceId: string
+  ) {
+    const [row] = yield* sql<{
+      readonly state_json: string
+    }>`SELECT state_json FROM research_workspaces WHERE workspace_id = ${workspaceId}`
     if (row === undefined) return emptyState()
-    try {
-      return parseJsonText(row.state_json) as StoredState
-    } catch (cause) {
-      throw fail("corrupt", "Research state is not valid UTF-8 JSON", workspaceId, cause)
-    }
-  }
+    return yield* Effect.try({
+      try: () => parseJsonText(row.state_json) as StoredState,
+      catch: (cause) =>
+        fail("corrupt", "Research state is not valid UTF-8 JSON", workspaceId, cause)
+    })
+  })
 
-  const readSourceText = (
-    database: DatabaseSync,
+  const readSourceText = Effect.fn("ResearchWorkspace.readSourceText")(function* (
+    sql: SqlClient.SqlClient,
     workspaceId: string,
     snapshot: ResearchSourceSnapshot
-  ): string => {
-    const row = database
-      .prepare(
-        "SELECT canonical_text FROM research_sources WHERE workspace_id = ? AND raw_hash = ?"
-      )
-      .get(workspaceId, snapshot.rawHash) as { readonly canonical_text: string } | undefined
-    if (row === undefined) throw fail("corrupt", "Research source snapshot is missing", workspaceId)
+  ) {
+    const [row] = yield* sql<{
+      readonly canonical_text: string
+    }>`SELECT canonical_text FROM research_sources
+       WHERE workspace_id = ${workspaceId} AND raw_hash = ${snapshot.rawHash}`
+    if (row === undefined)
+      return yield* fail("corrupt", "Research source snapshot is missing", workspaceId)
     if (sha256Hex(row.canonical_text) !== snapshot.canonicalHash)
-      throw fail("corrupt", "Research canonical source hash does not match", workspaceId)
+      return yield* fail("corrupt", "Research canonical source hash does not match", workspaceId)
     return row.canonical_text
-  }
+  })
 
-  const runSync = <A>(workspaceId: string, body: (database: DatabaseSync) => A) =>
-    Effect.try({
-      try: () => {
-        checkId(workspaceId)
-        return body(openDb(workspaceId))
-      },
-      catch: (cause) =>
-        cause instanceof ResearchWorkspaceError
-          ? cause
-          : fail("storage", "Research workspace operation failed", workspaceId, cause)
-    })
-
-  const mutate = <A extends Readonly<Record<string, Schema.Json>>>(input: {
+  const mutate = <A extends Readonly<Record<string, Schema.Json>>, E>(input: {
     readonly workspaceId: string
     readonly expectedRevision: number | null
     readonly operationId: string
     readonly payload: Readonly<Record<string, unknown>>
     readonly apply: (
-      database: DatabaseSync,
+      sql: SqlClient.SqlClient,
       state: StoredState,
       timestamp: string,
       nextRevision: number
-    ) => { readonly state: StoredState; readonly result: A }
+    ) => Effect.Effect<{ readonly state: StoredState; readonly result: A }, E>
   }): Effect.Effect<ResearchMutationReceipt, ResearchWorkspaceError> =>
-    DateTime.now.pipe(
-      Effect.flatMap((now) =>
-        runSync(input.workspaceId, (database) => {
-          if (!UUID_V4.test(input.operationId))
-            throw fail("invalid", "Research operation id is invalid", input.workspaceId)
-          if (
-            input.expectedRevision !== null &&
-            (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0)
-          ) {
-            throw fail("invalid", "Research revision is invalid", input.workspaceId)
+    withDb(input.workspaceId, (sql) =>
+      Effect.gen(function* () {
+        if (!UUID_V4.test(input.operationId))
+          return yield* fail("invalid", "Research operation id is invalid", input.workspaceId)
+        if (
+          input.expectedRevision !== null &&
+          (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0)
+        ) {
+          return yield* fail("invalid", "Research revision is invalid", input.workspaceId)
+        }
+        const now = yield* DateTime.now
+        const state = yield* loadState(sql, input.workspaceId)
+        const payloadHash = sha256Hex(JSON.stringify(input.payload))
+        const prior = state.operations.find((op) => op.operationId === input.operationId)
+        if (prior !== undefined) {
+          if (prior.payloadHash !== payloadHash) {
+            return yield* fail(
+              "conflict",
+              "The operation id was already used with a different payload",
+              input.workspaceId
+            )
           }
-          database.exec("BEGIN IMMEDIATE")
-          try {
-            const state = loadState(database, input.workspaceId)
-            const payloadHash = sha256Hex(JSON.stringify(input.payload))
-            const prior = state.operations.find((op) => op.operationId === input.operationId)
-            if (prior !== undefined) {
-              if (prior.payloadHash !== payloadHash) {
-                throw fail(
-                  "conflict",
-                  "The operation id was already used with a different payload",
-                  input.workspaceId
-                )
-              }
-              database.exec("COMMIT")
-              return { revision: state.revision, changed: false, result: prior.result }
+          return { revision: state.revision, changed: false, result: prior.result }
+        }
+        if (input.expectedRevision !== null && input.expectedRevision !== state.revision) {
+          return yield* fail(
+            "conflict",
+            `Research state is at revision ${state.revision}; review it and retry`,
+            input.workspaceId
+          )
+        }
+        if (state.operations.length >= MAX_OPERATIONS)
+          return yield* fail("quota", "Research operation history is full", input.workspaceId)
+        const timestamp = DateTime.formatIso(now)
+        const nextRevision = state.revision + 1
+        const applied = yield* input.apply(sql, state, timestamp, nextRevision)
+        const next: StoredState = {
+          ...applied.state,
+          revision: nextRevision,
+          operations: [
+            ...applied.state.operations,
+            {
+              operationId: input.operationId,
+              payloadHash,
+              result: applied.result,
+              createdAt: timestamp
             }
-            if (input.expectedRevision !== null && input.expectedRevision !== state.revision) {
-              throw fail(
-                "conflict",
-                `Research state is at revision ${state.revision}; review it and retry`,
-                input.workspaceId
-              )
-            }
-            if (state.operations.length >= MAX_OPERATIONS)
-              throw fail("quota", "Research operation history is full", input.workspaceId)
-            const timestamp = DateTime.formatIso(now)
-            const nextRevision = state.revision + 1
-            const applied = input.apply(database, state, timestamp, nextRevision)
-            const next: StoredState = {
-              ...applied.state,
-              revision: nextRevision,
-              operations: [
-                ...applied.state.operations,
-                {
-                  operationId: input.operationId,
-                  payloadHash,
-                  result: applied.result,
-                  createdAt: timestamp
-                }
-              ]
-            }
-            database
-              .prepare(
-                `INSERT INTO research_workspaces (workspace_id, state_json) VALUES (?, ?)
-                 ON CONFLICT(workspace_id) DO UPDATE SET state_json = excluded.state_json`
-              )
-              .run(input.workspaceId, JSON.stringify(next))
-            database.exec("COMMIT")
-            return { revision: nextRevision, changed: true, result: applied.result }
-          } catch (cause) {
-            if (database.isTransaction) database.exec("ROLLBACK")
-            throw cause
-          }
-        })
-      )
+          ]
+        }
+        yield* sql`INSERT INTO research_workspaces (workspace_id, state_json)
+          VALUES (${input.workspaceId}, ${JSON.stringify(next)})
+          ON CONFLICT(workspace_id) DO UPDATE SET state_json = excluded.state_json`
+        return { revision: nextRevision, changed: true, result: applied.result }
+      }).pipe(sql.withTransaction)
     )
 
   return ResearchWorkspace.of({
@@ -338,35 +327,36 @@ const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (roo
           texts: input.texts,
           publishedAt: input.publishedAt
         },
-        apply: (database, state, timestamp, nextRevision) => {
+        apply: Effect.fnUntraced(function* (sql, state, timestamp, nextRevision) {
           if (input.locator.length === 0 || input.locator.length > 8_000)
-            throw fail("invalid", "Research source locator is invalid", input.workspaceId)
+            return yield* fail("invalid", "Research source locator is invalid", input.workspaceId)
           if (input.title.length > 2_000)
-            throw fail("invalid", "Research source title is too long", input.workspaceId)
+            return yield* fail("invalid", "Research source title is too long", input.workspaceId)
           if (input.publishedAt !== null && input.publishedAt.length > 128)
-            throw fail("invalid", "Research source publication date is too long", input.workspaceId)
+            return yield* fail(
+              "invalid",
+              "Research source publication date is too long",
+              input.workspaceId
+            )
           if (input.texts.length === 0)
-            throw fail("invalid", "A research read needs a source.", input.workspaceId)
+            return yield* fail("invalid", "A research read needs a source.", input.workspaceId)
           if (state.sources.length + input.texts.length > MAX_SOURCES)
-            throw fail("quota", "Research source limit reached", input.workspaceId)
+            return yield* fail("quota", "Research source limit reached", input.workspaceId)
           const bytes = input.texts.reduce((sum, text) => sum + Buffer.byteLength(text), 0)
           if (bytes > MAX_SOURCE_BYTES)
-            throw fail(
+            return yield* fail(
               "quota",
               `One research read may be at most ${formatBytes(MAX_SOURCE_BYTES)}`,
               input.workspaceId
             )
-          const insert = database.prepare(
-            `INSERT OR IGNORE INTO research_sources (workspace_id, raw_hash, canonical_text)
-             VALUES (?, ?, ?)`
-          )
           const totals = new Map(state.sources.map((s) => [s.rawHash, s.bytes]))
+          const stored: Array<{ readonly rawHash: string; readonly canonical: string }> = []
           const snapshots = input.texts.map((text, index): ResearchSourceSnapshot => {
             const canonical = canonicalResearchText(text)
             const rawHash = sha256Hex(text)
             const size = Buffer.byteLength(text)
             totals.set(rawHash, size)
-            insert.run(input.workspaceId, rawHash, canonical)
+            stored.push({ rawHash, canonical })
             return {
               snapshotRef: `source-${state.sources.length + index + 1}`,
               locator: input.locator,
@@ -381,16 +371,19 @@ const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (roo
             }
           })
           if ([...totals.values()].reduce((a, b) => a + b, 0) > MAX_TOTAL_SOURCE_BYTES)
-            throw fail(
+            return yield* fail(
               "quota",
               `Research source storage exceeds ${formatBytes(MAX_TOTAL_SOURCE_BYTES)}`,
               input.workspaceId
             )
+          for (const { rawHash, canonical } of stored)
+            yield* sql`INSERT OR IGNORE INTO research_sources (workspace_id, raw_hash, canonical_text)
+              VALUES (${input.workspaceId}, ${rawHash}, ${canonical})`
           return {
             state: { ...state, sources: [...state.sources, ...snapshots] },
             result: { snapshot_refs: snapshots.map((s) => s.snapshotRef), revision: nextRevision }
           }
-        }
+        })
       }),
     claimRecord: (input) => {
       const statement = input.statement.trim()
@@ -398,11 +391,11 @@ const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (roo
       return mutate({
         ...input,
         payload: { statement, qualifiers, asOf: input.asOf },
-        apply: (_database, state, timestamp, nextRevision) => {
+        apply: Effect.fnUntraced(function* (_sql, state, timestamp, nextRevision) {
           if (statement.length === 0)
-            throw fail("invalid", "Claim statement must not be empty", input.workspaceId)
+            return yield* fail("invalid", "Claim statement must not be empty", input.workspaceId)
           if (state.claims.length >= MAX_CLAIMS)
-            throw fail("quota", "Research claim limit reached", input.workspaceId)
+            return yield* fail("quota", "Research claim limit reached", input.workspaceId)
           const claimRef = `claim-${state.claims.length + 1}`
           const claim: ResearchClaim = {
             claimRef,
@@ -417,7 +410,7 @@ const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (roo
             state: { ...state, claims: [...state.claims, claim] },
             result: { claim_ref: claimRef, revision: nextRevision }
           }
-        }
+        })
       })
     },
     evidenceRecord: (input) =>
@@ -432,22 +425,26 @@ const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (roo
           excerpt: input.excerpt,
           note: input.note
         },
-        apply: (database, state, timestamp, nextRevision) => {
+        apply: Effect.fnUntraced(function* (sql, state, timestamp, nextRevision) {
           if (!state.claims.some((c) => c.claimRef === input.claimRef))
-            throw fail("not_found", "Claim was not found; record it first", input.workspaceId)
+            return yield* fail(
+              "not_found",
+              "Claim was not found; record it first",
+              input.workspaceId
+            )
           if (state.evidence.length >= MAX_EVIDENCE)
-            throw fail("quota", "Research evidence limit reached", input.workspaceId)
+            return yield* fail("quota", "Research evidence limit reached", input.workspaceId)
           const snapshot = state.sources.find((s) => s.snapshotRef === input.snapshotRef)
           if (snapshot === undefined) {
-            throw fail(
+            return yield* fail(
               "not_found",
               "Source snapshot was not found; read the source again in this research agent",
               input.workspaceId
             )
           }
-          const span = excerptSpan(readSourceText(database, input.workspaceId, snapshot), input)
+          const span = excerptSpan(yield* readSourceText(sql, input.workspaceId, snapshot), input)
           if (span === undefined) {
-            throw fail(
+            return yield* fail(
               "invalid",
               "The excerpt does not occur in the canonical source text; copy it exactly from the source read",
               input.workspaceId
@@ -479,62 +476,73 @@ const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (roo
               revision: nextRevision
             }
           }
-        }
+        })
       }),
     verifierItems: (workspaceId, claimRefs) =>
-      runSync(workspaceId, (database) => {
-        const state = loadState(database, workspaceId)
-        const selected =
-          claimRefs.length === 0
-            ? state.claims
-            : claimRefs.map((ref) => state.claims.find((c) => c.claimRef === ref))
-        if (selected.some((c) => c === undefined))
-          throw fail("not_found", "One or more claims were not found", workspaceId)
-        const items: ResearchVerifierItem[] = []
-        for (const claim of selected) {
-          if (claim === undefined) continue
-          const refs = new Set(
-            state.evidence.filter((e) => e.claimRef === claim.claimRef).map((e) => e.snapshotRef)
-          )
-          for (const snapshotRef of refs) {
-            const snapshot = state.sources.find((s) => s.snapshotRef === snapshotRef)
-            if (snapshot === undefined)
-              throw fail("corrupt", "Evidence points to a missing source snapshot", workspaceId)
-            const sourceText = readSourceText(database, workspaceId, snapshot)
-            for (const item of state.evidence.filter(
-              (e) => e.claimRef === claim.claimRef && e.snapshotRef === snapshotRef
-            )) {
-              if (sourceText.slice(item.start, item.end) !== item.excerpt)
-                throw fail("corrupt", "Evidence span no longer matches its source", workspaceId)
-              items.push({
-                claim,
-                snapshot,
-                evidence: {
-                  evidenceRef: item.evidenceRef,
-                  start: item.start,
-                  end: item.end,
-                  excerpt: item.excerpt
-                }
-              })
-              if (items.length > 50) {
-                throw fail(
-                  "quota",
-                  "More than 50 evidence spans were selected; check fewer claims at once",
+      withDb(
+        workspaceId,
+        Effect.fnUntraced(function* (sql) {
+          const state = yield* loadState(sql, workspaceId)
+          const selected =
+            claimRefs.length === 0
+              ? state.claims
+              : claimRefs.map((ref) => state.claims.find((c) => c.claimRef === ref))
+          if (selected.some((c) => c === undefined))
+            return yield* fail("not_found", "One or more claims were not found", workspaceId)
+          const items: ResearchVerifierItem[] = []
+          for (const claim of selected) {
+            if (claim === undefined) continue
+            const refs = new Set(
+              state.evidence.filter((e) => e.claimRef === claim.claimRef).map((e) => e.snapshotRef)
+            )
+            for (const snapshotRef of refs) {
+              const snapshot = state.sources.find((s) => s.snapshotRef === snapshotRef)
+              if (snapshot === undefined)
+                return yield* fail(
+                  "corrupt",
+                  "Evidence points to a missing source snapshot",
                   workspaceId
                 )
+              const sourceText = yield* readSourceText(sql, workspaceId, snapshot)
+              for (const item of state.evidence.filter(
+                (e) => e.claimRef === claim.claimRef && e.snapshotRef === snapshotRef
+              )) {
+                if (sourceText.slice(item.start, item.end) !== item.excerpt)
+                  return yield* fail(
+                    "corrupt",
+                    "Evidence span no longer matches its source",
+                    workspaceId
+                  )
+                items.push({
+                  claim,
+                  snapshot,
+                  evidence: {
+                    evidenceRef: item.evidenceRef,
+                    start: item.start,
+                    end: item.end,
+                    excerpt: item.excerpt
+                  }
+                })
+                if (items.length > 50) {
+                  return yield* fail(
+                    "quota",
+                    "More than 50 evidence spans were selected; check fewer claims at once",
+                    workspaceId
+                  )
+                }
               }
             }
           }
-        }
-        return { revision: state.revision, items }
-      }),
+          return { revision: state.revision, items }
+        })
+      ),
     recordChecks: (input) =>
       mutate({
         ...input,
         payload: { checks: input.checks },
-        apply: (_database, state, timestamp, nextRevision) => {
+        apply: Effect.fnUntraced(function* (_sql, state, timestamp, nextRevision) {
           if (state.checks.length + input.checks.length > MAX_CHECKS)
-            throw fail("quota", "Research check limit reached", input.workspaceId)
+            return yield* fail("quota", "Research check limit reached", input.workspaceId)
           const added = input.checks.map((check, index): ResearchCheck => ({
             ...check,
             checkRef: `check-${state.checks.length + index + 1}`,
@@ -542,9 +550,13 @@ const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (roo
           }))
           for (const check of added) {
             if (!state.claims.some((c) => c.claimRef === check.claimRef))
-              throw fail("not_found", "Checked claim was not found", input.workspaceId)
+              return yield* fail("not_found", "Checked claim was not found", input.workspaceId)
             if (!state.sources.some((s) => s.snapshotRef === check.snapshotRef))
-              throw fail("not_found", "Checked source snapshot was not found", input.workspaceId)
+              return yield* fail(
+                "not_found",
+                "Checked source snapshot was not found",
+                input.workspaceId
+              )
             if (
               check.evidenceRefs.some(
                 (ref) =>
@@ -556,7 +568,7 @@ const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (roo
                   )
               )
             ) {
-              throw fail(
+              return yield* fail(
                 "not_found",
                 "Checked evidence span was not found for this claim and source",
                 input.workspaceId
@@ -586,37 +598,44 @@ const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (roo
               revision: nextRevision
             }
           }
-        }
+        })
       }),
     review: (workspaceId, options = {}) =>
-      runSync(workspaceId, (database) => {
-        const state = loadState(database, workspaceId)
-        const limit = options.limit ?? 20
-        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
-          throw fail("invalid", "Research review limit must be between 1 and 100", workspaceId)
-        let offset = 0
-        if (options.cursor !== undefined) {
-          const decoded = Option.getOrUndefined(decodeOpaque(CursorSchema, options.cursor))
-          if (decoded === undefined)
-            throw fail("invalid", "Research review cursor is invalid", workspaceId)
-          offset = decoded.offset
-        }
-        const statuses = options.statuses === undefined ? null : new Set(options.statuses)
-        const filtered = state.claims.filter((c) => statuses?.has(c.status) ?? true)
-        const page = filtered.slice(offset, offset + limit)
-        return {
-          revision: state.revision,
-          claims: page.map((claim) => ({
-            ...claim,
-            evidence: state.evidence.filter((e) => e.claimRef === claim.claimRef),
-            checks: state.checks.filter((c) => c.claimRef === claim.claimRef)
-          })),
-          nextCursor:
-            offset + page.length < filtered.length
-              ? encodeOpaque({ version: 1, offset: offset + page.length })
-              : null
-        }
-      })
+      withDb(
+        workspaceId,
+        Effect.fnUntraced(function* (sql) {
+          const state = yield* loadState(sql, workspaceId)
+          const limit = options.limit ?? 20
+          if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
+            return yield* fail(
+              "invalid",
+              "Research review limit must be between 1 and 100",
+              workspaceId
+            )
+          let offset = 0
+          if (options.cursor !== undefined) {
+            const decoded = Option.getOrUndefined(decodeOpaque(CursorSchema, options.cursor))
+            if (decoded === undefined)
+              return yield* fail("invalid", "Research review cursor is invalid", workspaceId)
+            offset = decoded.offset
+          }
+          const statuses = options.statuses === undefined ? null : new Set(options.statuses)
+          const filtered = state.claims.filter((c) => statuses?.has(c.status) ?? true)
+          const page = filtered.slice(offset, offset + limit)
+          return {
+            revision: state.revision,
+            claims: page.map((claim) => ({
+              ...claim,
+              evidence: state.evidence.filter((e) => e.claimRef === claim.claimRef),
+              checks: state.checks.filter((c) => c.claimRef === claim.claimRef)
+            })),
+            nextCursor:
+              offset + page.length < filtered.length
+                ? encodeOpaque({ version: 1, offset: offset + page.length })
+                : null
+          }
+        })
+      )
   })
 })
 
