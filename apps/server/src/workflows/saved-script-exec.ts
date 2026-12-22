@@ -18,7 +18,7 @@ import {
   type ScriptOutcome
 } from "./runtime/script-outcome.js"
 import {
-  ScriptLaunchBudgetError,
+  type SharedLaunchBudget,
   executeScript,
   type ScriptOptions
 } from "./runtime/script-runtime.js"
@@ -33,24 +33,6 @@ const toolRefusal = (message: string, preview?: string): ToolExecutionError =>
     message,
     preview === undefined ? { retryable: false } : { preview, retryable: false }
   )
-
-export interface SharedLaunchBudget {
-  readonly reserve: () => number
-  readonly spent: () => number
-}
-
-export const createSharedLaunchBudget = (maxAgents: number): SharedLaunchBudget => {
-  let launches = 0
-  return {
-    reserve: () => {
-      if (launches >= maxAgents) {
-        throw new ScriptLaunchBudgetError("script child-launch budget exhausted")
-      }
-      return ++launches
-    },
-    spent: () => launches
-  }
-}
 
 export interface RunStateLedger {
   readonly bridgeFor: (slug: string) => NonNullable<ScriptOptions["state"]>

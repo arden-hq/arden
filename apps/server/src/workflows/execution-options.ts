@@ -3,6 +3,7 @@ import type { ScriptDurability } from "../persistence/scripts/durable.js"
 import type { ScriptJournal, ScriptOrigin } from "../persistence/scripts/journal.js"
 import type { SavedScriptDetail, SavedScriptStore } from "../persistence/scripts/saved-store.js"
 import { DEFAULT_MAX_AGENTS } from "../persistence/scripts/store.js"
+import { scriptAgentKey } from "../persistence/workflows/script-identity.js"
 import { currentMillis, type WallClock } from "../runtime/clock.js"
 import type { RootRunBudget } from "./root-budget.js"
 import {
@@ -12,14 +13,13 @@ import {
   type ScriptAgentRequest,
   type ScriptRlmHost
 } from "./runtime/contract.js"
-import type { ScriptOptions } from "./runtime/script-runtime.js"
+import { createSharedLaunchBudget, type ScriptOptions } from "./runtime/script-runtime.js"
 import { scriptSegmentPrefix } from "./runtime/script-durable.js"
 import { makeSubcallLedger, type ScriptDecision, type SubcallLedger } from "./runtime/script-rlm.js"
 import type { SessionScratchStore } from "./runtime/session-scratch.js"
 import {
   allowedToolFilter,
   createRunStateLedger,
-  createSharedLaunchBudget,
   guardAgentCaller,
   makeSubScriptRunner,
   type RunStateLedger
@@ -85,9 +85,6 @@ export const buildScriptExecution = async (
     input.loadedSaved === undefined ? undefined : `script "${input.loadedSaved.slug}"`
 
   const rootBudget = input.rootBudget
-  const maxAgents = input.maxAgents ?? DEFAULT_MAX_AGENTS
-  if (input.maxAgents !== undefined) await rootBudget?.remaining(input.maxAgents)
-  const sharedLaunchBudget = createSharedLaunchBudget(maxAgents)
 
   const durability = input.capabilities.allowDurableWait ? input.durability : undefined
   const decisionDurability = input.capabilities.allowDecisionPersistence
@@ -118,11 +115,61 @@ export const buildScriptExecution = async (
             })
           )
         }
+  const observations = new Map<string, number>()
+  const decisions: ScriptDecision[] = []
+  for (const decision of settled) {
+    if (decision.key.startsWith("budget:") && typeof decision.value === "number")
+      observations.set(decision.key, decision.value)
+    else decisions.push(decision)
+  }
   const decider = makeSubcallLedger({
-    settled,
+    settled: decisions,
     ...(rootBudget === undefined ? {} : { budget: rootBudget.decider }),
     ...(persistDecision === undefined ? {} : { onPersist: persistDecision })
   })
+
+  let maxAgents = input.capabilities.allowSpawnAgent ? (input.maxAgents ?? DEFAULT_MAX_AGENTS) : 0
+  if (input.capabilities.allowSpawnAgent && rootBudget !== undefined) {
+    const key = "budget:total"
+    const saved = observations.get(key)
+    maxAgents = saved ?? Math.min(maxAgents, await rootBudget.remaining(input.maxAgents))
+    if (saved === undefined) await persistDecision?.({ key, value: maxAgents })
+  }
+  const sharedLaunchBudget = createSharedLaunchBudget(maxAgents)
+  const singleflight = new Map<string, Promise<Schema.Json>>()
+  const refresh = async () => {
+    if (rootBudget !== undefined)
+      sharedLaunchBudget.observe(maxAgents - (await rootBudget.remaining()))
+  }
+  const runAgent = async (
+    key: string,
+    request: ScriptAgentRequest,
+    observer: ScriptAgentObserver
+  ) => {
+    let value: Schema.Json
+    try {
+      value = await input.agent(request, observer)
+    } catch (cause) {
+      if (!request.signal.aborted) await refresh().catch(() => undefined)
+      singleflight.delete(key)
+      throw cause
+    }
+    const observed = observations.get(key)
+    if (observed !== undefined) sharedLaunchBudget.observe(observed)
+    else if (rootBudget !== undefined) {
+      await refresh()
+      await persistDecision?.({ key, value: sharedLaunchBudget.spent() })
+    }
+    return value
+  }
+  const agent: ScriptOptions["agent"] = (request, observer) => {
+    const key = `budget:${scriptAgentKey(request.logicalKey, request.specificationHash)}`
+    const active = singleflight.get(key)
+    if (active !== undefined) return active
+    const result = runAgent(key, request, observer)
+    singleflight.set(key, result)
+    return result
+  }
 
   const savedStore = input.capabilities.allowSavedScripts ? input.savedScripts : undefined
   const subCallPrefix = segment === 0 ? undefined : scriptSegmentPrefix(segment)
@@ -169,7 +216,7 @@ export const buildScriptExecution = async (
     decider,
     ...(input.durable === undefined ? {} : { durable: input.durable }),
     tool: input.makeTool(topAllowed, topOwnerLabel),
-    agent: guardAgentCaller(topAllowed, topOwnerLabel, input.agent),
+    agent: guardAgentCaller(topAllowed, topOwnerLabel, agent),
     ...(input.loadedSaved !== undefined && stateLedger !== undefined
       ? { state: stateLedger.bridgeFor(input.loadedSaved.slug) }
       : {}),
@@ -206,7 +253,7 @@ export const buildScriptExecution = async (
             ...(input.rlm === undefined ? {} : { rlm: input.rlm }),
             decider,
             makeTool: input.makeTool,
-            agent: input.agent
+            agent
           })
         })
   }

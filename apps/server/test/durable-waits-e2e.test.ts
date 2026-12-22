@@ -121,6 +121,34 @@ const scriptedProvider = (
       .map(messageText)
     const cancellable = words === "Cancel wait test"
     const message = (() => {
+      if (words === "Spent while asleep") {
+        if (!answered("loop"))
+          return toolCall("loop", CODE_MODE_TOOL, {
+            max_agents: 2,
+            code: `
+            const before = budget.remaining();
+            await sleepUntil(await now() + 60_000);
+            try { await agent("Compute the leaf") }
+            catch { return [before, "denied", budget.remaining()].join("/") }
+          `
+          })
+        for (const id of ["peer-a", "peer-b"]) {
+          if (!answered(id))
+            return toolCall(id, "spawn_agent", { mode: "research", task: "Compute the leaf" })
+        }
+      }
+      if (words === "Limited replay" && !answered("loop"))
+        return toolCall("loop", CODE_MODE_TOOL, {
+          max_agents: 3,
+          code: `
+            const answers = await Promise.all(["A", "B", "B"].map(
+              label => agent("Compute the leaf " + label, { key: "item" })
+            ));
+            while (budget.remaining() > 0) answers.push(await agent("Compute the leaf"));
+            await sleepUntil(await now() + 60_000);
+            return answers.join("/") + ":" + budget.remaining()
+          `
+        })
       if (task?.includes("Check child allowance") && !answered("allowance"))
         return toolCall("allowance", CODE_MODE_TOOL, {
           max_agents: 500,
@@ -314,7 +342,7 @@ it(
           .filter((message) => message.role === ROLE.tool && message.tool_call_id === id)
           .map(messageText)
           .join("")
-      await expect.poll(() => result("allowance"), { timeout: 12_000 }).toContain("allowance=")
+      await expect.poll(() => result("allowance"), { timeout: 12_000 }).toContain("allowance=0/0")
       await expect.poll(() => result("excess"), { timeout: 12_000 }).toContain("launch budget")
       using sql = db()
       expect(
@@ -375,6 +403,32 @@ it.each([
       await expect
         .poll(() => workflow(sql, "combine"), { timeout: 12_000 })
         .toMatchObject({ body: answer, delivery: "delivered" })
+    })
+  }
+)
+
+it.each([
+  ["Limited replay", "LEAF_42/LEAF_42/LEAF_42/LEAF_42:0", 3],
+  ["Spent while asleep", "2/denied/0", 2]
+])(
+  "restores the visible budget after restart without launching again – %s",
+  { timeout: 45_000 },
+  async (prompt, body, count) => {
+    await withRuntime(async ({ open, db, stop, setClock }) => {
+      const { runId } = await startTurn(await open(), prompt)
+      using sql = db()
+      await expect
+        .poll(() => workflow(sql, "loop"), { timeout: 12_000 })
+        .toMatchObject({ waits: 1, origin_status: "completed" })
+      await stop()
+      await setClock(wakeTime)
+      await open()
+      await expect
+        .poll(() => workflow(sql, "loop"), { timeout: 15_000 })
+        .toMatchObject({ delivery: "delivered", body })
+      expect(
+        sql.prepare("SELECT COUNT(*) AS n FROM sessions WHERE parent_run_id = ?").get(runId)
+      ).toEqual({ n: count })
     })
   }
 )

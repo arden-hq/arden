@@ -94,7 +94,7 @@ const ParametersSchema = Schema.Struct({
     "JSON values exposed through the top-level-frozen args object. Pass large or multi-line text, file contents, or snippets containing backticks or ${...} here instead of escaping template literals in code. Defaults to an empty object."
   ),
   max_agents: optInt(
-    "Total child-agent launch budget, not concurrency (1-1,000). Defaults to 100. Read budget.spent() and budget.remaining() inside code.",
+    "Child-agent launch limit (1-1,000, default 100). The root sets the shared limit. A child can only use what remains. budget.total is the initial allowance shared with saved scripts. Check budget.remaining() after awaiting the agents or scripts you started.",
     1,
     1_000
   )

@@ -257,10 +257,6 @@ export const executeScriptAttempt = async (
   const sources = new Map<string, WorkflowSourceRef>()
   const tally = { started: 0, finished: 0 }
   const inflight = new Set<Promise<unknown>>()
-  const singleflight = new Map<
-    string,
-    { readonly specificationHash: string; readonly promise: Promise<Schema.Json> }
-  >()
   let needsAttention: WorkflowError | undefined
   let lastAgentError: WorkflowError | undefined
 
@@ -350,22 +346,12 @@ export const executeScriptAttempt = async (
     request: ScriptAgentRequest,
     observer: ScriptAgentObserver
   ): Promise<Schema.Json> => {
-    const active = singleflight.get(request.logicalKey)
-    if (active !== undefined && active.specificationHash === request.specificationHash) {
-      return active.promise
-    }
     const promise = runAgent(request, observer)
     inflight.add(promise)
     const settled = (): void => {
       inflight.delete(promise)
     }
     promise.then(settled, settled)
-    if (active === undefined) {
-      singleflight.set(request.logicalKey, {
-        specificationHash: request.specificationHash,
-        promise
-      })
-    }
     return promise
   }
 

@@ -19,6 +19,7 @@ const probes = `
     }
   };
   return {
+    remaining: budget.remaining(),
     ctx: await probe(() => ctx.list()),
     blob: await probe(() => blob.read("blob:chat-wide")),
     deliver: await probe(() => deliver("leak")),
@@ -62,7 +63,7 @@ const run = async (reach: (typeof CODE_MODE_REACH)[keyof typeof CODE_MODE_REACH]
   const calls: Array<string> = []
   const scratch = createSessionScratchStore()
   const output = await executeCodeMode(
-    { code: probes },
+    { code: probes, max_agents: 1 },
     {
       toolCallId: `tc-${reach}`,
       signal: new AbortController().signal,
@@ -89,6 +90,7 @@ it("keeps a saved browser procedure away from chat-wide script calls", async () 
   const procedure = await run(CODE_MODE_REACH.browserTab)
   expect(procedure).toEqual({
     value: {
+      remaining: 0,
       ctx: "ctx is not available in this script",
       blob: "blob is not available in this script",
       deliver: "deliver is not available in this script",

@@ -69,6 +69,7 @@ export const buildScript = (
   }: {
     readonly limits: {
       readonly maxAgents: number
+      readonly launches: number
       readonly maxToolCalls: number
       readonly timeoutMs: number
     }
@@ -109,7 +110,7 @@ export const buildScript = (
       logCount: 0,
       logsDone: false,
       toolCalls: 0,
-      launches: 0,
+      launches: ${limits.launches},
       batches: 0,
       limit: ${limits.maxAgents},
       maxToolCalls: ${limits.maxToolCalls},
@@ -260,7 +261,7 @@ export const buildScript = (
       };
       const response = await __rpc("${SCRIPT_RPC_AGENT}", request);
       if (!response || response.kind !== "script_agent_result") throw new Error("the agent returned an invalid host envelope");
-      cell.launches = response.launches;
+      cell.launches = Math.max(cell.launches, response.launches);
       if (response.status === "succeeded") return response.value;
       const error = __hostError(response.error.message);
       error.code = response.error.code;
@@ -512,8 +513,10 @@ export const buildScript = (
         if (callArgs === null || typeof callArgs !== "object" || Array.isArray(callArgs)) {
           throw new TypeError("scripts.run arguments for " + ref + " must be an object");
         }
+        const cell = __cell();
         const response = await __rpc("${SCRIPT_RPC_SUBSCRIPT}", { ref: ref.trim(), args: callArgs });
         if (response && response.kind === "script_subscript_result") {
+          cell.launches = Math.max(cell.launches, response.launches);
           if (response.status === "succeeded") return response.value;
           throw __hostError(response.message);
         }

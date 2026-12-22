@@ -101,7 +101,32 @@ const MAX_STATE_KEYS = 2_000
 const MAX_STATE_KEY_LENGTH = 256
 const MAX_STATE_VALUE_BYTES = 512 * 1_024
 
-export class ScriptLaunchBudgetError extends Error {}
+class ScriptLaunchBudgetError extends Error {}
+
+export interface SharedLaunchBudget {
+  readonly reserve: () => number
+  readonly reuse: () => void
+  readonly spent: () => number
+  readonly observe: (spent: number) => void
+}
+
+export const createSharedLaunchBudget = (limit: number): SharedLaunchBudget => {
+  let direct = 0
+  let spent = 0
+  const observe = (value: number) => {
+    spent = Math.min(limit, Math.max(spent, value))
+  }
+  return {
+    reserve: () => {
+      if (spent >= limit) throw new ScriptLaunchBudgetError("script child-launch budget exhausted")
+      spent += 1
+      return ++direct
+    },
+    reuse: () => observe(++direct),
+    spent: () => spent,
+    observe
+  }
+}
 
 export interface ScriptOptions {
   readonly code: string
@@ -111,12 +136,7 @@ export interface ScriptOptions {
   readonly callIdPrefix?: string | undefined
   readonly signal: AbortSignal
   readonly maxAgents?: number
-  readonly sharedLaunchBudget?:
-    | {
-        readonly reserve: () => number
-        readonly spent: () => number
-      }
-    | undefined
+  readonly sharedLaunchBudget?: SharedLaunchBudget | undefined
   readonly executionProfileHash: string
   readonly startedAtMs?: number | undefined
   readonly timeoutMs?: number
@@ -210,22 +230,11 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     const deadlineMs = clockStartMs + timeoutMs
     const argsJson = JSON.stringify(options.args)
     const logCollector = createLogCollector()
-    let localLaunches = 0
+    const launchBudget = options.sharedLaunchBudget ?? createSharedLaunchBudget(maxAgents)
     let agentCount = 0
     const segment = options.durable?.segment ?? 0
     const callPrefix = `${scriptSegmentPrefix(segment)}${options.callIdPrefix ?? ""}`
     const nodeIdentity = workflowNodeIds(options.executionProfileHash, callPrefix)
-    const spentLaunches = (): number =>
-      options.sharedLaunchBudget === undefined ? localLaunches : options.sharedLaunchBudget.spent()
-    const reserveLaunch = (): number => {
-      if (options.sharedLaunchBudget !== undefined) {
-        return options.sharedLaunchBudget.reserve()
-      }
-      if (localLaunches >= maxAgents) {
-        throw new ScriptLaunchBudgetError("script child-launch budget exhausted")
-      }
-      return ++localLaunches
-    }
     const progressAgents = new Map<number, ScriptProgressAgent>()
     const progressTools = new Map<string, ScriptProgressTool>()
     const progressPhases: string[] = []
@@ -466,11 +475,16 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       )
     }
 
+    const withLaunches = (result: Readonly<Record<string, Schema.Json>>) => ({
+      ...result,
+      launches: launchBudget.spent()
+    })
+
     const runAgent = (
       index: number,
       args: Readonly<Record<string, Schema.Json>>,
       signal: AbortSignal
-    ): Promise<Schema.Json> =>
+    ): Promise<Readonly<Record<string, Schema.Json>>> =>
       args["context"] === undefined || args["context"] === null
         ? launchAgent(index, args, signal, undefined)
         : rlm
@@ -482,7 +496,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       args: Readonly<Record<string, Schema.Json>>,
       signal: AbortSignal,
       context: ReadonlyArray<ScriptAgentContextRef> | undefined
-    ): Promise<Schema.Json> => {
+    ): Promise<Readonly<Record<string, Schema.Json>>> => {
       const { prompt, mode, model, reasoningEffort, label, key, phase, schema } = args
       if (typeof prompt !== "string" || prompt.trim().length === 0)
         return Promise.reject(new Error("agent prompt must not be empty"))
@@ -551,8 +565,9 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       progressAgents.set(index, progress)
       emitProgress()
       const observer: ScriptAgentObserver = {
-        reserveLaunch,
+        reserveLaunch: launchBudget.reserve,
         recordReuse: (toolCallId) => {
+          launchBudget.reuse()
           progress = { ...progress, reused_tool_call_id: toolCallId }
           progressAgents.set(index, progress)
           emitProgress()
@@ -582,7 +597,6 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
           return {
             kind: "script_agent_result",
             status: "succeeded",
-            launches: spentLaunches(),
             value
           } as const
         },
@@ -595,7 +609,6 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
           return {
             kind: "script_agent_result",
             status: "failed",
-            launches: spentLaunches(),
             error: {
               code,
               message: errorMessage(cause, "Script agent failed"),
@@ -734,7 +747,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     const runSubScript = async (
       request: Readonly<Record<string, Schema.Json>>,
       signal: AbortSignal
-    ): Promise<Schema.Json> => {
+    ): Promise<Readonly<Record<string, Schema.Json>>> => {
       if (options.subScript === undefined) {
         return {
           kind: "script_subscript_result",
@@ -806,7 +819,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     const useReplTransform = options.replTransform ?? repl !== undefined
     const cellCode = useReplTransform ? await transformQuickJsCell(prepared.code) : prepared.code
     const harness = buildScript(cellCode, {
-      limits: { maxAgents, maxToolCalls, timeoutMs },
+      limits: { maxAgents, launches: launchBudget.spent(), maxToolCalls, timeoutMs },
       argsJson,
       sdkJson: JSON.stringify(sdk),
       repl: useReplTransform
@@ -862,10 +875,11 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         if (name === SCRIPT_RPC_SEARCH) return runSearch(args)
         if (name === SCRIPT_RPC_LIST) return runList(args)
         if (name === SCRIPT_RPC_TOOL) return runTool(args, callSignal)
-        if (name === SCRIPT_RPC_AGENT) return runAgent(agentCount++, args, callSignal)
+        if (name === SCRIPT_RPC_AGENT)
+          return runAgent(agentCount++, args, callSignal).then(withLaunches)
         if (name === SCRIPT_RPC_STATE) return runStateOp(args)
         if (name === SCRIPT_RPC_SCRATCH) return runScratchOp(args)
-        if (name === SCRIPT_RPC_SUBSCRIPT) return runSubScript(args, callSignal)
+        if (name === SCRIPT_RPC_SUBSCRIPT) return runSubScript(args, callSignal).then(withLaunches)
         if (name === SCRIPT_RPC_BLOB) return rlm.blob(args, callSignal)
         if (name === SCRIPT_RPC_DELIVER) return rlm.deliver(args, callSignal)
         if (name === SCRIPT_RPC_LLM) return rlm.llm(args, callSignal)

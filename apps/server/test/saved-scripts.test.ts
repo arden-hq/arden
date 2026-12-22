@@ -17,11 +17,14 @@ import { diagnosticsLayer } from "../src/runtime/diagnostics.js"
 import { savedScriptTools } from "../src/tools/saved-scripts.js"
 import { toolRefusal } from "../src/tools/tool-failure.js"
 import { SCRIPT_OUTCOME_STATUS } from "../src/workflows/runtime/script-outcome.js"
-import { executeScript, type ScriptOptions } from "../src/workflows/runtime/script-runtime.js"
+import {
+  createSharedLaunchBudget,
+  executeScript,
+  type ScriptOptions
+} from "../src/workflows/runtime/script-runtime.js"
 import {
   allowedToolFilter,
   createRunStateLedger,
-  createSharedLaunchBudget,
   flushStateLedgerOnOutcome,
   guardAgentCaller,
   makeSubScriptRunner
@@ -476,7 +479,9 @@ describe("saved Code Mode scripts", () => {
           description: "Calls tool and launches agent",
           code: `
             await tools.call("echo", { x: 1 });
-            return await agent("identical prompt", { mode: "research" });
+            const before = budget.remaining();
+            await agent("identical prompt", { mode: "research" });
+            return [before, budget.remaining()];
           `,
           allowedTools: ["echo", "agent"]
         })
@@ -500,7 +505,7 @@ describe("saved Code Mode scripts", () => {
         code: `
           const a = await scripts.run("agent-child@v1", {});
           const b = await scripts.run("agent-child@v1", {});
-          return { a, b };
+          return [a, b, budget.remaining()];
         `,
         args: {},
         parentToolCallId: "real-root-call-id",
@@ -541,6 +546,7 @@ describe("saved Code Mode scripts", () => {
       })
       expect(siblingRes.status).toBe(SCRIPT_OUTCOME_STATUS.completed)
       if (siblingRes.status === SCRIPT_OUTCOME_STATUS.completed) {
+        expect(siblingRes.value).toEqual([[2, 1], [1, 0], 0])
         expect(siblingRes.tools.map((call) => call.name)).toEqual(["echo", "echo"])
       }
       expect(seenParents.every((p) => p === "real-root-call-id")).toBe(true)
