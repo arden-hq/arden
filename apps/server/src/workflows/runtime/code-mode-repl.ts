@@ -156,7 +156,10 @@ export const createCodeModeReplPool = (options: CodeModeReplPoolOptions = {}): C
     const { sessionId, signal } = request
     session.idle?.cancel()
     session.running += 1
-    const warm = turn === undefined || stored !== undefined ? undefined : session.warm
+    const warm =
+      turn === undefined || stored !== undefined || session.warm?.vm.isDisposed() === true
+        ? undefined
+        : session.warm
     if (warm !== undefined) session.warm = undefined
     let vm = warm?.vm
     try {
@@ -188,7 +191,8 @@ export const createCodeModeReplPool = (options: CodeModeReplPoolOptions = {}): C
         lost: [...lost]
       })
     } catch (cause) {
-      if (warm !== undefined && isOpen(sessionId, session)) session.warm = warm
+      if (warm !== undefined && !warm.vm.isDisposed() && isOpen(sessionId, session))
+        session.warm = warm
       else await vm?.dispose()
       leave(request, session, turn)
       throw cause
@@ -210,7 +214,8 @@ export const createCodeModeReplPool = (options: CodeModeReplPoolOptions = {}): C
 
     const share = async (ending: ReplEnding): Promise<void> => {
       const keep = ending === "completed" || (ending === "failed" && inTurn())
-      const end = keep && !vm.isDisposed() ? await vm.saveVariables() : undefined
+      const end =
+        keep && !vm.isDisposed() ? await vm.saveVariables().catch(() => undefined) : undefined
       const cancelled = request.signal.aborted && !inTurn()
       if (end === undefined || cancelled || !isOpen(request.sessionId, session)) return vm.dispose()
       const merged = mergeReplVariables(

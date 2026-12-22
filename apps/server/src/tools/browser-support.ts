@@ -1,3 +1,4 @@
+import type { TextSelection, TextSelectOptions } from "../content/content.js"
 import { countOf } from "@arden-hq/std/count"
 import { ToolExecutionError, type ToolResultOutput } from "@arden-hq/loop"
 import { Effect, Option, Predicate, Schema } from "effect"
@@ -35,13 +36,7 @@ import {
   type BrowserPageView,
   type ServerRunContext
 } from "./run-context.js"
-import {
-  selectText,
-  selectionData,
-  selectionFields,
-  type TextSelection,
-  type TextSelectOptions
-} from "./text-select.js"
+import { selectText, selectionData, selectionFields } from "./text-select.js"
 import { toolFault } from "./tool-failure.js"
 import { opt, readToolMeta, writeToolMeta } from "./tool-kit.js"
 

@@ -16,12 +16,14 @@ export interface SandboxCell {
   readonly nowMs: number
   readonly maxSyncSliceMs: number
   readonly maxTotalCpuMs: number
+  readonly maxOutputBytes: number
 }
 
 export type SandboxResult =
   | { readonly kind: "settled"; readonly envelope: string }
   | { readonly kind: "threw"; readonly message: string }
   | { readonly kind: "cpu_limit" }
+  | { readonly kind: "output_limit" }
 
 export interface Sandbox extends ReplVariableStore {
   readonly run: (cell: SandboxCell) => Promise<SandboxResult>
@@ -163,7 +165,7 @@ export const createSandbox = async (options: {
       active?.calls.delete(call)
       settle(deferred, json)
     },
-    run: async ({ program, maxSyncSliceMs, maxTotalCpuMs, ...cell }) => {
+    run: async ({ program, maxSyncSliceMs, maxTotalCpuMs, maxOutputBytes, ...cell }) => {
       nowMs = cell.nowMs
       const stopped = Promise.withResolvers<SandboxResult>()
       const calls = new Map<number, QuickJSDeferredPromise>()
@@ -204,7 +206,9 @@ export const createSandbox = async (options: {
             if (result.error !== undefined) return thrown(result.error)
             const envelope = context.getString(result.value)
             result.value.dispose()
-            return { kind: "settled", envelope }
+            return valueBytes(envelope) > maxOutputBytes
+              ? { kind: "output_limit" }
+              : { kind: "settled", envelope }
           })
         ])
       } finally {
@@ -219,6 +223,13 @@ export const createSandbox = async (options: {
     }
   }
 }
+
+const VALUE_PREFIX = '{"ok":true,"value":'
+
+const valueBytes = (envelope: string): number =>
+  envelope.startsWith(VALUE_PREFIX)
+    ? Buffer.byteLength(envelope, "utf8") - VALUE_PREFIX.length - 1
+    : 0
 
 const userProgram = (code: string): string => `
   (async () => {

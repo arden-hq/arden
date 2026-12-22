@@ -41,21 +41,45 @@ export interface FittedImage {
 
 export const MATCH_BUDGET_MS = 1_000
 
-export interface MatchRequest {
-  readonly text: string
-  readonly pattern: string
-  readonly ignoreCase: boolean
-  readonly offset: number
-  readonly limit: number
+export const MATCH_LIMIT = 50
+
+export interface TextSelectOptions {
+  readonly grep?: string
+  readonly grep_offset?: number
+  readonly grep_context: number
 }
 
-export type TextMatches =
-  | {
-      readonly kind: "found"
-      readonly count: number
-      readonly hits: ReadonlyArray<{ readonly line: number; readonly position: number }>
-      readonly previous: number
-    }
+export interface SourcePassage {
+  readonly firstLine: number
+  readonly lastLine: number
+  readonly text: string
+}
+
+export interface TextSelection {
+  readonly text: string
+  readonly next?: { readonly grep_offset: number }
+  readonly rows: ReadonlyArray<SelectedRow>
+  readonly passages: ReadonlyArray<SourcePassage>
+  readonly matches: number
+  readonly lines: number
+  readonly truncated: boolean
+}
+
+export type SelectedRow = {
+  readonly line: number
+  readonly text: string
+  readonly match: boolean
+  readonly column: number
+  readonly truncated: boolean
+}
+
+export interface SelectRequest extends TextSelectOptions {
+  readonly text: string
+  readonly grep: string
+}
+
+export type SelectOutcome =
+  | { readonly kind: "selected"; readonly selection: TextSelection }
   | { readonly kind: "invalid"; readonly message: string }
   | { readonly kind: "stopped"; readonly message: string }
 
@@ -66,7 +90,7 @@ export const textLines = (text: string): Array<string> => {
 }
 
 export interface ContentJobs {
-  readonly match: { readonly input: MatchRequest; readonly output: TextMatches }
+  readonly select: { readonly input: SelectRequest; readonly output: SelectOutcome }
   readonly html: { readonly input: HtmlRequest; readonly output: HtmlContent }
   readonly pdf: { readonly input: Uint8Array; readonly output: PdfText }
   readonly png: { readonly input: PngRequest; readonly output: FittedImage | undefined }

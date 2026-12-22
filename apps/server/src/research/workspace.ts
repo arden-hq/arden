@@ -195,7 +195,7 @@ const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (roo
       ])
       opened = sql
       return sql
-    })
+    }).pipe(Effect.uninterruptible)
   )
 
   const withDb = <A, E>(

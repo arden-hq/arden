@@ -1,3 +1,4 @@
+import type { SourcePassage } from "../content/content.js"
 import { ToolExecutionError, type ToolResult } from "@arden-hq/loop"
 import { Effect, Option, Predicate, Schema } from "effect"
 
@@ -11,7 +12,6 @@ import { AGENT_MODE } from "@arden-hq/protocol/chat"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
 import { TOOL_SOURCE } from "./tool-scopes.js"
 import type { ServerRunContext } from "./run-context.js"
-import type { SourcePassage } from "./text-select.js"
 import type { ServerToolRun } from "../chat/runner-contract.js"
 import type { ToolsetMiddleware } from "../execution/toolset-middleware.js"
 import { workflowOperationId } from "../workflows/identity.js"

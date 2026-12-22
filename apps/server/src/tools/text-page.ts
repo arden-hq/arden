@@ -1,15 +1,10 @@
+import type { SourcePassage, TextSelectOptions } from "../content/content.js"
 import { countOf } from "@arden-hq/std/count"
 import { utf8Prefix } from "@arden-hq/std/text"
 import type { ScriptFields } from "../workflows/runtime/contract.js"
 import type { ServerRunContext } from "./run-context.js"
 import { bodyFields, CODE_MODE_INLINE_MAX_BYTES } from "./code-mode-result.js"
-import {
-  selectText,
-  selectionData,
-  selectionFields,
-  type SourcePassage,
-  type TextSelectOptions
-} from "./text-select.js"
+import { selectText, selectionData, selectionFields } from "./text-select.js"
 import { toolRefusal } from "./tool-failure.js"
 import { optInt } from "./tool-kit.js"
 

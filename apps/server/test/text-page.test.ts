@@ -2,7 +2,8 @@ import { expect, it } from "vitest"
 
 import { CODE_MODE_INLINE_MAX_BYTES } from "../src/tools/code-mode-result.js"
 import { presentToolText, readTextPage, readToolText } from "../src/tools/text-page.js"
-import { selectText, type SourcePassage } from "../src/tools/text-select.js"
+import type { SourcePassage } from "../src/content/content.js"
+import { selectText } from "../src/tools/text-select.js"
 import { serverRunContext } from "./kit.js"
 
 const signal = new AbortController().signal

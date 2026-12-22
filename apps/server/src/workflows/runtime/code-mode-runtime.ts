@@ -352,6 +352,8 @@ export async function createQuickJsVm(
 
     const settle = (result: SandboxResult): QuickJsCellRunResult => {
       if (result.kind === "cpu_limit") return interrupted("cpu_limit")
+      if (result.kind === "output_limit")
+        return failed(`Code Mode result exceeded ${maxOutputBytes} bytes`, "limit_exceeded", true)
       if (result.kind === "threw")
         return failed(result.message, "runtime", !isOutOfMemoryError(result.message))
       let envelope: unknown
@@ -368,8 +370,6 @@ export async function createQuickJsVm(
           : failed(message, "runtime", !isOutOfMemoryError(message))
       }
       const value = envelope.value ?? null
-      if (Buffer.byteLength(safeJson(value), "utf8") > maxOutputBytes)
-        return failed(`Code Mode result exceeded ${maxOutputBytes} bytes`, "limit_exceeded", true)
       return { outcome: { status: "completed", value, calls }, healthy: true }
     }
 
@@ -393,7 +393,8 @@ export async function createQuickJsVm(
           },
           nowMs: runOptions.nowMs ?? currentMillis(),
           maxSyncSliceMs,
-          maxTotalCpuMs
+          maxTotalCpuMs,
+          maxOutputBytes
         })
       ])
       return typeof result === "string" ? interrupted(result) : settle(result)

@@ -79,9 +79,9 @@ export const openWorker = <Table extends Jobs<Table>, Notice = never>(options: {
       if (closed !== undefined) return Promise.reject(closed)
       const waiter = Promise.withResolvers<unknown>()
       const id = nextId++
+      worker.postMessage({ id, kind, input })
       if (pending.size === 0) worker.ref()
       pending.set(id, waiter)
-      worker.postMessage({ id, kind, input })
       return waiter.promise
     },
     close: async () => {

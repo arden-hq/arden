@@ -1,3 +1,4 @@
+import type { SourcePassage } from "../content/content.js"
 import { randomBytes } from "node:crypto"
 import { Schema } from "effect"
 
@@ -6,7 +7,6 @@ import type { MailReply } from "../persistence/mail/store.js"
 import type { MailAccessLookup } from "./mail-access.js"
 import type { ActionHost } from "./action-host.js"
 import type { AgentToolCatalog } from "./tool-catalog.js"
-import type { SourcePassage } from "./text-select.js"
 import type { ServerToolRun } from "../chat/runner-contract.js"
 import type { OfferOutcome, PermissionsView } from "./permission-offer.js"
 import type { OfferRequest } from "./permission-offer-facts.js"
