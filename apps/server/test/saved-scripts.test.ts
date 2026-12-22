@@ -26,6 +26,9 @@ import {
   guardAgentCaller,
   makeSubScriptRunner
 } from "../src/workflows/saved-script-exec.js"
+import type { ScriptRlmHost } from "../src/workflows/runtime/contract.js"
+import { makeSubcallLedger } from "../src/workflows/runtime/script-rlm.js"
+import { partialService } from "./kit.js"
 import { executeScriptAttempt } from "../src/workflows/script-attempt.js"
 import { sqlitePersistenceLayer, withTestSqlClient } from "./fixtures/temp-database.js"
 
@@ -343,6 +346,73 @@ describe("saved Code Mode scripts", () => {
       )
       expect(failParent.status).toBe(SCRIPT_OUTCOME_STATUS.failed)
       expect((await Effect.runPromise(store.loadState("occ-counter"))).values).toEqual({ count: 3 })
+    })
+  })
+
+  it("gives parallel child scripts the same answers on replay when they load in another order", async () => {
+    await withSavedEnv(async ({ store }) => {
+      await Effect.runPromise(
+        store.save({
+          slug: "ask-same",
+          description: "Asks one question",
+          code: `return await llm("Same")`
+        })
+      )
+      let asked = 0
+      let loads = 0
+      const secondAsked = Promise.withResolvers<void>()
+      const savedScripts: typeof store = {
+        ...store,
+        get: (slug) => {
+          loads += 1
+          return loads === 1
+            ? Effect.andThen(
+                Effect.promise(() => secondAsked.promise),
+                store.get(slug)
+              )
+            : store.get(slug)
+        }
+      }
+      const rlm = partialService<ScriptRlmHost>("ScriptRlmHost", {
+        llm: async () => {
+          asked += 1
+          secondAsked.resolve()
+          return asked
+        }
+      })
+      const signal = new AbortController().signal
+      const run = (decider: ReturnType<typeof makeSubcallLedger>) =>
+        executeScript({
+          code: `return await Promise.all([scripts.run("ask-same"), scripts.run("ask-same")])`,
+          args: {},
+          parentToolCallId: "root-same",
+          signal,
+          executionProfileHash: "test-profile",
+          tool: async () => null,
+          agent: async () => null,
+          subScript: makeSubScriptRunner({
+            savedScripts,
+            callStack: [],
+            parentAllowed: undefined,
+            depth: 0,
+            parentToolCallId: "root-same",
+            spaceScope: { spaceId: null },
+            stateLedger: createRunStateLedger(store, signal),
+            sharedLaunchBudget: createSharedLaunchBudget(0),
+            maxAgents: 0,
+            executionProfileHash: "test-profile",
+            rlm,
+            decider,
+            makeTool: () => async () => null,
+            agent: async () => null
+          })
+        })
+      const ledger = makeSubcallLedger()
+      expect(await run(ledger)).toMatchObject({ value: [2, 1] })
+      expect(await run(makeSubcallLedger({ settled: ledger.decisions() }))).toMatchObject({
+        value: [2, 1]
+      })
+      expect(asked).toBe(2)
     })
   })
 

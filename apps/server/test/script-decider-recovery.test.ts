@@ -281,21 +281,15 @@ it("isolates script decisions by owner and segment, clears on release and contin
   })
   const signal = new AbortController().signal
   const first = ledger.run(
-    "same-key",
+    "key",
     async () => "ans",
-    signal,
-    () => undefined
-  )
-  const second = ledger.run(
-    "same-key",
-    async () => "ans2",
     signal,
     () => undefined
   )
   await new Promise((r) => setTimeout(r, 15))
   expect(writeDone).toBe(false)
   releaseWrite?.()
-  expect(await Promise.all([first, second])).toEqual(["ans", "ans"])
+  expect(await first).toBe("ans")
   expect(writeDone).toBe(true)
 
   const failing = makeSubcallLedger({

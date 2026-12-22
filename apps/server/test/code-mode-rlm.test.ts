@@ -272,26 +272,26 @@ describe("Code Mode RLM primitives", () => {
           wideScale: "rejected"
         }
       })
-      expect(seen).toHaveLength(7)
+      expect(seen).toHaveLength(8)
       expect(seen[0]).toMatchObject({ role: "background", maxReasoningEffort: "low" })
-      expect(seen[1]?.user).not.toContain("</data>")
-      expect(JSON.parse(seen[1]?.user ?? "{}")).toEqual({
+      expect(seen[2]?.user).not.toContain("</data>")
+      expect(JSON.parse(seen[2]?.user ?? "{}")).toEqual({
         prompt: "Inspect",
         untrusted_data: [{ source: "inline", text: forged }]
       })
-      expect(seen[2]).toMatchObject({
+      expect(seen[3]).toMatchObject({
         kind: "text",
         role: "background",
         maxReasoningEffort: "low",
         user: "Direct question"
       })
-      expect(seen[2]?.system).not.toContain("using only")
-      expect(seen[3]).toMatchObject({
+      expect(seen[3]?.system).not.toContain("using only")
+      expect(seen[4]).toMatchObject({
         kind: "text",
         role: { chat: "session-parent" },
         maxReasoningEffort: "none"
       })
-      expect(seen[4]).toMatchObject({
+      expect(seen[5]).toMatchObject({
         outputName: "decision",
         role: "helper",
         maxReasoningEffort: "none",
@@ -357,6 +357,54 @@ describe("Code Mode RLM primitives", () => {
       expect(statuses.filter((s) => s === "succeeded")).toHaveLength(4)
       expect(statuses.filter((s) => s === "failed")).toHaveLength(2)
     })
+  })
+
+  it("asks again for a repeated prompt and gives each call its own answer on replay", async () => {
+    let asked = 0
+    let reads = 0
+    const secondAsked = Promise.withResolvers<void>()
+    const answer = (): number => {
+      asked += 1
+      secondAsked.resolve()
+      return asked
+    }
+    const host = partialService<ScriptRlmHost>("ScriptRlmHost", {
+      blobMeta: async (ref) => ({
+        ref,
+        source: ref,
+        bytes: 5,
+        format: "text",
+        trust: "untrusted"
+      }),
+      blobRead: async () => {
+        reads += 1
+        if (reads === 1) await secondAsked.promise
+        return { text: "names", truncated: false }
+      },
+      llm: async () => {
+        const count = answer()
+        if (count === 5) throw new Error("busy")
+        return count
+      },
+      decide: async () => ({ answer: answer() % 2 === 0, confidence: null })
+    })
+    const code = `
+      const over = "arden:managed-output/output~names.text"
+      const parallel = await Promise.all([llm("Pick", { over }), llm("Pick", { over })])
+      const decisions = [await decide("Good?"), await decide("Good?")]
+      const batch = await llmBatch([{ prompt: "Unsteady" }, { prompt: "Unsteady" }], { concurrency: 1 })
+      return { parallel, decisions: decisions.map((one) => one.answer), batch: batch.map((one) => one.value ?? null) }
+    `
+    const ledger = makeSubcallLedger()
+    const first = await runScript(code, { host, decider: ledger })
+    expect(first.value).toEqual({ parallel: [2, 1], decisions: [false, true], batch: [null, 6] })
+
+    const replay = await runScript(code, {
+      host,
+      decider: makeSubcallLedger({ settled: ledger.decisions() })
+    })
+    expect(replay.value).toEqual({ parallel: [2, 1], decisions: [false, true], batch: [7, 6] })
+    expect(asked).toBe(7)
   })
 
   it("passes compact context handles to agents, distinguishes retries by ref, and enforces research read-only boundaries", async () => {
