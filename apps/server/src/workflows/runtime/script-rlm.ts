@@ -20,7 +20,7 @@ import {
   type ScriptBlobMeta,
   type ScriptRlmHost
 } from "./contract.js"
-import { isJsonObject } from "./nested-trace.js"
+import { isParsedObject } from "../../persistence/json.js"
 
 const MAX_BLOB_READ_CHARS = 512 * 1024
 export const MAX_PIN_SLICE_CHARS = 128 * 1024
@@ -33,7 +33,7 @@ const MAX_GREP_MATCHES = 1_000
 const DEFAULT_GREP_MATCHES = 100
 const MAX_GREP_PATTERN = 1_000
 const GREP_LINE_CHARS = 1_000
-const MAX_SUBCALL_PROMPT = 4_000
+const MAX_DECIDE_QUESTION = 4_000
 const MAX_LLM_SCHEMA_CHARS = 16_000
 const MAX_SUBCALL_INPUTS = 32
 const MAX_DECIDE_CHOICES = 64
@@ -429,11 +429,11 @@ export const makeScriptRlm = (options: {
     settle(async () => {
       const host = requireHost("llm")
       rejectUnknownKeys(args, ALLOWED_LLM_KEYS, "llm")
-      const prompt = requiredText(args["prompt"], "llm prompt", MAX_SUBCALL_PROMPT)
+      const prompt = requiredText(args["prompt"], "llm prompt", MAX_SUBCALL_INPUT_CHARS)
       const rawSchema = args["schema"]
       let schema: Readonly<Record<string, Schema.Json>> | undefined
       if (rawSchema !== undefined && rawSchema !== null) {
-        if (!isJsonObject(rawSchema))
+        if (!isParsedObject(rawSchema))
           throw new TypeError("llm options.schema must be a JSON Schema object")
         if (JSON.stringify(rawSchema).length > MAX_LLM_SCHEMA_CHARS)
           throw new RangeError(`llm schema exceeds ${MAX_LLM_SCHEMA_CHARS} characters`)
@@ -485,7 +485,7 @@ export const makeScriptRlm = (options: {
     settle(async () => {
       const host = requireHost("decide")
       rejectUnknownKeys(args, ALLOWED_DECIDE_KEYS, "decide")
-      const question = requiredText(args["question"], "decide question", MAX_SUBCALL_PROMPT)
+      const question = requiredText(args["question"], "decide question", MAX_DECIDE_QUESTION)
       const domain = decisionDomain(args["choices"], args["scale"])
       const evidence = await subcallInputs(args["over"], "decide", signal)
       const key = workflowHash([
@@ -725,7 +725,7 @@ const decisionDomain = (
     return { kind: DECISION_DOMAIN.choices, choices: normalized }
   }
   if (hasScale) {
-    if (!isJsonObject(rawScale))
+    if (!isParsedObject(rawScale))
       throw new TypeError("decide scale must be an object with integer min and max")
     rejectUnknownKeys(rawScale, ALLOWED_SCALE_KEYS, "decide scale")
     const min = rawScale["min"]

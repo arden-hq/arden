@@ -55,10 +55,11 @@ const script = await firstReply(
     id: 0,
     kind: "run",
     input: {
-      program: { kind: "code", source: "return 6 * 7" },
+      harness: "return 6 * 7",
       nowMs: 0,
       maxSyncSliceMs: 2000,
-      maxTotalCpuMs: 2000
+      maxTotalCpuMs: 2000,
+      maxOutputBytes: 1024
     }
   }
 );

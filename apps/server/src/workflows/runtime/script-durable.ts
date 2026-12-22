@@ -10,7 +10,7 @@ import {
   type ScriptWaitSpec,
   type ScriptWaitState
 } from "../../persistence/scripts/durable.js"
-import { isJsonObject } from "./nested-trace.js"
+import { isParsedObject } from "../../persistence/json.js"
 
 const MAX_TOPIC_LENGTH = 200
 
@@ -63,14 +63,14 @@ const parseWakeTime = (value: Schema.Json | undefined, label: string): number =>
 }
 
 const eventFilter = (value: Schema.Json | undefined): ScriptEventFilter => {
-  if (!isJsonObject(value)) throw new TypeError("waitForEvent expects { topic, match? }")
+  if (!isParsedObject(value)) throw new TypeError("waitForEvent expects { topic, match? }")
   const topic = value["topic"]
   if (typeof topic !== "string" || topic.trim() === "" || topic.length > MAX_TOPIC_LENGTH)
     throw new TypeError(`waitForEvent topic must be 1-${MAX_TOPIC_LENGTH} characters`)
   const match = value["match"]
-  if (match !== undefined && match !== null && !isJsonObject(match))
+  if (match !== undefined && match !== null && !isParsedObject(match))
     throw new TypeError("waitForEvent match must be an object of field values")
-  return { topic: topic.trim(), match: isJsonObject(match) ? match : {} }
+  return { topic: topic.trim(), match: isParsedObject(match) ? match : {} }
 }
 
 const waitSpec = (request: Readonly<Record<string, Schema.Json>>): ScriptWaitSpec => {
@@ -148,7 +148,7 @@ export const makeDurableRpc = (input: {
   ): Promise<Schema.Json> => {
     if (input.host === undefined) return unavailable("continueAsNew")
     const next = request["input"] ?? {}
-    if (!isJsonObject(next)) return durableFailure("continueAsNew input must be a JSON object")
+    if (!isParsedObject(next)) return durableFailure("continueAsNew input must be a JSON object")
     if (transition) return durableFailure("Await the current wait before continuing as new")
     if (busy)
       return durableFailure("Await active tools, agents and ctx calls before continuing as new")

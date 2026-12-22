@@ -1,12 +1,8 @@
 import { errorMessage } from "@arden-hq/std/errors"
 import { parentPort } from "node:worker_threads"
-import type { WorkerMessage, WorkerRequest } from "./worker-client.js"
+import type { Jobs, WorkerMessage, WorkerRequest } from "./worker-client.js"
 
-export const serveWorker = <
-  Table extends {
-    readonly [Kind in keyof Table]: { readonly input: unknown; readonly output: unknown }
-  }
->(handlers: {
+export const serveWorker = <Table extends Jobs<Table>>(handlers: {
   readonly [Kind in keyof Table]: (
     input: Table[Kind]["input"]
   ) => Table[Kind]["output"] | Promise<Table[Kind]["output"]>

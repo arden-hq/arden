@@ -19,9 +19,18 @@ it("reports work that stops the server, and stays quiet while the server is idle
       const end = performance.now() + 160
       while (performance.now() < end);
       yield* Effect.promise(() => sleep(250))
-      return { idle, reported: events.length }
+      const reported = events.length
+      const until = performance.now() + 300
+      yield* Effect.promise(async () => {
+        while (performance.now() < until) {
+          const pause = performance.now() + 2
+          while (performance.now() < pause);
+          await new Promise((resolve) => setImmediate(resolve))
+        }
+      })
+      return { idle, reported, afterShortWork: events.length }
     }).pipe(Effect.provide(EventLoopMonitor.pipe(Layer.provide(diagnostics))))
   )
-  expect(stalls).toEqual({ idle: 0, reported: 1 })
+  expect(stalls).toEqual({ idle: 0, reported: 1, afterShortWork: 1 })
   expect(events[0]).toMatchObject({ code: "runtime.event_loop_stall" })
 })

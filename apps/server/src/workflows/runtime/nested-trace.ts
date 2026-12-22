@@ -1,3 +1,4 @@
+import { isParsedObject } from "../../persistence/json.js"
 import { cutText } from "@arden-hq/std/text"
 import { Schema } from "effect"
 
@@ -42,10 +43,8 @@ export const nestedCallIds = (
   }
 }
 
-export const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json))
-
 export const resultPreview = (value: Schema.Json): string | null =>
-  isJsonObject(value) && typeof value["preview"] === "string"
+  isParsedObject(value) && typeof value["preview"] === "string"
     ? value["preview"].slice(0, PREVIEW_CHARS)
     : null
 
