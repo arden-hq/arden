@@ -7,11 +7,13 @@ export interface RgbaImage {
   readonly pixels: Uint8Array
 }
 
+const MAX_PIXELS = 100_000_000
+
 const CHANNELS: Readonly<Record<number, number>> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }
 
 export const decodePng = (bytes: Uint8Array): RgbaImage | undefined => {
   const size = pngSize(bytes)
-  if (size === undefined) return undefined
+  if (size === undefined || size.width * size.height > MAX_PIXELS) return undefined
   const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const bitDepth = view[24] ?? 0
   const colorType = view[25] ?? -1
@@ -34,14 +36,15 @@ export const decodePng = (bytes: Uint8Array): RgbaImage | undefined => {
     offset += 12 + length
   }
   if (dataChunks.length === 0) return undefined
+  const rowBytes = Math.ceil((size.width * channels * bitDepth) / 8)
+  const dataBytes = (rowBytes + 1) * size.height
   let data: Buffer
   try {
-    data = inflateSync(Buffer.concat(dataChunks))
+    data = inflateSync(Buffer.concat(dataChunks), { maxOutputLength: dataBytes })
   } catch {
     return undefined
   }
-  const rowBytes = Math.ceil((size.width * channels * bitDepth) / 8)
-  if (data.length < (rowBytes + 1) * size.height) return undefined
+  if (data.length < dataBytes) return undefined
   const raw = unfilter(data, rowBytes, size.height, Math.max(1, (channels * bitDepth) / 8))
   if (raw === undefined) return undefined
   const pixels = new Uint8Array(size.width * size.height * 4)

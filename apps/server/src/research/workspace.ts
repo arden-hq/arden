@@ -83,18 +83,11 @@ const excerptSpan = (
   if (stated.excerpt.length === 0) return undefined
   if (text.slice(stated.start, stated.end) === stated.excerpt)
     return { start: stated.start, end: stated.end }
-  let nearest: number | undefined
-  for (
-    let at = text.indexOf(stated.excerpt);
-    at !== -1;
-    at = text.indexOf(stated.excerpt, at + 1)
-  ) {
-    if (nearest === undefined || Math.abs(at - stated.start) < Math.abs(nearest - stated.start))
-      nearest = at
-  }
-  return nearest === undefined
-    ? undefined
-    : { start: nearest, end: nearest + stated.excerpt.length }
+  const before = text.slice(0, stated.start + stated.excerpt.length).lastIndexOf(stated.excerpt)
+  const after = text.indexOf(stated.excerpt, stated.start)
+  const start =
+    before === -1 || (after !== -1 && after - stated.start < stated.start - before) ? after : before
+  return start === -1 ? undefined : { start, end: start + stated.excerpt.length }
 }
 
 const aggregateClaimStatus = (checks: ReadonlyArray<ResearchCheck>): ResearchClaimStatus => {
@@ -172,16 +165,19 @@ export class ResearchWorkspace extends Context.Service<ResearchWorkspace, Resear
 const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (root: string) {
   const scope = yield* Effect.scope
   const opening = yield* Semaphore.make(1)
-  let opened: SqlClient.SqlClient | undefined
+  let client: SqlClient.SqlClient | undefined
+  let ready = false
 
   const openDb = opening.withPermits(1)(
     Effect.gen(function* () {
-      if (opened !== undefined) return opened
-      yield* Effect.tryPromise(() => mkdir(root, { recursive: true, mode: 0o700 }))
-      const sql = yield* makeSqliteThreadClient({
-        filename: path.join(root, "research.sqlite")
-      }).pipe(Effect.provideService(Scope.Scope, scope), Effect.provide(Reactivity.layer))
-      yield* execBatch(sql, [
+      if (client === undefined) {
+        yield* Effect.tryPromise(() => mkdir(root, { recursive: true, mode: 0o700 }))
+        client = yield* makeSqliteThreadClient({
+          filename: path.join(root, "research.sqlite")
+        }).pipe(Effect.provideService(Scope.Scope, scope), Effect.provide(Reactivity.layer))
+      }
+      if (ready) return client
+      yield* execBatch(client, [
         `CREATE TABLE IF NOT EXISTS research_workspaces (
           workspace_id TEXT PRIMARY KEY,
           state_json TEXT NOT NULL
@@ -193,8 +189,8 @@ const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (roo
           PRIMARY KEY (workspace_id, raw_hash)
         )`
       ])
-      opened = sql
-      return sql
+      ready = true
+      return client
     }).pipe(Effect.uninterruptible)
   )
 

@@ -5,6 +5,7 @@ import type {
   FittedImage,
   HtmlContent,
   HtmlRequest,
+  MailRequest,
   PdfText,
   SelectRequest,
   PngRequest,
@@ -34,14 +35,17 @@ const run = async <Kind extends keyof ContentJobs>(
   signal: AbortSignal
 ): Promise<ContentJobs[Kind]["output"]> => {
   const release = await slots.acquire(signal)
-  let client: WorkerClient<ContentJobs> | undefined
+  let client = idle.pop()
+  while (client?.isClosed() === true) client = idle.pop()
   try {
-    client = idle.pop() ?? openWorker({ name: "content-worker", base: import.meta.url })
+    client ??= openWorker({ name: "content-worker", base: import.meta.url })
     return await waitForPromiseOrAbort(client.ask(kind, input), signal)
   } finally {
-    release()
-    if (signal.aborted) void client?.close()
-    else if (client !== undefined && !client.isClosed()) idle.push(client)
+    if (signal.aborted && client !== undefined) void client.close().finally(release)
+    else {
+      if (client !== undefined) idle.push(client)
+      release()
+    }
   }
 }
 
@@ -50,6 +54,11 @@ export const readHtml = (request: HtmlRequest, signal: AbortSignal): Promise<Htm
 
 export const readPdfText = (bytes: Uint8Array, signal: AbortSignal): Promise<PdfText> =>
   run("pdf", bytes, signal)
+
+export const encodeMail = (
+  request: MailRequest,
+  signal: AbortSignal
+): Promise<string | undefined> => run("mail", request, signal)
 
 export const selectLines = (request: SelectRequest, signal: AbortSignal): Promise<SelectOutcome> =>
   run("select", request, signal)

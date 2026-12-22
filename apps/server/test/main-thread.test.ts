@@ -1,5 +1,12 @@
 import type { Schema } from "effect"
-import { PDF_TEXT, fitPng, readHtml, readPdfText, WEB_FORMAT } from "../src/content/content.js"
+import {
+  encodeMail,
+  PDF_TEXT,
+  fitPng,
+  readHtml,
+  readPdfText,
+  WEB_FORMAT
+} from "../src/content/content.js"
 import { encodePng } from "../src/content/png.js"
 import { OPENAI_IMAGE_INPUT } from "../src/lib/prompt-image.js"
 import { afterEach, expect, it } from "vitest"
@@ -124,4 +131,15 @@ it("gives up on a page when its reader is cancelled, and reads the next one", as
   expect((await readHtml({ html: "<p>next</p>", format: WEB_FORMAT.text }, signal)).content).toBe(
     "next"
   )
+})
+
+it("stays responsive while a 25 MB attachment is encoded", async () => {
+  await readHtml({ html: "<p>warm</p>", format: WEB_FORMAT.text }, signal)
+  const bytes = new Uint8Array(25 * 1024 * 1024).fill(97)
+  let raw: string | undefined
+  const blocked = await longestBlockMs(async () => {
+    raw = await encodeMail({ parts: ["head", bytes], maxBytes: 40 * 1024 * 1024 }, signal)
+  })
+  expect(raw?.length).toBeGreaterThan(bytes.length)
+  expect(blocked).toBeLessThan(MAX_BLOCK_MS)
 })

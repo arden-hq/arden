@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest"
 
 import { ConversationArtifacts } from "../src/artifacts/conversation.js"
 import { OPENAI_IMAGE_INPUT, patchCount } from "../src/lib/prompt-image.js"
-import { encodePng } from "../src/content/png.js"
+import { decodePng, encodePng } from "../src/content/png.js"
 import { pngSize } from "../src/lib/png-size.js"
 import { preserveBrowserScreenshot } from "../src/tools/browser.js"
 import { imageForModel } from "../src/tools/read-binary.js"
@@ -106,4 +106,11 @@ describe("a browser screenshot for the model", () => {
       await rm(directory, { recursive: true, force: true })
     }
   })
+})
+
+it("refuses a small PNG that claims a huge size", () => {
+  const png = encodePng({ width: 2, height: 2, pixels: new Uint8Array(16).fill(255) })
+  png.writeUInt32BE(60_000, 16)
+  png.writeUInt32BE(60_000, 20)
+  expect(decodePng(png)).toBeUndefined()
 })

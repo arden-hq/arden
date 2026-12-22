@@ -32,7 +32,7 @@ const SHARED_HEAP_BUDGET_BYTES = 1024 * MEGABYTE
 const DEFAULT_MAX_SYNC_SLICE_MS = 2_000
 const DEFAULT_MAX_TOTAL_CPU_MS = 15_000
 const DEFAULT_MAX_CONTROL_CALLS = 10_000
-const DEFAULT_MAX_CONTROL_CONCURRENCY = 16
+const MAX_CONTROL_CONCURRENCY = 16
 
 type CodeModeClient = WorkerClient<CodeModeJobs>
 
@@ -90,11 +90,8 @@ export type CodeModeOutcome =
       readonly calls: ReadonlyArray<string>
     }
 
-type CodeModeProgram =
-  | { readonly code: string; readonly harness?: undefined }
-  | { readonly harness: string; readonly code?: undefined }
-
-export type CodeModeOptions = CodeModeProgram & {
+export interface CodeModeOptions {
+  readonly harness: string
   readonly signal: AbortSignal
   readonly call: (request: {
     readonly index: number
@@ -106,7 +103,6 @@ export type CodeModeOptions = CodeModeProgram & {
   readonly isControlCall?: (name: string) => boolean
   readonly isBoundedControlCall?: (name: string) => boolean
   readonly maxControlCalls?: number
-  readonly maxControlConcurrency?: number
   readonly timeoutMs?: number
   readonly maxSyncSliceMs?: number
   readonly maxTotalCpuMs?: number
@@ -178,13 +174,8 @@ export async function validateQuickJsAsyncBody(code: string): Promise<string | u
   return prepared.ok ? undefined : prepared.message
 }
 
-export interface QuickJsCellRunResult {
-  readonly outcome: CodeModeOutcome
-  readonly healthy: boolean
-}
-
 export interface QuickJsVm {
-  readonly run: (options: CodeModeOptions) => Promise<QuickJsCellRunResult>
+  readonly run: (options: CodeModeOptions) => Promise<CodeModeOutcome>
   readonly saveVariables: () => Promise<ReplVariables | undefined>
   readonly applyVariables: (changes: ReplVariableChanges) => Promise<ReadonlyArray<string>>
   readonly dispose: () => Promise<void>
@@ -221,17 +212,13 @@ export async function createQuickJsVm(
     throw cause
   }
 
-  const run = async (runOptions: CodeModeOptions): Promise<QuickJsCellRunResult> => {
+  const run = async (runOptions: CodeModeOptions): Promise<CodeModeOutcome> => {
     const runtimeName = runOptions.runtimeName ?? CODE_MODE_RUNTIME_NAME
     const timeoutMs = runOptions.timeoutMs ?? 30_000
     const maxSyncSliceMs = runOptions.maxSyncSliceMs ?? DEFAULT_MAX_SYNC_SLICE_MS
     const maxTotalCpuMs = runOptions.maxTotalCpuMs ?? DEFAULT_MAX_TOTAL_CPU_MS
     const maxCalls = runOptions.maxCalls ?? 12
     const maxControlCalls = runOptions.maxControlCalls ?? DEFAULT_MAX_CONTROL_CALLS
-    const maxControlConcurrency = Math.max(
-      1,
-      runOptions.maxControlConcurrency ?? DEFAULT_MAX_CONTROL_CONCURRENCY
-    )
     const maxConcurrency = Math.max(1, runOptions.maxConcurrency ?? 4)
     const maxOutputBytes = runOptions.maxOutputBytes ?? MEGABYTE
     const isControlCall = runOptions.isControlCall ?? (() => false)
@@ -240,7 +227,7 @@ export async function createQuickJsVm(
     const internalHalt = new AbortController()
     const effectiveSignal = AbortSignal.any([runOptions.signal, internalHalt.signal])
     const callSemaphore = makeAbortableSemaphore(maxConcurrency)
-    const controlSemaphore = makeAbortableSemaphore(maxControlConcurrency)
+    const controlSemaphore = makeAbortableSemaphore(MAX_CONTROL_CONCURRENCY)
     const interrupt = Promise.withResolvers<CodeModeInterrupt>()
     let stickyLimitError: string | undefined
     let outstandingCalls = 0
@@ -248,29 +235,30 @@ export async function createQuickJsVm(
     let callIndex = 0
     let controlCallCount = 0
 
-    const failed = (
-      error: string,
-      reason: CodeModeFailure = "runtime",
-      healthy = false
-    ): QuickJsCellRunResult => ({
-      outcome: {
-        status: "failed",
-        error: readableRuntimeError(error),
-        reason,
-        calls
-      },
-      healthy
+    const failed = (error: string, reason: CodeModeFailure = "runtime"): CodeModeOutcome => ({
+      status: "failed",
+      error: readableRuntimeError(error),
+      reason,
+      calls
     })
 
-    const interrupted = (reason: CodeModeInterrupt): QuickJsCellRunResult =>
-      failed(
+    const broken = async (
+      error: string,
+      reason: CodeModeFailure = "runtime"
+    ): Promise<CodeModeOutcome> => {
+      await dispose()
+      return failed(error, reason)
+    }
+
+    const interrupted = (reason: CodeModeInterrupt): Promise<CodeModeOutcome> =>
+      broken(
         interruptedMessage(reason, "Code Mode failed", timeoutMs, stickyLimitError),
         failureReason(reason)
       )
 
     if (client.isClosed()) return failed("Code Mode runtime is no longer available")
     if (hostCall !== undefined) return failed("Code Mode runtime is busy")
-    if (runOptions.signal.aborted) return failed("Code Mode was cancelled", "cancelled", true)
+    if (runOptions.signal.aborted) return failed("Code Mode was cancelled", "cancelled")
 
     const tripStickyLimit = (message: string): void => {
       stickyLimitError ??= message
@@ -350,27 +338,27 @@ export async function createQuickJsVm(
       }
     }
 
-    const settle = (result: SandboxResult): QuickJsCellRunResult => {
+    const threw = (message: string): Promise<CodeModeOutcome> | CodeModeOutcome =>
+      isOutOfMemoryError(message) ? broken(message) : failed(message)
+
+    const settle = (result: SandboxResult): Promise<CodeModeOutcome> | CodeModeOutcome => {
       if (result.kind === "cpu_limit") return interrupted("cpu_limit")
       if (result.kind === "output_limit")
-        return failed(`Code Mode result exceeded ${maxOutputBytes} bytes`, "limit_exceeded", true)
-      if (result.kind === "threw")
-        return failed(result.message, "runtime", !isOutOfMemoryError(result.message))
+        return failed(`Code Mode result exceeded ${maxOutputBytes} bytes`, "limit_exceeded")
+      if (result.kind === "threw") return threw(result.message)
       let envelope: unknown
       try {
         envelope = parseJsonText(result.envelope)
       } catch {
-        return failed("Code Mode returned an invalid result")
+        return broken("Code Mode returned an invalid result")
       }
-      if (!isGuestEnvelope(envelope)) return failed("Code Mode returned an invalid result")
+      if (!isGuestEnvelope(envelope)) return broken("Code Mode returned an invalid result")
       if (!envelope.ok) {
-        const message = envelope.error?.message ?? "Code Mode failed"
         return performance.now() >= deadline
           ? interrupted("timed_out")
-          : failed(message, "runtime", !isOutOfMemoryError(message))
+          : threw(envelope.error?.message ?? "Code Mode failed")
       }
-      const value = envelope.value ?? null
-      return { outcome: { status: "completed", value, calls }, healthy: true }
+      return { status: "completed", value: envelope.value ?? null, calls }
     }
 
     let timer: Timer | undefined
@@ -378,28 +366,20 @@ export async function createQuickJsVm(
     runOptions.signal.addEventListener("abort", onAbort, { once: true })
     hostCall = answer
     try {
-      const program =
-        runOptions.harness === undefined
-          ? await prepareQuickJsAsyncBody(runOptions.code)
-          : ({ ok: true, code: runOptions.harness } as const)
-      if (!program.ok) return failed(program.message, "runtime", true)
       timer = after(Math.max(0, deadline - performance.now()), () => interrupt.resolve("timed_out"))
       const result = await Promise.race([
         interrupt.promise,
         client.ask("run", {
-          program: {
-            kind: runOptions.harness === undefined ? "code" : "harness",
-            source: program.code
-          },
+          harness: runOptions.harness,
           nowMs: runOptions.nowMs ?? currentMillis(),
           maxSyncSliceMs,
           maxTotalCpuMs,
           maxOutputBytes
         })
       ])
-      return typeof result === "string" ? interrupted(result) : settle(result)
+      return await (typeof result === "string" ? interrupted(result) : settle(result))
     } catch (cause) {
-      return failed(errorMessage(cause, "Code Mode runtime stopped"))
+      return await broken(errorMessage(cause, "Code Mode runtime stopped"))
     } finally {
       timer?.cancel()
       runOptions.signal.removeEventListener("abort", onAbort)
@@ -423,8 +403,7 @@ export async function createQuickJsVm(
 export async function executeCodeMode(options: CodeModeOptions): Promise<CodeModeOutcome> {
   const vm = await createQuickJsVm()
   try {
-    const { outcome } = await vm.run(options)
-    return outcome
+    return await vm.run(options)
   } finally {
     await vm.dispose()
   }

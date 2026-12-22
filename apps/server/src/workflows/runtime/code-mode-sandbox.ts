@@ -6,13 +6,10 @@ import { installReplVariableStore, type ReplVariableStore } from "./repl-variabl
 const STACK_LIMIT_BYTES = 1024 * 1024
 const BOOTSTRAP_BUDGET_MS = 2_000
 const DRAIN_BUDGET_MS = 50
-
-type SandboxProgram =
-  | { readonly kind: "code"; readonly source: string }
-  | { readonly kind: "harness"; readonly source: string }
+const MAX_CALL_ARGS_CHARS = 20 * 1024 * 1024
 
 export interface SandboxCell {
-  readonly program: SandboxProgram
+  readonly harness: string
   readonly nowMs: number
   readonly maxSyncSliceMs: number
   readonly maxTotalCpuMs: number
@@ -86,6 +83,11 @@ export const createSandbox = async (options: {
   const rpc = context.newFunction("__ardenCall", (nameHandle, argsHandle) => {
     const cell = active
     if (cell === undefined) return context.undefined
+    const argsJson = context.getString(argsHandle)
+    if (argsJson.length > MAX_CALL_ARGS_CHARS)
+      throw new Error(
+        "Arguments too large: one call can send at most 20 MB. Send less data, or split it over several calls."
+      )
     const deferred = context.newPromise()
     const call = nextCall++
     cell.calls.set(call, deferred)
@@ -93,7 +95,7 @@ export const createSandbox = async (options: {
     options.onCall({
       call,
       name: context.getString(nameHandle),
-      argsJson: context.getString(argsHandle)
+      argsJson
     })
     return deferred.handle
   })
@@ -146,10 +148,8 @@ export const createSandbox = async (options: {
     return { kind: "threw", message }
   }
 
-  const evaluate = (program: SandboxProgram): ReturnType<typeof context.evalCode> => {
-    if (program.kind === "code")
-      return context.evalCode(userProgram(program.source), "arden-runtime.js")
-    const compiled = context.evalCode(harnessProgram(program.source), "script-harness.js")
+  const evaluate = (harness: string): ReturnType<typeof context.evalCode> => {
+    const compiled = context.evalCode(harnessProgram(harness), "script-harness.js")
     if (compiled.error !== undefined) return compiled
     const invoked = context.callFunction(compiled.value, context.undefined, rpcHandle)
     compiled.value.dispose()
@@ -165,7 +165,7 @@ export const createSandbox = async (options: {
       active?.calls.delete(call)
       settle(deferred, json)
     },
-    run: async ({ program, maxSyncSliceMs, maxTotalCpuMs, maxOutputBytes, ...cell }) => {
+    run: async ({ harness, maxSyncSliceMs, maxTotalCpuMs, maxOutputBytes, ...cell }) => {
       nowMs = cell.nowMs
       const stopped = Promise.withResolvers<SandboxResult>()
       const calls = new Map<number, QuickJSDeferredPromise>()
@@ -192,7 +192,7 @@ export const createSandbox = async (options: {
         return exceeded
       })
       try {
-        const evaluated = runSlice(() => evaluate(program))
+        const evaluated = runSlice(() => evaluate(harness))
         if (evaluated.error !== undefined) {
           const failure = thrown(evaluated.error)
           return exceeded ? { kind: "cpu_limit" } : failure
@@ -230,26 +230,6 @@ const valueBytes = (envelope: string): number =>
   envelope.startsWith(VALUE_PREFIX)
     ? Buffer.byteLength(envelope, "utf8") - VALUE_PREFIX.length - 1
     : 0
-
-const userProgram = (code: string): string => `
-  (async () => {
-    try {
-      const __AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-      const __run = new __AsyncFunction(${JSON.stringify('"use strict";\n')} + ${JSON.stringify(code)});
-      const value = await __run();
-      if (JSON.stringify(value) === undefined) throw new TypeError("Code Mode result must be JSON-serializable");
-      return JSON.stringify({ ok: true, value });
-    } catch (error) {
-      const isSyntax = error && error.name === "SyntaxError" && typeof error.message === "string";
-      const message = isSyntax
-        ? "SyntaxError: " + error.message
-        : (error && typeof error.message === "string"
-            ? error.message
-            : (typeof error === "object" && error !== null ? JSON.stringify(error) : String(error)));
-      return JSON.stringify({ ok: false, error: { message } });
-    }
-  })()
-`
 
 const harnessProgram = (harness: string): string => `
   ((__rpc) => (async () => {

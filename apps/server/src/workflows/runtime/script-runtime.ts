@@ -891,20 +891,18 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         return Promise.reject(new Error(`${name} is not available in Code Mode`))
       }
     }
-    let runResult: { readonly outcome: CodeModeOutcome; readonly healthy: boolean }
+    let outcome: CodeModeOutcome
     replEnding = "unusable"
     try {
-      runResult =
-        repl === undefined
-          ? { outcome: await executeCodeMode(runtimeOptions), healthy: true }
-          : await repl.run(runtimeOptions)
+      outcome = await (repl === undefined
+        ? executeCodeMode(runtimeOptions)
+        : repl.run(runtimeOptions))
     } finally {
       pauseTimer?.cancel()
     }
-    const outcome = runResult.outcome
     if (halted !== undefined) throw halted
     if (suspended !== undefined) throw suspended
-    if (runResult.healthy) replEnding = "failed"
+    replEnding = "failed"
     const logs = logCollector.snapshot()
     const tools = [...progressTools.values()]
     const calls = tools.map((tool) => tool.name)

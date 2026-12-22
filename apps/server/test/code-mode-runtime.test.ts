@@ -38,7 +38,7 @@ it("composes dependent tool calls, bounds concurrency, and supports nested runti
   let active = 0
   let peak = 0
   const composed = await executeCodeMode({
-    code: `
+    harness: `
       const first = await tools.call("lookup", { id: 2 });
       const batch = await Promise.all(
         Array.from({ length: 8 }, (_, id) => tools.call("lookup", { id: id + first.value }))
@@ -64,11 +64,11 @@ it("composes dependent tool calls, bounds concurrency, and supports nested runti
   const nested = await Promise.all(
     Array.from({ length: 20 }, (_, idx) =>
       executeCodeMode({
-        code: `return await tools.call("child", { idx: ${idx} });`,
+        harness: `return await tools.call("child", { idx: ${idx} });`,
         signal: sig(),
         call: async () => {
           const child = await executeCodeMode({
-            code: `return ${idx} * 2;`,
+            harness: `return ${idx} * 2;`,
             signal: sig(),
             call: async () => null
           })
@@ -86,7 +86,7 @@ it("composes dependent tool calls, bounds concurrency, and supports nested runti
 it("isolates sandboxed code from host globals, internal RPCs, breakout syntax, and non-JSON results", async () => {
   const fixedNow = Date.UTC(2026, 4, 15, 12, 30, 0)
   const isolated = await executeCodeMode({
-    code: `return {
+    harness: `return {
       process: typeof process,
       require: typeof require,
       fetch: typeof fetch,
@@ -109,14 +109,11 @@ it("isolates sandboxed code from host globals, internal RPCs, breakout syntax, a
   })
 
   expect(
-    (await executeCodeMode({ code: "return () => 1", signal: sig(), call: async () => null }))
+    (await executeCodeMode({ harness: "return () => 1", signal: sig(), call: async () => null }))
       .status
   ).toBe("failed")
 
   const breakout = `})(); return "pwned"; (async () => {`
-  expect(
-    (await executeCodeMode({ code: breakout, signal: sig(), call: async () => null })).status
-  ).toBe("failed")
   expect((await runScript(breakout)).status).toBe("failed")
   await expect(
     executeCodeModeTool(
@@ -166,7 +163,7 @@ it("isolates sandboxed code from host globals, internal RPCs, breakout syntax, a
 
 it("enforces call, output, wall-clock, sync CPU, and cumulative CPU limits even when caught", async () => {
   const timeout = await executeCodeMode({
-    code: "while (true) {}",
+    harness: "while (true) {}",
     signal: sig(),
     timeoutMs: 20,
     call: async () => null
@@ -175,7 +172,7 @@ it("enforces call, output, wall-clock, sync CPU, and cumulative CPU limits even 
 
   const syncStart = performance.now()
   const syncSpin = await executeCodeMode({
-    code: "while (true) {}",
+    harness: "while (true) {}",
     signal: sig(),
     timeoutMs: 30_000,
     maxSyncSliceMs: 80,
@@ -195,7 +192,7 @@ it("enforces call, output, wall-clock, sync CPU, and cumulative CPU limits even 
   })
 
   const totalCpu = await executeCodeMode({
-    code: `
+    harness: `
       for (let round = 0; round < 30; round += 1) {
         await tools.call("tick", { round });
         let acc = 0;
@@ -241,6 +238,24 @@ it("enforces call, output, wall-clock, sync CPU, and cumulative CPU limits even 
     status: "failed",
     error: { code: "budget_exhausted", retryable: false }
   })
+})
+
+it("refuses a call whose arguments are too large without running the tool", async () => {
+  const names: string[] = []
+  const outcome = await runScript(
+    `try { await tools.call("save", { text: "x".repeat(21 * 1024 * 1024) }) } catch (error) { await tools.call("small", {}); return error.message }`,
+    {
+      tool: async ({ name }) => {
+        names.push(name)
+        return null
+      }
+    }
+  )
+  expect(outcome).toMatchObject({
+    status: "completed",
+    value: expect.stringContaining("Arguments too large")
+  })
+  expect(names).toEqual(["small"])
 })
 
 it("keeps internal control RPCs separate from tool call limits", async () => {

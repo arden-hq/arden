@@ -39,6 +39,11 @@ export interface FittedImage {
   readonly size: ImageSize
 }
 
+export interface MailRequest {
+  readonly parts: ReadonlyArray<string | Uint8Array>
+  readonly maxBytes: number
+}
+
 export const MATCH_BUDGET_MS = 1_000
 
 export const MATCH_LIMIT = 50
@@ -90,6 +95,7 @@ export const textLines = (text: string): Array<string> => {
 }
 
 export interface ContentJobs {
+  readonly mail: { readonly input: MailRequest; readonly output: string | undefined }
   readonly select: { readonly input: SelectRequest; readonly output: SelectOutcome }
   readonly html: { readonly input: HtmlRequest; readonly output: HtmlContent }
   readonly pdf: { readonly input: Uint8Array; readonly output: PdfText }

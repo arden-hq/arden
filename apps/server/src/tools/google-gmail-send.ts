@@ -808,13 +808,14 @@ export const gmailSendTools = ({
           input.attachments,
           input.omit_attachments
         )
-        return withComposition(drafts, ctx, input, "send", (linked, revalidateAction) =>
+        return withComposition(drafts, ctx, input, "send", async (linked, revalidateAction) =>
           deliverMail({
             google,
             linked,
             revalidateAction,
             ...e,
-            raw: rawMessage({
+            raw: await rawMessage({
+              signal: ctx.signal,
               attachments,
               sender: e.account,
               to: e.to,
@@ -894,7 +895,7 @@ export const gmailSendTools = ({
         requireBody(input.body)
         const { envelope: e, attachments } = await resolveReply(input, ctx)
         const recipients = e.to.join(", ")
-        return withComposition(drafts, ctx, input, "send", (linked, revalidateAction) =>
+        return withComposition(drafts, ctx, input, "send", async (linked, revalidateAction) =>
           deliverMail({
             google,
             linked,
@@ -904,7 +905,8 @@ export const gmailSendTools = ({
             cc: e.cc,
             subject: e.subject,
             threadId: e.originalThreadId,
-            raw: rawMessage({
+            raw: await rawMessage({
+              signal: ctx.signal,
               attachments,
               sender: e.account,
               to: e.to,

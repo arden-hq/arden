@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto"
 import path from "node:path"
-import { chmod, open, readFile, rename, rm, stat } from "node:fs/promises"
+import { chmod, open, rename, rm, stat } from "node:fs/promises"
 import { isErrnoCode } from "../fs/private-store.js"
-import { sha256Hex } from "@arden-hq/std/hash"
+import { hashFile, sha256Hex } from "@arden-hq/std/hash"
 
 export class LocalRevisionConflict extends Error {
   constructor() {
@@ -13,7 +13,7 @@ export class LocalRevisionConflict extends Error {
 
 const revisionOrAbsent = async (target: string): Promise<string> => {
   try {
-    return sha256Hex(await readFile(target))
+    return await hashFile(target)
   } catch (cause) {
     if (isErrnoCode(cause, "ENOENT")) return "absent"
     throw cause
