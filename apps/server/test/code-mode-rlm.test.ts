@@ -14,7 +14,7 @@ import { createRootRunBudgetStore } from "../src/workflows/root-budget.js"
 import type { ScriptAgentRequest, ScriptRlmHost } from "../src/workflows/runtime/contract.js"
 import { executeScript } from "../src/workflows/runtime/script-runtime.js"
 import { makeSubcallLedger } from "../src/workflows/runtime/script-rlm.js"
-import { partialService, serverRunContext, unusedScriptContext } from "./kit.js"
+import { partialService, scriptDecisions, serverRunContext, unusedScriptContext } from "./kit.js"
 import { MAX_ROOT_SUBCALLS, ScriptStore } from "../src/persistence/scripts/store.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { startChat } from "./fixtures/job-runs.js"
@@ -268,8 +268,8 @@ describe("Code Mode RLM primitives", () => {
         }
         return { a, b, escaped, direct, plain, boolDecision, choiceDecision, scaleDecision, badChecks }
       `
-      const ledger = makeSubcallLedger()
-      const first = await runScript(code, { host, decider: ledger })
+      const saved = scriptDecisions()
+      const first = await runScript(code, { host, decider: makeSubcallLedger(saved) })
       expect(first.value).toEqual({
         a: { mentionsBeta: true },
         b: { mentionsBeta: true },
@@ -317,7 +317,7 @@ describe("Code Mode RLM primitives", () => {
       })
 
       seen.length = 0
-      await runScript(code, { host, decider: makeSubcallLedger({ settled: ledger.decisions() }) })
+      await runScript(code, { host, decider: makeSubcallLedger(saved) })
       expect(seen).toEqual([])
 
       const nativeHost = makeScriptRlmHost({
@@ -409,14 +409,11 @@ describe("Code Mode RLM primitives", () => {
       const batch = await llmBatch([{ prompt: "Unsteady" }, { prompt: "Unsteady" }], { concurrency: 1 })
       return { parallel, decisions: decisions.map((one) => one.answer), batch: batch.map((one) => one.value ?? null) }
     `
-    const ledger = makeSubcallLedger()
-    const first = await runScript(code, { host, decider: ledger })
+    const saved = scriptDecisions()
+    const first = await runScript(code, { host, decider: makeSubcallLedger(saved) })
     expect(first.value).toEqual({ parallel: [2, 1], decisions: [false, true], batch: [null, 6] })
 
-    const replay = await runScript(code, {
-      host,
-      decider: makeSubcallLedger({ settled: ledger.decisions() })
-    })
+    const replay = await runScript(code, { host, decider: makeSubcallLedger(saved) })
     expect(replay.value).toEqual({ parallel: [2, 1], decisions: [false, true], batch: [7, 6] })
     expect(asked).toBe(7)
   })

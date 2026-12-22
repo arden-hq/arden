@@ -31,7 +31,7 @@ import {
 } from "../src/workflows/saved-script-exec.js"
 import type { ScriptRlmHost } from "../src/workflows/runtime/contract.js"
 import { makeSubcallLedger } from "../src/workflows/runtime/script-rlm.js"
-import { partialService } from "./kit.js"
+import { partialService, scriptDecisions } from "./kit.js"
 import { executeScriptAttempt } from "../src/workflows/script-attempt.js"
 import { sqlitePersistenceLayer, withTestSqlClient } from "./fixtures/temp-database.js"
 
@@ -410,11 +410,9 @@ describe("saved Code Mode scripts", () => {
             agent: async () => null
           })
         })
-      const ledger = makeSubcallLedger()
-      expect(await run(ledger)).toMatchObject({ value: [2, 1] })
-      expect(await run(makeSubcallLedger({ settled: ledger.decisions() }))).toMatchObject({
-        value: [2, 1]
-      })
+      const saved = scriptDecisions()
+      expect(await run(makeSubcallLedger(saved))).toMatchObject({ value: [2, 1] })
+      expect(await run(makeSubcallLedger(saved))).toMatchObject({ value: [2, 1] })
       expect(asked).toBe(2)
     })
   })

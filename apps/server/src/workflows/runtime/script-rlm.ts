@@ -117,8 +117,6 @@ export interface SubcallLedger {
     signal: AbortSignal,
     onSettled: () => void
   ) => Promise<Schema.Json>
-  readonly decisions: () => ReadonlyArray<ScriptDecision>
-  readonly count: () => number
   readonly stats: () => ScriptSubcallStats
 }
 
@@ -218,9 +216,6 @@ export const makeSubcallLedger = ({
         onSettled()
       }
     },
-    decisions: (): ReadonlyArray<ScriptDecision> =>
-      [...decisions.entries()].map(([key, value]) => ({ key, value })),
-    count: (): number => decisions.size,
     stats: (): ScriptSubcallStats => ({ active, completed: decisions.size, failed })
   }
 }

@@ -21,7 +21,21 @@ import {
   makeObservationRegistry,
   type ServerRunContext
 } from "../src/tools/run-context.js"
+import type { ScriptDecision } from "../src/workflows/runtime/script-rlm.js"
 import type { CodeModeHost, ScriptHost } from "../src/workflows/runtime/contract.js"
+
+export const scriptDecisions = (): {
+  readonly settled: ReadonlyArray<ScriptDecision>
+  readonly onPersist: (decision: ScriptDecision) => void
+} => {
+  const settled: ScriptDecision[] = []
+  return {
+    settled,
+    onPersist: (decision) => {
+      settled.push(decision)
+    }
+  }
+}
 
 const outside = (seam: string) => (): Promise<never> =>
   Promise.reject(new Error(`${seam} is outside this test`))

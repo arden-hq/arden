@@ -20,6 +20,7 @@ import { SessionStore } from "../src/persistence/sessions/store.js"
 import { makeScriptRlmHost } from "../src/tools/code-mode-rlm.js"
 import { makeDurableHost, scriptEventReach } from "../src/workflows/durable-host.js"
 import { ScriptSuspended } from "../src/workflows/runtime/script-durable.js"
+import { makeSubcallLedger } from "../src/workflows/runtime/script-rlm.js"
 import { executeScript } from "../src/workflows/runtime/script-runtime.js"
 import { makeHeldBackground } from "../src/chat/durable-tools.js"
 import { runTestDatabase, withTempDatabaseFile } from "./fixtures/temp-database.js"
@@ -213,7 +214,7 @@ it("answers a fresh llm() after a durable wait and a restart, charged to the fin
   })
 })
 
-it("isolates script decisions by owner and segment, clears on release and continueAsNew, and awaits persistence", async () => {
+it("isolates recorded answers by owner and segment until release", async () => {
   await withTempDatabaseFile(async (filename) => {
     await runTestDatabase(
       filename,
@@ -265,45 +266,38 @@ it("isolates script decisions by owner and segment, clears on release and contin
       })
     )
   })
+})
 
-  const { makeSubcallLedger } = await import("../src/workflows/runtime/script-rlm.js")
-  let releaseWrite: (() => void) | undefined
-  let writeDone = false
+const noProgress = () => undefined
+
+it("keeps a model answer pending until the write completes", async () => {
+  const writing = Promise.withResolvers<void>()
+  const commit = Promise.withResolvers<void>()
   const ledger = makeSubcallLedger({
-    onPersist: async () => {
-      await new Promise<void>((resolve) => {
-        releaseWrite = () => {
-          writeDone = true
-          resolve()
-        }
-      })
+    onPersist: () => {
+      writing.resolve()
+      return commit.promise
     }
   })
   const signal = new AbortController().signal
-  const first = ledger.run(
-    "key",
-    async () => "ans",
-    signal,
-    () => undefined
-  )
-  await new Promise((r) => setTimeout(r, 15))
-  expect(writeDone).toBe(false)
-  releaseWrite?.()
-  expect(await first).toBe("ans")
-  expect(writeDone).toBe(true)
+  const first = ledger.run("key", async () => "ans", signal, noProgress)
+  await writing.promise
+  expect(ledger.stats()).toMatchObject({ active: 1, completed: 0 })
+  commit.resolve()
+  await expect(first).resolves.toBe("ans")
+})
 
-  const failing = makeSubcallLedger({
+it("asks again when the first answer could not be saved", async () => {
+  const signal = new AbortController().signal
+  let full = true
+  const retry = makeSubcallLedger({
     onPersist: async () => {
-      throw new Error("disk full")
+      if (full) throw new Error("disk full")
     }
   })
-  await expect(
-    failing.run(
-      "fail-key",
-      async () => "never",
-      signal,
-      () => undefined
-    )
-  ).rejects.toThrow("disk full")
-  expect(failing.decisions()).toEqual([])
+  const save = (text: string) => retry.run("same", async () => text, signal, noProgress)
+  await expect(save("lost")).rejects.toThrow("disk full")
+  expect(retry.stats()).toEqual({ active: 0, completed: 0, failed: 1 })
+  full = false
+  await expect(save("saved")).resolves.toBe("saved")
 })
