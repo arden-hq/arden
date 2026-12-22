@@ -11,7 +11,7 @@ import {
   type SavedScriptSummary
 } from "../persistence/scripts/saved-store.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
-import { validateQuickJsAsyncBody } from "../workflows/runtime/code-mode-runtime.js"
+import { prepareQuickJsAsyncBody } from "../workflows/runtime/code-mode-runtime.js"
 import { defineServerTool, type ServerTool } from "./define.js"
 import { toolFault, toolRefusal } from "./tool-failure.js"
 import {
@@ -179,9 +179,9 @@ export const savedScriptTools = Effect.gen(function* () {
             "Invalid slug"
           )
         }
-        const syntaxError = await validateQuickJsAsyncBody(input.code)
-        if (syntaxError !== undefined) {
-          throw toolRefusal(`JavaScript syntax error: ${syntaxError}`, "Syntax error")
+        const prepared = await prepareQuickJsAsyncBody(input.code)
+        if (!prepared.ok) {
+          throw toolRefusal(`JavaScript syntax error: ${prepared.message}`, "Syntax error")
         }
         const callerSpace = await currentSpaceId(ctx.run.sessionId, ctx.signal)
         const existingVisible = await runEffect(store.get(slug), ctx.signal).catch(mapStoreError)

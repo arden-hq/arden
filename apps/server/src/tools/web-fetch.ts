@@ -1,3 +1,4 @@
+import { waitForPromiseOrAbort } from "../workflows/runtime/concurrency.js"
 import { ToolExecutionError } from "@arden-hq/loop"
 import { countOf, formatBytes } from "@arden-hq/std/count"
 import { retryableStatus } from "@arden-hq/std/retry"
@@ -91,24 +92,6 @@ for (const [net, prefix] of [
 ] as const)
   blockedIpv6.addSubnet(net, prefix, "ipv6")
 
-const raceAbort = <T>(promise: Promise<T>, signal: AbortSignal): Promise<T> =>
-  new Promise((resolve, reject) => {
-    if (signal.aborted) {
-      reject(signal.reason)
-      return
-    }
-    const settle = (effect: () => void): void => {
-      signal.removeEventListener("abort", onAbort)
-      effect()
-    }
-    const onAbort = (): void => settle(() => reject(signal.reason))
-    signal.addEventListener("abort", onAbort, { once: true })
-    promise.then(
-      (value) => settle(() => resolve(value)),
-      (cause) => settle(() => reject(cause))
-    )
-  })
-
 export const sendRequest = ({
   url,
   address,
@@ -190,7 +173,7 @@ export const publicAddress = async (url: URL, signal: AbortSignal): Promise<WebF
   const addresses: ReadonlyArray<WebFetchAddress> =
     family === 4 || family === 6
       ? [{ address: hostname, family }]
-      : await raceAbort(
+      : await waitForPromiseOrAbort(
           dnsLookup(hostname, { all: true, verbatim: true }).then((found) =>
             found.flatMap((entry): ReadonlyArray<WebFetchAddress> =>
               entry.family === 4 || entry.family === 6

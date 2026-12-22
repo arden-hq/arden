@@ -1,3 +1,4 @@
+import { isParsedObject } from "../../persistence/json.js"
 import { PauseRequested, ToolExecutionError } from "@arden-hq/loop"
 import { AGENT_MODE } from "@arden-hq/protocol/chat"
 import { errorMessage } from "@arden-hq/std/errors"
@@ -36,7 +37,6 @@ import { createLogCollector } from "./log-collector.js"
 import {
   PREVIEW_CHARS,
   SCRIPT_PROGRESS_STATUS,
-  isJsonObject,
   nestedCallIds,
   resultPreview,
   trimmedArgs,
@@ -348,7 +348,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
           const ns = trimmed.slice(0, dot)
           const entries = await options.list(ns)
           const calls = entries.flatMap((entry) =>
-            isJsonObject(entry) && typeof entry["call"] === "string" ? [entry["call"]] : []
+            isParsedObject(entry) && typeof entry["call"] === "string" ? [entry["call"]] : []
           )
           if (calls.length > 0 && calls.length <= 20) {
             throw new Error(
@@ -389,7 +389,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       const name = typeof requested === "string" ? requested.trim() : ""
       if (name.length === 0)
         return Promise.resolve(toolFailure("Tool name must not be empty", undefined, toolCalls))
-      if (!isJsonObject(args))
+      if (!isParsedObject(args))
         return Promise.resolve(
           toolFailure("Tool arguments must be a JSON object", undefined, toolCalls)
         )
@@ -522,7 +522,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         return Promise.reject(new Error("agent reasoning_effort requires model"))
       const normalizedKey = optionalBoundedText(key, "agent key", 256)
       const normalizedPhase = optionalBoundedText(phase, "agent phase", 200)
-      const normalizedSchema = isJsonObject(schema) ? schema : undefined
+      const normalizedSchema = isParsedObject(schema) ? schema : undefined
       const specification: ScriptAgentSpecification = {
         prompt,
         mode,
@@ -762,7 +762,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
           message: "scripts.run requires a non-empty script ref"
         }
       }
-      if (!isJsonObject(args)) {
+      if (!isParsedObject(args)) {
         return {
           kind: "script_subscript_result",
           status: "failed",

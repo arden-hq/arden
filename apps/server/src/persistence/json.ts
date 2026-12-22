@@ -6,5 +6,8 @@ export type JsonObject = (typeof JsonObjectSchema)["Type"]
 
 export const isJsonObject = Schema.is(JsonObjectSchema)
 
+export const isParsedObject = (value: unknown): value is JsonObject =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
 export const jsonText = (value: Schema.Json | undefined): string =>
   typeof value === "string" ? value : ""

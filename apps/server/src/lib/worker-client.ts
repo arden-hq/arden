@@ -1,7 +1,7 @@
 import { toError } from "@arden-hq/std/errors"
 import { Worker } from "node:worker_threads"
 
-type Jobs<Table> = {
+export type Jobs<Table> = {
   readonly [Kind in keyof Table]: { readonly input: unknown; readonly output: unknown }
 }
 
@@ -54,7 +54,6 @@ export const openWorker = <Table extends Jobs<Table>, Notice = never>(options: {
       ? { execArgv: ["--no-warnings", "--conditions=arden-source", "--import", SOURCE_HOOKS] }
       : {})
   })
-  worker.unref()
   const pending = new Map<number, PromiseWithResolvers<unknown>>()
   let nextId = 0
   let closed: Error | undefined
@@ -74,6 +73,7 @@ export const openWorker = <Table extends Jobs<Table>, Notice = never>(options: {
   })
   worker.on("error", (cause) => end(toError(cause)))
   worker.on("exit", (code) => end(new Error(`${options.name} stopped (${code})`)))
+  worker.unref()
   return {
     ask: (kind, input) => {
       if (closed !== undefined) return Promise.reject(closed)

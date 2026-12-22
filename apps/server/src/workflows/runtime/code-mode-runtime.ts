@@ -4,7 +4,7 @@ import { errorMessage } from "@arden-hq/std/errors"
 import { after, type Timer } from "@arden-hq/std/timer"
 import { Schema } from "effect"
 import { openWorker, type WorkerClient } from "../../lib/worker-client.js"
-import { isJsonObject } from "../../persistence/json.js"
+import { isParsedObject } from "../../persistence/json.js"
 import { currentMillis } from "../../runtime/clock.js"
 import type { PreparedCode } from "./code-mode-compiler.js"
 import type { CodeModeJobs, CodeModeWorkerData, GuestCall } from "./code-mode-jobs.js"
@@ -68,6 +68,7 @@ const memoryShare = (maxMemory: number): number =>
   )
 
 const rebalanceMemoryLimits = (): void => {
+  for (const vm of openVms) if (vm.client.isClosed()) openVms.delete(vm)
   for (const { client, maxMemory } of openVms)
     void client.ask("limit", memoryShare(maxMemory)).catch(() => undefined)
 }
@@ -133,16 +134,6 @@ const safeJson = (value: unknown): string => {
   return json
 }
 
-const isGuestEnvelope = Schema.is(
-  Schema.Union([
-    Schema.Struct({ ok: Schema.Literal(true), value: Schema.optionalKey(Schema.Json) }),
-    Schema.Struct({
-      ok: Schema.Literal(false),
-      error: Schema.optionalKey(Schema.Struct({ message: Schema.optionalKey(Schema.String) }))
-    })
-  ])
-)
-
 const interruptedMessage = (
   interrupted: CodeModeInterrupt | undefined,
   fallback: string,
@@ -168,11 +159,6 @@ export const prepareQuickJsAsyncBody = (code: string): Promise<PreparedCode> =>
 
 export const transformQuickJsCell = (code: string): Promise<string> =>
   compile().ask("transform", code)
-
-export async function validateQuickJsAsyncBody(code: string): Promise<string | undefined> {
-  const prepared = await prepareQuickJsAsyncBody(code)
-  return prepared.ok ? undefined : prepared.message
-}
 
 export interface QuickJsVm {
   readonly run: (options: CodeModeOptions) => Promise<CodeModeOutcome>
@@ -281,7 +267,7 @@ export async function createQuickJsVm(
       if (stickyLimitError !== undefined) return guestFailure(stickyLimitError)
       const args = parseJsonTextOrUndefined(argsJson)
       if (args === undefined) return guestFailure("Tool arguments must be valid JSON")
-      if (!isJsonObject(args)) return guestFailure("Tool arguments must be a JSON object")
+      if (!isParsedObject(args)) return guestFailure("Tool arguments must be a JSON object")
       if (isControlCall(name)) {
         const controlIndex = controlCallCount
         controlCallCount += 1
@@ -352,13 +338,15 @@ export async function createQuickJsVm(
       } catch {
         return broken("Code Mode returned an invalid result")
       }
-      if (!isGuestEnvelope(envelope)) return broken("Code Mode returned an invalid result")
-      if (!envelope.ok) {
-        return performance.now() >= deadline
-          ? interrupted("timed_out")
-          : threw(envelope.error?.message ?? "Code Mode failed")
-      }
-      return { status: "completed", value: envelope.value ?? null, calls }
+      if (!isParsedObject(envelope)) return broken("Code Mode returned an invalid result")
+      const { ok, value, error } = envelope
+      if (ok === true) return { status: "completed", value: value ?? null, calls }
+      if (performance.now() >= deadline) return interrupted("timed_out")
+      return threw(
+        isParsedObject(error) && typeof error["message"] === "string"
+          ? error["message"]
+          : "Code Mode failed"
+      )
     }
 
     let timer: Timer | undefined

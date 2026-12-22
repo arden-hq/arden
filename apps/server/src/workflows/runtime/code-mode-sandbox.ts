@@ -170,7 +170,7 @@ export const createSandbox = async (options: {
       const stopped = Promise.withResolvers<SandboxResult>()
       const calls = new Map<number, QuickJSDeferredPromise>()
       let usedCpuMs = 0
-      let sliceStartedAt = 0
+      let sliceStartedAt = Infinity
       let exceeded = false
       const runSlice = <A>(step: () => A): A => {
         sliceStartedAt = performance.now()
@@ -178,6 +178,7 @@ export const createSandbox = async (options: {
           return step()
         } finally {
           usedCpuMs += performance.now() - sliceStartedAt
+          sliceStartedAt = Infinity
           if (exceeded) stopped.resolve({ kind: "cpu_limit" })
         }
       }
