@@ -131,6 +131,7 @@ export const buildScriptExecution = async (
   }
   const decider = makeSubcallLedger({
     settled: decisions,
+    waitDecisions: durability === undefined ? undefined : waitDecisions,
     ...(rootBudget === undefined ? {} : { budget: rootBudget.decider }),
     ...(persistDecision === undefined ? {} : { onPersist: persistDecision })
   })

@@ -270,6 +270,21 @@ it("isolates recorded answers by owner and segment until release", async () => {
 
 const noProgress = () => undefined
 
+it("replays a failed sample within the original call limit", async () => {
+  const signal = new AbortController().signal
+  const waitDecisions = new Map<string, Schema.Json>()
+  const first = makeSubcallLedger({ maxCalls: 1, waitDecisions })
+  const ask = () => Promise.reject(new Error("busy"))
+  await expect(first.run("one", ask, signal, noProgress)).rejects.toThrow("busy")
+
+  const settled = Array.from(waitDecisions, ([key, value]) => ({ key, value }))
+  const resumed = makeSubcallLedger({ maxCalls: 1, settled })
+  const sample = (key: string) => resumed.run(key, async () => "new", signal, noProgress)
+  await expect(sample("one")).rejects.toThrow("busy")
+  await expect(sample("two")).rejects.toThrow("at most 1")
+  expect(resumed.stats()).toMatchObject({ completed: 0, failed: 1 })
+})
+
 it("keeps a model answer pending until the write completes", async () => {
   const writing = Promise.withResolvers<void>()
   const commit = Promise.withResolvers<void>()

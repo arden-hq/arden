@@ -133,6 +133,20 @@ const scriptedProvider = (
             return [...together, await check()].join("|")
           `
         })
+      if (words === "Send a sample") {
+        const attempt = requests.filter((r) => r.messages.some((m) => m.content === words)).length
+        if (attempt === 1) throw new Error("No sample")
+        return { ...finish, content: `sample${attempt}` }
+      }
+      if (words === "Failed sample" && !answered("loop"))
+        return toolCall("loop", CODE_MODE_TOOL, {
+          code: `
+            const sample = () => llm("Send a sample").catch(() => "failed")
+            const first = await sample()
+            await sleepUntil(await now() + 60_000)
+            return first + "/" + await sample()
+          `
+        })
       if (words === "Spent while asleep") {
         if (!answered("loop"))
           return toolCall("loop", CODE_MODE_TOOL, {
@@ -474,11 +488,12 @@ it.each([
 )
 
 it.each([
+  ["Failed sample", "failed/sample2", 0],
   ["Caught failure", "agent_failed/2|agent_failed/2|agent_failed/1", 2],
   ["Limited replay", "LEAF_42/LEAF_42/LEAF_42/LEAF_42:0", 3],
   ["Spent while asleep", "2/denied/0", 2]
 ])(
-  "restores the visible budget after restart without launching again – %s",
+  "replays calls and their budget after a restart – %s",
   { timeout: 45_000 },
   async (prompt, body, count) => {
     await withRuntime(async ({ open, db, stop, setClock }) => {

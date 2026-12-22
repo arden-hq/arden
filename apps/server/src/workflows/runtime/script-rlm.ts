@@ -45,6 +45,7 @@ const PREVIEW_CHARS = 200
 const MAX_TITLE = 200
 const MANAGED_PREFIX = "arden:managed-output/"
 const DEFAULT_MAX_SUBCALLS = 32
+const FAILED_MODEL_PREFIX = "failed-model:"
 export const DEFAULT_MAX_SUBCALL_CONCURRENCY = 12
 
 const LLM_SYSTEM_EVIDENCE_JSON = [
@@ -156,23 +157,35 @@ export const makeSubcallLedger = ({
   maxCalls,
   maxConcurrency = DEFAULT_MAX_SUBCALL_CONCURRENCY,
   budget,
+  waitDecisions,
   onPersist
 }: {
   readonly settled?: ReadonlyArray<ScriptDecision>
+  readonly waitDecisions?: Map<string, Schema.Json> | undefined
   readonly maxCalls?: number
   readonly maxConcurrency?: number
   readonly budget?: RootDeciderBudget | undefined
   readonly onPersist?: ((decision: ScriptDecision) => Promise<void> | void) | undefined
 } = {}): SubcallLedger => {
-  const decisions = new Map(settled.map((decision) => [decision.key, decision.value]))
+  const decisions = new Map<string, Schema.Json>()
+  const errors = new Map<string, string>()
+  for (const { key, value } of settled) {
+    if (key.startsWith(FAILED_MODEL_PREFIX))
+      errors.set(
+        key.slice(FAILED_MODEL_PREFIX.length),
+        Schema.decodeUnknownSync(Schema.String)(value)
+      )
+    else decisions.set(key, value)
+  }
+  for (const key of errors.keys()) decisions.delete(key)
   const slots =
     budget === undefined
       ? makeAbortableSemaphore(Math.max(1, maxConcurrency))
       : { acquire: budget.acquireSlot }
   const localLimit = maxCalls ?? (budget === undefined ? DEFAULT_MAX_SUBCALLS : undefined)
-  let calls = decisions.size
+  let calls = decisions.size + errors.size
   let active = 0
-  let failed = 0
+  let failed = errors.size
   return {
     run: async (
       key: string,
@@ -183,6 +196,8 @@ export const makeSubcallLedger = ({
       signal.throwIfAborted()
       const known = decisions.get(key)
       if (known !== undefined) return known
+      const failure = errors.get(key)
+      if (failure !== undefined) throw new Error(failure)
       if (localLimit !== undefined && calls >= localLimit) {
         throw new RangeError(
           `Code Mode allows at most ${localLimit} llm/decide sub-calls in one script run. Reuse earlier answers or ask fewer questions.`
@@ -208,8 +223,14 @@ export const makeSubcallLedger = ({
         decisions.set(key, value)
         return value
       } catch (cause) {
-        if (admitted) failed += 1
-        else calls -= 1
+        if (admitted) {
+          failed += 1
+          if (!signal.aborted)
+            waitDecisions?.set(
+              FAILED_MODEL_PREFIX + key,
+              errorMessage(cause, "The operation failed")
+            )
+        } else calls -= 1
         throw cause
       } finally {
         active -= 1
