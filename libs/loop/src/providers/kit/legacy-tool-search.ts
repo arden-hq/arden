@@ -16,36 +16,40 @@ const LEGACY_DEVELOPER_FIELDS = [
 export const projectLegacyToolSearch = (
   messages: ReadonlyArray<ChatMessage>
 ): ReadonlyArray<ChatMessage> => {
-  const retiredRuntimeIds = new Set(
-    messages.flatMap((message) =>
-      message.role === ROLE.assistant
-        ? (message.tool_calls ?? []).flatMap((call) =>
-            call.function.name === LEGACY_SEARCH_NAME ? [call.id] : []
-          )
-        : []
+  const searches = new Map<string, number>()
+  const results: Array<Map<string, string> | undefined> = []
+  const kept: ChatMessage[] = []
+  for (const message of messages) {
+    if (
+      message.role === ROLE.developer &&
+      (message["deferred_catalog"] === true ||
+        LEGACY_DEVELOPER_FIELDS.some((field) => message[field] !== undefined))
     )
+      continue
+    if (message.role === ROLE.assistant) {
+      for (const call of message.tool_calls ?? []) {
+        if (call.function.name === LEGACY_SEARCH_NAME) searches.set(call.id, kept.length)
+        else searches.delete(call.id)
+      }
+    }
+    if (message.role === ROLE.tool) {
+      const owner = searches.get(message.tool_call_id)
+      if (owner !== undefined) {
+        const replies = (results[owner] ??= new Map<string, string>())
+        replies.set(message.tool_call_id, message.content)
+        continue
+      }
+    }
+    kept.push(message)
+  }
+  return kept.map((message, index) =>
+    message.role === ROLE.assistant ? projectAssistant(message, results[index]) : message
   )
-  const toolResults = new Map(
-    messages.flatMap((message) =>
-      message.role === ROLE.tool && retiredRuntimeIds.has(message.tool_call_id)
-        ? [[message.tool_call_id, message.content] as const]
-        : []
-    )
-  )
-  return messages.flatMap((message): ReadonlyArray<ChatMessage> => {
-    if (message.role === ROLE.developer)
-      return message["deferred_catalog"] === true ||
-        LEGACY_DEVELOPER_FIELDS.some((field) => message[field] !== undefined)
-        ? []
-        : [message]
-    if (message.role === ROLE.tool && retiredRuntimeIds.has(message.tool_call_id)) return []
-    return message.role === ROLE.assistant ? [projectAssistant(message, toolResults)] : [message]
-  })
 }
 
 const projectAssistant = (
   message: AssistantMessage,
-  toolResults: ReadonlyMap<string, string>
+  toolResults: ReadonlyMap<string, string> | undefined
 ): AssistantMessage => {
   const calls = Array.isArray(message.provider_tool_calls) ? message.provider_tool_calls : []
   const searches = calls
@@ -55,7 +59,7 @@ const projectAssistant = (
     (call) => call.function.name === LEGACY_SEARCH_NAME
   )
   for (const call of runtimeSearches) {
-    searches.push(lookupText(parseArguments(call.function.arguments), toolResults.get(call.id)))
+    searches.push(lookupText(parseArguments(call.function.arguments), toolResults?.get(call.id)))
   }
   if (searches.length === 0) {
     const legacy = wireSearches(message)
