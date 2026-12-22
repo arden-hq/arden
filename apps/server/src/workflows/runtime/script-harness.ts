@@ -102,7 +102,7 @@ export const buildScript = (
       }
       return out;
     };
-    globalThis.__ardenCell = {
+    __rpc.cell = {
       phase: undefined,
       phaseId: null,
       phaseCount: 0,
@@ -110,11 +110,12 @@ export const buildScript = (
       logsDone: false,
       toolCalls: 0,
       launches: 0,
+      batches: 0,
       limit: ${limits.maxAgents},
       maxToolCalls: ${limits.maxToolCalls},
       timeoutMs: ${limits.timeoutMs}
     };
-    const __cell = () => globalThis.__ardenCell;
+    const __cell = () => __rpc.cell;
     const __maxItems = ${MAX_PARALLEL_ITEMS};
     const __maxBranchName = ${MAX_BRANCH_NAME};
     const args = Object.freeze(JSON.parse(${JSON.stringify(argsJson)}));
@@ -449,8 +450,14 @@ export const buildScript = (
           }
         }
       };
-      await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-      return __freeze(results);
+      const cell = __cell();
+      cell.batches++;
+      try {
+        await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+        return __freeze(results);
+      } finally {
+        cell.batches--;
+      }
     };
     const llm = (prompt, options) => {
       const opts = __plainOptions(options, "llm");
@@ -482,7 +489,7 @@ export const buildScript = (
       setMode: (mode) => __ctxCall("mode", { mode: String(mode) })
     });
     const __durableCall = async (rpc, payload, api) => {
-      const response = await __rpc(rpc, payload);
+      const response = await __rpc(rpc, { ...payload, batchPending: __cell().batches > 0 });
       if (response && response.kind === "script_durable_result") {
         if (response.status === "succeeded") return __freeze(response.value);
         throw __hostError(response.message);

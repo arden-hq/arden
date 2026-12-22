@@ -262,26 +262,14 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       onChange: () => emitProgress()
     })
     let contextSeq = 0
-    let contextCalls = 0
     const durableHost = options.durable
-    const contextCall = makeScriptContext(
+    const scriptContext = makeScriptContext(
       options.rlm,
       rlm.readBlobSlice,
       durableHost === undefined
         ? undefined
         : (op, apply) => durableHost.step(contextSeq++, op, apply)
     )
-    const scriptContext = async (
-      args: Readonly<Record<string, Schema.Json>>,
-      signal: AbortSignal
-    ): Promise<Schema.Json> => {
-      contextCalls += 1
-      try {
-        return await contextCall(args, signal)
-      } finally {
-        contextCalls -= 1
-      }
-    }
     const nestedCallId = nestedCallIds(
       options.parentToolCallId,
       `${NESTED_CALL_MARKERS[CODE_MODE_TOOL]}${callPrefix}`
@@ -799,12 +787,6 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
           : () => (stagedScratch ??= scratch.beginRun(options.durable?.scratchSnapshot))
       )
 
-    const busy = (outstanding: number): boolean =>
-      outstanding > 0 ||
-      contextCalls > 0 ||
-      [...progressTools.values()].some(({ status }) => status === SCRIPT_PROGRESS_STATUS.running) ||
-      [...progressAgents.values()].some(({ status }) => status === "running")
-
     const durableRpc = makeDurableRpc({
       host: options.durable,
       suspend: (suspension) => {
@@ -847,8 +829,9 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         if (halted !== undefined) return Promise.reject(halted)
         if (suspended !== undefined) return Promise.reject(suspended)
         const callSignal = AbortSignal.any([signal, pauseAbort.signal])
-        if (name === SCRIPT_RPC_WAIT) return durableRpc.wait(args, busy(outstanding))
-        if (name === SCRIPT_RPC_CONTINUE) return durableRpc.continueAsNew(args, busy(outstanding))
+        const busy = outstanding > 0 || args["batchPending"] === true
+        if (name === SCRIPT_RPC_WAIT) return durableRpc.wait(args, busy)
+        if (name === SCRIPT_RPC_CONTINUE) return durableRpc.continueAsNew(args, busy)
         if (durableRpc.isTransitionPending())
           return Promise.reject(
             new Error("Await the current wait or continueAsNew before other calls")

@@ -14,7 +14,7 @@ import {
   type ScriptSuspension
 } from "../../src/workflows/runtime/script-durable.js"
 import type { ScriptOutcome } from "../../src/workflows/runtime/script-outcome.js"
-import { executeScript } from "../../src/workflows/runtime/script-runtime.js"
+import { executeScript, type ScriptOptions } from "../../src/workflows/runtime/script-runtime.js"
 import { createSessionScratchStore } from "../../src/workflows/runtime/session-scratch.js"
 import { runTestDatabase } from "./temp-database.js"
 
@@ -57,7 +57,7 @@ export const attempt = (input: {
   readonly reach?: ScriptEventReach
   readonly rlm?: ScriptRlmHost
   readonly agent?: () => Promise<null>
-  readonly tool?: () => Promise<null>
+  readonly tool?: ScriptOptions["tool"]
 }): Effect.Effect<AttemptResult, ScriptDurabilityError> =>
   Effect.gen(function* () {
     const record = { ref, sessionId: input.sessionId }

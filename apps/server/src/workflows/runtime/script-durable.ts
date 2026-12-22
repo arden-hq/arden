@@ -128,7 +128,7 @@ export const makeDurableRpc = (input: {
     if (input.host === undefined)
       return unavailable(request["kind"] === SCRIPT_WAIT_KIND.sleep ? "sleepUntil" : "waitForEvent")
     if (transition) return durableFailure("Await the current wait before starting another")
-    if (busy) return durableFailure("Await active tools, agents and ctx calls before waiting")
+    if (busy) return durableFailure("Await all pending calls before waiting")
     transition = true
     try {
       const spec = waitSpec(request)
@@ -150,8 +150,7 @@ export const makeDurableRpc = (input: {
     const next = request["input"] ?? {}
     if (!isParsedObject(next)) return durableFailure("continueAsNew input must be a JSON object")
     if (transition) return durableFailure("Await the current wait before continuing as new")
-    if (busy)
-      return durableFailure("Await active tools, agents and ctx calls before continuing as new")
+    if (busy) return durableFailure("Await all pending calls before continuing as new")
     transition = true
     try {
       const segment = await input.host.continueAsNew(next, input.beforeContinue)

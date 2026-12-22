@@ -268,34 +268,14 @@ export async function createQuickJsVm(
       const args = parseJsonTextOrUndefined(argsJson)
       if (args === undefined) return guestFailure("Tool arguments must be valid JSON")
       if (!isParsedObject(args)) return guestFailure("Tool arguments must be a JSON object")
-      if (isControlCall(name)) {
-        const controlIndex = controlCallCount
-        controlCallCount += 1
-        if (controlCallCount > maxControlCalls) {
-          const message = `${runtimeName} exceeded internal control call limit (${maxControlCalls})`
-          tripStickyLimit(message)
-          return guestFailure(message)
-        }
-        let releaseControlSlot: (() => void) | undefined
-        try {
-          if (isBoundedControlCall(name))
-            releaseControlSlot = await controlSemaphore.acquire(effectiveSignal)
-          const result = await runOptions.call({
-            index: controlIndex,
-            name,
-            args,
-            signal: effectiveSignal,
-            outstanding: outstandingCalls
-          })
-          return encodeResult(result)
-        } catch (cause) {
-          return guestFailure(errorMessage(cause, guestErrorMessage(cause)))
-        } finally {
-          releaseControlSlot?.()
-        }
+      const control = isControlCall(name)
+      const index = control ? controlCallCount++ : callIndex++
+      if (control && index >= maxControlCalls) {
+        const message = `${runtimeName} exceeded internal control call limit (${maxControlCalls})`
+        tripStickyLimit(message)
+        return guestFailure(message)
       }
-      const index = callIndex++
-      if (index >= maxCalls) {
+      if (!control && index >= maxCalls) {
         const message =
           runtimeName === CODE_MODE_RUNTIME_NAME
             ? `Code Mode allows at most ${maxCalls} tool calls`
@@ -303,11 +283,15 @@ export async function createQuickJsVm(
         tripStickyLimit(message)
         return guestFailure(message)
       }
-      calls.push(name)
-      outstandingCalls += 1
-      let releaseCallSlot: (() => void) | undefined
+      if (!control) calls.push(name)
+      const bounded = !control || isBoundedControlCall(name)
+      if (bounded) outstandingCalls += 1
+      let release: (() => void) | undefined
       try {
-        releaseCallSlot = await callSemaphore.acquire(effectiveSignal)
+        if (bounded) {
+          const slots = control ? controlSemaphore : callSemaphore
+          release = await slots.acquire(effectiveSignal)
+        }
         const result = await runOptions.call({
           index,
           name,
@@ -319,8 +303,8 @@ export async function createQuickJsVm(
       } catch (cause) {
         return guestFailure(errorMessage(cause, guestErrorMessage(cause)))
       } finally {
-        outstandingCalls -= 1
-        releaseCallSlot?.()
+        if (bounded) outstandingCalls -= 1
+        release?.()
       }
     }
 

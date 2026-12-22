@@ -32,6 +32,7 @@ const pendingCollapses = (): { readonly host: ScriptRlmHost; readonly applied: A
       blobLines: refuse,
       blobGrep: refuse,
       deliver: refuse,
+      llm: refuse,
       decide: refuse
     }
   }
@@ -126,44 +127,84 @@ it.each([
   })
 })
 
-it("refuses to wait while a tool call is still running", async () => {
-  await withTempDatabaseFile(async (filename) => {
+const runWithWaits = (
+  input: Pick<Parameters<typeof attempt>[0], "code" | "rlm" | "tool" | "agent">
+) =>
+  withTempDatabaseFile(async (filename) => {
     const sessionId = await createSession(filename)
-    const time = manualClock(1_000)
-    let release: () => void = () => undefined
-    const running = new Promise<null>((resolve) => {
-      release = () => resolve(null)
-    })
-    const code = [
-      "const pending = tools.slow_tool({});",
-      "const refused = await sleepUntil(2000).catch((error) => error.message);",
-      "await pending;",
-      "return refused;"
-    ].join("\n")
-    const result = await runTestDatabase(
+    return runTestDatabase(
       filename,
       Effect.gen(function* () {
-        const durability = yield* ScriptDurability
-        const outcome = attempt({
-          code,
-          durability,
+        return yield* attempt({
+          ...input,
           sessionId,
-          clock: time.clock,
-          tool: () => {
-            setTimeout(release, 50)
-            return running
-          }
+          clock: manualClock(1_000).clock,
+          durability: yield* ScriptDurability
         })
-        return yield* outcome
       })
     )
-    expect(result).toEqual({
-      kind: "outcome",
-      outcome: expect.objectContaining({
-        status: "completed",
-        value: "Await active tools, agents and ctx calls before waiting"
-      })
-    })
+  })
+
+it.each([
+  ["tools.slow_tool({})", "sleepUntil(2000)"],
+  ['agent("Worker")', "sleepUntil(2000)"],
+  ["ctx.list()", "sleepUntil(2000)"],
+  ['llm("A")', "sleepUntil(2000)"],
+  ['Promise.all(Array.from({ length: 20 }, () => llm("A")))', "sleepUntil(2000)"],
+  ['decide("B?")', 'waitForEvent({ topic: "email.received" })'],
+  ['llmBatch(Array(20).fill({ prompt: "C" }))', "continueAsNew({})"]
+])("refuses to suspend with %s pending", async (pending, transition) => {
+  const gate = Promise.withResolvers<null>()
+  const { host } = pendingCollapses()
+  const result = await runWithWaits({
+    tool: ({ name }) => {
+      if (name === "release") gate.resolve(null)
+      return gate.promise
+    },
+    agent: () => gate.promise,
+    rlm: {
+      ...host,
+      context: { ...host.context, list: () => gate.promise },
+      llm: () => gate.promise,
+      decide: async () => {
+        await gate.promise
+        return { answer: true, confidence: null }
+      }
+    },
+    code: `
+      const work = ${pending}
+      const refused = await ${transition}.catch(error => error.message)
+      await tools.release({})
+      await work
+      return refused
+    `
+  })
+  expect(result).toMatchObject({
+    kind: "outcome",
+    outcome: { status: "completed", value: expect.stringContaining("Await all pending calls") }
+  })
+})
+
+it("keeps a serial batch pending between model replies", async () => {
+  const together = Promise.withResolvers<string>()
+  let calls = 0
+  const llm = () => {
+    if (++calls === 2) together.resolve("ok")
+    return together.promise
+  }
+  const result = await runWithWaits({
+    rlm: { ...pendingCollapses().host, llm },
+    code: `
+      const first = llm("A")
+      const batch = llmBatch([{prompt: "B"}, {prompt: "C"}], { concurrency: 1 })
+      await first
+      const refusal = await sleepUntil(2000).catch(e => e.message)
+      return [refusal, (await batch).map(item => item.value)]
+    `
+  })
+  expect(result).toMatchObject({
+    kind: "outcome",
+    outcome: { value: [expect.stringContaining("Await all pending calls"), ["ok", "ok"]] }
   })
 })
 
