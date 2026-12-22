@@ -15,7 +15,13 @@ import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 import { makeWriter } from "../src/persistence/sqlite/deps.js"
-import { makeScriptStore, readScriptExecutions } from "../src/persistence/sqlite/script-store.js"
+import {
+  makeScriptStore,
+  nestedRerunId,
+  nestedRuns,
+  readScriptExecutions,
+  retryVerdict
+} from "../src/persistence/sqlite/script-store.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 import { sessionLifecycleFixture } from "./session-lifecycle-fixture.js"
 
@@ -125,6 +131,23 @@ describe("a script store", () => {
       status: "succeeded",
       messages: [["Check the service response.\n\ndone", 1, "succeeded"]]
     })
+  })
+
+  it("only lets a matching retry resolve an earlier uncertain change", () => {
+    const first = {
+      toolCallId: "write:r2",
+      status: "completed",
+      isError: true,
+      change: "uncertain"
+    } as const
+    const verdict = (id: string) => {
+      const success = { ...first, toolCallId: id, isError: false }
+      return retryVerdict({ children: [], nested: nestedRuns([success, first], 2) }).kind
+    }
+    expect(verdict(nestedRerunId(first.toolCallId, 2))).toBe("allow")
+    expect(verdict("write:r2:r02")).toBe("refuse")
+    expect(verdict("write:r2:r3")).toBe("refuse")
+    expect(verdict("other:r2")).toBe("refuse")
   })
 
   it("starts a script running and replays the same start without a new version", async () => {

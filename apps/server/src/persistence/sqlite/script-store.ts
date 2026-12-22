@@ -167,10 +167,14 @@ export const nestedRuns = <A extends { readonly toolCallId: string }>(
   calls: ReadonlyArray<A>,
   attempts: number
 ): ReadonlyArray<A & NestedRun> => {
+  const ids = new Set(calls.map((call) => call.toolCallId))
   const reruns = new Map<string, NestedRun>()
-  for (const call of calls)
-    for (let attempt = 1; attempt <= attempts; attempt += 1)
-      reruns.set(nestedRerunId(call.toolCallId, attempt), { base: call.toolCallId, attempt })
+  for (const { toolCallId } of calls) {
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      const id = nestedRerunId(toolCallId, attempt)
+      if (ids.has(id)) reruns.set(id, { base: toolCallId, attempt })
+    }
+  }
   return calls.map((call) => ({
     ...call,
     ...(reruns.get(call.toolCallId) ?? { base: call.toolCallId, attempt: 1 })
