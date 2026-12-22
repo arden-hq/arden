@@ -1,6 +1,6 @@
 import { PauseRequested, createToolset, type ToolEntry, type Toolset } from "@arden-hq/loop"
 import { Effect, Schema } from "effect"
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
 
 import { renderSdkIndex } from "../src/context/sdk-index.js"
 import { makeCodeModeHost } from "../src/tools/code-mode-host.js"
@@ -14,8 +14,9 @@ import { SavedScriptStore } from "../src/persistence/scripts/saved-store.js"
 import { ScriptStore } from "../src/persistence/scripts/store.js"
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { executeScript } from "../src/workflows/runtime/script-runtime.js"
+import { createCodeModeReplPool } from "../src/workflows/runtime/code-mode-repl.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
-import { partialService, serverRunContext } from "./kit.js"
+import { partialService, runAuthority, serverRunContext } from "./kit.js"
 
 const tool = (
   name: string,
@@ -388,6 +389,47 @@ it("refuses research writes through both forms even with a permissive allowlist"
   expect(called).toEqual(["email_search", "email_send"])
 })
 
+const inlineServices: CodeModeServices = {
+  sessions: partialService("SessionQueries", { loadHistoryHeader: () => Effect.succeed(null) }),
+  store: partialService("ScriptStore", {}),
+  runner: partialService("ScriptRunner", {})
+}
+
+it("keeps root variables for fifteen idle minutes and child variables for one", async () => {
+  const repls = createCodeModeReplPool()
+  const root = serverRunContext()
+  const child = serverRunContext({
+    sessionId: "child",
+    runId: "child-run",
+    authority: runAuthority({ delegation: { depth: 1, chain: [root.runId] } })
+  })
+  const cell = async (run: typeof root, code: string) => {
+    const response = await executeCodeMode(
+      { code },
+      { run, toolCallId: code, signal: new AbortController().signal },
+      { ...inlineServices, repls }
+    )
+    return response.data["value"]
+  }
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+  try {
+    for (const run of [root, child]) expect(await cell(run, "const x = 42; return x")).toBe(42)
+    vi.advanceTimersByTime(59_000)
+    expect(await cell(child, "return x")).toBe(42)
+    expect(await cell(root, "return x")).toBe(42)
+    vi.advanceTimersByTime(61_000)
+    expect(await cell(child, "return typeof x")).toBe("undefined")
+    expect(await cell(root, "return x")).toBe(42)
+    vi.advanceTimersByTime(15 * 60_000 - 1)
+    expect(await cell(root, "return x")).toBe(42)
+    vi.advanceTimersByTime(15 * 60_000)
+    expect(await cell(root, "return typeof x")).toBe("undefined")
+  } finally {
+    vi.useRealTimers()
+    await repls.disposeAll()
+  }
+})
+
 it("refuses non-research agent() before a research script can detach", async () => {
   const run = serverRunContext()
   const host = makeCodeModeHost({
@@ -404,11 +446,7 @@ it("refuses non-research agent() before a research script can detach", async () 
       toolCallId: "research",
       signal: new AbortController().signal
     },
-    {
-      sessions: partialService("SessionQueries", { loadHistoryHeader: () => Effect.succeed(null) }),
-      store: partialService("ScriptStore", {}),
-      runner: partialService("ScriptRunner", {})
-    }
+    inlineServices
   )
   expect(result.data["value"]).toBe("Research scripts can only start research agents")
 })
@@ -518,11 +556,7 @@ it("forwards non-text model_content blocks from nested calls on inline code_mode
       toolCallId: "img-root",
       signal: new AbortController().signal
     },
-    {
-      sessions: partialService("SessionQueries", { loadHistoryHeader: () => Effect.succeed(null) }),
-      store: partialService("ScriptStore", {}),
-      runner: partialService("ScriptRunner", {})
-    }
+    inlineServices
   )
   expect(result.data["value"]).toBe("ok")
   expect(result.model_content).toEqual([imageBlock, imageBlock, imageBlock, imageBlock])

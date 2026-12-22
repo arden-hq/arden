@@ -14,10 +14,13 @@ import {
   type ReplVariables
 } from "./repl-variables.js"
 
-export const DEFAULT_REPL_IDLE_TTL_MS = 15 * 60_000
-export const SUBAGENT_REPL_IDLE_TTL_MS = 60_000
+const DEFAULT_REPL_IDLE_TTL_MS = 15 * 60_000
+const SUBAGENT_REPL_IDLE_TTL_MS = 60_000
 const DEFAULT_MAX_LIVE_REPLS = 8
 const MAX_RESET_NOTES = 512
+
+export const replIdleTtlMs = (depth: number): number =>
+  depth === 0 ? DEFAULT_REPL_IDLE_TTL_MS : SUBAGENT_REPL_IDLE_TTL_MS
 
 export interface CodeModeReplPoolOptions {
   readonly idleTtlMs?: number

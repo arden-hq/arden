@@ -26,8 +26,7 @@ import { buildScriptExecution, codeModeCapabilitiesFor } from "../workflows/exec
 import { scriptReference } from "../workflows/identity.js"
 import { rootRunIdOf } from "../workflows/root-budget.js"
 import {
-  DEFAULT_REPL_IDLE_TTL_MS,
-  SUBAGENT_REPL_IDLE_TTL_MS,
+  replIdleTtlMs,
   type CodeModeReplLease,
   type CodeModeReplPool
 } from "../workflows/runtime/code-mode-repl.js"
@@ -609,10 +608,7 @@ export const executeCodeMode = async (
         variables: replayed === undefined ? undefined : decodeReplVariables(replayed),
         sessionId: ctx.run.sessionId,
         signal: script.signal,
-        idleTtlMs:
-          ctx.run.authority.delegation === undefined
-            ? DEFAULT_REPL_IDLE_TTL_MS
-            : SUBAGENT_REPL_IDLE_TTL_MS
+        idleTtlMs: replIdleTtlMs(ctx.run.authority.delegation.depth)
       })
     } catch (cause) {
       leaveBudget?.()

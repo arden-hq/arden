@@ -92,7 +92,7 @@ export interface ScriptAttemptOptions {
   readonly savedScriptRef?: string | undefined
   readonly sessionId?: string | undefined
   readonly scratch?: SessionScratchStore | undefined
-  readonly repls?: CodeModeReplPool | undefined
+  readonly repls?: { readonly pool: CodeModeReplPool; readonly idleTtlMs: number }
   readonly rootBudget?: RootRunBudget | undefined
   readonly durable?:
     | {
@@ -324,7 +324,7 @@ export const executeScriptAttempt = async (
         )
           return
         if (event.child.sessionId !== undefined) {
-          void options.repls?.release(event.child.sessionId)
+          void options.repls?.pool.release(event.child.sessionId)
         }
         const observed = await Effect.runPromise(journal.observeChild(event.child.runId))
         if (isUnsafe(observed.effectDisposition)) effect = observed.effectDisposition
@@ -512,7 +512,8 @@ export const executeScriptAttempt = async (
       const repl =
         variables === undefined || options.sessionId === undefined
           ? undefined
-          : await options.repls?.replay({
+          : await options.repls?.pool.replay({
+              idleTtlMs: options.repls.idleTtlMs,
               sessionId: options.sessionId,
               signal: local.signal,
               variables: decodeReplVariables(variables)

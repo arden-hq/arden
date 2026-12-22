@@ -32,7 +32,11 @@ import {
   type ScriptProgress
 } from "./runtime/script-outcome.js"
 import { createRootRunBudgetStore, rootRunIdOf, type RootRunBudgetStore } from "./root-budget.js"
-import { createCodeModeReplPool, type CodeModeReplPool } from "./runtime/code-mode-repl.js"
+import {
+  createCodeModeReplPool,
+  replIdleTtlMs,
+  type CodeModeReplPool
+} from "./runtime/code-mode-repl.js"
 import { createSessionScratchStore, type SessionScratchStore } from "./runtime/session-scratch.js"
 import { executeScriptAttempt, type AdoptedScript } from "./script-attempt.js"
 import { ScriptSuspended, type ScriptSuspension } from "./runtime/script-durable.js"
@@ -446,7 +450,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
       savedScriptRef: record.savedScriptRef,
       sessionId: record.originSessionId,
       scratch: sessionScratch,
-      repls,
+      repls: { pool: repls, idleTtlMs: replIdleTtlMs(binding.run.authority.delegation.depth) },
       rootBudget: budgets.forRoot(
         rootRunId,
         isRootRun && definition?.maxAgents !== undefined
