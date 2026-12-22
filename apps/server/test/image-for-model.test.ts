@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest"
 
 import { ConversationArtifacts } from "../src/artifacts/conversation.js"
 import { OPENAI_IMAGE_INPUT, patchCount } from "../src/lib/prompt-image.js"
-import { encodePng, pngSize } from "../src/lib/png.js"
+import { encodePng } from "../src/content/png.js"
+import { pngSize } from "../src/lib/png-size.js"
 import { preserveBrowserScreenshot } from "../src/tools/browser.js"
 import { imageForModel } from "../src/tools/read-binary.js"
 

@@ -41,7 +41,7 @@ import { parseFileRef } from "./google-drive-support.js"
 import { GMAIL_API, header, message, messageDate, thread } from "./google-gmail-mime.js"
 import { GMAIL_REF_KIND, emailSource, gmailRefKind, parseGmailRef } from "./google-gmail-refs.js"
 import { decodeGoogle, googleCall } from "./google-request.js"
-import { readHtml } from "./html-content.js"
+import { readHtml, WEB_FORMAT } from "../content/content.js"
 import { opt, runEffect } from "./tool-kit.js"
 import { fetchPage } from "./web-fetch.js"
 
@@ -72,11 +72,15 @@ const makeSourceTitles = () => {
     if (pending.size >= 32) return null
     const run = (async () => {
       while (active.size >= 4) await Promise.race(active)
-      const fetch = fetchPage(page.url, "html", AbortSignal.timeout(5000))
-        .then((result) => {
+      const signal = AbortSignal.timeout(5000)
+      const fetch = fetchPage(page.url, "html", signal)
+        .then(async (result) => {
           const mime = result.contentType.split(";", 1)[0]?.trim().toLowerCase() ?? ""
           if (!HTML_MIMES.has(mime)) return null
-          const title = readHtml(result.content, { format: "html" }).title
+          const { title } = await readHtml(
+            { html: result.content, format: WEB_FORMAT.html },
+            signal
+          )
           const named = title === undefined ? undefined : webSourceTitle(title, input.url)
           return named === undefined ? null : clipLine(named, 256)
         })

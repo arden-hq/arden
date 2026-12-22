@@ -1,4 +1,7 @@
 import type { Schema } from "effect"
+import { PDF_TEXT, fitPng, readHtml, readPdfText, WEB_FORMAT } from "../src/content/content.js"
+import { encodePng } from "../src/content/png.js"
+import { OPENAI_IMAGE_INPUT } from "../src/lib/prompt-image.js"
 import { afterEach, expect, it } from "vitest"
 import { createCodeModeReplPool } from "../src/workflows/runtime/code-mode-repl.js"
 import { prepareQuickJsAsyncBody } from "../src/workflows/runtime/code-mode-runtime.js"
@@ -54,4 +57,60 @@ it("stays responsive while a script loops, keeps many rows and is prepared", asy
     SCRIPT_OUTCOME_STATUS.completed
   ])
   expect(Object.entries(blocks).filter(([, ms]) => ms > MAX_BLOCK_MS)).toEqual([])
+})
+
+const textPdf = (pages: number): Buffer => {
+  const text = `BT /F1 8 Tf 10 10 Td ${"(Some words on this page.) Tj 0 1 Td ".repeat(200)} ET`
+  const kids = Array.from({ length: pages }, (_, page) => `${4 + page} 0 R`).join(" ")
+  const objects = [
+    `<< /Type /Catalog /Pages 2 0 R >>`,
+    `<< /Type /Pages /Kids [${kids}] /Count ${pages} >>`,
+    `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>`,
+    ...Array.from(
+      { length: pages },
+      () =>
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents ${4 + pages} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`
+    ),
+    `<< /Length ${text.length} >>\nstream\n${text}\nendstream`
+  ]
+  const body = objects.map((object, index) => `${index + 1} 0 obj\n${object}\nendobj\n`).join("")
+  return Buffer.from(`%PDF-1.4\n${body}trailer\n<< /Root 1 0 R /Size ${objects.length + 1} >>\n`)
+}
+
+it("stays responsive while it reads a long page, a long PDF and a large image", async () => {
+  const html = `<title>Long</title>${"<p>Some <b>words</b> and a <a href='/x'>link</a></p>".repeat(20_000)}`
+  const pdf = textPdf(100)
+  const bytes = encodePng({
+    width: 2880,
+    height: 1800,
+    pixels: Uint8Array.from({ length: 2880 * 1800 * 4 }, (_, index) => (index * 7919) % 251)
+  })
+  const blocks = {
+    page: await longestBlockMs(async () => {
+      const page = await readHtml(
+        { html, format: WEB_FORMAT.markdown, base: "https://example.com" },
+        signal
+      )
+      expect(page.title).toBe("Long")
+      expect(page.content).toContain("[link](https://example.com/x)")
+    }),
+    pdf: await longestBlockMs(async () =>
+      expect(await readPdfText(pdf, signal)).toMatchObject({ kind: PDF_TEXT.text, pages: 100 })
+    ),
+    image: await longestBlockMs(async () =>
+      expect(await fitPng({ bytes, limits: OPENAI_IMAGE_INPUT }, signal)).toBeDefined()
+    )
+  }
+  expect(Object.entries(blocks).filter(([, ms]) => ms > MAX_BLOCK_MS)).toEqual([])
+})
+
+it("gives up on a page when its reader is cancelled, and reads the next one", async () => {
+  const cancel = new AbortController()
+  const html = "<p>word</p>".repeat(100_000)
+  const reading = readHtml({ html, format: WEB_FORMAT.text }, cancel.signal)
+  cancel.abort(new Error("no longer needed"))
+  await expect(reading).rejects.toThrow("no longer needed")
+  expect((await readHtml({ html: "<p>next</p>", format: WEB_FORMAT.text }, signal)).content).toBe(
+    "next"
+  )
 })
