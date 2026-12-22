@@ -6,18 +6,21 @@ import type {
   HtmlContent,
   HtmlRequest,
   PdfText,
-  MatchRequest,
+  SelectRequest,
   PngRequest,
-  TextMatches
+  SelectOutcome
 } from "./jobs.js"
 
 export {
   MATCH_BUDGET_MS,
+  MATCH_LIMIT,
   PDF_TEXT,
   textLines,
   WEB_FORMAT,
   type PdfText,
-  type TextMatches
+  type SourcePassage,
+  type TextSelection,
+  type TextSelectOptions
 } from "./jobs.js"
 
 const MAX_WORKERS = 2
@@ -31,14 +34,14 @@ const run = async <Kind extends keyof ContentJobs>(
   signal: AbortSignal
 ): Promise<ContentJobs[Kind]["output"]> => {
   const release = await slots.acquire(signal)
-  const client =
-    idle.pop() ?? openWorker<ContentJobs>({ name: "content-worker", base: import.meta.url })
+  let client: WorkerClient<ContentJobs> | undefined
   try {
+    client = idle.pop() ?? openWorker({ name: "content-worker", base: import.meta.url })
     return await waitForPromiseOrAbort(client.ask(kind, input), signal)
   } finally {
-    if (signal.aborted) await client.close()
-    else if (!client.isClosed()) idle.push(client)
     release()
+    if (signal.aborted) void client?.close()
+    else if (client !== undefined && !client.isClosed()) idle.push(client)
   }
 }
 
@@ -48,8 +51,8 @@ export const readHtml = (request: HtmlRequest, signal: AbortSignal): Promise<Htm
 export const readPdfText = (bytes: Uint8Array, signal: AbortSignal): Promise<PdfText> =>
   run("pdf", bytes, signal)
 
-export const matchLines = (request: MatchRequest, signal: AbortSignal): Promise<TextMatches> =>
-  run("match", request, signal)
+export const selectLines = (request: SelectRequest, signal: AbortSignal): Promise<SelectOutcome> =>
+  run("select", request, signal)
 
 export const fitPng = async (
   request: PngRequest,
