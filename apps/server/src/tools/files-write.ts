@@ -6,7 +6,7 @@ import {
 } from "@arden-hq/protocol/permissions"
 import { countOf, formatBytes } from "@arden-hq/std/count"
 import { ERRNO, isErrnoCode } from "@arden-hq/std/errors"
-import { sha256Hex } from "@arden-hq/std/hash"
+import { hashFile, sha256Hex } from "@arden-hq/std/hash"
 import { Effect, Schema } from "effect"
 import { readFile, stat } from "node:fs/promises"
 
@@ -105,12 +105,11 @@ const readWriteSource = async (
   target: string
 ): Promise<{ readonly content: string | undefined; readonly revision: string }> => {
   try {
+    if ((await stat(target)).size > MAX_MUTATION_FILE_BYTES)
+      return { content: undefined, revision: await hashFile(target) }
     const bytes = await readFile(target)
-    const content = bytes.length <= MAX_MUTATION_FILE_BYTES ? bytes.toString("utf8") : ""
-    const text =
-      bytes.length <= MAX_MUTATION_FILE_BYTES &&
-      !bytes.includes(0) &&
-      Buffer.from(content, "utf8").equals(bytes)
+    const content = bytes.toString("utf8")
+    const text = !bytes.includes(0) && Buffer.from(content, "utf8").equals(bytes)
     return { content: text ? content : undefined, revision: sha256Hex(bytes) }
   } catch (cause) {
     if (isErrnoCode(cause, ERRNO.ENOENT)) return { content: "", revision: ABSENT_REVISION }

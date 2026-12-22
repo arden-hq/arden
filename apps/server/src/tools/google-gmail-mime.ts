@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect"
 
 import { iso } from "../runtime/clock.js"
 import { decodeGoogle, optS } from "./google-request.js"
-import { readHtml, WEB_FORMAT } from "../content/content.js"
+import { encodeMail, readHtml, WEB_FORMAT } from "../content/content.js"
 import { toolRefusal } from "./tool-failure.js"
 
 export const GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me"
@@ -211,7 +211,7 @@ const parameterValue = (name: string, value: string): string => {
   return `${name}="${fallback}"; ${name}*=UTF-8''${encoded}`
 }
 
-export const rawMessage = ({
+export const rawMessage = async ({
   sender,
   to,
   cc,
@@ -221,7 +221,8 @@ export const rawMessage = ({
   messageId,
   inReplyTo,
   references,
-  attachments = []
+  attachments = [],
+  signal
 }: {
   readonly sender: string
   readonly to: ReadonlyArray<string>
@@ -233,7 +234,8 @@ export const rawMessage = ({
   readonly inReplyTo?: string
   readonly references?: string
   readonly attachments?: ReadonlyArray<MessageAttachment>
-}): string => {
+  readonly signal: AbortSignal
+}): Promise<string> => {
   if (
     attachments.reduce((size, file) => size + file.bytes.byteLength, 0) > MAX_EMAIL_ATTACHMENT_BYTES
   ) {
@@ -258,38 +260,33 @@ export const rawMessage = ({
   ]
   let boundary = `arden-${messageId.replace(/[^A-Za-z0-9]/gu, "").slice(0, 32)}`
   while (body.includes(boundary)) boundary += "x"
-  const parts = [
-    [...textHeaders, "", body].join("\r\n"),
-    ...attachments.map((file) => {
-      const type = /^[\w.+-]+\/[\w.+-]+$/u.test(file.mimeType)
-        ? file.mimeType
-        : "application/octet-stream"
-      const b64 = (
-        Buffer.from(file.bytes)
-          .toString("base64")
-          .match(/.{1,76}/gu) ?? []
-      ).join("\r\n")
-      return [
-        `Content-Type: ${type}; ${parameterValue("name", file.filename)}`,
-        `Content-Disposition: attachment; ${parameterValue("filename", file.filename)}`,
-        "Content-Transfer-Encoding: base64",
-        "",
-        b64
-      ].join("\r\n")
-    })
-  ]
-  const contents =
+  const fileParts = attachments.flatMap((file) => {
+    const type = /^[\w.+-]+\/[\w.+-]+$/u.test(file.mimeType)
+      ? file.mimeType
+      : "application/octet-stream"
+    const fileHeaders = [
+      `Content-Type: ${type}; ${parameterValue("name", file.filename)}`,
+      `Content-Disposition: attachment; ${parameterValue("filename", file.filename)}`,
+      "Content-Transfer-Encoding: base64"
+    ]
+    return [`--${boundary}\r\n${fileHeaders.join("\r\n")}\r\n\r\n`, file.bytes, "\r\n"]
+  })
+  const parts =
     attachments.length === 0
-      ? `${[...headers, ...textHeaders].join("\r\n")}\r\n\r\n${body}`
-      : `${[...headers, `Content-Type: multipart/mixed; boundary="${boundary}"`].join("\r\n")}\r\n\r\n${parts.map((part) => `--${boundary}\r\n${part}\r\n`).join("")}--${boundary}--\r\n`
-  const bytes = Buffer.from(contents, "utf8")
-  if (bytes.byteLength > MAX_EMAIL_MESSAGE_BYTES) {
+      ? [`${[...headers, ...textHeaders].join("\r\n")}\r\n\r\n${body}`]
+      : [
+          `${[...headers, `Content-Type: multipart/mixed; boundary="${boundary}"`].join("\r\n")}\r\n\r\n`,
+          `--${boundary}\r\n${textHeaders.join("\r\n")}\r\n\r\n${body}\r\n`,
+          ...fileParts,
+          `--${boundary}--\r\n`
+        ]
+  const raw = await encodeMail({ parts, maxBytes: MAX_EMAIL_MESSAGE_BYTES }, signal)
+  if (raw === undefined)
     throw toolRefusal(
       "The encoded email exceeds Gmail's 35 MiB message limit. Send fewer files or share a Drive link.",
       "Email too large"
     )
-  }
-  return bytes.toString("base64url")
+  return raw
 }
 
 export const rawForward = ({
@@ -300,7 +297,8 @@ export const rawForward = ({
   note,
   original,
   attachments,
-  messageId
+  messageId,
+  signal
 }: {
   readonly sender: string
   readonly to: ReadonlyArray<string>
@@ -316,7 +314,8 @@ export const rawForward = ({
   }
   readonly attachments: ReadonlyArray<MessageAttachment>
   readonly messageId: string
-}): string => {
+  readonly signal: AbortSignal
+}): Promise<string> => {
   const quoted = [
     "---------- Forwarded message ---------",
     `From: ${oneLine(original.from)}`,
@@ -335,7 +334,8 @@ export const rawForward = ({
     body: text,
     html: false,
     attachments,
-    messageId
+    messageId,
+    signal
   })
 }
 

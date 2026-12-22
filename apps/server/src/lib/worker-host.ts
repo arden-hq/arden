@@ -1,4 +1,4 @@
-import { toError } from "@arden-hq/std/errors"
+import { errorMessage } from "@arden-hq/std/errors"
 import { parentPort } from "node:worker_threads"
 import type { WorkerMessage, WorkerRequest } from "./worker-client.js"
 
@@ -15,7 +15,7 @@ export const serveWorker = <
     try {
       send({ type: "done", id, output: await handlers[kind](input) })
     } catch (cause) {
-      send({ type: "failed", id, error: toError(cause) })
+      send({ type: "failed", id, error: new Error(errorMessage(cause)) })
     }
   }
   parentPort?.on("message", (request: WorkerRequest<Table>) => void answer(request))

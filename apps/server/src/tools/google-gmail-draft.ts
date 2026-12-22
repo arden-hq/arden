@@ -213,7 +213,8 @@ const createDraft = async ({
     draft: linked,
     revalidateAction,
     message: {
-      raw: rawMessage({
+      raw: await rawMessage({
+        signal,
         sender: draft.account,
         to: draft.to,
         cc: draft.cc,
@@ -651,7 +652,8 @@ export const gmailForwardTool = ({
         to,
         cc,
         subject,
-        raw: rawForward({
+        raw: await rawForward({
+          signal: ctx.signal,
           sender: original.account,
           to,
           cc,

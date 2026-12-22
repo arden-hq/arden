@@ -3,7 +3,7 @@ import { after, type Timer } from "@arden-hq/std/timer"
 import {
   createQuickJsVm,
   type CodeModeOptions,
-  type QuickJsCellRunResult,
+  type CodeModeOutcome,
   type QuickJsVm
 } from "./code-mode-runtime.js"
 import {
@@ -31,7 +31,7 @@ export interface CodeModeReplLease {
   readonly resetReason: string | undefined
   readonly lost: ReadonlyArray<string>
   readonly variables: ReplVariables
-  readonly run: (options: CodeModeOptions) => Promise<QuickJsCellRunResult>
+  readonly run: (options: CodeModeOptions) => Promise<CodeModeOutcome>
   readonly markDetached: () => void
   readonly finish: (ending: ReplEnding) => Promise<void>
 }
@@ -216,6 +216,10 @@ export const createCodeModeReplPool = (options: CodeModeReplPoolOptions = {}): C
       const keep = ending === "completed" || (ending === "failed" && inTurn())
       const end =
         keep && !vm.isDisposed() ? await vm.saveVariables().catch(() => undefined) : undefined
+      if (end === undefined && ending === "completed" && inTurn()) {
+        session.variables = NO_REPL_VARIABLES
+        recordReset(request.sessionId, "the sandbox stopped")
+      }
       const cancelled = request.signal.aborted && !inTurn()
       if (end === undefined || cancelled || !isOpen(request.sessionId, session)) return vm.dispose()
       const merged = mergeReplVariables(

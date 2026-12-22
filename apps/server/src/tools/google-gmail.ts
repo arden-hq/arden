@@ -836,7 +836,8 @@ export const makeGmailTools = ({
             account: found.account,
             subject: method.subject,
             body: {
-              raw: rawMessage({
+              raw: await rawMessage({
+                signal: ctx.signal,
                 sender: found.account,
                 to: [method.to],
                 subject: method.subject,
