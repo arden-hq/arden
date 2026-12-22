@@ -39,7 +39,31 @@ for (const mode of modes)
         call = {
           name: "code_mode",
           input: {
-            code: "return await agent('Read a sample file', {mode:'research',required_tools:['file_read']})"
+            code: `
+              if (!arden.files.write || !arden.shell.run) throw new Error("Missing parent tools")
+              return await agent("Read a sample file", { mode: "research", required_tools: ["file_read"] })
+            `
+          }
+        }
+      if (mode === "worker-scope" && offered("claim_record") && outputs.length === 0)
+        call = {
+          name: "code_mode",
+          input: {
+            code: `
+              const path = ${JSON.stringify(sample)}
+              const file = await arden.files.read({ path, line_numbers: false })
+              if ("write" in arden.files || ("shell" in arden && "run" in arden.shell))
+                throw new Error("Worker can see parent tools")
+              const denied = (name, args) => tools.call(name, args).then(
+                () => false, error => error.message === name + " is not available in this chat"
+                  || error.message.startsWith("Unknown tool " + name + ".")
+              )
+              const write = await denied("file_write", { path, content: "changed" })
+              const shell = await denied("exec_command", {
+                cmd: "printf changed > sample.txt", access: "sandbox", workdir: ${JSON.stringify(join(directory, "workspace"))}
+              })
+              return { text: file.data.text, writeDenied: write, shellDenied: shell }
+            `
           }
         }
       if (mode === "tool" && outputs.length === 0 && offered("exec_command"))
@@ -155,6 +179,8 @@ for (const mode of modes)
       memory: withHistory || withWiki
     }
     await mkdir(join(directory, "workspace"))
+    const sample = join(directory, "workspace/sample.txt")
+    if (mode === "worker-scope") await writeFile(sample, "read-proof")
     if (withWiki) {
       await mkdir(join(directory, "seed-wiki/projects"), { recursive: true })
       await writeFile(
@@ -256,18 +282,25 @@ for (const mode of modes)
       }
       assert.equal(result.code, 0, result.log)
       if (mode === "worker-scope") {
-        const catalogs = requests.map((request) => new Set(request.tools.map((tool) => tool.name)))
-        assert.ok(!catalogs[0].has("claim_record"))
-        const research = catalogs.filter((names) => names.has("claim_record"))
+        const research = requests.filter((req) =>
+          req.tools.some((tool) => tool.name === "claim_record")
+        )
+        assert.ok(!research.includes(requests[0]))
         assert.ok(research.length > 0)
-        for (const names of research) {
-          assert.ok(names.has("file_read"))
+        for (const { tools } of research) {
+          const names = new Set(tools.map((tool) => tool.name))
           assert.ok(names.has("code_mode"))
-          for (const hidden of ["file_write", "exec_command"]) {
-            assert.ok(catalogs[0].has(hidden))
+          for (const hidden of ["file_write", "exec_command"])
             assert.ok(!names.has(hidden), `${hidden} was offered to a read-only worker`)
-          }
         }
+        const output = research.at(-1).input.find((item) => item.type === "function_call_output")
+        const payload = output.output.replace(`[call id: ${output.call_id}]\n`, "")
+        assert.deepEqual(JSON.parse(payload), {
+          text: "read-proof",
+          writeDenied: true,
+          shellDenied: true
+        })
+        assert.equal(await readFile(sample, "utf8"), "read-proof")
       }
       if (mode === "tool") {
         const observed = await readFile(
