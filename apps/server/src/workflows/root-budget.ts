@@ -25,7 +25,7 @@ export const createRootRunBudgetStore = (
 ): RootRunBudgetStore => {
   const active = new Map<string, AbortableSemaphore>()
 
-  const acquire = (runId: string, signal: AbortSignal) => {
+  const acquire = async (runId: string, signal: AbortSignal) => {
     signal.throwIfAborted()
     let slots = active.get(runId)
     if (slots === undefined) {

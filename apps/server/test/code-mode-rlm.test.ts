@@ -54,7 +54,7 @@ const runScript = async (
   return outcome
 }
 
-const limitedLedger = (calls: number, concurrency: number) => {
+const limitedBudget = (calls: number, concurrency: number) => {
   const { decider } = createRootRunBudgetStore(
     {
       reserveSubcall: () => Effect.sync(() => calls-- > 0),
@@ -62,8 +62,11 @@ const limitedLedger = (calls: number, concurrency: number) => {
     },
     concurrency
   ).forRun(serverRunContext())
-  return makeSubcallLedger({ budget: decider })
+  return decider
 }
+
+const limitedLedger = (calls: number, concurrency: number) =>
+  makeSubcallLedger({ budget: limitedBudget(calls, concurrency) })
 
 const unusedStructured = partialService<StructuredCompletion["Service"]>("StructuredCompletion", {})
 
@@ -558,6 +561,29 @@ describe("Code Mode RLM primitives", () => {
       ])
     })
   })
+
+  it("rejects an already cancelled request for a shared model slot", async () => {
+    const budget = limitedBudget(1, 1)
+    await expect(budget.acquireSlot(AbortSignal.abort())).rejects.toMatchObject({
+      name: "AbortError"
+    })
+  })
+
+  it.each(["local", "shared"])(
+    "keeps a %s call available when cancelled before dispatch",
+    async (kind) => {
+      const ledger = kind === "local" ? makeSubcallLedger({ maxCalls: 1 }) : limitedLedger(1, 1)
+      const cancel = new AbortController()
+      let asked = 0
+      const ask = async () => ++asked
+      const first = ledger.run("first", ask, cancel.signal, () => {})
+      cancel.abort()
+      await expect(first).rejects.toMatchObject({ name: "AbortError" })
+      const replacement = ledger.run("next", ask, new AbortController().signal, () => {})
+      await expect(replacement).resolves.toBe(1)
+      expect(ledger.stats().failed).toBe(0)
+    }
+  )
 
   it("keeps a model call available when a queued question is cancelled", async () => {
     const ledger = limitedLedger(2, 1)

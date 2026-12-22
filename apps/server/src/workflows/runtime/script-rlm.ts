@@ -198,10 +198,8 @@ export const makeSubcallLedger = ({
         const release = await slots.acquire(signal)
         let value: Schema.Json
         try {
-          if (budget !== undefined) {
-            signal.throwIfAborted()
-            await budget.reserveCall()
-          }
+          signal.throwIfAborted()
+          if (budget !== undefined) await budget.reserveCall()
           admitted = true
           signal.throwIfAborted()
           value = await ask()
