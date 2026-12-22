@@ -171,6 +171,8 @@ const scriptedProvider = (
             code: 'await sleepUntil(await now() + 1_000); throw Error("no evidence")'
           })
         if (!replies.some((text) => text.includes("no evidence"))) {
+          if (task.includes("sign-in"))
+            throw Object.assign(new Error("Sign in again"), { code: "provider_auth" })
           if (task.includes("early error")) throw new Error("First reply interrupted")
           return { ...finish, content: "Still working" }
         }
@@ -405,6 +407,7 @@ it.each([
 
 it.each([
   ["Broken leaf", "child failed"],
+  ["Broken leaf with sign-in required", "child failed"],
   ["Broken leaf with recovery", "Fallback answer"],
   ["Broken leaf with early error and recovery", "Fallback answer"]
 ])(

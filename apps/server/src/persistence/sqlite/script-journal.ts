@@ -256,8 +256,7 @@ const readChildResult = Effect.fn("ScriptJournal.childResult")(function* (
       SELECT CASE WHEN script.status = ${WORKFLOW_STATUS.cancelled} THEN ${RUN_STATUS.cancelled}
                   ELSE run.status END AS status, COALESCE(run.error_message, run.stop_reason) AS error,
         CASE WHEN script.status = ${WORKFLOW_STATUS.running} THEN 1
-        WHEN handoffs.run_id IS NULL AND script.script_ref IS NOT NULL
-        THEN EXISTS (
+        WHEN handoffs.awaiting_receipt THEN EXISTS (
           SELECT 1 FROM automation_deliveries AS delivery
           WHERE json_extract(delivery.payload, '$.sessionId') = (
             SELECT +session_id FROM sessions WHERE public_ref = script.origin_session_ref)

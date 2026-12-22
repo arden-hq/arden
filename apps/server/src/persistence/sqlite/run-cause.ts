@@ -169,10 +169,10 @@ export const scriptHandoffs = (
   sql: SqlClient.SqlClient,
   first: Statement.Fragment
 ): Statement.Fragment =>
-  sql`handoffs(run_id, script_ref) AS (
-    SELECT root.run_id, NULL FROM (${first}) AS root
+  sql`handoffs(run_id, script_ref, awaiting_receipt) AS (
+    SELECT root.run_id, NULL, 0 FROM (${first}) AS root
     UNION
-    SELECT receipt.run_id, script.script_ref
+    SELECT receipt.run_id, script.script_ref, receipt.client_id IS NULL
     FROM handoffs AS parent
     JOIN code_mode_scripts AS script ON script.origin_run_id = parent.run_id
     JOIN sessions AS chat ON chat.public_ref = script.origin_session_ref

@@ -398,6 +398,8 @@ export const admissionMessage = Effect.fn("SqliteChatWriteStore.admissionMessage
       acceptedMessage.message_id
     )
     yield* insertChatKey(sql, { ...key, runId: null, status: "accepted" })
+    if (interactionSender?.from.source === INTERACTION_SOURCE.workflow)
+      yield* sessionEvents.appendBlockingWorkInTransaction(valid.sessionId)
     yield* settleDelivery({ kind: "session", sessionId: valid.sessionId })
     yield* chatEvents.appendInTransaction({
       sessionId: valid.sessionId,
