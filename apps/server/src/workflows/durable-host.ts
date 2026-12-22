@@ -24,6 +24,7 @@ export interface DurableHostOptions {
   readonly reach: ScriptEventReach
   readonly signal: AbortSignal
   readonly savedWrites?: () => ReadonlyArray<ScriptStateBatchEntry>
+  readonly waitDecisions?: Map<string, Schema.Json>
   readonly beforeSuspend: () => Promise<void>
 }
 
@@ -42,10 +43,12 @@ export const makeDurableHost = (options: DurableHostOptions): ScriptDurableHost 
           ...at,
           seq,
           spec,
+          decisions: options.waitDecisions,
           reach: options.reach,
           now: options.clock.now()
         })
       )
+      options.waitDecisions?.clear()
       if (state.kind === SCRIPT_WAIT_STATE.waiting) await options.beforeSuspend()
       return state
     },

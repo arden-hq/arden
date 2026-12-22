@@ -121,6 +121,18 @@ const scriptedProvider = (
       .map(messageText)
     const cancellable = words === "Cancel wait test"
     const message = (() => {
+      if (task?.includes("Fail the check")) throw new Error("Child check failed")
+      if (words === "Caught failure" && !answered("loop"))
+        return toolCall("loop", CODE_MODE_TOOL, {
+          max_agents: 3,
+          code: `
+            const check = () => agent("Fail the check", { key: "same" })
+              .catch(e => e.code + "/" + budget.remaining())
+            const together = await Promise.all([check(), check()])
+            await sleepUntil(await now() + 60_000)
+            return [...together, await check()].join("|")
+          `
+        })
       if (words === "Spent while asleep") {
         if (!answered("loop"))
           return toolCall("loop", CODE_MODE_TOOL, {
@@ -462,6 +474,7 @@ it.each([
 )
 
 it.each([
+  ["Caught failure", "agent_failed/2|agent_failed/2|agent_failed/1", 2],
   ["Limited replay", "LEAF_42/LEAF_42/LEAF_42/LEAF_42:0", 3],
   ["Spent while asleep", "2/denied/0", 2]
 ])(

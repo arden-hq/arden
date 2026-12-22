@@ -40,7 +40,7 @@ import {
 } from "./runtime/contract.js"
 import { AGENT_REUSE, NESTED_RETRY } from "../persistence/sqlite/script-store.js"
 import { executeScript, type ScriptOptions } from "./runtime/script-runtime.js"
-import { buildScriptExecution } from "./execution-options.js"
+import { buildScriptExecution, SettledAgentFailure } from "./execution-options.js"
 import type { RootRunBudget } from "./root-budget.js"
 import type { CodeModeReplPool } from "./runtime/code-mode-repl.js"
 import { decodeReplVariables, lostVariablesNote } from "./runtime/repl-variables.js"
@@ -261,23 +261,28 @@ export const executeScriptAttempt = async (
   let needsAttention: WorkflowError | undefined
   let lastAgentError: WorkflowError | undefined
 
+  const stopForReview = (error: WorkflowError): void => {
+    needsAttention ??= error
+    local.abort()
+  }
+
   const runAgent = async (
     request: ScriptAgentRequest,
     runtimeObserver: ScriptAgentObserver
   ): Promise<Schema.Json> => {
-    const decision = await Effect.runPromise(
-      journal.agentDecision({
-        ...origin,
-        key: scriptAgentKey(request.logicalKey, request.specificationHash),
-        schema: request.schema
-      })
-    ).catch((cause: unknown) => {
-      throw new ToolExecutionError(errorMessage(cause, "The script's journal could not be read"), {
-        preview: "Agent unavailable",
-        retryable: true
-      })
-    })
     tally.started += 1
+    const checkAgent = journal.agentDecision({
+      ...origin,
+      key: scriptAgentKey(request.logicalKey, request.specificationHash),
+      schema: request.schema
+    })
+    const decision = await Effect.runPromise(checkAgent).catch((cause: unknown) => {
+      stopForReview({
+        ...refusedStepError("agent", WORKFLOW_EFFECT.unknown),
+        message: errorMessage(cause, "The script's journal could not be read")
+      })
+      throw cause
+    })
     if (decision.kind === AGENT_REUSE.reuse) {
       runtimeObserver.recordReuse(decision.toolCallId)
       tally.finished += 1
@@ -299,8 +304,7 @@ export const executeScriptAttempt = async (
     }
     if (decision.kind === AGENT_REUSE.refuse) {
       const error = refusedStepError("agent", decision.effect)
-      needsAttention ??= error
-      lastAgentError = error
+      stopForReview(error)
       throw new ToolExecutionError(error.message, { preview: "Needs review", retryable: false })
     }
     let effect: WorkflowEffectDisposition = "none"
@@ -313,18 +317,19 @@ export const executeScriptAttempt = async (
         : { includeDeliverables: runtimeObserver.includeDeliverables }),
       recordChildAttempt: async (event) => {
         lastEvent = event
+        if (event.status !== CHILD_ATTEMPT.queued) effect = WORKFLOW_EFFECT.unknown
         await runtimeObserver.recordChildAttempt(event)
-        if (
-          event.status === CHILD_ATTEMPT.queued ||
-          event.status === CHILD_ATTEMPT.running ||
-          !("child" in event)
-        )
+        if (event.status === CHILD_ATTEMPT.launchFailed) {
+          const after = await Effect.runPromise(checkAgent)
+          if (after.kind === AGENT_REUSE.launch) effect = WORKFLOW_EFFECT.none
           return
+        }
+        if (!("child" in event) || event.status === CHILD_ATTEMPT.running) return
         if (event.child.sessionId !== undefined) {
           void options.repls?.pool.release(event.child.sessionId)
         }
         const observed = await Effect.runPromise(journal.observeChild(event.child.runId))
-        if (isUnsafe(observed.effectDisposition)) effect = observed.effectDisposition
+        effect = observed.effectDisposition
         addSourceRefs(sources, observed.sourceRefs)
         if (isChildFailureEvent(event) && isUnsafe(effect)) {
           throw new AgentNeedsReviewError(event.error)
@@ -338,7 +343,11 @@ export const executeScriptAttempt = async (
     } catch (cause) {
       const failure = agentFailure(cause, request.signal, effect, lastEvent)
       lastAgentError = failure.error
-      if (failure.uncertain) needsAttention ??= failure.error
+      if (failure.uncertain) stopForReview(failure.error)
+      else if (lastEvent !== undefined && !request.signal.aborted)
+        throw new SettledAgentFailure(errorMessage(cause, "Script agent failed"), {
+          retryable: cause instanceof ToolExecutionError && cause.retryable === true
+        })
       throw cause
     }
   }
@@ -476,6 +485,7 @@ export const executeScriptAttempt = async (
               journal,
               origin,
               signal: local.signal,
+              waitDecisions: built.waitDecisions,
               ...(built.stateLedger === undefined
                 ? {}
                 : { savedWrites: built.stateLedger.pendingWrites }),

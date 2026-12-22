@@ -12,6 +12,7 @@ import {
   ScriptSessionKv,
   SCRIPT_SCRATCH_LIMITS,
   ScriptWaitResultSchema,
+  type ScriptDecisionWrite,
   type ScriptDurableOrigin,
   type ScriptEventFilter,
   type ScriptKvOp,
@@ -327,6 +328,19 @@ export const makeScriptDurability = ({
   const transact = <A, E>(effect: Effect.Effect<A, E, never>, message: string) =>
     writer.transact(effect).pipe(Effect.mapError(durabilityError(message)))
 
+  const recordDecision = (input: ScriptDecisionWrite) =>
+    sql`INSERT INTO script_decisions (
+          script_ref, session_id, origin_run_id, origin_tool_call_id, segment,
+          decision_key, value_json, created_at
+        )
+        VALUES (
+          ${input.ref}, ${input.sessionId}, ${input.origin.originRunId},
+          ${input.origin.originToolCallId}, ${input.segment},
+          ${input.key}, ${JSON.stringify(input.value)}, ${iso(input.now)}
+        )
+        ON CONFLICT(script_ref, session_id, origin_run_id, origin_tool_call_id, segment, decision_key)
+        DO NOTHING`.pipe(Effect.asVoid)
+
   const wait: ScriptDurability["Service"]["wait"] = (input) =>
     transact(
       Effect.gen(function* () {
@@ -340,6 +354,9 @@ export const makeScriptDurability = ({
           )
         const spec = input.spec
         const reach = JSON.stringify(input.reach)
+        if (input.origin !== undefined)
+          for (const [key, value] of input.decisions ?? [])
+            yield* recordDecision({ ...input, origin: input.origin, key, value })
         if (existing === undefined)
           yield* spec.kind === SCRIPT_WAIT_KIND.sleep
             ? sql`INSERT INTO script_waits (wait_id, script_ref, segment, wait_seq, kind,
@@ -639,20 +656,7 @@ export const makeScriptDurability = ({
         Effect.mapError(durabilityError("Could not read the script's recorded decisions"))
       ),
     recordDecision: (input) =>
-      transact(
-        sql`INSERT INTO script_decisions (
-            script_ref, session_id, origin_run_id, origin_tool_call_id, segment,
-            decision_key, value_json, created_at
-          )
-          VALUES (
-            ${input.ref}, ${input.sessionId}, ${input.origin.originRunId},
-            ${input.origin.originToolCallId}, ${input.segment},
-            ${input.key}, ${JSON.stringify(input.value)}, ${iso(input.now)}
-          )
-          ON CONFLICT(script_ref, session_id, origin_run_id, origin_tool_call_id, segment, decision_key)
-          DO NOTHING`.pipe(Effect.asVoid),
-        "Could not record the script's decision"
-      ),
+      transact(recordDecision(input), "Could not record the script's decision"),
     variables: (input) =>
       writer.reader<{ readonly variables_json: string }>`
         SELECT variables_json FROM script_variables

@@ -566,6 +566,7 @@ export const executeCodeMode = async (
         clock,
         reach: scriptEventReach(ctx.run),
         signal: script.signal,
+        waitDecisions: built.waitDecisions,
         ...(stateLedger === undefined ? {} : { savedWrites: stateLedger.pendingWrites }),
         beforeSuspend: async () => {
           requestDetach("wait")

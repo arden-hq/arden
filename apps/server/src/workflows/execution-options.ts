@@ -1,10 +1,12 @@
-import { Effect, type Schema } from "effect"
+import { ToolExecutionError } from "@arden-hq/loop"
+import { Effect, Schema } from "effect"
 import type { ScriptDurability } from "../persistence/scripts/durable.js"
 import type { ScriptOrigin } from "../persistence/scripts/journal.js"
 import type { SavedScriptDetail, SavedScriptStore } from "../persistence/scripts/saved-store.js"
 import { DEFAULT_MAX_AGENTS } from "../persistence/scripts/store.js"
 import { scriptAgentKey } from "../persistence/workflows/script-identity.js"
 import { currentMillis, type WallClock } from "../runtime/clock.js"
+import { occurrenceCounter } from "./identity.js"
 import type { RootRunBudget } from "./root-budget.js"
 import type {
   CodeModeCapabilities,
@@ -59,9 +61,18 @@ interface ScriptExecutionInput {
   readonly agent: ScriptOptions["agent"]
 }
 
+export class SettledAgentFailure extends ToolExecutionError {}
+
+const AgentFailure = Schema.Struct({
+  message: Schema.String,
+  retryable: Schema.Boolean,
+  spent: Schema.Natural
+})
+
 export interface BuiltScriptExecution {
   readonly options: ScriptOptions
   readonly stateLedger: RunStateLedger | undefined
+  readonly waitDecisions: Map<string, Schema.Json>
 }
 
 export const buildScriptExecution = async (
@@ -108,10 +119,14 @@ export const buildScriptExecution = async (
           )
         }
   const observations = new Map<string, number>()
+  const failures = new Map<string, typeof AgentFailure.Type>()
+  const waitDecisions = new Map<string, Schema.Json>()
   const decisions: ScriptDecision[] = []
   for (const decision of settled) {
     if (decision.key.startsWith("budget:") && typeof decision.value === "number")
       observations.set(decision.key, decision.value)
+    else if (decision.key.startsWith("failed-agent:"))
+      failures.set(decision.key, Schema.decodeUnknownSync(AgentFailure)(decision.value))
     else decisions.push(decision)
   }
   const decider = makeSubcallLedger({
@@ -148,19 +163,37 @@ export const buildScriptExecution = async (
     }
     const observed = observations.get(key)
     if (observed !== undefined) sharedLaunchBudget.observe(observed)
-    else if (rootBudget !== undefined) {
+    else {
       await refresh()
       await persistDecision?.({ key, value: sharedLaunchBudget.spent() })
     }
     return value
   }
-  const agent: ScriptOptions["agent"] = (request, observer) => {
+  const occurrenceOf = occurrenceCounter()
+  const agent: ScriptOptions["agent"] = async (request, observer) => {
     const key = `budget:${scriptAgentKey(request.logicalKey, request.specificationHash)}`
-    const active = singleflight.get(key)
-    if (active !== undefined) return active
-    const result = runAgent(key, request, observer)
-    singleflight.set(key, result)
-    return result
+    const call = `failed-agent:${occurrenceOf(key)}:${key}`
+    const saved = failures.get(call)
+    if (saved !== undefined) {
+      sharedLaunchBudget.observe(saved.spent)
+      throw new ToolExecutionError(saved.message, { retryable: saved.retryable })
+    }
+    let result = singleflight.get(key)
+    if (result === undefined) {
+      result = runAgent(key, request, observer)
+      singleflight.set(key, result)
+    }
+    try {
+      return await result
+    } catch (cause) {
+      if (cause instanceof SettledAgentFailure && durability !== undefined)
+        waitDecisions.set(call, {
+          message: cause.message,
+          retryable: cause.retryable === true,
+          spent: sharedLaunchBudget.spent()
+        })
+      throw cause
+    }
   }
 
   const savedStore = input.capabilities.allowSavedScripts ? input.savedScripts : undefined
@@ -249,5 +282,5 @@ export const buildScriptExecution = async (
         })
   }
 
-  return { options, stateLedger }
+  return { options, stateLedger, waitDecisions }
 }

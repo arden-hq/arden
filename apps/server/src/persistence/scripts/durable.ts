@@ -72,6 +72,13 @@ export interface ScriptCallOrigin {
   readonly origin: ScriptOrigin
 }
 
+export interface ScriptDecisionWrite extends ScriptCallOrigin {
+  readonly segment: number
+  readonly key: string
+  readonly value: Schema.Json
+  readonly now: number
+}
+
 export interface ScriptWakeSweep {
   readonly woken: ReadonlyArray<string>
   readonly nextWakeAt: number | undefined
@@ -136,6 +143,7 @@ export class ScriptDurability extends Context.Service<
         readonly segment: number
         readonly seq: number
         readonly spec: ScriptWaitSpec
+        readonly decisions?: ReadonlyMap<string, Schema.Json> | undefined
         readonly reach: ScriptEventReach
         readonly now: number
       }
@@ -164,15 +172,9 @@ export class ScriptDurability extends Context.Service<
       ReadonlyArray<{ readonly key: string; readonly value: Schema.Json }>,
       ScriptDurabilityError
     >
-    readonly recordDecision: (input: {
-      readonly ref: string
-      readonly sessionId: string
-      readonly origin: ScriptOrigin
-      readonly segment: number
-      readonly key: string
-      readonly value: Schema.Json
-      readonly now: number
-    }) => Effect.Effect<void, ScriptDurabilityError>
+    readonly recordDecision: (
+      input: ScriptDecisionWrite
+    ) => Effect.Effect<void, ScriptDurabilityError>
     readonly variables: (
       origin: ScriptCallOrigin
     ) => Effect.Effect<string | undefined, ScriptDurabilityError>
