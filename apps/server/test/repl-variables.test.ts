@@ -247,6 +247,28 @@ describe("REPL variables", () => {
     expect(await cell(pool, `return [seed, found, mine]`)).toEqual([1, 2, 7])
   })
 
+  it("reports unsupported fields without evaluating getters during a snapshot", async () => {
+    const pool = newPool({ maxLiveRepls: 1 })
+    await cell(
+      pool,
+      `
+      const getter = { get name() { reads++; return "unsafe" } }
+      const hidden = Object.defineProperty({}, "id", { value: 7 })
+      const phantom = new Proxy({}, { ownKeys: () => ["missing"] })
+      const symbol = {
+        rows: Object.defineProperty([], 0, { enumerable: true, get() { reads++; return 1 } }),
+        [Symbol()]: 1
+      }
+      let reads = 0
+    `
+    )
+    expect(await cell(pool, "return reads")).toBe(0)
+    await valueOf(run(await pool.acquire({ sessionId: "other", signal }), "return null"))
+    const lease = await pool.acquire({ sessionId: "s", signal })
+    expect([...lease.lost].sort()).toEqual(["getter", "hidden", "phantom", "symbol"])
+    expect(await valueOf(run(lease, "return reads"))).toBe(0)
+  })
+
   it("keeps a large variable current when only part of it changes", async () => {
     const pool = newPool()
     await cell(

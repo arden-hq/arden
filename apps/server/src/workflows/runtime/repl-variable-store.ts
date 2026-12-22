@@ -43,12 +43,6 @@ const VARIABLE_STORE_PROGRAM = `
   const topLevel = new Marked();
   defineProperty(root, "__ardenTopLevel", { value: (value, parent) => { topLevel.set(value, parent); return value; } });
   const refuse = () => { throw new TypeError("not saveable"); };
-  const dataOnly = (value) => {
-    const names = keys(value);
-    if (ownKeys(value).length !== names.length) refuse();
-    for (const name of names) if (!("value" in describe(value, name))) refuse();
-    return names;
-  };
   const OWNER = 2 ** 32;
   let seen = new SeenMap(), order = [], added = [], pending = false;
   const save = (name) => {
@@ -109,19 +103,27 @@ const VARIABLE_STORE_PROGRAM = `
       }
       if (proto === plain || proto === null) {
         const node = [proto === null ? 8 : 7];
-        for (const key of dataOnly(value)) node.push(key, put(value[key]));
+        const names = ownKeys(value);
+        for (let i = 0; i < names.length; i++) {
+          const key = names[i];
+          if (typeof key !== "string") refuse();
+          const field = describe(value, key);
+          if (!field?.enumerable || !("value" in field)) refuse();
+          node.push(key, field.value);
+        }
+        for (let i = 2; i < node.length; i += 2) node[i] = put(node[i]);
         return node;
       }
-      if (proto === Instant.prototype) return dataOnly(value).length ? refuse() : [9, getTime.call(value)];
+      if (proto === Instant.prototype) return ownKeys(value).length ? refuse() : [9, getTime.call(value)];
       if (proto === Pattern.prototype) return keys(value).length ? refuse() : [10, value.source, value.flags, value.lastIndex];
       if (proto === SeenMap.prototype) {
-        if (dataOnly(value).length) refuse();
+        if (ownKeys(value).length) refuse();
         const node = [11];
         SeenMap.prototype.forEach.call(value, (item, key) => { node.push(put(key), put(item)); });
         return node;
       }
       if (proto === SeenSet.prototype) {
-        if (dataOnly(value).length) refuse();
+        if (ownKeys(value).length) refuse();
         const node = [12];
         SeenSet.prototype.forEach.call(value, (item) => { node.push(put(item)); });
         return node;
