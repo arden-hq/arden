@@ -46,6 +46,8 @@ import { runCancellationRequested } from "./run-cause.js"
 import { scriptResultText } from "../workflows/script-identity.js"
 import { settleUnstartedToolWorkForTerminalInTransaction } from "./tool-receipts.js"
 import {
+  DEFAULT_MAX_AGENTS,
+  MAX_ROOT_SUBCALLS,
   type ScriptRecord,
   type ScriptSettlement,
   ScriptStore,
@@ -536,6 +538,35 @@ export const makeScriptStore = ({
   })
 
   return ScriptStore.of({
+    agentAllowance: Effect.fn("ScriptStore.agentAllowance")(
+      function* (runId, maxAgents) {
+        if (maxAgents === undefined) {
+          const [row] = yield* writer.reader<{ readonly remaining: number }>`
+            SELECT COALESCE(agent_limit, ${DEFAULT_MAX_AGENTS}) - launches AS remaining FROM script_run_budgets
+            WHERE root_run_id = ${runId}`
+          return row?.remaining ?? DEFAULT_MAX_AGENTS
+        }
+        const [row] = yield* writer.run(sql<{ readonly remaining: number }>`
+          INSERT INTO script_run_budgets(root_run_id, agent_limit) VALUES (${runId}, ${maxAgents})
+          ON CONFLICT(root_run_id) DO UPDATE
+          SET agent_limit = MAX(launches, COALESCE(agent_limit, 0), excluded.agent_limit)
+          RETURNING agent_limit - launches AS remaining`)
+        if (row === undefined)
+          return yield* storeError("storage", "Could not initialize the agent budget")
+        return row.remaining
+      },
+      Effect.mapError(storage("Could not read the remaining agent budget"))
+    ),
+    reserveSubcall: (runId) =>
+      writer
+        .run(sql`
+        INSERT INTO script_run_budgets(root_run_id, subcalls) VALUES (${runId}, 1)
+        ON CONFLICT(root_run_id) DO UPDATE SET subcalls = subcalls + 1
+        WHERE subcalls < ${MAX_ROOT_SUBCALLS} RETURNING root_run_id`)
+        .pipe(
+          Effect.map((rows) => rows.length > 0),
+          Effect.mapError(storage("Could not reserve a model call"))
+        ),
     get: (ref) => load(ref).pipe(Effect.mapError(storage("Could not read the script", ref))),
     running: () => runningWhere(false),
     runningOfFencedRuns: () => runningWhere(true),

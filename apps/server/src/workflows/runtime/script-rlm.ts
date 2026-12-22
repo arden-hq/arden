@@ -190,14 +190,19 @@ export const makeSubcallLedger = ({
           `Code Mode allows at most ${localLimit} llm/decide sub-calls in one script run. Reuse earlier answers or ask fewer questions.`
         )
       }
-      if (budget !== undefined) budget.reserveCall()
       calls += 1
       active += 1
       onSettled()
+      let admitted = false
       try {
         const release = await slots.acquire(signal)
         let value: Schema.Json
         try {
+          if (budget !== undefined) {
+            signal.throwIfAborted()
+            await budget.reserveCall()
+          }
+          admitted = true
           signal.throwIfAborted()
           value = await ask()
         } finally {
@@ -207,7 +212,8 @@ export const makeSubcallLedger = ({
         decisions.set(key, value)
         return value
       } catch (cause) {
-        failed += 1
+        if (admitted) failed += 1
+        else calls -= 1
         throw cause
       } finally {
         active -= 1

@@ -5,6 +5,7 @@ import { errorMessage } from "@arden-hq/std/errors"
 import { after, type Timer } from "@arden-hq/std/timer"
 import { Schema } from "effect"
 import { CODE_MODE_TOOL, NESTED_CALL_MARKERS } from "../../persistence/tools/tool-roles.js"
+import { DEFAULT_MAX_AGENTS } from "../../persistence/scripts/store.js"
 import type { ScriptStateOp } from "../../persistence/scripts/saved-store.js"
 import { scriptAgentKey } from "../../persistence/workflows/script-identity.js"
 import { currentMillis } from "../../runtime/clock.js"
@@ -90,7 +91,6 @@ import {
   type ScriptDurableHost
 } from "./script-durable.js"
 
-export const DEFAULT_MAX_AGENTS = 100
 const MAX_TOOL_CALLS = 1_000
 const MAX_CONTROL_CALLS = 20_000
 const MAX_TOOL_CONCURRENCY = 4

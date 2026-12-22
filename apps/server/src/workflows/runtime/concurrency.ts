@@ -32,7 +32,10 @@ export interface AbortableSemaphore {
   readonly acquire: (signal: AbortSignal) => Promise<() => void>
 }
 
-export const makeAbortableSemaphore = (permits: number): AbortableSemaphore => {
+export const makeAbortableSemaphore = (
+  permits: number,
+  onIdle?: () => void
+): AbortableSemaphore => {
   if (!Number.isInteger(permits) || permits < 1) {
     throw new RangeError(`Semaphore permits must be a positive integer, got ${permits}`)
   }
@@ -75,6 +78,7 @@ export const makeAbortableSemaphore = (permits: number): AbortableSemaphore => {
       return
     }
     available += 1
+    if (available === permits) onIdle?.()
   }
 
   const makeReleaser = (): (() => void) => {

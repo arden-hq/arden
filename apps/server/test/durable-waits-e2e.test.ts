@@ -121,6 +121,22 @@ const scriptedProvider = (
       .map(messageText)
     const cancellable = words === "Cancel wait test"
     const message = (() => {
+      if (task?.includes("Check child allowance") && !answered("allowance"))
+        return toolCall("allowance", CODE_MODE_TOOL, {
+          max_agents: 500,
+          code: 'return "allowance=" + budget.remaining() + "/" + budget.total'
+        })
+      if (words === "Limit launches") {
+        if (!answered("limit"))
+          return toolCall("limit", CODE_MODE_TOOL, { max_agents: 1, code: "return budget.total" })
+        if (!answered("spend"))
+          return toolCall("spend", "spawn_agent", {
+            mode: "research",
+            task: "Check child allowance"
+          })
+        if (!answered("excess"))
+          return toolCall("excess", "spawn_agent", { mode: "research", task: "Report progress" })
+      }
       if (task?.includes("Broken leaf")) {
         if (!answered("nested"))
           return toolCall("nested", CODE_MODE_TOOL, {
@@ -285,6 +301,28 @@ const workflow = (db: DatabaseSync, callId: string) =>
     FROM code_mode_scripts AS script WHERE script.origin_tool_call_id = ?
   `)
     .get(callId)
+
+it(
+  "charges direct spawns against the root limit and prevents children raising it",
+  { timeout: 30_000 },
+  async () => {
+    await withRuntime(async ({ open, requests, db }) => {
+      const { runId } = await startTurn(await open(false), "Limit launches")
+      const result = (id: string) =>
+        requests
+          .flatMap((request) => request.messages)
+          .filter((message) => message.role === ROLE.tool && message.tool_call_id === id)
+          .map(messageText)
+          .join("")
+      await expect.poll(() => result("allowance"), { timeout: 12_000 }).toContain("allowance=")
+      await expect.poll(() => result("excess"), { timeout: 12_000 }).toContain("launch budget")
+      using sql = db()
+      expect(
+        sql.prepare("SELECT COUNT(*) AS n FROM sessions WHERE parent_run_id = ?").get(runId)
+      ).toEqual({ n: 1 })
+    })
+  }
+)
 
 it.each([
   ["parent", "Combine children", "nested"],

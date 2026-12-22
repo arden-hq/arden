@@ -2,6 +2,7 @@ import { Effect, type Schema } from "effect"
 import type { ScriptDurability } from "../persistence/scripts/durable.js"
 import type { ScriptJournal, ScriptOrigin } from "../persistence/scripts/journal.js"
 import type { SavedScriptDetail, SavedScriptStore } from "../persistence/scripts/saved-store.js"
+import { DEFAULT_MAX_AGENTS } from "../persistence/scripts/store.js"
 import { currentMillis, type WallClock } from "../runtime/clock.js"
 import type { RootRunBudget } from "./root-budget.js"
 import {
@@ -30,7 +31,7 @@ export interface CommonScriptExecutionInput {
   readonly args: Readonly<Record<string, Schema.Json>>
   readonly parentToolCallId: string
   readonly signal: AbortSignal
-  readonly maxAgents: number
+  readonly maxAgents: number | undefined
   readonly executionProfileHash: string
   readonly startedAtMs?: number | undefined
   readonly sessionId?: string | undefined
@@ -83,21 +84,10 @@ export const buildScriptExecution = async (
   const topOwnerLabel =
     input.loadedSaved === undefined ? undefined : `script "${input.loadedSaved.slug}"`
 
-  const localLaunchBudget = createSharedLaunchBudget(input.maxAgents)
   const rootBudget = input.rootBudget
-  const sharedLaunchBudget =
-    rootBudget === undefined
-      ? localLaunchBudget
-      : {
-          reserve: () => {
-            if (localLaunchBudget.spent() >= input.maxAgents) {
-              return localLaunchBudget.reserve()
-            }
-            rootBudget.launches.reserve()
-            return localLaunchBudget.reserve()
-          },
-          spent: () => localLaunchBudget.spent()
-        }
+  const maxAgents = input.maxAgents ?? DEFAULT_MAX_AGENTS
+  if (input.maxAgents !== undefined) await rootBudget?.remaining(input.maxAgents)
+  const sharedLaunchBudget = createSharedLaunchBudget(maxAgents)
 
   const durability = input.capabilities.allowDurableWait ? input.durability : undefined
   const decisionDurability = input.capabilities.allowDecisionPersistence
@@ -164,7 +154,7 @@ export const buildScriptExecution = async (
     args: input.args,
     parentToolCallId: input.parentToolCallId,
     signal: input.signal,
-    maxAgents: input.maxAgents,
+    maxAgents,
     sharedLaunchBudget,
     executionProfileHash: input.executionProfileHash,
     ...(input.startedAtMs === undefined ? {} : { startedAtMs: input.startedAtMs }),
@@ -202,7 +192,7 @@ export const buildScriptExecution = async (
             spaceScope: input.spaceScope,
             stateLedger,
             sharedLaunchBudget,
-            maxAgents: input.maxAgents,
+            maxAgents,
             executionProfileHash: input.executionProfileHash,
             ...(input.startedAtMs === undefined ? {} : { startedAtMs: input.startedAtMs }),
             ...(input.changesState === undefined ? {} : { changesState: input.changesState }),

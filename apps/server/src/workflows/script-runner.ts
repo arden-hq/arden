@@ -31,7 +31,7 @@ import {
   type ScriptOutcome,
   type ScriptProgress
 } from "./runtime/script-outcome.js"
-import { createRootRunBudgetStore, rootRunIdOf, type RootRunBudgetStore } from "./root-budget.js"
+import { createRootRunBudgetStore, type RootRunBudgetStore } from "./root-budget.js"
 import {
   createCodeModeReplPool,
   replIdleTtlMs,
@@ -242,7 +242,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
   const scheduler = yield* DeliveryScheduler
   const fibers = yield* FiberSet.make<void, never>()
   const live = new Map<string, LiveScript>()
-  const budgets = createRootRunBudgetStore()
+  const budgets = createRootRunBudgetStore(store)
   const repls = createCodeModeReplPool()
   yield* Effect.addFinalizer(() => Effect.promise(() => repls.disposeAll()))
   const sessionScratch = createSessionScratchStore({
@@ -437,8 +437,6 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
             signal
           }).catch(() => null)
         : null
-    const rootRunId = rootRunIdOf(binding.run)
-    const isRootRun = binding.run.runId === rootRunId
     return executeScriptAttempt({
       origin: origin(record),
       attempt: record.attempt,
@@ -451,12 +449,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
       sessionId: record.originSessionId,
       scratch: sessionScratch,
       repls: { pool: repls, idleTtlMs: replIdleTtlMs(binding.run.authority.delegation.depth) },
-      rootBudget: budgets.forRoot(
-        rootRunId,
-        isRootRun && definition?.maxAgents !== undefined
-          ? { maxAgents: definition.maxAgents }
-          : undefined
-      ),
+      rootBudget: budgets.forRun(binding.run),
       durable:
         durability === undefined
           ? undefined

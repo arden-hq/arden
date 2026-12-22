@@ -10,6 +10,7 @@ import type { StructuredCompletion } from "../src/models/structured-completion.j
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { ManagedOutputLifecycleStore } from "../src/persistence/managed-output/lifecycle-store.js"
 import { RunQueries } from "../src/persistence/runs/queries.js"
+import { ScriptStore } from "../src/persistence/scripts/store.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { ToolExecutionStore } from "../src/persistence/tools/store.js"
 import { CODE_MODE_TOOL, SPAWN_AGENT_TOOL } from "../src/persistence/tools/tool-roles.js"
@@ -107,6 +108,7 @@ const scenario = (filename: string, launch: ToolHost["launch"]) =>
     }
     return {
       begin,
+      rootRunId: run.runId,
       controller,
       first,
       hostFor,
@@ -211,6 +213,24 @@ it("removes staged refs when the child database transaction is rejected", async 
   )
 })
 
+it("charges one launch when the same child is requested twice", async () => {
+  await withTempDatabaseFile((file) =>
+    runTestDatabase(
+      file,
+      Effect.gen(function* () {
+        const check = yield* scenario(file, () => Effect.void)
+        const scripts = yield* ScriptStore
+        yield* scripts.agentAllowance(check.rootRunId, 1)
+        yield* check.begin
+        const spawn = Effect.promise(() => check.tools.spawnAgent(check.request))
+        const first = yield* spawn
+        expect((yield* spawn).data?.["child_agent"]).toEqual(first.data?.["child_agent"])
+        expect(yield* scripts.agentAllowance(check.rootRunId)).toBe(0)
+      })
+    )
+  )
+})
+
 it.each(["declined", "defect"] as const)("revokes the batch when launch is %s", async (failure) => {
   await withTempDatabaseFile((filename) =>
     runTestDatabase(
@@ -225,10 +245,13 @@ it.each(["declined", "defect"] as const)("revokes the batch when launch is %s", 
             else throw new Error("Launcher failed")
           })
         )
+        const scripts = yield* ScriptStore
+        yield* scripts.agentAllowance(check.rootRunId, 1)
         yield* check.begin
         const result = yield* Effect.promise(() => check.tools.spawnAgent(check.request))
         const child = chatDecoders.childAgentMetadata(result.data?.["child_agent"])
         expect(launches).toBe(1)
+        expect(yield* scripts.agentAllowance(check.rootRunId)).toBe(0)
         expect(yield* Effect.promise(() => check.outputs.ownerDigests(child.session_id))).toEqual(
           []
         )

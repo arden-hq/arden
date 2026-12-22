@@ -39,6 +39,7 @@ import {
   SCRIPT_VARIABLES_SESSION_INDEX_SQL,
   SCRIPT_VARIABLES_TABLE_SQL
 } from "../../migrations/0250_script_variables.js"
+import { SCRIPT_RUN_BUDGETS_TABLE_SQL } from "../../migrations/0251_script_run_budgets.js"
 
 const codeModeScriptsTableSql = `CREATE TABLE code_mode_scripts (
       script_ref TEXT PRIMARY KEY CHECK(length(script_ref) BETWEEN 1 AND 512),
@@ -79,6 +80,7 @@ export const scriptSchemaSection = {
     "script_clock_reads",
     "script_context_ops",
     "script_decisions",
+    "script_run_budgets",
     "script_variables",
     "script_waits",
     "script_events",
@@ -123,6 +125,7 @@ export const scriptSchemaSection = {
     SCRIPT_WAITS_EVENT_ACCESS_COLUMN_SQL,
     SCRIPT_CONTEXT_OPS_TABLE_SQL,
     SCRIPT_DECISIONS_TABLE_SQL,
+    SCRIPT_RUN_BUDGETS_TABLE_SQL,
     SCRIPT_SESSION_KV_TABLE_SQL,
     SCRIPT_VARIABLES_TABLE_SQL,
     SCRIPT_VARIABLES_SESSION_INDEX_SQL

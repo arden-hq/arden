@@ -75,6 +75,7 @@ import { scriptAccessAndSteps } from "./0247_script_access_and_steps.js"
 import { terminalIdSequence } from "./0248_terminal_id_sequence.js"
 import { scriptDecisions } from "./0249_script_decisions.js"
 import { scriptVariables } from "./0250_script_variables.js"
+import { scriptRunBudgets } from "./0251_script_run_budgets.js"
 import { permissionRuleOrigins } from "./0235_permission_rule_origins.js"
 
 export const FOREIGN_KEY_CHECK = {
@@ -174,7 +175,8 @@ export const migrations: ReadonlyArray<Migration> = [
   scriptAccessAndSteps,
   terminalIdSequence,
   scriptDecisions,
-  scriptVariables
+  scriptVariables,
+  scriptRunBudgets
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

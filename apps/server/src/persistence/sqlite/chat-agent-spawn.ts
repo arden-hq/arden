@@ -14,6 +14,7 @@ import { journalHeadSequenceSql } from "@arden-hq/journal/effect"
 import { sha256Hex } from "@arden-hq/std/hash"
 
 import type { ChatRules } from "../chat/rules.js"
+import { DEFAULT_MAX_AGENTS } from "../scripts/store.js"
 import type { IntelligenceSettingsStore } from "../settings/store.js"
 import type { RunContext } from "../runs/stored-context.js"
 import {
@@ -100,7 +101,7 @@ interface ExistingChildRow extends Omit<RunRow, "client_id" | "approval_mode"> {
 }
 
 const spawnError = (
-  reason: "invalid_parent" | "max_depth" | "working_directory",
+  reason: ChatAgentSpawnError["reason"],
   message: string,
   input?: Pick<ChatWriteSpawnAgentInput["parent"], "runId" | "toolCallId">,
   cause?: unknown
@@ -657,6 +658,18 @@ export const makeAgentSpawner = ({
             childMessage,
             invalidRun("Agent task cannot be encoded")
           )
+
+          const [admitted] = yield* sql`
+            INSERT INTO script_run_budgets(root_run_id, launches)
+            VALUES (${childAuthority.delegation.chain[0] ?? parent.run_id}, 1)
+            ON CONFLICT(root_run_id) DO UPDATE SET launches = launches + 1
+            WHERE launches < COALESCE(agent_limit, ${DEFAULT_MAX_AGENTS}) RETURNING root_run_id`
+          if (admitted === undefined)
+            return yield* spawnError(
+              "launch_budget",
+              "The run tree has used its child-agent launch budget",
+              valid.parent
+            )
 
           const { projection, committed, settled } = yield* insertSession({
             sql,

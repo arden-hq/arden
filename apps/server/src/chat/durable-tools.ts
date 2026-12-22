@@ -231,6 +231,8 @@ const spawnInput = (
 
 const spawnErrorPreview = (reason: ChatAgentSpawnError["reason"]): string => {
   switch (reason) {
+    case CHAT_AGENT_SPAWN_REASON.launchBudget:
+      return "Agent launch limit reached"
     case CHAT_AGENT_SPAWN_REASON.maxDepth:
       return "Agent depth limit reached"
     case CHAT_AGENT_SPAWN_REASON.invalidParent:

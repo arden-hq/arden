@@ -24,7 +24,6 @@ import { ScriptDurability } from "../persistence/scripts/durable.js"
 import { makeDurableHost, scriptEventReach } from "../workflows/durable-host.js"
 import { buildScriptExecution, codeModeCapabilitiesFor } from "../workflows/execution-options.js"
 import { scriptReference } from "../workflows/identity.js"
-import { rootRunIdOf } from "../workflows/root-budget.js"
 import {
   replIdleTtlMs,
   type CodeModeReplLease,
@@ -50,7 +49,7 @@ import {
   type ScriptOutcome,
   type ScriptProgress
 } from "../workflows/runtime/script-outcome.js"
-import { DEFAULT_MAX_AGENTS, executeScript } from "../workflows/runtime/script-runtime.js"
+import { executeScript } from "../workflows/runtime/script-runtime.js"
 import { type SessionScratchStore } from "../workflows/runtime/session-scratch.js"
 import {
   flushStateLedgerOnOutcome,
@@ -486,7 +485,6 @@ export const executeCodeMode = async (
     }
 
   const topSavedStore = services.savedScripts
-  const maxAgents = input.max_agents ?? DEFAULT_MAX_AGENTS
   const agentCaller = makeAgentCaller()
   const journalDefinition =
     services.journal === undefined
@@ -507,16 +505,7 @@ export const executeCodeMode = async (
   const durability = services.durability
   const clock = services.clock ?? systemClock
   const canUseDurable = capabilities.allowDurableWait && durability !== undefined
-  const rootRunId = rootRunIdOf(ctx.run)
-  const isRootRun = ctx.run.runId === rootRunId
-  const rootBudget =
-    typeof services.runner.budgets?.forRoot === "function"
-      ? services.runner.budgets.forRoot(
-          rootRunId,
-          isRootRun && input.max_agents !== undefined ? { maxAgents } : undefined
-        )
-      : undefined
-  const leaveBudget = rootBudget?.enter()
+  const rootBudget = services.runner.budgets?.forRun?.(ctx.run)
   let built: Awaited<ReturnType<typeof buildScriptExecution>>
   try {
     built = await buildScriptExecution({
@@ -525,7 +514,7 @@ export const executeCodeMode = async (
       args: input.args ?? {},
       parentToolCallId: ctx.toolCallId,
       signal: script.signal,
-      maxAgents,
+      maxAgents: input.max_agents,
       executionProfileHash: ctx.run.scriptHost.executionProfile.hash,
       startedAtMs,
       sessionId: ctx.run.sessionId,
@@ -559,7 +548,6 @@ export const executeCodeMode = async (
       agent: agentCaller
     })
   } catch (cause) {
-    leaveBudget?.()
     ctx.signal.removeEventListener("abort", stopWithTurn)
     throw cause
   }
@@ -611,7 +599,6 @@ export const executeCodeMode = async (
         idleTtlMs: replIdleTtlMs(ctx.run.authority.delegation.depth)
       })
     } catch (cause) {
-      leaveBudget?.()
       ctx.signal.removeEventListener("abort", stopWithTurn)
       throw cause
     }
@@ -622,22 +609,18 @@ export const executeCodeMode = async (
     ...(replLease === undefined ? {} : { repl: replLease })
   })
 
-  const outcome = rawOutcome
-    .then(async (settled) => {
-      const flushed =
-        stateLedger === undefined ? settled : await flushStateLedgerOnOutcome(settled, stateLedger)
-      const withImages: ScriptOutcome =
-        flushed.status === SCRIPT_OUTCOME_STATUS.completed && scriptImages.length > 0
-          ? { ...flushed, images: [...scriptImages] }
-          : flushed
-      if (loadedTopScript !== undefined && topSavedStore !== undefined) {
-        await recordSavedScriptOutcome(topSavedStore, loadedTopScript.slug, withImages)
-      }
-      return withImages
-    })
-    .finally(() => {
-      leaveBudget?.()
-    })
+  const outcome = rawOutcome.then(async (settled) => {
+    const flushed =
+      stateLedger === undefined ? settled : await flushStateLedgerOnOutcome(settled, stateLedger)
+    const withImages: ScriptOutcome =
+      flushed.status === SCRIPT_OUTCOME_STATUS.completed && scriptImages.length > 0
+        ? { ...flushed, images: [...scriptImages] }
+        : flushed
+    if (loadedTopScript !== undefined && topSavedStore !== undefined) {
+      await recordSavedScriptOutcome(topSavedStore, loadedTopScript.slug, withImages)
+    }
+    return withImages
+  })
 
   if (options.lifecycle === "caller" || tabOnly) {
     try {

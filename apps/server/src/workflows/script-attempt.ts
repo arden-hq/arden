@@ -38,7 +38,7 @@ import {
   type ScriptHost
 } from "./runtime/contract.js"
 import { AGENT_REUSE, NESTED_RETRY } from "../persistence/sqlite/script-store.js"
-import { DEFAULT_MAX_AGENTS, executeScript, type ScriptOptions } from "./runtime/script-runtime.js"
+import { executeScript, type ScriptOptions } from "./runtime/script-runtime.js"
 import { buildScriptExecution, codeModeCapabilitiesFor } from "./execution-options.js"
 import type { RootRunBudget } from "./root-budget.js"
 import type { CodeModeReplPool } from "./runtime/code-mode-repl.js"
@@ -416,7 +416,6 @@ export const executeScriptAttempt = async (
     options.onProgress(sortedProgress(progress))
   let outcome: ScriptOutcome
   let loadedSaved: SavedScriptDetail | undefined
-  const leaveBudget = options.rootBudget?.enter()
   try {
     if (options.adopted !== undefined) {
       outcome = await options.adopted.adopt({ agent, signal: local.signal, onProgress })
@@ -435,7 +434,6 @@ export const executeScriptAttempt = async (
         loadedSaved = await loadSavedScriptDetail(savedStore, refToLoad, local.signal, spaceScope)
       }
       const scriptRef = scriptReference(origin)
-      const maxAgents = options.definition?.maxAgents ?? DEFAULT_MAX_AGENTS
       const durableRecord =
         options.durable === undefined ||
         options.sessionId === undefined ||
@@ -455,7 +453,7 @@ export const executeScriptAttempt = async (
         args: segment?.input ?? options.definition?.args ?? {},
         parentToolCallId: origin.originToolCallId,
         signal: local.signal,
-        maxAgents,
+        maxAgents: options.definition?.maxAgents,
         executionProfileHash: options.profileHash,
         ...(options.definition?.startedAtMs === undefined
           ? {}
@@ -553,7 +551,6 @@ export const executeScriptAttempt = async (
       agents: []
     }
   } finally {
-    leaveBudget?.()
     options.signal.removeEventListener("abort", stop)
     local.abort()
   }

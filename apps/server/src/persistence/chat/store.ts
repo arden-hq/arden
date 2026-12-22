@@ -201,6 +201,7 @@ export interface ChatWriteSpawnAgentResult {
 
 export const CHAT_AGENT_SPAWN_REASON = {
   invalidParent: "invalid_parent",
+  launchBudget: "launch_budget",
   maxDepth: "max_depth",
   workingDirectory: "working_directory"
 } as const

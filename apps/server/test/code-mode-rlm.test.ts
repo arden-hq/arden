@@ -15,6 +15,10 @@ import type { ScriptAgentRequest, ScriptRlmHost } from "../src/workflows/runtime
 import { executeScript } from "../src/workflows/runtime/script-runtime.js"
 import { makeSubcallLedger } from "../src/workflows/runtime/script-rlm.js"
 import { partialService, serverRunContext, unusedScriptContext } from "./kit.js"
+import { MAX_ROOT_SUBCALLS, ScriptStore } from "../src/persistence/scripts/store.js"
+import { SessionStore } from "../src/persistence/sessions/store.js"
+import { startChat } from "./fixtures/job-runs.js"
+import { runTestDatabase, withTempDatabaseFile } from "./fixtures/temp-database.js"
 
 const withOutputs = async (
   test: (outputs: ReturnType<typeof makeManagedOutputWriter>) => Promise<void>
@@ -48,6 +52,17 @@ const runScript = async (
   })
   if (outcome.status !== "completed") throw new Error(outcome.error.message)
   return outcome
+}
+
+const limitedLedger = (calls: number, concurrency: number) => {
+  const { decider } = createRootRunBudgetStore(
+    {
+      reserveSubcall: () => Effect.sync(() => calls-- > 0),
+      agentAllowance: () => Effect.succeed(0)
+    },
+    concurrency
+  ).forRun(serverRunContext())
+  return makeSubcallLedger({ budget: decider })
 }
 
 const unusedStructured = partialService<StructuredCompletion["Service"]>("StructuredCompletion", {})
@@ -332,10 +347,6 @@ describe("Code Mode RLM primitives", () => {
         badAnswer: true
       })
 
-      const shared = createRootRunBudgetStore({
-        maxDeciderCalls: 4,
-        maxDeciderConcurrency: 2
-      }).forRoot("root")
       peak = 0
       const batched = await runScript(
         `
@@ -349,7 +360,7 @@ describe("Code Mode RLM primitives", () => {
       `,
         {
           host,
-          decider: makeSubcallLedger({ budget: shared.decider, maxCalls: 10, maxConcurrency: 10 })
+          decider: limitedLedger(4, 2)
         }
       )
       expect(peak).toBe(2)
@@ -545,48 +556,66 @@ describe("Code Mode RLM primitives", () => {
         { status: "failed", error: { message: "boom getter" } },
         { status: "failed", error: { message: "script threw an unprintable error" } }
       ])
+    })
+  })
 
-      const budgets = createRootRunBudgetStore()
-      const smallRoot = budgets.forRoot("root-small", { maxAgents: 5 })
-      const childView = budgets.forRoot("root-small")
-      expect(childView).toBe(smallRoot)
-      for (let i = 0; i < 5; i += 1) childView.launches.reserve()
-      expect(() => childView.launches.reserve()).toThrow(/5 launches/)
-
-      const firstRoot = budgets.forRoot("root-big")
-      const raised = budgets.forRoot("root-big", { maxAgents: 120 })
-      expect(raised).toBe(firstRoot)
-      for (let i = 0; i < 120; i += 1) raised.launches.reserve()
-      expect(() => raised.launches.reserve()).toThrow(/120 launches/)
-
-      const delegatedBudgets = createRootRunBudgetStore()
-      const rootCap = delegatedBudgets.forRoot("root-run", { maxAgents: 2 })
-      const childRun = serverRunContext({
-        runId: "child-run",
-        authority: {
-          ...serverRunContext().authority,
-          delegation: {
-            parentRunId: "root-run",
-            chain: ["root-run", "child-run"]
-          }
-        }
-      })
-      const { executeCodeMode } = await import("../src/tools/code-mode.js")
-      const childRes = await executeCodeMode(
-        { code: "return budget.total", max_agents: 500 },
-        { run: childRun, toolCallId: "child-cm", signal: new AbortController().signal },
-        {
-          sessions: partialService("SessionQueries", {
-            loadHistoryHeader: () => Effect.succeed(null)
-          }),
-          store: partialService("ScriptStore", {}),
-          runner: partialService("ScriptRunner", { budgets: delegatedBudgets })
-        }
+  it("keeps a model call available when a queued question is cancelled", async () => {
+    const ledger = limitedLedger(2, 1)
+    const held = Promise.withResolvers<string>()
+    const signal = new AbortController().signal
+    const cancel = new AbortController()
+    const first = ledger.run(
+      "held",
+      () => held.promise,
+      signal,
+      () => {}
+    )
+    const queued = ledger.run(
+      "queued",
+      async () => "unused",
+      cancel.signal,
+      () => {}
+    )
+    cancel.abort()
+    await expect(queued).rejects.toMatchObject({ name: "AbortError" })
+    held.resolve("done")
+    await first
+    await expect(
+      ledger.run(
+        "next",
+        async () => "ok",
+        signal,
+        () => {}
       )
-      expect(childRes.data["value"]).toBe(500)
-      rootCap.launches.reserve()
-      rootCap.launches.reserve()
-      expect(() => rootCap.launches.reserve()).toThrow(/2 launches/)
+    ).resolves.toBe("ok")
+  })
+
+  it("caps concurrent model calls and remembers both limits after restart", async () => {
+    await withTempDatabaseFile(async (file) => {
+      const id = await runTestDatabase(
+        file,
+        Effect.gen(function* () {
+          const store = yield* ScriptStore
+          const chat = yield* (yield* SessionStore).create({ name: "Budget" })
+          const { runId } = yield* startChat(chat.sessionId, "root")
+          const admissions = yield* Effect.all(
+            Array.from({ length: MAX_ROOT_SUBCALLS + 1 }, () => store.reserveSubcall(runId)),
+            { concurrency: 12 }
+          )
+          expect(admissions.filter(Boolean)).toHaveLength(MAX_ROOT_SUBCALLS)
+          expect(yield* store.agentAllowance(runId, 2)).toBe(2)
+          return runId
+        })
+      )
+      await runTestDatabase(
+        file,
+        Effect.gen(function* () {
+          const store = yield* ScriptStore
+          expect(yield* store.reserveSubcall(id)).toBe(false)
+          expect(yield* store.agentAllowance(id)).toBe(2)
+          expect(yield* store.agentAllowance(id, 3)).toBe(3)
+        })
+      )
     })
   })
 })

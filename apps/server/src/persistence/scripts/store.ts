@@ -6,6 +6,9 @@ import type {
 } from "@arden-hq/protocol/workflows"
 import { Context, Schema, type Effect } from "effect"
 
+export const DEFAULT_MAX_AGENTS = 100
+export const MAX_ROOT_SUBCALLS = 256
+
 type ScriptStatus = "running" | SettledWorkflowStatus
 
 type SettledScriptStatus = SettledWorkflowStatus
@@ -55,6 +58,11 @@ export class ScriptStoreError extends Schema.TaggedError<ScriptStoreError>()("Sc
 export class ScriptStore extends Context.Service<
   ScriptStore,
   {
+    readonly agentAllowance: (
+      rootRunId: string,
+      maxAgents?: number
+    ) => Effect.Effect<number, ScriptStoreError>
+    readonly reserveSubcall: (rootRunId: string) => Effect.Effect<boolean, ScriptStoreError>
     readonly create: (input: {
       readonly ref: string
       readonly originSessionRef: string
