@@ -227,9 +227,12 @@ const scriptedProvider = (
         const collected = replies.some((text) => text.includes("LEAF_42"))
         return { ...finish, content: collected ? "CHILD_42" : "Still working" }
       }
-      if (words === "Combine children" && !answered("combine"))
+      if ((words === "Combine children" || words === "Combine after timer") && !answered("combine"))
         return toolCall("combine", CODE_MODE_TOOL, {
-          code: 'return (await agent("Collect the leaf", {mode: "work"})) === "CHILD_42" ? 42 : -1'
+          code: `
+            ${words === "Combine after timer" ? "await sleepUntil(await now())" : ""}
+            return (await agent("Collect the leaf", {mode: "work"})) === "CHILD_42" ? 42 : -1
+          `
         })
       if (task?.includes("Child wait test") && !answered("child-script"))
         return toolCall("child-script", CODE_MODE_TOOL, { code: childScript })
@@ -521,29 +524,33 @@ it.each([
   }
 )
 
-it("aggregates the final nested answer once after a restart", { timeout: 45_000 }, async () => {
-  await withRuntime(async ({ open, db, setClock, stop }) => {
-    const { sessionId } = await startTurn(await open(), "Combine children")
-    using sql = db()
-    await expect
-      .poll(() => workflow(sql, "nested"), { timeout: 12_000 })
-      .toMatchObject({ waits: 1, origin_status: "completed" })
-    await stop()
-    expect(workflow(sql, "combine")?.["delivery"]).toBeNull()
-    await setClock(wakeTime)
-    await open()
-    await expect
-      .poll(() => workflow(sql, "combine"), { timeout: 15_000 })
-      .toMatchObject({ delivery: "delivered", body: "42" })
-    expect(
-      sql
-        .prepare(
-          "SELECT COUNT(*) AS n FROM automation_deliveries WHERE json_extract(payload, '$.sessionId') = ?"
-        )
-        .get(sessionId)
-    ).toEqual({ n: 1 })
-  })
-})
+it.each(["Combine children", "Combine after timer"])(
+  "aggregates the final nested answer once after a restart – %s",
+  { timeout: 45_000 },
+  async (task) => {
+    await withRuntime(async ({ open, db, setClock, stop }) => {
+      const { sessionId } = await startTurn(await open(), task)
+      using sql = db()
+      await expect
+        .poll(() => workflow(sql, "nested"), { timeout: 12_000 })
+        .toMatchObject({ waits: 1, origin_status: "completed" })
+      await stop()
+      expect(workflow(sql, "combine")?.["delivery"]).toBeNull()
+      await setClock(wakeTime)
+      await open()
+      await expect
+        .poll(() => workflow(sql, "combine"), { timeout: 15_000 })
+        .toMatchObject({ delivery: "delivered", body: "42" })
+      expect(
+        sql
+          .prepare(
+            "SELECT COUNT(*) AS n FROM automation_deliveries WHERE json_extract(payload, '$.sessionId') = ?"
+          )
+          .get(sessionId)
+      ).toEqual({ n: 1 })
+    })
+  }
+)
 
 it(
   "detaches an inline timer and delivers the result through the running scheduler",
@@ -560,6 +567,39 @@ it(
         .poll(() => workflow(sql, "live"), { timeout: 12_000 })
         .toMatchObject({ status: "succeeded", attempt: 2, waits: 0, delivery: "delivered" })
       expect(workflow(sql, "live")?.["body"]).toContain('"kind": "woke"')
+    })
+  }
+)
+
+it.each(["unknown", "applied"])(
+  "checks an earlier %s effect before allowing a write on wake",
+  { timeout: 45_000 },
+  async (effect) => {
+    await withRuntime(async ({ open, db, stop, setClock }) => {
+      const { runId } = await startTurn(await open(), "Permission wait test")
+      using sql = db()
+      const result = () => workflow(sql, "permission-script")
+      await expect
+        .poll(result, { timeout: 12_000 })
+        .toMatchObject({ waits: 1, origin_status: "completed" })
+      await stop()
+      sql
+        .prepare(
+          `INSERT INTO tool_calls (run_id, session_id, tool_call_id, tool_name, arguments_json,
+           changes_state, status, result_json, started_at, ended_at, effect, parent_tool_call_id, nesting)
+         SELECT run_id, session_id, 'prior', 'send', '{}', 1, 'completed',
+           json_set('{"is_error":true}', '$.host.mutation_receipt.outcome', ?),
+           started_at, ended_at, 'external', tool_call_id, 'code'
+         FROM tool_calls WHERE run_id = ? AND tool_name = 'code_mode'`
+        )
+        .run(effect, runId)
+      await setClock(wakeTime)
+      await open()
+      await expect.poll(result, { timeout: 12_000 }).toMatchObject({ delivery: "delivered" })
+      expect(
+        sql.prepare("SELECT 1 FROM sessions WHERE name = 'Revoked workflow write'").get()
+      ).toBeUndefined()
+      expect(result()?.["status"]).toBe("needs_attention")
     })
   }
 )
