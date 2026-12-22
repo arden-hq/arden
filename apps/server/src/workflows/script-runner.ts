@@ -413,9 +413,9 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
       if (!transient || record.autoRetries >= MAX_AUTO_RETRIES)
         return { kind: "settle", settlement: result }
     }
-    const verdict = await Effect.runPromise(journal.retryVerdict(origin(record))).catch(
-      () => undefined
-    )
+    const verdict = await Effect.runPromise(
+      journal.retryVerdict(origin(record), resuming ? "resume" : "retry")
+    ).catch(() => undefined)
     if (verdict?.kind === RETRY_VERDICT.allow) {
       if (resuming && result.kind === "wake") return { kind: "retry", delayMs: 0, counted: false }
       return {
@@ -441,7 +441,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
                   verdict.effect === WORKFLOW_EFFECT.applied ? "changed" : "may have changed"
                 } something outside Arden.`,
           retryable: false,
-          recovery: recoverBy("review what it changed before retrying"),
+          recovery: recoverBy("check what changed and run only the unfinished steps"),
           preview: MESSAGE_PREVIEW
         }
       }
@@ -509,7 +509,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
   const retry: ScriptRunnerShape["retry"] = Effect.fn("ScriptRunner.retry")(function* (input) {
     const current = yield* store.get(input.ref)
     const verdict = yield* journal
-      .retryVerdict(origin(current))
+      .retryVerdict(origin(current), "retry")
       .pipe(Effect.mapError(journalFailure(input.ref)))
     if (verdict.kind === RETRY_VERDICT.refuse) {
       return yield* new ScriptStoreError({

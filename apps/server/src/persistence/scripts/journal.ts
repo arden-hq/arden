@@ -33,6 +33,8 @@ export type NestedResolution =
 
 export const RETRY_VERDICT = { allow: "allow", refuse: "refuse" } as const
 
+export type RetryMode = "resume" | "retry"
+
 export type RetryVerdict =
   | { readonly kind: typeof RETRY_VERDICT.allow }
   | { readonly kind: typeof RETRY_VERDICT.refuse; readonly effect: UnsafeEffect }
@@ -92,7 +94,10 @@ export class ScriptJournal extends Context.Service<
         readonly replayFailure: boolean
       }
     ) => Effect.Effect<NestedResolution, ScriptJournalError>
-    readonly retryVerdict: (origin: ScriptOrigin) => Effect.Effect<RetryVerdict, ScriptJournalError>
+    readonly retryVerdict: (
+      origin: ScriptOrigin,
+      mode: RetryMode
+    ) => Effect.Effect<RetryVerdict, ScriptJournalError>
     readonly awaitingDecision: (origin: ScriptOrigin) => Effect.Effect<boolean, ScriptJournalError>
     readonly observeChild: (runId: string) => Effect.Effect<ChildObservation, ScriptJournalError>
     readonly childDeliverables: (

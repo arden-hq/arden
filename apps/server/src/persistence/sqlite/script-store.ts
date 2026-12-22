@@ -31,6 +31,7 @@ import {
 } from "../scripts/results.js"
 import {
   RETRY_VERDICT,
+  type RetryMode,
   type RetryVerdict,
   type ScriptChildRun,
   ScriptJournalError,
@@ -193,27 +194,31 @@ export const latestNestedRuns = <A extends NestedRun>(
 }
 
 export const retryVerdict = (input: {
+  readonly mode: RetryMode
   readonly children: ReadonlyArray<ScriptChild>
   readonly nested: ReadonlyArray<NestedCall & NestedRun & { readonly toolCallId: string }>
 }): RetryVerdict => {
+  const resuming = input.mode === "resume"
   const latestChild = new Map(input.children.map((c) => [c.id.key, c]))
   const agents = input.children.reduce<WorkflowEffectDisposition>(
     (eff, c) =>
-      latestChild.get(c.id.key)?.run.status === "completed"
+      resuming && latestChild.get(c.id.key)?.run.status === "completed"
         ? eff
         : mergeEffectDisposition(eff, c.effect),
     "none"
   )
-  if (isUnsafeEffect(agents)) return { kind: RETRY_VERDICT.refuse, effect: agents }
-  const refused = latestNestedRuns(input.nested).find(
-    (call) => nestedRetryDecision(call) === NESTED_RETRY.refuse
+  const nested = resuming
+    ? latestNestedRuns(input.nested).filter(
+        (call) => nestedRetryDecision(call) === NESTED_RETRY.refuse
+      )
+    : input.nested
+  const effect = nested.reduce<WorkflowEffectDisposition>(
+    (prior, call) => mergeEffectDisposition(prior, callEffect(call.change)),
+    agents
   )
-  if (refused === undefined) return { kind: RETRY_VERDICT.allow }
-  const effect = callEffect(refused.change)
-  return {
-    kind: RETRY_VERDICT.refuse,
-    effect: effect === WORKFLOW_EFFECT.applied ? WORKFLOW_EFFECT.applied : WORKFLOW_EFFECT.unknown
-  }
+  return isUnsafeEffect(effect)
+    ? { kind: RETRY_VERDICT.refuse, effect }
+    : { kind: RETRY_VERDICT.allow }
 }
 
 const scriptResultDeliveryId = (script: {

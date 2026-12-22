@@ -66,7 +66,7 @@ export const makeDurableHost = (options: DurableHostOptions): ScriptDurableHost 
       const verdict =
         options.journal === undefined
           ? { kind: RETRY_VERDICT.allow }
-          : await run(options.journal.retryVerdict(options.origin))
+          : await run(options.journal.retryVerdict(options.origin, "resume"))
       if (verdict.kind === RETRY_VERDICT.refuse)
         throw new Error(
           verdict.effect === WORKFLOW_EFFECT.applied

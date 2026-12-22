@@ -192,7 +192,7 @@ const makeWorkflowTools = (services: ScriptToolServices): ReadonlyArray<ServerTo
     summary: "Runs a multi-step job again after it stopped.",
     discovery: { group: "workflows" },
     description:
-      "Run a settled script again from the start, on the chat run it began on. Only the chat run that started it, or the person, can retry it. Use the version from workflow_get. Agents and calls that succeeded are reused; failed ones that changed nothing run again. A retry is refused while an earlier step may have changed something outside Arden: review that first.",
+      "Run a settled script again from the start, on the chat run it began on. Only the chat run that started it, or the person, can retry it. Use the version from workflow_get. A retry reuses successful calls and reruns failed steps. If a step changed something outside Arden or its effect is uncertain, Arden blocks the retry. Check what changed and run only the unfinished steps.",
     parameters: params({
       workflow_ref: WorkflowRefSchema,
       expected_version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({

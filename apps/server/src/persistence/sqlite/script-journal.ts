@@ -457,8 +457,9 @@ export const makeScriptJournal = ({
         toolCallId: retry ? nestedRerunId(input.toolCallId, input.attempt) : latest.toolCallId
       }
     }),
-    retryVerdict: Effect.fn("ScriptJournal.retryVerdict")(function* (origin) {
+    retryVerdict: Effect.fn("ScriptJournal.retryVerdict")(function* (origin, mode) {
       return retryVerdict({
+        mode,
         children: yield* readScriptChildren(reader, origin),
         nested: yield* readNestedCalls(reader, origin)
       })

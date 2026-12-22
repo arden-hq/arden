@@ -142,12 +142,42 @@ describe("a script store", () => {
     } as const
     const verdict = (id: string) => {
       const success = { ...first, toolCallId: id, isError: false }
-      return retryVerdict({ children: [], nested: nestedRuns([success, first], 2) }).kind
+      return retryVerdict({ mode: "resume", children: [], nested: nestedRuns([success, first], 2) })
+        .kind
     }
     expect(verdict(nestedRerunId(first.toolCallId, 2))).toBe("allow")
     expect(verdict("write:r2:r02")).toBe("refuse")
     expect(verdict("write:r2:r3")).toBe("refuse")
     expect(verdict("other:r2")).toBe("refuse")
+  })
+
+  it("resumes a completed write but refuses a fresh retry that could take another branch", () => {
+    const written = {
+      toolCallId: "save",
+      status: "completed",
+      isError: false,
+      change: "applied"
+    } as const
+    const nested = nestedRuns([written], 1)
+    expect(retryVerdict({ mode: "resume", children: [], nested }).kind).toBe("allow")
+    expect(retryVerdict({ mode: "retry", children: [], nested })).toEqual({
+      kind: "refuse",
+      effect: "applied"
+    })
+  })
+
+  it("checks changes by a completed child before a fresh retry", () => {
+    const child = {
+      toolCallId: "child",
+      id: { key: "check", launch: 0 },
+      run: { status: "completed", text: "done" },
+      effect: "unknown",
+      sourceRefs: []
+    } as const
+    expect(retryVerdict({ mode: "retry", children: [child], nested: [] })).toEqual({
+      kind: "refuse",
+      effect: "unknown"
+    })
   })
 
   it("starts a script running and replays the same start without a new version", async () => {
