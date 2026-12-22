@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect"
 
 import { iso } from "../runtime/clock.js"
 import { decodeGoogle, optS } from "./google-request.js"
-import { readHtml } from "./html-content.js"
+import { readHtml, WEB_FORMAT } from "../content/content.js"
 import { toolRefusal } from "./tool-failure.js"
 
 export const GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me"
@@ -70,9 +70,10 @@ const decodeBody = (value: string): string => {
   }
 }
 
-export const payloadText = (
-  payload: GmailPayload | undefined
-): { readonly text: string; readonly attachments: ReadonlyArray<string> } => {
+export const payloadText = async (
+  payload: GmailPayload | undefined,
+  signal: AbortSignal
+): Promise<{ readonly text: string; readonly attachments: ReadonlyArray<string> }> => {
   if (payload === undefined) return { text: "", attachments: [] }
   const attachments: string[] = []
   const bodies: Record<GmailBodyMime, string> = {
@@ -92,13 +93,13 @@ export const payloadText = (
     for (const child of part.parts ?? []) visit(child)
   }
   visit(payload)
-  const plain = bodies[GMAIL_BODY_MIME.plain]
-  return {
-    text: (
-      plain.trim() || readHtml(bodies[GMAIL_BODY_MIME.html], { format: "text" }).content
-    ).slice(0, MAX_BODY_CHARS),
-    attachments
-  }
+  const plain = bodies[GMAIL_BODY_MIME.plain].trim()
+  const html = bodies[GMAIL_BODY_MIME.html]
+  const text =
+    plain !== "" || html === ""
+      ? plain
+      : (await readHtml({ html, format: WEB_FORMAT.text }, signal)).content
+  return { text: text.slice(0, MAX_BODY_CHARS), attachments }
 }
 
 export interface AttachmentPart {

@@ -1,4 +1,5 @@
 import { crc32, deflateSync, inflateSync } from "node:zlib"
+import { PNG_SIGNATURE, pngSize } from "../lib/png-size.js"
 
 export interface RgbaImage {
   readonly width: number
@@ -6,15 +7,7 @@ export interface RgbaImage {
   readonly pixels: Uint8Array
 }
 
-const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const CHANNELS: Readonly<Record<number, number>> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }
-
-export const pngSize = (bytes: Uint8Array): { width: number; height: number } | undefined => {
-  if (bytes.length < 24 || !SIGNATURE.equals(bytes.subarray(0, 8))) return undefined
-  const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  if (view.toString("latin1", 12, 16) !== "IHDR") return undefined
-  return { width: view.readUInt32BE(16), height: view.readUInt32BE(20) }
-}
 
 export const decodePng = (bytes: Uint8Array): RgbaImage | undefined => {
   const size = pngSize(bytes)
@@ -110,7 +103,7 @@ export const encodePng = (image: RgbaImage): Buffer => {
   header[8] = 8
   header[9] = opaque ? 2 : 6
   return Buffer.concat([
-    SIGNATURE,
+    PNG_SIGNATURE,
     chunk("IHDR", header),
     chunk("IDAT", deflateSync(rows)),
     chunk("IEND", Buffer.alloc(0))

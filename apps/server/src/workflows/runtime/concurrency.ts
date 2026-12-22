@@ -7,6 +7,21 @@ const abortError = (signal: AbortSignal): Error => {
   return new Error(message)
 }
 
+export const waitForPromiseOrAbort = async <A>(
+  promise: Promise<A>,
+  signal: AbortSignal
+): Promise<A> => {
+  const aborted = Promise.withResolvers<never>()
+  const onAbort = (): void => aborted.reject(abortError(signal))
+  signal.addEventListener("abort", onAbort, { once: true })
+  if (signal.aborted) onAbort()
+  try {
+    return await Promise.race([aborted.promise, promise])
+  } finally {
+    signal.removeEventListener("abort", onAbort)
+  }
+}
+
 interface SemaphoreWaiter {
   settled: boolean
   readonly grant: (release: () => void) => void

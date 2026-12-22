@@ -11,6 +11,7 @@ import { isManagedObjectRef } from "../persistence/managed-output/object-store.j
 import { neverFoldersWithin, type LocalPathServices } from "../storage/local-paths.js"
 import { defineServerTool, type ServerTool } from "./define.js"
 import { cwdFor, displayFor, filesystemError, PathSchema, resolveFor } from "./file-tool-support.js"
+import { PDF_TEXT, readPdfText } from "../content/content.js"
 import {
   binaryRefusal,
   FILE_KIND,
@@ -19,9 +20,7 @@ import {
   imageForModel,
   imageNote,
   imageRefusal,
-  PDF_TEXT,
-  pdfRefusal,
-  readPdfText
+  pdfRefusal
 } from "./read-binary.js"
 import {
   FIND_ALL_PATTERN,
@@ -259,7 +258,7 @@ export const fileReadTools = ({
               ]
             }
           }
-          const pdf = kind.kind === FILE_KIND.pdf ? await readPdfText(bytes) : undefined
+          const pdf = kind.kind === FILE_KIND.pdf ? await readPdfText(bytes, ctx.signal) : undefined
           if (pdf !== undefined && pdf.kind !== PDF_TEXT.text) {
             throw toolRefusal(
               pdfRefusal(

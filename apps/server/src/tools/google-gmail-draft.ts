@@ -540,7 +540,7 @@ export const gmailForwardTool = ({
         from: hdr("From"),
         to: hdr("To"),
         date: hdr("Date"),
-        text: payloadText(payload).text
+        text: (await payloadText(payload, ctx.signal)).text
       },
       refs
     }

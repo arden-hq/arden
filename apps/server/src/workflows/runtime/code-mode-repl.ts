@@ -1,3 +1,4 @@
+import { waitForPromiseOrAbort } from "./concurrency.js"
 import { after, type Timer } from "@arden-hq/std/timer"
 import {
   createQuickJsVm,
@@ -64,25 +65,6 @@ interface ReplSession {
 
 const cancellation = (signal: AbortSignal): Error =>
   signal.reason instanceof Error ? signal.reason : new Error("Code Mode was cancelled")
-
-const waitForPromiseOrAbort = (promise: Promise<void>, signal: AbortSignal): Promise<void> => {
-  if (signal.aborted) return Promise.reject(cancellation(signal))
-  return new Promise<void>((resolve, reject) => {
-    let settled = false
-    const onAbort = (): void => {
-      if (settled) return
-      settled = true
-      reject(cancellation(signal))
-    }
-    signal.addEventListener("abort", onAbort, { once: true })
-    void promise.finally(() => {
-      if (settled) return
-      settled = true
-      signal.removeEventListener("abort", onAbort)
-      resolve()
-    })
-  })
-}
 
 export const createCodeModeReplPool = (options: CodeModeReplPoolOptions = {}): CodeModeReplPool => {
   const defaultIdleTtlMs = Math.max(1, options.idleTtlMs ?? DEFAULT_REPL_IDLE_TTL_MS)

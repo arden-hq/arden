@@ -1,10 +1,10 @@
 import { countOf } from "@arden-hq/std/count"
 import type { ImageInputLimits } from "@arden-hq/loop"
 import path from "node:path"
-import { extractText, getDocumentProxy } from "unpdf"
 
+import { fitPng, PDF_TEXT, type PdfText } from "../content/content.js"
 import { fitImageWithSips } from "../lib/image-fit-sips.js"
-import { fitPng, fitsLimits, imageSize, patchCount, type ImageSize } from "../lib/prompt-image.js"
+import { fitsLimits, imageSize, patchCount, type ImageSize } from "../lib/prompt-image.js"
 
 const FORMAT_NAMES = {
   png: "PNG",
@@ -73,50 +73,6 @@ export const fileKind = (input: {
 export const binaryRefusal = (name: string, label: string): string =>
   `${name} is ${label}. Convert it to text before reading it with arden.files.read.`
 
-export const PDF_TEXT = {
-  text: "text",
-  noText: "no_text",
-  locked: "locked",
-  unreadable: "unreadable"
-} as const
-
-export type PdfText =
-  | { readonly kind: typeof PDF_TEXT.text; readonly text: string; readonly pages: number }
-  | { readonly kind: typeof PDF_TEXT.noText; readonly pages: number }
-  | { readonly kind: typeof PDF_TEXT.locked }
-  | { readonly kind: typeof PDF_TEXT.unreadable }
-
-export const readPdfText = async (bytes: Uint8Array): Promise<PdfText> => {
-  let document: Awaited<ReturnType<typeof getDocumentProxy>>
-  try {
-    document = await getDocumentProxy(new Uint8Array(bytes), { verbosity: 0 })
-  } catch (cause) {
-    return cause instanceof Error && cause.name === "PasswordException"
-      ? { kind: "locked" }
-      : { kind: "unreadable" }
-  }
-  try {
-    const { totalPages, text } = await extractText(document, { mergePages: false })
-    if (text.every((page) => page.trim().length === 0)) {
-      return { kind: "no_text", pages: totalPages }
-    }
-    return {
-      kind: "text",
-      pages: totalPages,
-      text: text
-        .map(
-          (page, index) =>
-            `[Page ${index + 1} of ${totalPages}]\n${page.trim() || "(This page has no text layer.)"}\n`
-        )
-        .join("\n")
-    }
-  } catch {
-    return { kind: "unreadable" }
-  } finally {
-    await document.loadingTask.destroy()
-  }
-}
-
 export const pdfRefusal = (
   name: string,
   outcome: Exclude<PdfText, { readonly kind: "text" }>,
@@ -159,9 +115,9 @@ export const imageForModel = async (input: {
   readonly signal: AbortSignal
 }): Promise<ModelImage | undefined> => {
   const { limits } = input
-  const direct = (): ModelImage | undefined => {
+  const direct = async (): Promise<ModelImage | undefined> => {
     if (input.format === "png") {
-      if (limits !== undefined) return fitPng({ bytes: input.bytes, limits })
+      if (limits !== undefined) return fitPng({ bytes: input.bytes, limits }, input.signal)
       const size = imageSize(input.bytes, "image/png")
       return size === undefined
         ? undefined
@@ -182,7 +138,7 @@ export const imageForModel = async (input: {
       : undefined
   }
   const image =
-    direct() ??
+    (await direct()) ??
     (await fitImageWithSips({
       source: { kind: "file", file: input.file },
       format: input.format,

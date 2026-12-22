@@ -50,7 +50,7 @@ await run("bun", [
 ]);
 const workerEntries = [
   path.join(sqliteThreadRoot, "dist/thread.js"),
-  path.join(serverRoot, "dist/providers/prompt-image-worker.js"),
+  path.join(serverRoot, "dist/content/content-worker.js"),
   path.join(serverRoot, "dist/workflows/runtime/code-mode-worker.js")
 ];
 for (const entry of workerEntries) {

@@ -13,7 +13,7 @@ import { BlockList, isIP, type LookupFunction } from "node:net"
 import { textBefore } from "../lib/text.js"
 import { bodyFields } from "./code-mode-result.js"
 import { defineServerTool, type ServerTool } from "./define.js"
-import { readHtml, WEB_FORMAT } from "./html-content.js"
+import { readHtml, WEB_FORMAT } from "../content/content.js"
 import { passage } from "./source-passage.js"
 import { selectText, selectionData, selectionFields, textSelectFields } from "./text-select.js"
 import { toolFault, toolRefusal } from "./tool-failure.js"
@@ -387,7 +387,10 @@ export const webFetchTools = Effect.sync((): ReadonlyArray<ServerTool> => [
         const page = await fetchPage(requested, input.format, signal)
         const mime = textBefore(page.contentType, ";").trim().toLowerCase()
         const rendered = HTML_MIMES.has(mime)
-          ? readHtml(page.content, { base: page.url, format: input.format })
+          ? await readHtml(
+              { html: page.content, base: page.url.href, format: input.format },
+              signal
+            )
           : { content: page.content.trim(), title: undefined }
         const content = rendered.content || "(page contained no readable text)"
         const json = mime === "application/json" || mime.endsWith("+json")

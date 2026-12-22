@@ -1,9 +1,6 @@
 import { createDocument, type HtmlNode } from "@mixmark-io/domino"
 import TurndownService from "turndown"
-
-export const WEB_FORMAT = { markdown: "markdown", text: "text", html: "html" } as const
-
-type WebFormat = (typeof WEB_FORMAT)[keyof typeof WEB_FORMAT]
+import { WEB_FORMAT, type HtmlContent, type HtmlRequest } from "./jobs.js"
 
 const TAG = { pre: "PRE", br: "BR", td: "TD", th: "TH" } as const
 
@@ -64,10 +61,7 @@ const imageAddress = (node: HtmlNode): string | null => {
   )
 }
 
-export function readHtml(
-  html: string,
-  options: { readonly format: WebFormat; readonly base?: URL }
-): { readonly content: string; readonly title: string | undefined } {
+export function readHtml({ html, ...options }: HtmlRequest): HtmlContent {
   const document = createDocument(html)
   const title = document.title.replace(/\s+/gu, " ").trim() || undefined
   if (options.format === WEB_FORMAT.html) return { content: html, title }
@@ -78,7 +72,7 @@ export function readHtml(
     node.parentNode?.removeChild(node)
   const absolute = (address: string | null | undefined): string | undefined => {
     if (address === null || address === undefined || address.trim() === "") return undefined
-    return URL.parse(address.trim(), options.base?.href)?.toString()
+    return URL.parse(address.trim(), options.base)?.toString()
   }
   if (options.base !== undefined) {
     for (const node of Array.from(document.querySelectorAll("a[href]"))) {

@@ -23,7 +23,7 @@ import {
 } from "../browser/service.js"
 import { waivesRequirement } from "../execution/decide.js"
 import { INERT, OUTWARD } from "../execution/impact.js"
-import { fitPng } from "../lib/prompt-image.js"
+import { fitPng } from "../content/content.js"
 import { BrowserProcedureStore } from "../persistence/browser-procedures/store.js"
 import { PAGE_TEXT_MAX_CHARS } from "../persistence/browser-procedures/model.js"
 import type { JsonObject } from "../persistence/json.js"
@@ -163,7 +163,7 @@ export const preserveBrowserScreenshot = async (input: {
     input.signal
   )
   const limits = input.imageInput?.limits
-  const fitted = limits === undefined ? undefined : fitPng({ bytes, limits })
+  const fitted = limits === undefined ? undefined : await fitPng({ bytes, limits }, input.signal)
   const resized =
     fitted !== undefined &&
     (fitted.source.width !== fitted.size.width || fitted.source.height !== fitted.size.height)

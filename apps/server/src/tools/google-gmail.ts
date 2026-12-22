@@ -574,7 +574,7 @@ export const makeGmailTools = ({
           throw toolRefusal("Gmail returned a different message.", "Invalid Gmail response")
         }
         rememberReply(ctx.run.observations, response.account.email, item)
-        const content = payloadText(item.payload)
+        const content = await payloadText(item.payload, ctx.signal)
         const details = {
           message_ref: input.message_ref,
           thread_ref: threadRef(response.account.email, item.threadId),
@@ -650,19 +650,21 @@ export const makeGmailTools = ({
           throw toolRefusal("Gmail returned a different thread.", "Invalid Gmail response")
         }
         const originals = chronologicalMessages(item.messages)
-        const messages = originals.map((entry) => {
-          const content = payloadText(entry.payload)
-          const body = boundedThreadBody(content.text)
-          return {
-            message_ref: messageRef(response.account.email, entry.id),
-            ...mailHeaders(entry.payload),
-            received_at: messageDate(entry.internalDate),
-            body: body.text,
-            body_truncated: body.truncated,
-            attachments: content.attachments,
-            attachment_details: attachmentMetadata(entry.payload)
-          }
-        })
+        const messages = await Promise.all(
+          originals.map(async (entry) => {
+            const content = await payloadText(entry.payload, ctx.signal)
+            const body = boundedThreadBody(content.text)
+            return {
+              message_ref: messageRef(response.account.email, entry.id),
+              ...mailHeaders(entry.payload),
+              received_at: messageDate(entry.internalDate),
+              body: body.text,
+              body_truncated: body.truncated,
+              attachments: content.attachments,
+              attachment_details: attachmentMetadata(entry.payload)
+            }
+          })
+        )
         if (messages.length === 0) {
           throw toolRefusal("Gmail returned an empty thread.", "Invalid Gmail response")
         }
