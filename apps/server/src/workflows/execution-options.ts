@@ -1,4 +1,4 @@
-import { ToolExecutionError } from "@arden-hq/loop"
+import { PauseRequested, ToolExecutionError } from "@arden-hq/loop"
 import { Effect, Schema } from "effect"
 import type { ScriptDurability } from "../persistence/scripts/durable.js"
 import type { ScriptOrigin } from "../persistence/scripts/journal.js"
@@ -199,18 +199,32 @@ export const buildScriptExecution = async (
     }
   }
 
+  const saveFailures = async (signal: AbortSignal) => {
+    for (const [key, value] of waitDecisions) {
+      signal.throwIfAborted()
+      await persistDecision?.({ key, value })
+      waitDecisions.delete(key)
+    }
+    signal.throwIfAborted()
+  }
+
   const makeTool: ScriptExecutionInput["makeTool"] = (allowed, owner) => {
     const tool = input.makeTool(allowed, owner)
     if (durability === undefined) return tool
-    return (request) => {
+    return async (request) => {
+      if (waitDecisions.size > 0 && input.changesState?.(request.name))
+        await saveFailures(request.signal)
       const key = `failed-tool:${workflowHash(request.toolCallId)}`
       return tool({
         ...request,
         replayFailure: failedTools.has(key),
         onSettled: (facts, failed) => {
-          if (failed) waitDecisions.set(key, true)
+          if (failed && !failedTools.has(key)) waitDecisions.set(key, true)
           request.onSettled(facts, failed)
         }
+      }).catch(async (cause: unknown) => {
+        if (cause instanceof PauseRequested) await saveFailures(input.signal)
+        throw cause
       })
     }
   }

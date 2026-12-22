@@ -46,10 +46,15 @@ const cells = (target: string): ReadonlyArray<readonly [string, string]> => [
   ["load", `const body = ["hello"]; const render = (parts) => parts.join(" "); return body.length`],
   [
     "write",
-    `body.push("world"); return await arden.shell.run({ cmd: "echo " + render(body) + " > ${target}", access: "host" })`
+    `if (await llm("Pick a word").catch(() => null)) return "already answered"; body.push("world"); return await arden.shell.run({ cmd: "echo " + render(body) + " > ${target}", access: "host" })`
   ],
   ["after", `return "after: " + render(body)`]
 ]
+
+const choosing = (request: ModelProviderRequest) =>
+  request.messages.some(
+    (message) => message.role === ROLE.user && message.content === "Pick a word"
+  )
 
 const scriptedProvider = (
   target: string,
@@ -59,6 +64,7 @@ const scriptedProvider = (
   capabilities: () => ({ hostedTools: [], structuredOutput: "native" }),
   stream: (request) => {
     requests.push(request)
+    if (choosing(request) && requests.filter(choosing).length === 1) throw new Error("Unavailable")
     const next = request.messages.some((message) => message.content === WORDS)
       ? cells(target).find(
           ([id]) =>
@@ -95,7 +101,7 @@ const scriptedProvider = (
 })
 
 it.each([{ restart: false }, { restart: true }])(
-  "runs an approved script with the variables it started from (server restarted: $restart)",
+  "keeps the original variables and fallback when an approved script resumes (server restarted: $restart)",
   { timeout: 60_000 },
   async ({ restart }) => {
     const folder = await mkdtemp(join(tmpdir(), "arden-approval-"))
@@ -163,6 +169,7 @@ it.each([{ restart: false }, { restart: true }])(
           { timeout: 20_000 }
         )
         .toBe("completed")
+      expect(requests.filter(choosing)).toHaveLength(1)
       expect(await readFile(target, "utf8")).toBe("hello world\n")
       expect(JSON.stringify(requests.at(-1)?.messages)).toContain("after: hello world")
     } finally {
