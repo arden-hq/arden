@@ -6,10 +6,19 @@ import type {
   HtmlContent,
   HtmlRequest,
   PdfText,
-  PngRequest
+  MatchRequest,
+  PngRequest,
+  TextMatches
 } from "./jobs.js"
 
-export { PDF_TEXT, WEB_FORMAT, type PdfText } from "./jobs.js"
+export {
+  MATCH_BUDGET_MS,
+  PDF_TEXT,
+  textLines,
+  WEB_FORMAT,
+  type PdfText,
+  type TextMatches
+} from "./jobs.js"
 
 const MAX_WORKERS = 2
 
@@ -38,6 +47,9 @@ export const readHtml = (request: HtmlRequest, signal: AbortSignal): Promise<Htm
 
 export const readPdfText = (bytes: Uint8Array, signal: AbortSignal): Promise<PdfText> =>
   run("pdf", bytes, signal)
+
+export const matchLines = (request: MatchRequest, signal: AbortSignal): Promise<TextMatches> =>
+  run("match", request, signal)
 
 export const fitPng = async (
   request: PngRequest,

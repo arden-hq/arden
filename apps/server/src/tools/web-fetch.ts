@@ -394,7 +394,7 @@ export const webFetchTools = Effect.sync((): ReadonlyArray<ServerTool> => [
           : { content: page.content.trim(), title: undefined }
         const content = rendered.content || "(page contained no readable text)"
         const json = mime === "application/json" || mime.endsWith("+json")
-        const selected = selectText(content, input)
+        const selected = await selectText(content, input, signal)
         ctx.run.offerSource?.(
           ctx.toolCallId,
           rendered.content.length === 0 ? [] : selected.passages

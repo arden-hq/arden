@@ -127,17 +127,18 @@ const fitScriptPage = (
   return { page: bestPage, fields: bestFields }
 }
 
-export const readToolText = (
+export const readToolText = async (
   text: string,
   options: TextSelectOptions & {
     readonly offset: number
     readonly limit?: number
     readonly column?: number
     readonly line_numbers?: boolean
-  }
-): ToolText => {
+  },
+  signal: AbortSignal
+): Promise<ToolText> => {
   if (options.grep !== undefined) {
-    const selected = selectText(text, options)
+    const selected = await selectText(text, options, signal)
     return {
       result: selected.text,
       preview: `${countOf(selected.matches, "matching line")} of ${selected.lines}`,

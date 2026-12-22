@@ -1,7 +1,5 @@
 import { Effect, Schema } from "effect"
-import vm from "node:vm"
-
-import { errorMessage } from "@arden-hq/std/errors"
+import { MATCH_BUDGET_MS, matchLines, textLines, type TextMatches } from "../content/content.js"
 import type { ScriptFields } from "../workflows/runtime/contract.js"
 import { toolRefusal } from "./tool-failure.js"
 import { opt, optInt } from "./tool-kit.js"
@@ -10,7 +8,6 @@ const MAX_PATTERN_CHARS = 300
 const MAX_CONTEXT_LINES = 50
 const MATCH_LIMIT = 50
 const LINE_CHARS = 600
-const MATCH_BUDGET_MS = 1_000
 const IGNORE_CASE_PREFIX = "(?i)"
 
 export const textSelectFields = {
@@ -78,61 +75,29 @@ export const selectionFields = (
 
 const invalid = (message: string) => toolRefusal(message, "Invalid grep pattern")
 
-const compile = (pattern: string, ignoreCase: boolean): string => {
-  const base = ignoreCase ? "i" : ""
-  try {
-    new RegExp(pattern, `${base}u`)
-    return `${base}u`
-  } catch {
-    try {
-      new RegExp(pattern, base)
-      return base
-    } catch (cause) {
-      throw invalid(
-        `grep is not a valid JavaScript regular expression (${errorMessage(cause, "invalid")}); escape literal special characters with a backslash.`
-      )
-    }
-  }
-}
-
-const timeoutScript = new vm.Script(`(() => {
-  const re = new RegExp(pattern, flags)
-  const hits = []
-  let count = 0
-  let previous = -1
-  for (let i = 0; i < lines.length; i += 1) {
-    const found = re.exec(lines[i])
-    if (found === null) continue
-    count += 1
-    if (count < offset) previous = i
-    else if (hits.length < limit) hits.push({ line: i, position: found.index })
-  }
-  return { count, hits, previous }
-})()`)
-
-const decodeMatches = Schema.decodeUnknownSync(
-  Schema.Struct({
-    count: Schema.Int,
-    hits: Schema.Array(Schema.Struct({ line: Schema.Int, position: Schema.Int })),
-    previous: Schema.Int
-  })
-)
-
-const findMatches = (lines: ReadonlyArray<string>, grep: string, offset: number) => {
+const findMatches = async (
+  text: string,
+  grep: string,
+  offset: number,
+  signal: AbortSignal
+): Promise<Extract<TextMatches, { readonly kind: "found" }>> => {
   const ignoreCase = grep.startsWith(IGNORE_CASE_PREFIX)
   const pattern = ignoreCase ? grep.slice(IGNORE_CASE_PREFIX.length) : grep
-  const flags = compile(pattern, ignoreCase)
-  try {
-    return decodeMatches(
-      timeoutScript.runInNewContext(
-        { pattern, flags, lines, limit: MATCH_LIMIT + 1, offset },
-        { timeout: MATCH_BUDGET_MS }
+  const found = await matchLines(
+    { text, pattern, ignoreCase, offset, limit: MATCH_LIMIT + 1 },
+    signal
+  )
+  switch (found.kind) {
+    case "found":
+      return found
+    case "invalid":
+      throw invalid(
+        `grep is not a valid JavaScript regular expression (${found.message}); escape literal special characters with a backslash.`
       )
-    )
-  } catch (cause) {
-    throw invalid(
-      `grep took longer than ${MATCH_BUDGET_MS} ms and was stopped (${errorMessage(cause, "timeout")}); use a simpler pattern without nested repeats.`
-    )
+    case "stopped":
+      throw invalid(
+        `grep took longer than ${MATCH_BUDGET_MS} ms and was stopped (${found.message}); use a simpler pattern without nested repeats.`
+      )
   }
 }
 
@@ -160,9 +125,12 @@ const selectedLine = (line: string, index: number, position?: number) => {
   }
 }
 
-export const selectText = (text: string, options: TextSelectOptions): TextSelection => {
-  const lines = text.split(/\r?\n/u)
-  if (lines.at(-1) === "") lines.pop()
+export const selectText = async (
+  text: string,
+  options: TextSelectOptions,
+  signal: AbortSignal
+): Promise<TextSelection> => {
+  const lines = textLines(text)
   if (options.grep === undefined)
     return {
       text,
@@ -173,7 +141,7 @@ export const selectText = (text: string, options: TextSelectOptions): TextSelect
       truncated: false
     }
   const offset = options.grep_offset ?? 1
-  const { count: matches, hits, previous } = findMatches(lines, options.grep, offset)
+  const { count: matches, hits, previous } = await findMatches(text, options.grep, offset, signal)
   if (matches === 0) {
     return {
       text: `No lines match ${JSON.stringify(options.grep)} (${lines.length} lines searched).`,

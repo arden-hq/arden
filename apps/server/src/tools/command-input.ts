@@ -109,7 +109,8 @@ export const projectCommandEntry = (entry: ToolEntry, tools: ReadonlySet<string>
 export const readCommandOutput = async (
   outputs: Pick<ManagedOutputWriter, "read" | "resolve">,
   run: ServerRunContext,
-  input: typeof OutputSchema.Type
+  input: typeof OutputSchema.Type,
+  signal: AbortSignal
 ): Promise<ToolText> => {
   const missing = () =>
     toolRefusal(
@@ -124,5 +125,5 @@ export const readCommandOutput = async (
   const text = await outputs.read({ sessionId, ref }).catch(() => {
     throw missing()
   })
-  return readToolText(text, input)
+  return readToolText(text, input, signal)
 }

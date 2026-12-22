@@ -15,6 +15,8 @@ import { spawnLiveProcess } from "../src/terminals/live-process.js"
 import { makeTerminalStore } from "../src/terminals/store.js"
 import { serverRunContext } from "./kit.js"
 
+const signal = new AbortController().signal
+
 const scenario = async (tools = ["exec_command"]) => {
   const directory = await mkdtemp(path.join(tmpdir(), "arden-output-"))
   const run = serverRunContext({ localTools: async () => new Set(tools) })
@@ -62,16 +64,20 @@ it.each([0, 7])(
       expect(result.content).not.toContain("file_read")
       expect(result.content).toContain("read_output")
       const input = { ref: handle(result), offset: 5001, limit: 1, grep_context: 0 }
-      const page = await readCommandOutput(outputs, run, input)
+      const page = await readCommandOutput(outputs, run, input, signal)
       expect(page.result).toContain("5001|Málaga ②")
       expect(page.result).not.toContain("before")
-      const found = await readCommandOutput(outputs, run, { ...input, grep: "②" })
+      const found = await readCommandOutput(outputs, run, { ...input, grep: "②" }, signal)
       expect(found.result).toContain("5001|Málaga ②")
       expect(calls).toBe(1)
       const fresh = serverRunContext({ sessionId: run.sessionId })
-      await expect(readCommandOutput(outputs, fresh, input)).rejects.toThrow(/unavailable|this run/)
+      await expect(readCommandOutput(outputs, fresh, input, signal)).rejects.toThrow(
+        /unavailable|this run/
+      )
       const other = serverRunContext({ sessionId: "other", observations: run.observations })
-      await expect(readCommandOutput(outputs, other, input)).rejects.toThrow(/unavailable|this run/)
+      await expect(readCommandOutput(outputs, other, input, signal)).rejects.toThrow(
+        /unavailable|this run/
+      )
     } finally {
       await close()
     }
@@ -87,13 +93,18 @@ it("continues an oversized line on the same reference without skipping Unicode",
     let column = 1
     let recovered = ""
     for (let i = 0; i < 8; i++) {
-      const page = await readCommandOutput(outputs, run, {
-        ref,
-        offset: 1,
-        column,
-        limit: 1,
-        grep_context: 0
-      })
+      const page = await readCommandOutput(
+        outputs,
+        run,
+        {
+          ref,
+          offset: 1,
+          column,
+          limit: 1,
+          grep_context: 0
+        },
+        signal
+      )
       const line = page.result.split("\n")[0]
       expect(line?.startsWith("1|")).toBe(true)
       recovered += line?.slice(2)
@@ -114,9 +125,9 @@ it("bounds selection with long lines and large grep context", async () => {
     const content = `${`${"ö".repeat(700)}\n`.repeat(1200)}${"X".repeat(65000)}target`
     const result = await invoke(async () => ({ content, preview: "Long" }))
     const input = { ref: handle(result), offset: 1, limit: 400, grep_context: 50 }
-    const found = await readCommandOutput(outputs, run, { ...input, grep: "target" })
+    const found = await readCommandOutput(outputs, run, { ...input, grep: "target" }, signal)
     expect(found.result).toContain("target")
-    const many = await readCommandOutput(outputs, run, { ...input, grep: "ö" })
+    const many = await readCommandOutput(outputs, run, { ...input, grep: "ö" }, signal)
     const next = many.data["next"]
     expect(next).toMatchObject({ grep_offset: expect.any(Number) })
     if (
@@ -126,13 +137,18 @@ it("bounds selection with long lines and large grep context", async () => {
       typeof next.grep_offset !== "number"
     )
       throw new Error("Missing search cursor")
-    const more = await readCommandOutput(outputs, run, {
-      ...input,
-      grep: "ö",
-      grep_offset: next.grep_offset
-    })
+    const more = await readCommandOutput(
+      outputs,
+      run,
+      {
+        ...input,
+        grep: "ö",
+        grep_offset: next.grep_offset
+      },
+      signal
+    )
     expect(more.result.startsWith(`${next.grep_offset}|`)).toBe(true)
-    const page = await readCommandOutput(outputs, run, input)
+    const page = await readCommandOutput(outputs, run, input, signal)
     expect(Buffer.byteLength(many.result)).toBeLessThan(50 * 1024)
     expect(Buffer.byteLength(page.result)).toBeLessThan(50 * 1024)
   } finally {
@@ -148,7 +164,12 @@ it("never grants command access to other tools' results and hydrates saved data 
     expect(result.content).not.toContain("file_read")
     expect(result.content).not.toContain("read_output")
     await expect(
-      readCommandOutput(outputs, run, { ref: handle(result), offset: 1, limit: 1, grep_context: 0 })
+      readCommandOutput(
+        outputs,
+        run,
+        { ref: handle(result), offset: 1, limit: 1, grep_context: 0 },
+        signal
+      )
     ).rejects.toThrow(/this run/)
     expect(await outputs.hydrateToolResult({ sessionId: run.sessionId, result })).toMatchObject(
       original
@@ -199,12 +220,17 @@ it("allows reading an interactive command's saved output in the same run", async
     expect(result.content).toContain("read_output")
     expect(result.content).not.toContain("Málaga")
     expect(terminals.read(id)?.output).toBe("")
-    const page = await readCommandOutput(outputs, run, {
-      ref: handle(result),
-      offset: 7001,
-      limit: 1,
-      grep_context: 0
-    })
+    const page = await readCommandOutput(
+      outputs,
+      run,
+      {
+        ref: handle(result),
+        offset: 7001,
+        limit: 1,
+        grep_context: 0
+      },
+      signal
+    )
     expect(page.result).toContain("7001|Málaga ②")
   } finally {
     await terminals.dispose()

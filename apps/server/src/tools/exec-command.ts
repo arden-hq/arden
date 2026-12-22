@@ -352,7 +352,7 @@ const makeExecCommandTool = (
         effects.unchanged()
         return presentToolText(
           ctx,
-          await readCommandOutput(services.outputs, ctx.run, input.read_output)
+          await readCommandOutput(services.outputs, ctx.run, input.read_output, ctx.signal)
         )
       }
       const interactive = tools.has("write_stdin")

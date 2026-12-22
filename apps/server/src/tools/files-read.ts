@@ -197,7 +197,7 @@ export const fileReadTools = ({
           const text = await outputs.read({ sessionId: ctx.run.sessionId, ref }).catch(() => {
             throw unavailable()
           })
-          const rendered = presentToolText(ctx, readToolText(text, input))
+          const rendered = presentToolText(ctx, await readToolText(text, input, ctx.signal))
           return {
             ...rendered,
             data: {
@@ -270,7 +270,7 @@ export const fileReadTools = ({
             )
           }
           const source = pdf === undefined ? bytes.toString("utf8") : pdf.text
-          const rendered = presentToolText(ctx, readToolText(source, input))
+          const rendered = presentToolText(ctx, await readToolText(source, input, ctx.signal))
           return {
             host: { source_refs },
             ...rendered,

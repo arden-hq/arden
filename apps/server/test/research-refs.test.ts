@@ -22,6 +22,8 @@ import { readToolText, presentToolText } from "../src/tools/text-page.js"
 import { EMPTY_PARAMS, readToolMeta } from "../src/tools/tool-kit.js"
 import { partialService, serverRunContext } from "./kit.js"
 
+const signal = new AbortController().signal
+
 const researchSessions = (workspaceId: string) =>
   partialService<SessionQueries["Service"]>("SessionQueries", {
     loadHeaderSnapshot: () =>
@@ -81,12 +83,16 @@ describe("research refs", () => {
       execute({ toolCallId: id, name: "read", args: {} }, async () => {
         const output = presentToolText(
           { run, toolCallId: id },
-          readToolText(text, {
-            offset: 1,
-            limit: 10,
-            grep: "hit",
-            grep_context: 0
-          })
+          await readToolText(
+            text,
+            {
+              offset: 1,
+              limit: 10,
+              grep: "hit",
+              grep_context: 0
+            },
+            signal
+          )
         )
         if (id === "first") await done.promise
         return {
