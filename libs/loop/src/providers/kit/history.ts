@@ -158,8 +158,11 @@ export const projectToolHistory = (options: {
   const output: ChatMessage[] = []
   for (const message of projectLegacyToolSearch(options.messages)) {
     if (message.role === ROLE.assistant) {
-      for (const call of message.tool_calls ?? []) calls.set(call.id, call)
       const toolCalls = message.tool_calls ?? []
+      for (const call of toolCalls) {
+        calls.set(call.id, call)
+        launched.delete(call.id)
+      }
       output.push(
         options.nativeAsync || !toolCalls.some((call) => call.async !== undefined)
           ? message
