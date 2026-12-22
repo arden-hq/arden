@@ -1,5 +1,5 @@
 import { LOG_MAX_LINE_CHARS, LOG_MAX_LINES } from "./log-collector.js"
-import { RESERVED_REPL_NAMES } from "./repl-transform.js"
+import { RESERVED_REPL_NAMES } from "./repl-names.js"
 import { SCRIPT_ENVELOPE_STATUS } from "./script-outcome.js"
 import { DEFAULT_MAX_SUBCALL_CONCURRENCY } from "./script-rlm.js"
 

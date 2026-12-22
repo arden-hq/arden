@@ -12,13 +12,12 @@ import type { CodeModeReplLease, ReplEnding } from "./code-mode-repl.js"
 import {
   CODE_MODE_RUNTIME_NAME,
   executeCodeMode,
-  isOutOfMemoryError,
+  transformQuickJsCell,
   prepareQuickJsAsyncBody,
-  readableRuntimeError,
   type CodeModeOptions,
   type CodeModeOutcome
 } from "./code-mode-runtime.js"
-import { transformReplCell } from "./repl-transform.js"
+import { isOutOfMemoryError, readableRuntimeError } from "./guest-errors.js"
 import {
   makeAbortableReadWriteLock,
   makeAbortableSemaphore,
@@ -822,7 +821,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
 
     const sdk = options.sdk === undefined ? {} : await options.sdk()
     const useReplTransform = options.replTransform ?? repl !== undefined
-    const cellCode = useReplTransform ? transformReplCell(prepared.code).code : prepared.code
+    const cellCode = useReplTransform ? await transformQuickJsCell(prepared.code) : prepared.code
     const harness = buildScript(cellCode, {
       limits: { maxAgents, maxToolCalls, timeoutMs },
       argsJson,
