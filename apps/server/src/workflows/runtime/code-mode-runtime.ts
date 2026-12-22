@@ -13,6 +13,7 @@ import { isJsonObject } from "../../persistence/json.js"
 import { currentMillis } from "../../runtime/clock.js"
 import { GUEST_BOOTSTRAP } from "./code-mode-guest-bootstrap.js"
 import { makeAbortableSemaphore } from "./concurrency.js"
+import { installReplVariableStore, type ReplVariableStore } from "./repl-variables.js"
 import { stripScriptTypeScript } from "./ts-strip.js"
 
 const MEGABYTE = 1024 * 1024
@@ -270,6 +271,7 @@ export interface QuickJsCellRunResult {
 
 export interface QuickJsVm {
   readonly run: (options: CodeModeOptions) => Promise<QuickJsCellRunResult>
+  readonly variables: ReplVariableStore
   readonly dispose: () => Promise<void>
   readonly isDisposed: () => boolean
 }
@@ -306,6 +308,7 @@ export async function createQuickJsVm(
   let running = false
   let disposed = false
   let rawRpcHandle: QuickJSHandle | undefined
+  let variables: ReplVariableStore | undefined
 
   const disposeVm = async (): Promise<void> => {
     if (disposed) return
@@ -324,6 +327,7 @@ export async function createQuickJsVm(
       await Promise.resolve()
       rawRpcHandle?.dispose()
       rawRpcHandle = undefined
+      variables?.dispose()
       context.dispose()
       runtime.dispose()
     } finally {
@@ -420,6 +424,7 @@ export async function createQuickJsVm(
       throw new Error(readableRuntimeError(message))
     }
     rawRpcHandle = bootstrap.value
+    variables = installReplVariableStore(runtime, context)
   } catch (cause) {
     await disposeVm()
     throw cause
@@ -880,6 +885,7 @@ export async function createQuickJsVm(
 
   return {
     run: (runOptions) => run(runOptions),
+    variables,
     dispose: disposeVm,
     isDisposed: () => disposed
   }

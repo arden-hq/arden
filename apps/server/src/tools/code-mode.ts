@@ -31,6 +31,11 @@ import {
   type CodeModeReplLease,
   type CodeModeReplPool
 } from "../workflows/runtime/code-mode-repl.js"
+import {
+  decodeReplVariables,
+  encodeReplVariables,
+  lostVariablesNote
+} from "../workflows/runtime/repl-variables.js"
 import { prepareQuickJsAsyncBody } from "../workflows/runtime/code-mode-runtime.js"
 import type { ScriptAgentObserver, ScriptAgentRequest } from "../workflows/runtime/contract.js"
 import { formatLogSection } from "../workflows/runtime/log-collector.js"
@@ -121,12 +126,25 @@ const inlinePreview = (
   return ""
 }
 
+const replNote = ({
+  resetReason,
+  lost
+}: {
+  readonly resetReason: string | undefined
+  readonly lost: ReadonlyArray<string>
+}): string | undefined => {
+  const notes = [
+    resetReason === undefined
+      ? undefined
+      : `Note: Code Mode REPL started fresh (${resetReason}); previous in-memory variables were cleared.`,
+    lostVariablesNote(lost)
+  ].filter((note) => note !== undefined)
+  return notes.length === 0 ? undefined : notes.join(" ")
+}
+
 const inlineResult = (outcome: ScriptOutcome, media: ReadonlyArray<ModelContentBlock>) => {
   const formattedLogs = formatLogSection(outcome.logs)
-  const resetNote =
-    outcome.repl_reset === undefined
-      ? undefined
-      : `Note: Code Mode REPL started fresh (${outcome.repl_reset}); previous in-memory variables were cleared.`
+  const resetNote = replNote({ resetReason: outcome.repl_reset, lost: outcome.repl_lost ?? [] })
   const deliverables = (outcome.deliverables ?? []).map((deliverable) => ({ ...deliverable }))
   const subcalls = subcallData(outcome.subcalls)
   if (outcome.status === SCRIPT_OUTCOME_STATUS.failed) {
@@ -564,9 +582,18 @@ export const executeCodeMode = async (
           await attached
         }
       })
+  const keepVariables = async (): Promise<void> => {
+    if (durability === undefined || replLease === undefined) return
+    await runEffect(
+      durability.recordVariables({
+        ...durableRecord,
+        variables: encodeReplVariables(replLease.variables),
+        now: clock.now()
+      })
+    )
+  }
   const releaseDurable = (): Promise<void> =>
-    durability === undefined ||
-    (!capabilities.allowDurableWait && !capabilities.allowDecisionPersistence)
+    durability === undefined
       ? Promise.resolve()
       : runEffect(
           durability.release(durableRecord.ref, { sessionId: ctx.run.sessionId, origin })
@@ -574,7 +601,12 @@ export const executeCodeMode = async (
   const useSessionRepl = loadedTopScript === undefined && !tabOnly && services.repls !== undefined
   if (useSessionRepl && services.repls !== undefined) {
     try {
+      const replayed =
+        durability === undefined
+          ? undefined
+          : await runEffect(durability.variables(durableRecord), script.signal)
       replLease = await services.repls.acquire({
+        variables: replayed === undefined ? undefined : decodeReplVariables(replayed),
         sessionId: ctx.run.sessionId,
         signal: script.signal,
         idleTtlMs:
@@ -628,7 +660,8 @@ export const executeCodeMode = async (
     ])
   } catch (cause) {
     ctx.signal.removeEventListener("abort", stopWithTurn)
-    if (!(cause instanceof PauseRequested)) await releaseDurable()
+    if (cause instanceof PauseRequested) await keepVariables()
+    else await releaseDurable()
     throw cause
   } finally {
     budget.cancel()
@@ -656,6 +689,7 @@ export const executeCodeMode = async (
       : `${loadedTopScript.slug}@v${loadedTopScript.version}`
   let record: ScriptRecord
   try {
+    await keepVariables()
     record = await startScript(
       services,
       ctx,
@@ -675,16 +709,13 @@ export const executeCodeMode = async (
     throw cause
   }
   const reason = detachWords(first.reason)
-  const resetSuffix =
-    replLease?.resetReason === undefined
-      ? ""
-      : ` Note: Code Mode REPL started fresh (${replLease.resetReason}); previous in-memory variables were cleared.`
+  const note = replLease === undefined ? undefined : replNote(replLease)
   return {
     result:
       (record.status === WORKFLOW_STATUS.running
         ? `The script moved to the background because ${reason}. It keeps running as Workflow ${record.ref}; its result arrives here automatically. Do not poll or wait for it.`
         : `The script moved to the background as Workflow ${record.ref}, which is already ${record.status}; its result arrives here automatically.`) +
-      resetSuffix,
+      (note === undefined ? "" : ` ${note}`),
     preview: "Moved to the background",
     data: detachedScriptData({
       workflowRef: record.ref,
@@ -729,7 +760,7 @@ export const codeModeTools = Effect.gen(function* () {
         "Agents & concurrency: `agent(prompt, { mode, working_directory, required_tools, model, reasoning_effort, label, key, phase, schema, context })` runs a child; `context` lists saved-output refs the child may read, so pass refs instead of pasting large text. Research (default) reads evidence without shell; its Code Mode supports inline read-only scripts with blob, llm, decide, scratch, deliver, and nested research agents within the run tree budget. Code requires working_directory for sandboxed folder work. Work inherits permissions. Check `(await tools.describe(path)).agent_modes` and list essential tool names in required_tools. Omit model for the Background model. `parallel(thunks)` and `pipeline(items, ...stages)` return `{ status, value | error }` outcomes; pass a keyed object to name branches for the user.",
         "Large data & sub-calls: saved outputs (`arden:managed-output/...` refs) stay out of your context, and oversized tool results return `output_ref`. `blob.info(ref)`, `blob.read(ref, { offset, limit })` (at most 524,288 characters a call), `blob.lines(ref, fromLine, count)` and `blob.grep(ref, text, { limit, ignoreCase })` stream from disk at any file size; results are frozen. `deliver(value, { title, mime })` saves a large result and returns a small handle `{ ref, bytes, lines, title, preview }`; return the handle instead of the text. Process small payloads directly in JS; reserve `llmBatch`/`decideBatch` for bulk per-item semantic judgments and `agent()` for independent tool-using subtasks. `llm(prompt, { over, schema, model, reasoningEffort })` runs a stateless sub-LLM call with or without `over` strings/refs (omit `schema` for text, pass JSON Schema for structured JSON; `model` defaults to `'background'`, pass `'helper'` for cheap bulk fan-out or `'main'` for hardest reasoning; `reasoningEffort` is a best-effort cap `'none' | 'minimal' | 'low'`, default `'low'`). `decide(question, { over, choices, scale })` runs a closed-set classifier returning `{ answer, confidence }` (omit `choices`/`scale` for boolean yes/no, pass `choices: string[]` for enum, or `scale: { min, max }` for integer rubric; `confidence` is `number | null`). `llmBatch(items, { concurrency })` and `decideBatch(items, { concurrency })` never throw per item and return `Array<{ status: 'succeeded', value } | { status: 'failed', error: { message } }>` in input order (for `decideBatch`, `value` is `{ answer, confidence }`). Both `llm` and `decide` are memoized across replays.",
         'Your context: `ctx.list()` lists your active context blocks `{ blockId, role, kind, approxTokens, pinned, tombstoned, openToolCall, preview }`. `ctx.pin(ref, { offset, limit, label })` keeps a slice of a saved output in your context across compaction, within a shared pin budget of at most 32,000 tokens. `ctx.unpin(pinId | ref | blockId)` drops a pin or a finished block, and `ctx.collapse(blockIds, summary)` replaces finished blocks with your summary of at most 4,000 characters; neither touches an unfinished tool call. Drops and collapses apply at the next context rebuild (compaction, `ctx.flush()`, or a cold cache); after `ctx.setMode("immediate")` they apply at the next step. The transcript keeps every original message.',
-        "State & composition: in-memory REPL variables last while the session is active; use `scratch` (`get`/`put`/`delete`/`list`) for durable JSON values that must survive server restarts, multi-day gaps, approval pauses, or `sleepUntil`/`waitForEvent`/`continueAsNew` waits (scripts using durable waits or pausing for approval replay in a fresh context when resuming). Saved scripts run isolated with durable KV `state` (`get`/`put`/`delete`/`list`/`entries`), committed atomically on success. Call saved scripts via `await scripts.run(slug, args)`. Call `phase(title)` before major steps and `log`/`console.*` for records.",
+        "State & composition: in-memory REPL variables last while the session is active; use `scratch` (`get`/`put`/`delete`/`list`) for durable JSON values that must survive server restarts or multi-day gaps. A script that pauses for approval or waits resumes with the variables it started from. Saved scripts run isolated with durable KV `state` (`get`/`put`/`delete`/`list`/`entries`), committed atomically on success. Call saved scripts via `await scripts.run(slug, args)`. Call `phase(title)` before major steps and `log`/`console.*` for records.",
         'Lifecycle & budgets: moves to background on first `agent()` call or after 10 s and delivers its result automatically (do not poll). `budget` exposes `total`, `spent()`, `remaining()`, `maxToolCalls`, `toolCallsSpent()`, `toolCallsRemaining()`, `timeoutMs`, and `await budget.time()` (`{ elapsedMs, remainingMs, timeoutMs }`). `Date` is fixed to start time; `await now()` reads the current time and stays the same when the script resumes. `await sleepUntil(at)` and `await waitForEvent({ topic, match }, { until })` (topic is an Automation event type such as `email.received`, or `process.exited` with `match: { terminal_id }` for a command `arden.shell.run` left running; returns `{ kind: "event", event }` or `{ kind: "timeout" }`) move the script to the background and pause it with no cost until then; it resumes by replaying, so keep steps before a wait deterministic. `await continueAsNew(args)` starts the script again with `args` and a fresh history once nothing it changed is unconfirmed. No timers, random, network, fs, or modules. Return compact JSON.'
       ].join(" "),
       parameters: Schema.toStandardSchemaV1(ParametersSchema),

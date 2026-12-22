@@ -544,11 +544,13 @@ export const buildScript = (
     try {
       const __userFn = ${
         repl
-          ? `new __AsyncFunction("__ardenReplGlobal", "__ardenDefineProperty", ${JSON.stringify('"use strict";\n')} + __userCode)`
+          ? `new __AsyncFunction("__ardenReplGlobal", "__ardenDefineProperty", "__ardenTopLevel", ${JSON.stringify('"use strict";\n')} + __userCode)`
           : `new __AsyncFunction(${JSON.stringify('"use strict";\n')} + __userCode)`
       };
       const __value = ${
-        repl ? "await __userFn(globalThis, Object.defineProperty)" : "await __userFn()"
+        repl
+          ? "await __userFn(globalThis, Object.defineProperty, globalThis.__ardenTopLevel)"
+          : "await __userFn()"
       };
       const __normalized = __value === undefined ? null : __value;
       const __serialized = JSON.stringify(__normalized);

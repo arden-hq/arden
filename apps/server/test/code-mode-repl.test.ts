@@ -204,7 +204,7 @@ describe("persistent TS/JS Code Mode REPL", () => {
 
       let approved = false
       await ok(pool, "s1", `const staged = [1]`)
-      const writeCell = `const items = typeof staged === "undefined" ? [1] : staged; items.push(2); return await tools.call("file_write", { content: JSON.stringify(items) })`
+      const writeCell = `const items = staged; items.push(2); return await tools.call("file_write", { content: JSON.stringify(items) })`
       await expect(
         runCell(pool, "s1", writeCell, {
           tool: async (_name, args) => {
@@ -217,7 +217,7 @@ describe("persistent TS/JS Code Mode REPL", () => {
       const resumed = await ok(pool, "s1", writeCell, {
         tool: async (_name, args) => ({ written: args["content"] ?? null })
       })
-      expect(resumed.repl_reset).toBe("previous script paused for approval")
+      expect(resumed.repl_reset).toBeUndefined()
       expect(resumed.value).toEqual({ written: "[1,2]" })
 
       const err = await runCell(
@@ -234,7 +234,7 @@ describe("persistent TS/JS Code Mode REPL", () => {
     }
   })
 
-  it("isolates sessions, refreshes per-cell RPC and Date, survives JS errors, and resets on hard interrupts", async () => {
+  it("isolates sessions, refreshes per-cell RPC and Date, survives JS errors, and keeps variables after hard interrupts", async () => {
     const pool = createCodeModeReplPool()
     const seen: string[] = []
     try {
@@ -315,8 +315,8 @@ describe("persistent TS/JS Code Mode REPL", () => {
       })
       expect(stuck.status).toBe(SCRIPT_OUTCOME_STATUS.failed)
       const fresh = await ok(pool, "alpha", `return typeof secret`)
-      expect(fresh.value).toBe("undefined")
-      expect(fresh.repl_reset).toBeDefined()
+      expect(fresh.value).toBe("string")
+      expect(fresh.repl_reset).toBeUndefined()
     } finally {
       await pool.disposeAll()
     }
@@ -347,8 +347,8 @@ describe("persistent TS/JS Code Mode REPL", () => {
       gate.resolve()
       await p1
       const c2AfterEvict = await ok(pool, "c2", `return typeof v`, { idleTtlMs: 60_000 })
-      expect(c2AfterEvict.value).toBe("undefined")
-      expect(c2AfterEvict.repl_reset).toBeDefined()
+      expect(c2AfterEvict.value).toBe("number")
+      expect(c2AfterEvict.repl_reset).toBeUndefined()
 
       const bgGate = Promise.withResolvers<void>()
       const bgStarted = Promise.withResolvers<void>()
@@ -370,7 +370,7 @@ describe("persistent TS/JS Code Mode REPL", () => {
         idleTtlMs: 60_000
       })
       expect(fg.value).toEqual(["undefined", 2])
-      expect(fg.repl_reset).toBeDefined()
+      expect(fg.repl_reset).toBeUndefined()
 
       bgGate.resolve()
       expect((await bgRun).value).toBe(1)

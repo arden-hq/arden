@@ -84,6 +84,12 @@ const liveScript = `
   return { wake, before, after: await now() };
 `
 
+const variablesScript = `
+  rows.push(rows.length);
+  await sleepUntil(await now() + 60_000);
+  return "total " + total(rows);
+`
+
 const messageText = (message: ChatMessage): string =>
   typeof message.content === "string" ? message.content : JSON.stringify(message.content)
 
@@ -130,6 +136,12 @@ const scriptedProvider = (
         return toolCall("event-wait", CODE_MODE_TOOL, {
           code: 'return await waitForEvent({ topic: "task.changed" });'
         })
+      if (words === "Variables wait test" && !answered("setup"))
+        return toolCall("setup", CODE_MODE_TOOL, {
+          code: "const rows = [40]; const total = (list) => list.reduce((a, b) => a + b, 0)"
+        })
+      if (words === "Variables wait test" && !answered("variables"))
+        return toolCall("variables", CODE_MODE_TOOL, { code: variablesScript })
       if (words === "Live wait test" && !answered("live"))
         return toolCall("live", CODE_MODE_TOOL, { code: liveScript })
       if ((words === "Restart wait test" || cancellable) && !answered("script"))
@@ -296,6 +308,27 @@ it(
       expect(JSON.parse(decodeText(value))).toMatchObject({ start: Date.parse(startTime) })
       expect(workflow(sql, "script")?.["body"]).toContain(String(Date.parse(wakeTime)))
       expect(sql.prepare("SELECT COUNT(*) AS n FROM script_segments").get()?.["n"]).toBe(0)
+    })
+  }
+)
+
+it(
+  "resumes a parked script after restart with the variables it started from",
+  { timeout: 45_000 },
+  async () => {
+    await withRuntime(async ({ open, db, setClock }) => {
+      await startTurn(await open(), "Variables wait test")
+      using sql = db()
+      await expect
+        .poll(() => workflow(sql, "variables"), { timeout: 12_000 })
+        .toMatchObject({ status: "running", attempt: 1, waits: 1 })
+      await setClock(wakeTime)
+      await open()
+      await expect
+        .poll(() => workflow(sql, "variables"), { timeout: 12_000 })
+        .toMatchObject({ status: "succeeded", attempt: 2, waits: 0 })
+      expect(workflow(sql, "variables")?.["body"]).toContain("total 41")
+      expect(sql.prepare("SELECT COUNT(*) AS n FROM script_variables").get()?.["n"]).toBe(0)
     })
   }
 )

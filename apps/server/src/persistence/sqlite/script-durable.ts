@@ -382,6 +382,13 @@ export const makeScriptDurability = ({
             AND NOT EXISTS (SELECT 1 FROM tool_calls AS call
               WHERE call.run_id = decision.origin_run_id AND call.tool_call_id = decision.origin_tool_call_id
                 AND call.status IN ${liveToolStatusList})`
+        yield* sql`DELETE FROM script_variables AS variables
+          WHERE NOT EXISTS (SELECT 1 FROM code_mode_scripts AS workflow
+              WHERE workflow.script_ref = variables.script_ref
+                AND workflow.status IN ${liveOrRetryableWorkflowStatusList})
+            AND NOT EXISTS (SELECT 1 FROM tool_calls AS call
+              WHERE call.run_id = variables.origin_run_id AND call.tool_call_id = variables.origin_tool_call_id
+                AND call.status IN ${liveToolStatusList})`
         const waiting = yield* sql<WaitRow>`SELECT ${waitColumns(sql)} FROM script_waits
           WHERE status = 'waiting' AND (kind = 'event' OR wake_at_ms <= ${now})
           ORDER BY wake_at_ms, wait_id`
@@ -590,6 +597,13 @@ export const makeScriptDurability = ({
                     AND s.origin_tool_call_id = script_decisions.origin_tool_call_id
                     AND s.status IN ${liveOrRetryableWorkflowStatusList}
                 )`
+            yield* sql`DELETE FROM script_variables
+              WHERE script_ref = ${ref}
+                AND NOT EXISTS (
+                  SELECT 1 FROM code_mode_scripts AS s
+                  WHERE s.script_ref = script_variables.script_ref
+                    AND s.status IN ${liveOrRetryableWorkflowStatusList}
+                )`
             return
           }
           yield* sql`DELETE FROM script_segments
@@ -597,6 +611,10 @@ export const makeScriptDurability = ({
               AND origin_run_id = ${owner.origin.originRunId}
               AND origin_tool_call_id = ${owner.origin.originToolCallId}`
           yield* sql`DELETE FROM script_decisions
+            WHERE script_ref = ${ref} AND session_id = ${owner.sessionId}
+              AND origin_run_id = ${owner.origin.originRunId}
+              AND origin_tool_call_id = ${owner.origin.originToolCallId}`
+          yield* sql`DELETE FROM script_variables
             WHERE script_ref = ${ref} AND session_id = ${owner.sessionId}
               AND origin_run_id = ${owner.origin.originRunId}
               AND origin_tool_call_id = ${owner.origin.originToolCallId}`
@@ -634,6 +652,27 @@ export const makeScriptDurability = ({
           ON CONFLICT(script_ref, session_id, origin_run_id, origin_tool_call_id, segment, decision_key)
           DO NOTHING`.pipe(Effect.asVoid),
         "Could not record the script's decision"
+      ),
+    variables: (input) =>
+      writer.reader<{ readonly variables_json: string }>`
+        SELECT variables_json FROM script_variables
+        WHERE script_ref = ${input.ref} AND session_id = ${input.sessionId}
+          AND origin_run_id = ${input.origin.originRunId}
+          AND origin_tool_call_id = ${input.origin.originToolCallId}`.pipe(
+        Effect.map((rows) => rows[0]?.variables_json),
+        Effect.mapError(durabilityError("Could not read the script's variables"))
+      ),
+    recordVariables: (input) =>
+      transact(
+        sql`INSERT INTO script_variables (
+            script_ref, session_id, origin_run_id, origin_tool_call_id, variables_json, created_at
+          )
+          VALUES (
+            ${input.ref}, ${input.sessionId}, ${input.origin.originRunId},
+            ${input.origin.originToolCallId}, ${input.variables}, ${iso(input.now)}
+          )
+          ON CONFLICT(script_ref) DO NOTHING`.pipe(Effect.asVoid),
+        "Could not save the script's variables"
       ),
     publish: (input) =>
       transact(publishScriptEventInTransaction(sql, input), "Could not publish the script event")

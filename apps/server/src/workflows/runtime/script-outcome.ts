@@ -75,6 +75,7 @@ export type ScriptOutcome =
       readonly subcalls?: ScriptSubcallStats
       readonly images?: ReadonlyArray<ChatImageInput>
       readonly repl_reset?: string
+      readonly repl_lost?: ReadonlyArray<string>
     }
   | {
       readonly status: typeof SCRIPT_OUTCOME_STATUS.failed
@@ -88,6 +89,7 @@ export type ScriptOutcome =
       readonly deliverables?: ReadonlyArray<ScriptDeliverable>
       readonly subcalls?: ScriptSubcallStats
       readonly repl_reset?: string
+      readonly repl_lost?: ReadonlyArray<string>
     }
 
 export interface ScriptError {

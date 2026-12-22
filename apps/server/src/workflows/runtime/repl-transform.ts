@@ -1,4 +1,12 @@
-import { parse, type Pattern, type Program, type Statement } from "acorn"
+import {
+  parse,
+  type ClassDeclaration,
+  type Expression,
+  type Node,
+  type Pattern,
+  type Program,
+  type Statement
+} from "acorn"
 
 const WRAP_PREFIX = "async function __arden_repl__() {\n"
 const WRAP_SUFFIX = "\n}"
@@ -232,6 +240,49 @@ const asWrapperBody = (program: Program): ReadonlyArray<Statement> | undefined =
   return first.body.body
 }
 
+const isNode = (value: unknown): value is Node =>
+  typeof value === "object" && value !== null && "type" in value && "start" in value
+
+const declaresNestedName = (node: Node): boolean =>
+  Object.values(node)
+    .flat()
+    .filter(isNode)
+    .some(
+      (child) =>
+        child.type === "FunctionDeclaration" ||
+        ("kind" in child && child.type === "VariableDeclaration" && child.kind === "var") ||
+        (!child.type.includes("Function") &&
+          !child.type.startsWith("Class") &&
+          declaresNestedName(child))
+    )
+
+const declaresLocalName = (statements: ReadonlyArray<Statement>): boolean => {
+  const names: string[] = []
+  for (const statement of statements) {
+    if (statement.type === "VariableDeclaration")
+      for (const { id } of statement.declarations) collectPatternNames(id, names)
+    else if (statement.type === "FunctionDeclaration" || statement.type === "ClassDeclaration")
+      names.push(statement.id.name)
+    else if (declaresNestedName(statement)) return true
+  }
+  return names.some(isReservedReplName)
+}
+
+const isRepeatable = (node: Expression | ClassDeclaration): boolean => {
+  if (node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression") return true
+  if (node.type !== "ClassExpression" && node.type !== "ClassDeclaration") return false
+  const { superClass, body } = node
+  return (
+    (superClass === null || superClass === undefined || superClass.type === "Identifier") &&
+    body.body.every(
+      (member) =>
+        member.type !== "StaticBlock" &&
+        !member.computed &&
+        (member.type === "MethodDefinition" || !member.static)
+    )
+  )
+}
+
 export const transformReplCell = (code: string): TransformedReplCell => {
   const wrapped = `${WRAP_PREFIX}${code}${WRAP_SUFFIX}`
   let program: Program
@@ -247,6 +298,15 @@ export const transformReplCell = (code: string): TransformedReplCell => {
   const edits: SpanEdit[] = []
   const hoisted: string[] = []
   let hoistedCounter = 0
+  const isSelfContained = !declaresLocalName(statements)
+  const topLevel = (source: string, node?: Expression | ClassDeclaration): string => {
+    if (!isSelfContained || (node !== undefined && !isRepeatable(node))) return `(${source})`
+    const parent =
+      node !== undefined && "superClass" in node && node.superClass?.type === "Identifier"
+        ? `, ${JSON.stringify(node.superClass.name)}`
+        : ""
+    return `__ardenTopLevel(${source}${parent})`
+  }
 
   for (const statement of statements) {
     if (statement.type === "FunctionDeclaration") {
@@ -255,7 +315,7 @@ export const transformReplCell = (code: string): TransformedReplCell => {
       const alias = `__fn_${hoistedCounter++}_${id.name}`
       edits.push({ start: id.start - offset, end: id.end - offset, replacement: alias })
       hoisted.push(
-        `__ardenDefineProperty(${alias}, "name", { value: ${JSON.stringify(id.name)}, configurable: true }); __ardenReplGlobal.${id.name} = ${alias};`
+        `__ardenDefineProperty(${alias}, "name", { value: ${JSON.stringify(id.name)}, configurable: true }); __ardenReplGlobal.${id.name} = ${topLevel(alias)};`
       )
       continue
     }
@@ -268,7 +328,7 @@ export const transformReplCell = (code: string): TransformedReplCell => {
       edits.push({
         start,
         end,
-        replacement: `__ardenReplGlobal.${id.name} = ${code.slice(start, end)};`
+        replacement: `__ardenReplGlobal.${id.name} = ${topLevel(code.slice(start, end), statement)};`
       })
       continue
     }
@@ -318,7 +378,7 @@ export const transformReplCell = (code: string): TransformedReplCell => {
           pieces.push({
             start,
             end,
-            text: `__ardenReplGlobal.${name} = ${initGap}(${initText})${initTail};`
+            text: `__ardenReplGlobal.${name} = ${initGap}${topLevel(initText, init)}${initTail};`
           })
         }
       } else if (init !== null && init !== undefined) {
