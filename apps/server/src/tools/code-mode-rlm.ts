@@ -14,7 +14,6 @@ import { CODE_MODE_TOOL } from "../persistence/tools/tool-roles.js"
 import {
   BLOB_TRUST,
   LLM_ROLE,
-  codeModeCapabilitiesFor,
   type ScriptBlobMeta,
   type ScriptRlmHost
 } from "../workflows/runtime/contract.js"
@@ -47,7 +46,6 @@ export const makeScriptRlmHost = ({
   readonly context: ScriptContextDeps
   readonly readOnly?: boolean
 }): ScriptRlmHost => {
-  const capabilities = codeModeCapabilitiesFor({ readOnly })
   const resolveOwned = async (ref: string): Promise<string> => {
     const source =
       readManagedShortRef(ref) === undefined
@@ -83,7 +81,7 @@ export const makeScriptRlmHost = ({
     context: makeScriptContextHost({
       sessionId: run.sessionId,
       deps: context,
-      readOnly: !capabilities.allowContextEdit
+      readOnly
     }),
     blobMeta,
     blobCountLines: (source) =>
@@ -103,8 +101,6 @@ export const makeScriptRlmHost = ({
         .grep({ sessionId: run.sessionId, ref: source, pattern, limit, ignoreCase, maxLineChars })
         .catch((cause: unknown) => mapReadError(source, cause)),
     deliver: async ({ text, format, parentToolCallId }) => {
-      if (!capabilities.allowDeliver)
-        throw toolRefusal("This script cannot save outputs", "Saving unavailable")
       const saved = await outputs.localizeText({
         sessionId: run.sessionId,
         text,

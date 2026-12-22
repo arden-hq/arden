@@ -72,10 +72,8 @@ export interface ScriptBlob {
 export interface CodeModeCapabilities {
   readonly readOnlyTools: boolean
   readonly allowScratch: boolean
-  readonly allowDeliver: boolean
   readonly allowSpawnAgent: boolean
   readonly allowSavedScripts: boolean
-  readonly allowContextEdit: boolean
   readonly allowDurableWait: boolean
   readonly allowDecisionPersistence: boolean
 }
@@ -91,10 +89,8 @@ export const codeModeCapabilitiesFor = ({
 }): CodeModeCapabilities => ({
   readOnlyTools: readOnly,
   allowScratch: !tabOnly,
-  allowDeliver: !tabOnly,
   allowSpawnAgent: !tabOnly && !callerLifecycle,
   allowSavedScripts: !readOnly && !tabOnly,
-  allowContextEdit: !readOnly && !tabOnly,
   allowDurableWait: !readOnly && !tabOnly && !callerLifecycle,
   allowDecisionPersistence: !tabOnly && !callerLifecycle
 })
