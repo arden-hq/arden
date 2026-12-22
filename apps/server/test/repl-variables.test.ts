@@ -119,6 +119,29 @@ describe("REPL variables", () => {
     expect(restored).toEqual([false, 42, true, true, 2, false, false])
   })
 
+  it("keeps individual field restrictions without freezing the rest of a value", async () => {
+    const pool = newPool({ maxLiveRepls: 1 })
+    await cell(
+      pool,
+      `
+      const row = Object.seal({ id: 42, count: 0 })
+      Object.defineProperty(row, "id", { writable: false })
+      const rows = [row, , row]
+      Object.defineProperty(rows, "0", { configurable: false })
+      Object.defineProperty(rows, "length", { writable: false })
+    `
+    )
+    await valueOf(run(await pool.acquire({ sessionId: "other", signal }), "return null"))
+    const result = await cell(
+      pool,
+      `
+      return [Reflect.set(row, "id", 0), ++row.count, rows[2].id, 1 in rows,
+        Reflect.deleteProperty(rows, "0"), Reflect.set(rows, 3, row)]
+    `
+    )
+    expect(result).toEqual([false, 1, 42, false, false, false])
+  })
+
   it("carries every kind of value through a replay and names the ones it cannot", async () => {
     const pool = newPool()
     await cell(
@@ -253,6 +276,7 @@ describe("REPL variables", () => {
       pool,
       `
       const getter = { get name() { reads++; return "unsafe" } }
+      const rows = Object.defineProperty([], 0, { enumerable: true, get() { reads++; return 1 } })
       const hidden = Object.defineProperty({}, "id", { value: 7 })
       const phantom = new Proxy({}, { ownKeys: () => ["missing"] })
       const symbol = {
@@ -265,7 +289,7 @@ describe("REPL variables", () => {
     expect(await cell(pool, "return reads")).toBe(0)
     await valueOf(run(await pool.acquire({ sessionId: "other", signal }), "return null"))
     const lease = await pool.acquire({ sessionId: "s", signal })
-    expect([...lease.lost].sort()).toEqual(["getter", "hidden", "phantom", "symbol"])
+    expect([...lease.lost].sort()).toEqual(["getter", "hidden", "phantom", "rows", "symbol"])
     expect(await valueOf(run(lease, "return reads"))).toBe(0)
   })
 

@@ -27,7 +27,7 @@ const VARIABLE_STORE_PROGRAM = `
   const root = globalThis;
   const reserved = new Set(${JSON.stringify([...RESERVED_REPL_NAMES])});
   const { stringify, parse } = JSON;
-  const { getPrototypeOf, keys, defineProperty, create, getOwnPropertyDescriptor: describe } = Object;
+  const { hasOwn, getPrototypeOf, keys, defineProperty, create, getOwnPropertyDescriptor: describe } = Object;
   const { isExtensible, isFrozen, isSealed, freeze, seal, preventExtensions } = Object;
   const { isArray } = Array;
   const { ownKeys, construct } = Reflect;
@@ -73,12 +73,12 @@ const VARIABLE_STORE_PROGRAM = `
       }
       seen.set(value, owner * OWNER + added.length);
       added.push(value);
-      const node = encode(value);
-      if (isExtensible(value)) return node;
-      if (isFrozen(value)) return [16, node];
-      return [isSealed(value) ? 17 : 18, node];
+      if (isExtensible(value)) return encode(value, false, false);
+      if (isFrozen(value)) return [16, encode(value, true, true)];
+      const sealed = isSealed(value);
+      return [sealed ? 17 : 18, encode(value, false, sealed)];
     };
-    const encode = (value) => {
+    const encode = (value, frozen, sealed) => {
       if (typeof value === "function") {
         if (!topLevel.has(value) || keys(value).length > 0) refuse();
         if (value.prototype && keys(value.prototype).length > 0) refuse();
@@ -88,31 +88,38 @@ const VARIABLE_STORE_PROGRAM = `
           : [4, value.name, Source.call(value)];
       }
       const proto = getPrototypeOf(value);
-      if (proto === list && isArray(value)) {
-        const items = [];
-        let present = 0;
-        for (let i = 0; i < value.length; i++) {
-          if (i in value) { present++; items.push(put(value[i])); }
-          else items.push([5]);
-        }
-        const node = [6, items];
-        const names = keys(value);
-        if (ownKeys(value).length !== names.length + 1) refuse();
-        for (let i = present; i < names.length; i++) node.push(names[i], put(value[names[i]]));
-        return node;
-      }
-      if (proto === plain || proto === null) {
-        const node = [proto === null ? 8 : 7];
+      const array = proto === list && isArray(value);
+      if (array || proto === plain || proto === null) {
+        const kind = proto === null ? 8 : 7;
+        const items = array ? [] : undefined;
+        const node = array ? [6, items] : [kind];
         const names = ownKeys(value);
-        for (let i = 0; i < names.length; i++) {
+        let flags;
+        let firstName = 0;
+        if (array) {
+          for (let i = 0; i < value.length; i++) {
+            const field = describe(value, i);
+            if (field === undefined) { items.push([5]); continue; }
+            if (!field.enumerable || !hasOwn(field, "value")) refuse();
+            if ((!field.writable && !frozen) || (!field.configurable && !sealed))
+              (flags ??= []).push([i, field.writable, field.configurable]);
+            items.push(put(field.value));
+            firstName++;
+          }
+          if (names[firstName] !== "length") refuse();
+          firstName++;
+          if (!frozen && !describe(value, "length").writable) (flags ??= []).push(["length", false, false]);
+        }
+        for (let i = firstName; i < names.length; i++) {
           const key = names[i];
           if (typeof key !== "string") refuse();
           const field = describe(value, key);
-          if (!field?.enumerable || !("value" in field)) refuse();
-          node.push(key, field.value);
+          if (!field?.enumerable || !hasOwn(field, "value")) refuse();
+          if ((!field.writable && !frozen) || (!field.configurable && !sealed))
+            (flags ??= []).push([key, field.writable, field.configurable]);
+          node.push(key, put(field.value));
         }
-        for (let i = 2; i < node.length; i += 2) node[i] = put(node[i]);
-        return node;
+        return flags ? [19, node, flags] : node;
       }
       if (proto === Instant.prototype) return ownKeys(value).length ? refuse() : [9, getTime.call(value)];
       if (proto === Pattern.prototype) return keys(value).length ? refuse() : [10, value.source, value.flags, value.lastIndex];
@@ -220,6 +227,12 @@ const VARIABLE_STORE_PROGRAM = `
         case 16: return freeze(take(node[1]));
         case 17: return seal(take(node[1]));
         case 18: return preventExtensions(take(node[1]));
+        case 19: {
+          const value = take(node[1]);
+          for (const [key, writable, configurable] of node[2])
+            defineProperty(value, key, { writable, configurable });
+          return value;
+        }
       }
     };
     return { value: take(entry), seen };
