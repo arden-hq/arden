@@ -1,4 +1,6 @@
 const server = "^apps/server/src/"
+const heavyModules =
+  `${server}(content/(html|pdf|fit-png|png|match-lines)|workflows/runtime/(code-mode-sandbox|code-mode-compiler|repl-variable-store|repl-transform|ts-strip))\\.ts$`
 const effectModule = "(^|/)node_modules/(effect|@effect/[^/]+)/"
 
 /** @type {import("dependency-cruiser").IConfiguration} */
@@ -112,6 +114,26 @@ module.exports = {
       comment: "Workflows and automations never reach the composition root, HTTP or tools (SRV-DOMAIN-15).",
       from: { path: `${server}(workflows|automations)/` },
       to: { path: `${server}(server\\.ts$|http/|tools/)` }
+    },
+    {
+      name: "server-heavy-work-only-in-workers",
+      severity: "error",
+      comment: "Work whose time grows with its content runs in a *-worker.ts file, so it never stops the server.",
+      from: { path: server, pathNot: ["-worker\\.ts$", heavyModules] },
+      to: {
+        path: [heavyModules, "(^|/)node_modules/(quickjs-emscripten|acorn|unpdf|turndown|@mixmark-io/domino)/"],
+        dependencyTypesNot: ["type-only"]
+      }
+    },
+    {
+      name: "server-sqlite-only-on-its-thread",
+      severity: "error",
+      comment: "Only startup opens SQLite on the main thread; everything else uses @arden-hq/sqlite-thread.",
+      from: {
+        path: server,
+        pathNot: `${server}persistence/(migrations/runner|schema/manifest|sqlite/(layer|schema-init))\\.ts$`
+      },
+      to: { path: "^(node:)?sqlite$", dependencyTypesNot: ["type-only"] }
     }
   ],
   options: {

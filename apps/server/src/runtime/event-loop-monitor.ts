@@ -1,21 +1,23 @@
-import { Clock, Effect, Layer } from "effect"
+import { Effect, Layer } from "effect"
+import { performance } from "node:perf_hooks"
 import { Diagnostics } from "./diagnostics.js"
 
-const TICK_MS = 250
-const STALL_MS = 500
+const STALL_MS = 100
 
 export const EventLoopMonitor: Layer.Layer<never> = Layer.effectDiscard(
   Effect.gen(function* () {
     const diagnostics = yield* Diagnostics
+    let before = performance.eventLoopUtilization()
     const tick = Effect.gen(function* () {
-      const before = yield* Clock.currentTimeMillis
-      yield* Effect.sleep(TICK_MS)
-      const stallMs = (yield* Clock.currentTimeMillis) - before - TICK_MS
-      if (stallMs < STALL_MS) return
+      yield* Effect.sleep(STALL_MS)
+      const now = performance.eventLoopUtilization()
+      const busyMs = performance.eventLoopUtilization(now, before).active
+      before = now
+      if (busyMs < STALL_MS) return
       yield* diagnostics.operational({
         code: "runtime.event_loop_stall",
         severity: "warning",
-        stallMs: Math.round(stallMs)
+        stallMs: Math.round(busyMs)
       })
     })
     yield* Effect.forkScoped(Effect.forever(tick))
