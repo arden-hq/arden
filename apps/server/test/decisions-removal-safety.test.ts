@@ -5,10 +5,9 @@ import { describe, expect, it } from "vitest"
 import type { ServerToolRun } from "../src/chat/runner-contract.js"
 import type { ModelCatalog } from "../src/models/catalog.js"
 import { ModelStore } from "../src/persistence/models/store.js"
-import { RunQueries } from "../src/persistence/runs/queries.js"
+import { ScriptJournal } from "../src/persistence/scripts/journal.js"
 import { SessionLifecycleEvents } from "../src/persistence/sessions/events.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
-import { TranscriptQueries } from "../src/persistence/transcript/queries.js"
 import type { ServerTool } from "../src/tools/define.js"
 import { makeWorkflowNodeRunner } from "../src/tools/workflow-node-runner.js"
 import { SPAWN_AGENT_TOOL } from "../src/persistence/tools/tool-roles.js"
@@ -25,8 +24,7 @@ describe("I-13c safety facts", () => {
       Effect.gen(function* () {
         const sessions = yield* SessionStore
         const chatWrite = yield* ChatWriteStore
-        const runs = yield* RunQueries
-        const transcript = yield* TranscriptQueries
+        const journal = yield* ScriptJournal
         const sessionEvents = yield* SessionLifecycleEvents
         const models = yield* ModelStore
         const modelId = "test-workflow-model"
@@ -148,8 +146,7 @@ describe("I-13c safety facts", () => {
                 }
               },
               run,
-              runs,
-              transcript,
+              journal,
               sessionEvents,
               models,
               catalog

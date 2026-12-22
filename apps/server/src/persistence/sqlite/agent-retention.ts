@@ -113,6 +113,13 @@ export const compactExpiredAgentSessions = Effect.fn(
             OR (due.kind = 'fork' AND due.ended_at <= ${forkCutoff})
           )
           AND run.run_id = due.run_id
+          AND NOT EXISTS (
+            SELECT 1 FROM tool_calls AS spawn
+            JOIN code_mode_scripts AS owner ON owner.origin_run_id = spawn.run_id
+              AND owner.origin_tool_call_id = spawn.script_tool_call_id
+            WHERE spawn.run_id = s.parent_run_id AND spawn.tool_call_id = s.parent_tool_call_id
+              AND owner.status = 'running'
+          )
           AND COALESCE(
             json_extract(s.metadata, '$.agent_trace_retained_run_id'),
             ''

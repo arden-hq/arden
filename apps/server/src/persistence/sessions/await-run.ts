@@ -1,3 +1,4 @@
+import { SERVER_EVENT_TYPE } from "@arden-hq/protocol"
 import { Cause, Effect, Queue, Stream } from "effect"
 import { timerSleep } from "../../lib/timer-sleep.js"
 import {
@@ -18,15 +19,22 @@ export type AwaitRunDecision<Result> =
   | { readonly kind: typeof AWAIT_RUN_DECISION.wait }
   | { readonly kind: typeof AWAIT_RUN_DECISION.done; readonly value: Result }
 
-const matchesRunWake = (delivery: SessionLifecycleDelivery, runId?: string): boolean => {
+const matchesRunWake = (
+  delivery: SessionLifecycleDelivery,
+  runId?: string,
+  sessionId?: string
+): boolean => {
   if (delivery.kind === LIFECYCLE_DELIVERY.reset) return true
   const { event } = delivery
   if (event.type === INTERNAL_LIFECYCLE_EVENT.limitCrossed) return true
+  if (event.type === SERVER_EVENT_TYPE.sessionBlockingWork) return event.session_id === sessionId
   if (
     event.type === INTERNAL_LIFECYCLE_EVENT.runSettled ||
     event.type === INTERNAL_LIFECYCLE_EVENT.runFenced
   ) {
-    return runId === undefined || event.run_id === runId
+    return sessionId === undefined
+      ? runId === undefined || event.run_id === runId
+      : event.session_id === sessionId
   }
   return false
 }
@@ -41,6 +49,7 @@ export const awaitRunState = Effect.fn("SessionLifecycleEvents.awaitRunState")(f
   readonly observe: Effect.Effect<Observed, E, R>
   readonly decide: (observed: Observed) => AwaitRunDecision<Result>
   readonly runId?: string
+  readonly sessionId?: string
   readonly safetyTimeoutMs?: number
 }): Effect.fn.Return<Result, E, R> {
   const safetyTimeoutMs = options.safetyTimeoutMs ?? DEFAULT_RUN_WAIT_SAFETY_TIMEOUT_MS
@@ -58,7 +67,7 @@ export const awaitRunState = Effect.fn("SessionLifecycleEvents.awaitRunState")(f
       )
       if (opened !== undefined) {
         yield* opened.stream.pipe(
-          Stream.filter((delivery) => matchesRunWake(delivery, options.runId)),
+          Stream.filter((delivery) => matchesRunWake(delivery, options.runId, options.sessionId)),
           Stream.runForEach(() => Queue.offer(wake, undefined).pipe(Effect.asVoid)),
           Effect.catchCause((cause) =>
             Cause.hasInterruptsOnly(cause)

@@ -116,13 +116,45 @@ const scriptedProvider = (
       request.messages.some((message) => message.role === ROLE.tool && message.tool_call_id === id)
     const user = request.messages.findLast((message) => message.role === ROLE.user)
     const words = user === undefined ? "" : messageText(user)
-    const child = request.messages.some(
-      (message) =>
-        message.role === ROLE.interaction && messageText(message).includes("Child wait test")
-    )
+    const [task, ...replies] = request.messages
+      .filter((m) => m.role === ROLE.interaction)
+      .map(messageText)
     const cancellable = words === "Cancel wait test"
     const message = (() => {
-      if (child && !answered("child-script"))
+      if (task?.includes("Broken leaf")) {
+        if (!answered("nested"))
+          return toolCall("nested", CODE_MODE_TOOL, {
+            code: 'await sleepUntil(await now() + 1_000); throw Error("no evidence")'
+          })
+        if (!replies.some((text) => text.includes("no evidence"))) {
+          if (task.includes("early error")) throw new Error("First reply interrupted")
+          return { ...finish, content: "Still working" }
+        }
+        if (task.includes("pause"))
+          return answered("retry")
+            ? finish
+            : toolCall("retry", CODE_MODE_TOOL, { code: childScript })
+        if (task.includes("recover")) return { ...finish, content: "Fallback answer" }
+        throw new Error("Child model failed")
+      }
+      if (words.startsWith("Broken leaf") && !answered("combine"))
+        return toolCall("combine", CODE_MODE_TOOL, {
+          code: `try { return await agent(${JSON.stringify(words)}, {mode: "work"}) } catch { return "child failed" }`
+        })
+      if (task?.includes("Compute the leaf")) return { ...finish, content: "LEAF_42" }
+      if (task?.includes("Collect the leaf")) {
+        if (!answered("nested"))
+          return toolCall("nested", CODE_MODE_TOOL, {
+            code: 'await sleepUntil(await now() + 60_000); return await agent("Compute the leaf")'
+          })
+        const collected = replies.some((text) => text.includes("LEAF_42"))
+        return { ...finish, content: collected ? "CHILD_42" : "Still working" }
+      }
+      if (words === "Combine children" && !answered("combine"))
+        return toolCall("combine", CODE_MODE_TOOL, {
+          code: 'return (await agent("Collect the leaf", {mode: "work"})) === "CHILD_42" ? 42 : -1'
+        })
+      if (task?.includes("Child wait test") && !answered("child-script"))
         return toolCall("child-script", CODE_MODE_TOOL, { code: childScript })
       if (words === "Spawn wait test" && !answered("spawn"))
         return toolCall("spawn", "spawn_agent", {
@@ -246,12 +278,92 @@ const workflow = (db: DatabaseSync, callId: string) =>
   db
     .prepare(`
     SELECT script.status, script.attempt, script.origin_run_id,
+      (SELECT status FROM chat_runs WHERE run_id = script.origin_run_id) AS origin_status,
       (SELECT COUNT(*) FROM script_waits WHERE script_ref = script.script_ref AND status = 'waiting') AS waits,
       (SELECT status FROM automation_deliveries WHERE json_extract(payload, '$.workflowRef') = script.script_ref) AS delivery,
       (SELECT body FROM automation_deliveries WHERE json_extract(payload, '$.workflowRef') = script.script_ref) AS body
     FROM code_mode_scripts AS script WHERE script.origin_tool_call_id = ?
   `)
     .get(callId)
+
+it.each([
+  ["parent", "Combine children", "nested"],
+  ["parent", "Broken leaf with pause", "retry"],
+  ["child", "Combine children", "nested"]
+])(
+  "stopping the %s cancels the parked workflow – %s",
+  { timeout: 30_000 },
+  async (target, task, call) => {
+    await withRuntime(async ({ open, db }) => {
+      const server = await open(false)
+      const root = await startTurn(server, task)
+      using sql = db()
+      await expect
+        .poll(() => workflow(sql, call), { timeout: 12_000 })
+        .toMatchObject({ waits: 1, origin_status: "completed" })
+      const runId =
+        target === "parent" ? root.runId : decodeText(workflow(sql, call)?.["origin_run_id"])
+      const response = await server.fetch(chatRoutes.cancel, {
+        method: "POST",
+        headers,
+        body: chatRequests.cancel({ kind: "run", runId })
+      })
+      expect(response.ok).toBe(true)
+      for (const id of ["combine", call])
+        await expect
+          .poll(() => workflow(sql, id), { timeout: 12_000 })
+          .toMatchObject({ status: "cancelled", waits: 0, delivery: "delivered" })
+      const runs = sql.prepare(
+        "SELECT COUNT(*) AS n FROM chat_runs WHERE session_id = (SELECT session_id FROM chat_runs WHERE run_id = ?)"
+      )
+      expect(runs.get(decodeText(workflow(sql, call)?.["origin_run_id"]))).toEqual({
+        n: call === "retry" ? 2 : 1
+      })
+    })
+  }
+)
+
+it.each([
+  ["Broken leaf", "child failed"],
+  ["Broken leaf with recovery", "Fallback answer"],
+  ["Broken leaf with early error and recovery", "Fallback answer"]
+])(
+  "waits for the child's response to a failed script – %s",
+  { timeout: 30_000 },
+  async (task, answer) => {
+    await withRuntime(async ({ open, db }) => {
+      await startTurn(await open(false), task)
+      using sql = db()
+      await expect
+        .poll(() => workflow(sql, "combine"), { timeout: 12_000 })
+        .toMatchObject({ body: answer, delivery: "delivered" })
+    })
+  }
+)
+
+it("aggregates the final nested answer once after a restart", { timeout: 45_000 }, async () => {
+  await withRuntime(async ({ open, db, setClock, stop }) => {
+    const { sessionId } = await startTurn(await open(), "Combine children")
+    using sql = db()
+    await expect
+      .poll(() => workflow(sql, "nested"), { timeout: 12_000 })
+      .toMatchObject({ waits: 1, origin_status: "completed" })
+    await stop()
+    expect(workflow(sql, "combine")?.["delivery"]).toBeNull()
+    await setClock(wakeTime)
+    await open()
+    await expect
+      .poll(() => workflow(sql, "combine"), { timeout: 15_000 })
+      .toMatchObject({ delivery: "delivered", body: "42" })
+    expect(
+      sql
+        .prepare(
+          "SELECT COUNT(*) AS n FROM automation_deliveries WHERE json_extract(payload, '$.sessionId') = ?"
+        )
+        .get(sessionId)
+    ).toEqual({ n: 1 })
+  })
+})
 
 it(
   "detaches an inline timer and delivers the result through the running scheduler",

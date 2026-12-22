@@ -366,8 +366,14 @@ export const admissionMessage = Effect.fn("SqliteChatWriteStore.admissionMessage
   const quietAsideResult =
     (delivery?.kind === RUN_DELIVERY_KIND.result || acceptedMessage.agent_result !== undefined) &&
     isAsideSessionMetadata(session.metadata)
+  const cancelledAgentScript =
+    session.session_type === SESSION_TYPE.agent &&
+    interactionSender?.kind === INTERACTION_KIND.completion &&
+    interactionSender.from.source === INTERACTION_SOURCE.workflow &&
+    interactionSender.outcome === "cancelled"
   const held =
-    model !== undefined && (holdsUnattendedInput(lastEnded, model.modelId) || quietAsideResult)
+    model !== undefined &&
+    (holdsUnattendedInput(lastEnded, model.modelId) || quietAsideResult || cancelledAgentScript)
   if (model === undefined || held) {
     if (!held) {
       if (interactionSender?.from.source !== INTERACTION_SOURCE.agent) {

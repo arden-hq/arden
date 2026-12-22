@@ -12,7 +12,6 @@ import {
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { SqlClient } from "effect/unstable/sql"
 import { WorkflowErrorSchema } from "@arden-hq/protocol/effect/workflows"
-import { isActiveRunStatus, RUN_STATUS } from "@arden-hq/protocol/runs"
 import { sha256Hex } from "@arden-hq/std/hash"
 
 import type { PersistenceDeps } from "./deps.js"
@@ -33,6 +32,7 @@ import {
 import {
   RETRY_VERDICT,
   type RetryVerdict,
+  type ScriptChildRun,
   ScriptJournalError,
   type ScriptOrigin
 } from "../scripts/journal.js"
@@ -91,36 +91,6 @@ export interface ScriptChildId {
 export const nextLaunch = (children: ReadonlyArray<Pick<ScriptChild, "id">>): number =>
   children.reduce((next, child) => Math.max(next, (child.id.launch ?? -1) + 1), 0)
 
-export const SCRIPT_CHILD_RUN = {
-  active: "active",
-  completed: "completed",
-  failed: "failed",
-  interrupted: "interrupted",
-  cancelled: "cancelled",
-  missing: "missing"
-} as const
-
-type ScriptChildRun =
-  | { readonly status: typeof SCRIPT_CHILD_RUN.active | typeof SCRIPT_CHILD_RUN.missing }
-  | { readonly status: typeof SCRIPT_CHILD_RUN.completed; readonly text: string | undefined }
-  | {
-      readonly status:
-        | typeof SCRIPT_CHILD_RUN.failed
-        | typeof SCRIPT_CHILD_RUN.interrupted
-        | typeof SCRIPT_CHILD_RUN.cancelled
-    }
-
-export const scriptChildRun = (
-  runStatus: string | undefined,
-  text: string | undefined
-): ScriptChildRun => {
-  if (runStatus === undefined) return { status: "missing" }
-  if (runStatus === RUN_STATUS.completed) return { status: "completed", text }
-  if (runStatus === RUN_STATUS.interrupted || runStatus === RUN_STATUS.cancelled)
-    return { status: runStatus }
-  return { status: isActiveRunStatus(runStatus) ? "active" : "failed" }
-}
-
 export interface ScriptChild {
   readonly toolCallId: string
   readonly id: ScriptChildId
@@ -156,7 +126,7 @@ export const agentReuseDecision = (
   check: (text: string) => OutputVerdict
 ): AgentReuseDecision => {
   for (const child of [...children].reverse()) {
-    if (child.run.status !== SCRIPT_CHILD_RUN.completed || child.run.text === undefined) continue
+    if (child.run.status !== "completed" || child.run.text === undefined) continue
     const verdict = check(child.run.text)
     if (verdict.valid) return { kind: "reuse", toolCallId: child.toolCallId, value: verdict.value }
   }
@@ -166,9 +136,7 @@ export const agentReuseDecision = (
   if (unsafe !== undefined)
     return { kind: "refuse", toolCallId: unsafe.toolCallId, effect: unsafe.effect }
   if (children.length === 0) return { kind: "launch", because: "first" }
-  const missing = children.some(
-    (c) => c.run.status === SCRIPT_CHILD_RUN.completed && c.run.text === undefined
-  )
+  const missing = children.some((c) => c.run.status === "completed" && c.run.text === undefined)
   return { kind: "launch", because: missing ? "output_missing" : "retry" }
 }
 
@@ -223,7 +191,7 @@ export const retryVerdict = (input: {
   const latestChild = new Map(input.children.map((c) => [c.id.key, c]))
   const agents = input.children.reduce<WorkflowEffectDisposition>(
     (eff, c) =>
-      latestChild.get(c.id.key)?.run.status === SCRIPT_CHILD_RUN.completed
+      latestChild.get(c.id.key)?.run.status === "completed"
         ? eff
         : mergeEffectDisposition(eff, c.effect),
     "none"
@@ -249,8 +217,9 @@ const resultErr = (reason: ScriptResultError["reason"], message: string) => (cau
   new ScriptResultError({ reason, message, cause })
 
 export const makeScriptResults = ({
-  writer
-}: Pick<PersistenceDeps, "writer">): ScriptResults["Service"] => {
+  writer,
+  sessionEvents
+}: Pick<PersistenceDeps, "writer" | "sessionEvents">): ScriptResults["Service"] => {
   const sql = writer.sql
   return ScriptResults.of({
     pending: Effect.fn("ScriptResults.pending")(function* (limit: number) {
@@ -337,8 +306,12 @@ export const makeScriptResults = ({
         return yield* writer.transact(
           Effect.gen(function* () {
             const now = DateTime.formatIso(yield* DateTime.now)
-            const [row] = yield* sql<{ readonly attempt_count: number }>`
-              SELECT attempt_count FROM automation_deliveries
+            const [row] = yield* sql<{
+              readonly attempt_count: number
+              readonly session_id: string | null
+            }>`
+              SELECT attempt_count, session.session_id FROM automation_deliveries
+              LEFT JOIN sessions AS session ON session.session_id = json_extract(payload, '$.sessionId')
               WHERE delivery_id = ${input.deliveryId} AND status = 'pending'`
             const next = (row?.attempt_count ?? 0) + 1
             const decision = nextOutboxRetry(
@@ -358,6 +331,8 @@ export const makeScriptResults = ({
                 next_attempt_at = ${deferral.kind === SCRIPT_DELIVERY_DEFERRAL.retrying ? deferral.nextAttemptAt : null},
                 last_error = ${input.error.slice(0, 2_000)}
               WHERE delivery_id = ${input.deliveryId} AND status = 'pending'`
+            if (deferral.kind === SCRIPT_DELIVERY_DEFERRAL.abandoned && row?.session_id != null)
+              yield* sessionEvents.appendBlockingWorkInTransaction(row.session_id)
             return deferral
           })
         )

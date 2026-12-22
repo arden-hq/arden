@@ -542,9 +542,9 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
       return
     }
     const children = yield* journal
-      .activeChildRuns(origin(record))
+      .agents(origin(record))
       .pipe(Effect.mapError(journalFailure(record.ref)))
-    if (children.length > 0) return
+    if (children.some((child) => child.status === "running")) return
     yield* fork(record, input.binding, { kind: "after", settlement: interruptedByRestart })
   })
 

@@ -1,8 +1,7 @@
 import { errorMessage } from "@arden-hq/std/errors"
-import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { cutText } from "@arden-hq/std/text"
 import { type ToolCallRequest, type ToolResult, type Toolset } from "@arden-hq/loop"
-import { chatDecoders, RUN_STATUS } from "@arden-hq/protocol/chat"
+import { chatDecoders } from "@arden-hq/protocol/chat"
 import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
 import { Option, Schema } from "effect"
 import {
@@ -18,11 +17,10 @@ import {
   readManagedObjectRef,
   readManagedShortRef
 } from "../persistence/managed-output/ref.js"
-import type { RunQueries } from "../persistence/runs/queries.js"
+import type { ScriptJournal } from "../persistence/scripts/journal.js"
 import { AWAIT_RUN_DECISION, awaitRunState } from "../persistence/sessions/await-run.js"
 import type { SessionLifecycleEvents } from "../persistence/sessions/events.js"
 import { NESTING, SPAWN_AGENT_TOOL } from "../persistence/tools/tool-roles.js"
-import type { TranscriptQueries } from "../persistence/transcript/queries.js"
 import { scriptAgentKey } from "../persistence/workflows/script-identity.js"
 import { joinPromptSections, renderPromptSection } from "../prompts/format.js"
 import {
@@ -49,8 +47,7 @@ interface WorkflowNodeRunnerOptions {
   readonly scope: ReadonlySet<string>
   readonly executionProfile: ScriptAgentExecutionProfile
   readonly run: ServerToolRun
-  readonly runs: RunQueries["Service"]
-  readonly transcript: TranscriptQueries["Service"]
+  readonly journal: ScriptJournal["Service"]
   readonly sessionEvents: Pick<SessionLifecycleEvents["Service"], "open">
   readonly models: ModelStore["Service"]
   readonly catalog: ModelCatalog["Service"]
@@ -100,41 +97,14 @@ const spawnedAgentReference = (result: ToolResult): SpawnedAgentReference => {
   }
 }
 
-const isDeclaredDeliverable = Schema.is(
-  Schema.Struct({
-    ref: Schema.NonEmptyString,
-    bytes: Schema.Number,
-    lines: Schema.Number,
-    title: Schema.String,
-    preview: Schema.String
-  })
-)
-
-const extractChildDeliverables = (
-  records: ReadonlyArray<{
-    readonly role: string
-    readonly envelope: Readonly<Record<string, unknown>>
-  }>
-): ReadonlyArray<ScriptAgentDeliverable> => {
-  const found = new Map<string, ScriptAgentDeliverable>()
-  for (const record of records) {
-    if (record.role !== ROLE.tool) continue
-    const list = record.envelope["code_mode_deliverables"]
-    if (!Array.isArray(list)) continue
-    for (const item of list) {
-      if (isDeclaredDeliverable(item)) found.set(item.ref, item)
-    }
-  }
-  return [...found.values()]
-}
-
 const transferChildDeliverables = async (
-  services: Pick<WorkflowNodeRunnerOptions, "run" | "outputs">,
-  child: SpawnedAgentReference,
-  declared: ReadonlyArray<ScriptAgentDeliverable>
+  services: Pick<WorkflowNodeRunnerOptions, "run" | "outputs" | "journal">,
+  child: Pick<SpawnedAgentReference, "runId" | "sessionId">,
+  signal?: AbortSignal
 ): Promise<ReadonlyArray<ScriptAgentDeliverable>> => {
   const outputs = services.outputs
-  if (outputs === undefined || declared.length === 0) return []
+  if (outputs === undefined) return []
+  const declared = await runEffect(services.journal.childDeliverables(child.runId), signal)
   const transferred: Array<ScriptAgentDeliverable> = []
   for (const item of declared) {
     const source =
@@ -173,10 +143,7 @@ const transferChildDeliverables = async (
 }
 
 const childResult = async (
-  services: Pick<
-    WorkflowNodeRunnerOptions,
-    "runs" | "transcript" | "sessionEvents" | "run" | "outputs"
-  >,
+  services: Pick<WorkflowNodeRunnerOptions, "journal" | "sessionEvents" | "run" | "outputs">,
   child: SpawnedAgentReference,
   signal: AbortSignal
 ): Promise<{
@@ -186,38 +153,26 @@ const childResult = async (
   const run = await runEffect(
     awaitRunState({
       sessionEvents: services.sessionEvents,
-      runId: child.runId,
-      observe: services.runs.get(child.runId),
+      sessionId: child.sessionId,
+      observe: services.journal.childResult(child.runId),
       decide: (current) =>
-        current !== null &&
-        current.status !== RUN_STATUS.completed &&
-        current.status !== RUN_STATUS.interrupted &&
-        current.status !== RUN_STATUS.cancelled &&
-        current.status !== RUN_STATUS.error
+        current.status === "active"
           ? { kind: AWAIT_RUN_DECISION.wait }
           : { kind: AWAIT_RUN_DECISION.done, value: current }
     }),
     signal
   )
-  if (run === null) throw new Error("Workflow child run disappeared")
-  if (run.status === RUN_STATUS.completed) {
-    const page = await runEffect(
-      services.transcript.page({ _tag: "Latest", sessionId: child.sessionId, limit: 64 }),
-      signal
-    )
-    const content = [...page.records].reverse().find((r) => r.role === ROLE.assistant)
-      ?.envelope.content
-    if (typeof content !== "string") throw new Error("Workflow child produced no text result")
-    const declared = extractChildDeliverables(page.records)
-    const deliverables = await transferChildDeliverables(services, child, declared)
-    return { text: content, deliverables }
+  if (run.status === "missing") throw new Error("Workflow child run disappeared")
+  if (run.status === "completed") {
+    if (run.text === undefined) throw new Error("Workflow child produced no text result")
+    const deliverables = await transferChildDeliverables(services, child, signal)
+    return { text: run.text, deliverables }
   }
-  const msg = run.errorMessage ?? run.stopReason
-  if (run.status === RUN_STATUS.interrupted)
-    throw new WorkflowChildInterrupted(msg ?? "Workflow child interrupted")
-  if (run.status === RUN_STATUS.cancelled)
-    throw new WorkflowChildCancelled(msg ?? "Workflow child cancelled")
-  throw new Error(msg ?? `Workflow child ${run.status}`)
+  if (run.status === "interrupted")
+    throw new WorkflowChildInterrupted(run.message ?? "Workflow child interrupted")
+  if (run.status === "cancelled")
+    throw new WorkflowChildCancelled(run.message ?? "Workflow child cancelled")
+  throw new Error(run.message ?? "Workflow child failed")
 }
 
 const workflowAgentPrompt = (request: ScriptAgentRequest): string => {
@@ -272,15 +227,7 @@ export const makeWorkflowNodeRunner = (
 ): Omit<ScriptHost, "tool" | "changesState" | "describe" | "concurrencyGroup" | "rlm"> => ({
   executionProfile: options.executionProfile,
   restoreChildDeliverables: async (child, observer) => {
-    const page = await runEffect(
-      options.transcript.page({ _tag: "Latest", sessionId: child.sessionId, limit: 64 })
-    ).catch(() => undefined)
-    if (page === undefined) return []
-    const transferred = await transferChildDeliverables(
-      options,
-      { sessionId: child.sessionId, sessionRef: "", runId: child.runId },
-      extractChildDeliverables(page.records)
-    )
+    const transferred = await transferChildDeliverables(options, child)
     if (transferred.length > 0) observer.includeDeliverables?.(transferred)
     return transferred
   },
@@ -400,10 +347,12 @@ export const makeWorkflowNodeRunner = (
         | Promise<{ readonly ok: true } | { readonly ok: false; readonly cause: unknown }>
         | undefined
       const cancelChild = () => {
-        cancelPromise ??= options.run.cancelAgent({ runId: child.runId }).then(
-          () => ({ ok: true as const }),
-          (cause: unknown) => ({ ok: false as const, cause })
-        )
+        cancelPromise ??= runEffect(options.journal.activeChildRuns(child))
+          .then((ids) => Promise.all(ids.map((runId) => options.run.cancelAgent({ runId }))))
+          .then(
+            () => ({ ok: true as const }),
+            (cause: unknown) => ({ ok: false as const, cause })
+          )
         return cancelPromise
       }
       const stopsChild = () =>

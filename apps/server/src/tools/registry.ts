@@ -52,6 +52,7 @@ import {
 } from "../persistence/permissions/rules.js"
 import { PermissionStore } from "../persistence/permissions/store.js"
 import { RunQueries } from "../persistence/runs/queries.js"
+import { ScriptJournal } from "../persistence/scripts/journal.js"
 import { SessionLifecycleEvents } from "../persistence/sessions/events.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { DeferredToolCalls } from "../persistence/tools/deferred.js"
@@ -156,6 +157,7 @@ export class ServerToolRegistry extends Context.Service<
       const policy = yield* ApprovalPolicyStore
       const transcript = yield* TranscriptQueries
       const runs = yield* RunQueries
+      const journal = yield* ScriptJournal
       const google = yield* GoogleConnections
       const sessionEvents = yield* SessionLifecycleEvents
       const sessions = yield* SessionQueries
@@ -534,8 +536,7 @@ export class ServerToolRegistry extends Context.Service<
           scope: scopeNames,
           executionProfile: executionProfile(runTools),
           run,
-          runs,
-          transcript,
+          journal,
           sessionEvents,
           models,
           catalog: modelCatalog,

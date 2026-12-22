@@ -1,3 +1,4 @@
+import type { TranscriptCodeModeDeliverable } from "@arden-hq/protocol/chat"
 import type {
   ScriptAgent,
   ScriptAgentAttempt,
@@ -41,6 +42,15 @@ export interface ChildObservation {
   readonly sourceRefs: ReadonlyArray<WorkflowSourceRef>
 }
 
+export type ScriptChildRun =
+  | { readonly status: "active" }
+  | { readonly status: "missing" }
+  | { readonly status: "completed"; readonly text: string | undefined }
+  | {
+      readonly status: "failed" | "cancelled" | "interrupted"
+      readonly message?: string | undefined
+    }
+
 export interface ScriptAgentView {
   readonly key: string
   readonly attempts: ReadonlyArray<ScriptAgentAttempt>
@@ -81,8 +91,12 @@ export class ScriptJournal extends Context.Service<
     readonly retryVerdict: (origin: ScriptOrigin) => Effect.Effect<RetryVerdict, ScriptJournalError>
     readonly awaitingDecision: (origin: ScriptOrigin) => Effect.Effect<boolean, ScriptJournalError>
     readonly observeChild: (runId: string) => Effect.Effect<ChildObservation, ScriptJournalError>
+    readonly childDeliverables: (
+      runId: string
+    ) => Effect.Effect<ReadonlyArray<TranscriptCodeModeDeliverable>, ScriptJournalError>
+    readonly childResult: (runId: string) => Effect.Effect<ScriptChildRun, ScriptJournalError>
     readonly activeChildRuns: (
-      origin: ScriptOrigin
+      target: ScriptOrigin | { readonly runId: string }
     ) => Effect.Effect<ReadonlyArray<string>, ScriptJournalError>
     readonly agents: (
       origin: ScriptOrigin

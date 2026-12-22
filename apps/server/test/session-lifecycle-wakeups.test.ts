@@ -16,14 +16,13 @@ import type { ModelCatalog } from "../src/models/catalog.js"
 import { AutomationQueue, OBSERVED_RUN } from "../src/persistence/automations/queue.js"
 import { CHAT_WRITE_START, ChatWriteStore } from "../src/persistence/chat/store.js"
 import { ModelStore } from "../src/persistence/models/store.js"
-import { RunQueries } from "../src/persistence/runs/queries.js"
+import { ScriptJournal } from "../src/persistence/scripts/journal.js"
 import {
   LIFECYCLE_DELIVERY,
   SessionLifecycleEvents,
   type SessionLifecycleDelivery
 } from "../src/persistence/sessions/events.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
-import { TranscriptQueries } from "../src/persistence/transcript/queries.js"
 import { CODE_MODE_TOOL, SPAWN_AGENT_TOOL } from "../src/persistence/tools/tool-roles.js"
 import { makeWorkflowNodeRunner } from "../src/tools/workflow-node-runner.js"
 import type { ServerTool } from "../src/tools/define.js"
@@ -96,8 +95,7 @@ const makeWorkflowHarness = Effect.fn("SessionLifecycleWakeupsTest.workflowHarne
     readonly onSharedSpawn?: (request: ToolCallRequest, sources: ReadonlyArray<string>) => void
     readonly onDeliverables?: (items: ReadonlyArray<ScriptAgentDeliverable>) => void
   }) {
-    const runs = yield* RunQueries
-    const transcript = yield* TranscriptQueries
+    const journal = yield* ScriptJournal
     const sessionEvents = yield* SessionLifecycleEvents
     const models = yield* ModelStore
     const modelId = "test-workflow-model"
@@ -177,8 +175,7 @@ const makeWorkflowHarness = Effect.fn("SessionLifecycleWakeupsTest.workflowHarne
         allowAgents: true
       } as unknown as Parameters<typeof makeWorkflowNodeRunner>[0]["executionProfile"],
       run,
-      runs,
-      transcript,
+      journal,
       sessionEvents,
       models,
       catalog
@@ -381,6 +378,8 @@ describe("SessionLifecycleEvents run-wait wakeups", () => {
         const preSession = yield* sessions.create({ name: "Workflow child pre-settled" })
         const preRun = yield* startTestRun(preSession.sessionId, "wf-child-pre")
         yield* finishTestRun(preRun, "wf-child-pre-assistant", "Pre-settled output")
+        const other = yield* startTestRun(preSession.sessionId, "wf-unrelated")
+        yield* finishTestRun(other, "wf-unrelated-assistant", "Different request")
         const preHarness = yield* makeWorkflowHarness({
           childSessionId: preSession.sessionId,
           childSessionRef: "wf-child-pre-ref",

@@ -9,6 +9,7 @@ import { Effect } from "effect"
 import { isActiveRunStatus } from "@arden-hq/protocol/runs"
 
 import type { RunCause } from "../runs/queries.js"
+import { WORKFLOW_DELIVERY_CLIENT_PREFIX } from "../chat/workflow-delivery.js"
 import { DETACHED_WORKFLOW_OWNER_TOOLS, NESTING, type NestingKind } from "../tools/tool-roles.js"
 import { RUN_EXECUTION_MODE } from "../../execution/policy.js"
 import { SessionLifecycleEventError, type SessionLifecycleEvents } from "../sessions/events.js"
@@ -164,25 +165,53 @@ export const closeRunAsks = Effect.fn("RunAsks.close")(function* (options: {
     WHERE run_id IN (${runs}) AND ${openPendingApprovalSql()}`
 })
 
+export const scriptHandoffs = (
+  sql: SqlClient.SqlClient,
+  first: Statement.Fragment
+): Statement.Fragment =>
+  sql`handoffs(run_id, script_ref) AS (
+    SELECT root.run_id, NULL FROM (${first}) AS root
+    UNION
+    SELECT receipt.run_id, script.script_ref
+    FROM handoffs AS parent
+    JOIN code_mode_scripts AS script ON script.origin_run_id = parent.run_id
+    JOIN sessions AS chat ON chat.public_ref = script.origin_session_ref
+    LEFT JOIN chat_idempotency_keys AS receipt ON receipt.session_id = chat.session_id
+      AND receipt.client_id = ${WORKFLOW_DELIVERY_CLIENT_PREFIX} || script.script_ref || ':' || script.attempt
+  )`
+
+export const scriptAgentRuns = (sql: SqlClient.SqlClient): Statement.Fragment =>
+  sql`FROM sessions AS child
+    JOIN tool_calls AS spawn ON spawn.run_id = child.parent_run_id
+      AND spawn.tool_call_id = child.parent_tool_call_id
+      AND spawn.nesting = ${NESTING.workflow}
+    JOIN script_agent_calls AS agent ON agent.run_id = spawn.run_id
+      AND agent.tool_call_id = spawn.tool_call_id
+    LEFT JOIN chat_runs AS run ON run.session_id = child.session_id
+      AND COALESCE(run.client_id, json_extract(run.metadata_json, '$.turn_id'))
+        = 'spawn:' || child.parent_run_id || ':' || child.parent_tool_call_id`
+
+const scriptSpawn = (sql: SqlClient.SqlClient, scope: Statement.Fragment) =>
+  sql`SELECT run.run_id ${scriptAgentRuns(sql)}
+    JOIN code_mode_scripts AS script ON script.origin_run_id = child.parent_run_id
+      AND script.origin_tool_call_id = spawn.parent_tool_call_id
+    WHERE ${scope} LIMIT 1`
+
 export const scriptOwnsRun = Effect.fn("RunOwner.scriptOwnsRun")(function* (
   sql: SqlClient.SqlClient,
   runId: string
 ) {
-  const rows = yield* sql<{ readonly present: number }>`
-    SELECT 1 AS present
-    FROM chat_runs AS run
-    JOIN sessions AS child ON child.session_id = run.session_id
-    JOIN code_mode_scripts AS script ON script.origin_run_id = child.parent_run_id
-    JOIN tool_calls AS spawn ON spawn.run_id = child.parent_run_id
-      AND spawn.tool_call_id = child.parent_tool_call_id
-      AND spawn.parent_tool_call_id = script.origin_tool_call_id
-      AND spawn.nesting = ${NESTING.workflow}
-    JOIN script_agent_calls AS agent ON agent.run_id = spawn.run_id
-      AND agent.tool_call_id = spawn.tool_call_id
-    WHERE run.run_id = ${runId}
-      AND run.client_id = 'spawn:' || child.parent_run_id || ':' || child.parent_tool_call_id
-    LIMIT 1
-  `
+  const rows = yield* scriptSpawn(sql, sql`run.run_id = ${runId}`)
+  return rows.length > 0
+})
+
+export const scriptOwnsReply = Effect.fn("RunOwner.scriptOwnsReply")(function* (
+  sql: SqlClient.SqlClient,
+  run: { readonly runId: string; readonly sessionId: string }
+) {
+  const first = scriptSpawn(sql, sql`child.session_id = ${run.sessionId}`)
+  const rows = yield* sql`WITH RECURSIVE ${scriptHandoffs(sql, first)}
+    SELECT 1 FROM handoffs WHERE run_id = ${run.runId} LIMIT 1`
   return rows.length > 0
 })
 

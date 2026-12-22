@@ -2,6 +2,7 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { expect, it } from "vitest"
 import { Persistence } from "../src/persistence/service.js"
+import { ScriptStore } from "../src/persistence/scripts/store.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 
 const DAY = 86_400_000
@@ -57,6 +58,22 @@ it("the hourly trim shrinks agent logs past the cutoff, archived too, and leaves
             ${at}, ${at})`
       }
       yield* sql`UPDATE sessions SET archived_at = ${start} WHERE session_id = 'shelved'`
+      const scripts = yield* ScriptStore
+      const owner = yield* scripts.create({
+        ref: "parked",
+        originSessionRef: "ref-chat",
+        originRunId: "r-chat",
+        originToolCallId: "parent",
+        profileHash: "profile"
+      })
+      yield* sql`INSERT INTO tool_calls (run_id, session_id, tool_call_id, tool_name, arguments_json,
+          changes_state, status, result_json, started_at, ended_at, script_tool_call_id)
+        VALUES ('r-chat', 'chat', 'tc-old', 'spawn_agent', '{}', 1, 'completed', '{}',
+          ${start}, ${start}, 'parent')`
+      yield* persistence.retentionTick
+      const kept = yield* sql`SELECT message_id FROM session_messages WHERE session_id = 'old'`
+      expect(kept).toEqual([{ message_id: "m-old" }])
+      yield* scripts.cancel(owner.ref)
       yield* persistence.retentionTick
       const messages = yield* sql<{ readonly session_id: string }>`
         SELECT session_id FROM session_messages ORDER BY session_id`
