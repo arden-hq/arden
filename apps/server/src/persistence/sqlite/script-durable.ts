@@ -395,7 +395,10 @@ export const makeScriptDurability = ({
                 AND call.status IN ${liveToolStatusList})`
         yield* sql`DELETE FROM script_decisions AS decision
           WHERE NOT EXISTS (SELECT 1 FROM code_mode_scripts AS workflow
-              WHERE workflow.script_ref = decision.script_ref AND workflow.status = 'running')
+              WHERE workflow.script_ref = decision.script_ref
+                AND workflow.origin_run_id = decision.origin_run_id
+                AND workflow.origin_tool_call_id = decision.origin_tool_call_id
+                AND workflow.status IN ${liveOrRetryableWorkflowStatusList})
             AND NOT EXISTS (SELECT 1 FROM tool_calls AS call
               WHERE call.run_id = decision.origin_run_id AND call.tool_call_id = decision.origin_tool_call_id
                 AND call.status IN ${liveToolStatusList})`

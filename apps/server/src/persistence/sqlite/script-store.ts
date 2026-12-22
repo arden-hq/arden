@@ -652,6 +652,13 @@ export const makeScriptStore = ({
             SET status = 'running', attempt = attempt + 1, version = version + 1,
                 auto_retries = 0, error_json = NULL, updated_at = ${now}, ended_at = NULL
             WHERE script_ref = ${input.ref} AND version = ${input.expectedVersion}`
+          yield* sql`DELETE FROM script_decisions
+            WHERE script_ref = ${input.ref} AND session_id = ${record.originSessionId}
+              AND origin_run_id = ${record.originRunId}
+              AND origin_tool_call_id = ${record.originToolCallId}
+              AND (decision_key GLOB 'failed-agent:*'
+                OR decision_key GLOB 'failed-model:*'
+                OR decision_key GLOB 'failed-tool:*')`
           const retried = yield* load(input.ref)
           yield* announce(retried)
           return retried

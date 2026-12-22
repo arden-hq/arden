@@ -14,6 +14,7 @@ import { ScriptStore } from "../src/persistence/scripts/store.js"
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
+import { makeScriptDurability } from "../src/persistence/sqlite/script-durable.js"
 import { makeWriter } from "../src/persistence/sqlite/deps.js"
 import {
   makeScriptStore,
@@ -53,7 +54,11 @@ type Store = ReturnType<typeof makeScriptStore>
 type Sql = SqlClient.SqlClient
 
 const withStore = async <A>(
-  run: (store: Store, sql: Sql) => Effect.Effect<A, unknown, never>
+  run: (
+    store: Store,
+    sql: Sql,
+    durable: ReturnType<typeof makeScriptDurability>
+  ) => Effect.Effect<A, unknown, never>
 ): Promise<A> => {
   const directory = await mkdtemp(join(tmpdir(), "arden-script-store-"))
   const filename = join(directory, "arden.db")
@@ -85,7 +90,7 @@ const withStore = async <A>(
           writer,
           sessionEvents: sessionLifecycleFixture
         })
-        return yield* run(store, sql)
+        return yield* run(store, sql, makeScriptDurability({ writer }))
       }).pipe(
         Effect.provide(
           Layer.mergeAll(SqliteClient.layer({ filename }), PersistenceWriteQueue.layer)
@@ -332,6 +337,28 @@ describe("a script store", () => {
     )
     expect(result).toMatchObject({ runCount: 1, failureCount: 1, lastError: "An agent failed" })
   })
+
+  it.each([false, true])(
+    "a manual retry reuses only successful answers (cleanup %s)",
+    async (cleanup) => {
+      const answer = { key: "first", value: 42 }
+      const failure = { key: "failed-model:second", value: "busy" }
+      const replay = await withStore((store, _, durable) =>
+        Effect.gen(function* () {
+          const { ref, originSessionId } = yield* store.create(origin)
+          const owner = { ref, origin, sessionId: originSessionId, segment: 0 }
+          yield* durable.recordDecision({ ...owner, ...answer, now: 1 })
+          yield* durable.recordDecision({ ...owner, ...failure, now: 2 })
+          const stopped = yield* store.settle({ ref, attempt: 1, settlement: failed })
+          if (cleanup) yield* durable.sweep(3)
+          expect(yield* durable.decisions(owner)).toEqual([answer, failure])
+          yield* store.retry({ ref, expectedVersion: stopped?.version ?? 0 })
+          return yield* durable.decisions(owner)
+        })
+      )
+      expect(replay).toEqual([answer])
+    }
+  )
 
   it("retries a settled script from its current version and counts attempts from there", async () => {
     const result = await withStore((store) =>
