@@ -258,6 +258,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       host: options.rlm,
       parentToolCallId: options.parentToolCallId,
       ledger: deciderLedger,
+      callPrefix,
       onChange: () => emitProgress()
     })
     let contextSeq = 0

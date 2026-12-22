@@ -274,6 +274,7 @@ export const makeSubScriptRunner = (input: {
 }): NonNullable<ScriptOptions["subScript"]> => {
   let subIndex = 0
   return async (request) => {
+    const seq = subIndex++
     if (input.depth >= MAX_SUBSCRIPT_DEPTH) {
       throw new Error(`Maximum sub-script nesting depth (${MAX_SUBSCRIPT_DEPTH}) exceeded`)
     }
@@ -288,7 +289,6 @@ export const makeSubScriptRunner = (input: {
     }
     const childAllowed = allowedToolFilter(child.allowedTools, input.parentAllowed)
     const childStack = [...input.callStack, child.slug]
-    const seq = subIndex++
     const childPrefix = `${input.callIdPrefix ?? ""}sub:${child.slug}:${seq}:`
 
     const childOutcome = await input.stateLedger.serializeInRun(child.slug, () =>

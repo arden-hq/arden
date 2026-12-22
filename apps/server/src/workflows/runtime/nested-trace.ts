@@ -2,7 +2,7 @@ import { isParsedObject } from "../../persistence/json.js"
 import { cutText } from "@arden-hq/std/text"
 import { Schema } from "effect"
 
-import { workflowHash } from "../identity.js"
+import { occurrenceCounter, workflowHash } from "../identity.js"
 import type { NestedCallFacts } from "./contract.js"
 import type { NestedCallMarker } from "../../persistence/tools/tool-roles.js"
 
@@ -34,12 +34,10 @@ export const nestedCallIds = (
   parentToolCallId: string,
   marker: `${NestedCallMarker}${string}`
 ): ((name: string, args: Schema.Json) => string) => {
-  const occurrences = new Map<string, number>()
+  const occurrenceOf = occurrenceCounter()
   return (name: string, args: Schema.Json): string => {
     const contentKey = workflowHash({ name, args }).slice(0, 24)
-    const occurrence = occurrences.get(contentKey) ?? 0
-    occurrences.set(contentKey, occurrence + 1)
-    return `${parentToolCallId}${marker}${contentKey}:${occurrence}`
+    return `${parentToolCallId}${marker}${contentKey}:${occurrenceOf(contentKey)}`
   }
 }
 

@@ -6,6 +6,15 @@ import type { ScriptAgentRequest, ScriptAgentSpecification } from "./runtime/con
 
 export const workflowHash = (value: Schema.Json): string => sha256Hex(canonicalJson(value))
 
+export const occurrenceCounter = (): ((key: string) => number) => {
+  const counts = new Map<string, number>()
+  return (key) => {
+    const occurrence = counts.get(key) ?? 0
+    counts.set(key, occurrence + 1)
+    return occurrence
+  }
+}
+
 export const scriptReference = (input: {
   readonly originRunId: string
   readonly originToolCallId: string
@@ -38,7 +47,7 @@ export const workflowNodeIds = (
 ): ((
   spec: ScriptAgentSpecification
 ) => Pick<ScriptAgentRequest, "logicalKey" | "specificationHash">) => {
-  const occurrences = new Map<string, number>()
+  const occurrenceOf = occurrenceCounter()
   return (input) => {
     const specificationHash = workflowHash({
       prompt: input.prompt,
@@ -58,10 +67,8 @@ export const workflowNodeIds = (
       execution_profile_hash: executionProfileHash
     })
     if (input.key !== undefined) return { logicalKey: prefix + input.key, specificationHash }
-    const occurrence = occurrences.get(specificationHash) ?? 0
-    occurrences.set(specificationHash, occurrence + 1)
     return {
-      logicalKey: `${prefix}auto:${specificationHash.slice(0, 32)}:${occurrence}`,
+      logicalKey: `${prefix}auto:${specificationHash.slice(0, 32)}:${occurrenceOf(specificationHash)}`,
       specificationHash
     }
   }

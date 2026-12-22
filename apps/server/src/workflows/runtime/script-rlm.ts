@@ -1,7 +1,7 @@
 import { errorMessage } from "@arden-hq/std/errors"
 import { cutText } from "@arden-hq/std/text"
 import { Option, Schema } from "effect"
-import { workflowHash } from "../identity.js"
+import { occurrenceCounter, workflowHash } from "../identity.js"
 import type { RootDeciderBudget } from "../root-budget.js"
 import { makeAbortableSemaphore } from "./concurrency.js"
 import {
@@ -166,26 +166,24 @@ export const makeSubcallLedger = ({
   readonly budget?: RootDeciderBudget | undefined
   readonly onPersist?: ((decision: ScriptDecision) => Promise<void> | void) | undefined
 } = {}): SubcallLedger => {
-  const memo = new Map<string, Promise<Schema.Json>>(
-    settled.map((decision) => [decision.key, Promise.resolve(decision.value)])
-  )
   const decisions = new Map(settled.map((decision) => [decision.key, decision.value]))
-  const localSlots =
-    budget === undefined ? makeAbortableSemaphore(Math.max(1, maxConcurrency)) : undefined
+  const slots =
+    budget === undefined
+      ? makeAbortableSemaphore(Math.max(1, maxConcurrency))
+      : { acquire: budget.acquireSlot }
   const localLimit = maxCalls ?? (budget === undefined ? DEFAULT_MAX_SUBCALLS : undefined)
   let calls = decisions.size
   let active = 0
   let failed = 0
   return {
     run: async (
-      hash: string,
+      key: string,
       ask: () => Promise<Schema.Json>,
       signal: AbortSignal,
       onSettled: () => void
     ): Promise<Schema.Json> => {
       signal.throwIfAborted()
-      const key = hash
-      const known = memo.get(key)
+      const known = decisions.get(key)
       if (known !== undefined) return known
       if (localLimit !== undefined && calls >= localLimit) {
         throw new RangeError(
@@ -196,10 +194,8 @@ export const makeSubcallLedger = ({
       calls += 1
       active += 1
       onSettled()
-      const pending = (async () => {
-        let release: () => void = () => undefined
-        if (budget !== undefined) release = await budget.acquireSlot(signal)
-        else if (localSlots !== undefined) release = await localSlots.acquire(signal)
+      try {
+        const release = await slots.acquire(signal)
         let value: Schema.Json
         try {
           signal.throwIfAborted()
@@ -207,23 +203,15 @@ export const makeSubcallLedger = ({
         } finally {
           release()
         }
-        if (onPersist !== undefined) {
-          await onPersist({ key, value })
-        }
+        await onPersist?.({ key, value })
         decisions.set(key, value)
-        active = Math.max(0, active - 1)
-        onSettled()
         return value
-      })()
-      memo.set(key, pending)
-      try {
-        return await pending
       } catch (cause) {
-        active = Math.max(0, active - 1)
         failed += 1
-        onSettled()
-        if (memo.get(key) === pending) memo.delete(key)
         throw cause
+      } finally {
+        active -= 1
+        onSettled()
       }
     },
     decisions: (): ReadonlyArray<ScriptDecision> =>
@@ -237,6 +225,7 @@ export const makeScriptRlm = (options: {
   readonly host: ScriptRlmHost | undefined
   readonly parentToolCallId: string
   readonly ledger: SubcallLedger
+  readonly callPrefix: string
   readonly onChange: () => void
 }): ScriptRlm => {
   const metaCache = new Map<string, Promise<CachedBlobMeta>>()
@@ -422,6 +411,12 @@ export const makeScriptRlm = (options: {
     return { ...deliverable }
   }
 
+  const occurrenceOf = occurrenceCounter()
+  const callKey = (api: "llm" | "decide", args: Readonly<Record<string, Schema.Json>>): string => {
+    const hash = workflowHash([options.callPrefix, api, args])
+    return `${hash}:${occurrenceOf(hash)}`
+  }
+
   const llm = (
     args: Readonly<Record<string, Schema.Json>>,
     signal: AbortSignal
@@ -441,27 +436,17 @@ export const makeScriptRlm = (options: {
       }
       const role = llmRole(args["model"])
       const reasoningEffort = llmEffort(args["reasoningEffort"])
+      const key = callKey("llm", args)
       const inputs = await subcallInputs(args["over"], "llm", signal)
       const user = llmPrompt(prompt, inputs)
       if (user.length > MAX_SUBCALL_INPUT_CHARS)
         throw new RangeError(`Serialized llm input exceeds ${MAX_SUBCALL_INPUT_CHARS} characters`)
-      const outputMode = schema === undefined ? "text" : "json"
       let system: string
       if (inputs.length === 0) {
         system = schema === undefined ? LLM_SYSTEM_DIRECT_TEXT : LLM_SYSTEM_DIRECT_JSON
       } else {
         system = schema === undefined ? LLM_SYSTEM_EVIDENCE_TEXT : LLM_SYSTEM_EVIDENCE_JSON
       }
-      const key = workflowHash([
-        "llm",
-        "v1",
-        system,
-        role,
-        reasoningEffort,
-        outputMode,
-        user,
-        schema ?? null
-      ])
       return options.ledger.run(
         key,
         () =>
@@ -487,14 +472,8 @@ export const makeScriptRlm = (options: {
       rejectUnknownKeys(args, ALLOWED_DECIDE_KEYS, "decide")
       const question = requiredText(args["question"], "decide question", MAX_DECIDE_QUESTION)
       const domain = decisionDomain(args["choices"], args["scale"])
+      const key = callKey("decide", args)
       const evidence = await subcallInputs(args["over"], "decide", signal)
-      const key = workflowHash([
-        "decide",
-        "v1",
-        question,
-        evidence.map(({ label, text }) => [label, text]),
-        decisionDomainKey(domain)
-      ])
       return options.ledger.run(
         key,
         async () => {
@@ -743,17 +722,6 @@ const decisionDomain = (
     return { kind: DECISION_DOMAIN.scale, min, max }
   }
   return { kind: DECISION_DOMAIN.boolean }
-}
-
-const decisionDomainKey = (domain: DecisionDomain): Schema.Json => {
-  switch (domain.kind) {
-    case DECISION_DOMAIN.boolean:
-      return [domain.kind]
-    case DECISION_DOMAIN.choices:
-      return [domain.kind, ...domain.choices]
-    case DECISION_DOMAIN.scale:
-      return [domain.kind, domain.min, domain.max]
-  }
 }
 
 const llmPrompt = (prompt: string, inputs: ReadonlyArray<DecisionEvidence>): string =>
