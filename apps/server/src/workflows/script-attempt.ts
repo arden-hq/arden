@@ -113,6 +113,10 @@ const isChildFailureEvent = (event: ScriptAgentChildAttemptEvent): event is Chil
 const isUnsafe = (effect: WorkflowEffectDisposition): effect is "applied" | "unknown" =>
   effect === WORKFLOW_EFFECT.applied || effect === WORKFLOW_EFFECT.unknown
 
+export const SCRIPT_EFFECT_RECOVERY = recoverBy(
+  "Check what changed. In a separate run, do only steps you know are unfinished."
+)
+
 const recoveryAction = (retryable: boolean): WorkflowRecovery =>
   retryable ? recoverBy("retry") : NO_RECOVERY
 
@@ -155,7 +159,7 @@ const agentFailure = (
         code: "uncertain_effect",
         message: errorMessage(cause, "A script agent stopped after it may have changed something"),
         retryable: false,
-        recovery: recoverBy("review what the agent changed before retrying"),
+        recovery: SCRIPT_EFFECT_RECOVERY,
         preview: MESSAGE_PREVIEW
       }
     }
@@ -246,7 +250,7 @@ export const executeScriptAttempt = async (
       code: "uncertain_effect",
       message,
       retryable: false,
-      recovery: recoverBy("review what it changed before running it again"),
+      recovery: SCRIPT_EFFECT_RECOVERY,
       preview: MESSAGE_PREVIEW
     })
     throw toolRefusal(message, "Needs review")

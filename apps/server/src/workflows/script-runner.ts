@@ -4,7 +4,6 @@ import {
   WORKFLOW_EFFECT,
   WORKFLOW_ERROR_CODE,
   WORKFLOW_STATUS,
-  recoverBy,
   type WorkflowStatus
 } from "@arden-hq/protocol/workflows"
 import { sleep } from "@arden-hq/std/sleep"
@@ -38,7 +37,11 @@ import {
   type CodeModeReplPool
 } from "./runtime/code-mode-repl.js"
 import { createSessionScratchStore, type SessionScratchStore } from "./runtime/session-scratch.js"
-import { executeScriptAttempt, type AdoptedScript } from "./script-attempt.js"
+import {
+  executeScriptAttempt,
+  SCRIPT_EFFECT_RECOVERY,
+  type AdoptedScript
+} from "./script-attempt.js"
 import { ScriptSuspended, type ScriptSuspension } from "./runtime/script-durable.js"
 import { scriptEventReach } from "./durable-host.js"
 import {
@@ -441,7 +444,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
                   verdict.effect === WORKFLOW_EFFECT.applied ? "changed" : "may have changed"
                 } something outside Arden.`,
           retryable: false,
-          recovery: recoverBy("check what changed and run only the unfinished steps"),
+          recovery: SCRIPT_EFFECT_RECOVERY,
           preview: MESSAGE_PREVIEW
         }
       }

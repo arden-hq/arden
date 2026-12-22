@@ -57,7 +57,9 @@ it.each(["refused", "unverified", "permanent", "transient"])(
     )
     expect(result.error?.retryable).toBe(false)
     expect(scriptResultText(result)).toContain("Confirmed changes from save (#1)")
-    expect(scriptResultText(result)).toContain("Check send (#2) before retrying")
+    expect(scriptResultText(result)).toContain(
+      "Check send (#2) at the source. If the outcome is unclear, stop."
+    )
   }
 )
 
@@ -83,7 +85,11 @@ it.each(["applied", "unknown", "unverified"] as const)(
     expect(result).toMatchObject({
       status: "needs_attention",
       value: null,
-      error: { retryable: false, preview: { kind: "message" } }
+      error: {
+        retryable: false,
+        preview: { kind: "message" },
+        recovery: { text: expect.stringContaining("only steps you know are unfinished") }
+      }
     })
   }
 )

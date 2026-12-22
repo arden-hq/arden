@@ -168,7 +168,7 @@ export const scriptRecoveryNote = (tools: Iterable<ScriptProgressTool>): string 
     lines.push(`Confirmed changes from ${describeCalls(confirmed)}. Do not repeat them.`)
   }
   if (uncertain.length > 0) {
-    lines.push(`Check ${describeCalls(uncertain)} before retrying. Their effects are unconfirmed.`)
+    lines.push(`Check ${describeCalls(uncertain)} at the source. If the outcome is unclear, stop.`)
   }
   return lines.join("\n")
 }
