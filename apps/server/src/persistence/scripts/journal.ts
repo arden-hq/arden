@@ -86,7 +86,11 @@ export class ScriptJournal extends Context.Service<
       }
     ) => Effect.Effect<AgentDecision, ScriptJournalError>
     readonly nestedCall: (
-      input: ScriptOrigin & { readonly toolCallId: string; readonly attempt: number }
+      input: ScriptOrigin & {
+        readonly toolCallId: string
+        readonly attempt: number
+        readonly replayFailure: boolean
+      }
     ) => Effect.Effect<NestedResolution, ScriptJournalError>
     readonly retryVerdict: (origin: ScriptOrigin) => Effect.Effect<RetryVerdict, ScriptJournalError>
     readonly awaitingDecision: (origin: ScriptOrigin) => Effect.Effect<boolean, ScriptJournalError>

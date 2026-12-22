@@ -6,7 +6,7 @@ import type { SavedScriptDetail, SavedScriptStore } from "../persistence/scripts
 import { DEFAULT_MAX_AGENTS } from "../persistence/scripts/store.js"
 import { scriptAgentKey } from "../persistence/workflows/script-identity.js"
 import { currentMillis, type WallClock } from "../runtime/clock.js"
-import { occurrenceCounter } from "./identity.js"
+import { occurrenceCounter, workflowHash } from "./identity.js"
 import type { RootRunBudget } from "./root-budget.js"
 import type {
   CodeModeCapabilities,
@@ -120,6 +120,7 @@ export const buildScriptExecution = async (
         }
   const observations = new Map<string, number>()
   const failures = new Map<string, typeof AgentFailure.Type>()
+  const failedTools = new Set<string>()
   const waitDecisions = new Map<string, Schema.Json>()
   const decisions: ScriptDecision[] = []
   for (const decision of settled) {
@@ -127,6 +128,7 @@ export const buildScriptExecution = async (
       observations.set(decision.key, decision.value)
     else if (decision.key.startsWith("failed-agent:"))
       failures.set(decision.key, Schema.decodeUnknownSync(AgentFailure)(decision.value))
+    else if (decision.key.startsWith("failed-tool:")) failedTools.add(decision.key)
     else decisions.push(decision)
   }
   const decider = makeSubcallLedger({
@@ -197,6 +199,22 @@ export const buildScriptExecution = async (
     }
   }
 
+  const makeTool: ScriptExecutionInput["makeTool"] = (allowed, owner) => {
+    const tool = input.makeTool(allowed, owner)
+    if (durability === undefined) return tool
+    return (request) => {
+      const key = `failed-tool:${workflowHash(request.toolCallId)}`
+      return tool({
+        ...request,
+        replayFailure: failedTools.has(key),
+        onSettled: (facts, failed) => {
+          if (failed) waitDecisions.set(key, true)
+          request.onSettled(facts, failed)
+        }
+      })
+    }
+  }
+
   const savedStore = input.capabilities.allowSavedScripts ? input.savedScripts : undefined
   const subCallPrefix = segment === 0 ? undefined : scriptSegmentPrefix(segment)
   const stateLedger =
@@ -240,7 +258,7 @@ export const buildScriptExecution = async (
     ...(input.concurrencyGroup === undefined ? {} : { concurrencyGroup: input.concurrencyGroup }),
     ...(input.rlm === undefined ? {} : { rlm: input.rlm }),
     decider,
-    tool: input.makeTool(topAllowed, topOwnerLabel),
+    tool: makeTool(topAllowed, topOwnerLabel),
     agent: guardAgentCaller(topAllowed, topOwnerLabel, agent),
     ...(input.loadedSaved !== undefined && stateLedger !== undefined
       ? { state: stateLedger.bridgeFor(input.loadedSaved.slug) }
@@ -277,7 +295,7 @@ export const buildScriptExecution = async (
               : { concurrencyGroup: input.concurrencyGroup }),
             ...(input.rlm === undefined ? {} : { rlm: input.rlm }),
             decider,
-            makeTool: input.makeTool,
+            makeTool,
             agent
           })
         })

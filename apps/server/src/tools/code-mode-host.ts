@@ -459,7 +459,7 @@ export const makeCodeModeHost = (options: {
               ? {}
               : { change_evidence: settled.result.data["change_evidence"] })
           }
-          request.onSettled?.(facts)
+          request.onSettled?.(facts, settled.result.is_error)
         }
       }
       const { args, result } = settled

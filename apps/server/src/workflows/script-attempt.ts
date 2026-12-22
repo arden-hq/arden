@@ -345,9 +345,9 @@ export const executeScriptAttempt = async (
   const agent = (request: ScriptAgentRequest, observer: ScriptAgentObserver) =>
     track(runAgent(request, observer))
 
-  const resolveTool = async (toolCallId: string) => {
+  const resolveTool = async (toolCallId: string, replayFailure = false) => {
     const resolved = await Effect.runPromise(
-      journal.nestedCall({ ...origin, toolCallId, attempt: options.attempt })
+      journal.nestedCall({ ...origin, toolCallId, attempt: options.attempt, replayFailure })
     ).catch(journalFailed)
     if (resolved.kind === NESTED_RETRY.refuse)
       return refuseReplay(refusedStepMessage("call", resolved.effect))
@@ -367,7 +367,7 @@ export const executeScriptAttempt = async (
           "Tool not allowed"
         )
       }
-      const toolCallId = await track(resolveTool(request.toolCallId))
+      const toolCallId = await track(resolveTool(request.toolCallId, request.replayFailure))
       request.signal.throwIfAborted()
       request.onResolved(toolCallId)
       return options.host.tool({

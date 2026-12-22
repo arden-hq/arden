@@ -27,6 +27,7 @@ import {
 } from "./concurrency.js"
 import {
   RequiredAgentTools,
+  type CodeModeCallRequest,
   type NestedCallFacts,
   type ScriptAgentContextRef,
   type ScriptAgentObserver,
@@ -150,8 +151,9 @@ export interface ScriptOptions {
     observer: ScriptAgentObserver
   ) => Promise<Schema.Json>
   readonly tool: (request: {
+    readonly replayFailure?: boolean
     readonly onResolved: (toolCallId: string) => void
-    readonly onSettled: (facts: NestedCallFacts) => void
+    readonly onSettled: NonNullable<CodeModeCallRequest["onSettled"]>
     readonly parentToolCallId: string
     readonly toolCallId: string
     readonly name: string

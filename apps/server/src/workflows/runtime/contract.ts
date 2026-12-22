@@ -11,7 +11,7 @@ export interface CodeModeCallRequest {
   readonly approvalContinuation?: typeof APPROVAL_CONTINUATION.caller
   readonly beforeExecute?: ToolCallRequest["beforeExecute"]
   readonly onResult?: (result: ToolResult) => void
-  readonly onSettled?: (facts: NestedCallFacts) => void
+  readonly onSettled?: (facts: NestedCallFacts, failed?: boolean) => void
   readonly parent: CallParent
   readonly toolCallId: string
   readonly name: string

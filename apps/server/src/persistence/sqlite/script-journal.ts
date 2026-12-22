@@ -432,24 +432,29 @@ export const makeScriptJournal = ({
       const latest = latestNestedRuns(
         yield* readNestedCalls(reader, input, { base: input.toolCallId, attempt: input.attempt })
       )[0]
+      if (latest?.rejected) return { kind: "run" as const, toolCallId: latest.toolCallId }
+      if (input.replayFailure && (latest?.status !== TOOL_STATUS.completed || !latest.isError))
+        return yield* new ScriptJournalError({
+          message: "Arden could not verify the earlier tool failure"
+        })
       if (latest === undefined) return { kind: "run" as const, toolCallId: input.toolCallId }
-      if (latest.rejected) return { kind: "run" as const, toolCallId: latest.toolCallId }
       const decision = nestedRetryDecision(latest)
-      if (decision === NESTED_RETRY.reuse)
-        return { kind: "run" as const, toolCallId: latest.toolCallId }
-      if (decision === NESTED_RETRY.rerun)
+      if (decision === NESTED_RETRY.refuse)
         return {
-          kind: "run" as const,
-          toolCallId:
-            latest.status === TOOL_STATUS.ready
-              ? latest.toolCallId
-              : nestedRerunId(input.toolCallId, input.attempt)
+          kind: "refuse" as const,
+          toolCallId: latest.toolCallId,
+          effect:
+            latest.change === CALL_CHANGE.applied
+              ? WORKFLOW_EFFECT.applied
+              : WORKFLOW_EFFECT.unknown
         }
+      const retry =
+        decision === NESTED_RETRY.rerun &&
+        !input.replayFailure &&
+        latest.status !== TOOL_STATUS.ready
       return {
-        kind: "refuse" as const,
-        toolCallId: latest.toolCallId,
-        effect:
-          latest.change === CALL_CHANGE.applied ? WORKFLOW_EFFECT.applied : WORKFLOW_EFFECT.unknown
+        kind: "run" as const,
+        toolCallId: retry ? nestedRerunId(input.toolCallId, input.attempt) : latest.toolCallId
       }
     }),
     retryVerdict: Effect.fn("ScriptJournal.retryVerdict")(function* (origin) {

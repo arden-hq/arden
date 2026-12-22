@@ -55,7 +55,7 @@ import {
   type ScriptOutcome,
   type ScriptProgress
 } from "../workflows/runtime/script-outcome.js"
-import { executeScript } from "../workflows/runtime/script-runtime.js"
+import { executeScript, type ScriptOptions } from "../workflows/runtime/script-runtime.js"
 import { type SessionScratchStore } from "../workflows/runtime/session-scratch.js"
 import {
   flushStateLedgerOnOutcome,
@@ -451,20 +451,11 @@ export const executeCodeMode = async (
   const imageBlocks: Array<ModelContentBlock> = []
   const scriptImages: Array<ChatImageInput> = []
   const makeToolCaller =
-    (allowed: ReadonlySet<string> | undefined, ownerLabel: string | undefined) =>
-    (request: {
-      readonly onResolved: (toolCallId: string) => void
-      readonly onSettled: (facts: {
-        readonly source_refs?: Schema.Json
-        readonly change_evidence?: Schema.Json
-      }) => void
-      readonly parentToolCallId: string
-      readonly toolCallId: string
-      readonly name: string
-      readonly args: Readonly<Record<string, Schema.Json>>
-      readonly phase?: string
-      readonly signal: AbortSignal
-    }): Promise<Schema.Json> => {
+    (
+      allowed: ReadonlySet<string> | undefined,
+      ownerLabel: string | undefined
+    ): ScriptOptions["tool"] =>
+    (request) => {
       if (allowed !== undefined && !allowed.has(request.name)) {
         return Promise.reject(
           toolRefusal(

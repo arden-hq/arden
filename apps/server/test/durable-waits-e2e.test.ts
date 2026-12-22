@@ -106,7 +106,8 @@ const finish = { role: ROLE.assistant, content: "Done.", tool_calls: null, reaso
 
 const scriptedProvider = (
   cancelRef: () => string,
-  requests: Array<ModelProviderRequest>
+  requests: Array<ModelProviderRequest>,
+  file: string
 ): ModelProvider => ({
   protocolVersion: MODEL_PROVIDER_PROTOCOL,
   capabilities: () => ({ hostedTools: [], structuredOutput: "native" }),
@@ -131,6 +132,16 @@ const scriptedProvider = (
             const together = await Promise.all([check(), check()])
             await sleepUntil(await now() + 60_000)
             return [...together, await check()].join("|")
+          `
+        })
+      if (words === "Read after timer" && !answered("check"))
+        return toolCall("check", CODE_MODE_TOOL, {
+          code: `
+            const read = () => arden.files.read({ path: ${JSON.stringify(file)} })
+              .then(() => "present", () => "missing")
+            const before = await read()
+            await sleepUntil(await now() + 60_000)
+            return before + "/" + await read()
           `
         })
       if (words === "Send a sample") {
@@ -285,6 +296,7 @@ const withRuntime = async (
   use: (input: {
     readonly open: (frozen?: boolean, keep?: ReadonlySet<string>) => Promise<ServerHandle>
     readonly db: () => DatabaseSync
+    readonly file: string
     readonly requests: ReadonlyArray<ModelProviderRequest>
     readonly stop: () => Promise<void>
     readonly setClock: (value: string) => Promise<void>
@@ -292,6 +304,7 @@ const withRuntime = async (
 ): Promise<void> => {
   const directory = await mkdtemp(join(tmpdir(), "arden-durable-e2e-"))
   const databasePath = join(directory, "arden.db")
+  const file = join(directory, "arrived.txt")
   const clockFile = join(directory, "clock")
   const setClock = (value: string) => writeFile(clockFile, value)
   const db = () => {
@@ -301,16 +314,20 @@ const withRuntime = async (
   }
   let server: ServerHandle | undefined
   const requests: Array<ModelProviderRequest> = []
-  const provider = scriptedProvider(() => {
-    using sql = db()
-    return decodeText(
-      sql
-        .prepare(
-          "SELECT script_ref AS ref FROM code_mode_scripts WHERE origin_tool_call_id = 'script'"
-        )
-        .get()?.["ref"]
-    )
-  }, requests)
+  const provider = scriptedProvider(
+    () => {
+      using sql = db()
+      return decodeText(
+        sql
+          .prepare(
+            "SELECT script_ref AS ref FROM code_mode_scripts WHERE origin_tool_call_id = 'script'"
+          )
+          .get()?.["ref"]
+      )
+    },
+    requests,
+    file
+  )
   const stop = async () => {
     await server?.stop()
     server = undefined
@@ -331,7 +348,7 @@ const withRuntime = async (
   }
   try {
     await setClock(startTime)
-    await use({ open, db, requests, stop, setClock })
+    await use({ open, db, file, requests, stop, setClock })
   } finally {
     await server?.stop()
     await rm(directory, { recursive: true, force: true })
@@ -520,6 +537,32 @@ it.each([
       expect(
         sql.prepare("SELECT COUNT(*) AS n FROM sessions WHERE parent_run_id = ?").get(runId)
       ).toEqual({ n: count })
+    })
+  }
+)
+
+it.each(["saved", "missing"])(
+  "preserves a caught file error across a wait with a %s receipt",
+  { timeout: 30_000 },
+  async (receipt) => {
+    await withRuntime(async ({ open, db, file, stop, setClock }) => {
+      const { runId } = await startTurn(await open(), "Read after timer")
+      using sql = db()
+      const result = () => workflow(sql, "check")
+      await expect
+        .poll(result, { timeout: 12_000 })
+        .toMatchObject({ waits: 1, origin_status: "completed" })
+      await stop()
+      if (receipt === "missing")
+        sql
+          .prepare("DELETE FROM tool_calls WHERE run_id = ? AND tool_name = 'file_read'")
+          .run(runId)
+      await writeFile(file, "arrived")
+      await setClock(wakeTime)
+      await open()
+      await expect.poll(result, { timeout: 12_000 }).toMatchObject({ delivery: "delivered" })
+      if (receipt === "saved") expect(result()?.["body"]).toBe("missing/present")
+      else expect(result()?.["status"]).toBe("needs_attention")
     })
   }
 )
