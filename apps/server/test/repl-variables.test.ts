@@ -142,6 +142,34 @@ describe("REPL variables", () => {
     expect(result).toEqual([false, 1, 42, false, false, false])
   })
 
+  it("restores a sparse array with a large gap and named fields", async () => {
+    const pool = newPool({ maxLiveRepls: 1, memoryLimitBytes: 16 * 1024 * 1024 })
+    await cell(
+      pool,
+      `
+      const rows = new Array(10_000_000)
+      rows[2] = 3
+      rows[9_999_998] = { id: 7 }
+      rows.last = rows[9_999_998]
+    `
+    )
+    await valueOf(run(await pool.acquire({ sessionId: "other", signal }), "return null"))
+    expect(
+      await cell(
+        pool,
+        "return [rows.length, 0 in rows, rows[2], rows[9999998] === rows.last, rows.last.id]"
+      )
+    ).toEqual([10_000_000, false, 3, true, 7])
+  })
+
+  it("keeps a background array's indices when the chat adds an inherited index", async () => {
+    const pool = newPool()
+    const script = await background(pool, 'await tools.call("slow", {}); const items = [, 42]')
+    await cell(pool, "Array.prototype[1] = 10")
+    await script.finish()
+    expect(await cell(pool, "return [items.length, items[1]]")).toEqual([2, 42])
+  })
+
   it("carries every kind of value through a replay and names the ones it cannot", async () => {
     const pool = newPool()
     await cell(

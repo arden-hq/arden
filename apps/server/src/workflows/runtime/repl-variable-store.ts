@@ -97,9 +97,17 @@ const VARIABLE_STORE_PROGRAM = `
         let flags;
         let firstName = 0;
         if (array) {
-          for (let i = 0; i < value.length; i++) {
+          const length = describe(value, "length");
+          for (let i = 0; i < length.value; i++) {
             const field = describe(value, i);
-            if (field === undefined) { items.push([5]); continue; }
+            if (field === undefined) {
+              const key = names[firstName];
+              const next = key === "length" ? length.value : +key;
+              if (!(next > i && next <= length.value)) refuse();
+              items.push(next === i + 1 ? [5] : [5, next - i]);
+              i = next - 1;
+              continue;
+            }
             if (!field.enumerable || !hasOwn(field, "value")) refuse();
             if ((!field.writable && !frozen) || (!field.configurable && !sealed))
               (flags ??= []).push([i, field.writable, field.configurable]);
@@ -108,7 +116,7 @@ const VARIABLE_STORE_PROGRAM = `
           }
           if (names[firstName] !== "length") refuse();
           firstName++;
-          if (!frozen && !describe(value, "length").writable) (flags ??= []).push(["length", false, false]);
+          if (!frozen && !length.writable) (flags ??= []).push(["length", false, false]);
         }
         for (let i = firstName; i < names.length; i++) {
           const key = names[i];
@@ -157,9 +165,10 @@ const VARIABLE_STORE_PROGRAM = `
   const decode = (entry, loaded) => {
     const seen = [];
     const keep = (value) => { seen.push(value); return value; };
+    const set = (target, key, value) =>
+      defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true });
     const fill = (target, node, from) => {
-      for (let i = from; i < node.length; i += 2)
-        defineProperty(target, node[i], { value: take(node[i + 1]), writable: true, enumerable: true, configurable: true });
+      for (let i = from; i < node.length; i += 2) set(target, node[i], take(node[i + 1]));
       return target;
     };
     const take = (node) => {
@@ -185,10 +194,10 @@ const VARIABLE_STORE_PROGRAM = `
         }
         case 6: {
           const value = keep([]);
-          value.length = node[1].length;
           for (let i = 0; i < node[1].length; i++) {
             const item = node[1][i];
-            if (!(isArray(item) && item[0] === 5)) value[i] = take(item);
+            if (isArray(item) && item[0] === 5) value.length += item.length === 2 ? item[1] : 1;
+            else set(value, value.length, take(item));
           }
           return fill(value, node, 2);
         }
