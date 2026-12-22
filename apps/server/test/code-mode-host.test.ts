@@ -29,6 +29,8 @@ import { makeBrowserObservationRegistry } from "../src/tools/run-context.js"
 import { readToolText, presentToolText } from "../src/tools/text-page.js"
 import { serverRunContext } from "./kit.js"
 
+const signal = new AbortController().signal
+
 const testTool = (options: {
   readonly name: string
   readonly description?: string
@@ -530,7 +532,7 @@ it("returns a 412 KiB file in one Code Mode file_read without stale next while k
   expect(Buffer.byteLength(source, "utf8")).toBeGreaterThan(380_000)
   expect(Buffer.byteLength(source, "utf8")).toBeLessThan(460_000)
 
-  const direct = readToolText(source, { offset: 1, grep_context: 0 })
+  const direct = await readToolText(source, { offset: 1, grep_context: 0 }, signal)
   expect(direct.data["has_more"]).toBe(true)
   expect(direct.data["next"]).toBeDefined()
   expect(Buffer.byteLength(direct.result, "utf8")).toBeLessThan(40_000)
@@ -565,7 +567,7 @@ it("returns a 412 KiB file in one Code Mode file_read without stale next while k
         name: "file_read",
         discovery: { group: "files" },
         execute: async (_input, ctx) =>
-          presentToolText(ctx, readToolText(source, { offset: 1, grep_context: 0 }))
+          presentToolText(ctx, await readToolText(source, { offset: 1, grep_context: 0 }, signal))
       })
       host = makeCodeModeHost({
         run,

@@ -457,15 +457,16 @@ const decodeBoundary = Schema.decodeUnknownOption(
 const asRecord = (value: unknown): Readonly<Record<string, unknown>> | undefined =>
   Predicate.isObject(value) && !Array.isArray(value) ? value : undefined
 
-const pageWords = (
+const pageWords = async (
   value: BrowserOutput,
   opts: {
     readonly tabRef: string
     readonly mode: "interactive" | "text"
     readonly snapshotRef: string | undefined
     readonly grep: TextSelectOptions | undefined
+    readonly signal: AbortSignal
   }
-): { readonly text: string; readonly selection?: TextSelection } => {
+): Promise<{ readonly text: string; readonly selection?: TextSelection }> => {
   const read = Option.getOrUndefined(decodeReadPage(value.data))
   const outer = asRecord(read?.snapshot)
   const boundary = Option.getOrUndefined(decodeBoundary(outer?.["untrusted_content"]))
@@ -484,7 +485,8 @@ const pageWords = (
     .join("\n")
   if (raw === undefined) return { text: `The page could not be shown.\n\n${footer}` }
   const text = raw.replace(/^(?=-{3} ?END PAGE CONTENT)/gmu, " ")
-  const selected = opts.grep === undefined ? undefined : selectText(text, opts.grep)
+  const selected =
+    opts.grep === undefined ? undefined : await selectText(text, opts.grep, opts.signal)
   const facts = Object.entries(page ?? {})
     .filter(
       ([k, f]) => !PAGE_BODY_FIELDS.has(k) && f !== null && !(Array.isArray(f) && f.length === 0)
@@ -686,7 +688,7 @@ export const attachExistingPage = (
   heading = "Page after the action"
 ): BrowserOutput => attachPageResult(ctx, base, page, heading)
 
-const formatEmbeddedPage = (
+const formatEmbeddedPage = async (
   ctx: ReadCtx,
   output: BrowserOutput,
   {
@@ -700,7 +702,7 @@ const formatEmbeddedPage = (
     readonly heading: string
     readonly requestedScoped?: boolean
   }
-): BrowserOutput | undefined => {
+): Promise<BrowserOutput | undefined> => {
   const embedded = Option.getOrUndefined(decodeEmbeddedAfterPage(output.data?.["after_page"]))
   if (embedded === undefined) return undefined
   const state = ctx.run.browserObservations
@@ -717,7 +719,13 @@ const formatEmbeddedPage = (
     data: embedded.data,
     ...(obs === undefined ? {} : { observation: obs })
   }
-  const words = pageWords(pageOutput, { tabRef, mode, snapshotRef: ref, grep: undefined })
+  const words = await pageWords(pageOutput, {
+    tabRef,
+    mode,
+    snapshotRef: ref,
+    grep: undefined,
+    signal: ctx.signal
+  })
   const pageData = ref === undefined ? embedded.data : { ...embedded.data, snapshot_ref: ref }
   if (ref !== undefined)
     state.setText(tabRef, ref, words.text, {
@@ -776,7 +784,13 @@ export const readPage = async (
     page.mode === BROWSER_SNAPSHOT_MODE.interactive && obs?.tabRef === page.tabRef
       ? state.observe(page.tabRef, obs.revision, obs.targets, reportedTab(value.data)?.url)
       : undefined
-  const words = pageWords(value, { tabRef: page.tabRef, mode: page.mode, snapshotRef: ref, grep })
+  const words = await pageWords(value, {
+    tabRef: page.tabRef,
+    mode: page.mode,
+    snapshotRef: ref,
+    grep,
+    signal: ctx.signal
+  })
   let shown: BrowserOutput = { ...value, result: words.text }
   if (words.selection !== undefined) {
     const selection = {
@@ -833,7 +847,7 @@ export const withPageRead = async (
       navigates: false,
       captureLearning
     })
-  const embedded = formatEmbeddedPage(ctx, output, { tabRef, mode: "text", heading: "Page" })
+  const embedded = await formatEmbeddedPage(ctx, output, { tabRef, mode: "text", heading: "Page" })
   if (embedded !== undefined) return embedded
   if (typeof output.data?.["page_error"] === "string") {
     ctx.run.browserObservations.forget(tabRef, ctx.toolCallId)
@@ -883,7 +897,7 @@ export const withPageAfter = async (
   })
   if (after === PAGE_AFTER_NONE)
     return look("Verification required: take a fresh interactive snapshot before another action.")
-  const embedded = formatEmbeddedPage(ctx, acted, {
+  const embedded = await formatEmbeddedPage(ctx, acted, {
     tabRef,
     mode: "interactive",
     heading: "Page after the action",

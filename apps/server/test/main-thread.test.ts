@@ -3,6 +3,7 @@ import { PDF_TEXT, fitPng, readHtml, readPdfText, WEB_FORMAT } from "../src/cont
 import { encodePng } from "../src/content/png.js"
 import { OPENAI_IMAGE_INPUT } from "../src/lib/prompt-image.js"
 import { afterEach, expect, it } from "vitest"
+import { selectText } from "../src/tools/text-select.js"
 import { createCodeModeReplPool } from "../src/workflows/runtime/code-mode-repl.js"
 import { prepareQuickJsAsyncBody } from "../src/workflows/runtime/code-mode-runtime.js"
 import { SCRIPT_OUTCOME_STATUS } from "../src/workflows/runtime/script-outcome.js"
@@ -102,6 +103,16 @@ it("stays responsive while it reads a long page, a long PDF and a large image", 
     )
   }
   expect(Object.entries(blocks).filter(([, ms]) => ms > MAX_BLOCK_MS)).toEqual([])
+})
+
+it("stays responsive while a search pattern runs out of time", async () => {
+  const text = `${"a".repeat(40)}!\n`
+  const blocked = await longestBlockMs(async () =>
+    expect(selectText(text, { grep: "(a+)+$", grep_context: 0 }, signal)).rejects.toThrow(
+      "grep took longer than 1000 ms"
+    )
+  )
+  expect(blocked).toBeLessThan(MAX_BLOCK_MS)
 })
 
 it("gives up on a page when its reader is cancelled, and reads the next one", async () => {
