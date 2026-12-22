@@ -42,6 +42,7 @@ import { DEFAULT_MAX_AGENTS, executeScript, type ScriptOptions } from "./runtime
 import { buildScriptExecution, codeModeCapabilitiesFor } from "./execution-options.js"
 import type { RootRunBudget } from "./root-budget.js"
 import type { CodeModeReplPool } from "./runtime/code-mode-repl.js"
+import { decodeReplVariables, lostVariablesNote } from "./runtime/repl-variables.js"
 import type { SessionScratchStore } from "./runtime/session-scratch.js"
 import { ScriptSuspended } from "./runtime/script-durable.js"
 import type { ScriptDurability } from "../persistence/scripts/durable.js"
@@ -496,9 +497,30 @@ export const executeScriptAttempt = async (
                 : { savedWrites: built.stateLedger.pendingWrites }),
               beforeSuspend: () => Promise.resolve()
             })
+      const variables =
+        loadedSaved !== undefined ||
+        options.durable === undefined ||
+        options.sessionId === undefined
+          ? undefined
+          : await Effect.runPromise(
+              options.durable.durability.variables({
+                ref: scriptRef,
+                sessionId: options.sessionId,
+                origin
+              })
+            )
+      const repl =
+        variables === undefined || options.sessionId === undefined
+          ? undefined
+          : await options.repls?.replay({
+              sessionId: options.sessionId,
+              signal: local.signal,
+              variables: decodeReplVariables(variables)
+            })
       const rawOutcome = await executeScript({
         ...built.options,
         ...(loadedSaved === undefined ? { replTransform: true } : {}),
+        ...(repl === undefined ? {} : { repl }),
         ...(durableHost === undefined ? {} : { durable: durableHost })
       })
       const flushed =
@@ -538,6 +560,9 @@ export const executeScriptAttempt = async (
   await Promise.allSettled([...inflight])
 
   const sourceRefs = [...sources.values()]
+  const lost = lostVariablesNote(outcome.repl_lost ?? [])
+  const withLost = (error: WorkflowError): WorkflowError =>
+    lost === undefined ? error : { ...error, message: `${error.message}\n${lost}` }
   const agentError = (error: WorkflowError): WorkflowError => {
     const note = scriptRecoveryNote(outcome.tools)
     if (note === undefined) return error
@@ -553,14 +578,18 @@ export const executeScriptAttempt = async (
       status: "needs_attention",
       value: outcome.status === SCRIPT_OUTCOME_STATUS.completed ? outcome.value : null,
       error: {
-        ...agentError(needsAttention),
+        ...withLost(agentError(needsAttention)),
         preview: { kind: WORKFLOW_PREVIEW.line, text: attentionPreview(tally) }
       },
       sourceRefs
     }
   }
   if (outcome.status === SCRIPT_OUTCOME_STATUS.completed) {
-    const note = [scriptChangeNote(outcome.tools), renderScriptDeliverables(outcome.deliverables)]
+    const note = [
+      scriptChangeNote(outcome.tools),
+      renderScriptDeliverables(outcome.deliverables),
+      lost
+    ]
       .filter((part) => part !== undefined)
       .join("\n\n")
     return {
@@ -574,10 +603,11 @@ export const executeScriptAttempt = async (
       ...(note === "" ? {} : { changeNote: note })
     }
   }
-  const error =
+  const error = withLost(
     outcome.error.code === WORKFLOW_ERROR_CODE.agent_failed && lastAgentError !== undefined
       ? agentError(lastAgentError)
       : outcomeError(outcome)
+  )
   return {
     status:
       error.code === WORKFLOW_ERROR_CODE.cancelled

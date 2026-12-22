@@ -529,6 +529,7 @@ export const makeScriptStore = ({
         WHERE script_ref = ${ref}
           AND origin_run_id = ${record.originRunId}
           AND origin_tool_call_id = ${record.originToolCallId}`
+      yield* sql`DELETE FROM script_variables WHERE script_ref = ${ref}`
     }
     const payload: ScriptResultPayload = {
       kind: "script_result",

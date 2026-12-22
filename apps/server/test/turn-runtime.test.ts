@@ -13,6 +13,7 @@ import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { startServer, type ServerHandle } from "../src/index.js"
 import type { ModelHost } from "../src/models/host.js"
+import { CODE_MODE_TOOL } from "../src/persistence/tools/tool-roles.js"
 import { SEND_MESSAGE_TOOL_NAME } from "../src/persistence/transcript/delivered-messages.js"
 
 const headers = { "content-type": "application/json" }
@@ -35,6 +36,32 @@ const modelHost: ModelHost = {
     roles: {
       background: { modelId: null, reasoningEffort: null },
       helper: { modelId: null, reasoningEffort: null }
+    }
+  }
+}
+
+const shellCall = (callId: string, cmd: string) => ({
+  type: "function_call",
+  id: "fc-1",
+  call_id: callId,
+  name: CODE_MODE_TOOL,
+  arguments: JSON.stringify({
+    code: `return await arden.shell.run(${JSON.stringify({ cmd, yield_time_ms: 25_000 })})`
+  }),
+  status: "completed"
+})
+
+const shellMarker = async () => {
+  const folder = await mkdtemp(join(tmpdir(), "arden-shell-"))
+  cleanups.push(() => rm(folder, { recursive: true, force: true }))
+  const file = join(folder, "pid")
+  return {
+    file,
+    pid: async (): Promise<number> => {
+      await expect
+        .poll(() => readFile(file, "utf8").catch(() => ""), { timeout: 20_000 })
+        .not.toBe("")
+      return Number((await readFile(file, "utf8")).trim())
     }
   }
 }
@@ -486,8 +513,8 @@ describe("a chat turn over the OpenAI SDK transport", () => {
                   type: "function_call",
                   id: "fc-1",
                   call_id: "call-half",
-                  name: "exec_command",
-                  arguments: '{"cmd":'
+                  name: CODE_MODE_TOOL,
+                  arguments: '{"code":'
                 }
               })
               void consumed(wire).then(streaming)
@@ -648,18 +675,12 @@ describe("a chat turn over the OpenAI SDK transport", () => {
   )
 
   it("stops a turn while its shell command runs", { timeout: 60_000 }, async () => {
+    const marker = await shellMarker()
     const model = rig((exchange) =>
       inputText(exchange).includes("function_call_output")
         ? (wire) => answer(wire, "Done.")
         : (wire) => {
-            const item = {
-              type: "function_call",
-              id: "fc-1",
-              call_id: "call-sleep",
-              name: "exec_command",
-              arguments: JSON.stringify({ cmd: "sleep 30", yield_time_ms: 25_000 }),
-              status: "completed"
-            }
+            const item = shellCall("call-sleep", `echo $$ > ${marker.file}; sleep 30`)
             const said = {
               type: "function_call",
               id: "fc-say-sleep",
@@ -683,8 +704,7 @@ describe("a chat turn over the OpenAI SDK transport", () => {
     const runId = receiptRunId(
       await chat.send("Wait a while", { approvalMode: { kind: "mode", mode: "allow" } })
     )
-    await expect.poll(() => model.exchanges.length, { timeout: 20_000 }).toBeGreaterThan(0)
-    await new Promise((resolve) => setTimeout(resolve, 2_000))
+    await marker.pid()
     const startedAt = Date.now()
     const stopped = await chat.cancel(runId)
     expect(stopped).toMatchObject({ ok: true })
@@ -701,18 +721,15 @@ describe("a chat turn over the OpenAI SDK transport", () => {
     "keeps a stopped command's unknown outcome when the command ends later",
     { timeout: 60_000 },
     async () => {
+      const marker = await shellMarker()
       const model = rig((exchange) =>
         inputText(exchange).includes("function_call_output")
           ? (wire) => answer(wire, "Done.")
           : (wire) => {
-              const item = {
-                type: "function_call",
-                id: "fc-1",
-                call_id: "call-stubborn",
-                name: "exec_command",
-                arguments: JSON.stringify({ cmd: "trap '' TERM; sleep 4", yield_time_ms: 25_000 }),
-                status: "completed"
-              }
+              const item = shellCall(
+                "call-stubborn",
+                `trap '' TERM; echo $$ > ${marker.file}; sleep 4`
+              )
               wire.send({ type: "response.output_item.added", output_index: 0, item })
               wire.send({ type: "response.output_item.done", output_index: 0, item })
               wire.send({
@@ -726,8 +743,7 @@ describe("a chat turn over the OpenAI SDK transport", () => {
       const runId = receiptRunId(
         await chat.send("Wait a while", { approvalMode: { kind: "mode", mode: "allow" } })
       )
-      await expect.poll(() => model.exchanges.length, { timeout: 20_000 }).toBeGreaterThan(0)
-      await new Promise((resolve) => setTimeout(resolve, 1_000))
+      await marker.pid()
       expect(await chat.cancel(runId)).toMatchObject({ ok: true })
       await chat.settled(runId, "cancelled")
       const user = (await chat.history()).find((message) => message.role === ROLE.user)
@@ -745,18 +761,12 @@ describe("a chat turn over the OpenAI SDK transport", () => {
   )
 
   it("quits within its budget while a shell command runs", { timeout: 60_000 }, async () => {
+    const marker = await shellMarker()
     const model = rig((exchange) =>
       inputText(exchange).includes("function_call_output")
         ? (wire) => answer(wire, "Done.")
         : (wire) => {
-            const item = {
-              type: "function_call",
-              id: "fc-1",
-              call_id: "call-sleep",
-              name: "exec_command",
-              arguments: JSON.stringify({ cmd: "sleep 30", yield_time_ms: 25_000 }),
-              status: "completed"
-            }
+            const item = shellCall("call-sleep", `echo $$ > ${marker.file}; sleep 30`)
             wire.send({ type: "response.output_item.added", output_index: 0, item })
             wire.send({ type: "response.output_item.done", output_index: 0, item })
             wire.send({
@@ -768,32 +778,22 @@ describe("a chat turn over the OpenAI SDK transport", () => {
     )
     const chat = await started(model.provider)
     receiptRunId(await chat.send("Wait a while", { approvalMode: { kind: "mode", mode: "allow" } }))
-    await expect.poll(() => model.exchanges.length, { timeout: 20_000 }).toBeGreaterThan(0)
-    await new Promise((resolve) => setTimeout(resolve, 2_000))
+    await marker.pid()
     const startedAt = Date.now()
     await chat.stop()
     expect(Date.now() - startedAt).toBeLessThan(7_000)
   })
 
   it("ends a command that ignores SIGTERM before quitting", { timeout: 60_000 }, async () => {
-    const folder = await mkdtemp(join(tmpdir(), "arden-stubborn-"))
-    cleanups.push(() => rm(folder, { recursive: true, force: true }))
-    const pidFile = join(folder, "pid")
+    const marker = await shellMarker()
     const model = rig((exchange) =>
       inputText(exchange).includes("function_call_output")
         ? (wire) => answer(wire, "Done.")
         : (wire) => {
-            const item = {
-              type: "function_call",
-              id: "fc-1",
-              call_id: "call-stubborn",
-              name: "exec_command",
-              arguments: JSON.stringify({
-                cmd: `echo $$ > ${pidFile}; trap '' TERM; sleep 30`,
-                yield_time_ms: 25_000
-              }),
-              status: "completed"
-            }
+            const item = shellCall(
+              "call-stubborn",
+              `trap '' TERM; echo $$ > ${marker.file}; sleep 30`
+            )
             wire.send({ type: "response.output_item.added", output_index: 0, item })
             wire.send({ type: "response.output_item.done", output_index: 0, item })
             wire.send({
@@ -805,10 +805,7 @@ describe("a chat turn over the OpenAI SDK transport", () => {
     )
     const chat = await started(model.provider)
     receiptRunId(await chat.send("Wait a while", { approvalMode: { kind: "mode", mode: "allow" } }))
-    await expect
-      .poll(() => readFile(pidFile, "utf8").catch(() => ""), { timeout: 20_000 })
-      .not.toBe("")
-    const pid = Number((await readFile(pidFile, "utf8")).trim())
+    const pid = await marker.pid()
     await chat.stop()
     const alive = (() => {
       try {

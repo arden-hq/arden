@@ -8,7 +8,7 @@ import type { ScriptStateOp } from "../../persistence/scripts/saved-store.js"
 import { scriptAgentKey } from "../../persistence/workflows/script-identity.js"
 import { currentMillis } from "../../runtime/clock.js"
 import { workflowNodeIds } from "../identity.js"
-import { replResetReasonFor, type CodeModeReplLease } from "./code-mode-repl.js"
+import type { CodeModeReplLease, ReplEnding } from "./code-mode-repl.js"
 import {
   CODE_MODE_RUNTIME_NAME,
   executeCodeMode,
@@ -177,8 +177,11 @@ export interface ScriptOptions {
 export const executeScript = async (options: ScriptOptions): Promise<ScriptOutcome> => {
   const repl = options.repl
   const resetField = repl?.resetReason === undefined ? {} : { repl_reset: repl.resetReason }
-  let replKeep = true
-  let replNextReset: string | undefined
+  const replFields = {
+    ...resetField,
+    ...(repl === undefined || repl.lost.length === 0 ? {} : { repl_lost: repl.lost })
+  }
+  let replEnding: ReplEnding = "failed"
   try {
     const prepared =
       options.preparedCode !== undefined
@@ -890,10 +893,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       }
     }
     let runResult: { readonly outcome: CodeModeOutcome; readonly healthy: boolean }
-    if (repl !== undefined) {
-      replKeep = false
-      replNextReset = "previous script became unhealthy"
-    }
+    replEnding = "unusable"
     try {
       runResult =
         repl === undefined
@@ -903,23 +903,9 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       pauseTimer?.cancel()
     }
     const outcome = runResult.outcome
-    if (halted !== undefined) {
-      replKeep = false
-      replNextReset = "previous script paused for approval"
-      throw halted
-    }
-    if (suspended !== undefined) {
-      replKeep = false
-      replNextReset = "previous script suspended"
-      throw suspended
-    }
-    if (!runResult.healthy) {
-      replKeep = false
-      replNextReset = replResetReasonFor(outcome)
-    } else {
-      replKeep = true
-      replNextReset = undefined
-    }
+    if (halted !== undefined) throw halted
+    if (suspended !== undefined) throw suspended
+    if (runResult.healthy) replEnding = "failed"
     const logs = logCollector.snapshot()
     const tools = [...progressTools.values()]
     const calls = tools.map((tool) => tool.name)
@@ -934,18 +920,16 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       agents: [...progressAgents.values()],
       deliverables: rlm.deliverables(),
       subcalls: deciderLedger.stats(),
-      ...resetField
+      ...replFields
     })
     if (stickyLimitError !== undefined) {
-      replKeep = false
-      replNextReset = "previous script hit a runtime limit"
+      replEnding = "unusable"
       return failed({ code: "budget_exhausted", message: stickyLimitError, retryable: false })
     }
     if (outcome.status === "failed")
       return failed({ ...scriptFailure(outcome.reason), message: outcome.error })
     if (!isScriptEnvelope(outcome.value)) {
-      replKeep = false
-      replNextReset = "previous script returned an invalid envelope"
+      replEnding = "unusable"
       return failed({
         code: "internal",
         message: "Code Mode returned an invalid envelope",
@@ -954,8 +938,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     }
     if (outcome.value.status === SCRIPT_ENVELOPE_STATUS.failed) {
       if (isOutOfMemoryError(outcome.value.error.message)) {
-        replKeep = false
-        replNextReset = "previous script ran out of memory"
+        replEnding = "unusable"
       }
       const { line, ...error } = outcome.value.error
       const where = line === undefined ? "" : ` (script line ${line})`
@@ -983,6 +966,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         })
       }
     }
+    replEnding = "completed"
     return {
       status: SCRIPT_OUTCOME_STATUS.completed,
       phase_entries: [...phaseEntries.values()],
@@ -993,14 +977,9 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       phases: [...progressPhases],
       deliverables: rlm.deliverables(),
       subcalls: deciderLedger.stats(),
-      ...resetField
+      ...replFields
     }
   } finally {
-    if (repl !== undefined) {
-      await repl.finish({
-        keep: replKeep,
-        ...(replNextReset === undefined ? {} : { resetReason: replNextReset })
-      })
-    }
+    await repl?.finish(replEnding)
   }
 }

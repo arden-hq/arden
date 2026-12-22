@@ -66,6 +66,12 @@ export interface ScriptDurableOrigin {
   readonly origin?: ScriptOrigin
 }
 
+export interface ScriptCallOrigin {
+  readonly ref: string
+  readonly sessionId: string
+  readonly origin: ScriptOrigin
+}
+
 export interface ScriptWakeSweep {
   readonly woken: ReadonlyArray<string>
   readonly nextWakeAt: number | undefined
@@ -167,6 +173,12 @@ export class ScriptDurability extends Context.Service<
       readonly value: Schema.Json
       readonly now: number
     }) => Effect.Effect<void, ScriptDurabilityError>
+    readonly variables: (
+      origin: ScriptCallOrigin
+    ) => Effect.Effect<string | undefined, ScriptDurabilityError>
+    readonly recordVariables: (
+      input: ScriptCallOrigin & { readonly variables: string; readonly now: number }
+    ) => Effect.Effect<void, ScriptDurabilityError>
     readonly publish: (input: {
       readonly topic: string
       readonly payload: Readonly<Record<string, Schema.Json>>
