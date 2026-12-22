@@ -639,22 +639,24 @@ export const executeCodeMode = async (
     ...(replLease === undefined ? {} : { repl: replLease })
   })
 
-  const outcome = rawOutcome.then(async (settled) => {
+  const outcome = rawOutcome.then(async (settled): Promise<ScriptOutcome> => {
     const flushed =
       stateLedger === undefined ? settled : await flushStateLedgerOnOutcome(settled, stateLedger)
-    const withImages: ScriptOutcome =
-      flushed.status === SCRIPT_OUTCOME_STATUS.completed && scriptImages.length > 0
-        ? { ...flushed, images: [...scriptImages] }
-        : flushed
-    if (loadedTopScript !== undefined && topSavedStore !== undefined) {
-      await recordSavedScriptOutcome(topSavedStore, loadedTopScript.slug, withImages)
-    }
-    return withImages
+    return flushed.status === SCRIPT_OUTCOME_STATUS.completed && scriptImages.length > 0
+      ? { ...flushed, images: [...scriptImages] }
+      : flushed
   })
+
+  const finishInline = async (settled: ScriptOutcome) => {
+    if (loadedTopScript !== undefined && topSavedStore !== undefined) {
+      await recordSavedScriptOutcome(topSavedStore, loadedTopScript.slug, settled)
+    }
+    return inlineResult(settled, [...contextBlocks, ...imageBlocks])
+  }
 
   if (options.lifecycle === "caller" || tabOnly) {
     try {
-      return inlineResult(await outcome, [...contextBlocks, ...imageBlocks])
+      return await finishInline(await outcome)
     } finally {
       ctx.signal.removeEventListener("abort", stopWithTurn)
     }
@@ -679,7 +681,7 @@ export const executeCodeMode = async (
   ctx.signal.removeEventListener("abort", stopWithTurn)
   if (first.kind === "settled") {
     await releaseDurable()
-    return inlineResult(first.outcome, [...contextBlocks, ...imageBlocks])
+    return finishInline(first.outcome)
   }
 
   detached = true

@@ -59,11 +59,7 @@ import {
   type ScriptOutcome,
   type ScriptProgress
 } from "./runtime/script-outcome.js"
-import {
-  flushStateLedgerOnOutcome,
-  loadSavedScriptDetail,
-  recordSavedScriptOutcome
-} from "./saved-script-exec.js"
+import { flushStateLedgerOnOutcome, loadSavedScriptDetail } from "./saved-script-exec.js"
 
 const toolRefusal = (message: string, preview?: string): ToolExecutionError =>
   new ToolExecutionError(
@@ -394,7 +390,6 @@ export const executeScriptAttempt = async (
   const onProgress = (progress: ScriptProgress): void =>
     options.onProgress(sortedProgress(progress))
   let outcome: ScriptOutcome
-  let loadedSaved: SavedScriptDetail | undefined
   try {
     if (options.adopted !== undefined) {
       outcome = await options.adopted.adopt({ agent, signal: local.signal, onProgress })
@@ -402,6 +397,7 @@ export const executeScriptAttempt = async (
       const capabilities = codeModeCapabilitiesFor({ readOnly: options.host.readOnly === true })
       const savedStore = capabilities.allowSavedScripts ? options.savedScripts : undefined
       const spaceScope = options.spaceScope ?? { spaceId: null }
+      let loadedSaved: SavedScriptDetail | undefined
       const refToLoad = options.savedScriptRef ?? options.definition?.script
       if (refToLoad !== undefined) {
         if (savedStore === undefined) {
@@ -509,9 +505,6 @@ export const executeScriptAttempt = async (
         flushed.status === SCRIPT_OUTCOME_STATUS.completed && collectedImages.length > 0
           ? { ...flushed, images: [...collectedImages] }
           : flushed
-      if (loadedSaved !== undefined && savedStore !== undefined) {
-        await recordSavedScriptOutcome(savedStore, loadedSaved.slug, outcome)
-      }
     }
   } catch (cause) {
     if (cause instanceof RecordedToolPause || cause instanceof ScriptSuspended) throw cause

@@ -39,6 +39,8 @@ import {
 import { StoredMessageEnvelopeSchema } from "../transcript/model.js"
 import { TOOL_STATUS, type ToolStatus } from "./status-sets.js"
 import { boundedSourceRefs } from "../workflows/source-refs.js"
+import { parseSavedScriptRef } from "../scripts/saved-store.js"
+import { recordScriptRunInTransaction } from "./saved-scripts.js"
 import { decodeJson } from "./json.js"
 import { keyMessageJson } from "./chat-transcript.js"
 import { nextOutboxRetry, OUTBOX_RETRY_DECISION } from "../../runtime/outbox.js"
@@ -498,6 +500,15 @@ export const makeScriptStore = ({
     if (updated.length === 0) return undefined
     yield* sql`DELETE FROM script_segments WHERE script_ref = ${ref}`
     const record = yield* load(ref)
+    const saved =
+      record.savedScriptRef === undefined ? undefined : parseSavedScriptRef(record.savedScriptRef)
+    if (saved !== undefined) {
+      const error =
+        settlement.status === WORKFLOW_STATUS.succeeded
+          ? null
+          : (settlement.error?.message ?? "Failed")
+      yield* recordScriptRunInTransaction(sql, saved.slug, now, error)
+    }
     if (
       settlement.status === WORKFLOW_STATUS.succeeded ||
       settlement.status === WORKFLOW_STATUS.cancelled

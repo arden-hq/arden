@@ -9,6 +9,11 @@ import { describe, expect, it } from "vitest"
 
 import { scriptSchemaSection } from "../src/persistence/schema/sections/scripts.js"
 import { contextExecutionSchemaSection } from "../src/persistence/schema/sections/context-execution.js"
+import { SavedScriptStore } from "../src/persistence/scripts/saved-store.js"
+import { ScriptStore } from "../src/persistence/scripts/store.js"
+import { SessionQueries } from "../src/persistence/sessions/queries.js"
+import { SessionStore } from "../src/persistence/sessions/store.js"
+import { withTempDatabase } from "./fixtures/temp-database.js"
 import { makeWriter } from "../src/persistence/sqlite/deps.js"
 import { makeScriptStore, readScriptExecutions } from "../src/persistence/sqlite/script-store.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
@@ -248,6 +253,31 @@ describe("a script store", () => {
       settled: ["failed", "agent_failed", true],
       settledAgain: undefined
     })
+  })
+
+  it("counts a saved script once when it stops for review", async () => {
+    const result = await withTempDatabase(
+      Effect.gen(function* () {
+        const saved = yield* SavedScriptStore
+        const scripts = yield* ScriptStore
+        const sessions = yield* SessionStore
+        const queries = yield* SessionQueries
+        const session = yield* sessions.create({})
+        const header = yield* queries.loadHistoryHeader(session.sessionId)
+        if (header === null) throw new Error("Missing session")
+        yield* saved.save({ slug: "check", description: "Health check", code: "return 42" })
+        const { ref } = yield* scripts.create({
+          ...origin,
+          originSessionRef: header.publicRef,
+          savedScriptRef: "check@v1"
+        })
+        const settlement = { ...failed, status: "needs_attention" } as const
+        yield* scripts.settle({ ref, attempt: 1, settlement })
+        yield* scripts.settle({ ref, attempt: 1, settlement })
+        return yield* saved.get("check")
+      })
+    )
+    expect(result).toMatchObject({ runCount: 1, failureCount: 1, lastError: "An agent failed" })
   })
 
   it("retries a settled script from its current version and counts attempts from there", async () => {

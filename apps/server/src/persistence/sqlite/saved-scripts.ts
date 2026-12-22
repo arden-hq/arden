@@ -1,6 +1,7 @@
 import { WORKFLOW_STATUS } from "@arden-hq/protocol/workflows"
 import { sha256Hex } from "@arden-hq/std/hash"
 import { DateTime, Effect, Schema } from "effect"
+import type { SqlError } from "effect/unstable/sql/SqlError"
 
 import type { WriterDeps } from "./deps.js"
 import {
@@ -213,6 +214,19 @@ export const commitScriptStateInTransaction = Effect.fn("SavedScriptStore.commit
     }
   }
 })
+
+export const recordScriptRunInTransaction = (
+  sql: WriterDeps["writer"]["sql"],
+  slug: string,
+  now: string,
+  error: string | null
+): Effect.Effect<void, SqlError> =>
+  sql`UPDATE saved_scripts
+      SET run_count = run_count + 1,
+          failure_count = failure_count + ${Number(error !== null)},
+          last_run_at = ${now},
+          last_error = ${error?.slice(0, 500) ?? null}
+      WHERE slug = ${slug}`.pipe(Effect.asVoid)
 
 export const makeSavedScriptStore = (deps: WriterDeps): SavedScriptStore["Service"] => {
   const { sql, reader, transact, snapshot } = deps.writer
@@ -530,27 +544,14 @@ export const makeSavedScriptStore = (deps: WriterDeps): SavedScriptStore["Servic
 
   const recordRun: SavedScriptStore["Service"]["recordRun"] = (input) =>
     transact(
-      Effect.gen(function* () {
-        const now = yield* nowIso()
-        if (input.ok) {
-          yield* sql`
-            UPDATE saved_scripts
-            SET run_count = run_count + 1,
-                last_run_at = ${now},
-                last_error = NULL
-            WHERE slug = ${input.slug}
-          `
-        } else {
-          yield* sql`
-            UPDATE saved_scripts
-            SET run_count = run_count + 1,
-                failure_count = failure_count + 1,
-                last_run_at = ${now},
-                last_error = ${(input.error ?? "Failed").slice(0, 500)}
-            WHERE slug = ${input.slug}
-          `
-        }
-      })
+      Effect.flatMap(nowIso(), (now) =>
+        recordScriptRunInTransaction(
+          sql,
+          input.slug,
+          now,
+          input.ok ? null : (input.error ?? "Failed")
+        )
+      )
     ).pipe(Effect.mapError(storageError(`Could not record run for script "${input.slug}"`)))
 
   const loadState: SavedScriptStore["Service"]["loadState"] = (slug) =>
