@@ -333,17 +333,25 @@ export const executeScriptAttempt = async (
     }
   }
 
-  const agent = (
-    request: ScriptAgentRequest,
-    observer: ScriptAgentObserver
-  ): Promise<Schema.Json> => {
-    const promise = runAgent(request, observer)
+  const track = <A>(promise: Promise<A>): Promise<A> => {
     inflight.add(promise)
     const settled = (): void => {
       inflight.delete(promise)
     }
     promise.then(settled, settled)
     return promise
+  }
+
+  const agent = (request: ScriptAgentRequest, observer: ScriptAgentObserver) =>
+    track(runAgent(request, observer))
+
+  const resolveTool = async (toolCallId: string) => {
+    const resolved = await Effect.runPromise(
+      journal.nestedCall({ ...origin, toolCallId, attempt: options.attempt })
+    ).catch(journalFailed)
+    if (resolved.kind === NESTED_RETRY.refuse)
+      return refuseReplay(refusedStepMessage("call", resolved.effect))
+    return resolved.toolCallId
   }
 
   const collectedImages: Array<ChatImageInput> = []
@@ -359,17 +367,13 @@ export const executeScriptAttempt = async (
           "Tool not allowed"
         )
       }
-      const resolved = await Effect.runPromise(
-        journal.nestedCall({ ...origin, toolCallId: request.toolCallId, attempt: options.attempt })
-      ).catch(journalFailed)
-      if (resolved.kind === NESTED_RETRY.refuse)
-        return refuseReplay(refusedStepMessage("call", resolved.effect))
+      const toolCallId = await track(resolveTool(request.toolCallId))
       request.signal.throwIfAborted()
-      request.onResolved(resolved.toolCallId)
+      request.onResolved(toolCallId)
       return options.host.tool({
         ...request,
         parent: { toolCallId: request.parentToolCallId, nesting: { kind: NESTING.code } },
-        toolCallId: resolved.toolCallId,
+        toolCallId,
         detached: true,
         messages: [],
         onResult: (result) => {

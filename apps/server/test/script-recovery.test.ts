@@ -88,6 +88,36 @@ it.each(["applied", "unknown", "unverified"] as const)(
   }
 )
 
+it.each([
+  [{ kind: "refuse", effect: "applied" }, "needs_attention"],
+  [{ kind: "run" }, "succeeded"]
+] as const)(
+  "settles a late tool decision %j without sending after the answer",
+  async (decision, status) => {
+    const answered = Promise.withResolvers<void>()
+    const sent: string[] = []
+    const result = await executeScriptAttempt({
+      ...scriptAttempt(2, 'return await Promise.race([tools.send(), agent("answer")])'),
+      host: {
+        ...serverRunContext().scriptHost,
+        agent: async () => "done",
+        tool: async ({ name }) => sent.push(name)
+      },
+      onOutcome: () => answered.resolve(),
+      journal: partialService<ScriptJournal["Service"]>("journal", {
+        agentDecision: () => Effect.succeed({ kind: "launch", launch: 1 }),
+        nestedCall: ({ toolCallId }) =>
+          Effect.as(
+            Effect.promise(() => answered.promise),
+            { ...decision, toolCallId }
+          )
+      })
+    })
+    expect(sent).toEqual([])
+    expect(result).toMatchObject({ status, value: "done" })
+  }
+)
+
 it("prevents a blind retry when saving state fails after an external change", async () => {
   const outcome = await executeScript({
     code: `await tools.send(); return "done"`,
