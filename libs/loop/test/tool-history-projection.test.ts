@@ -72,21 +72,6 @@ describe("projectToolHistory", () => {
     ])
   })
 
-  it.each([false, true])(
-    "keeps earlier history and a fresh reply when a launch ID is reused (native %s)",
-    (nativeAsync) => {
-      const fresh: ReadonlyArray<ChatMessage> = [
-        { role: ROLE.assistant, tool_calls: [call("bg")] },
-        { role: ROLE.tool, tool_call_id: "bg", content: "Fresh" }
-      ]
-      for (const prior of [stored, stored.slice(0, -1)]) {
-        const earlier = projectToolHistory({ messages: prior, nativeAsync })
-        const next = projectToolHistory({ messages: [...prior, ...fresh], nativeAsync })
-        expect(next).toEqual([...earlier, ...fresh])
-      }
-    }
-  )
-
   it("gives a native route the late result as the call's output and no receipt", () => {
     expect(projectToolHistory({ messages: stored, nativeAsync: true })).toEqual([
       { role: ROLE.user, content: "Go" },

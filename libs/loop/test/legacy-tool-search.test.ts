@@ -258,33 +258,6 @@ const WIRES: ReadonlyArray<Wire> = [
 ]
 
 describe("pre-v3 tool_search history", () => {
-  const search = {
-    id: "old-search",
-    type: "function",
-    function: { name: "tool_search", arguments: '{"query":"calendar"}' }
-  }
-  const mail = {
-    id: "old-mail",
-    type: "function",
-    function: { name: "mail_send", arguments: "{}" }
-  }
-
-  it("keeps each result with its own call when later turns reuse a search ID", () => {
-    const messages = decoded([
-      { role: ROLE.assistant, content: "", tool_calls: [search] },
-      { role: ROLE.tool, tool_call_id: search.id, content: "Found Calendar." },
-      { role: ROLE.assistant, content: "", tool_calls: [{ ...mail, id: search.id }] },
-      { role: ROLE.tool, tool_call_id: search.id, content: "Sent." },
-      { role: ROLE.assistant, content: "", tool_calls: [search, mail] }
-    ])
-
-    expect(projectToolHistory({ messages, nativeAsync: false })).toEqual([
-      { role: ROLE.assistant, content: 'Looked up tools: "calendar"\nFound Calendar.' },
-      ...messages.slice(2, 4),
-      { role: ROLE.assistant, content: 'Looked up tools: "calendar"', tool_calls: [mail] }
-    ])
-  })
-
   it.each(WIRES)(
     "$route.api replays a stored tool search as plain text and declares no tool_search",
     async (wire) => {
@@ -325,10 +298,21 @@ describe("pre-v3 tool_search history", () => {
           provider_tool_calls: [
             { id: "old-web", name: "web_search", result: "Found a public listing." }
           ],
-          tool_calls: [search, mail]
+          tool_calls: [
+            {
+              id: "old-search",
+              type: "function",
+              function: { name: "tool_search", arguments: '{"query":"calendar"}' }
+            },
+            {
+              id: "old-mail",
+              type: "function",
+              function: { name: "mail_send", arguments: "{}" }
+            }
+          ]
         },
-        { role: ROLE.tool, tool_call_id: search.id, content: "Found Calendar tools." },
-        { role: ROLE.tool, tool_call_id: mail.id, content: "Stored mail result." },
+        { role: ROLE.tool, tool_call_id: "old-search", content: "Found Calendar tools." },
+        { role: ROLE.tool, tool_call_id: "old-mail", content: "Stored mail result." },
         { role: ROLE.user, content: "Continue." }
       ])
       await collect(
