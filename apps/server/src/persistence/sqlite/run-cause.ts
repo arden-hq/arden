@@ -207,11 +207,15 @@ export const scriptOwnsRun = Effect.fn("RunOwner.scriptOwnsRun")(function* (
 
 export const scriptOwnsReply = Effect.fn("RunOwner.scriptOwnsReply")(function* (
   sql: SqlClient.SqlClient,
-  run: { readonly runId: string; readonly sessionId: string }
+  reply:
+    | { readonly sessionId: string; readonly runId: string }
+    | { readonly sessionId: string; readonly scriptRef: string }
 ) {
-  const first = scriptSpawn(sql, sql`child.session_id = ${run.sessionId}`)
+  const first = scriptSpawn(sql, sql`child.session_id = ${reply.sessionId}`)
+  const match =
+    "runId" in reply ? sql`run_id = ${reply.runId}` : sql`script_ref = ${reply.scriptRef}`
   const rows = yield* sql`WITH RECURSIVE ${scriptHandoffs(sql, first)}
-    SELECT 1 FROM handoffs WHERE run_id = ${run.runId} LIMIT 1`
+    SELECT 1 FROM handoffs WHERE ${match} LIMIT 1`
   return rows.length > 0
 })
 

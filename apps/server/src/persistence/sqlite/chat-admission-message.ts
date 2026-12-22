@@ -41,6 +41,7 @@ import {
   handoffSender,
   spawnerRun
 } from "./run-authority.js"
+import { scriptOwnsReply } from "./run-cause.js"
 import { agentResultPresentation } from "./agent-result-presentation.js"
 import { appendChatEventsBeforeTurn } from "./chat-events.js"
 import {
@@ -366,14 +367,18 @@ export const admissionMessage = Effect.fn("SqliteChatWriteStore.admissionMessage
   const quietAsideResult =
     (delivery?.kind === RUN_DELIVERY_KIND.result || acceptedMessage.agent_result !== undefined) &&
     isAsideSessionMetadata(session.metadata)
-  const cancelledAgentScript =
+  const cancelledChildWorkflow =
     session.session_type === SESSION_TYPE.agent &&
     interactionSender?.kind === INTERACTION_KIND.completion &&
     interactionSender.from.source === INTERACTION_SOURCE.workflow &&
-    interactionSender.outcome === "cancelled"
+    interactionSender.outcome === "cancelled" &&
+    (yield* scriptOwnsReply(sql, {
+      sessionId: valid.sessionId,
+      scriptRef: interactionSender.from.id
+    }))
   const held =
     model !== undefined &&
-    (holdsUnattendedInput(lastEnded, model.modelId) || quietAsideResult || cancelledAgentScript)
+    (holdsUnattendedInput(lastEnded, model.modelId) || quietAsideResult || cancelledChildWorkflow)
   if (model === undefined || held) {
     if (!held) {
       if (interactionSender?.from.source !== INTERACTION_SOURCE.agent) {

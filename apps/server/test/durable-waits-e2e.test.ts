@@ -200,6 +200,8 @@ const scriptedProvider = (
         })
       if (task?.includes("Child wait test") && !answered("child-script"))
         return toolCall("child-script", CODE_MODE_TOOL, { code: childScript })
+      if (task?.includes("Child wait test") && replies.some((text) => text.includes("cancelled")))
+        return { ...finish, content: "Child acknowledged cancellation" }
       if (words === "Spawn wait test" && !answered("spawn"))
         return toolCall("spawn", "spawn_agent", {
           mode: "work",
@@ -353,14 +355,15 @@ it(
 )
 
 it.each([
-  ["parent", "Combine children", "nested"],
-  ["parent", "Broken leaf with pause", "retry"],
-  ["child", "Combine children", "nested"]
+  ["parent", "Combine children", "nested", 1],
+  ["parent", "Broken leaf with pause", "retry", 2],
+  ["child", "Combine children", "nested", 1],
+  ["direct child", "Spawn wait test", "child-script", 2]
 ])(
   "stopping the %s cancels the parked workflow – %s",
   { timeout: 30_000 },
-  async (target, task, call) => {
-    await withRuntime(async ({ open, db }) => {
+  async (target, task, call, turns) => {
+    await withRuntime(async ({ open, db, requests }) => {
       const server = await open(false)
       const root = await startTurn(server, task)
       using sql = db()
@@ -375,7 +378,8 @@ it.each([
         body: chatRequests.cancel({ kind: "run", runId })
       })
       expect(response.ok).toBe(true)
-      for (const id of ["combine", call])
+      const direct = target === "direct child"
+      for (const id of direct ? [call] : ["combine", call])
         await expect
           .poll(() => workflow(sql, id), { timeout: 12_000 })
           .toMatchObject({ status: "cancelled", waits: 0, delivery: "delivered" })
@@ -383,8 +387,18 @@ it.each([
         "SELECT COUNT(*) AS n FROM chat_runs WHERE session_id = (SELECT session_id FROM chat_runs WHERE run_id = ?)"
       )
       expect(runs.get(decodeText(workflow(sql, call)?.["origin_run_id"]))).toEqual({
-        n: call === "retry" ? 2 : 1
+        n: turns
       })
+      if (direct) {
+        const reports = () =>
+          requests
+            .flatMap((r) => r.messages)
+            .filter((m) => m.role === ROLE.interaction)
+            .map(messageText)
+        await expect
+          .poll(reports, { timeout: 12_000 })
+          .toContainEqual(expect.stringContaining("Child acknowledged cancellation"))
+      }
     })
   }
 )
