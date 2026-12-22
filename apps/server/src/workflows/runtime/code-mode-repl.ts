@@ -15,7 +15,7 @@ import {
 
 export const DEFAULT_REPL_IDLE_TTL_MS = 15 * 60_000
 export const SUBAGENT_REPL_IDLE_TTL_MS = 60_000
-const DEFAULT_MAX_LIVE_REPLS = 32
+const DEFAULT_MAX_LIVE_REPLS = 8
 const MAX_RESET_NOTES = 512
 
 export interface CodeModeReplPoolOptions {
@@ -182,7 +182,7 @@ export const createCodeModeReplPool = (options: CodeModeReplPoolOptions = {}): C
       await evictOldestIdle()
       vm ??= await createQuickJsVm(memoryLimitBytes === undefined ? {} : { memoryLimitBytes })
       const given = stored ?? session.variables
-      const failed = await vm.variables.apply(
+      const failed = await vm.applyVariables(
         replVariableChanges(warm?.holds ?? NO_REPL_VARIABLES, given)
       )
       assertAvailable(signal)
@@ -228,7 +228,7 @@ export const createCodeModeReplPool = (options: CodeModeReplPoolOptions = {}): C
 
     const share = async (ending: ReplEnding): Promise<void> => {
       const keep = ending === "completed" || (ending === "failed" && inTurn())
-      const end = keep && !vm.isDisposed() ? await vm.variables.save() : undefined
+      const end = keep && !vm.isDisposed() ? await vm.saveVariables() : undefined
       const cancelled = request.signal.aborted && !inTurn()
       if (end === undefined || cancelled || !isOpen(request.sessionId, session)) return vm.dispose()
       const merged = mergeReplVariables(

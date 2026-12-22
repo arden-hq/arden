@@ -48,33 +48,32 @@ await run("bun", [
   `--outdir=${outputDirectory}`,
   `--entry-naming=${path.basename(outputFile)}`
 ]);
-await run("bun", [
-  "build",
+const workerEntries = [
   path.join(sqliteThreadRoot, "dist/thread.js"),
-  "--target=node",
-  "--format=esm",
-  ...releaseFlags,
-  `--outdir=${outputDirectory}`,
-  "--entry-naming=thread.js"
-]);
-await run("bun", [
-  "build",
   path.join(serverRoot, "dist/providers/prompt-image-worker.js"),
-  "--target=node",
-  "--format=esm",
-  ...releaseFlags,
-  `--outdir=${outputDirectory}`,
-  "--entry-naming=prompt-image-worker.js"
-]);
-await run("node", [path.join(desktopRoot, "scripts", "check-image-worker.mjs")]);
+  path.join(serverRoot, "dist/workflows/runtime/code-mode-worker.js")
+];
+for (const entry of workerEntries) {
+  await run("bun", [
+    "build",
+    entry,
+    "--target=node",
+    "--format=esm",
+    ...releaseFlags,
+    `--outdir=${outputDirectory}`,
+    `--entry-naming=${path.basename(entry)}`
+  ]);
+}
+await copyFile(quickJsWasmSource, quickJsWasmOutput);
+await run("node", [path.join(desktopRoot, "scripts", "check-server-workers.mjs")]);
 await rm(sourceMapDirectory, { recursive: true, force: true });
 if (release) {
   await mkdir(sourceMapDirectory, { recursive: true });
-  for (const name of ["daemon.mjs.map", "thread.js.map", "prompt-image-worker.js.map"]) {
+  for (const file of [outputFile, ...workerEntries]) {
+    const name = `${path.basename(file)}.map`;
     await rename(path.join(outputDirectory, name), path.join(sourceMapDirectory, name));
   }
 }
-await copyFile(quickJsWasmSource, quickJsWasmOutput);
 await cp(authoredPromptsSource, authoredPromptsOutput, { recursive: true });
 await copyFile(
   path.join(serverRoot, "dist", "browser", "procedures", "POMERADO-LICENSE.md"),
