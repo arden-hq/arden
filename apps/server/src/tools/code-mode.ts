@@ -38,7 +38,9 @@ import { prepareQuickJsAsyncBody } from "../workflows/runtime/code-mode-runtime.
 import {
   codeModeCapabilitiesFor,
   type ScriptAgentObserver,
-  type ScriptAgentRequest
+  type ScriptAgentRequest,
+  type ScriptHost,
+  type ScriptRlmHost
 } from "../workflows/runtime/contract.js"
 import { formatLogSection } from "../workflows/runtime/log-collector.js"
 import {
@@ -207,9 +209,42 @@ const inlineResult = (outcome: ScriptOutcome, media: ReadonlyArray<ModelContentB
   }
 }
 
+const scriptHostForCell = (run: ServerRunContext, detached: () => boolean): ScriptHost => {
+  const { scriptHost } = run
+  const { rlm } = scriptHost
+  if (rlm === undefined) return scriptHost
+  let background: Promise<ScriptRlmHost> | undefined
+  const load = async () => {
+    const origin = await run.detachedRun({ sessionId: run.sessionId, runId: run.runId })
+    const host = run.scriptHostFor(origin).rlm
+    if (host === undefined)
+      throw toolFault("The script's models are unavailable", "Script unavailable")
+    return host
+  }
+  const models = async (signal: AbortSignal) => {
+    if (!detached()) return rlm
+    background ??= load().catch((cause: unknown) => {
+      background = undefined
+      throw cause
+    })
+    const host = await background
+    signal.throwIfAborted()
+    return host
+  }
+  return {
+    ...scriptHost,
+    rlm: {
+      ...rlm,
+      llm: async (request) => (await models(request.signal)).llm(request),
+      decide: async (request) => (await models(request.signal)).decide(request)
+    }
+  }
+}
+
 const startScript = async (
   services: CodeModeServices,
   ctx: ToolContext<ServerRunContext>,
+  host: ScriptHost,
   adopted: AdoptedScript,
   progress: ScriptProgressSnapshot,
   originSessionRef: string | undefined,
@@ -223,7 +258,7 @@ const startScript = async (
       originSessionRef,
       originRunId: ctx.run.runId,
       originToolCallId: ctx.toolCallId,
-      profileHash: ctx.run.scriptHost.executionProfile.hash,
+      profileHash: host.executionProfile.hash,
       ...(savedScriptRef === undefined ? {} : { savedScriptRef })
     })
   ).catch((cause: unknown) => {
@@ -232,7 +267,7 @@ const startScript = async (
   await runEffect(
     services.runner.start({
       record,
-      binding: { run: ctx.run, host: ctx.run.scriptHost },
+      binding: { run: ctx.run, host },
       adopted,
       progress
     })
@@ -501,7 +536,7 @@ export const executeCodeMode = async (
           ctx.signal
         ).catch(() => undefined)
   const startedAtMs = journalDefinition?.startedAtMs ?? currentMillis()
-  const rlm = tabOnly ? undefined : ctx.run.scriptHost.rlm
+  const host = scriptHostForCell(ctx.run, () => detached)
   const scratchStore = services.scratch
   const origin = { originRunId: ctx.run.runId, originToolCallId: ctx.toolCallId }
   const scriptRef = scriptReference(origin)
@@ -519,7 +554,7 @@ export const executeCodeMode = async (
       parentToolCallId: ctx.toolCallId,
       signal: script.signal,
       maxAgents: input.max_agents,
-      executionProfileHash: ctx.run.scriptHost.executionProfile.hash,
+      executionProfileHash: host.executionProfile.hash,
       startedAtMs,
       sessionId: ctx.run.sessionId,
       scriptRef,
@@ -532,7 +567,7 @@ export const executeCodeMode = async (
       savedScripts: topSavedStore,
       spaceScope,
       scratch: scratchStore,
-      rlm,
+      rlm: tabOnly ? undefined : host.rlm,
       segment: 0,
       changesState: ctx.run.codeMode.changesState,
       describe: ctx.run.codeMode.describe,
@@ -676,6 +711,7 @@ export const executeCodeMode = async (
     record = await startScript(
       services,
       ctx,
+      host,
       adopted,
       {
         ...reported,

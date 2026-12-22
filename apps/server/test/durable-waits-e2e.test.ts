@@ -209,6 +209,11 @@ const scriptedProvider = (
         if (task.includes("recover")) return { ...finish, content: "Fallback answer" }
         throw new Error("Child model failed")
       }
+      if (words === "Summarize after recovery" && !answered("combine"))
+        return toolCall("combine", CODE_MODE_TOOL, {
+          code: 'return await llm(await agent("Broken leaf with recovery", {mode: "work"}))'
+        })
+      if (words === "Fallback answer") return { ...finish, content: "Summary of fallback" }
       if (words.startsWith("Broken leaf") && !answered("combine"))
         return toolCall("combine", CODE_MODE_TOOL, {
           code: `try { return await agent(${JSON.stringify(words)}, {mode: "work"}) } catch { return "child failed" }`
@@ -472,6 +477,7 @@ it.each([
   ["Broken leaf", "child failed"],
   ["Broken leaf with sign-in required", "child failed"],
   ["Broken leaf with recovery", "Fallback answer"],
+  ["Summarize after recovery", "Summary of fallback"],
   ["Broken leaf with early error and recovery", "Fallback answer"]
 ])(
   "waits for the child's response to a failed script – %s",
