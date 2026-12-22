@@ -6,6 +6,7 @@ import { INTERACTION_KIND, INTERACTION_SOURCE, ROLE } from "@arden-hq/std/messag
 import { QuestionAnswerSchema } from "@arden-hq/protocol/effect/chat"
 import { RUN_ORIGIN } from "@arden-hq/protocol/runs"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
+import { WORKFLOW_STATUS } from "@arden-hq/protocol/workflows"
 import { SqlClient } from "effect/unstable/sql"
 import {
   canDenyApprovalByReply,
@@ -41,7 +42,7 @@ import {
   handoffSender,
   spawnerRun
 } from "./run-authority.js"
-import { scriptOwnsReply } from "./run-cause.js"
+import { replyOwnerStatus } from "./run-cause.js"
 import { agentResultPresentation } from "./agent-result-presentation.js"
 import { appendChatEventsBeforeTurn } from "./chat-events.js"
 import {
@@ -367,18 +368,25 @@ export const admissionMessage = Effect.fn("SqliteChatWriteStore.admissionMessage
   const quietAsideResult =
     (delivery?.kind === RUN_DELIVERY_KIND.result || acceptedMessage.agent_result !== undefined) &&
     isAsideSessionMetadata(session.metadata)
-  const cancelledChildWorkflow =
+  const workflowReply =
     session.session_type === SESSION_TYPE.agent &&
     interactionSender?.kind === INTERACTION_KIND.completion &&
-    interactionSender.from.source === INTERACTION_SOURCE.workflow &&
-    interactionSender.outcome === "cancelled" &&
-    (yield* scriptOwnsReply(sql, {
-      sessionId: valid.sessionId,
-      scriptRef: interactionSender.from.id
-    }))
+    interactionSender.from.source === INTERACTION_SOURCE.workflow
+      ? interactionSender
+      : undefined
+  const owner =
+    workflowReply === undefined
+      ? undefined
+      : yield* replyOwnerStatus(sql, {
+          sessionId: valid.sessionId,
+          scriptRef: workflowReply.from.id
+        })
+  const quietChildResult =
+    owner !== undefined &&
+    (owner !== WORKFLOW_STATUS.running || workflowReply?.outcome === "cancelled")
   const held =
     model !== undefined &&
-    (holdsUnattendedInput(lastEnded, model.modelId) || quietAsideResult || cancelledChildWorkflow)
+    (holdsUnattendedInput(lastEnded, model.modelId) || quietAsideResult || quietChildResult)
   if (model === undefined || held) {
     if (!held) {
       if (interactionSender?.from.source !== INTERACTION_SOURCE.agent) {
@@ -398,7 +406,7 @@ export const admissionMessage = Effect.fn("SqliteChatWriteStore.admissionMessage
       acceptedMessage.message_id
     )
     yield* insertChatKey(sql, { ...key, runId: null, status: "accepted" })
-    if (interactionSender?.from.source === INTERACTION_SOURCE.workflow)
+    if (owner === WORKFLOW_STATUS.running)
       yield* sessionEvents.appendBlockingWorkInTransaction(valid.sessionId)
     yield* settleDelivery({ kind: "session", sessionId: valid.sessionId })
     yield* chatEvents.appendInTransaction({

@@ -14,7 +14,7 @@ import { decodeJson } from "./json.js"
 import { executionBudgetExpired, executionBudgetMissing } from "./execution-budgets.js"
 import { readAgentSessionMetadata } from "../../sessions/agent-mode.js"
 import { runPolicyRevoked } from "./run-policy.js"
-import { scriptOwnsReply } from "./run-cause.js"
+import { replyOwnerStatus } from "./run-cause.js"
 import { taskConversationSql, taskHasHold } from "./work-records.js"
 import { taskOpenSql } from "./task-status-sql.js"
 import { boundAttemptJson, decodeBoundAttempt } from "./automation-rows.js"
@@ -153,7 +153,7 @@ const readAgentChild = Effect.fn("RunDestination.agentChild")(function* (
   }>`SELECT session_type, parent_session_id, metadata FROM sessions WHERE session_id = ${run.sessionId}`
   if (child?.session_type !== SESSION_TYPE.agent || child.parent_session_id === null)
     return undefined
-  if (yield* scriptOwnsReply(sql, run)) return undefined
+  if ((yield* replyOwnerStatus(sql, run)) !== undefined) return undefined
   const agent = readAgentSessionMetadata(
     yield* decodeJson(Schema.Record(Schema.String, Schema.Json), child.metadata ?? "{}").pipe(
       Effect.orElseSucceed(() => ({}))

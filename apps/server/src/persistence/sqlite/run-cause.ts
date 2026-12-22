@@ -9,6 +9,7 @@ import { Effect } from "effect"
 import { isActiveRunStatus } from "@arden-hq/protocol/runs"
 
 import type { RunCause } from "../runs/queries.js"
+import type { ScriptRecord } from "../scripts/store.js"
 import { WORKFLOW_DELIVERY_CLIENT_PREFIX } from "../chat/workflow-delivery.js"
 import { DETACHED_WORKFLOW_OWNER_TOOLS, NESTING, type NestingKind } from "../tools/tool-roles.js"
 import { RUN_EXECUTION_MODE } from "../../execution/policy.js"
@@ -192,7 +193,7 @@ export const scriptAgentRuns = (sql: SqlClient.SqlClient): Statement.Fragment =>
         = 'spawn:' || child.parent_run_id || ':' || child.parent_tool_call_id`
 
 const scriptSpawn = (sql: SqlClient.SqlClient, scope: Statement.Fragment) =>
-  sql`SELECT run.run_id ${scriptAgentRuns(sql)}
+  sql`SELECT run.run_id, script.status ${scriptAgentRuns(sql)}
     JOIN code_mode_scripts AS script ON script.origin_run_id = child.parent_run_id
       AND script.origin_tool_call_id = spawn.parent_tool_call_id
     WHERE ${scope} LIMIT 1`
@@ -205,7 +206,7 @@ export const scriptOwnsRun = Effect.fn("RunOwner.scriptOwnsRun")(function* (
   return rows.length > 0
 })
 
-export const scriptOwnsReply = Effect.fn("RunOwner.scriptOwnsReply")(function* (
+export const replyOwnerStatus = Effect.fn("RunOwner.replyOwnerStatus")(function* (
   sql: SqlClient.SqlClient,
   reply:
     | { readonly sessionId: string; readonly runId: string }
@@ -214,9 +215,10 @@ export const scriptOwnsReply = Effect.fn("RunOwner.scriptOwnsReply")(function* (
   const first = scriptSpawn(sql, sql`child.session_id = ${reply.sessionId}`)
   const match =
     "runId" in reply ? sql`run_id = ${reply.runId}` : sql`script_ref = ${reply.scriptRef}`
-  const rows = yield* sql`WITH RECURSIVE ${scriptHandoffs(sql, first)}
-    SELECT 1 FROM handoffs WHERE ${match} LIMIT 1`
-  return rows.length > 0
+  const [owner] = yield* sql<Pick<ScriptRecord, "status">>`WITH RECURSIVE
+    owner AS (${first}), ${scriptHandoffs(sql, sql`SELECT run_id FROM owner`)}
+    SELECT status FROM owner WHERE EXISTS (SELECT 1 FROM handoffs WHERE ${match})`
+  return owner?.status
 })
 
 export const runAuthorityChatSql = (

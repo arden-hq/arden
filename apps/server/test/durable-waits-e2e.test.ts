@@ -322,6 +322,15 @@ const startTurn = async (server: ServerHandle, words: string) => {
   return { sessionId, runId }
 }
 
+const cancelRun = async (server: ServerHandle, runId: string) => {
+  const response = await server.fetch(chatRoutes.cancel, {
+    method: "POST",
+    headers,
+    body: chatRequests.cancel({ kind: "run", runId })
+  })
+  expect(response.ok).toBe(true)
+}
+
 const workflow = (db: DatabaseSync, callId: string) =>
   db
     .prepare(`
@@ -333,6 +342,13 @@ const workflow = (db: DatabaseSync, callId: string) =>
     FROM code_mode_scripts AS script WHERE script.origin_tool_call_id = ?
   `)
     .get(callId)
+
+const workerTurns = (db: DatabaseSync, callId: string) =>
+  db
+    .prepare(
+      "SELECT COUNT(*) AS n FROM chat_runs WHERE session_id = (SELECT session_id FROM chat_runs WHERE run_id = ?)"
+    )
+    .get(decodeText(workflow(db, callId)?.["origin_run_id"]))?.["n"]
 
 it(
   "charges direct spawns against the root limit and prevents children raising it",
@@ -374,23 +390,13 @@ it.each([
         .toMatchObject({ waits: 1, origin_status: "completed" })
       const runId =
         target === "parent" ? root.runId : decodeText(workflow(sql, call)?.["origin_run_id"])
-      const response = await server.fetch(chatRoutes.cancel, {
-        method: "POST",
-        headers,
-        body: chatRequests.cancel({ kind: "run", runId })
-      })
-      expect(response.ok).toBe(true)
+      await cancelRun(server, runId)
       const direct = target === "direct child"
       for (const id of direct ? [call] : ["combine", call])
         await expect
           .poll(() => workflow(sql, id), { timeout: 12_000 })
           .toMatchObject({ status: "cancelled", waits: 0, delivery: "delivered" })
-      const runs = sql.prepare(
-        "SELECT COUNT(*) AS n FROM chat_runs WHERE session_id = (SELECT session_id FROM chat_runs WHERE run_id = ?)"
-      )
-      expect(runs.get(decodeText(workflow(sql, call)?.["origin_run_id"]))).toEqual({
-        n: turns
-      })
+      expect(workerTurns(sql, call)).toBe(turns)
       if (direct) {
         const reports = () =>
           requests
@@ -401,6 +407,37 @@ it.each([
           .poll(reports, { timeout: 12_000 })
           .toContainEqual(expect.stringContaining("Child acknowledged cancellation"))
       }
+    })
+  }
+)
+
+it(
+  "keeps a late result from waking a child after its caller stopped",
+  { timeout: 30_000 },
+  async () => {
+    await withRuntime(async ({ open, stop, db }) => {
+      const server = await open(false)
+      using sql = db()
+      sql.exec(`CREATE TRIGGER hold_notice AFTER INSERT ON automation_deliveries
+        WHEN NEW.body LIKE 'no evidence%' BEGIN
+          UPDATE automation_deliveries SET next_attempt_at = '2099-01-01T00:00:00.000Z'
+          WHERE delivery_id = NEW.delivery_id;
+        END`)
+      const { runId } = await startTurn(server, "Broken leaf with recovery")
+      await expect
+        .poll(() => workflow(sql, "nested"), { timeout: 12_000 })
+        .toMatchObject({ status: "failed", origin_status: "completed", delivery: "pending" })
+      await cancelRun(server, runId)
+      await expect.poll(() => workflow(sql, "combine")).toMatchObject({ status: "cancelled" })
+      await stop()
+      sql.exec(
+        "DROP TRIGGER hold_notice; UPDATE automation_deliveries SET next_attempt_at = NULL WHERE body LIKE 'no evidence%'"
+      )
+      await open(false)
+      await expect
+        .poll(() => workflow(sql, "nested"), { timeout: 12_000 })
+        .toMatchObject({ delivery: "delivered" })
+      expect(workerTurns(sql, "nested")).toBe(1)
     })
   }
 )
