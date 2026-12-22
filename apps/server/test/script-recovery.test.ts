@@ -11,18 +11,22 @@ import {
 import { executeScriptAttempt } from "../src/workflows/script-attempt.js"
 import { partialService, serverRunContext } from "./kit.js"
 
+const scriptAttempt = (attempt: number, code: string) => ({
+  origin: { originRunId: "run", originToolCallId: "script" },
+  attempt,
+  definition: { code, args: {}, maxAgents: 1 },
+  profileHash: "fixture",
+  signal: new AbortController().signal,
+  adopted: undefined,
+  onProgress: () => {},
+  onOutcome: () => {}
+})
+
 it.each(["refused", "unverified", "permanent", "transient"])(
   "keeps the write receipts when a later agent is %s",
   async (reason) => {
     const result = await executeScriptAttempt({
-      origin: { originRunId: "run", originToolCallId: "script" },
-      attempt: 1,
-      definition: {
-        code: `await tools.save(); await tools.send(); await agent("inspect")`,
-        args: {},
-        maxAgents: 1
-      },
-      profileHash: "fixture",
+      ...scriptAttempt(1, 'await tools.save(); await tools.send(); await agent("inspect")'),
       host: {
         ...serverRunContext().scriptHost,
         changesState: () => true,
@@ -46,11 +50,7 @@ it.each(["refused", "unverified", "permanent", "transient"])(
             ? Effect.succeed({ kind: "refuse", toolCallId: "earlier", effect: "unknown" })
             : Effect.succeed({ kind: "launch", launch: 1 })
         }
-      }),
-      signal: new AbortController().signal,
-      adopted: undefined,
-      onProgress: () => {},
-      onOutcome: () => {}
+      })
     })
     expect(result.status).toBe(
       reason === "refused" || reason === "unverified" ? "needs_attention" : "failed"
@@ -58,6 +58,33 @@ it.each(["refused", "unverified", "permanent", "transient"])(
     expect(result.error?.retryable).toBe(false)
     expect(scriptResultText(result)).toContain("Confirmed changes from save (#1)")
     expect(scriptResultText(result)).toContain("Check send (#2) before retrying")
+  }
+)
+
+it.each(["applied", "unknown", "unverified"] as const)(
+  "stops replay before the script can ignore an %s tool outcome",
+  async (effect) => {
+    const launched: string[] = []
+    const result = await executeScriptAttempt({
+      ...scriptAttempt(2, 'try { await tools.send() } catch {} return await agent("follow up")'),
+      host: {
+        ...serverRunContext().scriptHost,
+        agent: async ({ prompt }) => launched.push(prompt)
+      },
+      journal: partialService<ScriptJournal["Service"]>("journal", {
+        agentDecision: () => Effect.succeed({ kind: "launch", launch: 1 }),
+        nestedCall: ({ toolCallId }) =>
+          effect === "unverified"
+            ? Effect.fail(new ScriptJournalError({ message: "Journal offline" }))
+            : Effect.succeed({ kind: "refuse", toolCallId, effect })
+      })
+    })
+    expect(launched).toEqual([])
+    expect(result).toMatchObject({
+      status: "needs_attention",
+      value: null,
+      error: { retryable: false, preview: { kind: "message" } }
+    })
   }
 )
 

@@ -141,19 +141,10 @@ const eventError = (event: ChildFailureEvent): WorkflowError => ({
   preview: MESSAGE_PREVIEW
 })
 
-const refusedStepError = (
-  step: "agent" | "call",
-  effect: "applied" | "unknown"
-): WorkflowError => ({
-  code: "uncertain_effect",
-  message:
-    effect === WORKFLOW_EFFECT.applied
-      ? `An earlier run of this ${step} changed something outside Arden, so it does not run again`
-      : `An earlier run of this ${step} may have changed something outside Arden, so it does not run again`,
-  retryable: false,
-  recovery: recoverBy("review what it changed before running it again"),
-  preview: MESSAGE_PREVIEW
-})
+const refusedStepMessage = (step: "agent" | "call", effect: "applied" | "unknown"): string =>
+  effect === WORKFLOW_EFFECT.applied
+    ? `An earlier run of this ${step} changed something outside Arden, so it does not run again`
+    : `An earlier run of this ${step} may have changed something outside Arden, so it does not run again`
 
 const agentFailure = (
   cause: unknown,
@@ -213,17 +204,6 @@ const outcomeError = (outcome: Extract<ScriptOutcome, { readonly status: "failed
         : { kind: WORKFLOW_PREVIEW.line, text: outcome.error.preview }
   }) satisfies WorkflowError
 
-const attentionPreview = (tally: {
-  readonly started: number
-  readonly finished: number
-}): string => {
-  const stopped = Math.max(1, tally.started - tally.finished)
-  const total = Math.max(tally.started, stopped)
-  const who = stopped === 1 ? "one" : String(stopped)
-  const what = stopped === 1 ? "it" : "they"
-  return `${tally.finished} of ${total} agents finished; ${who} stopped before Arden could confirm what ${what} changed`
-}
-
 const sortedProgress = (progress: ScriptProgress): ScriptProgress => ({
   ...progress,
   agents: [...progress.agents].sort((left, right) => left.index - right.index)
@@ -256,7 +236,6 @@ export const executeScriptAttempt = async (
   else options.signal.addEventListener("abort", stop, { once: true })
 
   const sources = new Map<string, WorkflowSourceRef>()
-  const tally = { started: 0, finished: 0 }
   const inflight = new Set<Promise<unknown>>()
   let needsAttention: WorkflowError | undefined
   let lastAgentError: WorkflowError | undefined
@@ -266,26 +245,35 @@ export const executeScriptAttempt = async (
     local.abort()
   }
 
+  const refuseReplay = (message: string): never => {
+    stopForReview({
+      code: "uncertain_effect",
+      message,
+      retryable: false,
+      recovery: recoverBy("review what it changed before running it again"),
+      preview: MESSAGE_PREVIEW
+    })
+    throw toolRefusal(message, "Needs review")
+  }
+
+  const journalFailed = (cause: unknown): never =>
+    refuseReplay(errorMessage(cause, "The script's journal could not be read"))
+
   const runAgent = async (
     request: ScriptAgentRequest,
     runtimeObserver: ScriptAgentObserver
   ): Promise<Schema.Json> => {
-    tally.started += 1
     const checkAgent = journal.agentDecision({
       ...origin,
       key: scriptAgentKey(request.logicalKey, request.specificationHash),
       schema: request.schema
     })
-    const decision = await Effect.runPromise(checkAgent).catch((cause: unknown) => {
-      stopForReview({
-        ...refusedStepError("agent", WORKFLOW_EFFECT.unknown),
-        message: errorMessage(cause, "The script's journal could not be read")
-      })
-      throw cause
-    })
+    const decision = await Effect.runPromise(checkAgent).catch(journalFailed)
+    if (decision.kind === AGENT_REUSE.refuse)
+      return refuseReplay(refusedStepMessage("agent", decision.effect))
+    request.signal.throwIfAborted()
     if (decision.kind === AGENT_REUSE.reuse) {
       runtimeObserver.recordReuse(decision.toolCallId)
-      tally.finished += 1
       addSourceRefs(sources, decision.sourceRefs)
       if (
         decision.childSessionId !== undefined &&
@@ -301,11 +289,6 @@ export const executeScriptAttempt = async (
         }
       }
       return decision.value
-    }
-    if (decision.kind === AGENT_REUSE.refuse) {
-      const error = refusedStepError("agent", decision.effect)
-      stopForReview(error)
-      throw new ToolExecutionError(error.message, { preview: "Needs review", retryable: false })
     }
     let effect: WorkflowEffectDisposition = "none"
     let lastEvent: ScriptAgentChildAttemptEvent | undefined
@@ -337,9 +320,7 @@ export const executeScriptAttempt = async (
       }
     }
     try {
-      const value = await options.host.agent({ ...request, launch: decision.launch }, observer)
-      tally.finished += 1
-      return value
+      return await options.host.agent({ ...request, launch: decision.launch }, observer)
     } catch (cause) {
       const failure = agentFailure(cause, request.signal, effect, lastEvent)
       lastAgentError = failure.error
@@ -380,12 +361,10 @@ export const executeScriptAttempt = async (
       }
       const resolved = await Effect.runPromise(
         journal.nestedCall({ ...origin, toolCallId: request.toolCallId, attempt: options.attempt })
-      )
-      if (resolved.kind === NESTED_RETRY.refuse) {
-        const error = refusedStepError("call", resolved.effect)
-        needsAttention ??= error
-        throw new ToolExecutionError(error.message, { preview: "Needs review", retryable: false })
-      }
+      ).catch(journalFailed)
+      if (resolved.kind === NESTED_RETRY.refuse)
+        return refuseReplay(refusedStepMessage("call", resolved.effect))
+      request.signal.throwIfAborted()
       request.onResolved(resolved.toolCallId)
       return options.host.tool({
         ...request,
@@ -571,10 +550,7 @@ export const executeScriptAttempt = async (
     return {
       status: "needs_attention",
       value: outcome.status === SCRIPT_OUTCOME_STATUS.completed ? outcome.value : null,
-      error: {
-        ...withLost(agentError(needsAttention)),
-        preview: { kind: WORKFLOW_PREVIEW.line, text: attentionPreview(tally) }
-      },
+      error: withLost(agentError(needsAttention)),
       sourceRefs
     }
   }
