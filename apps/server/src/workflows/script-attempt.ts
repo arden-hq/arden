@@ -31,6 +31,7 @@ import { scriptAgentKey } from "../persistence/workflows/script-identity.js"
 import { addSourceRefs } from "../persistence/workflows/source-refs.js"
 import {
   CHILD_ATTEMPT,
+  codeModeCapabilitiesFor,
   formatChildDeliverables,
   type ScriptAgentChildAttemptEvent,
   type ScriptAgentObserver,
@@ -39,7 +40,7 @@ import {
 } from "./runtime/contract.js"
 import { AGENT_REUSE, NESTED_RETRY } from "../persistence/sqlite/script-store.js"
 import { executeScript, type ScriptOptions } from "./runtime/script-runtime.js"
-import { buildScriptExecution, codeModeCapabilitiesFor } from "./execution-options.js"
+import { buildScriptExecution } from "./execution-options.js"
 import type { RootRunBudget } from "./root-budget.js"
 import type { CodeModeReplPool } from "./runtime/code-mode-repl.js"
 import { decodeReplVariables, lostVariablesNote } from "./runtime/repl-variables.js"
@@ -450,7 +451,6 @@ export const executeScriptAttempt = async (
         capabilities,
         rootBudget: options.rootBudget,
         durability: options.durable?.durability,
-        journal,
         clock: options.durable?.clock,
         loadedSaved,
         savedScripts: savedStore,

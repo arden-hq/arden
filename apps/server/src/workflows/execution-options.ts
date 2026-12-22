@@ -1,21 +1,19 @@
 import { Effect, type Schema } from "effect"
 import type { ScriptDurability } from "../persistence/scripts/durable.js"
-import type { ScriptJournal, ScriptOrigin } from "../persistence/scripts/journal.js"
+import type { ScriptOrigin } from "../persistence/scripts/journal.js"
 import type { SavedScriptDetail, SavedScriptStore } from "../persistence/scripts/saved-store.js"
 import { DEFAULT_MAX_AGENTS } from "../persistence/scripts/store.js"
 import { scriptAgentKey } from "../persistence/workflows/script-identity.js"
 import { currentMillis, type WallClock } from "../runtime/clock.js"
 import type { RootRunBudget } from "./root-budget.js"
-import {
-  codeModeCapabilitiesFor,
-  type CodeModeCapabilities,
-  type ScriptAgentObserver,
-  type ScriptAgentRequest,
-  type ScriptRlmHost
+import type {
+  CodeModeCapabilities,
+  ScriptAgentObserver,
+  ScriptAgentRequest
 } from "./runtime/contract.js"
 import { createSharedLaunchBudget, type ScriptOptions } from "./runtime/script-runtime.js"
 import { scriptSegmentPrefix } from "./runtime/script-durable.js"
-import { makeSubcallLedger, type ScriptDecision, type SubcallLedger } from "./runtime/script-rlm.js"
+import { makeSubcallLedger, type ScriptDecision } from "./runtime/script-rlm.js"
 import type { SessionScratchStore } from "./runtime/session-scratch.js"
 import {
   allowedToolFilter,
@@ -25,7 +23,7 @@ import {
   type RunStateLedger
 } from "./saved-script-exec.js"
 
-export interface CommonScriptExecutionInput {
+interface ScriptExecutionInput {
   readonly code: string
   readonly preparedCode?: string | undefined
   readonly args: Readonly<Record<string, Schema.Json>>
@@ -40,14 +38,12 @@ export interface CommonScriptExecutionInput {
   readonly capabilities: CodeModeCapabilities
   readonly rootBudget?: RootRunBudget | undefined
   readonly durability?: ScriptDurability["Service"] | undefined
-  readonly journal?: ScriptJournal["Service"] | undefined
   readonly clock?: WallClock | undefined
   readonly loadedSaved?: SavedScriptDetail | undefined
   readonly savedScripts?: SavedScriptStore["Service"] | undefined
   readonly spaceScope: { readonly spaceId: string | null }
   readonly scratch?: SessionScratchStore | undefined
-  readonly rlm?: ScriptRlmHost | undefined
-  readonly durable?: ScriptOptions["durable"]
+  readonly rlm?: ScriptOptions["rlm"]
   readonly segment?: number | undefined
   readonly changesState?: ScriptOptions["changesState"]
   readonly describe?: ScriptOptions["describe"]
@@ -60,20 +56,16 @@ export interface CommonScriptExecutionInput {
     allowed: ReadonlySet<string> | undefined,
     ownerLabel: string | undefined
   ) => ScriptOptions["tool"]
-  readonly agent: (
-    request: ScriptAgentRequest,
-    observer: ScriptAgentObserver
-  ) => Promise<Schema.Json>
+  readonly agent: ScriptOptions["agent"]
 }
 
 export interface BuiltScriptExecution {
   readonly options: ScriptOptions
   readonly stateLedger: RunStateLedger | undefined
-  readonly decider: SubcallLedger
 }
 
 export const buildScriptExecution = async (
-  input: CommonScriptExecutionInput
+  input: ScriptExecutionInput
 ): Promise<BuiltScriptExecution> => {
   const topAllowed =
     input.loadedSaved === undefined
@@ -179,7 +171,7 @@ export const buildScriptExecution = async (
       : createRunStateLedger(
           savedStore,
           input.signal,
-          durability !== undefined && input.capabilities.allowDurableWait && sessionId !== undefined
+          durability !== undefined && sessionId !== undefined
             ? (slug) =>
                 Effect.runPromise(
                   durability.savedStateSnapshot({
@@ -214,7 +206,6 @@ export const buildScriptExecution = async (
     ...(input.concurrencyGroup === undefined ? {} : { concurrencyGroup: input.concurrencyGroup }),
     ...(input.rlm === undefined ? {} : { rlm: input.rlm }),
     decider,
-    ...(input.durable === undefined ? {} : { durable: input.durable }),
     tool: input.makeTool(topAllowed, topOwnerLabel),
     agent: guardAgentCaller(topAllowed, topOwnerLabel, agent),
     ...(input.loadedSaved !== undefined && stateLedger !== undefined
@@ -258,7 +249,5 @@ export const buildScriptExecution = async (
         })
   }
 
-  return { options, stateLedger, decider }
+  return { options, stateLedger }
 }
-
-export { codeModeCapabilitiesFor }

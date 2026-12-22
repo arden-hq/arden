@@ -22,7 +22,7 @@ import { scriptResultText } from "../persistence/workflows/script-identity.js"
 import { currentMillis, ServerClock, systemClock, type WallClock } from "../runtime/clock.js"
 import { ScriptDurability } from "../persistence/scripts/durable.js"
 import { makeDurableHost, scriptEventReach } from "../workflows/durable-host.js"
-import { buildScriptExecution, codeModeCapabilitiesFor } from "../workflows/execution-options.js"
+import { buildScriptExecution, type BuiltScriptExecution } from "../workflows/execution-options.js"
 import { scriptReference } from "../workflows/identity.js"
 import {
   replIdleTtlMs,
@@ -35,7 +35,11 @@ import {
   lostVariablesNote
 } from "../workflows/runtime/repl-variables.js"
 import { prepareQuickJsAsyncBody } from "../workflows/runtime/code-mode-runtime.js"
-import type { ScriptAgentObserver, ScriptAgentRequest } from "../workflows/runtime/contract.js"
+import {
+  codeModeCapabilitiesFor,
+  type ScriptAgentObserver,
+  type ScriptAgentRequest
+} from "../workflows/runtime/contract.js"
 import { formatLogSection } from "../workflows/runtime/log-collector.js"
 import {
   mergeScriptProgressTools,
@@ -506,7 +510,7 @@ export const executeCodeMode = async (
   const clock = services.clock ?? systemClock
   const canUseDurable = capabilities.allowDurableWait && durability !== undefined
   const rootBudget = services.runner.budgets?.forRun?.(ctx.run)
-  let built: Awaited<ReturnType<typeof buildScriptExecution>>
+  let built: BuiltScriptExecution
   try {
     built = await buildScriptExecution({
       code: codeToRun,
@@ -523,7 +527,6 @@ export const executeCodeMode = async (
       capabilities,
       rootBudget,
       durability,
-      journal: services.journal,
       clock,
       loadedSaved: loadedTopScript,
       savedScripts: topSavedStore,
