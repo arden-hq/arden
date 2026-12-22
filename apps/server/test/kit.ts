@@ -22,7 +22,12 @@ import {
   type ServerRunContext
 } from "../src/tools/run-context.js"
 import type { ScriptDecision } from "../src/workflows/runtime/script-rlm.js"
-import type { CodeModeHost, ScriptHost } from "../src/workflows/runtime/contract.js"
+import type {
+  CodeModeHost,
+  ScriptHost,
+  ScriptRlmHost,
+  ScriptContextHost
+} from "../src/workflows/runtime/contract.js"
 
 export const scriptDecisions = (): {
   readonly settled: ReadonlyArray<ScriptDecision>
@@ -167,6 +172,19 @@ export const partialService = <S extends Methods<S>>(port: string, given: Partia
   })
   return fake as S
 }
+
+export const scriptRlmHost = (overrides: Partial<ScriptRlmHost>): ScriptRlmHost => ({
+  context: partialService<ScriptContextHost>("context", {}),
+  blobMeta: outside("blobMeta"),
+  blobCountLines: outside("blobCountLines"),
+  blobRead: outside("blobRead"),
+  blobLines: outside("blobLines"),
+  blobGrep: outside("blobGrep"),
+  deliver: outside("deliver"),
+  decide: outside("decide"),
+  llm: outside("llm"),
+  ...overrides
+})
 
 export const unusedScriptContext: ScriptContextDeps = {
   store: partialService<ContextVmStore["Service"]>("ContextVmStore", {}),

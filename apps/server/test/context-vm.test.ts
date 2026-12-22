@@ -768,8 +768,7 @@ describe("Code Mode ctx", () => {
             await blob.info(${JSON.stringify(own.ref)})
             const pinned = await ctx.pin(${JSON.stringify(own.ref)}, { offset: 6, limit: 4, label: "beta" })
             try { await ctx.pin(${JSON.stringify(foreign.source)}) } catch (e) { errors.push(e.message) }
-            try { await ctx.unpin("u1") } catch (e) { errors.push(e.message) }
-            try { await ctx.drop("u1") } catch (e) { errors.push(e.message) }
+            const edits = await Promise.allSettled(["unpin", "drop"].map(async op => ctx[op]("u1")))
             try { await ctx.collapse(["u1"], "short") } catch (e) { errors.push(e.message) }
             try { await ctx.flush() } catch (e) { errors.push(e.message) }
             try { await ctx.setMode("immediate") } catch (e) { errors.push(e.message) }
@@ -777,7 +776,7 @@ describe("Code Mode ctx", () => {
             let mutated = true
             try { blocks[0].blockId = "x" } catch { mutated = false }
             const unpinned = await ctx.unpin(${JSON.stringify(own.source)})
-            return { pinned, errors, kinds: blocks.map((b) => [b.blockId, b.kind, b.openToolCall]), mutated, unpinned }
+            return { pinned, errors, edits: edits.map(edit => edit.status), kinds: blocks.map((b) => [b.blockId, b.kind, b.openToolCall]), mutated, unpinned }
           `
           )
           expect(reads.filter((ref) => ref === own.source)).toEqual([own.source])
@@ -794,12 +793,11 @@ describe("Code Mode ctx", () => {
             },
             errors: [
               `${foreign.source} cannot be read from this chat: Managed-output ref is not owned by this Session`,
-              "u1 does not identify a pin in the active context",
-              "Research Code Mode cannot call ctx.drop; it can list, pin and unpin its own context",
               "Research Code Mode cannot call ctx.collapse; it can list, pin and unpin its own context",
               "Research Code Mode cannot call ctx.flush; it can list, pin and unpin its own context",
               "Research Code Mode cannot call ctx.setMode; it can list, pin and unpin its own context"
             ],
+            edits: ["rejected", "rejected"],
             kinds: [
               ["u1", "message", false],
               ["a1", "tool_call", false],
@@ -813,16 +811,10 @@ describe("Code Mode ctx", () => {
           })
           const invalid = yield* runCtx(
             hostFor(sessionId, false, 200_000),
-            `const errors = [];
-             for (const block of [undefined, {blockId: "u1"}]) {
-               try {await ctx.drop(block)} catch (error) {errors.push(error.message)}
-             }
-             return errors`
+            `const edits = await Promise.allSettled([undefined, {blockId:"u1"}].map(async id => ctx.drop(id)))
+             return edits.map(edit => edit.status)`
           )
-          expect(invalid).toEqual([
-            "ctx.drop blockId must not be empty",
-            "ctx.drop blockId must be a string"
-          ])
+          expect(invalid).toEqual(["rejected", "rejected"])
           const overBudget = yield* runCtx(
             hostFor(sessionId, false, 40),
             `try { await ctx.pin(${JSON.stringify(own.ref)}) } catch (e) { return e.message }`

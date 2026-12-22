@@ -222,9 +222,13 @@ it("charges one launch when the same child is requested twice", async () => {
         const scripts = yield* ScriptStore
         yield* scripts.agentAllowance(check.rootRunId, 1)
         yield* check.begin
-        const spawn = Effect.promise(() => check.tools.spawnAgent(check.request))
+        const spawn = Effect.promise(() => check.tools.spawnAgent(check.request)).pipe(
+          Effect.map(
+            (result) => chatDecoders.childAgentMetadata(result.data?.["child_agent"]).run_id
+          )
+        )
         const first = yield* spawn
-        expect((yield* spawn).data?.["child_agent"]).toEqual(first.data?.["child_agent"])
+        expect(yield* spawn).toBe(first)
         expect(yield* scripts.agentAllowance(check.rootRunId)).toBe(0)
       })
     )

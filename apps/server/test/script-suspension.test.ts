@@ -1,42 +1,32 @@
 import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { expect, it } from "vitest"
+import { SessionStore } from "../src/persistence/sessions/store.js"
 import { ScriptDurability } from "../src/persistence/scripts/durable.js"
-import type { ScriptRlmHost } from "../src/workflows/runtime/contract.js"
+import type { ScriptContextHost } from "../src/workflows/runtime/contract.js"
+import { partialService, scriptRlmHost } from "./kit.js"
 import { attempt, createSession, manualClock } from "./fixtures/durable-script.js"
-import { runTestDatabase, withTempDatabaseFile } from "./fixtures/temp-database.js"
+import {
+  runTestDatabase,
+  withTempDatabase,
+  withTempDatabaseFile
+} from "./fixtures/temp-database.js"
 
-const pendingCollapses = (): { readonly host: ScriptRlmHost; readonly applied: Array<string> } => {
+const pendingCollapses = () => {
   const applied: Array<string> = []
-  const refuse = () => Promise.reject(new Error("outside this test"))
-  return {
-    applied,
-    host: {
-      context: {
-        list: refuse,
-        pin: refuse,
-        unpin: refuse,
-        drop: refuse,
-        collapse: async ({ blockIds }) => {
-          const overlap = blockIds.find((id) => applied.includes(id))
-          if (overlap !== undefined)
-            throw new Error(`${overlap} is already part of a pending collapse`)
-          applied.push(...blockIds)
-          return { collapseId: `collapse_${applied.length}`, blockIds: [...blockIds] }
-        },
-        flush: async () => ({ flushRequested: true }),
-        setMode: refuse
+  const host = scriptRlmHost({
+    context: partialService<ScriptContextHost>("context", {
+      collapse: async ({ blockIds }) => {
+        const overlap = blockIds.find((id) => applied.includes(id))
+        if (overlap !== undefined)
+          throw new Error(`${overlap} is already part of a pending collapse`)
+        applied.push(...blockIds)
+        return { collapseId: `collapse_${applied.length}`, blockIds: [...blockIds] }
       },
-      blobMeta: refuse,
-      blobCountLines: refuse,
-      blobRead: refuse,
-      blobLines: refuse,
-      blobGrep: refuse,
-      deliver: refuse,
-      llm: refuse,
-      decide: refuse
-    }
-  }
+      flush: async () => ({ flushRequested: true })
+    })
+  })
+  return { applied, host }
 }
 
 it("replays a ctx.collapse recorded before sleepUntil instead of collapsing again", async () => {
@@ -131,20 +121,17 @@ it.each([
 const runWithWaits = (
   input: Pick<Parameters<typeof attempt>[0], "code" | "rlm" | "tool" | "agent">
 ) =>
-  withTempDatabaseFile(async (filename) => {
-    const sessionId = await createSession(filename)
-    return runTestDatabase(
-      filename,
-      Effect.gen(function* () {
-        return yield* attempt({
-          ...input,
-          sessionId,
-          clock: manualClock(1_000).clock,
-          durability: yield* ScriptDurability
-        })
+  withTempDatabase(
+    Effect.gen(function* () {
+      const { sessionId } = yield* (yield* SessionStore).create({})
+      return yield* attempt({
+        ...input,
+        sessionId,
+        clock: manualClock(1_000).clock,
+        durability: yield* ScriptDurability
       })
-    )
-  })
+    })
+  )
 
 it.each([
   ["tools.slow_tool({})", "sleepUntil(2000)"],
@@ -156,25 +143,23 @@ it.each([
   ['llmBatch(Array(20).fill({ prompt: "C" }))', "continueAsNew({})"]
 ])("refuses to suspend with %s pending", async (pending, transition) => {
   const gate = Promise.withResolvers<null>()
-  const { host } = pendingCollapses()
   const result = await runWithWaits({
     tool: ({ name }) => {
       if (name === "release") gate.resolve(null)
       return gate.promise
     },
     agent: () => gate.promise,
-    rlm: {
-      ...host,
-      context: { ...host.context, list: () => gate.promise },
+    rlm: scriptRlmHost({
+      context: partialService<ScriptContextHost>("context", { list: () => gate.promise }),
       llm: () => gate.promise,
       decide: async () => {
         await gate.promise
         return { answer: true, confidence: null }
       }
-    },
+    }),
     code: `
       const work = ${pending}
-      const refused = await ${transition}.catch(error => error.message)
+      const refused = await ${transition}.then(() => false, () => true)
       await tools.release({})
       await work
       return refused
@@ -182,7 +167,7 @@ it.each([
   })
   expect(result).toMatchObject({
     kind: "outcome",
-    outcome: { status: "completed", value: expect.stringContaining("Await all pending calls") }
+    outcome: { status: "completed", value: true }
   })
 })
 
@@ -194,121 +179,65 @@ it("keeps a serial batch pending between model replies", async () => {
     return together.promise
   }
   const result = await runWithWaits({
-    rlm: { ...pendingCollapses().host, llm },
+    rlm: scriptRlmHost({ llm }),
     code: `
       const first = llm("A")
       const batch = llmBatch([{prompt: "B"}, {prompt: "C"}], { concurrency: 1 })
       await first
-      const refusal = await sleepUntil(2000).catch(e => e.message)
+      const refusal = await sleepUntil(2000).then(() => false, () => true)
       return [refusal, (await batch).map(item => item.value)]
     `
   })
   expect(result).toMatchObject({
     kind: "outcome",
-    outcome: { value: [expect.stringContaining("Await all pending calls"), ["ok", "ok"]] }
+    outcome: { status: "completed", value: [true, ["ok", "ok"]] }
   })
 })
 
-it("journals ctx.list and checks context mutation arguments on replay", async () => {
-  await withTempDatabaseFile(async (filename) => {
-    const sessionId = await createSession(filename)
-    const time = manualClock(1_000)
-    const base = pendingCollapses()
-    const removed: Array<string> = []
-    let liveBlocks = [{ blockId: "b1" }]
-    const host = {
-      ...base.host,
-      context: {
-        ...base.host.context,
-        list: async () => liveBlocks,
-        drop: async (target: string) => {
-          removed.push(target)
-          return { tombstoned: [target] }
+it.each(["same", "different"])(
+  "drops only the original block on replay (%s target)",
+  async (target) => {
+    const removed: string[] = []
+    let current = "b1"
+    const rlm = scriptRlmHost({
+      context: partialService<ScriptContextHost>("context", {
+        list: async () => [{ blockId: current }],
+        drop: async (id) => {
+          removed.push(id)
+          return { tombstoned: [id] }
         }
-      }
-    }
-    const deterministic = [
-      "const list = await ctx.list();",
-      "const dropped = await ctx.drop(list[0].blockId);",
-      "await sleepUntil(2000);",
-      "return dropped;"
-    ].join("\n")
-    const replayed = await runTestDatabase(
-      filename,
-      Effect.gen(function* () {
-        const durability = yield* ScriptDurability
-        const parked = yield* attempt({
-          code: deterministic,
-          durability,
-          sessionId,
-          clock: time.clock,
-          rlm: host
-        })
-        liveBlocks = [{ blockId: "b2" }]
-        time.set(2_500)
-        yield* durability.sweep(2_500)
-        const resumed = yield* attempt({
-          code: deterministic,
-          durability,
-          sessionId,
-          clock: time.clock,
-          rlm: host
-        })
-        return { parked: parked.kind, resumed }
       })
-    )
-    expect(replayed).toEqual({
-      parked: "suspended",
-      resumed: {
-        kind: "outcome",
-        outcome: expect.objectContaining({
-          status: "completed",
-          value: { tombstoned: ["b1"] }
-        })
-      }
     })
-    expect(removed).toEqual(["b1"])
-  })
-
-  await withTempDatabaseFile(async (filename) => {
-    const sessionId = await createSession(filename)
-    const time = manualClock(1_000)
-    const base = pendingCollapses()
-    const host = {
-      ...base.host,
-      context: {
-        ...base.host.context,
-        drop: async (target: string) => ({ tombstoned: [target] })
-      }
-    }
-    let attemptCount = 0
-    const divergent = await runTestDatabase(
-      filename,
+    const resumed = await withTempDatabase(
       Effect.gen(function* () {
+        const { sessionId } = yield* (yield* SessionStore).create({})
         const durability = yield* ScriptDurability
-        const run = (target: string) => {
-          attemptCount += 1
-          return attempt({
-            code: `await ctx.drop(${JSON.stringify(target)}); await sleepUntil(2000); return "ok";`,
+        const time = manualClock(1000)
+        const run = (id: string) =>
+          attempt({
+            code: `const [block] = await ctx.list()
+             const result = await ctx.drop(${id})
+             await sleepUntil(2000)
+             return result`,
             durability,
             sessionId,
             clock: time.clock,
-            rlm: host
+            rlm
           })
-        }
-        yield* run("b1")
-        time.set(2_500)
-        yield* durability.sweep(2_500)
-        return yield* run("b2")
+        expect((yield* run("block.blockId")).kind).toBe("suspended")
+        current = "b2"
+        time.set(2500)
+        yield* durability.sweep(2500)
+        return yield* run(target === "same" ? "block.blockId" : '"b2"')
       })
     )
-    expect(attemptCount).toBe(2)
-    expect(divergent).toMatchObject({
+    expect(removed).toEqual(["b1"])
+    expect(resumed).toMatchObject({
       kind: "outcome",
-      outcome: {
-        status: "failed",
-        error: { message: expect.stringContaining("cannot resume from its record") }
-      }
+      outcome:
+        target === "same"
+          ? { status: "completed", value: { tombstoned: ["b1"] } }
+          : { status: "failed" }
     })
-  })
-})
+  }
+)

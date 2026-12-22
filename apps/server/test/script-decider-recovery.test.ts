@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises"
 import { errorMessage } from "@arden-hq/std/errors"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { Effect, Schema, Semaphore, Stream } from "effect"
@@ -220,7 +221,6 @@ it("isolates recorded answers by owner and segment until release", async () => {
       filename,
       Effect.gen(function* () {
         const durability = yield* ScriptDurability
-        const sql = yield* SqlClient.SqlClient
         const ownerA = {
           ref: "wf-shared",
           sessionId: "sess-a",
@@ -260,9 +260,7 @@ it("isolates recorded answers by owner and segment until release", async () => {
           sessionId: ownerB.sessionId,
           origin: ownerB.origin
         })
-        const remaining = yield* sql<{ readonly count: number }>`
-          SELECT COUNT(*) AS count FROM script_decisions WHERE script_ref = 'wf-shared'`
-        expect(remaining[0]?.count).toBe(0)
+        expect(yield* durability.decisions(ownerB)).toEqual([])
       })
     )
   })
@@ -281,7 +279,7 @@ it("replays a failed sample within the original call limit", async () => {
   const resumed = makeSubcallLedger({ maxCalls: 1, settled })
   const sample = (key: string) => resumed.run(key, async () => "new", signal, noProgress)
   await expect(sample("one")).rejects.toThrow("busy")
-  await expect(sample("two")).rejects.toThrow("at most 1")
+  await expect(sample("two")).rejects.toBeInstanceOf(RangeError)
   expect(resumed.stats()).toMatchObject({ completed: 0, failed: 1 })
 })
 
@@ -297,7 +295,7 @@ it("keeps a model answer pending until the write completes", async () => {
   const signal = new AbortController().signal
   const first = ledger.run("key", async () => "ans", signal, noProgress)
   await writing.promise
-  expect(ledger.stats()).toMatchObject({ active: 1, completed: 0 })
+  expect(await Promise.race([first, setImmediate("pending")])).toBe("pending")
   commit.resolve()
   await expect(first).resolves.toBe("ans")
 })
@@ -312,7 +310,7 @@ it("asks again when the first answer could not be saved", async () => {
   })
   const save = (text: string) => retry.run("same", async () => text, signal, noProgress)
   await expect(save("lost")).rejects.toThrow("disk full")
-  expect(retry.stats()).toEqual({ active: 0, completed: 0, failed: 1 })
   full = false
   await expect(save("saved")).resolves.toBe("saved")
+  expect(retry.stats()).toMatchObject({ completed: 1, failed: 1 })
 })

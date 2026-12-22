@@ -390,9 +390,14 @@ it("refuses research writes through both forms even with a permissive allowlist"
 })
 
 const inlineServices: CodeModeServices = {
-  sessions: partialService("SessionQueries", { loadHistoryHeader: () => Effect.succeed(null) }),
+  sessions: partialService<SessionQueries["Service"]>("SessionQueries", {
+    loadHistoryHeader: () => Effect.succeed(null)
+  }),
   store: partialService("ScriptStore", {}),
-  runner: partialService("ScriptRunner", {})
+  runner: partialService<Omit<CodeModeServices["runner"], "scratch" | "repls" | "budgets">>(
+    "ScriptRunner",
+    {}
+  )
 }
 
 it("keeps root variables for fifteen idle minutes and child variables for one", async () => {
@@ -406,7 +411,7 @@ it("keeps root variables for fifteen idle minutes and child variables for one", 
   const cell = async (run: typeof root, code: string) => {
     const response = await executeCodeMode(
       { code },
-      { run, toolCallId: code, signal: new AbortController().signal },
+      { run, toolCallId: code, messages: [], signal: new AbortController().signal },
       { ...inlineServices, repls }
     )
     return response.data["value"]

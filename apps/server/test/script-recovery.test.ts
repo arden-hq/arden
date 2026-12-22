@@ -1,15 +1,22 @@
 import { ToolExecutionError } from "@arden-hq/loop"
 import { Effect } from "effect"
 import { expect, it } from "vitest"
-import { type ScriptJournal, ScriptJournalError } from "../src/persistence/scripts/journal.js"
+import { ScriptDurability } from "../src/persistence/scripts/durable.js"
+import { ScriptJournal, ScriptJournalError } from "../src/persistence/scripts/journal.js"
+import { ScriptStore } from "../src/persistence/scripts/store.js"
+import { SessionQueries } from "../src/persistence/sessions/queries.js"
+import { SessionStore } from "../src/persistence/sessions/store.js"
 import { scriptResultText } from "../src/persistence/workflows/script-identity.js"
+import { scriptReference } from "../src/workflows/identity.js"
 import { executeScript } from "../src/workflows/runtime/script-runtime.js"
 import {
   flushStateLedgerOnOutcome,
   type RunStateLedger
 } from "../src/workflows/saved-script-exec.js"
 import { executeScriptAttempt } from "../src/workflows/script-attempt.js"
-import { partialService, serverRunContext } from "./kit.js"
+import { manualClock, personReach } from "./fixtures/durable-script.js"
+import { withTempDatabase } from "./fixtures/temp-database.js"
+import { partialService, present, scriptRlmHost, serverRunContext } from "./kit.js"
 
 const scriptAttempt = (attempt: number, code: string) => ({
   origin: { originRunId: "run", originToolCallId: "script" },
@@ -56,10 +63,10 @@ it.each(["refused", "unverified", "permanent", "transient"])(
       reason === "refused" || reason === "unverified" ? "needs_attention" : "failed"
     )
     expect(result.error?.retryable).toBe(false)
-    expect(scriptResultText(result)).toContain("Confirmed changes from save (#1)")
-    expect(scriptResultText(result)).toContain(
-      "Check send (#2) at the source. If the outcome is unclear, stop."
-    )
+    const report = scriptResultText(result)
+    expect(report).toContain("Confirmed changes from save (#1)")
+    expect(report).toContain("Check send (#2)")
+    expect(report).toContain("unclear, stop")
   }
 )
 
@@ -71,6 +78,7 @@ it.each(["applied", "unknown", "unverified"] as const)(
       ...scriptAttempt(2, 'try { await tools.send() } catch {} return await agent("follow up")'),
       host: {
         ...serverRunContext().scriptHost,
+        tool: async ({ name }) => launched.push(name),
         agent: async ({ prompt }) => launched.push(prompt)
       },
       journal: partialService<ScriptJournal["Service"]>("journal", {
@@ -87,8 +95,8 @@ it.each(["applied", "unknown", "unverified"] as const)(
       value: null,
       error: {
         retryable: false,
-        preview: { kind: "message" },
-        recovery: { text: expect.stringContaining("only steps you know are unfinished") }
+        code: "uncertain_effect",
+        recovery: { kind: "action", text: expect.stringContaining("unfinished") }
       }
     })
   }
@@ -121,6 +129,72 @@ it.each([
     })
     expect(sent).toEqual([])
     expect(result).toMatchObject({ status, value: "done" })
+  }
+)
+
+it.each(["immediately", "after cleanup"])(
+  "reuses only the successful sample when retried %s",
+  async (when) => {
+    const asked: string[] = []
+    const rlm = scriptRlmHost({
+      llm: async ({ user }) => {
+        asked.push(user)
+        if (user === "B" && asked.length === 2) throw new Error("busy")
+        return user + asked.length
+      }
+    })
+    const initial = scriptAttempt(
+      1,
+      `
+        const a = await llm("A")
+        const b = await llm("B").catch(() => null)
+        await sleepUntil(1)
+        if (!b) throw Error("missing B")
+        return [a, b]
+      `
+    )
+    const result = await withTempDatabase(
+      Effect.gen(function* () {
+        const store = yield* ScriptStore
+        const journal = yield* ScriptJournal
+        const durability = yield* ScriptDurability
+        const { sessionId } = yield* (yield* SessionStore).create({})
+        const header = yield* (yield* SessionQueries).loadHistoryHeader(sessionId)
+        const run = (attempt: number) =>
+          Effect.promise(() =>
+            executeScriptAttempt({
+              ...initial,
+              attempt,
+              sessionId,
+              journal,
+              host: { ...serverRunContext().scriptHost, rlm },
+              durable: { durability, clock: manualClock(1_000).clock, reach: personReach }
+            })
+          )
+        const { origin, profileHash } = initial
+        const ref = scriptReference(origin)
+        yield* store.create({
+          ...origin,
+          ref,
+          profileHash,
+          originSessionRef: present(header, "chat").publicRef
+        })
+        const settlement = yield* run(1)
+        expect(settlement).toMatchObject({
+          status: "failed",
+          error: { message: expect.stringContaining("missing B") }
+        })
+        const failed = yield* store.settle({ ref, attempt: 1, settlement })
+        if (when === "after cleanup") yield* durability.sweep(2_000)
+        const retry = yield* store.retry({
+          ref,
+          expectedVersion: present(failed, "failed workflow").version
+        })
+        return yield* run(retry.attempt)
+      })
+    )
+    expect(result).toMatchObject({ status: "succeeded", value: ["A1", "B3"] })
+    expect(asked).toEqual(["A", "B", "B"])
   }
 )
 

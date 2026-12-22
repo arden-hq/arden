@@ -46,7 +46,7 @@ const cells = (target: string): ReadonlyArray<readonly [string, string]> => [
   ["load", `const body = ["hello"]; const render = (parts) => parts.join(" "); return body.length`],
   [
     "write",
-    `if (await llm("Pick a word").catch(() => null)) return "already answered"; body.push("world"); return await arden.shell.run({ cmd: "echo " + render(body) + " > ${target}", access: "host" })`
+    `if (await llm("Pick a word").catch(() => null)) return "already answered"; body.push("world"); return await arden.shell.run({ cmd: "echo " + render(body) + " >> ${target}", access: "host" })`
   ],
   ["after", `return "after: " + render(body)`]
 ]
@@ -169,6 +169,7 @@ it.each([{ restart: false }, { restart: true }])(
           { timeout: 20_000 }
         )
         .toBe("completed")
+      expect(await approvals()).toEqual([])
       expect(requests.filter(choosing)).toHaveLength(1)
       expect(await readFile(target, "utf8")).toBe("hello world\n")
       expect(JSON.stringify(requests.at(-1)?.messages)).toContain("after: hello world")

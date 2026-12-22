@@ -29,9 +29,8 @@ import {
   guardAgentCaller,
   makeSubScriptRunner
 } from "../src/workflows/saved-script-exec.js"
-import type { ScriptRlmHost } from "../src/workflows/runtime/contract.js"
 import { makeSubcallLedger } from "../src/workflows/runtime/script-rlm.js"
-import { partialService, scriptDecisions } from "./kit.js"
+import { scriptRlmHost, scriptDecisions } from "./kit.js"
 import { executeScriptAttempt } from "../src/workflows/script-attempt.js"
 import { sqlitePersistenceLayer, withTestSqlClient } from "./fixtures/temp-database.js"
 
@@ -376,7 +375,7 @@ describe("saved Code Mode scripts", () => {
             : store.get(slug)
         }
       }
-      const rlm = partialService<ScriptRlmHost>("ScriptRlmHost", {
+      const rlm = scriptRlmHost({
         llm: async () => {
           asked += 1
           secondAsked.resolve()
@@ -626,7 +625,7 @@ describe("saved Code Mode scripts", () => {
   })
 
   it("pins exact revision and enforces Space scope on detached retry", async () => {
-    await withSavedEnv(async ({ store, sql }) => {
+    await withSavedEnv(async ({ store, sql, journal }) => {
       await insertSpace(sql, "space-secret")
       await Effect.runPromise(
         store.save({
@@ -655,19 +654,6 @@ describe("saved Code Mode scripts", () => {
         })
       )
 
-      const journal = ScriptJournal.of({
-        definition: () => Effect.succeed(undefined),
-        agentDecision: () => Effect.die("unused"),
-        observeChild: () => Effect.die("unused"),
-        nestedCall: (req) => Effect.succeed({ kind: "run", toolCallId: req.toolCallId }),
-        retryVerdict: () => Effect.succeed({ kind: "allow" }),
-        awaitingDecision: () => Effect.succeed(false),
-        childResult: () => Effect.succeed({ status: "missing" }),
-        childDeliverables: () => Effect.succeed([]),
-        activeChildRuns: () => Effect.succeed([]),
-        agents: () => Effect.succeed([]),
-        executions: () => Effect.succeed([])
-      })
       const host = {
         executionProfile: {
           hash: "profile-1",

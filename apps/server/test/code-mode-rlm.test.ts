@@ -14,8 +14,14 @@ import { createRootRunBudgetStore } from "../src/workflows/root-budget.js"
 import type { ScriptAgentRequest, ScriptRlmHost } from "../src/workflows/runtime/contract.js"
 import { executeScript } from "../src/workflows/runtime/script-runtime.js"
 import { makeSubcallLedger } from "../src/workflows/runtime/script-rlm.js"
-import { partialService, scriptDecisions, serverRunContext, unusedScriptContext } from "./kit.js"
-import { MAX_ROOT_SUBCALLS, ScriptStore } from "../src/persistence/scripts/store.js"
+import {
+  partialService,
+  scriptDecisions,
+  scriptRlmHost,
+  serverRunContext,
+  unusedScriptContext
+} from "./kit.js"
+import { ScriptStore } from "../src/persistence/scripts/store.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { startChat } from "./fixtures/job-runs.js"
 import { runTestDatabase, withTempDatabaseFile } from "./fixtures/temp-database.js"
@@ -54,7 +60,7 @@ const runScript = async (
   return outcome
 }
 
-const limitedBudget = (calls: number, concurrency: number) => {
+const limitedLedger = (calls: number, concurrency: number) => {
   const { decider } = createRootRunBudgetStore(
     {
       reserveSubcall: () => Effect.sync(() => calls-- > 0),
@@ -62,11 +68,8 @@ const limitedBudget = (calls: number, concurrency: number) => {
     },
     concurrency
   ).forRun(serverRunContext())
-  return decider
+  return makeSubcallLedger({ budget: decider })
 }
-
-const limitedLedger = (calls: number, concurrency: number) =>
-  makeSubcallLedger({ budget: limitedBudget(calls, concurrency) })
 
 const unusedStructured = partialService<StructuredCompletion["Service"]>("StructuredCompletion", {})
 
@@ -382,7 +385,7 @@ describe("Code Mode RLM primitives", () => {
       secondAsked.resolve()
       return asked
     }
-    const host = partialService<ScriptRlmHost>("ScriptRlmHost", {
+    const host = scriptRlmHost({
       blobMeta: async (ref) => ({
         ref,
         source: ref,
@@ -559,61 +562,42 @@ describe("Code Mode RLM primitives", () => {
     })
   })
 
-  it("rejects an already cancelled request for a shared model slot", async () => {
-    const budget = limitedBudget(1, 1)
-    await expect(budget.acquireSlot(AbortSignal.abort())).rejects.toMatchObject({
-      name: "AbortError"
-    })
-  })
-
-  it.each(["local", "shared"])(
-    "keeps a %s call available when cancelled before dispatch",
-    async (kind) => {
-      const ledger = kind === "local" ? makeSubcallLedger({ maxCalls: 1 }) : limitedLedger(1, 1)
-      const cancel = new AbortController()
-      let asked = 0
-      const ask = async () => ++asked
-      const first = ledger.run("first", ask, cancel.signal, () => {})
-      cancel.abort()
-      await expect(first).rejects.toMatchObject({ name: "AbortError" })
-      const replacement = ledger.run("next", ask, new AbortController().signal, () => {})
-      await expect(replacement).resolves.toBe(1)
-      expect(ledger.stats().failed).toBe(0)
-    }
-  )
-
-  it("keeps a model call available when a queued question is cancelled", async () => {
-    const ledger = limitedLedger(2, 1)
+  it.each(["local", "shared"])("charges only dispatched calls to the %s limit", async (kind) => {
+    const ledger =
+      kind === "local" ? makeSubcallLedger({ maxCalls: 2, maxConcurrency: 1 }) : limitedLedger(2, 1)
     const held = Promise.withResolvers<string>()
-    const signal = new AbortController().signal
-    const cancel = new AbortController()
-    const first = ledger.run(
-      "held",
-      () => held.promise,
-      signal,
-      () => {}
-    )
-    const queued = ledger.run(
-      "queued",
-      async () => "unused",
-      cancel.signal,
-      () => {}
-    )
-    cancel.abort()
-    await expect(queued).rejects.toMatchObject({ name: "AbortError" })
-    held.resolve("done")
-    await first
-    await expect(
+    const sent: string[] = []
+    const ask = (key: string, signal = new AbortController().signal) =>
       ledger.run(
-        "next",
-        async () => "ok",
+        key,
+        async () => {
+          sent.push(key)
+          return key === "first" ? held.promise : key
+        },
         signal,
         () => {}
       )
-    ).resolves.toBe("ok")
+    const cancel = async (key: string) => {
+      const controller = new AbortController()
+      const reply = ask(key, controller.signal)
+      controller.abort()
+      await expect(reply).rejects.toMatchObject({ name: "AbortError" })
+    }
+    await expect(ask("cancelled", AbortSignal.abort())).rejects.toMatchObject({
+      name: "AbortError"
+    })
+    await cancel("before dispatch")
+    const first = ask("first")
+    await cancel("queued")
+    held.resolve("done")
+    await first
+    await expect(ask("next")).resolves.toBe("next")
+    await expect(ask("over budget")).rejects.toBeInstanceOf(RangeError)
+    expect(sent).toEqual(["first", "next"])
+    expect(ledger.stats()).toMatchObject({ completed: 2, failed: 0 })
   })
 
-  it("caps concurrent model calls and remembers both limits after restart", async () => {
+  it("admits 256 model calls and remembers the root allowance after restart", async () => {
     await withTempDatabaseFile(async (file) => {
       const id = await runTestDatabase(
         file,
@@ -622,10 +606,10 @@ describe("Code Mode RLM primitives", () => {
           const chat = yield* (yield* SessionStore).create({ name: "Budget" })
           const { runId } = yield* startChat(chat.sessionId, "root")
           const admissions = yield* Effect.all(
-            Array.from({ length: MAX_ROOT_SUBCALLS + 1 }, () => store.reserveSubcall(runId)),
+            Array.from({ length: 257 }, () => store.reserveSubcall(runId)),
             { concurrency: 12 }
           )
-          expect(admissions.filter(Boolean)).toHaveLength(MAX_ROOT_SUBCALLS)
+          expect(admissions.filter(Boolean)).toHaveLength(256)
           expect(yield* store.agentAllowance(runId, 2)).toBe(2)
           return runId
         })

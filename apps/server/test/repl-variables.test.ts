@@ -99,67 +99,47 @@ describe("REPL variables", () => {
     }
   })
 
-  it("keeps frozen values read-only through shared references after a cold restore", async () => {
-    const pool = newPool({ maxLiveRepls: 1 })
-    const setup = `
-      const meta = Object.freeze({ bytes: 42 })
-      const rows = Object.freeze([meta])
-      const sealed = Object.seal({ count: 1 })
-      const fixed = Object.preventExtensions({ value: 1 })
-    `
+  const afterEviction = async (setup: string, read: string) => {
+    const pool = newPool({ maxLiveRepls: 1, memoryLimitBytes: 16 * 1024 * 1024 })
     await cell(pool, setup)
     await valueOf(run(await pool.acquire({ sessionId: "other", signal }), "return null"))
-    const restored = await cell(
-      pool,
-      `
-      return [Reflect.set(meta, "bytes", 0), rows[0].bytes, rows[0] === meta, Object.isFrozen(rows),
-        ++sealed.count, Reflect.deleteProperty(sealed, "count"), Reflect.set(fixed, "extra", 1)]
-    `
+    return cell(pool, read)
+  }
+
+  it("keeps frozen, sealed and non-extensible values intact after eviction", async () => {
+    const result = await afterEviction(
+      `const meta = Object.freeze({ bytes: 42 })
+       const rows = Object.freeze([meta])
+       const sealed = Object.seal({ count: 1 })
+       const fixed = Object.preventExtensions({ value: 1 })`,
+      `return [Reflect.set(meta, "bytes", 0), rows[0].bytes, rows[0] === meta, Object.isFrozen(rows),
+        ++sealed.count, Reflect.deleteProperty(sealed, "count"), Reflect.set(fixed, "extra", 1)]`
     )
-    expect(restored).toEqual([false, 42, true, true, 2, false, false])
+    expect(result).toEqual([false, 42, true, true, 2, false, false])
   })
 
-  it("keeps individual field restrictions without freezing the rest of a value", async () => {
-    const pool = newPool({ maxLiveRepls: 1 })
-    await cell(
-      pool,
-      `
-      const row = Object.seal({ id: 42, count: 0 })
-      Object.defineProperty(row, "id", { writable: false })
-      const rows = [row, , row]
-      Object.defineProperty(rows, "0", { configurable: false })
-      Object.defineProperty(rows, "length", { writable: false })
-    `
-    )
-    await valueOf(run(await pool.acquire({ sessionId: "other", signal }), "return null"))
-    const result = await cell(
-      pool,
-      `
-      return [Reflect.set(row, "id", 0), ++row.count, rows[2].id, 1 in rows,
-        Reflect.deleteProperty(rows, "0"), Reflect.set(rows, 3, row)]
-    `
+  it("restores field restrictions without freezing the rest of a value", async () => {
+    const result = await afterEviction(
+      `const row = Object.seal({ id: 42, count: 0 })
+       Object.defineProperty(row, "id", { writable: false })
+       const rows = [row, , row]
+       Object.defineProperty(rows, "0", { configurable: false })
+       Object.defineProperty(rows, "length", { writable: false })`,
+      `return [Reflect.set(row, "id", 0), ++row.count, rows[2].id, 1 in rows,
+        Reflect.deleteProperty(rows, "0"), Reflect.set(rows, 3, row)]`
     )
     expect(result).toEqual([false, 1, 42, false, false, false])
   })
 
   it("restores a sparse array with a large gap and named fields", async () => {
-    const pool = newPool({ maxLiveRepls: 1, memoryLimitBytes: 16 * 1024 * 1024 })
-    await cell(
-      pool,
-      `
-      const rows = new Array(10_000_000)
-      rows[2] = 3
-      rows[9_999_998] = { id: 7 }
-      rows.last = rows[9_999_998]
-    `
+    const result = await afterEviction(
+      `const rows = new Array(10_000_000)
+       rows[2] = 3
+       rows[9_999_998] = { id: 7 }
+       rows.last = rows[9_999_998]`,
+      "return [rows.length, 0 in rows, rows[2], rows[9999998] === rows.last, rows.last.id]"
     )
-    await valueOf(run(await pool.acquire({ sessionId: "other", signal }), "return null"))
-    expect(
-      await cell(
-        pool,
-        "return [rows.length, 0 in rows, rows[2], rows[9999998] === rows.last, rows.last.id]"
-      )
-    ).toEqual([10_000_000, false, 3, true, 7])
+    expect(result).toEqual([10_000_000, false, 3, true, 7])
   })
 
   it("keeps a background array's indices when the chat adds an inherited index", async () => {
@@ -307,10 +287,7 @@ describe("REPL variables", () => {
       const rows = Object.defineProperty([], 0, { enumerable: true, get() { reads++; return 1 } })
       const hidden = Object.defineProperty({}, "id", { value: 7 })
       const phantom = new Proxy({}, { ownKeys: () => ["missing"] })
-      const symbol = {
-        rows: Object.defineProperty([], 0, { enumerable: true, get() { reads++; return 1 } }),
-        [Symbol()]: 1
-      }
+      const symbol = { [Symbol()]: 1 }
       let reads = 0
     `
     )
