@@ -28,6 +28,7 @@ const VARIABLE_STORE_PROGRAM = `
   const reserved = new Set(${JSON.stringify([...RESERVED_REPL_NAMES])});
   const { stringify, parse } = JSON;
   const { getPrototypeOf, keys, defineProperty, create, getOwnPropertyDescriptor: describe } = Object;
+  const { isExtensible, isFrozen, isSealed, freeze, seal, preventExtensions } = Object;
   const { isArray } = Array;
   const { ownKeys, construct } = Reflect;
   const SeenMap = Map, SeenSet = Set, Marked = WeakMap, Source = Function.prototype.toString;
@@ -78,6 +79,12 @@ const VARIABLE_STORE_PROGRAM = `
       }
       seen.set(value, owner * OWNER + added.length);
       added.push(value);
+      const node = encode(value);
+      if (isExtensible(value)) return node;
+      if (isFrozen(value)) return [16, node];
+      return [isSealed(value) ? 17 : 18, node];
+    };
+    const encode = (value) => {
       if (typeof value === "function") {
         if (!topLevel.has(value) || keys(value).length > 0) refuse();
         if (value.prototype && keys(value.prototype).length > 0) refuse();
@@ -208,6 +215,9 @@ const VARIABLE_STORE_PROGRAM = `
           defineProperty(value, "stack", { value: node[3], writable: true, configurable: true });
           return value;
         }
+        case 16: return freeze(take(node[1]));
+        case 17: return seal(take(node[1]));
+        case 18: return preventExtensions(take(node[1]));
       }
     };
     return { value: take(entry), seen };

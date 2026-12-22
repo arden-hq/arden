@@ -99,6 +99,26 @@ describe("REPL variables", () => {
     }
   })
 
+  it("keeps frozen values read-only through shared references after a cold restore", async () => {
+    const pool = newPool({ maxLiveRepls: 1 })
+    const setup = `
+      const meta = Object.freeze({ bytes: 42 })
+      const rows = Object.freeze([meta])
+      const sealed = Object.seal({ count: 1 })
+      const fixed = Object.preventExtensions({ value: 1 })
+    `
+    await cell(pool, setup)
+    await valueOf(run(await pool.acquire({ sessionId: "other", signal }), "return null"))
+    const restored = await cell(
+      pool,
+      `
+      return [Reflect.set(meta, "bytes", 0), rows[0].bytes, rows[0] === meta, Object.isFrozen(rows),
+        ++sealed.count, Reflect.deleteProperty(sealed, "count"), Reflect.set(fixed, "extra", 1)]
+    `
+    )
+    expect(restored).toEqual([false, 42, true, true, 2, false, false])
+  })
+
   it("carries every kind of value through a replay and names the ones it cannot", async () => {
     const pool = newPool()
     await cell(
