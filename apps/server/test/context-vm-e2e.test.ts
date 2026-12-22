@@ -44,7 +44,7 @@ const script = `
   const pinned = await ctx.pin(saved.ref, { label: "totals" })
   await ctx.setMode("immediate")
   const opening = (await ctx.list()).find((block) => block.preview.startsWith(${JSON.stringify(OPENING)}))
-  const dropped = await ctx.unpin(opening.blockId)
+  const dropped = await ctx.drop(opening.blockId)
   return { pinId: pinned.pinId, dropped }
 `
 
@@ -90,7 +90,7 @@ const scripted = () => {
 
 describe("Context VM in a real chat run", () => {
   it(
-    "appends the pin at the next step and drops the unpinned block at once in immediate mode",
+    "appends the pin at the next step and drops the selected block at once in immediate mode",
     { timeout: 60_000 },
     async () => {
       const directory = await mkdtemp(join(tmpdir(), "arden-context-vm-"))

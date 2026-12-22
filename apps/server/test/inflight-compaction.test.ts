@@ -447,7 +447,7 @@ describe("in-flight compaction", () => {
         yield* settle()
         expect(gated.requests[0]).toMatchObject({ cacheTtl: CACHE_TTL.long, cacheScope: sessionId })
         expect(JSON.stringify(gated.requests[0]?.messages)).toContain("EXCLUDE-TOMBSTONE")
-        yield* vm.unpin({ sessionId, target: original.message_id })
+        yield* vm.drop({ sessionId, blockId: original.message_id })
         yield* vm.collapse({
           sessionId,
           collapseId: "late-collapse",

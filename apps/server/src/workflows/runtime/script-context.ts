@@ -15,7 +15,7 @@ import {
   wholeNumber
 } from "./script-rlm.js"
 
-const CONTEXT_OPS = ["list", "pin", "unpin", "collapse", "flush", "mode"] as const
+const CONTEXT_OPS = ["list", "pin", "unpin", "drop", "collapse", "flush", "mode"] as const
 type ContextOp = (typeof CONTEXT_OPS)[number]
 
 const MAX_TARGET_CHARS = 2_000
@@ -84,6 +84,11 @@ const applyContextOp =
         case "unpin":
           return context.unpin(
             requiredText(args["target"], "ctx.unpin target", MAX_TARGET_CHARS),
+            signal
+          )
+        case "drop":
+          return context.drop(
+            requiredText(args["blockId"], "ctx.drop blockId", MAX_TARGET_CHARS),
             signal
           )
         case "collapse":

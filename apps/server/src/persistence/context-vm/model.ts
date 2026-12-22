@@ -148,8 +148,7 @@ export const untrackedPinBlocks = ({
 
 export const selectBlocks = (
   messages: ReadonlyArray<BlockMessage>,
-  requested: ReadonlyArray<string>,
-  options: { readonly allowPins: boolean }
+  requested: ReadonlyArray<string>
 ): BlockSelection => {
   if (requested.length === 0) return { kind: "refused", reason: "Name at least one block" }
   if (requested.length > MAX_CONTEXT_VM_BLOCKS)
@@ -172,7 +171,7 @@ export const selectBlocks = (
         kind: "refused",
         reason: `${blockId} is part of an unfinished tool call or background launch`
       }
-    if (!options.allowPins && isPinBlock(message))
+    if (isPinBlock(message))
       return { kind: "refused", reason: `${blockId} is a pinned block; unpin it instead` }
     for (const member of analysis.units.get(blockId) ?? [blockId]) {
       chosen.add(member)

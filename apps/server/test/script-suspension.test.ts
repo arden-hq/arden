@@ -16,6 +16,7 @@ const pendingCollapses = (): { readonly host: ScriptRlmHost; readonly applied: A
         list: refuse,
         pin: refuse,
         unpin: refuse,
+        drop: refuse,
         collapse: async ({ blockIds }) => {
           const overlap = blockIds.find((id) => applied.includes(id))
           if (overlap !== undefined)
@@ -213,22 +214,22 @@ it("journals ctx.list and checks context mutation arguments on replay", async ()
     const sessionId = await createSession(filename)
     const time = manualClock(1_000)
     const base = pendingCollapses()
-    const unpinned: Array<string> = []
+    const removed: Array<string> = []
     let liveBlocks = [{ blockId: "b1" }]
     const host = {
       ...base.host,
       context: {
         ...base.host.context,
         list: async () => liveBlocks,
-        unpin: async (target: string) => {
-          unpinned.push(target)
-          return { unpinned: [], tombstoned: [target] }
+        drop: async (target: string) => {
+          removed.push(target)
+          return { tombstoned: [target] }
         }
       }
     }
     const deterministic = [
       "const list = await ctx.list();",
-      "const dropped = await ctx.unpin(list[0].blockId);",
+      "const dropped = await ctx.drop(list[0].blockId);",
       "await sleepUntil(2000);",
       "return dropped;"
     ].join("\n")
@@ -262,11 +263,11 @@ it("journals ctx.list and checks context mutation arguments on replay", async ()
         kind: "outcome",
         outcome: expect.objectContaining({
           status: "completed",
-          value: { unpinned: [], tombstoned: ["b1"] }
+          value: { tombstoned: ["b1"] }
         })
       }
     })
-    expect(unpinned).toEqual(["b1"])
+    expect(removed).toEqual(["b1"])
   })
 
   await withTempDatabaseFile(async (filename) => {
@@ -277,7 +278,7 @@ it("journals ctx.list and checks context mutation arguments on replay", async ()
       ...base.host,
       context: {
         ...base.host.context,
-        unpin: async (target: string) => ({ unpinned: [], tombstoned: [target] })
+        drop: async (target: string) => ({ tombstoned: [target] })
       }
     }
     let attemptCount = 0
@@ -288,7 +289,7 @@ it("journals ctx.list and checks context mutation arguments on replay", async ()
         const run = (target: string) => {
           attemptCount += 1
           return attempt({
-            code: `await ctx.unpin(${JSON.stringify(target)}); await sleepUntil(2000); return "ok";`,
+            code: `await ctx.drop(${JSON.stringify(target)}); await sleepUntil(2000); return "ok";`,
             durability,
             sessionId,
             clock: time.clock,

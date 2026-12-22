@@ -87,8 +87,19 @@ export const makeScriptContextHost = ({
         deps.store.unpin({ sessionId, target: ref === undefined ? target : managedShortRef(ref) }),
         signal
       )
-      if (change.kind === "refused") throw toolRefusal(change.reason, "Cannot unpin")
+      if (change.kind === "refused") {
+        const reason = readOnly
+          ? change.reason
+          : `${change.reason}. Use ctx.drop(blockId) to remove a finished context block.`
+        throw toolRefusal(reason, "Cannot unpin")
+      }
       return { unpinned: [...change.pinIds], tombstoned: [...change.blockIds] }
+    },
+    drop: async (blockId, signal) => {
+      writable("ctx.drop")
+      const change = await runEffect(deps.store.drop({ sessionId, blockId }), signal)
+      if (change.kind === "refused") throw toolRefusal(change.reason, "Cannot drop this block")
+      return { tombstoned: [...change.blockIds] }
     },
     collapse: async ({ blockIds, summary }, signal) => {
       writable("ctx.collapse")

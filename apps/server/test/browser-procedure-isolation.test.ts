@@ -43,6 +43,7 @@ const recordingRlm = (calls: Array<string>): ScriptRlmHost => {
       list: () => record("ctx.list", []),
       pin: () => record("ctx.pin", null),
       unpin: () => record("ctx.unpin", null),
+      drop: () => record("ctx.drop", null),
       collapse: () => record("ctx.collapse", null),
       flush: () => record("ctx.flush", null),
       setMode: () => record("ctx.setMode", null)

@@ -484,6 +484,7 @@ export const buildScript = (
       pin: (ref, options = {}) =>
         __ctxCall("pin", { ref: String(ref), offset: options.offset, limit: options.limit, label: options.label === undefined ? undefined : String(options.label) }),
       unpin: (target) => __ctxCall("unpin", { target: String(target) }),
+      drop: (blockId) => __ctxCall("drop", { blockId }),
       collapse: (blockIds, summary) =>
         __ctxCall("collapse", { blockIds: Array.isArray(blockIds) ? blockIds.map(String) : blockIds, summary: summary === undefined ? undefined : String(summary) }),
       flush: () => __ctxCall("flush", {}),

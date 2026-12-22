@@ -275,16 +275,6 @@ export const makeContextVmStore = ({
           const messages = yield* activeMessages(sql, "unpin", sessionId)
           const change = unpinTarget(pins, messages, target)
           if (change.kind === "refused") return change
-          if (change.pinIds.length === 0 && change.blockIds.length > 0) {
-            const { collapses } = yield* loadContextVmOps(sql, "unpin", sessionId)
-            const collapsing = new Set(collapses.flatMap(({ blockIds }) => blockIds))
-            const overlap = change.blockIds.find((id) => collapsing.has(id))
-            if (overlap !== undefined)
-              return {
-                kind: "refused" as const,
-                reason: `${overlap} is already part of a pending collapse`
-              }
-          }
           if (change.pinIds.length > 0)
             yield* sql`DELETE FROM session_context_pins
                 WHERE session_id = ${sessionId} AND pin_id IN ${sql.in(change.pinIds)}`
@@ -295,47 +285,53 @@ export const makeContextVmStore = ({
       .pipe(Effect.mapError(preserve("unpin", sessionId, "Could not unpin the context")))
   })
 
-  const collapse: ContextVmStore["Service"]["collapse"] = Effect.fn("SqliteContextVm.collapse")(
-    function* (input) {
-      return yield* writer
-        .transact(
-          Effect.gen(function* () {
-            const summary = input.summary.trim()
-            if (summary.length === 0 || summary.length > MAX_COLLAPSE_SUMMARY_CHARS)
-              return {
-                kind: "refused" as const,
-                reason: `The summary must have 1 to ${MAX_COLLAPSE_SUMMARY_CHARS} characters`
-              }
-            const generation = yield* generationOf(sql, "collapse", input.sessionId)
-            const messages = yield* activeMessages(sql, "collapse", input.sessionId)
-            const selection = selectBlocks(messages, input.blockIds, { allowPins: false })
-            if (selection.kind === "refused") return selection
-            const ops = yield* loadContextVmOps(sql, "collapse", input.sessionId)
-            const pending = new Set(
-              ops.collapses.flatMap((pendingCollapse) => pendingCollapse.blockIds)
-            )
-            const overlap = selection.blockIds.find((blockId) => pending.has(blockId))
-            if (overlap !== undefined)
-              return {
-                kind: "refused" as const,
-                reason: `${overlap} is already part of a pending collapse`
-              }
+  const editBlocks = Effect.fn("SqliteContextVm.editBlocks")(function* (
+    sessionId: string,
+    blockIds: ReadonlyArray<string>,
+    collapse?: { readonly collapseId: string; readonly summary: string }
+  ) {
+    const op = collapse === undefined ? "drop" : "collapse"
+    const summary = collapse?.summary.trim() ?? ""
+    if (
+      collapse !== undefined &&
+      (summary.length === 0 || summary.length > MAX_COLLAPSE_SUMMARY_CHARS)
+    )
+      return {
+        kind: "refused" as const,
+        reason: `The summary must have 1 to ${MAX_COLLAPSE_SUMMARY_CHARS} characters`
+      }
+    return yield* writer
+      .transact(
+        Effect.gen(function* () {
+          const generation = yield* generationOf(sql, op, sessionId)
+          const messages = yield* activeMessages(sql, op, sessionId)
+          const selection = selectBlocks(messages, blockIds)
+          if (selection.kind === "refused") return selection
+          const ops = yield* loadContextVmOps(sql, op, sessionId)
+          const pending = new Set(ops.collapses.flatMap((item) => item.blockIds))
+          const overlap = selection.blockIds.find((blockId) => pending.has(blockId))
+          if (overlap !== undefined)
+            return {
+              kind: "refused" as const,
+              reason: `${overlap} is already part of a pending collapse`
+            }
+          if (collapse === undefined) {
+            yield* insertTombstones(sessionId, generation, selection.blockIds)
+          } else {
             const blockIdsJson = yield* encodeJson(BlockIds, selection.blockIds)
             const now = DateTime.formatIso(yield* DateTime.now)
             yield* sql`INSERT INTO session_context_collapses (
                 session_id, collapse_id, block_ids_json, summary, created_at_generation, created_at
               ) VALUES (
-                ${input.sessionId}, ${input.collapseId}, ${blockIdsJson}, ${summary},
+                ${sessionId}, ${collapse.collapseId}, ${blockIdsJson}, ${summary},
                 ${generation}, ${now}
               )`
-            return { kind: "recorded" as const, pinIds: [], blockIds: selection.blockIds }
-          })
-        )
-        .pipe(
-          Effect.mapError(preserve("collapse", input.sessionId, "Could not record the collapse"))
-        )
-    }
-  )
+          }
+          return { kind: "recorded" as const, pinIds: [], blockIds: selection.blockIds }
+        })
+      )
+      .pipe(Effect.mapError(preserve(op, sessionId, `Could not ${op} the context blocks`)))
+  })
 
   const requestFlush: ContextVmStore["Service"]["requestFlush"] = (sessionId) =>
     writer
@@ -434,7 +430,8 @@ export const makeContextVmStore = ({
     view,
     pin,
     unpin,
-    collapse,
+    drop: ({ sessionId, blockId }) => editBlocks(sessionId, [blockId]),
+    collapse: (input) => editBlocks(input.sessionId, input.blockIds, input),
     requestFlush,
     setMode,
     materialize
@@ -606,13 +603,5 @@ const unpinTarget = (
       })
     }
   }
-  if (block === undefined)
-    return {
-      kind: "refused",
-      reason: `${target} is not a pin, a pinned ref, or a block in the active context`
-    }
-  const selection = selectBlocks(messages, [target], { allowPins: false })
-  return selection.kind === "refused"
-    ? selection
-    : { kind: "recorded", pinIds: [], blockIds: selection.blockIds }
+  return { kind: "refused", reason: `${target} does not identify a pin in the active context` }
 }

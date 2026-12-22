@@ -49,15 +49,15 @@ const ids = (messages: ReadonlyArray<{ readonly message_id?: string | undefined 
 
 describe("Context VM model", () => {
   it("selects whole tool units, refuses unfinished calls and places collapses where their blocks were", () => {
-    expect(selectBlocks(conversation, ["t1"], { allowPins: false })).toEqual({
+    expect(selectBlocks(conversation, ["t1"])).toEqual({
       kind: "selected",
       blockIds: ["a1", "t1"]
     })
-    expect(selectBlocks(conversation, ["a3"], { allowPins: false })).toEqual({
+    expect(selectBlocks(conversation, ["a3"])).toEqual({
       kind: "refused",
       reason: "a3 is part of an unfinished tool call or background launch"
     })
-    expect(selectBlocks(conversation, ["gone"], { allowPins: false })).toEqual({
+    expect(selectBlocks(conversation, ["gone"])).toEqual({
       kind: "refused",
       reason: "gone is not in the active context"
     })
@@ -225,11 +225,12 @@ describe("Context VM store", () => {
         })
         expect(yield* pin("p3", 0, 6)).toMatchObject({ kind: "pinned", pin: { pinId: "p1" } })
 
-        expect(yield* store.unpin({ sessionId, target: "a3" })).toEqual({
+        expect((yield* store.unpin({ sessionId, target: "u2" })).kind).toBe("refused")
+        expect(yield* store.drop({ sessionId, blockId: "a3" })).toEqual({
           kind: "refused",
           reason: "a3 is part of an unfinished tool call or background launch"
         })
-        expect(yield* store.unpin({ sessionId, target: "t1" })).toEqual({
+        expect(yield* store.drop({ sessionId, blockId: "t1" })).toEqual({
           kind: "recorded",
           pinIds: [],
           blockIds: ["a1", "t1"]
@@ -314,7 +315,7 @@ it("rejects foreign blocks, preserves open launch receipts, and cleans session-o
         { ...toolResult("launch", "pending"), async_tool_launch: { call_id: "pending" } },
         { ...text("runtime", "user", "System-defined constraint"), role: ROLE.developer }
       ])
-      expect((yield* store.unpin({ sessionId: other, target: "u1" })).kind).toBe("refused")
+      expect((yield* store.drop({ sessionId: other, blockId: "u1" })).kind).toBe("refused")
       expect(
         (yield* store.collapse({
           sessionId: other,
@@ -323,16 +324,16 @@ it("rejects foreign blocks, preserves open launch receipts, and cleans session-o
           summary: "No"
         })).kind
       ).toBe("refused")
-      expect((yield* store.unpin({ sessionId: source, target: "launch" })).kind).toBe("refused")
-      expect((yield* store.unpin({ sessionId: source, target: "runtime" })).kind).toBe("refused")
-      yield* store.unpin({ sessionId: source, target: "u1" })
+      expect((yield* store.drop({ sessionId: source, blockId: "launch" })).kind).toBe("refused")
+      expect((yield* store.drop({ sessionId: source, blockId: "runtime" })).kind).toBe("refused")
+      yield* store.drop({ sessionId: source, blockId: "u1" })
       yield* store.collapse({
         sessionId: source,
         collapseId: "k",
         blockIds: ["t1"],
         summary: "Earlier evidence"
       })
-      expect((yield* store.unpin({ sessionId: source, target: "t1" })).kind).toBe("refused")
+      expect((yield* store.drop({ sessionId: source, blockId: "t1" })).kind).toBe("refused")
       yield* store.requestFlush(source)
       yield* store.pin({
         sessionId: source,
@@ -398,7 +399,7 @@ it("orders adjacent collapses by their transcript positions and repairs a remove
         "anchor",
         "next"
       ])
-      yield* store.unpin({ sessionId, target: "anchor" })
+      yield* store.drop({ sessionId, blockId: "anchor" })
       const second = yield* materialize(
         first.messages.map((message) => message.message_id),
         first.contextGeneration
@@ -442,6 +443,7 @@ it("charges retired pin blocks until their tombstones rebuild the active view", 
           arden_context_pin_id: "first"
         }
       ])
+      expect((yield* store.drop({ sessionId, blockId: "pin-message" })).kind).toBe("refused")
       yield* store.unpin({ sessionId, target: "first" })
       yield* pin("second", 15)
       expect(yield* pin("third", 30)).toEqual({
@@ -482,7 +484,7 @@ describe("Context VM loop step", () => {
             approxTokens: 2
           }
         })
-        yield* store.unpin({ sessionId, target: "u2" })
+        yield* store.drop({ sessionId, blockId: "u2" })
         const step = makeContextVmStep({
           port: {
             state: (id) => Effect.runPromise(store.state({ sessionId: id, defaultMode: "epoch" })),
@@ -556,7 +558,7 @@ describe("Context VM loop step", () => {
         ])
 
         yield* store.setMode({ sessionId, mode: "immediate" })
-        yield* store.unpin({ sessionId, target: "a2" })
+        yield* store.drop({ sessionId, blockId: "a2" })
         const immediate = yield* run(yield* activeView)
         expect(
           immediate.kind === CANONICAL_HISTORY_RESULT.replace ? ids(immediate.messages) : []
@@ -594,7 +596,7 @@ describe("Context VM loop step", () => {
         const store = yield* ContextVmStore
         const sessionId = yield* seedChat({ runId: "run-1" })
         yield* appendMessages(sessionId, conversation.slice(0, 5))
-        yield* store.unpin({ sessionId, target: "u2" })
+        yield* store.drop({ sessionId, blockId: "u2" })
         yield* store.requestFlush(sessionId)
         const step = makeContextVmStep({
           port: {
@@ -766,6 +768,8 @@ describe("Code Mode ctx", () => {
             await blob.info(${JSON.stringify(own.ref)})
             const pinned = await ctx.pin(${JSON.stringify(own.ref)}, { offset: 6, limit: 4, label: "beta" })
             try { await ctx.pin(${JSON.stringify(foreign.source)}) } catch (e) { errors.push(e.message) }
+            try { await ctx.unpin("u1") } catch (e) { errors.push(e.message) }
+            try { await ctx.drop("u1") } catch (e) { errors.push(e.message) }
             try { await ctx.collapse(["u1"], "short") } catch (e) { errors.push(e.message) }
             try { await ctx.flush() } catch (e) { errors.push(e.message) }
             try { await ctx.setMode("immediate") } catch (e) { errors.push(e.message) }
@@ -790,6 +794,8 @@ describe("Code Mode ctx", () => {
             },
             errors: [
               `${foreign.source} cannot be read from this chat: Managed-output ref is not owned by this Session`,
+              "u1 does not identify a pin in the active context",
+              "Research Code Mode cannot call ctx.drop; it can list, pin and unpin its own context",
               "Research Code Mode cannot call ctx.collapse; it can list, pin and unpin its own context",
               "Research Code Mode cannot call ctx.flush; it can list, pin and unpin its own context",
               "Research Code Mode cannot call ctx.setMode; it can list, pin and unpin its own context"
@@ -805,6 +811,18 @@ describe("Code Mode ctx", () => {
             mutated: false,
             unpinned: { unpinned: [expect.stringMatching(/^pin_/)], tombstoned: [] }
           })
+          const invalid = yield* runCtx(
+            hostFor(sessionId, false, 200_000),
+            `const errors = [];
+             for (const block of [undefined, {blockId: "u1"}]) {
+               try {await ctx.drop(block)} catch (error) {errors.push(error.message)}
+             }
+             return errors`
+          )
+          expect(invalid).toEqual([
+            "ctx.drop blockId must not be empty",
+            "ctx.drop blockId must be a string"
+          ])
           const overBudget = yield* runCtx(
             hostFor(sessionId, false, 40),
             `try { await ctx.pin(${JSON.stringify(own.ref)}) } catch (e) { return e.message }`
@@ -856,7 +874,7 @@ describe("Code Mode ctx", () => {
             created_at: "2026-12-19T00:00:02.000Z"
           }
         ])
-        yield* store.unpin({ sessionId, target: "a1" })
+        yield* store.drop({ sessionId, blockId: "a1" })
         let persisted: ReadonlyArray<string> = ["u1", "a1", "u2"]
         const step = makeContextVmStep({
           port: {

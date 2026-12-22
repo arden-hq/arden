@@ -3,21 +3,24 @@ import type { ContextPin, ContextVmMode, ContextVmState } from "./model.js"
 import { storeErrorFields } from "../errors.js"
 import type { StoredMessageEnvelope } from "../transcript/model.js"
 
-export type ContextVmOperation =
-  | "state"
-  | "view"
-  | "pin"
-  | "unpin"
-  | "collapse"
-  | "flush"
-  | "mode"
-  | "materialize"
+const CONTEXT_VM_OPERATIONS = [
+  "state",
+  "view",
+  "pin",
+  "unpin",
+  "drop",
+  "collapse",
+  "flush",
+  "mode",
+  "materialize"
+] as const
+export type ContextVmOperation = (typeof CONTEXT_VM_OPERATIONS)[number]
 
 export class ContextVmStoreError extends Schema.TaggedError<ContextVmStoreError>()(
   "ContextVmStoreError",
   {
     ...storeErrorFields({
-      operations: ["state", "view", "pin", "unpin", "collapse", "flush", "mode", "materialize"],
+      operations: CONTEXT_VM_OPERATIONS,
       reasons: ["invalid", "not_found", "conflict", "corrupt", "storage"]
     }),
     sessionId: Schema.optionalKey(Schema.NonEmptyString)
@@ -91,6 +94,10 @@ export class ContextVmStore extends Context.Service<
     readonly unpin: (input: {
       readonly sessionId: string
       readonly target: string
+    }) => Result<ContextVmChange>
+    readonly drop: (input: {
+      readonly sessionId: string
+      readonly blockId: string
     }) => Result<ContextVmChange>
     readonly collapse: (input: {
       readonly sessionId: string

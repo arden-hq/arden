@@ -197,6 +197,7 @@ export interface ScriptContextHost {
     signal: AbortSignal
   ) => Promise<Schema.Json>
   readonly unpin: (target: string, signal: AbortSignal) => Promise<Schema.Json>
+  readonly drop: (blockId: string, signal: AbortSignal) => Promise<Schema.Json>
   readonly collapse: (
     request: {
       readonly blockIds: ReadonlyArray<string>
