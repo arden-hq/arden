@@ -21,6 +21,7 @@ import type { ModelHost } from "../src/models/host.js"
 import { ModelProviderService } from "../src/models/provider.js"
 import { makeSettingsRuntime } from "../src/persistence/models/settings.js"
 import { ModelStore } from "../src/persistence/models/store.js"
+import { UsageStore } from "../src/persistence/usage/store.js"
 import { Diagnostics, type DiagnosticsService } from "../src/runtime/diagnostics.js"
 import { ALL_TOOLS_PROFILE } from "../src/tools/tool-profile.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
@@ -77,10 +78,16 @@ const testHost: ModelHost = {
 
 const gatedProvider = () => {
   const requests: Array<ModelProviderRequest> = []
-  let open = (): void => undefined
-  const gate = new Promise<void>((resolve) => {
-    open = resolve
-  })
+  const { promise: gate, resolve: open } = Promise.withResolvers<void>()
+  const waitForRequests = (count = 1) =>
+    Effect.promise(async () => {
+      await expect.poll(() => requests, { timeout: 5_000 }).toHaveLength(count)
+    })
+  const finished = Promise.withResolvers<void>()
+  const finishSummary = Effect.promise(() => {
+    open()
+    return finished.promise
+  }).pipe(Effect.timeout("5 seconds"))
   const provider: ModelProvider = {
     protocolVersion: MODEL_PROVIDER_PROTOCOL,
     capabilities: () => ({ hostedTools: [], structuredOutput: "native" }),
@@ -96,21 +103,25 @@ const gatedProvider = () => {
           resolve()
         })
       })
-      yield {
-        _tag: "Completed",
-        message: {
-          role: ROLE.assistant,
-          content: "Short handoff of the early budget work.",
-          tool_calls: null,
-          reasoning_content: null
-        },
-        finish_reason: "stop",
-        usage: { prompt_tokens: 100, completion_tokens: 20 },
-        model: request.model
+      try {
+        yield {
+          _tag: "Completed",
+          message: {
+            role: ROLE.assistant,
+            content: "Short handoff of the early budget work.",
+            tool_calls: null,
+            reasoning_content: null
+          },
+          finish_reason: "stop",
+          usage: { prompt_tokens: 100, completion_tokens: 20 },
+          model: request.model
+        }
+      } finally {
+        setImmediate(finished.resolve)
       }
     }
   }
-  return { provider, requests, open: () => open() }
+  return { provider, requests, open, waitForRequests, finishSummary }
 }
 
 const history = Array.from({ length: 12 }, (_, index) =>
@@ -136,6 +147,12 @@ const compactionLayer = (
               diagnostics.push({ ...event })
             })
         })
+      )
+    ),
+    Layer.provide(
+      Layer.succeed(
+        UsageStore,
+        partialService<UsageStore["Service"]>("UsageStore", { recordModelCall: () => Effect.void })
       )
     ),
     Layer.provide(ModelProviderService.layer({ provider, planMeters: () => false })),
@@ -166,8 +183,6 @@ const compactionLayer = (
       )
     )
   )
-
-const settle = (ms = 60) => Effect.promise(() => new Promise((resolve) => setTimeout(resolve, ms)))
 
 const scenario = <A, E>(
   body: (input: {
@@ -234,8 +249,7 @@ describe("in-flight compaction", () => {
       Effect.gen(function* () {
         const before = yield* generationOf(sessionId)
         expect(yield* automatic(SOFT)).toMatchObject({ mode: "none" })
-        yield* settle()
-        expect(gated.requests).toHaveLength(1)
+        yield* gated.waitForRequests()
         expect(yield* automatic(SOFT)).toMatchObject({ mode: "none" })
         expect(gated.requests).toHaveLength(1)
 
@@ -244,8 +258,7 @@ describe("in-flight compaction", () => {
           toolCall("late-call", ["c-open"]),
           { ...toolResult("late-receipt", "c-open"), async_tool_launch: { call_id: "c-open" } }
         ])
-        gated.open()
-        yield* settle()
+        yield* gated.finishSummary
 
         const swapped = yield* automatic(SOFT)
         if (swapped.mode !== "async_inflight")
@@ -286,11 +299,10 @@ describe("in-flight compaction", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient
         yield* automatic(SOFT)
-        yield* settle()
+        yield* gated.waitForRequests()
         yield* sql`UPDATE sessions SET context_generation = context_generation + 1
           WHERE session_id = ${sessionId}`
-        gated.open()
-        yield* settle()
+        yield* gated.finishSummary
         expect(yield* automatic(SOFT)).toMatchObject({ mode: "none" })
         expect(yield* transcriptIds(sessionId)).toEqual(
           history.map((message) => message.message_id)
@@ -308,10 +320,10 @@ describe("in-flight compaction", () => {
     await scenario(({ gated, automatic }) =>
       Effect.gen(function* () {
         yield* automatic(SOFT)
-        yield* settle()
+        yield* gated.waitForRequests()
         const pending = Effect.runPromise(
           Effect.gen(function* () {
-            yield* settle(40)
+            yield* Effect.sleep("40 millis")
             gated.open()
           })
         )
@@ -331,12 +343,11 @@ describe("in-flight compaction", () => {
       ({ gated, automatic }) =>
         Effect.gen(function* () {
           yield* automatic(SOFT)
-          yield* settle()
-          gated.open()
-          yield* settle()
+          yield* gated.waitForRequests()
+          yield* gated.finishSummary
           const result = yield* automatic(SOFT)
-          expect(result).toMatchObject({ mode: "async_inflight" })
-          if (result.mode === "none") throw new Error("expected the rebased commit")
+          if (result.mode !== "async_inflight")
+            throw new Error(`expected a rebased commit, got ${result.mode}`)
           expect(result.messages.at(-1)?.message_id).toBe("commit-race")
           expect(gated.requests).toHaveLength(1)
         }),
@@ -349,7 +360,7 @@ describe("in-flight compaction", () => {
       Effect.gen(function* () {
         const controller = new AbortController()
         yield* automatic(SOFT, { signal: controller.signal })
-        yield* settle()
+        yield* gated.waitForRequests()
         controller.abort()
         expect(yield* automatic(HARD, { signal: controller.signal })).toMatchObject({
           mode: "none"
@@ -359,8 +370,7 @@ describe("in-flight compaction", () => {
           history.map((message) => message.message_id)
         )
         yield* automatic(SOFT)
-        yield* settle()
-        expect(gated.requests).toHaveLength(2)
+        yield* gated.waitForRequests(2)
         gated.open()
       })
     )
@@ -385,7 +395,7 @@ describe("in-flight compaction", () => {
             { concurrency: "unbounded" }
           )
         )
-        yield* settle()
+        yield* gated.waitForRequests()
         expect(gated.requests).toMatchObject([cacheOptions])
         gated.open()
         const results = yield* Effect.promise(() => requests)
@@ -444,7 +454,7 @@ describe("in-flight compaction", () => {
           }
         })
         yield* automatic(SOFT)
-        yield* settle()
+        yield* gated.waitForRequests()
         expect(gated.requests[0]).toMatchObject({ cacheTtl: CACHE_TTL.long, cacheScope: sessionId })
         expect(JSON.stringify(gated.requests[0]?.messages)).toContain("EXCLUDE-TOMBSTONE")
         yield* vm.drop({ sessionId, blockId: original.message_id })
@@ -460,8 +470,7 @@ describe("in-flight compaction", () => {
           blockIds: ["m2"],
           summary: "Condensed earlier question"
         })
-        gated.open()
-        yield* settle()
+        yield* gated.finishSummary
         const result = yield* automatic(HARD)
         expect(result).toMatchObject({ mode: "sync_blocking" })
         expect(
@@ -504,12 +513,10 @@ describe("in-flight compaction", () => {
           summary: "Condensed latest question"
         })
         expect(yield* automatic(SOFT)).toMatchObject({ mode: "none" })
-        yield* settle()
-        expect(gated.requests).toHaveLength(1)
+        yield* gated.waitForRequests()
 
         yield* appendMessages(sessionId, [text("late-user", "user", "Keep going")])
-        gated.open()
-        yield* settle()
+        yield* gated.finishSummary
 
         const swapped = yield* automatic(SOFT)
         expect(swapped).toMatchObject({ mode: "async_inflight" })
